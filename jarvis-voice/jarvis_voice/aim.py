@@ -5,9 +5,9 @@ use lafzon mein batata hai ("the blue Save button at the bottom right of the
 dialog"). Ye file wohi jumla aur screen ki taaza tasveer UI-TARS ko deti hai —
 ek chhota model jo sirf isi kaam par sikhaya gaya hai — aur wo pixel batata hai.
 
-Wohi sawal aur wohi jawab ka tareeqa jo asal computer agent mein hai (Agent S3
-ka `generate_coords`): model ko tasveer ke baad ek line, jawab mein pehle do
-adad = x, y, usi tasveer ke paimane mein jo bheji gayi.
+Sawal aur jawab ka tareeqa (Agent S3 ke `generate_coords` jaisa): model ko
+tasveer ke baad ek line, jawab mein pehle do adad = x, y, usi tasveer ke
+paimane mein jo bheji gayi.
 
 Raasta OpenAI-jaisa `/chat/completions` hai: user ki apni OpenRouter key par
 seedha OpenRouter. Ghalti ka matn angrezi mein hai — wo dimagh ko jata hai, jo
@@ -55,7 +55,7 @@ def parse_point(text: str, width: int, height: int) -> tuple[int, int]:
 
 
 def explain_status(status: int, body: str) -> AimError:
-    """OpenRouter ki rukawat -> saaf wajah (wohi matn jo asal computer agent ka hai, runner.py)."""
+    """OpenRouter ki rukawat -> saaf wajah."""
     text = body.lower()
     if any(marker in text for marker in ("key limit exceeded", "limit exceeded for this key", "key spending limit")):
         return AimError("The OpenRouter API key has reached the spending limit set on it. Raise the key's limit on openrouter.ai, or use another key.", "key_limit")

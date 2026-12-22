@@ -43,7 +43,7 @@ type PttMore = PttFullState & { shortcut?: { label?: string; code?: string; mods
 /** The four push-to-talk shortcuts as radio buttons; the chosen one is saved at once. */
 function ShortcutChoice({ state, busy, onPick }: { state: PttMore; busy: boolean; onPick: (choice: PttChoice) => void }) {
   const current = pttChoiceId(state.shortcut);
-  // On a keyboard where the key below Esc types a letter, that key is not offered (as in classic).
+  // On a keyboard where the key below Esc types a letter, that key is not offered.
   const choices = PTT_CHOICES.filter((c) => !(c.id === 'below-esc' && state.defaultBlockedBy));
   const problem = state.mode === 'ptt' ? pttProblem(state.status) : '';
   return (

@@ -3,9 +3,10 @@
  *  Desktop Manager Service (Backend)
  * ═══════════════════════════════════════════════════
  * 
- * Handles OS-level desktop automation in the Main Process.
- * Uses @jitsi/robotjs for mouse/keyboard and screenshot-desktop
- * for screen capture. Pattern mirrors browser-manager.js.
+ * The page's screenshot channel (`desktop-screenshot`) in the Main Process:
+ * desktopCapturer through screen-shots.js, screenshot-desktop as the fallback,
+ * the desktop portal on Linux. Mouse and keyboard control is not here (the
+ * engine's own screen hands do that).
  * 
  * CRITICAL: Screenshots are compressed (resized + JPEG) before
  * sending to AI to avoid token limit overflow. Raw PNGs can be

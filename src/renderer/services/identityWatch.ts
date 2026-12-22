@@ -1,4 +1,3 @@
-import { useSyncExternalStore } from 'react';
 import type { IpcClient } from './ipc';
 import { CAMERA_KEYS, cameraUses, listCameras, openCamera, pickCameras, readSavedCamera, type OpenCamera } from './camera';
 import { createPresenceReader, PRESENCE_FACES, type PresenceReader, type SeenFace } from './face/engine';
@@ -19,85 +18,6 @@ import { faceMeshAvailable } from './face/mesh';
  * went off, Jarvis locked, People or recognition went off) stops after whatever it was waiting for
  * and lets the camera go at once.
  */
-
-// ── the choice as this profile kept it ──────────────────────────────────────
-//
-// The main process now keeps the choice for each account (status `watch`, `identity:set-watch`)
-// and the app reads only that (features/people/useIdentity.ts). What an earlier version kept in
-// this browser profile is still readable here, but nothing in the app starts a look from it; an
-// interval no longer offered falls back to the default.
-
-const CAMERA_KEY = 'jarvis_identity_camera';
-const EVERY_KEY = 'jarvis_identity_camera_every';
-/**
- * Seconds between looks. The main process forgets a face after 45 s (fusion.js faceFreshMs): even
- * with one unclear look in between, the next look comes before that. First values, not measured.
- */
-export const WATCH_EVERY_CHOICES = [10, 15, 20] as const;
-export const WATCH_EVERY_DEFAULT = 20;
-
-export interface WatchSettings {
-  /** "Use the camera to see who is here". */
-  camera: boolean;
-  everySec: number;
-}
-
-/** An interval no longer offered (30, 60 from before) is the default. */
-export const watchEvery = (v: unknown): number => {
-  const n = Number(v);
-  return (WATCH_EVERY_CHOICES as readonly number[]).includes(n) ? n : WATCH_EVERY_DEFAULT;
-};
-
-function load(): WatchSettings {
-  let camera = false;
-  let everySec = WATCH_EVERY_DEFAULT;
-  try {
-    camera = localStorage.getItem(CAMERA_KEY) === '1';
-    everySec = watchEvery(localStorage.getItem(EVERY_KEY));
-  } catch {
-    /* no storage: off */
-  }
-  return { camera, everySec };
-}
-
-let settings: WatchSettings | null = null;
-const listeners = new Set<() => void>();
-
-export function watchSettings(): WatchSettings {
-  if (!settings) settings = load();
-  return settings;
-}
-
-export function saveWatchSettings(next: Partial<WatchSettings>): void {
-  const merged = { ...watchSettings(), ...next };
-  merged.everySec = watchEvery(merged.everySec);
-  settings = merged;
-  try {
-    if (merged.camera) localStorage.setItem(CAMERA_KEY, '1');
-    else localStorage.removeItem(CAMERA_KEY);
-    localStorage.setItem(EVERY_KEY, String(merged.everySec));
-  } catch {
-    /* private mode: the choice lasts for this page only */
-  }
-  listeners.forEach((fn) => fn());
-}
-
-const subscribe = (fn: () => void) => {
-  listeners.add(fn);
-  return () => {
-    listeners.delete(fn);
-  };
-};
-
-export function useWatchSettings(): WatchSettings {
-  return useSyncExternalStore(subscribe, watchSettings, watchSettings);
-}
-
-/** Tests only: read the stored choice again. */
-export function resetWatchSettingsForTests(): void {
-  settings = null;
-  listeners.forEach((fn) => fn());
-}
 
 // ── one look ────────────────────────────────────────────────────────────────
 

@@ -63,7 +63,6 @@ test('what counts as local: loopback, private, link-local, unique-local, local n
   assert.equal(localOnly.isLocalUrl('wss://example.supabase.co/realtime'), false);
   assert.equal(localOnly.isLocalUrl('file:///C:/x.html'), true);
   assert.equal(localOnly.isLocalUrl('data:text/plain,hi'), true);
-  assert.equal(localOnly.isLocalUrl('jarvis-media://x'), true);
   assert.equal(localOnly.isLocalUrl('not a url'), false);
 });
 

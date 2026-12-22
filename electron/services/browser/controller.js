@@ -483,13 +483,6 @@ function createBrowserController({ electron, getWindow = () => null, data = null
     return { ok: true, activeId: tab.id, tab: tabInfo(tab) };
   }
 
-  function reorderTabs({ workspaceId = null, ids = [] } = {}) {
-    const order = tabs.reorder(workspaceId, ids).map((t) => t.id);
-    emit('reordered', { workspaceId, order });
-    scheduleSave(workspaceId);
-    return { ok: true, order };
-  }
-
   async function navigate({ tabId, input } = {}) {
     const [tab, err] = tabOr(tabId);
     if (err) return err;
@@ -553,13 +546,6 @@ function createBrowserController({ electron, getWindow = () => null, data = null
     emit('tab-updated', { tab: tabInfo(tab), what: 'zoom' });
     return { ok: true, tabId: tab.id, zoom: next };
   });
-
-  async function screenshot({ tabId } = {}) {
-    const [tab, err] = tabOr(tabId);
-    if (err) return err;
-    if (!tab.wc || tab.wc.isDestroyed()) return refuse('not_loaded', 'That tab has no page yet.');
-    return guards.capturePng(tab.wc);
-  }
 
   // ── placement ────────────────────────────────────────────────────────────
 
@@ -693,8 +679,8 @@ function createBrowserController({ electron, getWindow = () => null, data = null
   }
 
   return {
-    on, list, newTab, closeTab, switchTab, reorderTabs, navigate, back, forward, reload, stop,
-    find, stopFind, zoom, screenshot, setView, setOverlay, resetWindow, sweepIdle, release, restore, moveWorkspace, saveTabs, clearData, answerPermission, permissions, status, shutdown,
+    on, list, newTab, closeTab, switchTab, navigate, back, forward, reload, stop,
+    find, stopFind, zoom, setView, setOverlay, resetWindow, sweepIdle, release, restore, moveWorkspace, saveTabs, clearData, answerPermission, permissions, status, shutdown,
     history, bookmarks, downloads,
     // For automation.js (same process only): the tab records and the one shown now.
     _tabs: tabs,

@@ -36,11 +36,3 @@ test('a routine run is recorded as a risky_action (no prompt text), and the chai
   assert.equal(log.verify().intact, true);
   resetDefaultLog();
 });
-
-test('computer-manager records task start and finish (never the task text)', () => {
-  const src = fs.readFileSync(path.join(__dirname, '../../electron/services/computer-manager.js'), 'utf8');
-  assert.match(src, /recordRisk\('computer', \{ what: 'task_started'/);
-  assert.match(src, /recordRisk\('computer', \{ what: 'task_finished'/);
-  const started = src.split('\n').find((l) => l.includes("what: 'task_started'"));
-  assert.ok(!/task: text|text,/.test(started), 'the task text is not logged');
-});

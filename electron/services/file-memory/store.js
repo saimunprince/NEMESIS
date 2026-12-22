@@ -17,12 +17,9 @@
 //    - New voice (Claude Agent SDK): SDK ki apni auto memory — Read / Write /
 //      Edit / Grep seedhe isi folder par (autoMemoryDirectory). Ye file us
 //      raaste mein nahi aati; sirf watcher (service.js) tabdeeli dekhta hai.
-//    - Classic voice (Gemini Live): Anthropic ka memory tool (memory_20250818)
-//      — `command()` — aur Claude Code jaisa Grep — `grep()`. Jawab hoobahoo
-//      official (official.js), aur CLI jo likhai ke baad karta hai (note par
-//      mohar, fehrist ki yaad-dihani, purani yaad ka note) wohi yahan.
-//    - Memory page aur muntaqli — hamari apni tahein; wo
-//      fehrist mein apni line khud jorte / hatate hain (AI nahi likhta).
+//    - Memory page, muntaqli aur tasveer wali yaadein (visual-memory/photos.js) —
+//      hamari apni tahein; wo fehrist mein apni line khud jorte / hatate hain
+//      (AI nahi likhta). Note par mohar CLI ki tarah (official.js).
 //
 //  Code ki apni teen hifazatein (official docs ki "security considerations"):
 //    1. Raasta: sirf /memories ke andar; "..", junction/symlink, chhupi files
@@ -52,18 +49,14 @@ const LIMITS = Object.freeze({
   segmentChars: 120,
   nameChars: 120,
   descriptionChars: 400,
-  /** Grep: lambi line ki jagah ginti (ripgrep --max-columns 500). */
-  grepColumns: 500,
 });
 
 // Windows ke mana naam / huroof. Chhupi (".") cheezein bhi rad: muntaqli ka
 // backup aur nishan wahin hain aur AI ko kabhi nahi chhoone.
 const RESERVED_NAME = /^(con|prn|aux|nul|com[0-9]|lpt[0-9])(\..*)?$/i;
 const BAD_CHARS = /[<>:"|?*\\]/;
-const COMMANDS = ['view', 'create', 'str_replace', 'insert', 'delete', 'rename'];
-// Tasveer wali yaadein (visual-memory/photos.js): tasveer SIRF app likhti hai. AI ke
-// matn wale hukm (create / str_replace / insert / rename) in files ko nahi chhoote,
-// aur talash (Grep) / view inhein matn samajh kar nahi parhte.
+// Tasveer wali yaadein (visual-memory/photos.js): tasveer SIRF app likhti hai. Memory
+// page ki matn wali likhai in files ko nahi chhooti.
 const IMAGE_FILE = /\.(jpe?g|png|webp|gif|bmp|heic)$/i;
 /** Note ke `image:` mein sirf saada naam — usi folder ki tasveer. */
 const NOTE_IMAGE_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,150}\.(jpe?g|png|webp)$/i;
@@ -82,15 +75,6 @@ const toLf = (text) => String(text ?? '').replace(/\r\n?/g, '\n');
 
 const isControl = (code) => code < 32 || (code >= 127 && code <= 159);
 
-function occurrences(haystack, needle) {
-  const at = [];
-  if (!needle) return at;
-  for (let i = haystack.indexOf(needle); i !== -1; i = haystack.indexOf(needle, i + 1)) at.push(i);
-  return at;
-}
-
-const lineOf = (text, index) => (text.slice(0, index).match(/\n/g) || []).length;
-
 /** YAML ki qeemat: "JSON quotes" ya 'single quotes' utaar kar. */
 function unquote(value) {
   const s = String(value ?? '').trim();
@@ -98,12 +82,6 @@ function unquote(value) {
     try { return String(JSON.parse(s)); } catch { /* neeche saada tareeqa */ }
   }
   return s.replace(/^(["'])(.*)\1$/, '$2');
-}
-
-/** Frontmatter ki lines ginti (`---` se `---` tak), na ho to 0. */
-function frontmatterLines(text) {
-  const m = /^---[ \t]*\n[\s\S]*?\n---[ \t]*(?:\n|$)/.exec(text);
-  return m ? (m[0].match(/\n/g) || []).length : 0;
 }
 
 /**
@@ -167,24 +145,6 @@ function writeAtomic(file, text) {
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 30 * (attempt + 1));
     }
   }
-}
-
-/** Simple glob (`*`, `?`, `{a,b}`, `**`) → RegExp. "/" na ho to sirf file ke naam se milta hai. */
-function globToRegExp(glob) {
-  let re = '';
-  for (let i = 0; i < glob.length; i += 1) {
-    const ch = glob[i];
-    if (ch === '*') {
-      if (glob[i + 1] === '*') { re += '.*'; i += 1; if (glob[i + 1] === '/') i += 1; } else re += '[^/]*';
-    } else if (ch === '?') re += '[^/]';
-    else if (ch === '{') {
-      const end = glob.indexOf('}', i);
-      if (end === -1) { re += '\\{'; continue; }
-      re += `(?:${glob.slice(i + 1, end).split(',').map((p) => p.replace(/[.+^$()|[\]\\]/g, '\\$&').replace(/\*/g, '[^/]*')).join('|')})`;
-      i = end;
-    } else re += ch.replace(/[.+^$()|[\]\\]/g, '\\$&');
-  }
-  return new RegExp(`^${re}$`, 'i');
 }
 
 // ── Asal class ──────────────────────────────────────────────────────────────
@@ -277,7 +237,7 @@ class FileMemory extends EventEmitter {
     if (!same && !under) throw new MemoryError(T.escapes(raw));
   }
 
-  // ── Notes ki fehrist (Memory page, Grep, backfill) ───────────────────────
+  // ── Notes ki fehrist (Memory page, backfill) ─────────────────────────────
 
   /** Sab notes (MEMORY.md ke siwa), naye pehle. Badli hui file hi dobara parhi jati hai. */
   scan() {
@@ -357,11 +317,6 @@ class FileMemory extends EventEmitter {
     }
     this.emit('changed', { op: 'index', path: `${VIRTUAL_ROOT}/${INDEX_FILE}` });
     return true;
-  }
-
-  /** Prompt mein jane wali fehrist — CLI ki 200 lines / 25,000 huroof hadd ke saath. */
-  promptIndex() {
-    return official.loadIndex(this.readIndex()).content;
   }
 
   /**
@@ -447,31 +402,7 @@ class FileMemory extends EventEmitter {
     return String(indexText || '').split('\n').some((line) => this._lineLinks(line, rel));
   }
 
-  // ── Darwaza: Anthropic memory tool (memory_20250818) ─────────────────────
-
-  /**
-   * @param {{ command?: string, path?: string, file_text?: string, old_str?: string, new_str?: string,
-   *   insert_line?: number, insert_text?: string, old_path?: string, new_path?: string,
-   *   view_range?: number[] }} input
-   * @param {{ sessionId?: string }} [ctx]  CLI ki tarah note par `originSessionId`
-   * @returns {Promise<{ ok: boolean, text: string, changed?: string }>}
-   */
-  command(input, ctx = {}) {
-    const args = input && typeof input === 'object' ? input : {};
-    const cmd = String(args.command || '').trim();
-    if (!COMMANDS.includes(cmd)) return Promise.resolve({ ok: false, text: T.unknownCommand(cmd || '(none)') });
-    const run = () => {
-      try {
-        return this[`_${cmd}`](args, ctx);
-      } catch (err) {
-        if (err instanceof MemoryError) return { ok: false, text: err.message };
-        this.log('error', `[FileMemory] ${cmd} failed: ${err && err.message}`);
-        return { ok: false, text: `Error: the memory could not do that right now (${err && err.code ? err.code : 'error'}). Try again in a moment.` };
-      }
-    };
-    if (cmd === 'view') return Promise.resolve(run());
-    return this._serial(run);
-  }
+  // ── Likhai ke madadgar ────────────────────────────────────────────────────
 
   _serial(fn) {
     const job = this._chain.then(fn, fn);
@@ -483,66 +414,6 @@ class FileMemory extends EventEmitter {
     try { return fs.statSync(abs); } catch { return null; }
   }
 
-  _view(args) {
-    const target = this.resolve(args.path);
-    const stat = this._stat(target.abs);
-    if (!stat) throw new MemoryError(T.notFound(target.virtual));
-
-    if (stat.isDirectory()) {
-      const lines = [`${official.formatListSize(stat.size)}\t${target.virtual}`];
-      const collect = (dirAbs, relPrefix, depth) => {
-        if (depth > 2) return;
-        let entries;
-        try { entries = fs.readdirSync(dirAbs, { withFileTypes: true }); } catch { return; }
-        entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
-        for (const entry of entries) {
-          if (entry.name.startsWith('.') || entry.name === 'node_modules' || entry.isSymbolicLink()) continue;
-          const rel = relPrefix ? `${relPrefix}/${entry.name}` : entry.name;
-          const itemStat = this._stat(path.join(dirAbs, entry.name));
-          if (!itemStat) continue;
-          if (itemStat.isDirectory()) {
-            lines.push(`${official.formatListSize(itemStat.size)}\t${target.virtual}/${rel}/`);
-            if (depth < 2) collect(path.join(dirAbs, entry.name), rel, depth + 1);
-          } else if (itemStat.isFile()) {
-            lines.push(`${official.formatListSize(itemStat.size)}\t${target.virtual}/${rel}`);
-          }
-        }
-      };
-      collect(target.abs, '', 1);
-      return { ok: true, text: `${T.dirHeader(target.virtual)}\n${lines.join('\n')}` };
-    }
-
-    if (IMAGE_FILE.test(target.abs)) {
-      // Tasveer matn nahi — us ki yaad usi naam ke .md note mein hai.
-      const note = target.virtual.replace(IMAGE_FILE, '.md');
-      return { ok: true, text: `${target.virtual} is a picture (${official.formatListSize(stat.size)}). Its memory — what it shows, who is in it, the story — is in ${note}.` };
-    }
-    const content = fs.readFileSync(target.abs, 'utf8');
-    const lines = content.split('\n');
-    if (lines.length > 1 && lines[lines.length - 1] === '') lines.pop();
-    if (lines.length > 999_999) throw new MemoryError(T.tooManyLines(target.virtual));
-    let shown = lines;
-    let start = 1;
-    if (Array.isArray(args.view_range) && args.view_range.length === 2) {
-      const [a, b] = args.view_range.map((n) => Math.trunc(Number(n)));
-      if (Number.isFinite(a) && Number.isFinite(b)) {
-        const from = Math.max(1, a) - 1;
-        shown = lines.slice(from, b === -1 ? lines.length : b);
-        start = from + 1;
-      }
-    }
-    let body = '';
-    let cut = 0;
-    for (let i = 0; i < shown.length; i += 1) {
-      const line = official.numberedLine(i + start, shown[i]);
-      if (body.length + line.length + 1 > T.viewChars && body) { cut = i + start; break; }
-      body += `${body ? '\n' : ''}${line}`;
-    }
-    if (cut) body += `\n[Truncated at line ${cut - 1} of ${lines.length} (16,000 characters) — use view_range to read the rest.]`;
-    const age = target.isIndex ? '' : official.ageNote(stat.mtimeMs, this.now());
-    return { ok: true, text: `${age}${T.fileHeader(target.virtual)}\n${body}` };
-  }
-
   /** Likhne layak file ka raasta (folder ya root nahi). */
   _fileTarget(pathArg) {
     const target = this.resolve(pathArg);
@@ -550,7 +421,7 @@ class FileMemory extends EventEmitter {
     return target;
   }
 
-  /** AI ke matn wale hukm ka nishana: tasveer ki file nahi. */
+  /** Matn wali likhai ka nishana: tasveer ki file nahi. */
   _textTarget(pathArg) {
     const target = this._fileTarget(pathArg);
     if (IMAGE_FILE.test(target.abs)) throw new MemoryError(IMAGE_ONLY_APP);
@@ -566,208 +437,6 @@ class FileMemory extends EventEmitter {
   /** CLI jo likhai par karta hai: note par mohar (MEMORY.md par nahi). */
   _prepare(target, text, ctx) {
     return target.isIndex ? text : official.stampNote(text, { sessionId: ctx && ctx.sessionId, now: this.now() });
-  }
-
-  /** CLI jo MEMORY.md ki likhai ke baad kehta hai (yaad-dihani / ghalti), jawab ke saath. */
-  _withIndexNotice(target, text) {
-    if (!target.isIndex) return text;
-    const notice = official.indexWriteNotice(this.readIndex());
-    return notice ? `${text}\n\n${notice.text}` : text;
-  }
-
-  _done(target, op, text) {
-    this.emit('changed', { op, path: target.virtual });
-    return { ok: true, text: this._withIndexNotice(target, text), changed: target.virtual };
-  }
-
-  _create(args, ctx) {
-    const target = this._textTarget(args.path);
-    if (fs.existsSync(target.abs)) throw new MemoryError(T.exists(target.virtual));
-    const text = typeof args.file_text === 'string' ? args.file_text : '';
-    this._checkSize(text, target.virtual);
-    if (this.scan().length >= LIMITS.files) throw new MemoryError('Error: the memory directory is full. Merge or delete files that are no longer relevant first.');
-    fs.mkdirSync(path.dirname(target.abs), { recursive: true });
-    writeAtomic(target.abs, this._prepare(target, text, ctx));
-    return this._done(target, 'create', T.created(target.virtual));
-  }
-
-  _readExisting(target, missing) {
-    const stat = this._stat(target.abs);
-    if (!stat || !stat.isFile()) throw new MemoryError(missing(target.virtual));
-    return fs.readFileSync(target.abs, 'utf8');
-  }
-
-  _str_replace(args, ctx) {
-    const target = this._textTarget(args.path);
-    const content = this._readExisting(target, T.fileMissing);
-    const oldStr = typeof args.old_str === 'string' ? args.old_str : '';
-    const newStr = typeof args.new_str === 'string' ? args.new_str : '';
-    const hits = occurrences(content, oldStr);
-    if (hits.length === 0) throw new MemoryError(T.noMatch(oldStr, target.virtual));
-    if (hits.length > 1) throw new MemoryError(T.manyMatches(oldStr, hits.map((i) => lineOf(content, i) + 1)));
-    const next = content.slice(0, hits[0]) + newStr + content.slice(hits[0] + oldStr.length);
-    this._checkSize(next, target.virtual);
-    const written = this._prepare(target, next, ctx);
-    writeAtomic(target.abs, written);
-    // Snippet reference handler ki tarah (badli line ke 2 upar / 2 neeche) —
-    // mohar se frontmatter ki lines barhi hon to line number usi hisaab se.
-    let changedLine = lineOf(next, hits[0]);
-    if (changedLine >= frontmatterLines(next)) changedLine += frontmatterLines(written) - frontmatterLines(next);
-    const finalLines = written.split('\n');
-    const from = Math.max(0, changedLine - 2);
-    const to = Math.min(finalLines.length, changedLine + 3);
-    const snippet = [];
-    for (let n = from + 1; n <= to; n += 1) snippet.push(official.numberedLine(n, finalLines[n - 1]));
-    return this._done(target, 'update', `${T.edited} ${T.snippetHeader}\n${snippet.join('\n')}`);
-  }
-
-  _insert(args, ctx) {
-    const target = this._textTarget(args.path);
-    const content = this._readExisting(target, T.pathMissing);
-    const lines = content.split('\n');
-    if (lines[lines.length - 1] === '') lines.pop();
-    const at = Number(args.insert_line);
-    if (!Number.isInteger(at) || at < 0 || at > lines.length) throw new MemoryError(T.badInsertLine(args.insert_line, lines.length));
-    const insertText = typeof args.insert_text === 'string' ? args.insert_text : '';
-    lines.splice(at, 0, insertText.replace(/\n+$/, ''));
-    let next = lines.join('\n');
-    if (!next.endsWith('\n')) next += '\n';
-    this._checkSize(next, target.virtual);
-    writeAtomic(target.abs, this._prepare(target, next, ctx));
-    return this._done(target, 'update', T.inserted(target.virtual));
-  }
-
-  _delete(args) {
-    const target = this.resolve(args.path);
-    if (target.isRoot) throw new MemoryError(T.cannotDeleteRoot);
-    const stat = this._stat(target.abs);
-    if (!stat) throw new MemoryError(T.pathMissing(target.virtual));
-    const image = stat.isFile() ? this._noteImage(target) : null;
-    if (stat.isDirectory()) fs.rmSync(target.abs, { recursive: true, force: true });
-    else fs.unlinkSync(target.abs);
-    // Tasveer wali yaad bhooli: us ki tasveer bhi (warna folder mein yateem tasveer rehti).
-    if (image) { try { fs.unlinkSync(image.abs); } catch { /* pehle hi gayi */ } }
-    this.emit('changed', { op: 'delete', path: target.virtual });
-    return { ok: true, text: T.deleted(target.virtual), changed: target.virtual };
-  }
-
-  _rename(args) {
-    const from = this.resolve(args.old_path);
-    const to = this.resolve(args.new_path);
-    if (from.isRoot) throw new MemoryError(T.cannotRenameRoot);
-    if (to.isRoot) throw new MemoryError(T.destinationExists(to.virtual));
-    // Tasveer ka naam note ke `image:` se bandha hai — naam badla to yaad tasveer kho deti.
-    if (IMAGE_FILE.test(from.abs) || IMAGE_FILE.test(to.abs)) throw new MemoryError(IMAGE_ONLY_APP);
-    if (!this._stat(from.abs)) throw new MemoryError(T.pathMissing(from.virtual));
-    if (this._stat(to.abs)) throw new MemoryError(T.destinationExists(to.virtual));
-    fs.mkdirSync(path.dirname(to.abs), { recursive: true });
-    fs.renameSync(from.abs, to.abs);
-    this.emit('changed', { op: 'rename', path: to.virtual, from: from.virtual });
-    return { ok: true, text: this._withIndexNotice(to, T.renamed(from.virtual, to.virtual)), changed: to.virtual };
-  }
-
-  // ── Grep (Claude Code ke Grep tool jaisa, sirf is folder mein) ────────────
-
-  /**
-   * @param {{ pattern?: string, path?: string, glob?: string, output_mode?: string,
-   *   head_limit?: number, offset?: number, context?: number, case_insensitive?: boolean }} input
-   * @returns {{ ok: boolean, text: string }}
-   */
-  grep(input = {}) {
-    try {
-      return { ok: true, text: this._grep(input || {}) };
-    } catch (err) {
-      if (err instanceof MemoryError) return { ok: false, text: err.message };
-      this.log('error', `[FileMemory] grep failed: ${err && err.message}`);
-      return { ok: false, text: 'Error: the memory search did not work right now. Try again in a moment.' };
-    }
-  }
-
-  _grep(input) {
-    let source = typeof input.pattern === 'string' ? input.pattern : '';
-    if (!source) throw new MemoryError('Error: pattern is required.');
-    let flags = 'u';
-    if (/^\(\?i\)/.test(source)) { source = source.slice(4); flags += 'i'; }
-    if (input.case_insensitive === true || input['-i'] === true) flags += flags.includes('i') ? '' : 'i';
-    let regex;
-    try {
-      regex = new RegExp(source, flags);
-    } catch {
-      // ripgrep ki kuch likhai JS ke Unicode mode mein nahi chalti — saade mode mein dobara.
-      try { regex = new RegExp(source, flags.replace('u', '')); } catch (err) {
-        throw new MemoryError(`Error: invalid regular expression: ${oneLine(err.message, 200)}`);
-      }
-    }
-    const mode = ['content', 'count', 'files_with_matches'].includes(input.output_mode) ? input.output_mode : 'files_with_matches';
-    const limitRaw = input.head_limit === undefined || input.head_limit === null ? official.grepResult.defaultLimit : Number(input.head_limit);
-    const limit = Number.isInteger(limitRaw) && limitRaw >= 0 ? limitRaw : official.grepResult.defaultLimit;
-    const offset = Number.isInteger(Number(input.offset)) && Number(input.offset) > 0 ? Number(input.offset) : 0;
-    const context = Math.max(0, Math.min(20, Math.trunc(Number(input.context ?? input['-C'] ?? 0)) || 0));
-
-    const base = this.resolve(input.path || VIRTUAL_ROOT);
-    const baseStat = this._stat(base.abs);
-    if (!baseStat) throw new MemoryError(`Path does not exist: ${base.virtual}.`);
-    let rels = [];
-    if (baseStat.isDirectory()) this._walk(base.abs, base.rel, base.rel ? base.rel.split('/').length : 0, rels, (name) => !IMAGE_FILE.test(name));
-    else rels = IMAGE_FILE.test(base.abs) ? [] : [base.rel];
-    if (typeof input.glob === 'string' && input.glob.trim()) {
-      const globs = input.glob.split(/\s+/).flatMap((g) => (g.includes('{') ? [g] : g.split(','))).filter(Boolean).map(globToRegExp);
-      rels = rels.filter((rel) => globs.some((g) => g.test(rel) || g.test(rel.split('/').pop())));
-    }
-
-    const files = [];
-    for (const rel of rels) {
-      const abs = path.join(this.dir, ...rel.split('/'));
-      let text = '';
-      try { text = toLf(fs.readFileSync(abs, 'utf8')); } catch { continue; }
-      const lines = text.split('\n');
-      if (lines.length > 1 && lines[lines.length - 1] === '') lines.pop();
-      const matched = [];
-      lines.forEach((line, i) => { regex.lastIndex = 0; if (regex.test(line)) matched.push(i); });
-      if (matched.length === 0) continue;
-      let mtimeMs = 0;
-      try { mtimeMs = fs.statSync(abs).mtimeMs; } catch { /* */ }
-      files.push({ rel, virtual: `${VIRTUAL_ROOT}/${rel}`, lines, matched, mtimeMs });
-    }
-    // Claude Code ka Grep: files naye pehle.
-    files.sort((a, b) => b.mtimeMs - a.mtimeMs || a.rel.localeCompare(b.rel));
-
-    const page = (items) => {
-      const sliced = limit === 0 ? items.slice(offset) : items.slice(offset, offset + limit);
-      const limited = limit !== 0 && items.length - offset > limit;
-      const note = limited || offset ? [limited ? `limit: ${limit}` : '', offset ? `offset: ${offset}` : ''].filter(Boolean).join(', ') : '';
-      return { sliced, note };
-    };
-
-    const G = official.grepResult;
-    if (mode === 'files_with_matches') {
-      if (files.length === 0) return G.noFiles;
-      const { sliced, note } = page(files.map((f) => f.virtual));
-      return sliced.length ? G.files(sliced, note ? `[Showing results with pagination = ${note}]` : '') : G.noFiles;
-    }
-    if (mode === 'count') {
-      const rows = files.map((f) => `${f.virtual}:${f.matched.length}`);
-      const total = files.reduce((sum, f) => sum + f.matched.length, 0);
-      const { sliced, note } = page(rows);
-      if (files.length === 0) return G.noMatches;
-      return G.count(sliced.join('\n'), total, files.length, note);
-    }
-    const out = [];
-    for (const f of files) {
-      const show = new Set();
-      for (const i of f.matched) for (let j = Math.max(0, i - context); j <= Math.min(f.lines.length - 1, i + context); j += 1) show.add(j);
-      let prev = -2;
-      for (const j of [...show].sort((a, b) => a - b)) {
-        if (context > 0 && prev >= 0 && j > prev + 1) out.push('--');
-        const line = f.lines[j];
-        const shown = line.length > LIMITS.grepColumns ? `[Omitted long line with ${f.matched.includes(j) ? 1 : 0} matches]` : line;
-        out.push(`${f.virtual}${f.matched.includes(j) ? ':' : '-'}${j + 1}${f.matched.includes(j) ? ':' : '-'}${shown}`);
-        prev = j;
-      }
-    }
-    if (out.length === 0) return G.noMatches;
-    const { sliced, note } = page(out);
-    return G.content(sliced.join('\n') || G.noMatches, note);
   }
 
   // ── Hamari tahein: muntaqli, Memory page ─────────────────────────────────
@@ -894,10 +563,8 @@ module.exports = {
   MemoryError,
   parseNote,
   writeAtomic,
-  globToRegExp,
   LIMITS,
   INDEX_FILE,
   VIRTUAL_ROOT,
-  COMMANDS,
   IMAGE_FILE,
 };

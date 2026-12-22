@@ -4,7 +4,7 @@
 // probes/macos.js. Windows: nothing is probed here (its capabilities rest on Windows APIs that are
 // always present). Pure over injected facts; live.js passes the real ones.
 
-const { probeLinux, PROBE_IDS } = require('./probes/linux');
+const { probeLinux } = require('./probes/linux');
 const { probeMacPermissions, permissionOnboardingText } = require('./probes/macos');
 
 /**
@@ -37,4 +37,4 @@ async function probeBackends(f) {
   return { environment: desc.environment, probes: {} };
 }
 
-module.exports = { probeBackends, LINUX_PROBES: PROBE_IDS };
+module.exports = { probeBackends };

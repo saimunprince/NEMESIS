@@ -91,11 +91,6 @@ function relocateVenvStatus(venvRoot, label) {
     }
 }
 
-/** Purana jawab (true/false) — `relocateVenvStatus` ka 'ok'. */
-function relocateVenv(venvRoot, label) {
-    return relocateVenvStatus(venvRoot, label) === 'ok';
-}
-
 // Jis venv ka pyvenv.cfg is session mein likha na ja saka, uska faisla yaad: har
 // status poll par dobara nakaam likhai aur log ki line nahi.
 const launcherFallbacks = new Map();
@@ -230,4 +225,4 @@ function pythonSpawnEnv(baseEnv, launch) {
     return { ...env, ...((launch && launch.env) || {}) };
 }
 
-module.exports = { findPythonRuntimeRoot, pythonHomeDir, relocateVenv, relocateVenvStatus, venvLaunch, pythonSpawnEnv, standInVenv, standInBase };
+module.exports = { venvLaunch, pythonSpawnEnv, standInVenv, standInBase };

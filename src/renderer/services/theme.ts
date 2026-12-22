@@ -3,8 +3,7 @@ import type { CoreState } from '../state/coreState';
 /**
  * Colour themes of the interface.
  *
- * The choice is kept under the same local-storage key, with the same ids, as the classic
- * interface's Theme menu, so a theme picked in one interface is the theme of the other.
+ * The choice is kept in local storage (`jarvis_hud_theme`).
  * `html[data-theme="…"]` lets styles/themes.css swap the colour variables; the default theme sets
  * no attribute, so it is exactly the look app.css gives. Other open windows of the app (floating
  * Jarvis, info panels, wallpaper) follow through the browser's `storage` event; things drawn on a
@@ -12,7 +11,6 @@ import type { CoreState } from '../state/coreState';
  */
 export type ThemeId = 'default' | 'hacker' | 'cyberpunk' | 'danger';
 
-/** The classic interface's key. */
 export const THEME_KEY = 'jarvis_hud_theme';
 export const THEME_EVENT = 'nx:theme';
 
@@ -242,8 +240,7 @@ function showAccent(root: HTMLElement, rgb: Rgb | null): void {
 }
 
 /**
- * Show the saved theme and keep following it when another window (or the classic interface in
- * one) changes it. Called once per page; returns a function that stops following.
+ * Show the saved theme and keep following it when another window changes it. Called once per page; returns a function that stops following.
  */
 export function initTheme(): () => void {
   applyTheme();

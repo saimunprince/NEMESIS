@@ -75,7 +75,7 @@ class AgentConfig:
     # (app_memory.py, round trip through the main process). The New lane has memory through the renderer.
     app_memory: bool = False
     # Dimagh ka text seedha awaaz banta hai (New). False = Classic ka kaam (work.py):
-    # text ek report hai jo Gemini Live user ko sunata hai — "pehle bolo" aur "lamba
+    # text ek report hai jo page par dikhti hai — "pehle bolo" aur "lamba
     # kaam chup" ke awaaz wale pehre yahan nahi lagte.
     voice: bool = True
     # Notebook disk par likhi jaye (SDK ka session, resume ke liye). False = sirf is

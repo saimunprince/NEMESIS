@@ -19,7 +19,7 @@ class VisualPart {
   // ── Visual Hub ka drawer (engine visual.py — wohi Claude Agent SDK dimagh) ──
 
   /**
-   * Visual Hub ka HTML page user ke APNE dimagh par: wohi raasta jo Classic ke
+   * Visual Hub ka HTML page user ke APNE dimagh par: wohi raasta jo work desk ke
    * kaam ka hai — Jarvis Cloud, apni Claude / OpenRouter key, ya muft Gemini key.
    * Drawer ke paas koi tool nahi (engine `tools=[]`), wo sirf likhta hai.
    * Foran lautta hai; lafz `voice-beta:visual` par aate hain. Kabhi throw nahi karta.
@@ -47,7 +47,7 @@ class VisualPart {
         if (opened.cloud.brain_provider !== 'anthropic') return { ok: false, code: 'cloud_no_agent' };
         cloud = opened.cloud;
       }
-      // Wohi config jo Classic ke kaam ko jata hai — kirdar / yaadash ke baghair, aur
+      // Wohi config jo work desk ke kaam ko jata hai — kirdar / yaadash ke baghair, aur
       // Gemini ki chabi sirf tab jab dimagh khud Gemini ho.
       const payload = this._enginePayload(config, null, cloud, null);
       if (payload.keys) {
@@ -122,7 +122,7 @@ class VisualPart {
   }
 
   /**
-   * Drawer kis raaste par chalega, ya kyun nahi. Wohi raaste jo Classic ke kaam ke
+   * Drawer kis raaste par chalega, ya kyun nahi. Wohi raaste jo work desk ke kaam ke
    * hain (_workRoute) — drawer bhi Claude Code harness hi hai, bas bina tools ke.
    */
   _visualRoute(config) {

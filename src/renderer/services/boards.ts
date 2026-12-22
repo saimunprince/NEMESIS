@@ -51,7 +51,6 @@ export interface BoardPort {
   inUse: boolean;
 }
 
-export type BoardsFail = { ok: false; code: string; message?: string };
 export type BoardsEvent = { type: 'changed' } | { type: 'reading'; id: string; readings: Record<string, number | boolean | null>; at: number };
 
 export const boardsStatus = (ipc: IpcClient) => ipc.invoke('boards:status');

@@ -105,17 +105,13 @@ class PrivacyTests(unittest.TestCase):
         self.assertEqual(image.getpixel((25, 20)), (0, 0, 0))
         self.assertEqual(image.getpixel((80, 20)), (255, 255, 255))
 
-    def test_rule_matches_the_app_and_the_computer_agent(self) -> None:
+    def test_rule_matches_the_app(self) -> None:
         root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
         with open(os.path.join(root, "electron", "services", "awareness-timeline.js"), encoding="utf-8") as fh:
             js = fh.read()
         for app in desktop.PRIVATE_APPS:
             self.assertIn(f"'{app}'", js)
         self.assertIn("inprivate|incognito|private browsing|private window", js)
-        with open(os.path.join(root, "jarvis-computer", "desktop_layout.py"), encoding="utf-8") as fh:
-            py = fh.read()
-        for app in desktop.PRIVATE_APPS:
-            self.assertIn(f'"{app}"', py)
 
 
 # ── ScreenTools over a stand-in for the hands ────────────────────────────────

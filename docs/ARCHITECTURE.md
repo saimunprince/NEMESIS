@@ -9,10 +9,10 @@ State of 8 December 2026. Updated 14 December 2026 for the removal of the classi
 | Process | Code | Talks to |
 |---|---|---|
 | Electron main | `electron/main.js`, `electron/main/`, `electron/services/` | everything below |
-| Renderer | `src/renderer/` (React, TypeScript, Vite), built to `dist/next/`. The earlier compiled bundle ("classic") was removed on 14 Dec 2026 | main over IPC (allowlist in `electron/preload.js`; `node tools/check-ipc.js` counts it: 296 channels, all handled, at `edb84bb`; how it went from 367 to 266 to 296 is in `MASTER_IMPLEMENTATION_STATUS.md`, "IPC count") |
+| Renderer | `src/renderer/` (React, TypeScript, Vite), built to `dist/next/`. The earlier compiled bundle ("classic") was removed on 14 Dec 2026 | main over IPC (allowlist in `electron/preload.js`; `node tools/check-ipc.js` counts it: 422 channels, all handled, after the production cleanup of 22 Dec 2026; how it went from 367 to 266 to 296 by 19 Dec is in `history/MASTER_IMPLEMENTATION_STATUS.md`, "IPC count") |
 | Voice engine | `jarvis-voice/` (Python, FastAPI on 127.0.0.1, random port, per-launch token held by main) | model providers, main (stdout events) |
 | Agent brain | Claude Code CLI started by the Claude Agent SDK inside the engine | the chosen provider |
-| Computer sidecar | `jarvis-computer/` (Python, NDJSON over stdin / stdout). At `edb84bb` main creates it but nothing calls `ComputerManager.runTask()` since `computer:run` was removed (`c82827e`), so it never runs a task (19 Dec 2026, `MASTER_IMPLEMENTATION_STATUS.md` "IPC count") | main |
+| Computer sidecar | `jarvis-computer/` (Python, NDJSON over stdin / stdout). Not started by the app: `computer:run` was removed on 14 Dec 2026 (`c82827e`) and its Electron manager (`computer-manager.js`) on 22 Dec 2026. The app uses only `overlay_hud.py` from this folder (the screen HUD, `computer-overlay.js`) | — |
 | Wake word | `wake_word_bg.py` (Python, JSON lines on stdout) | main |
 | Phone page | `phone/` (hosted PWA) | Supabase, WebRTC to the PC |
 | Account and licence | `electron/services/billing.js`, `app-config.js`, cloud account (all in main); `src/renderer/features/billing` | the owner's Supabase (`supabase/billing.sql`): lifetime licence bought by manual payment, approved by the owner; the app is free unless the owner sets `licence_required` |
@@ -24,14 +24,14 @@ Every child process ends when the app does: the engine and the wake word listene
 | Stage in the target architecture | Where it is today |
 |---|---|
 | Input: voice, text, screen, image | Voice: `pipeline.py`, `ears.py`, `turns.py` (engine); the page sends the microphone to the engine over loopback WebRTC. Text: typed chat goes over the same connection's data channel; a typed job on the work desk goes through main (`voice-beta:work-task`). Screen and images: `screen.py`, Visual Hub. Gemini Live inside the page was removed on 14 Dec 2026 |
-| Intent detection | none as a separate stage: the brain decides. Gap F-2 in `REPOSITORY_AUDIT.md` |
+| Intent detection | none as a separate stage: the brain decides. Gap F-2 in `history/REPOSITORY_AUDIT.md` |
 | Orchestrator | `agent.py` (`AgentBrain`), `work.py` (the work desk; its run mode is still named "Classic" in the engine code, `voice=False`: the brain's text is not spoken. This is not the removed classic interface), `tasks/runner.py` (background). Since 19 Dec 2026 (`e4e4b82`) `agent.py` holds `AgentBrain` and its parts are in `agent_*.py` (`agent_sdk`, `agent_stream`, `agent_voice`, `agent_typed`, `agent_runs`, `agent_gate`, `agent_config`, …) |
 | Context and memory | `electron/services/memory/` (SQLite, FTS5, embeddings, recall agent), `file-memory/`, `app_memory.py`, `lean.py` (small-context trimming) |
 | Model router | `brain_ladder.py` (fallback ladder, `route()` by kind of work), `provider_health.py`, `providers.py`, `model_catalog.py`, `gemini_relay.py` |
 | Planning and tool choice | the brain with the engine's in-process MCP servers (`jarvis`, `computer`, `life`, `phone`, `self`, `undo`, `research`, `browser`, `tasks`) |
 | Permission gateway | engine: `safety.py`, `approval.py`, `taint.py`, `skill_perms.py` (every tool call passes a fail-closed hook). Main: `fs-policy.js`, `url-guard.js`, `main/ipc/channel-checks.js`; `command-policy.js` (now only for the command line of a local MCP connector) and `safe-fetch.js` (page watch, calendar links). `process-policy.js` was removed on 14 Dec 2026 with the channel it served |
 | Execution | engine tools; `bridge.py` (tools that run in the page); screen work on the engine's `computer` server: `screen.py` / `hands.py` (pixels, UI Automation by name), since 19 Dec 2026 also `windows_tools.py` (windows, `launch_app`) and `vision/` (`read_screen_text`, `wait_for_screen_change`, flag `live_vision`); `jarvis-computer` (UI Automation first, pixels second; constructed but not reachable since the classic UI went, THREAT_MODEL B8); `web-agent.js` (browser) |
-| Verification | `honesty.py` (a claimed action with no tool call is replaced); engine screen work: `action_checks.py` through `screen.py` (fresh screen, focus, password box, re-find before `click_element`, no visible change, a screen that never settles; since 19 Dec 2026); the sidecar's `action_safety.py` (same idea, sidecar only); task evidence in `tasks/store` |
+| Verification | `honesty.py` (a claimed action with no tool call is replaced); engine screen work: `action_checks.py` through `screen.py` (fresh screen, focus, password box, re-find before `click_element`, no visible change, a screen that never settles; since 19 Dec 2026); task evidence in `tasks/store` |
 | Response | TTS (`tts_gemini.py`, `offline_voice.py`) and the chat views |
 
 ## Target layout against the repository
@@ -48,7 +48,7 @@ The brief sketches `electron/{main,ipc,preload,security,services}`, `engines/{br
 | `engines/vision`, `engines/computer` | `jarvis-computer/`, `screen.py`, `visual.py` | one screen-control stack (A-3) |
 | `packages/providers`, `memory`, `agents`, `automation`, `skills`, `security` | modules listed in the table above | no move planned |
 | `integrations/` | user-added MCP connectors since 9 Dec 2026: `electron/services/mcp/connectors.js`, `electron/main/ipc/connectors-handlers.js`, `jarvis_voice/connectors.py`, Settings › Connectors | no move planned |
-| `benchmarks/` | `jarvis-computer/bench`, `tools/voice-bench`, `tests/node/memory-bench.test.js` | no move planned |
+| `benchmarks/` | `tools/voice-bench`, `tests/node/memory-bench.test.js` | no move planned |
 
 ## Rules that hold today
 
@@ -59,4 +59,4 @@ The brief sketches `electron/{main,ipc,preload,security,services}`, `engines/{br
 
 ## Emergency stop (19 Dec 2026, desktop-agent wave 1)
 
-Every stop source calls `electron/services/emergency-stop.js` `stopAll(reason)`: Ctrl+Alt+Esc (registered while the engine has screen hands or a sidecar task runs), the screen HUD's Esc and Stop (`computer-overlay.js` `onStop`), the floating window's Stop (`presence:command` `stop-work` from that window), and a stop started in the engine (`screen` event, phase `stop_all`). `stopAll` reaches, once each and in parallel with an 8 s limit per part: the engine (`voice-beta/screen.js` → `POST /beta/stop-all` → `jarvis_voice/stop_all.py`: the hands are latched until the user's next turn, live-vision watches end, open approval questions are answered no, screen-holding tasks stop, the conversation's work and the work desks stop), the sidecar (`ComputerManager.stop()` when a task runs) and the app's own open questions. It writes one security-log entry (`risky_action`, area `emergency_stop`) and sends `emergency-stop:event` to the page.
+Every stop source calls `electron/services/emergency-stop.js` `stopAll(reason)`: Ctrl+Alt+Esc (registered while the engine has screen hands or a teach-by-showing recording runs), the screen HUD's Esc and Stop (`computer-overlay.js` `onStop`), the floating window's Stop (`presence:command` `stop-work` from that window), and a stop started in the engine (`screen` event, phase `stop_all`). `stopAll` reaches, once each and in parallel with an 8 s limit per part: the engine (`voice-beta/screen.js` → `POST /beta/stop-all` → `jarvis_voice/stop_all.py`: the hands are latched until the user's next turn, live-vision watches end, open approval questions are answered no, screen-holding tasks stop, the conversation's work and the work desks stop) and the app's own open questions. It writes one security-log entry (`risky_action`, area `emergency_stop`) and sends `emergency-stop:event` to the page.

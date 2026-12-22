@@ -19,7 +19,7 @@ function overlayWith({ locked = false } = {}) {
     lookSign: { setSteady() {} },
     isLocked: () => state.locked,
     spawnProcess: () => fakeChild,
-    runtime: { resolveLaunch: () => ({ python: 'py', env: {} }), resolveRunnerScript: () => path.join('x', 'runner.py') },
+    runtime: { resolveLaunch: () => ({ python: 'py', env: {} }), resolveOverlayScript: () => path.join('x', 'overlay_hud.py') },
   });
   let spawned = 0;
   overlay._ensureProcess = function () { if (!this.child) { spawned += 1; this.child = fakeChild; this.ready = true; } };

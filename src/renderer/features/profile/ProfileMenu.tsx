@@ -21,7 +21,7 @@ type Read<T> = { kind: 'asking' } | { kind: 'none' } | { kind: 'ready'; value: T
 const ASKING = { kind: 'asking' } as const;
 const NONE = { kind: 'none' } as const;
 
-// 'auth-get-profile' and 'auth-get-stored' are on the preload's list but not in types/ipc.ts yet.
+// 'auth-get-profile' is read as plain unknown: this file checks the answer's shape itself.
 const ask = (ipc: IpcClient, channel: string): Promise<unknown> => (ipc.invoke as unknown as (c: string) => Promise<unknown>)(channel);
 
 export interface ProfileMenuProps {
@@ -36,16 +36,16 @@ export interface ProfileMenuProps {
   settingsOpen?: boolean;
   /**
    * BILLING SLOT: whatever is passed here (the billing feature's "Manage billing" button) is drawn
-   * directly under the name and state header, where the classic panel has it. Nothing is drawn without it.
+   * directly under the name and state header. Nothing is drawn without it.
    */
   billing?: ReactNode;
 }
 
 /**
- * The profile button at the right of the top bar and its panel, as the classic interface has it:
+ * The profile button at the right of the top bar and its panel:
  * the account picture (else the first letter of the saved name, else a plain person icon), the
  * name and the access state, then one card per group with the real controls. The cards are the
- * Settings sections themselves, so a value changed here is the value Settings and classic show.
+ * Settings sections themselves, so a value changed here is the value Settings shows.
  */
 export function ProfileMenu({ ipc, onSettings, onStatus, conversationLive, settingsOpen = false, billing }: ProfileMenuProps) {
   const [open, setOpen] = useState(false);
@@ -196,7 +196,7 @@ function Avatar({ name, photo, big }: { name: string; photo: string; big?: boole
   );
 }
 
-/** The cards, in the order the classic panel has them. Mounted only while the panel is open, so each reads fresh. */
+/** The cards, in their fixed order. Mounted only while the panel is open, so each reads fresh. */
 function Cards({ ipc, conversationLive, onStatus }: Pick<ProfileMenuProps, 'ipc' | 'conversationLive' | 'onStatus'>) {
   // One copy of the voice settings for the safety, voice and brain cards.
   const voice = useVoiceConfig(ipc);

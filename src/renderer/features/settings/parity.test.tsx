@@ -34,7 +34,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe('settings the classic interface had', () => {
+describe('settings sections', () => {
   it('thinking level is saved to the engine settings', async () => {
     const { invoke, user } = setup('brain');
     await user.click(await screen.findByRole('radio', { name: 'High' }));

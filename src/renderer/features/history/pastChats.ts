@@ -1,6 +1,6 @@
 /**
- * Earlier chats: the app's chat file (electron/services/chat-store.js, userData/chats.json), as the
- * classic interface wrote it. Read through load-chats; a delete writes the list back through
+ * Earlier chats: the app's chat file (electron/services/chat-store.js, userData/chats.json).
+ * Read through load-chats; a delete writes the list back through
  * save-chats without the one chat, after reading the file again so nothing newer is lost.
  */
 import type { IpcClient } from '../../services/ipc';

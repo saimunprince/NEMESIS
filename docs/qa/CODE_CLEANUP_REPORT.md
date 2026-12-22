@@ -1,205 +1,196 @@
-# Code cleanup report (candidates only)
+# Code cleanup report
 
-Status: refreshed on 22 Dec 2026 for the final QA mission (phases 1-2). **Nothing was removed or
-changed.** Every row is a candidate with its proof and a confidence. Deleting anything needs a separate,
-reviewed change with the test suites run.
+Status: **cleanup done, 22 Dec 2026** (worktree `NEMESIS-clean`, branch `cleanup`, from `main`
+`b4e44d5`; not committed when this was written). The owner's order of 22 Dec 2026: production level,
+nothing extra, no leftovers of the classic interface, no dead code. That order approved every
+removal below, including the rows this report had marked "owner call".
 
-- Read at: worktree `NEMESIS-qa`, branch `final-qa`, from `main` `123d69d` (22 Dec 2026).
-- The first draft (19 Dec) read `6507845`. Every 19 Dec row was re-checked; the "22 Dec" column says
-  whether it still stands. The waves that were pending then (desktop agent wave 2, Roamies) are merged,
-  so the "RECHECK AFTER MERGE" marks are resolved below.
-- Evidence (commands and outputs): `docs/qa/TEST_EVIDENCE/inventory-scans-2026-12-22.md`.
-- Confidence: **High** = zero users found by two independent searches and the reason is understood.
-  **Medium** = zero static users, but a dynamic use (name built at run time, another process, owner
-  intent) cannot be ruled out by reading. **Low** = suspicion only.
+The candidate list was first written on 19 Dec and refreshed on 22 Dec for the final QA mission
+(read at `123d69d`; evidence: `docs/qa/TEST_EVIDENCE/inventory-scans-2026-12-22.md`). In the cleanup
+every row was checked again against the tree before anything was removed: the quoted name, channel
+or path was searched in `electron/`, `src/`, `jarvis-voice/`, `jarvis-computer/`, `tools/`, `tests/`,
+`package.json` scripts, `electron-builder.yml` and the Vite config. Tests that only tested removed
+code went with it; tests of live code were not weakened. No safety gate or its tests were touched
+(approvals, action checks, taint gate SA-02, upload approval SA-04, deny lists and command policy,
+password refusal, emergency stop, user-takeover halt, People rules, local-only, device trust, the F4
+key gate, `update-signature.js`, honesty guard, `verify_done`).
+
+Outcome words: **Removed** (gone from the tree), **Fixed** (a bug or a wrong comment or document,
+fixed before or during the cleanup), **Kept** (still there, with the reason), **Excluded** (stays in
+the repository for development, no longer in the installer), **Moved**.
 
 ## For the owner, in short
 
-- **Safe to remove after one review and a test run** (High): 4 unused runtime packages in `package.json`,
-  unused files in `dist/` and two builder filters (about 23 MB of unused recordings, music, fonts and videos,
-  and about 6 MB of engine tests that ship in the installer), a handful of functions nobody calls
-  (DC-03, DC-04, DC-08, DC-14, DC-17, DC-19, DC-21).
-- **Needs your decision first**: retiring the old computer sidecar (DC-01, about 2,700 lines plus a Python
-  runtime), the in-app browser window that the new Jarvis Browser replaces (DC-02), the memory entity
-  channels (DC-05), the bundled videos (AS-04), old classic-interface data reads (DC-16).
-- **Not cleanup, but found during the search**: the push-to-talk key bug (BUG-01) and the wake word that
-  ignores Local-only (BUG-06). These are behaviour bugs, listed so nobody deletes the code around them by
-  mistake.
+- 256 files were deleted and about 22,000 lines left the tree: the old Agent S3 computer sidecar
+  and its tests, the in-app browser window, 11 IPC channels and the page events nobody listened to,
+  the classic interface's leftover data writes and comments, four unused packages, about 23 MB of
+  unused recordings, music, fonts and videos, and the old screen benchmark.
+- The installer no longer carries the engine tests, test caches, requirement files, `*.test.*` files
+  or the test-only platform adapter. `tools/check-package.js` now fails a build that ships engine
+  tests.
+- Repository: the research notes and reports moved under `docs/research/`; eleven old status,
+  roadmap and audit files (and the benchmark record) moved to `docs/history/`; `docs/qa/` is the
+  current state. README describes only what exists.
+- Kept on purpose: `update-signature.js` (the gate a future updater must use), the test-only platform
+  adapter (tests use it; it no longer ships), `supabase/` and `examples/` (both live),
+  `google-cloud-speech` (Pipecat needs it).
 
-## 1. How the search was done
+## Results of the suites after the cleanup (22 Dec 2026, Windows 11, this worktree)
 
-All scans were read-only scripts run from a scratch folder against the worktree. They are regex based,
-not a type checker; misses are possible where names are built at run time. The scripts and their full
-output are in the evidence file.
-
-| Scan | Method |
-|---|---|
-| A. IPC callers and events | Every channel in the preload allowlist searched as a quoted string in non-test `src/renderer` files (not `types/ipc.ts`); every `.send(` / `broadcast(` event in `electron/` searched for a listener. Plus `node tools/check-ipc.js`: `allowlist 433 · handled 433 · owed 0 · unreachable 0`. |
-| B. Unreachable files | Renderer: `import` / `export from` / `import()` graph from `src/renderer/main.tsx`. Electron: `require()` graph from `electron/main.js` + `electron/preload.js` (directories resolved to `index.js`). |
-| C. Unused exports | Electron `module.exports` names and renderer `export` names searched as whole words in every other file, split production / test; then narrowed to names that are not used even inside their own file. |
-| D. UI controls | 903 interactive JSX elements (buttons, inputs, selects, switches, menu items, chips) in `src/renderer/**/*.tsx` checked for any `on…=` handler, `href`, `type="submit"` or `disabled`; the 31 flagged were read one by one. |
-| E. Dependencies | Each `package.json` dependency searched as `require` / `import` / `from` in `electron/`, `src/`, `tools/`, `tests/`. Python: each pin in `jarvis-voice/requirements.txt` checked with `importlib.metadata` in `voice-runtime/venv` for "who requires it", then the top-level ones grepped for an import in `jarvis_voice/` and `server.py`. `jarvis-computer/requirements.txt` grepped per file. |
-| F. Stale doc paths | Every `electron/…`, `src/…`, `tools/…`, `tests/…`, `jarvis-voice/…` path in `docs/*.md` and `README.md` checked for existence. |
-
-## 2. Possible bugs found during the search (not cleanup)
-
-| ID | Finding | Proof | 22 Dec | Confidence |
-|---|---|---|---|---|
-| BUG-01 | **The global push-to-talk key reaches nothing.** `push-to-talk.js` `_emit()` sends `press` / `hold` / `release` / `tap` only as the page event `ptt:event`; no page code listens. The listener left with the classic page (`6d56822`). The on-screen hold button and the floating window call `voiceSession.talk()` directly and still work. | `electron/services/push-to-talk.js:504-510`; grep `ptt:event` in `src/renderer`: no match, not even in `types/ipc.ts`; the page hears `ptt:state` only (`features/settings/VoiceSection.tsx:88`) | **Still open** | High (by reading; a hand test on Windows confirms) |
-| BUG-02 | `ptt:recording` has a handler, no sender (Settings now offers fixed choices). | scan A | Still | High |
-| BUG-03 | `emergency-stop:event` had no page listener. | scan A | **Partly fixed**: `features/status/StatusPage.tsx:222` re-reads the stop key row on it; Home still shows nothing | High |
-| BUG-04 | `file-memory:changed`, `visual-memory:face-changed` broadcast, no page listener: the Memory page does not refresh when the brain writes memory files. | `electron/main/ipc/file-memory-handlers.js:30`, `visual-memory-handlers.js:85`; scan A | Still | Medium |
-| BUG-05 | **New.** Jarvis Browser settings (keep logins, record history, search engine, downloads folder), the downloads list and cancel, tab reorder, page screenshot and the automation status have handlers but no page control. History is recorded by default and can only be cleared, not switched off. | `electron/main/ipc/browser-handlers.js:73-111`; `electron/services/browser/settings.js` `DEFAULTS` (`recordHistory: true`); scan A lists the 7 channels | New | High |
-| BUG-06 | **New in this report (was inventory item 15).** With the wake word on and no offline wake model, `wake_word_bg.py` runs `--mode online` and sends microphone audio to Google (`recognize_google`); nothing checks Local-only. | `electron/main.js:858-871`, `wake_word_bg.py:607` | Still open | High |
-
-## 3. Dead or unreachable code
-
-### 3.1 The 19 Dec candidates, re-checked
-
-| ID | Candidate | 22 Dec | Proof today | Confidence | Note |
-|---|---|---|---|---|---|
-| DC-01 | Agent S3 computer sidecar task path: `ComputerManager.runTask()`, `configure()`, task / restart machinery (`electron/services/computer-manager.js`, 1081 lines), `jarvis-computer/runner.py` (1607), `action_guard.py`, `x11_auth.py`, `wayland_input.py`, the `computer:event` page event | **Still dead** | `runTask(` has no caller in `electron/`; `ComputerManager` built with `prewarm:false` (`electron/main.js:1417`); `computer:event` has no listener (scan A) | High | Owner call. `docs/INTELLIGENCE_UPGRADE_PLAN.md` section 4 also lists it for removal. Keep the parts still used: `overlay_hud.py`, `overlay_marks.py`, `esc_guard.py`, `desktop_layout.py`, `jarvis_overlay.py`, `linux_windows.py` (awareness, `awareness-manager.js:382`), `screen_link.py`, `portal_*.py`, `action_safety.py` (mirrored), `computer-overlay.js`, `computer-runtime.js`. |
-| DC-02 | In-app browser window: `open-neural-browser`, `openNeuralBrowser()`, `features/windows/BrowserWindowPage.tsx`, `mode=browser` route | Still dead | no page caller (scan A) | High | The Jarvis Browser panel (workspace hub) now does this job. Owner call, but the case for removal is stronger than on 19 Dec. |
-| DC-03 | `main-window-close` page event | Still | `electron/main.js:566`, no listener (scan A) | High | |
-| DC-04 | Preload extras `onUpdateLog`, `onUpdateStatus`, `setZoomFactor`, `getZoomFactor`, `launch.quiet` | Still | `electron/preload.js:476-482,496`; no use in `src/renderer` | High | Shrinks the page's API surface. |
-| DC-05 | `memory:entities` / `memory:entity` IPC and service methods | Still | no page caller (scan A); tests only | Medium | Decide: build the entity view or drop the channels. |
-| DC-06 | `ptt:recording` handler | Still | BUG-02 | High | |
-| DC-07 | `platform-utils.js` unused functions | **File deleted** (`7852d20`). But two of its dead functions **moved** with it: see DC-21 | - | - | |
-| DC-08 | `relocateVenv()` (`python-runtime.js`), `getJarvisMemoryDir()` (`main/bootstrap/jarvis-bootstrap.js`) | Still | scan C: definition + export only | High | |
-| DC-09 | Exports used only by tests (`validate.js` `base64Arg`, `looksCatastrophic`; `command-policy.js` `normalizeCommand`; `linux-desktop.js` `pickActive`; `web-safety.js` `consequenceOf`) | Not re-checked one by one | scan C output lists test-only exports | Medium | Read each before deciding. |
-| DC-10 | Unused exported constants (`main.js` `LOG_FILE`, `backends.js` `LINUX_PROBES`, `official.js` `CLI_VERSION`, `mcp/protocol.js` `SUPPORTED_VERSIONS`, `media-finder.js` `EMBED_ORIGINS`, `lexicon.js` `GROUP_COUNT`, `supervisor.js` `SUPERVISOR_DEFAULTS`, `photos.js` `IMAGE_EXT`, `web-search.js` `_forgetAll`, `world-feed.js` `_internals`) | Still (all 10 again in scan C) | scan C | Medium | Only the `export` is unused for most; lowest value. |
-| DC-11 | `fs-policy.js` write and delete modes | Not re-checked | - | Medium | |
-| DC-12 | `voice-beta/screen.js` `onComputerEvent()` | Goes with DC-01 | - | High | |
-| DC-13 | `services/identityWatch.ts` `useWatchSettings` and the local watch keys | Still | scan C: `useWatchSettings` no user at all | High | |
-| DC-14 | Renderer exports used by nothing (`WheelItem`, `SoulDone`, `resetLogsForTests`) | Still | scan C | High | Trivial. |
-| DC-15 | Renderer exports used only by tests | Not re-checked one by one | scan C | Low | Mostly deliberate test seams. |
-| DC-16 | Page reads of keys only the classic interface wrote | Not re-checked | - | Low | Owner call (old users' data). |
-
-### 3.2 New candidates (22 Dec)
-
-| ID | Candidate | Proof | Confidence | Note |
-|---|---|---|---|---|
-| DC-17 | `electron/services/geo/index.js` (a barrel that re-exports `service`, `provider`, `tile-protocol`) | scan B: not reached from `main.js`; no `require` of it anywhere, tests and tools included (`geo-handlers.js:37` and `main.js:122,2486` require the files directly) | High | |
-| DC-18 | `src/renderer/features/geomap/index.ts` (barrel) | scan B: not reached from `main.tsx`; only `geomap.test.tsx` and `panels/wiring.test.tsx` import it | Medium | A test convenience; keep or point the tests at the files. |
-| DC-19 | `browserSlot` placeholder in `features/workspaces/panels/PendingPanel.tsx:24` | scan C: exported, no user (the real browser panel registers its own) | High | Check whether a `map` placeholder is still needed for old saved hubs before removing `PendingPanel` itself. |
-| DC-20 | 7 Jarvis Browser channels with no page caller: `browser:automation-status`, `browser:download-cancel`, `browser:downloads`, `browser:reorder-tabs`, `browser:screenshot`, `browser:settings-get`, `browser:settings-set` | scan A | High that the page does not call them | **Not dead by intent**: the main side is built, the page side is not (BUG-05). Decide: build the controls, or drop the channels to shrink the surface. |
-| DC-21 | `electron/platform/adapters/macos/windows.js` `macListWindows` (lines 63-90); `electron/platform/paths.js` `findBundledChromium` (52) and `chromiumCandidateSubpaths` (37, used only by `findBundledChromium`) | scan C: definition + export only, no user anywhere (the same functions were dead in `platform-utils.js`, DC-07, and moved with the file). Keep `execPromise`: `macGetActiveWindow` uses it (line 44); only its export is unused | High | |
-| DC-22 | `electron/services/update-signature.js` (R18 signed updates) | scan B: only `tests/node/update-signature.test.js` requires it | High that it is unused | **Keep**: the gate any future updater must use (`docs/ROAMIES_IDEAS_PLAN.md` R18). Listed only. |
-| DC-23 | `electron/main/ipc/skills-handlers.js` `setSkillInstallConfirm` | scan C: no user, not even tests | High | A test seam nobody uses; the native confirm stays the default. |
-| DC-24 | `electron/services/safety/index.js` `readMode`; `electron/services/web-agent.js` `WebAgentError` export | scan C: definition + export only | Medium | |
-| DC-25 | Renderer exports with no user at all: `services/geo.ts` `geoGeocode`, `services/boards.ts` `BoardsFail`, `services/notesFolder.ts` `DEFAULT_READ_ONLY`, `services/recast.ts` `RECAST_FX_MS`, `services/consoleLog.ts` `resetConsoleForTests` | scan C | High | Trivial. `geoGeocode` has a working main handler (`geo:geocode`); the page uses `geo:search` instead. |
-
-## 4. Unused shipped assets
-
-| ID | Candidate | 22 Dec | Proof | Size | Confidence |
-|---|---|---|---|---|---|
-| AS-01 | `dist/onboarding/voice/*.mp3` (149 files) | Still | no reference to `onboarding/voice` in `src/renderer` or `electron/` | 7.8 MB | High |
-| AS-02 | `dist/onboarding/music/`, `dist/onboarding/memory/` | Still | no reference | 3.7 MB + 0.3 MB | High |
-| AS-03 | 45 of 57 `dist/tour/voice/*.mp3` | Still 57 files; `features/explore/script.ts` names 12 clips | read | 2.7 MB | High |
-| AS-04 | `videos/*.mp4`, the `jarvis-media://` protocol (`electron/main.js:120,697-698,2485`) and the `/videos/` route (`static-server.js:33-36`) | Still | no page code requests them | 8.2 MB | Medium-High (remove the three together, update `static-server-range.test.js` and `local-only.js:41`) |
-| AS-05 | `dist/facelock/fonts/*.woff2` | Still | no reference | 148 KB | High |
-| AS-06 | 5 of 9 `dist/onboarding/fonts` files | Not re-checked | - | ~0.1 MB | High (19 Dec) |
-| AS-07 | `dist/logo.png` | Not re-checked | - | small | Low |
-| AS-08 | `electron/platform/adapters/fake/index.js` ships in `app.asar` | Still: scan B shows it is not reached from `main.js`; tests and tools use it | read | small | High that it is test-only |
-
-## 5. Dev-only files that ship in the installer
-
-| ID | What ships | 22 Dec | Proof | Confidence |
-|---|---|---|---|---|
-| SHIP-01 | `resources/jarvis-voice/tests/` (218 tracked files) | Still | `electron-builder.yml:37-39` excludes only `__pycache__`, `requirements-dev.txt`, coverage | High |
-| SHIP-02 | `resources/jarvis-computer/tests/` and `bench/` (34 tracked files, incl. `bench/password_window.py`) | Still | `electron-builder.yml:40-42` | High |
-| SHIP-03 | unused `dist/` assets (section 4) | Still | `files: dist/**` | High |
-| SHIP-04 | `videos/` | Still | AS-04 | Medium-High |
-| SHIP-05 | Unused runtime packages in `app.asar`: `@google/genai`, `axios`, `open`, `electron-updater` | **Still unused** after both merges | scan E: no `require` / `import` in `electron/`, `src/`, `tools/`, `tests/` (`open` appears only as the English word in UI strings). `@google/genai` is also in `pnpm.onlyBuiltDependencies` (`package.json:46`) | High for all four now (the merges added no user) |
-| SHIP-06 | `computer-runtime` venv with `gui-agents` (Agent S3) | Still | only `runner.py` needs it (DC-01) | High |
-
-## 6. Unused dependencies
-
-### 6.1 `package.json`
-
-| Package | Kind | Proof | Confidence |
-|---|---|---|---|
-| `electron-updater` | dependency | scan E: no use; there is no updater (CA-06; R18 gate has no caller) | High |
-| `axios` | dependency | scan E: no use | High |
-| `open` | dependency | scan E: no `require('open')` / `import … 'open'`; only the plain word in UI strings | High |
-| `@google/genai` | dependency | scan E: no JS use (the engine's Python package of the same name is separate) | High |
-| devDependencies flagged by the scan (`@electron/fuses`, `@electron/rebuild`, `@types/*`, `@vitest/coverage-v8`, `cross-env`, `electron-builder`, `jsdom`, `typescript`) | dev | all are used by tools, configs or npm scripts, not by `import` (for example `cross-env` in `"dev"`, `@vitest/coverage-v8` in `"ui:coverage"`, fuses through `electron-builder.yml:16`) | Not candidates |
-
-### 6.2 Python
-
-| File | Package | Proof | Confidence |
-|---|---|---|---|
-| `jarvis-voice/requirements.txt` | `google-cloud-speech==2.41.0` | scan E: top-level (nothing in the venv requires it); no import in `jarvis_voice/` or `server.py`; Pipecat imports it only in `pipecat/services/google/stt.py`, which the engine never imports (it uses `gemini_live/stt.py`) | Medium (a lazy import elsewhere in Pipecat cannot be ruled out by reading; remove only with the voice suite run) |
-| `jarvis-voice/requirements.txt` | `google-cloud-texttospeech` | needed: Pipecat's `services/google/tts.py:57` imports `texttospeech_v1` at module level, and the engine imports that module | **Not a candidate** |
-| `jarvis-voice/requirements.txt` | other top-level pins (`aiortc`, `anthropic`, `claude-agent-sdk`, `fastapi`, `google-genai`, `grpcio-status`, `h2`, `httpx`, `openpyxl`, `pypdf`, `python-docx`, `python-pptx`, `sherpa-onnx`, `soxr`, `pipecat-ai`) | each has an import or a documented reason (comments in the file) | Not candidates |
-| `jarvis-computer/requirements.txt` | `openai`, `backoff`, `pytesseract`, `gui-agents` (`requirements-nodeps.txt`), and what `gui-agents` pulls (`anthropic`, `tiktoken`) | imported only by `runner.py` (DC-01) | High, **only together with DC-01** |
-| `jarvis-computer/requirements.txt` | `pywin32` | used only by `bench/password_window.py` (a manual benchmark) | Medium, together with DC-01 / SHIP-02 |
-
-## 7. Duplicate implementations
-
-| ID | Duplicate | 22 Dec | Proof | Confidence |
-|---|---|---|---|---|
-| DUP-01 | UI Automation: `jarvis-voice/jarvis_voice/uia.py` (608 lines) and `jarvis-computer/uia.py` (881) | Still | line counts; engine header names the sidecar copy | High; goes with DC-01 |
-| DUP-02 | Private-app list in `jarvis_voice/desktop.py` and `jarvis-computer/desktop_layout.py` | Still (kept equal by a test) | - | High |
-| DUP-03 | Blocked host names in `safe-fetch.js` and `web-agent.js` | **Fixed**: one copy (`electron/services/safe-fetch.js:107`, `4fba1f0`) | grep | - |
-| DUP-04 | Process-tree kill: `computer-runtime.js` `killProcessTree` and `mcp/stdio.js` `killTree` | Still | `electron/services/mcp/stdio.js:82-86` has its own `taskkill /T` | Medium |
-| DUP-05 | Watch interval choices `[10, 15, 20]` in `services/identityWatch.ts:36` and `features/people/logic.ts:23` | Still | grep | High; goes with DC-13 |
-| DUP-06 | Cron parsing in `cron.js` and `schedules.py` | Still (two languages) | documented | High |
-| DUP-07 | `command-policy.js` as a port of `safety.py` | Still | - | Medium |
-| DUP-08 | `platform-utils.js` beside `electron/platform/*` | **Fixed** (file retired, `7852d20`) | - | - |
-| DUP-09 | **New.** App catalog in two languages: `electron/platform/apps.js` and `jarvis-voice/jarvis_voice/apps.py` ("one app catalog on each side", `7852d20`) | read | High (by design; keep the refusal lists in step by a test) |
-| DUP-10 | **New.** "Was this commitment forgotten": `memory/commitments.js:195` `isForgotten` (no caller) and the same query inline in `memory/store.js:1042` with a hard-coded `'i:'` prefix | read; scan C | High; remove `isForgotten` or make the store use it |
-| DUP-11 | **New.** AT-SPI window listing three times: `jarvis-computer/linux_windows.py` (awareness), `jarvis-voice/jarvis_voice/linux_windows.py` (window tools) and `jarvis-computer/screen_link.py` (shared screen session, "in linux_windows.py's shape") | read | Low (different jobs; worth one shared reader later) |
-
-## 8. Stale documentation and comments
-
-### 8.1 Doc paths that no longer exist (scan F: 99 hits; the new ones and the main old ones)
-
-| Doc | Missing path | Removed in |
+| Suite | Command | Result |
 |---|---|---|
-| `MACOS_SUPPORT.md`, `PLATFORM_ARCHITECTURE.md`, `CROSS_PLATFORM_AUDIT.md` | `electron/services/platform-utils.js` | **new**: `7852d20` |
-| `ARCHITECTURE_MAP.md`, `PLAN.md`, `CROSS_PLATFORM_TESTING.md`, `LICENSING_AND_ATTRIBUTION.md`, `MASTER_IMPLEMENTATION_STATUS.md`, `REPOSITORY_AUDIT.md`, `SECURITY_REVIEW_ELECTRON.md`, `CHANGELOG.md` | `tools/patch-bundle.js`, `tools/lang-rules.js` | `6d56822` (classic removal) |
-| `CROSS_PLATFORM_AUDIT.md`, `PLATFORM_ARCHITECTURE.md`, `REPOSITORY_AUDIT.md` | `electron/services/shell-runner.js`, `electron/main/ipc/whatsapp-handlers.js` | `bf2a054` |
-| `SECURITY_AUDIT.md`, `SOURCE_PROVENANCE.md` | `electron/main/ipc/computer-handlers.js` | `c82827e` |
-| `SECURITY_REVIEW_ELECTRON.md` | `electron/services/process-policy.js`, `tests/node/desktop-open-app.test.js` | `bf2a054` |
-| `IMPLEMENTATION_STATUS.md`, `JARVIS_WORKSPACE_AUDIT.md` | `tools/quick.ts`, `tools/registry.ts`, `tools/visual.ts`, … | short forms of `src/renderer/services/tools/…`; not stale, but ambiguous |
-| `FREEFALL_AUDIT.md` (10 hits) | `src/freefall/…`, `tests/test_gate_bypasses.py`, … | paths in the freefall repository: **not stale** |
-| `SOURCE_PROVENANCE.md` (45 hits) | many | mostly paths in the owner's source repos (provenance), see the 19 Dec notes |
+| Node | `node --test "tests/node/*.test.js"` | tests 2969, pass 2954, fail 2, skipped 13. The 2 failures are the two GNOME wallpaper tests that fail on `main` too |
+| Renderer | `npx vitest run --config src/renderer/vite.config.mts` | 190 files, 2149 tests passed (the snapshot's line endings restored afterwards) |
+| Type check | `npx tsc -p src/renderer/tsconfig.json` | clean |
+| IPC contract | `node tools/check-ipc.js` | allowlist 422 · handled 422 · owed 0 · unreachable 0 (433 before) |
+| Engine | `node tools/run-py-tests.js voice` | 4738 tests, failures 1, errors 1, skipped 62: `test_floor_linux` and `test_machine` (Linux PipeWire), both known on `main` |
+| Screen helpers | `node tools/run-py-tests.js computer` | 256 tests OK (698 before; the sidecar's own tests left with it) |
+| Build | `npx vite build --config src/renderer/vite.config.mts` | exit 0 |
 
-### 8.2 Statements the code no longer supports
+Size of the change against `b4e44d5` when this was written (`git diff HEAD --shortstat`, all areas):
+563 files changed, 1,343 insertions, 22,233 deletions.
 
-| Where | Says | Code today | Confidence |
-|---|---|---|---|
-| `docs/ARDUINO_SENSORS_PLAN.md` line 3 | "plan only, written 19 Dec 2026. **Nothing is built.**" | Built and merged (`136bd50`): `electron/services/boards/*`, `hardware/arduino/jarvis_board/jarvis_board.ino`, Settings > Devices > Boards | High (**new**) |
-| `docs/DESKTOP_AGENT_PLAN.md` wave 1 table | window tools "only where screen control is on (`screen.aim`, off by default)" | `electron/services/voice-beta/config.js:222-224` always returns `'claude'`: screen hands are on whenever the brain can use tools | High (**new**; also inventory section 9 item 40) |
-| `electron/main.js` header, `electron/preload.js:16-19`, `desktop-manager.js` header, `platform/capabilities.js:88`, `web-search.js` header, `computer-manager.js` header, `videos/README.md` | as on 19 Dec | not re-checked line by line | High (19 Dec) |
-| `DATA_FLOW.md`, `ARCHITECTURE_MAP.md`, `THREAT_MODEL.md`, `IMPLEMENTATION_STATUS.md`, `PERFORMANCE_BASELINE.md` | as on 19 Dec | not re-checked | High (19 Dec) |
-| `IPC_CHANNELS.md` totals | 298 (19 Dec note: 307) | 433 today (scan A); the Roamies pass wrote 332 | Medium (re-count the table) |
+## 1. Bugs found during the search
 
-## 9. What was checked and found clean
+| ID | Finding | Outcome |
+|---|---|---|
+| BUG-01 | The global push-to-talk key reached nothing (`ptt:event` had no listener) | **Fixed** before the cleanup (`791b584`): `src/renderer/hooks/usePttKey.ts` listens; `usePttKey.test.tsx` |
+| BUG-02 | `ptt:recording` had a handler and no sender | **Removed** (handler, allowlist, type, register row) |
+| BUG-03 | `emergency-stop:event` had no page listener | **Fixed** (the Status page re-reads on it, `StatusPage.tsx:222`) |
+| BUG-04 | `file-memory:changed`, `visual-memory:face-changed` were broadcast with no listener | **Removed** (the broadcasts and their wiring) |
+| BUG-05 | Jarvis Browser settings, downloads and cancel had no page control | **Fixed** before the cleanup (`791b584`): `features/browser/BrowserSettingsGroup.tsx`. The three channels that still had no caller went (DC-20) |
+| BUG-06 | The wake word sent audio to Google with Local-only on | **Fixed** before the cleanup (QA-INV-01, `wake-local-only.js`) |
 
-- `node tools/check-ipc.js`: 433 allowlisted, 433 handled, 0 owed, 0 unreachable.
-- Of 433 allowlisted channels, 421 have a non-test caller in `src/renderer`; the 12 others are DC-02
-  (`open-neural-browser`), DC-05 (2), DC-06 (`ptt:recording`), DC-20 (7) and `app-config:sync` (used by the
-  preload itself).
-- Of 37 events main sends to the page, 4 have no listener: `computer:event` (DC-01), `main-window-close`
-  (DC-03), `ptt:event` (BUG-01), `startup:launch` (the preload names it in a comment only; the quiet flag
-  is read once at start).
-- Every Electron file is reached from `main.js` / `preload.js` except `platform/adapters/fake/index.js`
-  (tests, AS-08), `platform/linux-packages.js` (tools and tests), `services/geo/index.js` (DC-17) and
-  `services/update-signature.js` (DC-22).
-- 455 of 457 renderer files are reached from `main.tsx`; the 2 others are `features/geomap/index.ts`
-  (DC-18) and the Vite alias stub `services/stubs/daily-js.ts` (used through `vite.config.mts`).
-- 903 interactive elements in the page: 1 with no handler (`HistoryRail.tsx:62`, inventory section 9 item 8).
+## 2. Dead or unreachable code
 
-## 10. Suggested order (when cleanup is approved)
+| ID | Candidate | Outcome |
+|---|---|---|
+| DC-01 | Agent S3 sidecar task path: `computer-manager.js`, `runner.py`, the sidecar's `action_guard.py` and `action_safety.py`, `x11_auth.py`, `wayland_input.py`, `uia.py`, `jarvis_overlay.py`, `screen_link.py`, the `computer:event` event, `tests/node/computer-byok.test.js` and the sidecar's Python tests | **Removed.** `jarvis-computer/` keeps only what the app runs: the screen HUD (`overlay_hud.py`, `overlay_marks.py`, `esc_guard.py`, `desktop_layout.py`) and the Linux helpers (`linux_windows.py`, `portal_screenshot.py`, `portal_shortcut.py`). Screen control is the engine's own hands (`screen.py`, checked by `action_checks.py`), unchanged |
+| DC-02 | In-app browser window (`open-neural-browser`, `openNeuralBrowser()`, `BrowserWindowPage.tsx`, the `mode=browser` route) | **Removed**; the Jarvis Browser panel does this job |
+| DC-03 | `main-window-close` event | **Removed** |
+| DC-04 | Preload extras `onUpdateLog`, `onUpdateStatus`, `setZoomFactor`, `getZoomFactor`, `launch.quiet` | **Removed** (the `ZoomFactor` calls left in main are Electron's own `webContents` methods) |
+| DC-05 | `memory:entities` / `memory:entity` channels | **Removed** (channels and their tests); the entity data in the memory store stays |
+| DC-06 | `ptt:recording` | **Removed** (BUG-02) |
+| DC-07 | `platform-utils.js` | Retired before (`7852d20`); its two dead functions moved, see DC-21 |
+| DC-08 | `relocateVenv()`, `getJarvisMemoryDir()` | **Removed** |
+| DC-09 | Exports used only by tests: `base64Arg`, `looksCatastrophic`, `pickActive`, `consequenceOf`, `normalizeCommand` | **Removed**, except `normalizeCommand`: **Kept**, `command-policy.js` uses it itself and the command-policy tests check its normal form (a safety rule) |
+| DC-10 | Unused exported constants | **Removed** (`LOG_FILE`, `LINUX_PROBES`, `SUPPORTED_VERSIONS`, `EMBED_ORIGINS`, `GROUP_COUNT`, `SUPERVISOR_DEFAULTS`, `IMAGE_EXT`, `_forgetAll`, `_internals`), except `CLI_VERSION` in `file-memory/official.js`: **Kept**, the record of which Claude Code version the copied memory text comes from |
+| DC-11 | `fs-policy.js` write and delete modes | Already gone at `b4e44d5` (read rules only since 14 Dec) |
+| DC-12 | `voice-beta/screen.js` `onComputerEvent()` | **Removed** with DC-01 |
+| DC-13 | `identityWatch.ts` `useWatchSettings` and the local watch keys | **Removed**; DUP-05 with it |
+| DC-14 | `WheelItem`, `SoulDone`, `resetLogsForTests` | **Removed** |
+| DC-15 | Renderer exports used only by tests | **Kept**: deliberate test seams; not re-read one by one |
+| DC-16 | Page reads and writes of keys only the classic interface used | **Removed** (for example the `GEMINI_VOICE_NAME` and `JARVIS_VOICE_CHOICE_MADE` writes in `characterPresets.ts`); comments that said "the same key the classic interface uses" corrected. The live keys (`jarvis_voice_lane`, `jarvis_onboarding_seen`, the chat file) stay |
+| DC-17 | `electron/services/geo/index.js` (barrel) | **Removed** |
+| DC-18 | `features/geomap/index.ts` (barrel) | **Removed**; the tests import the files directly |
+| DC-19 | `browserSlot` placeholder in `PendingPanel.tsx` | **Removed**; the file is now `UnknownPanel.tsx` (a saved panel of an unknown type is shown, never dropped) |
+| DC-20 | 7 Jarvis Browser channels with no page caller | **Removed**: `browser:automation-status`, `browser:reorder-tabs`, `browser:screenshot`. **Kept**: `browser:downloads`, `browser:download-cancel`, `browser:settings-get`, `browser:settings-set`, now called by `BrowserSettingsGroup.tsx` (BUG-05) |
+| DC-21 | `macListWindows`, `findBundledChromium`, `chromiumCandidateSubpaths` | **Removed** (`execPromise` stays: `macGetActiveWindow` uses it) |
+| DC-22 | `electron/services/update-signature.js` | **Kept**: the R18 gate any future updater must use, with its tests |
+| DC-23 | `setSkillInstallConfirm` | **Removed** |
+| DC-24 | `safety/index.js` `readMode`; the `web-agent.js` `WebAgentError` export | **Removed** |
+| DC-25 | `geoGeocode`, `BoardsFail`, `DEFAULT_READ_ONLY`, `RECAST_FX_MS`, `resetConsoleForTests` | **Removed**, and the `geo:geocode` channel no page called |
+| DC-26 | **New.** Comments that described removed code as present: the `electron/main.js` header ("no hosted backend", "no Vite source", a link to `docs/PLAN.md`), the `electron/preload.js` header (`npm run ipc:allowlist`, `build-production.js`), the `desktop-manager.js` header (robotjs mouse and keyboard), the `web-search.js` header (the renderer's `lib/beta/agent.ts` as caller), `platform/capabilities.js` (robotjs in `desktop-manager.js`, the sidecar's portal session and X11 tools) | **Fixed** (comments and one diagnostics line only). `computer-manager.js` and `videos/README.md` went with their code |
 
-1. Fix the two behaviour bugs first (BUG-01 push-to-talk key, BUG-06 wake word and Local-only); they are
-   not cleanup.
-2. Low-risk removals, one commit each with the suites run: SHIP-05 (4 packages), AS-01/02/03/05,
-   SHIP-01/02 (builder filters), DC-03, DC-04, DC-08, DC-14, DC-17, DC-19, DC-21, DC-23, DC-25, DUP-10.
-3. Needs an owner call: DC-01 + DUP-01 + SHIP-06 + the `jarvis-computer` packages (sidecar retirement),
-   DC-02 (in-app browser window), DC-05 (entity view or drop), DC-20 / BUG-05 (build the browser settings
-   page or drop the channels), AS-04 (videos), DC-16 (classic data), `google-cloud-speech` (6.2).
-4. Docs in one docs-only commit: section 8 (start with the Arduino plan header and the screen-control
-   default in the desktop agent plan).
+Events main sent to the page with no listener (19 Dec list): `computer:event`, `main-window-close`,
+`startup:launch` **Removed**; `ptt:event` now has its listener (BUG-01).
+
+## 3. Unused shipped assets
+
+| ID | Candidate | Outcome |
+|---|---|---|
+| AS-01 | `dist/onboarding/voice/*.mp3` (149) | **Removed** |
+| AS-02 | `dist/onboarding/music/`, `dist/onboarding/memory/` | **Removed** |
+| AS-03 | 45 of 57 `dist/tour/voice/*.mp3` | **Removed**; the 12 clips `features/explore/script.ts` plays stay |
+| AS-04 | `videos/*.mp4`, the `jarvis-media://` protocol and the `/videos/` route | **Removed** (all three, and the `extraResources` entry) |
+| AS-05 | `dist/facelock/fonts/*.woff2` | **Removed** |
+| AS-06 | 5 of 9 `dist/onboarding/fonts` files | **Removed**; the 4 in use stay |
+| AS-07 | `dist/logo.png` | **Removed** |
+| AS-08 | `electron/platform/adapters/fake/index.js` in `app.asar` | **Excluded**: kept for `tests/node/platform-contract.test.js`, left out of the installer (`files: "!electron/platform/adapters/fake/**"`) |
+
+`dist/` now tracks 26 files (238 before).
+
+## 4. Dev-only files in the installer
+
+Checked by reading electron-builder 26.18.0's own matcher (`app-builder-lib/out/fileMatcher.js` and
+`util/filter.js`: minimatch with `dot: true`, patterns relative to each `from`, the last matching
+pattern decides) and by running that matcher over the tree. No installer was built.
+
+| ID | What shipped | Outcome |
+|---|---|---|
+| SHIP-01 | `resources/jarvis-voice/tests/` (218 files) | **Excluded**: `"!tests/**"`, with `"!**/.pytest_cache/**"` and `"!requirements*.txt"`. 152 engine files ship, no test file |
+| SHIP-02 | `resources/jarvis-computer/tests/` and `bench/` | **Excluded** (`"!tests/**"`); `bench/` itself was **Removed** with DC-01. 7 helper files ship |
+| SHIP-03 | Unused `dist/` assets | **Removed** (section 3) |
+| SHIP-04 | `videos/` | **Removed** (AS-04) |
+| SHIP-05 | `@google/genai`, `axios`, `open`, `electron-updater` in `app.asar` | **Removed** from `package.json` (and `@google/genai` from `pnpm.onlyBuiltDependencies`); SBOM written again |
+| SHIP-06 | `computer-runtime` venv with `gui-agents` | **Removed**: the computer lock holds only `numpy` and `pillow` (the HUD's imports); `tools/setup-runtimes.js computer` syncs the venv to the lock, and `tools/check-package.js` fails a shipped computer venv that holds more |
+| SHIP-07 | **New.** `*.test.*` files and `electron/platform/linux-packages.js` (read only by the packaging config, `tools/linux-diagnostics.js` and tests) in `app.asar` | **Excluded** (`files: "!**/*.test.*"`, `"!electron/platform/linux-packages.js"`) |
+| SHIP-08 | **New.** `requirements*.txt` and `requirements.lock.txt` beside each engine | **Excluded**: build inputs of `tools/setup-runtimes.js`; nothing in `electron/` or the engines reads them at run time |
+
+`tools/check-package.js` used to only note shipped engine tests; it now fails a build whose
+`resources/jarvis-voice` or `resources/jarvis-computer` holds `tests/` or `.pytest_cache/`
+(`tests/node/ci-config.test.js`). `tests/node/dev-deps-excluded.test.js` pins the new filters.
+
+## 5. Unused dependencies
+
+| File | Package | Outcome |
+|---|---|---|
+| `package.json` | `electron-updater`, `axios`, `open`, `@google/genai` | **Removed** (SHIP-05) |
+| `package.json` | devDependencies the scan flagged | **Kept**: used by tools, configs and npm scripts |
+| `jarvis-voice/requirements.txt` | `google-cloud-speech` | **Kept**: `pipecat/services/google/gemini_live/stt.py:34` imports `services/google/stt.py`, which imports `google.cloud.speech_v2` at module level |
+| `jarvis-voice/requirements.txt` | `google-cloud-texttospeech` and the other top-level pins | **Kept** (each has an import or a documented reason) |
+| `jarvis-computer/requirements.txt` | `openai`, `backoff`, `pytesseract`, `gui-agents`, `anthropic`, `tiktoken`, `pyautogui`, `pyperclip`, `pywinauto`, PyObjC, `pywin32` | **Removed** with DC-01 (with `requirements-nodeps.txt`) |
+
+## 6. Duplicate implementations
+
+| ID | Duplicate | Outcome |
+|---|---|---|
+| DUP-01 | UI Automation in the engine and the sidecar | **Removed** (the sidecar copy, DC-01) |
+| DUP-02 | Private-app list in `desktop.py` and `desktop_layout.py` | **Removed** from `desktop_layout.py` (only the sidecar used it); the engine's list is the one |
+| DUP-03 | Blocked host names | Fixed before (`4fba1f0`) |
+| DUP-04 | Process-tree kill in `computer-runtime.js` and `mcp/stdio.js` | **Kept**: both live (the HUD and MCP servers); merging them is a refactor, not a removal |
+| DUP-05 | Watch interval choices in two files | **Removed** with DC-13 (`people/logic.ts` keeps the one list) |
+| DUP-06, DUP-07, DUP-09 | Cron parsing, command policy, app catalog in JavaScript and Python | **Kept** by design (two processes in two languages; tests keep them in step) |
+| DUP-08 | `platform-utils.js` | Fixed before (`7852d20`) |
+| DUP-10 | `commitments.js` `isForgotten` (no caller) | **Removed** |
+| DUP-11 | AT-SPI window listing | Two copies now (`screen_link.py` went with DC-01): `jarvis-computer/linux_windows.py` (Awareness) and `jarvis_voice/linux_windows.py` (window tools). **Kept**: different jobs |
+
+## 7. Repository hygiene
+
+| ID | What | Outcome |
+|---|---|---|
+| REPO-01 | `research_notes/` (17 files), `reports/` (2): web research for the next-level plan | Not used by code or the build; a record the plan cites. **Moved** to `docs/research/` (`notes/market-and-competitors/`, `notes/vision-name-and-gaps/`, the two reports, an index); the links in `NEXT_LEVEL_PLAN.md` updated |
+| REPO-02 | `examples/` (three example skills) | **Kept**: live, `tests/node/skill-dev.test.js` validates them and `SKILLS_DEVELOPER_GUIDE.md` points users at them |
+| REPO-03 | `supabase/` (the backend SQL and how to apply it) | **Kept**: the account, licence, push and feedback features need it on the owner's project; README and `ARCHITECTURE.md` cite it |
+| REPO-04 | Old status, roadmap and audit files in `docs/` that `docs/qa/` supersedes: `PLAN.md`, `IMPLEMENTATION_ROADMAP.md`, `FEATURE_GAP_ANALYSIS.md`, `IMPROVEMENT_ROADMAP.md`, `PARITY.md`, `OPEN_QUESTIONS.md`, `CUSTOMER_AUDIT.md`, `REPOSITORY_AUDIT.md`, `PRODUCTION_READINESS.md`, `IMPLEMENTATION_STATUS.md`, `MASTER_IMPLEMENTATION_STATUS.md`, and `COMPUTER_BENCHMARK.md` with the benchmark | **Moved** to `docs/history/`, with an index that names the current document per topic. Not deleted: later documents cite their evidence (finding ids, the 2 Dec packaged build). Every link in the repository points at the new place. The smoke-harness table from `PLAN.md` (still in use) moved into `TESTING_STRATEGY.md` |
+| REPO-05 | Tracked scratch files (`*.bak`, `*.orig`, `*.log`, `*.tmp`) | None found |
+| REPO-06 | `tools/gen-voice.py`, `check-voice.py` and the `tools/voice-*.json` files | **Kept**, trimmed: they record and check the 12 tour clips that still ship. `voice-lines.src.json` **Removed** |
+
+Kept in `docs/`: the plans, `SOURCE_PROVENANCE.md`, licences and notices, `THREAT_MODEL.md`, the
+security, platform and architecture documents, the hand-test lists and the QA reports. Dated audit
+records (`CROSS_PLATFORM_AUDIT.md`, `SECURITY_REVIEW_*.md`, `FREEFALL_AUDIT.md`, the dated sections of
+`SECURITY_AUDIT.md` and `TESTING_STRATEGY.md`) keep the paths of the commit they audited.
+
+## 8. Stale documentation
+
+| Item | Outcome |
+|---|---|
+| 8.1 `platform-utils.js` in `MACOS_SUPPORT.md`, `PLATFORM_ARCHITECTURE.md` | **Fixed** (`MACOS_SUPPORT.md` names the current files; `PLATFORM_ARCHITECTURE.md` marks it retired in `7852d20`). In `CROSS_PLATFORM_AUDIT.md` it is the audited state: kept |
+| 8.1 `tools/patch-bundle.js`, `tools/lang-rules.js` | Every remaining mention says they were removed (14 Dec), or is in `docs/history/` |
+| 8.1 `shell-runner.js`, `whatsapp-handlers.js`, `computer-handlers.js`, `process-policy.js`, `desktop-open-app.test.js` | Only in dated audit records and in the migration table of `PLATFORM_ARCHITECTURE.md` (now headed "Existed when this was written"): kept as records |
+| 8.1 Short forms (`tools/quick.ts` …), freefall and provenance paths | Not stale (other repositories, or short forms) |
+| 8.2 `ARDUINO_SENSORS_PLAN.md` "Nothing is built" | **Fixed**: built as A1-A6 in `136bd50`, off by default |
+| 8.2 `DESKTOP_AGENT_PLAN.md` "screen control is on (`screen.aim`, off by default)" | **Fixed**: the app always sends aim `claude` (`voice-beta/config.js` `_aim()`); there is no off switch |
+| 8.2 Code headers (`main.js`, `preload.js`, `desktop-manager.js`, `computer-manager.js`, `web-search.js`, `capabilities.js`, `videos/README.md`) | **Fixed** or **Removed** with their code (DC-26) |
+| 8.2 `DATA_FLOW.md`, `ARCHITECTURE_MAP.md`, `ARCHITECTURE.md`, `THREAT_MODEL.md`, `SYSTEM_BOUNDARIES.md`, `LINUX_SUPPORT.md`, `JIWA_IDEAS_PLAN.md`, `LICENSING_AND_ATTRIBUTION.md` | **Fixed** where they described the sidecar, the in-app browser window, the classic `file-memory:tool` channel, `videos/` or the update listeners as present; the IPC count updated |
+| 8.2 `IPC_CHANNELS.md` totals | **Fixed**: 422 allowlisted (433 before), 193 with a row (all live), 229 without one; the validation counts are marked as of 14 Dec |
+| README | **Fixed**: no links to `PARITY.md`, `PLAN.md` or the old trackers; the manual Electron 34 extract step gone; Settings → AI keys; the Linux table follows `platform/capabilities.js` (screen hands through the portal on Wayland, Face Lock with a keyring, the GNOME wallpaper, systemd reminders); the layout lists every top-level folder; test results point at `docs/qa/FINAL_QA_REPORT.md` |
+
+## 9. Not done, and why
+
+- Every row has an outcome. The kept items and their reasons are in the tables above (DC-09
+  `normalizeCommand`, DC-10 `CLI_VERSION`, DC-15, the four browser channels of DC-20, DC-22, AS-08,
+  DUP-04, DUP-06/07/09/11, `google-cloud-speech`, REPO-02/03/06).
+- No installer was built: the filters were checked by reading electron-builder's matcher and running
+  it over the tree. The first real `pnpm dist` after this change should be followed by
+  `pnpm package:check`.

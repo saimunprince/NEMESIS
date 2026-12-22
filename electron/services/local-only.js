@@ -38,7 +38,7 @@ const CODE = 'local_only_refused';
 const LOCAL_SUFFIXES = ['.localhost', '.local', '.lan', '.home.arpa', '.internal'];
 const NAME = /^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?)*$/;
 // Schemes that never leave the PC by themselves.
-const LOCAL_SCHEMES = new Set(['file:', 'data:', 'blob:', 'about:', 'chrome:', 'devtools:', 'chrome-extension:', 'jarvis-media:']);
+const LOCAL_SCHEMES = new Set(['file:', 'data:', 'blob:', 'about:', 'chrome:', 'devtools:', 'chrome-extension:']);
 const NETWORK_SCHEMES = new Set(['http:', 'https:', 'ws:', 'wss:', 'ftp:']);
 
 const state = { on: false, file: '', names: new Set(), refused: 0, log: console };

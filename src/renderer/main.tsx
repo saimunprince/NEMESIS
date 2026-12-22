@@ -16,7 +16,6 @@ import { ipc } from './services/ipc';
 import { enableFaceMesh } from './services/face/mesh';
 import { readRoute } from './features/windows/route';
 import { InfoPanelWindow } from './features/windows/InfoPanelWindow';
-import { BrowserWindowPage } from './features/windows/BrowserWindowPage';
 import { PresenceOverlay } from './features/presence/PresenceOverlay';
 import { WallpaperPage } from './features/presence/WallpaperPage';
 import { GestureHud } from './features/gesture/GestureHud';
@@ -28,7 +27,7 @@ import { AskBubblePage } from './features/cursor-ask/AskBubblePage';
 document.title = withName(document.title);
 applyMotion();
 applyQuality();
-// Every window of the app (main, floating Jarvis, wallpaper, info panel, browser) shows the saved theme.
+// Every window of the app (main, floating Jarvis, wallpaper, info panel) shows the saved theme.
 initTheme();
 // Face scans (Face Lock, remember my face) are on; the face library itself loads only when one starts.
 enableFaceMesh();
@@ -41,7 +40,7 @@ const root = document.getElementById('root');
 if (root) {
   const view =
     route.kind === 'area' ? <AreaSelectPage ipc={ipc()} /> : route.kind === 'ask' ? <AskBubblePage ipc={ipc()} /> :
-    route.kind === 'card' ? <CardWindow ipc={ipc()} id={route.id} /> : route.kind === 'gesture' ? <GestureHud ipc={ipc()} /> : route.kind === 'wallpaper' ? <WallpaperPage ipc={ipc()} /> : route.kind === 'presence' ? <PresenceOverlay ipc={ipc()} /> :route.kind === 'info' ? <InfoPanelWindow ipc={ipc()} panelId={route.panelId} /> : route.kind === 'browser' ? <BrowserWindowPage ipc={ipc()} url={route.url} /> : (
+    route.kind === 'card' ? <CardWindow ipc={ipc()} id={route.id} /> : route.kind === 'gesture' ? <GestureHud ipc={ipc()} /> : route.kind === 'wallpaper' ? <WallpaperPage ipc={ipc()} /> : route.kind === 'presence' ? <PresenceOverlay ipc={ipc()} /> :route.kind === 'info' ? <InfoPanelWindow ipc={ipc()} panelId={route.panelId} /> : (
       // Plan I9: the last line of defence for the main window; each page has its own boundary in App.tsx.
       <ErrorBoundary scope="window"><App /></ErrorBoundary>
     );

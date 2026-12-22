@@ -9,9 +9,9 @@ const LANES: readonly { id: Lane; label: 'lane.new' | 'lane.classic'; hint: 'lan
 ];
 
 /**
- * The new / classic voice switch. It reads and saves the same value as the switch of the classic
- * interface (services/lane.ts), so the two always agree. What each lane does in this interface is
- * said next to it by the caller (the home screen's status line, the Settings group).
+ * The new / classic lane switch. It reads and saves the lane kept by services/lane.ts, so every
+ * window agrees. What each lane does is said next to it by the caller (the home screen's status
+ * line, the Settings group).
  */
 export function LaneSwitch({ disabled = false }: { disabled?: boolean }) {
   const lane = useLane();

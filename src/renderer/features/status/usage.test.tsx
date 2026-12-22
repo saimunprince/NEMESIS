@@ -188,7 +188,7 @@ describe('the strings (plan I4, I10)', () => {
   it('the summary hint says who writes it when the local brain fails, and the status line says "brain turn"', () => {
     expect(english['route.summary.hint']).toContain('fails before it has written anything, the main brain writes it');
     expect(bangla['route.summary.hint']).toContain('ব্যর্থ হলে, মূল ব্রেইন লেখে');
-    // Classic's spoken answers come from the live voice model, which is not logged: no "last answer".
+    // The newest logged brain turn, not always the last answer heard: no "last answer".
     expect(english['status.lastTurn']).toBe('Last brain turn: {brain}');
     expect(bangla['status.lastTurn']).toContain('{brain}');
     expect(bangla['status.lastTurn']).not.toContain('উত্তর');

@@ -63,10 +63,10 @@ function registerVoiceBetaHandlers({ getVoiceBetaManager }) {
   // engine itself asked about are forwarded (VoiceBetaManager.answerApproval).
   ipcMain.handle('voice-beta:approve-answer', withManager((mgr, args) => mgr.answerApproval(args)));
 
-  // Classic voice ka kaam (Gemini Live ka `agent_task`): wohi engine, wohi Claude Agent SDK
+  // Work desk (classic lane: likha hua kaam peeche chalta hai): wohi engine, wohi Claude Agent SDK
   // dimagh. Shuru karna access maangta hai; rokna / band karna / haal hamesha khula.
   ipcMain.handle('voice-beta:work-task', withManager((mgr, args) => mgr.workTask(args), { needsAccess: true }));
-  // Classic judi: engine pehle se garam (pehla kaam foran) — engine chalata hai, is liye access chahiye.
+  // Classic lane chuni gayi: engine pehle se garam (pehla kaam foran) — engine chalata hai, is liye access chahiye.
   ipcMain.handle('voice-beta:work-warm', withManager((mgr) => mgr.workWarm(), { needsAccess: true }));
   ipcMain.handle('voice-beta:work-idle', withManager((mgr) => mgr.workIdle()));
   ipcMain.handle('voice-beta:work-stop', withManager((mgr, args) => mgr.workStop(args)));

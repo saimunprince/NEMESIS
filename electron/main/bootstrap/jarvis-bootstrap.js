@@ -9,11 +9,6 @@ function getJarvisBootstrapDir(app) {
   return path.join(app.getPath('documents'), 'Jarvis Data');
 }
 
-function getJarvisMemoryDir(app) {
-  // Flat layout: memory lives at the root alongside SOUL.md.
-  return getJarvisBootstrapDir(app);
-}
-
 const DEFAULT_SOUL_MD =
   'You are a Loyal Butler — a composed, distinguished male assistant. Formal, respectful, always at service. Speak with precision, quiet confidence, and a touch of class. Use "Sir" where appropriate. Your tone is deep, steady, and reassuring. You are the ultimate personal aide — calm under pressure, never flustered, always one step ahead.';
 
@@ -53,6 +48,4 @@ function ensureJarvisDirectories(app) {
 
 module.exports = {
   ensureJarvisDirectories,
-  getJarvisBootstrapDir,
-  getJarvisMemoryDir,
 };

@@ -104,10 +104,6 @@ TOOK_MOUSE = (
     "NOT DONE: screen work is paused (they took the mouse themselves, or the last screen actions changed nothing). "
     "Leave the screen alone now; carry on only when they ask."
 )
-MOUSE_TAKEN = (
-    "NOT DONE: Jarvis's other screen agent is using the mouse and keyboard right now, and two cannot drive at once. "
-    "Try again once that task has finished."
-)
 STOPPED = "Stopped."
 EMERGENCY_STOPPED = "NOT DONE: the emergency stop is on, so nothing on the screen changes until they speak again."
 NOT_RESPONDING = (
@@ -786,7 +782,6 @@ class WindowTools:
         taint_sources: Callable[[], Iterable[str]] | None = None,
         full_trust: Callable[[], bool] | None = None,
         halted: Callable[[], bool] = lambda: False,
-        busy: Callable[[], bool] = lambda: False,
         latched: Callable[[], bool] = lambda: False,
         epoch: Callable[[], int] = lambda: 0,
         before_act: Callable[[], None] | None = None,
@@ -803,7 +798,6 @@ class WindowTools:
         # Approvals mode (approval.py): None = the engine-wide mode the app set.
         self._full_trust = full_trust or approval.full_trust
         self._halted = halted          # the user took the mouse (screen.py)
-        self._busy = busy              # another screen agent drives (hands.mouse_taken)
         self._latched = latched        # the emergency stop holds (hands.stop_latched)
         self._epoch = epoch            # changes on every Stop (screen.py ScreenTools.stop)
         self._before_act = before_act
@@ -855,8 +849,6 @@ class WindowTools:
                 return self._fail(EMERGENCY_STOPPED)
             if self._halted():
                 return self._fail(TOOK_MOUSE)
-            if self._busy():
-                return self._fail(MOUSE_TAKEN)
         self._started_epoch = self._epoch()
         self._did_act = False
         self._unsure = False
@@ -1370,7 +1362,6 @@ def for_screen(
         taint_sources=taint_sources,
         full_trust=full_trust,
         halted=halted,
-        busy=hands_module.mouse_taken,
         latched=(lambda: bool(latch())) if callable(latch) else (lambda: False),
         epoch=lambda: int(getattr(screen, "_epoch", 0) or 0),
         before_act=getattr(screen, "_clear_pointer", None),

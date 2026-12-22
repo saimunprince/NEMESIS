@@ -1054,7 +1054,7 @@ export type SkillError = { success?: false; error: string; cancelled?: boolean }
 
 // ── Chat history (electron/services/chat-store.js) ──
 
-/** One message as the app's chat file keeps it (written by the classic interface). */
+/** One message as the app's chat file keeps it. */
 export interface StoredMessage {
   id?: string;
   role?: string;
@@ -1209,7 +1209,7 @@ export type BrowserRefusal = { ok: false; code: string; message?: string; field?
 type BrOk<T> = ({ ok: true } & T) | BrowserRefusal;
 export type BrowserTabList = BrOk<{ workspaceId: string | null; activeId: string | null; tabs: BrowserTab[] }>;
 export interface BrowserEvent {
-  type: 'tab-created' | 'tab-updated' | 'tab-closed' | 'tab-crashed' | 'active-changed' | 'reordered' | 'restored'
+  type: 'tab-created' | 'tab-updated' | 'tab-closed' | 'tab-crashed' | 'active-changed' | 'restored'
     | 'blocked' | 'popup-refused' | 'takeover' | 'automation' | 'find' | 'download' | 'data-cleared'
     | 'permission' | 'permission-done';
   at: number;
@@ -1438,7 +1438,6 @@ export interface InvokeMap extends GeoInvokeMap {
   'cloud-account:sign-in': [{ email: string; password: string }, Loose & Partial<AccountState>];
   'cloud-account:sign-up': [{ email: string; password: string }, Loose & Partial<AccountState> & { needsConfirmation?: boolean }];
   'auth-get-profile': [undefined, { email?: string; name?: string; avatar?: string | null; avatarUrl?: string | null } | Failure];
-  'auth-get-stored': [undefined, { email?: string; approved?: boolean; local?: boolean } | Failure];
   'cloud-account:sign-out': [undefined, Loose & Partial<AccountState>];
   'cloud-account:google': [undefined, Loose & Partial<AccountState>];
 
@@ -1498,7 +1497,7 @@ export interface InvokeMap extends GeoInvokeMap {
   'voice-beta:visual-run': [VisualRunArgs, { ok: true; run: string; route?: string } | Failure];
   'voice-beta:visual-stop': [{ run: string }, { ok: true; stopped: boolean } | Failure];
 
-  // Info panel window (electron/main.js open-info-panel; drawn by the classic page)
+  // Info panel window (electron/main.js open-info-panel; features/windows/InfoPanelWindow)
   'open-info-panel': [{ panelId: string; title: string; content: string; theme?: string }, Loose];
 
   // Your world (features/world)
@@ -1647,7 +1646,7 @@ export interface InvokeMap extends GeoInvokeMap {
   'visual-memory:forget': [{ path: string }, { ok: true } | TextFailure];
   'visual-memory:save': [{ image: { data: string }; title: string; story: string; source: string }, { ok: true } | TextFailure];
   'voice-beta:stage-files': [{ files: { name: string; data: string; mimeType: string }[] }, { ok: true; paths: string[] } | Failure];
-  'pick-and-read-files': [{ anyType: boolean }, { name: string; data: string; mimeType: string; path: string }[] | Failure];
+  'pick-and-read-files': [undefined, { name: string; data: string; mimeType: string; path: string }[] | Failure];
   'gesture:get-state': [undefined, GestureState | Failure];
   'gesture:hud-init': [undefined, GestureHudInit | Failure];
   'gesture:start': [undefined, GestureState | Failure];
@@ -1698,7 +1697,6 @@ export interface InvokeMap extends GeoInvokeMap {
   'browser:new-tab': [{ workspaceId?: string; url?: string; activate?: boolean } | undefined, BrOk<{ tab: BrowserTab; activeId: string | null }>];
   'browser:close-tab': [{ tabId: string }, BrOk<{ tabId: string; activeId: string | null }>];
   'browser:switch-tab': [{ tabId: string }, BrOk<{ activeId: string; tab: BrowserTab }>];
-  'browser:reorder-tabs': [{ workspaceId?: string; ids: string[] }, BrOk<{ order: string[] }>];
   'browser:navigate': [{ tabId: string; input: string }, BrOk<{ tab: BrowserTab }>];
   'browser:back': [{ tabId: string }, BrOk<{ tabId: string }>];
   'browser:forward': [{ tabId: string }, BrOk<{ tabId: string }>];
@@ -1707,7 +1705,6 @@ export interface InvokeMap extends GeoInvokeMap {
   'browser:find': [{ tabId: string; text: string; forward?: boolean; findNext?: boolean }, BrOk<{ tabId: string; requestId: number }>];
   'browser:find-stop': [{ tabId: string }, BrOk<{ tabId: string }>];
   'browser:zoom': [{ tabId: string; level?: number; delta?: number; reset?: boolean }, BrOk<{ tabId: string; zoom: number }>];
-  'browser:screenshot': [{ tabId: string }, BrOk<{ url: string; image: { data: string; mimeType: 'image/png' } }>];
   'browser:set-view': [{ workspaceId?: string; rect: BrowserRect | null; visible?: boolean }, BrOk<{ shown: boolean }>];
   'browser:overlay': [{ open: boolean; id?: string }, BrOk<{ hidden: boolean }>];
   'browser:release': [{ tabId: string }, BrOk<{ tabId: string; userControl: false }>];
@@ -1721,7 +1718,6 @@ export interface InvokeMap extends GeoInvokeMap {
   'browser:settings-get': [undefined, BrOk<{ settings: BrowserSettings }>];
   'browser:settings-set': [Partial<BrowserSettings>, BrOk<{ settings: BrowserSettings }>];
   'browser:clear-data': [{ history?: boolean } | undefined, BrOk<{ history: boolean }>];
-  'browser:automation-status': [undefined, BrOk<{ running: boolean; tabId: string | null; queued: number }>];
   'browser:permission-answer': [{ id: string; allow: boolean }, BrOk<{ id: string; allow: boolean }>];
   'browser:permission-pending': [{ workspaceId?: string } | undefined, BrOk<{ asks: BrowserPermissionAsk[] }>];
   'browser:permissions': [undefined, BrOk<{ permissions: BrowserSitePermission[] }>];

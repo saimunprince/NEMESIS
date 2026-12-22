@@ -1,33 +1,8 @@
-# Jarvis Computer sidecar — Agent S3 ke liye SIRF wo packages jo uska s3 code
-# asal mein import karta hai. gui-agents ka apna setup.py paddleocr, cv2,
-# scipy, sklearn, pandas, selenium bhi maangta hai (~700 MB) magar s3 unhein
-# kabhi import nahi karta — is liye gui-agents khud requirements-nodeps.txt mein
-# hai aur `--no-deps` se install hota hai; uski asli dependencies yahan haath se
-# likhi hain (tools/setup-runtimes.js dono files padhta hai).
+# Jarvis Computer: the Python that draws the screen glow and HUD (overlay_hud.py, started by
+# electron/services/computer-overlay.js). It imports only numpy and Pillow; the rest of this folder
+# runs on the system Python (the Linux portal and window helpers) or on nothing but ctypes.
 #
-# One list for every system (remediation P1 cross-platform, 19 Dec 2026): what only one system
-# needs is an environment marker on its line. Windows: pywin32 + pywinauto (UI Automation).
-# macOS: PyObjC. pyautogui's macOS backend imports Quartz and AppKit but declares only
-# pyobjc-core and the Quartz framework, so AppKit (pyobjc-framework-Cocoa) is named here; the
-# setup's import check reads both. The three replace the whole `pyobjc` meta-package (every
-# framework) that was here before. Linux: python3-xlib comes with pyautogui itself.
-# tools/setup-runtimes.js installs this file as it is; there is no second list in the script.
-openai>=1.50,<3
-anthropic>=0.40
-backoff>=2.2
+# These ranges are only the input of the hashed lock (requirements.lock.txt, made by
+# tools/py-lock.js); tools/setup-runtimes.js installs the lock, never this file.
 numpy>=1.26,<3
 pillow>=10
-pyautogui>=0.9.54
-# Saaf likha hua, halanke pyautogui ise mouseinfo ke zariye khud le aata hai.
-# Agent S ka `type` action Unicode matn clipboard se bhejta hai — pyperclip na
-# ho to uska fallback Linux ka `apt-get` chalane ki koshish karta hai, jo
-# Windows par nakaam hoti hai. Transitive dependency par bharosa karne ka
-# matlab hai ke kisi din wo hate aur Urdu/emoji typing chup-chaap toot jaye.
-pyperclip>=1.8
-pytesseract>=0.3.13
-tiktoken>=0.7
-pywin32>=306; platform_system == "Windows"
-pywinauto>=0.6.8; platform_system == "Windows"
-pyobjc-core>=10; platform_system == "Darwin"
-pyobjc-framework-Quartz>=10; platform_system == "Darwin"
-pyobjc-framework-Cocoa>=10; platform_system == "Darwin"

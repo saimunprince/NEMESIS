@@ -60,7 +60,7 @@ Not done: no installer was built (LIC-15 still open), so "ships" means "matched 
 | J-7 | Phone page font `orbitron-700.woff2` | `phone/**` | OFL-1.1 | No OFL text in `phone/`. | **FAIL** (as 19 Dec) |
 | J-8 | npm build and test tools | not shipped; `tools/check-package.js` fails a build that ships one | mixed | none | **N/A** |
 | J-9 | `@napi-rs/canvas-win32-x64-msvc` 0.1.80 (Skia and ICU data inside) | `app.asar` (via `pdf-parse`) | Its `package.json` says MIT (E3), but the SBOM records **no** licence for it (the lock file carries none). Skia (BSD-3-Clause) and `icudtl.dat` (Unicode licence) inside are not noted. | The SBOM under-reports; notices missing. | **FAIL** (SBOM gap; notices) |
-| J-10 | `electron-updater` 6.8.11 | `app.asar` | MIT | Shipped but loaded by no code (E8). | **PASS** for licence; remove (INS-08) |
+| J-10 | `electron-updater` 6.8.11 | `app.asar` | MIT | Shipped but loaded by no code (E8). | **Removed** in the cleanup of 22 Dec 2026 (INS-08, SHIP-05) |
 
 ### 3.2 Python runtimes
 
@@ -110,8 +110,8 @@ Unchanged since 19 Dec: `git diff --name-status 6507845 123d69d` lists no font, 
 | F-3 | Orbitron (OFL-1.1) | **FAIL** (OFL text missing) |
 | F-4 | Logo set from `build/logo-source.webp`, origin not recorded | **BLOCKED** (owner must say where the picture came from) |
 | F-5 | Tour narration (57 mp3), text translated from the reference's narration, voiced with Gemini TTS | **FAIL** (reference-derived); Gemini output terms **BLOCKED** |
-| F-6 | Onboarding narration, pictures and music (155 files), loaded by no code | **FAIL** (reference material shipped while unused; PROV-09) |
-| F-7 | Six videos, loaded by no code | **FAIL** (PROV-07, PROV-09) |
+| F-6 | Onboarding narration, pictures and music (155 files), loaded by no code | **Removed** in the cleanup of 22 Dec 2026 (`CODE_CLEANUP_REPORT.md` AS-01, AS-02; PROV-09) |
+| F-7 | Six videos, loaded by no code | **Removed** in the cleanup of 22 Dec 2026 (`CODE_CLEANUP_REPORT.md` AS-04; PROV-07, PROV-09) |
 | F-8 | Orb design, "refactored from the Ultron orb by Sagar Tamang (MIT)"; upstream text never read | **BLOCKED** (owner must supply the source; LIC-09) |
 
 ### 3.5 Other components

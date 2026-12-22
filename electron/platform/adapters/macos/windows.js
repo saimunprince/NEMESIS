@@ -1,5 +1,5 @@
 'use strict';
-// macOS adapter for the window list (windows.active(), windows.list()): System Events through
+// macOS adapter for the focused window (windows.active()): System Events through
 // `osascript`. Window titles need the Accessibility permission; without it every call fails and the
 // caller gives up (awareness-manager.js).
 //
@@ -57,38 +57,4 @@ end tell`;
     };
 }
 
-// ════════════════════════════════════════════════════════
-//  macOS: List Windows  (via AppleScript / osascript)
-// ════════════════════════════════════════════════════════
-async function macListWindows() {
-    const script = `
-tell application "System Events"
-  set out to ""
-  repeat with proc in (every application process whose visible is true)
-    set procName to name of proc
-    try
-      repeat with w in (every window of proc)
-        set out to out & procName & "||" & (name of w) & "\n"
-      end repeat
-    end try
-  end repeat
-  return out
-end tell`;
-
-    const output = await execPromise(
-        `osascript -e '${script.replace(/'/g, "'\\''")}'`,
-        { timeout: 10000 }
-    );
-
-    const windows = [];
-    for (const line of output.split('\n')) {
-        if (!line.trim()) continue;
-        const [processName, title] = line.split('||');
-        if (title && title.trim()) {
-            windows.push({ title: title.trim(), processName: processName.trim(), pid: 0 });
-        }
-    }
-    return windows;
-}
-
-module.exports = { execPromise, macGetActiveWindow, macListWindows };
+module.exports = { macGetActiveWindow };

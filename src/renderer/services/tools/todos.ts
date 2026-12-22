@@ -20,7 +20,7 @@ export function parseDue(raw: string): { dueAt: string; allDay: boolean } | null
   return Number.isNaN(at.getTime()) ? null : { dueAt: at.toISOString(), allDay: false };
 }
 
-/** `manage_tasks` → the to-do table (the same to-dos as the left panel and the classic interface). */
+/** `manage_tasks` → the to-do table (the same to-dos as the left panel). */
 export const manageTasks: ToolSpec = {
   name: 'manage_tasks',
   description:

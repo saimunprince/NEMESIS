@@ -1,5 +1,5 @@
 /**
- * Open to-dos for the left panel. They live in the same tables the classic interface uses: the local
+ * Open to-dos for the left panel. They live in the to-do table: the local
  * store (services/local-data.js, a PostgREST-style server on 127.0.0.1) or, when signed in, the
  * account's project. The main process hands over the address and key (`jarvis-cloud-supabase-config`)
  * and the session token (`jarvis-cloud-token`). Read-only here.

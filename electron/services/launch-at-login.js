@@ -32,8 +32,6 @@ const os = require('os');
 
 /** Windows login par Jarvis isi nishan ke saath chalta hai — isi se pata chalta hai ke ye "quiet start" hai. */
 const QUIET_LAUNCH_ARG = '--jarvis-startup';
-/** Bari window ke renderer (preload) ko: tum chupchaap uthe ho — boot ki awaaz / tour abhi nahi. */
-const RENDERER_QUIET_ARG = '--jarvis-quiet-launch';
 
 /**
  * Ye process Windows login ne chalaya (ya dev mein us ki naqal)?
@@ -294,7 +292,6 @@ function waitForQuietMoment({
 module.exports = {
   LaunchAtLogin,
   QUIET_LAUNCH_ARG,
-  RENDERER_QUIET_ARG,
   QUIET_DEFAULTS,
   isQuietLaunch,
   cpuBusy,

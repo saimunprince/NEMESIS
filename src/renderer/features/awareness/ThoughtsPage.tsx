@@ -65,8 +65,8 @@ export function ThoughtsPage({ ipc, onClose, fallbackName }: { ipc: IpcClient; o
     if (!who) return undefined;
     const read = () => setList(readThoughts(who.id));
     read();
-    // This interface's thoughts, the classic interface's diary, and another window's writes.
-    const events = [THOUGHTS_EVENT, 'jarvis-soul-diary-changed', 'storage'];
+    // A new thought here, and another window's writes.
+    const events = [THOUGHTS_EVENT, 'storage'];
     events.forEach((name) => window.addEventListener(name, read));
     return () => events.forEach((name) => window.removeEventListener(name, read));
   }, [who]);

@@ -8,9 +8,9 @@
 //
 //    aankhein  -> ye file. Signals pakarti hai aur diary likhti hai. Koi model
 //                 nahi, koi network nahi — sab kuch isi machine par, muft.
-//    dimaagh   -> renderer (src/lib/awareness). Diary le kar model se poochta
-//                 hai: chup rahun ya kuch kahun?
-//    awaaz     -> maujooda voice session (useGeminiLive).
+//    dimaagh   -> renderer (src/renderer/features/awareness/brain.ts). Diary le
+//                 kar model se poochta hai: chup rahun ya kuch kahun?
+//    awaaz     -> maujooda Jarvis Voice session (engine, [JARVIS_AWARENESS] cue).
 //
 //  Dimaagh renderer mein is liye hai ke login session, character aur voice
 //  wahin hain. Aankhein yahan is liye ke `powerMonitor` aur screen capture

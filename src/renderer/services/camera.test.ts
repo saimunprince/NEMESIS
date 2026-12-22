@@ -27,7 +27,7 @@ describe('camera choice', () => {
     expect(pickCameras([phone, real], { id: 'gone', label: 'Iriun Webcam' })).toEqual([phone]);
   });
 
-  it('keeps the choice under the classic keys', () => {
+  it('keeps the choice under its keys', () => {
     expect(readSavedCamera(CAMERA_KEYS.awareness)).toBeNull();
     saveCamera(CAMERA_KEYS.awareness, { id: 'a', label: 'HD Webcam' });
     expect(JSON.parse(localStorage.getItem('jarvis_awareness_camera_device')!)).toEqual({ id: 'a', label: 'HD Webcam' });

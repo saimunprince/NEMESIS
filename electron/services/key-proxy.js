@@ -2,14 +2,11 @@
 /**
  * Provider key proxy (security review E-10).
  *
- * The prebuilt renderer asks main for the Gemini and OpenRouter keys and then calls the
- * providers itself (Gemini Live over a WebSocket, REST through the Gemini SDK, OpenRouter
- * chat). It used to receive the real keys, so any script running in the page could read them.
- *
- * Now main hands the page a fixed placeholder per key slot. The placeholder has the shape the
- * page expects ("AIza…" for Gemini, "sk-or-…" for OpenRouter) so its format checks pass. When the
- * page's request leaves the app, main's session webRequest listeners swap the placeholder for the
- * real key, only for the provider's own host and only for requests made by the app's own page.
+ * The page never receives the real Gemini or OpenRouter key. Each key slot has a fixed
+ * placeholder with the real key's shape ("AIza…" for Gemini, "sk-or-…" for OpenRouter). If a
+ * request from the page carries one, main's session webRequest listeners swap it for the real
+ * key on the way out, only for the provider's own host and only for requests made by the app's
+ * own page. Saving a placeholder back through save-*-token keeps the stored key.
  *
  * Everything in this file is pure: main passes in the real keys and whether the request is ours.
  */
@@ -34,13 +31,7 @@ function providerFor(url) {
   return null;
 }
 
-/** What the page gets for a slot: the placeholder when a real key is saved, '' when none is. */
-function placeholderFor(slot, realKey) {
-  if (!Object.prototype.hasOwnProperty.call(PLACEHOLDERS, slot)) throw new Error(`unknown key slot: ${slot}`);
-  return String(realKey || '').trim() ? PLACEHOLDERS[slot] : '';
-}
-
-/** True when a value is one of our placeholders (e.g. the page saving back what it was shown). */
+/** True when a value is one of our placeholders (saving one back keeps the stored key). */
 function isPlaceholder(value) {
   const v = String(value ?? '').trim();
   return Object.values(PLACEHOLDERS).includes(v);
@@ -117,7 +108,6 @@ module.exports = {
   GEMINI_HOST,
   OPENROUTER_HOST,
   providerFor,
-  placeholderFor,
   isPlaceholder,
   rewriteHeaders,
   carriesPlaceholder,

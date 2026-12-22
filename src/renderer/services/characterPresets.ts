@@ -1,10 +1,9 @@
 /**
  * The ready-made characters: names, taglines, tags, personality and awareness texts.
  *
- * Ids, names, taglines, tags and texts are the same as the classic interface uses, so a character
- * chosen in one interface is the same one in the other. One exception: the Girlfriend personality
- * is written for this interface (a warm, playful wording). The voice is not chosen here: the
- * engine picks it from the character's gender (its settings: one male voice, one female voice).
+ * The ids are stored (the character in use, the engine's characters/<id>.toml), so they never
+ * change. The voice is not chosen here: the engine picks it from the character's gender (its
+ * settings: one male voice, one female voice).
  */
 export interface Preset {
   id: string;

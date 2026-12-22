@@ -134,11 +134,7 @@ Update 14 Dec 2026: the PC side of the phone voice session was part of the class
 
 ### B8. Computer sidecar ↔ desktop
 
-| STRIDE | Threat | Existing mitigation | Residual | Rating |
-|---|---|---|---|---|
-| E | Planner output executes code | AST allow-list, literal arguments, no `eval` (`action_guard.py`) | — | Low |
-| T | On-screen text steers the planner (T1) | Stale-screen and no-progress stops; Esc / Stop always work (`action_safety.py`, `esc_guard.py`) | No rule on what is clicked or typed; not covered by `safety.py` | **High** in principle; currently Low because the sidecar looks unreachable from the UI (see ARCHITECTURE_MAP.md, discrepancy 11) |
-| I | Screenshots sent to a model | By design | Whatever is on screen leaves the PC | Medium (accepted) |
+Retired on 22 Dec 2026: the Agent S3 sidecar (`jarvis-computer/runner.py` and its guards) is gone, so this boundary no longer exists. Screen control is the engine's own hands (`screen.py`, checked by `action_checks.py`); `jarvis-computer/` keeps only the screen HUD (`overlay_hud.py`, `esc_guard.py`) and the Linux portal and window helpers.
 
 ## Top 10 residual risks
 
@@ -176,7 +172,6 @@ So the list above is read in proportion:
 |---|---|
 | The approval default, or the taint gate becomes unconditional | Risks 1–4 |
 | An auto-update feed is wired | New boundary: update manifest must be signed |
-| A hosted "Jarvis Cloud" gateway returns (`cloud.py`, `computer-manager.js` cloud route) | New provider trust, new credentials in the page |
+| A hosted "Jarvis Cloud" gateway returns (`cloud.py`) | New provider trust, new credentials in the page |
 | The renderer bundle is replaced or its source appears | B1 can finally be reviewed; revisit `'unsafe-inline'`. **This happened on 14 Dec 2026** (the bundle was removed; the page is built from `src/renderer`). The review of B1 and of `'unsafe-inline'` is still to do |
-| `setByokProvider` gets wired for the computer sidecar | B8 row 2 becomes High in practice |
 | macOS / Linux builds | `safety.py` and `fs-policy.js` rules are Windows-first |

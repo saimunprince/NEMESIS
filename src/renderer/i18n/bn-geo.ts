@@ -2,7 +2,6 @@ import type { enGeo } from './en-geo';
 
 /** The map's words in Bangla (same keys as en-geo.ts). */
 export const bnGeo: Record<keyof typeof enGeo, string> = {
-  'geo.title': 'ম্যাপ',
   'geo.notConfiguredTitle': 'ম্যাপ সেট আপ করা নেই',
   'geo.reason.no_provider': 'কোনো ম্যাপ প্রোভাইডার সেট আপ করা নেই। সেটিংস → ম্যাপ প্রোভাইডার-এ একটি বেছে নিয়ে তার key দিন।',
   'geo.reason.no_key': 'ম্যাপ প্রোভাইডারের জন্য আপনার key লাগবে। সেটিংস → ম্যাপ প্রোভাইডার-এ দিন।',
@@ -31,7 +30,6 @@ export const bnGeo: Record<keyof typeof enGeo, string> = {
   'geo.markerLabel': 'মার্কার {n}',
   'geo.areaLabel': 'এলাকা {n}',
   'geo.routeLabel': 'রুট {n}',
-  'geo.label': 'নাম',
   'geo.distance': 'দূরত্ব: {d}',
   'geo.areaSize': 'আয়তন: {a}',
   'geo.straightLine': 'মাটির ওপর দিয়ে সোজা লাইন, রাস্তার রুট নয়।',
@@ -48,7 +46,6 @@ export const bnGeo: Record<keyof typeof enGeo, string> = {
   'geo.saveRoute': 'রুট সেভ করুন',
   'geo.history': 'সাম্প্রতিক খোঁজ',
   'geo.markers': 'ম্যাপে আছে',
-  'geo.show': 'দেখান',
   'geo.delete': 'মুছুন',
   'geo.remove': 'সরান',
   'geo.none': 'এখনো কিছু নেই।',

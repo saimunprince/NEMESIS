@@ -8,8 +8,8 @@ ya menu band karne ke liye). Saada global hotkey dono ko ek hi cheez samajhta:
 agent apna hi task rok deta, aur us ka Esc app tak pohnchta hi nahi.
 
 Hal: Windows ka low-level keyboard hook (WH_KEYBOARD_LL) har key ke saath batata
-hai ke wo software ne bheji (LLKHF_INJECTED) ya asli keyboard se aayi. pyautogui
-ki har key injected hoti hai. To:
+hai ke wo software ne bheji (LLKHF_INJECTED) ya asli keyboard se aayi. Engine ke
+haathon (SendInput) ki har key injected hoti hai. To:
 
     asli Esc   -> task rokne ka ishara, aur key app tak NAHI jati
     agent ka Esc -> bilkul nahi chhua jata, seedha app tak

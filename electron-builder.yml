@@ -32,14 +32,21 @@ files:
   - package.json
   - "!**/*.map"
   - "!**/__pycache__/**"
+  - "!**/*.test.*"
+  # Not required by the app: the test-only platform adapter (tests/node/platform-contract.test.js) and
+  # the Linux package table read by the packaging config, tools/linux-diagnostics.js and tests.
+  - "!electron/platform/adapters/fake/**"
+  - "!electron/platform/linux-packages.js"
 # Engines and their Python runtimes live beside the app (resources/), exactly where the services look.
+# Only what the engines run ships: their tests, test caches and the requirement files
+# (inputs of tools/setup-runtimes.js at build time, never read by the app) stay out.
 extraResources:
   - from: jarvis-voice
     to: jarvis-voice
-    filter: ["**/*", "!**/__pycache__/**", "!**/requirements-dev.txt", "!**/.coverage*", "!**/htmlcov/**"]
+    filter: ["**/*", "!**/__pycache__/**", "!**/requirements-dev.txt", "!**/.coverage*", "!**/htmlcov/**", "!tests/**", "!**/.pytest_cache/**", "!requirements*.txt"]
   - from: jarvis-computer
     to: jarvis-computer
-    filter: ["**/*", "!**/__pycache__/**", "!**/requirements-dev.txt", "!**/.coverage*", "!**/htmlcov/**"]
+    filter: ["**/*", "!**/__pycache__/**", "!**/requirements-dev.txt", "!**/.coverage*", "!**/htmlcov/**", "!tests/**", "!**/.pytest_cache/**", "!requirements*.txt"]
   # Chrome control (B9): the unpacked extension the user loads once in chrome://extensions.
   - from: extensions/jarvis-chrome
     to: jarvis-chrome
@@ -49,8 +56,6 @@ extraResources:
     to: gnome-wallpaper
   - from: wake_word_bg.py
     to: wake_word_bg.py
-  - from: videos
-    to: videos
   - from: voice-runtime
     to: voice-runtime
     # Linux: a venv's bin/python links to the build machine's interpreter; the app makes its own

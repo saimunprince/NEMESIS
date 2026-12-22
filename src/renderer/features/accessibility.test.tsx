@@ -29,7 +29,6 @@ import { DesktopMenu } from './presence/DesktopMenu';
 import { MeetingNotes } from './meeting/MeetingNotes';
 import { MemoriesChip } from './assist/MemoriesChip';
 import { InfoPanelWindow } from './windows/InfoPanelWindow';
-import { BrowserWindowPage } from './windows/BrowserWindowPage';
 import { tabStops } from '../components/focusTrap';
 import { addThought } from '../services/awareness';
 import { MailSection } from './mail/MailSection';
@@ -209,7 +208,6 @@ describe('the other pages, panels and windows (plan D14, second pass)', () => {
       return <HomeSection ipc={createIpcClient(fakeBridge({ 'home:status': status }).bridge)} />;
     }, 'Locks'],
     ['Info panel window', () => <InfoPanelWindow ipc={createIpcClient(fakeBridge({ 'get-info-panel-data': { panelId: 'p', title: 'Dal', content: '[More](https://example.com)' } }).bridge)} panelId="p" />],
-    ['Browser window', () => <BrowserWindowPage ipc={createIpcClient(fakeBridge({}).bridge)} url="https://example.com/news" />],
     ['Floating window', () => {
       window.electronAPI = { invoke: vi.fn() as never, send: () => {}, on: () => () => {} };
       return <PresenceOverlay ipc={{ available: true, invoke: vi.fn(async () => ({})), on: () => () => {} } as never} />;

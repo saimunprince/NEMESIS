@@ -55,9 +55,6 @@ const ACTIONS = ['open', 'read', 'click', 'type', 'press', 'scroll', 'back', 'sc
 const KEYS = { enter: 'Enter', tab: 'Tab', escape: 'Escape', esc: 'Escape' };
 const SCROLL_DIRS = ['up', 'down', 'top', 'bottom'];
 
-/** The web agent's errors are the guards' errors (same codes). */
-const WebAgentError = GuardError;
-
 // ── Action validation (pure) ────────────────────────────────────────────────
 
 function asIndex(value) {
@@ -359,7 +356,6 @@ class WebAgent {
 
 module.exports = {
   WebAgent,
-  WebAgentError,
   precheckUrl,
   checkUrl,
   isBlockedHostname,

@@ -1,7 +1,6 @@
 /**
  * The wake word's extra name: the chosen character's own name, so "Hey <name>" wakes it as well
- * as "Jarvis" (set-wake-word-name, the same channel and rule as the classic screen: the
- * character's name, or "Jarvis" when it has none). The listener itself runs in the main process.
+ * as "Jarvis" (set-wake-word-name: the character's name, or "Jarvis" when it has none). The listener itself runs in the main process.
  */
 import type { IpcClient } from '../../services/ipc';
 import { CHARACTER_EVENT, currentCharacter } from '../../services/persona';

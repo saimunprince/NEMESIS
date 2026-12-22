@@ -4,8 +4,8 @@ import type { Landmark } from './geometry';
  * The face mesh: the part that finds a face in a picture and returns its 478 points and how open
  * each eye is. Everything else in face reading (services/face/engine.ts) sits on top of it.
  *
- * The mesh itself is the MediaPipe "Tasks Vision" library (FilesetResolver + FaceLandmarker), the
- * one the classic interface uses, in services/face/meshLoader.ts. It runs the files the app
+ * The mesh itself is the MediaPipe "Tasks Vision" library (FilesetResolver + FaceLandmarker), in
+ * services/face/meshLoader.ts. It runs the files the app
  * already ships: the model at /facelock/face_landmarker.task and the WASM at /mediapipe/wasm.
  *
  * Nothing is installed by default: `faceMeshAvailable()` is false and every screen that needs a
@@ -37,7 +37,7 @@ export interface MeshOptions {
 
 export type MeshLoader = (options: MeshOptions) => Promise<FaceMesh>;
 
-/** Where the mesh model and its WASM are served (the same files the classic interface loads). */
+/** Where the mesh model and its WASM are served. */
 export const MESH_MODEL_URL = '/facelock/face_landmarker.task';
 export const MESH_WASM_URL = '/mediapipe/wasm';
 

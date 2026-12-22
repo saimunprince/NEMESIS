@@ -1987,9 +1987,9 @@ def _notes_block(settings: Settings) -> str:
 
 # ── Classic ka kaam (work.py): wohi Claude Code dimagh, text mein ─────────────
 #
-# Classic mein baat Gemini Live karta hai; PC ka kaam `agent_task` se yahan aata
-# hai. Dimagh wohi (agent.py), sirf prompt alag: kirdar aur awaaz Gemini ki hain,
-# yahan sirf kaam aur aakhir mein chhoti report.
+# Classic lane mein page ka likha hua kaam (workDesk.ts -> POST /work/task) yahan
+# aata hai. Dimagh wohi (agent.py), sirf prompt alag: koi kirdar ya awaaz nahi,
+# sirf kaam aur aakhir mein chhoti report.
 
 WORK_PROMPT_FILE = ROOT / "work_prompt.md"
 _WORK_CHARACTER = {"id": "work", "name": "Jarvis", "gender": "male", "prompt": "Jarvis"}

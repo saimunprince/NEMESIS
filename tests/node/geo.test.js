@@ -397,10 +397,10 @@ test('IPC checks: wrong types, sizes and shapes are refused before the service',
   const badArgs = [
     ['geo:set-provider', { provider: 'osm' }],
     ['geo:set-provider', { provider: 'maptiler', key: 'x'.repeat(500) }],
-    ['geo:geocode', { query: '' }],
-    ['geo:geocode', { query: 'x'.repeat(300) }],
-    ['geo:geocode', { query: 'a', limit: 50 }],
-    ['geo:geocode', { query: 'a', proximity: { lat: 'x', lng: 1 } }],
+    ['geo:search', { query: '' }],
+    ['geo:search', { query: 'x'.repeat(300) }],
+    ['geo:search', { query: 'a', limit: 50 }],
+    ['geo:search', { query: 'a', near: { lat: 'x', lng: 1 } }],
     ['geo:reverse', { lat: 95, lng: 0 }],
     ['geo:search', { query: 'a', bbox: [1, 2, 3] }],
     ['geo:route', { points: [[1, 2]] }],
@@ -424,7 +424,7 @@ test('IPC: status, search and map state go through; locked refuses all but statu
   const ws = c.restore().workspaces[0].id;
   const st = await invoke('geo:status');
   assert.equal(st.configured, true);
-  const g = await invoke('geo:geocode', { query: 'dhaka' });
+  const g = await invoke('geo:search', { query: 'dhaka' });
   assert.equal(g.results[0].name, 'Dhaka');
   assert.equal((await invoke('geo:map-save', { workspaceId: ws, style: 'streets-v2', center: { lat: 1, lng: 2 }, zoom: 4, layers: { markers: [] } })).ok, true);
   assert.equal((await invoke('geo:map-get', { workspaceId: ws })).map.zoom, 4);
@@ -432,7 +432,7 @@ test('IPC: status, search and map state go through; locked refuses all but statu
   assert.equal((await invoke('geo:locations', { workspaceId: ws })).locations[0].id, loc.location.id);
 
   setupIpc({ locked: true });
-  assert.equal((await invoke('geo:geocode', { query: 'dhaka' })).code, 'locked');
+  assert.equal((await invoke('geo:search', { query: 'dhaka' })).code, 'locked');
   assert.equal((await invoke('geo:map-get', { workspaceId: ws })).code, 'locked');
   assert.equal((await invoke('geo:status')).ok, true);
 });

@@ -24,7 +24,7 @@ From [PLATFORM_COMPATIBILITY_MATRIX.md](../PLATFORM_COMPATIBILITY_MATRIX.md), th
 
 1. **Windows 11** is the only system the app is developed and run on. Windows 10 has never been run.
 2. **Linux** was run from source on Ubuntu 26.04 GNOME (3 and 13 Dec, old commits) and as a built package on Pop!_OS 26.04 COSMIC (16 Dec). No Linux cell is "Verified" at the current commit.
-   - Mouse and keyboard control reach only X11 and XWayland windows; native Wayland windows cannot be clicked or typed into (`README.md`, Linux).
+   - The brain's screen hands work on Wayland through the RemoteDesktop portal (the desktop asks once); X11 sessions and wlroots desktops have no route for them yet (`electron/platform/capabilities.js`, `README.md` Linux). Not checked by hand at the current commit.
    - On COSMIC the screen lock is not seen, so features that wait for unlock may not notice it (`LINUX_SUPPORT.md` section 10).
    - Face Lock and People need a keyring that really protects secrets; with the "basic" password store Face Lock refuses to save.
    - The `.tar.gz` installs no system packages; missing ones show up as features that fail.
@@ -65,7 +65,7 @@ From [SECURITY_PRIVACY_AUDIT.md](SECURITY_PRIVACY_AUDIT.md), [HUMAN_SIMULATION_T
 ## 4. Behaviour limits
 
 1. **People's speaker and meeting models do not ship** until the owner and a lawyer decide (LIC-16 to LIC-22).
-2. **Reminders while the app is closed** run through Windows Task Scheduler (and systemd timers on Linux in the code); the full packaged path is NOT_VERIFIED (`MASTER_IMPLEMENTATION_STATUS.md` gap #28). The compatibility matrix row says "Pending" for Linux although code exists; one of the two is out of date.
+2. **Reminders while the app is closed** run through Windows Task Scheduler (and systemd timers on Linux in the code); the full packaged path is NOT_VERIFIED (`docs/history/MASTER_IMPLEMENTATION_STATUS.md` gap #28). The compatibility matrix row says "Pending" for Linux although code exists; one of the two is out of date.
 3. **Map routing:** with MapTiler there is no routing service, so the map draws a straight line and says so (`electron/services/geo/maptiler.js`).
 4. **The memory database upgrade from v3 to v4** has unit tests but was never run on a real long-used memory file.
 5. **The English offline voice (Piper Lessac) may not be sold** under its data terms; it must be replaced before a paid build (LIC-05).

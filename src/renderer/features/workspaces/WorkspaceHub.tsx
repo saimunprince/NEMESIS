@@ -16,7 +16,7 @@ import { TEMPLATES, templateDef, templateLayout } from './templates';
 import { PANEL_SIDE, SHORTCUTS, matchShortcut, shifted } from './shortcuts';
 import { panelDefinition, panelTypes, registryVersion, restoreState, subscribeRegistry, type PanelContext } from './registry';
 import { registerBuiltInPanels } from './panels';
-import { UnknownPanel } from './panels/PendingPanel';
+import { UnknownPanel } from './panels/UnknownPanel';
 import { onPanelRequest } from './panelRequests';
 import { restoreVisual, serializeVisual, withPage } from './panels/VisualPanel';
 import { VisualRouter, pickVisualPanel } from './visualRouter';
@@ -464,7 +464,6 @@ export function WorkspaceHub({ hub, ipc, onClose, onExplain, metrics = null, mad
                   {panelTypes().map((def, i) => (
                     <button key={def.type} type="button" role="menuitem" autoFocus={i === 0} onClick={() => void addPanel(def.type)}>
                       <Icon name={def.icon} size={12} /> {t(def.title)}
-                      {def.placeholder && <span className="nx-ws-soon">{t('ws.soon')}</span>}
                     </button>
                   ))}
                 </div>

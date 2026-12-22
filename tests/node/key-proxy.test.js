@@ -13,20 +13,10 @@ test('placeholders have the shape the page checks for', () => {
   assert.match(P.geminiBackup, /^AIza[\w-]{35}$/);
   assert.notStrictEqual(P.gemini, P.geminiBackup);
   assert.ok(P.openrouter.startsWith('sk-or-'));
-  // The bundle patch recognises the Gemini placeholders by this pattern.
+  // The page's stand-in check (src/renderer/features/settings/savedKey.tsx) matches this name.
   const bundleTest = /^AIzaJarvisKeyProxy(Primary|Backup)Slot0+$/;
   assert.ok(bundleTest.test(P.gemini) && bundleTest.test(P.geminiBackup));
   assert.ok(/Backup/.test(P.geminiBackup) && !/Backup/.test(P.gemini));
-});
-
-test('placeholderFor: placeholder only when a real key is saved', () => {
-  assert.strictEqual(kp.placeholderFor('gemini', REAL.gemini), P.gemini);
-  assert.strictEqual(kp.placeholderFor('geminiBackup', REAL.geminiBackup), P.geminiBackup);
-  assert.strictEqual(kp.placeholderFor('openrouter', REAL.openrouter), P.openrouter);
-  assert.strictEqual(kp.placeholderFor('gemini', ''), '');
-  assert.strictEqual(kp.placeholderFor('gemini', '   '), '');
-  assert.strictEqual(kp.placeholderFor('openrouter', null), '');
-  assert.throws(() => kp.placeholderFor('groq', 'x'));
 });
 
 test('isPlaceholder', () => {

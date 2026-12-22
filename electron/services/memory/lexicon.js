@@ -203,4 +203,4 @@ function synonymsOf(fold) {
   return members[index].filter((m) => m.fold !== fold);
 }
 
-module.exports = { synonymsOf, GROUP_COUNT: GROUPS.length };
+module.exports = { synonymsOf };

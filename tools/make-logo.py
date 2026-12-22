@@ -2,7 +2,7 @@
 
 Source: build/logo-source.webp — the glowing "J" emblem on black.
 
-Writes dist/logo.png (512, on black), dist/logo_withoutbackground.png (512, transparent),
+Writes phone/logo.png (512, on black: the phone page's icon), dist/logo_withoutbackground.png (512, transparent),
 build/icon.png (256) and build/icon.ico (multi-size) for electron-builder, and dist/icon.ico for the
 app's own windows.
 
@@ -63,7 +63,7 @@ def main() -> None:
     src = Image.open(SOURCE).convert("RGB")
     dist = os.path.join(ROOT, "dist")
     build = os.path.join(ROOT, "build")
-    crop(src, FULL, 512).save(os.path.join(dist, "logo.png"))
+    crop(src, FULL, 512).save(os.path.join(ROOT, "phone", "logo.png"))
     clear_black(crop(src, FULL, 512)).save(os.path.join(dist, "logo_withoutbackground.png"))
     icon(src, 256).save(os.path.join(build, "icon.png"))
     frames = [icon(src, size) for size in sorted(ICO_SIZES, reverse=True)]

@@ -6,8 +6,7 @@ import { SaveStatus, Segmented, useSaveState } from './ui';
 type Mode = 'auto' | 'en' | 'bn';
 
 /**
- * The language of Jarvis and of this interface (`language:get` / `language:set`, the setting the
- * classic interface uses too). A real change makes the main process reload the window.
+ * The language of Jarvis and of this interface (`language:get` / `language:set`). A real change makes the main process reload the window.
  * Used by Settings → Interface and by the profile panel.
  */
 export function LanguageControl({ ipc }: { ipc: IpcClient }) {

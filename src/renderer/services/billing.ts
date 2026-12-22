@@ -46,7 +46,7 @@ export function licenceFrom(raw: unknown): Licence {
     if (o.reason === 'no_subscription') return { kind: 'needed', email };
     return { kind: 'unknown' };
   }
-  // The local envelope also carries a "license" block (a placeholder for the classic page): only the server's counts.
+  // The local envelope also carries a "license" block (a placeholder): only the server's counts.
   if (fromServer && o.license) return { kind: 'bought', licenceKind: typeof o.license.kind === 'string' ? o.license.kind.slice(0, 40) : '', email, devices };
   return o.approved === true ? { kind: 'free' } : { kind: 'unknown' };
 }
@@ -151,7 +151,7 @@ const readBase64 = (blob: Blob): Promise<string> =>
     reader.readAsDataURL(blob);
   });
 
-/** Draw the picture no larger than 1400 px as a JPEG (what the classic page sends). Null where the page cannot draw. */
+/** Draw the picture no larger than 1400 px as a JPEG. Null where the page cannot draw. */
 function shrink(file: Blob): Promise<ProofImage | null> {
   return new Promise((resolve) => {
     if (typeof Image === 'undefined' || typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') return resolve(null);

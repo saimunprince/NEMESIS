@@ -28,7 +28,7 @@ const fs = require('fs');
 const path = require('path');
 const { EventEmitter } = require('events');
 const { FileMemory } = require('./store');
-const { buildClassicCard, buildAgentRules, buildIndexOnly } = require('./rules');
+const { buildAgentRules } = require('./rules');
 const official = require('./official');
 const { runMigration, MARKER_FILE } = require('./migrate');
 
@@ -220,21 +220,6 @@ class FileMemoryService extends EventEmitter {
   }
 
   /**
-   * Classic ka prompt hissa: official "# Memory" (memory tool wala) + aaj ki
-   * tareekh + MEMORY.md (CLI ki 200 lines / 25,000 huroof hadd).
-   * `indexOnly` = sirf fehrist (Awareness — us ke paas likhne ka tool nahi).
-   * @param {{ indexOnly?: boolean }} [opts]
-   */
-  async card(opts = {}) {
-    const { store, error } = await this._sessionStore();
-    if (error) return error;
-    const indexRaw = store.readIndex();
-    const text = opts.indexOnly ? buildIndexOnly({ indexRaw }) : buildClassicCard({ indexRaw, now: this.now() });
-    const notes = store.scan().length;
-    return { ok: true, enabled: true, text, notes, chars: text.length };
-  }
-
-  /**
    * New voice (Claude Agent SDK): SDK ki apni auto memory isi folder par
    * (`autoMemoryDirectory`), aur prompt ka "# Memory" hissa (SDK custom prompt
    * par khud nahi bhejta). MEMORY.md SDK khud laata hai.
@@ -244,29 +229,6 @@ class FileMemoryService extends EventEmitter {
     if (error) return error;
     const dir = official.dirForPrompt(store.dir);
     return { ok: true, enabled: true, dir, rules: buildAgentRules({ dir }), notes: store.scan().length };
-  }
-
-  /** Classic ka `memory` tool (Anthropic memory_20250818 ke hukm). */
-  async command(input, ctx = {}) {
-    const { store, error } = await this._toolStore();
-    if (error) return error;
-    return store.command(input, ctx);
-  }
-
-  /** Classic ka Grep (Claude Code ke Grep jaisa, sirf yaadash ke folder mein). */
-  async grep(input) {
-    const { store, error } = await this._toolStore();
-    if (error) return error;
-    return store.grep(input);
-  }
-
-  async _toolStore() {
-    if (!this.enabled) return { error: { ok: false, text: 'Memory is turned off on this PC.' } };
-    if (!this.current()) return { error: { ok: false, text: 'Memory is not available until they sign in to Jarvis.' } };
-    await this.whenReady();
-    const store = this.current();
-    if (!store) return { error: { ok: false, text: 'Memory is not available until they sign in to Jarvis.' } };
-    return { store };
   }
 
   // ── Memory page ───────────────────────────────────────────────────────────

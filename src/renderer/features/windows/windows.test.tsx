@@ -6,7 +6,6 @@ import { fakeBridge } from '../../test/fakes';
 import { readRoute } from './route';
 import { inline, Markdown, parseBlocks, videoEmbed } from './markdown';
 import { InfoPanelWindow } from './InfoPanelWindow';
-import { BrowserWindowPage, cleanAddress } from './BrowserWindowPage';
 import { ClipboardOffer, AUTO_HIDE_MS } from '../clipboard/ClipboardOffer';
 import { StatusPage } from '../status/StatusPage';
 import { ago, kindBadge, providerRows, securityDetails, toMs } from '../status/logic';
@@ -16,15 +15,6 @@ describe('window routes', () => {
     expect(readRoute({ search: '', hash: '' })).toEqual({ kind: 'main' });
     expect(readRoute({ search: '?mode=info&panelId=recipe', hash: '' })).toEqual({ kind: 'info', panelId: 'recipe' });
     expect(readRoute({ search: '?mode=info', hash: '' })).toEqual({ kind: 'main' });
-    expect(readRoute({ search: '', hash: '#mode=browser&url=https%3A%2F%2Fexample.com' })).toEqual({ kind: 'browser', url: 'https://example.com' });
-  });
-
-  it('browser addresses: https only, bare names get https', () => {
-    expect(cleanAddress('example.com')).toBe('https://example.com/');
-    expect(cleanAddress('http://example.com/a')).toBe('https://example.com/a');
-    expect(cleanAddress('javascript:alert(1)')).toBeNull();
-    expect(cleanAddress('file:///c:/x')).toBeNull();
-    expect(cleanAddress('two words')).toBeNull();
   });
 });
 
@@ -128,18 +118,6 @@ describe('info panel window', () => {
   it('says so when the panel has no data', async () => {
     render(<InfoPanelWindow ipc={createIpcClient(fakeBridge({ 'get-info-panel-data': null }).bridge)} panelId="x" />);
     expect(await screen.findByText(/nothing to show/)).toBeTruthy();
-  });
-});
-
-describe('browser window', () => {
-  it('opens the asked page in the user\'s browser', async () => {
-    const user = userEvent.setup();
-    const ipc = fakeBridge({ 'open-external-link': { success: true } });
-    render(<BrowserWindowPage ipc={createIpcClient(ipc.bridge)} url="https://example.com/news" />);
-    expect(screen.getByText('https://example.com/news')).toBeTruthy();
-    await user.click(screen.getByRole('button', { name: 'Open in my browser' }));
-    expect(ipc.invoke).toHaveBeenCalledWith('open-external-link', 'https://example.com/news');
-    expect(await screen.findByText('Opened in your browser.')).toBeTruthy();
   });
 });
 

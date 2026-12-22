@@ -10,8 +10,7 @@
  *   geo:test            → { ok, provider } | { ok:false, code }   (one request that needs a valid key)
  *   geo:set-routing     { provider: ''|'none'|'openrouteservice', key? } → status | { ok:false, code, message }
  *   geo:test-routing    → { ok, provider } | { ok:false, code }   (one short route that needs a valid key)
- *   geo:geocode         { query, limit?, language?, proximity? } → { ok, results[], attribution, untrusted }
- *   geo:reverse         { lat, lng, language? }                   → same
+ *   geo:reverse         { lat, lng, language? }                   → { ok, results[], attribution, untrusted }
  *   geo:search          { query, near?, bbox?, limit?, language? } → same
  *   geo:route           { points[[lat,lng]...], mode? }           → { ok, results[{ distanceM, durationS, points, bbox, legs, mode }], attribution, untrusted },
  *                                                                   or not_supported when no routing provider is set
@@ -81,7 +80,6 @@ const CHECKS = Object.freeze({
     provider: V.enumArg(a.provider, ROUTING_PROVIDERS, { field: 'provider' }),
     key: V.stringArg(a.key, { field: 'key', max: 200, optional: true }),
   }),
-  'geo:geocode': (a) => ({ query: query(a.query), limit: limit(a.limit), language: language(a.language), proximity: optPoint(a.proximity, 'proximity') }),
   'geo:reverse': (a) => ({ lat: lat(a.lat), lng: lng(a.lng), language: language(a.language) }),
   'geo:search': (a) => ({
     query: query(a.query),
@@ -135,7 +133,6 @@ const TARGETS = Object.freeze({
   'geo:test': ['service', 'test'],
   'geo:set-routing': ['service', 'setRouting'],
   'geo:test-routing': ['service', 'testRouting'],
-  'geo:geocode': ['service', 'geocode'],
   'geo:reverse': ['service', 'reverse'],
   'geo:search': ['service', 'search'],
   'geo:route': ['service', 'route'],
@@ -189,7 +186,6 @@ function registerGeo({ userDataDir, keyStore, getController = () => null, isLock
   ipcMain.handle('geo:test', run('geo:test'));
   ipcMain.handle('geo:set-routing', run('geo:set-routing'));
   ipcMain.handle('geo:test-routing', run('geo:test-routing'));
-  ipcMain.handle('geo:geocode', run('geo:geocode'));
   ipcMain.handle('geo:reverse', run('geo:reverse'));
   ipcMain.handle('geo:search', run('geo:search'));
   ipcMain.handle('geo:route', run('geo:route'));

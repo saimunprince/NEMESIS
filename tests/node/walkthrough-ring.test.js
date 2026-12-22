@@ -73,7 +73,7 @@ function overlayWith({ locked = false, onStop, onGuideStop } = {}) {
     lookSign: { setSteady() {} },
     isLocked: () => state.locked,
     spawnProcess: () => fakeChild,
-    runtime: { resolveLaunch: () => ({ python: 'py', env: {} }), resolveRunnerScript: () => path.join('x', 'runner.py') },
+    runtime: { resolveLaunch: () => ({ python: 'py', env: {} }), resolveOverlayScript: () => path.join('x', 'overlay_hud.py') },
   });
   overlay._ensureProcess = function () { if (!this.child) { this.child = fakeChild; this.ready = true; } };
   const marks = () => sent.filter((m) => m.cmd === 'marks').map((m) => m.marks);

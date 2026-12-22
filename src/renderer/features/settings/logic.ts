@@ -15,7 +15,7 @@ export interface KeySlot {
   name: KeyName;
   label: string;
   hint: string;
-  /** The provider's own "create a key" page (the same public pages the classic screen opens). */
+  /** The provider's own public "create a key" page. */
   url?: string;
   /** True when the provider gives keys for free ("Get a free key"). */
   free?: boolean;
@@ -207,7 +207,7 @@ export interface PttChoice {
   hint: string;
 }
 
-/** The four shortcuts on offer (the same four as the classic screen). */
+/** The four shortcuts on offer. */
 export const PTT_CHOICES: readonly PttChoice[] = [
   { id: 'below-esc', code: 'Backquote', mods: [], get name() { return tx('ptt.key.belowEsc'); }, get hint() { return tx('ptt.key.belowEscHint'); } },
   { id: 'ctrl-space', code: 'Space', mods: ['ctrl'], get name() { return tx('ptt.key.ctrlSpace'); }, get hint() { return tx('ptt.key.ctrlSpaceHint'); } },

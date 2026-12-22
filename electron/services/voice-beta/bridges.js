@@ -466,7 +466,7 @@ class BridgesPart {
   }
 
   /**
-   * Engine ka "run" (ek kaam wale turn ka hisaab, New ya Classic) — saaf kar ke
+   * Engine ka "run" (ek kaam wale turn ka hisaab, New ya work desk) — saaf kar ke
    * `recordRun` ko. Sirf fehrist wali qeemat aur ginti; raasta (Cloud / apni key)
    * isi waqt ki settings se. Kuch bhi ghalat ho to chup chaap gira do — ye kabhi
    * throw nahi karta, na engine ke stdout ko rokta hai.

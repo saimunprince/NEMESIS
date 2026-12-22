@@ -411,7 +411,7 @@ pointer-free way to move a panel inside a workspace (dividers and maximise work 
 
 | Part | Where |
 |---|---|
-| Real `browser` and `map` panels in the hub (`map` is the type; a saved `geomap` panel opens through a registry alias); app overlays move the browser page aside (`browser:overlay`) | `features/workspaces/panels/BrowserWorkspacePanel.tsx`, `MapWorkspacePanel.tsx`, `services/browser/overlay.ts` |
+| Real `browser` and `map` panels in the hub (`map` is the type); app overlays move the browser page aside (`browser:overlay`) | `features/workspaces/panels/BrowserWorkspacePanel.tsx`, `MapWorkspacePanel.tsx`, `services/browser/overlay.ts` |
 | Engine tools: `workspace_*` (11), `browser_*` on the visible Jarvis Browser (17), `map_*` (12). Each: JSON-schema input check, output-shape check (an ok answer without the promised data is `bad_result`), a JSON status line, page / provider text in the untrusted envelope, timeout, `is_error` + `honesty.failure_note` on failure, one `workspace_tool` audit line | `jarvis_voice/workspaces.py` (shared round trip and handler), `browser_ui.py`, `geomap.py` |
 | Round trip: stdout `{"event":"workspace","id","action":"<area>.<verb>","args"}` → `bridges.js _onWorkspace` → `engine-bridge.js` → `POST /workspace/result` | `electron/services/workspaces/engine-bridge.js`, `voice-beta/bridges.js`, `server.py` |
 | Offered only when the app's side runs: `JARVIS_VOICE_WORKSPACES` / `JARVIS_VOICE_JBROWSER` / `JARVIS_VOICE_GEOMAP` at engine start; never in lean mode | `voice-beta-manager.js`, `agent.py _options()`, `main.js` |

@@ -76,7 +76,6 @@ test('a conversation opened for a chat tags its runs with that chat until hang-u
     const mgr = new VoiceBetaManager({ userDataDir: dir, getAppGeminiKey: () => 'g-test', recordRun: (run) => seen.push(run) });
     mgr._ensureEngine = async () => { mgr.child = mgr.child || { fake: true }; mgr.state = 'ready'; mgr.port = 1; };
     mgr._enginePayload = () => ({ mode: 'custom' });
-    mgr._pushMouse = async () => {};
     mgr._request = async (method, route, body) => { sent.push({ route, body }); return { status: 200, data: { config: { agent: { on: true } } } }; };
     const res = await mgr.start({ character: { prompt: 'You are Jarvis.' }, agent: { chat: 'chat-abc-1' } });
     assert.equal(res.ok, true, JSON.stringify(res));

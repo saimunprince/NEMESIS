@@ -6,9 +6,9 @@ Two engines, in this order:
              WinRT ABI (combase.dll). No package is installed for it: the engine's venv has no
              winrt / winsdk package, and none is needed. Which languages it reads depends on the
              OCR language packs installed in Windows (`languages()`).
-  tesseract  The `tesseract` program, only if it is already on this PC (JARVIS_COMPUTER_TESSERACT,
-             the sidecar's setting, or PATH). The picture goes to it on stdin and the words come
-             back on stdout: nothing is written to disk. Nothing is installed.
+  tesseract  The `tesseract` program, only if it is already on this PC (on PATH). The picture
+             goes to it on stdin and the words come back on stdout: nothing is written to disk.
+             Nothing is installed.
 
 If neither is there, `best_engine()` says so in plain words and the tool reports "not available".
 
@@ -19,7 +19,6 @@ from __future__ import annotations
 
 import ctypes
 import io
-import os
 import shutil
 import subprocess
 import threading
@@ -450,10 +449,7 @@ class WindowsOcr:
 
 
 def tesseract_path() -> str:
-    """The tesseract program: the sidecar's setting, else PATH. "" when there is none."""
-    configured = str(os.environ.get("JARVIS_COMPUTER_TESSERACT") or "").strip().strip('"')
-    if configured and os.path.isfile(configured):
-        return configured
+    """The tesseract program on PATH. "" when there is none."""
     return shutil.which("tesseract") or ""
 
 

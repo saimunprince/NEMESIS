@@ -7,7 +7,7 @@ import { pick, valuesOf } from '../../test/select';
 import { setFaceMeshLoader } from '../../services/face/mesh';
 import type { FaceEngine } from '../../services/face/engine';
 import { unit, type FaceFrame } from '../../services/face/geometry';
-import { createIdentityWatch, groupFaces, resetWatchSettingsForTests, saveWatchSettings, watchSettings, type Look, type Sampler, type WatchInput } from '../../services/identityWatch';
+import { createIdentityWatch, groupFaces, type Look, type Sampler, type WatchInput } from '../../services/identityWatch';
 import { parseUiCommand } from '../../services/uiCommands';
 import { setLanguage } from '../../i18n';
 import type { EnrolScan } from '../facelock/scan';
@@ -46,7 +46,6 @@ afterEach(() => {
   setLanguage('en');
   setFaceMeshLoader(null);
   localStorage.clear();
-  resetWatchSettingsForTests();
 });
 
 describe('people: words', () => {
@@ -670,15 +669,6 @@ describe('who is here: the camera watch', () => {
   beforeEach(() => vi.useFakeTimers());
   afterEach(() => vi.useRealTimers());
 
-  it('the camera switch is off until the user turns it on, and is remembered', () => {
-    expect(watchSettings()).toEqual({ camera: false, everySec: 20 });
-    saveWatchSettings({ camera: true, everySec: 15 });
-    resetWatchSettingsForTests();
-    expect(watchSettings()).toEqual({ camera: true, everySec: 15 });
-    saveWatchSettings({ everySec: 7 });
-    expect(watchSettings().everySec).toBe(20);
-  });
-
   it('looks only when People, recognition and the camera switch are all on, and Jarvis is not locked', async () => {
     for (const off of ['enabled', 'biometrics', 'camera'] as const) {
       const w = watchSetup();
@@ -811,13 +801,12 @@ describe('who is here: the camera watch', () => {
       return null;
     }
     const LOOKING = { ...ON, faceReady: true, watch: { camera: true, everySec: 20 } };
+    // A camera switch an earlier version kept in this browser profile starts nothing.
+    localStorage.setItem('jarvis_identity_camera', '1');
+    localStorage.setItem('jarvis_identity_camera_every', '5');
     const view = render(<Host status={readIdentity(ON)} locked={false} />);
     await vi.advanceTimersByTimeAsync(0);
     expect(ipc.invoke).not.toHaveBeenCalled(); // the camera switch is off by default
-    // A switch kept in this browser profile by an earlier version starts nothing.
-    act(() => saveWatchSettings({ camera: true }));
-    await vi.advanceTimersByTimeAsync(0);
-    expect(ipc.invoke).not.toHaveBeenCalled();
     // On in the main process, but nobody has agreed to face recognition: nobody to look for.
     view.rerender(<Host status={readIdentity({ ...LOOKING, faceReady: false })} locked={false} />);
     await vi.advanceTimersByTimeAsync(0);

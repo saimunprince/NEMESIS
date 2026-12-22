@@ -52,7 +52,7 @@ describe('colour themes: the choice', () => {
     expect(currentTheme()).toBe('default');
   });
 
-  it('keeps the choice under the classic interface\'s key and puts it on the page', () => {
+  it('keeps the choice under its key and puts it on the page', () => {
     const heard = vi.fn();
     window.addEventListener(THEME_EVENT, heard);
     setTheme('hacker');
@@ -88,7 +88,7 @@ describe('colour themes: the choice', () => {
 });
 
 describe('colour themes: the stylesheet', () => {
-  it('has the four themes of the classic menu, each with the colours its swatch shows', () => {
+  it('has the four themes of the menu, each with the colours its swatch shows', () => {
     expect(THEMES.map((x) => x.id)).toEqual(['default', 'hacker', 'cyberpunk', 'danger']);
     for (const theme of THEMES) {
       const v = varsFor(theme.id);

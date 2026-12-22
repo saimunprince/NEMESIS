@@ -33,7 +33,7 @@ const kb = (n: number) => (n < 1024 ? `${n} B` : `${(n / 1024).toFixed(n < 10_24
 export function VisualHubView({ hub, onClose, ipc, onExplain }: { hub: Hub; onClose?: () => void; ipc?: IpcClient; onExplain?: (cue: string) => Promise<boolean> }) {
   const state = useVisualHub(hub);
   const client = ipc ?? sharedIpc();
-  // Hand-gesture control is switched from this header, as in the classic interface.
+  // Hand-gesture control is switched from this header.
   const gesture = useGesture(client);
   const [guide, setGuide] = useState(false);
   const root = useRef<HTMLElement>(null);

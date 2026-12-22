@@ -5,7 +5,7 @@
  * Windows has `taskkill /T`. On POSIX `process.kill(-pid)` only works when the child was started
  * as the leader of its own process group (`detached: true`), which the engines are not: the call
  * throws and only the top process dies, leaving its children (the Claude Code CLI under the voice
- * engine, the planner under the computer sidecar, a shell's own children) running. So the family
+ * engine, a shell's own children) running. So the family
  * is read from the process table and each member is signalled, children before parents.
  */
 const { execFileSync } = require('child_process');

@@ -37,7 +37,6 @@ export type NotesFail = { ok: false; code: string; message?: string };
 export type NotesEvent = { type: 'changed' } | { type: 'index'; index?: string };
 export type NotesPatch = { enabled?: boolean; readOnly?: string[]; writeFolder?: string | null };
 
-export const DEFAULT_READ_ONLY = ['_raw'];
 export const DEFAULT_WRITE_FOLDER = '_jarvis';
 
 function asFail(res: unknown): NotesFail {

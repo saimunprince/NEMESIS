@@ -194,47 +194,10 @@ function urlArg(value, { field = 'url', max = 2048, httpsOnly = false } = {}) {
   return raw;
 }
 
-/** A base64 / data: URL string no longer than `maxChars`. */
-function base64Arg(value, { field = 'data', maxChars, optional = false } = {}) {
-  const s = stringArg(value, { field, max: maxChars, optional });
-  return s;
-}
-
 /** One line for a log file: control characters (incl. CR/LF) become spaces, then cut. */
 function logLine(value, max = 300) {
   if (value === undefined || value === null) return '';
   return String(value).slice(0, max * 2).replace(/[\u0000-\u001f\u007f\u2028\u2029]+/g, ' ').slice(0, max);
-}
-
-/**
- * Cheap guard against catastrophic backtracking in a user / model supplied regular expression:
- * true when a group that already repeats something is itself repeated, e.g. (a+)+, (\w*)*,
- * (x+y){2,}. Escapes and character classes are skipped. Not a full ReDoS proof, but it refuses
- * the classic shapes before they run on the main process.
- */
-function looksCatastrophic(pattern) {
-  if (typeof pattern !== 'string') return false;
-  const stack = [];
-  let inClass = false;
-  for (let i = 0; i < pattern.length; i += 1) {
-    const ch = pattern[i];
-    if (ch === '\\') { i += 1; continue; }
-    if (inClass) { if (ch === ']') inClass = false; continue; }
-    if (ch === '[') { inClass = true; continue; }
-    if (ch === '(') { stack.push(false); continue; }
-    const repeats = ch === '+' || ch === '*' || (ch === '{' && /^\{\d+,\d*\}/.test(pattern.slice(i)));
-    if (ch === ')') {
-      const inner = stack.length ? stack.pop() : false;
-      const next = pattern[i + 1];
-      const outer = next === '+' || next === '*' || (next === '{' && /^\{\d+,\d*\}/.test(pattern.slice(i + 1)));
-      if (inner && outer) return true;
-      // The group itself repeated counts as "repeats" for an enclosing group.
-      if ((inner || outer) && stack.length) stack[stack.length - 1] = true;
-      continue;
-    }
-    if (repeats && stack.length) stack[stack.length - 1] = true;
-  }
-  return false;
 }
 
 /**
@@ -269,8 +232,6 @@ module.exports = {
   vectorListArg,
   localPathArg,
   urlArg,
-  base64Arg,
   logLine,
-  looksCatastrophic,
   guard,
 };

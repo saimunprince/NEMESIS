@@ -7,12 +7,13 @@
  * and services (electron/main/ipc, electron/services), which are used unchanged.
  *
  * Differences from the reference, on purpose:
- *   - no hosted backend: sign-in, licence, Cloud gateway, Supabase, payments and telemetry are
- *     replaced by a local "lifetime / BYOK" envelope, so the renderer runs in its own-keys mode;
+ *   - the reference's hosted backend is gone: the account, licence and phone remote use the owner's
+ *     own Supabase project (cloud-account.js, billing.js, phone-push.js), and the model providers
+ *     run on the user's own keys;
  *   - no bytecode, no obfuscation;
- *   - renderer is always served by the local static server from dist/ (there is no Vite source).
+ *   - the renderer (src/renderer, built into dist/next) is always served by the local static server.
  *
- * See docs/PLAN.md (P1) and docs/DECISIONS.md (0004).
+ * See docs/DECISIONS.md (0004).
  */
 
 const path = require('path');
@@ -20,7 +21,6 @@ const fs = require('fs');
 const os = require('os');
 const http = require('http');
 const { spawn } = require('child_process');
-const { pathToFileURL } = require('url');
 
 const {
   app, BrowserWindow, ipcMain, session, shell, dialog, protocol, net, nativeTheme,
@@ -84,9 +84,8 @@ const IS_DEV = !app.isPackaged && process.env.NODE_ENV === 'development';
 const SMOKE = !app.isPackaged && process.env.AXE_SMOKE === '1';
 const REPO_ROOT = path.join(__dirname, '..');
 const DIST_DIR = path.join(REPO_ROOT, 'dist');
-// Engines, runtimes and media sit beside the app when installed (resources/), at the repo root in dev.
+// Engines and runtimes sit beside the app when installed (resources/), at the repo root in dev.
 const RES_ROOT = app.isPackaged ? process.resourcesPath : REPO_ROOT;
-const MEDIA_DIR = path.join(RES_ROOT, 'videos');
 
 try {
   const target = path.join(app.getPath('appData'), USER_DATA_NAME);
@@ -117,7 +116,6 @@ if (process.platform === 'linux') { try { app.setDesktopName('jarvis.desktop'); 
 
 // Must precede app.ready.
 protocol.registerSchemesAsPrivileged([
-  { scheme: 'jarvis-media', privileges: { secure: true, supportFetchAPI: true, stream: true, corsEnabled: true } },
   // The map's tiles through main, so the provider key never reaches the page (services/geo/tile-protocol.js).
   require('./services/geo/tile-protocol').TILE_SCHEME_PRIVILEGES,
 ]);
@@ -192,10 +190,9 @@ function setupFileLogging() {
   console.warn = wrap('WARN', console.warn);
   console.error = wrap('ERROR', console.error);
   fs.appendFileSync(file, `--- ${APP_NAME} MAIN PROCESS LOG START: ${new Date().toISOString()} ---\n`);
-  return file;
 }
 function safeJson(v) { try { return JSON.stringify(v); } catch { return String(v); } }
-const LOG_FILE = setupFileLogging();
+setupFileLogging();
 
 process.on('uncaughtException', (err) => console.error('[UNCAUGHT EXCEPTION]', err));
 process.on('unhandledRejection', (err) => console.error('[UNHANDLED REJECTION]', err));
@@ -228,7 +225,6 @@ const { createAppConfig } = require('./services/app-config');
 const { createEvents } = require('./services/events');
 const { createBilling } = require('./services/billing');
 const { createPhonePush } = require('./services/phone-push');
-const { isInside } = require('./services/path-guard');
 const { createReminderWatch } = require('./services/reminder-watch');
 const { readReminders: readVoiceReminders } = require('./services/voice-reminders');
 const { createOsReminders, reminderIdFromArgv } = require('./services/os-reminders');
@@ -242,10 +238,9 @@ const { createLocalData } = require('./services/local-data');
 const { venvLaunch, pythonSpawnEnv } = require('./services/python-runtime');
 const { createMediaBrowser } = require('./services/media-browser');
 const { registerDesktopHandlers } = require('./services/desktop-manager');
-const { LaunchAtLogin, isQuietLaunch, waitForQuietMoment, RENDERER_QUIET_ARG } = require('./services/launch-at-login');
+const { LaunchAtLogin, isQuietLaunch, waitForQuietMoment } = require('./services/launch-at-login');
 const { restoreWindowState, trackWindowState, besideWindow } = require('./services/window-state');
 const { createContextReminders } = require('./services/context-reminders');
-const { ComputerManager } = require('./services/computer-manager');
 const { ComputerOverlay } = require('./services/computer-overlay');
 const { AwarenessManager } = require('./services/awareness-manager');
 const { MemoryService } = require('./services/memory/service');
@@ -297,14 +292,13 @@ const RUN_STARTED_AT = Date.now();
 let updateGuard = null; // services/update-guard.js: a data copy before a new version opens it (plan R3)
 let doctor = null; // services/doctor.js, made with the IPC handlers
 const infoPanels = new Map();  // panelId → { win, data }
-let browserWindow = null;
 let machineId = null;
-const quiet = { launch: false, used: false };
+const quiet = { launch: false };
 let quietWait = null; // waitForQuietMoment() while a quiet start waits to load the page
 
 const services = {
   chatStore: null, toolStats: null, mediaBrowser: null, launchAtLogin: null,
-  computer: null, overlay: null, awareness: null, memory: null, fileMemory: null, visualMemory: null,
+  overlay: null, awareness: null, memory: null, fileMemory: null, visualMemory: null,
   faceLock: null, voiceBeta: null, presence: null, gesture: null, ptt: null,
   notifyCenter: null, hardwareMonitor: null,
 };
@@ -392,11 +386,6 @@ function localAccount() {
   const email = String(process.env.AXE_LOCAL_EMAIL || `${os.userInfo().username}@local`).toLowerCase();
   return writeAuth({ email, approved: true, authenticatedAt: Date.now(), local: true });
 }
-function authView() {
-  const a = localAccount();
-  // The renderer's gate discards a session without a refresh token; the local account has a placeholder one.
-  return { email: a.email, approved: true, authenticatedAt: a.authenticatedAt, token: 'local', hasRefreshToken: true, local: true };
-}
 function accessEnvelope() {
   const a = localAccount();
   return {
@@ -424,7 +413,7 @@ const CLOUD_OFF = (error = 'not_logged_in') => ({ success: false, error });
 
 // ─── windows ──────────────────────────────────────────────────────────────────
 
-function baseWebPreferences(extraArgs = []) {
+function baseWebPreferences() {
   return {
     preload: path.join(__dirname, 'preload.js'),
     contextIsolation: true,
@@ -433,14 +422,13 @@ function baseWebPreferences(extraArgs = []) {
     webviewTag: false,
     devTools: IS_DEV,
     spellcheck: false,
-    additionalArguments: extraArgs,
   };
 }
 // The interface is the one built from src/renderer into dist/next (pnpm ui:build; pnpm dist builds it).
-// Every window of the app is a page of it: the main window, and by `?mode=` / `#mode=` the info
-// panel, the browser window, the floating window, the living wallpaper and the gesture ring.
-function pageUrl(query = '', hash = '') {
-  return `${serverUrl}/next/index.html${query}${hash}`;
+// Every window of the app is a page of it: the main window, and by `?mode=` the info panel, the
+// floating window, the living wallpaper and the gesture ring.
+function pageUrl(query = '') {
+  return `${serverUrl}/next/index.html${query}`;
 }
 // Exact origin of the local page server (url-guard.js); a prefix test let "http://127.0.0.1:port@evil.com" through.
 function isLocalAppUrl(url) {
@@ -479,7 +467,7 @@ function createMainWindow() {
     // Windows and Linux: no system title bar, the page draws the top strip and the overlay gives the window buttons.
     titleBarStyle: HIDE_TITLE_BAR ? 'hidden' : 'default',
     titleBarOverlay: HIDE_TITLE_BAR ? { color: '#00000000', symbolColor: '#8c8c8c', height: 32 } : undefined,
-    webPreferences: baseWebPreferences(quiet.launch ? [RENDERER_QUIET_ARG] : []),
+    webPreferences: baseWebPreferences(),
   });
   win.once('ready-to-show', () => { if (!quiet.launch) win.show(); });
   if (placed) trackWindowState(win, { file: stateFile, maximized: placed.maximized });
@@ -563,7 +551,6 @@ function createMainWindow() {
         .then(({ response }) => (response === 0 ? win.webContents.reload() : app.quit()));
     }
   });
-  win.on('close', () => { try { win.webContents.send('main-window-close'); } catch { /* gone */ } });
   win.on('closed', () => {
     mainWindow = null;
     // Nothing of the session outlives its window: the gesture camera stops and the side windows close, so the app can quit.
@@ -615,10 +602,6 @@ function revealMain() {
   if (mainWindow.isMinimized()) mainWindow.restore();
   if (!mainWindow.isVisible()) mainWindow.show();
   mainWindow.focus();
-  if (quiet.launch && !quiet.used) {
-    quiet.used = true;
-    try { mainWindow.webContents.send('startup:launch', { quiet: false, used: true }); } catch { /* ignore */ }
-  }
 }
 
 function infoPanelWindow(panelId) {
@@ -637,26 +620,11 @@ function infoPanelWindow(panelId) {
   return entry;
 }
 
-function openNeuralBrowser(url) {
-  if (!browserWindow || browserWindow.isDestroyed()) {
-    browserWindow = new BrowserWindow({
-      width: 1100, height: 760, ...besideWindow(mainWindow, require('electron').screen, { width: 1100, height: 760 }), backgroundColor: '#000000', autoHideMenuBar: true, title: APP_NAME, icon: APP_ICON, show: false,
-      webPreferences: baseWebPreferences(),
-    });
-    browserWindow.once('ready-to-show', () => browserWindow.show());
-    browserWindow.on('closed', () => { browserWindow = null; });
-  }
-  browserWindow.loadURL(pageUrl('', `#mode=browser&url=${encodeURIComponent(String(url || ''))}`)).catch(() => {});
-  return { success: true };
-}
-
 function destroyAuxWindows() {
   for (const [id, { win }] of infoPanels) { try { win.destroy(); } catch { /* ignore */ } infoPanels.delete(id); }
-  if (browserWindow && !browserWindow.isDestroyed()) { try { browserWindow.destroy(); } catch { /* ignore */ } }
-  browserWindow = null;
 }
 
-// ─── static server + media scheme ─────────────────────────────────────────────
+// ─── static server ────────────────────────────────────────────────────────────
 
 // The page keeps what the user set (profile, chosen character, theme, tour progress) in the browser's
 // storage, and that storage belongs to the page's address. A new port on every launch was a new
@@ -676,7 +644,7 @@ function preferredStaticPorts() {
 
 function startStaticServer() {
   return new Promise((resolve, reject) => {
-    const pages = createStaticHandler({ distPath: DIST_DIR, getMediaDir: () => MEDIA_DIR });
+    const pages = createStaticHandler({ distPath: DIST_DIR });
     // "/__api/<name>": the page's forms, answered from the project's own server (services/api-bridge.js).
     const handler = (req, res) => { if (!(services.apiBridge && services.apiBridge(req, res))) pages(req, res); };
     const server = http.createServer(handler);
@@ -694,20 +662,6 @@ function startStaticServer() {
     });
   });
 }
-function registerMediaProtocol() {
-  protocol.handle('jarvis-media', (request) => {
-    try {
-      const u = new URL(request.url);
-      const rel = decodeURIComponent((u.host === 'videos' ? '' : u.host) + u.pathname).replace(/^\/+/, '');
-      const file = path.join(MEDIA_DIR, rel);
-      if (!isInside(MEDIA_DIR, file) || !fs.existsSync(file)) return new Response('not found', { status: 404 });
-      return net.fetch(pathToFileURL(file).toString());
-    } catch (err) {
-      return new Response(String(err?.message || err), { status: 500 });
-    }
-  });
-}
-
 // ─── session hardening (same shape as the reference; the renderer was built against it) ──
 
 function setupSession() {
@@ -741,8 +695,8 @@ function setupSession() {
       callback({});
     }
   });
-  // E-10: the page holds placeholder provider keys (see the get-*-token handlers); the real key
-  // goes in here, on the way out, only for the provider's own host and only for the app's page.
+  // E-10: a key-proxy placeholder on a provider request is swapped for the real key here, on the
+  // way out, only for the provider's own host and only for the app's page.
   const keyProxy = require('./services/key-proxy');
   const realKeys = () => ({ gemini: keys.gemini(), geminiBackup: keys.geminiBackup(), openrouter: keys.openrouter() });
   const appOrigin = () => { try { return serverUrl ? new URL(serverUrl).origin : ''; } catch { return ''; } };
@@ -1044,7 +998,6 @@ function registerMainHandlers() {
   });
   handle('close-window', (_a, event) => { BrowserWindow.fromWebContents(event.sender)?.close(); return OK; });
   handle('minimize-window', (_a, event) => { BrowserWindow.fromWebContents(event.sender)?.minimize(); return OK; });
-  handle('open-neural-browser', checked((arg) => openNeuralBrowser(checks.browserUrl(arg))));
   handle('open-info-panel', checked((arg) => {
     const { data, panelId } = checks.infoPanelArgs(arg);
     // The model picks the ids: a limit keeps a loop from opening windows without end.
@@ -1117,20 +1070,16 @@ function registerMainHandlers() {
   }));
 
   // provider keys (BYOK always allowed in this build)
-  // E-10: the page gets a placeholder (or '' when no key is saved, so "add your key" still shows);
-  // setupSession() swaps in the real key on the way to the provider. Saving a placeholder back
-  // (Settings echoing what it was shown) keeps the stored key.
+  // E-10: the page never reads a saved key back through these channels; saving one of the
+  // key-proxy placeholders (services/key-proxy.js) keeps the stored key.
   const keyProxy = require('./services/key-proxy');
   const keyArg = (k) => checks.keyText(k);
   // A real save or removal is a credential: People's rules are asked (identity/ipc-gate.js); an echoed placeholder is not.
   const saveUnlessPlaceholder = (file, field, k) => (keyProxy.isPlaceholder(keyArg(k)) ? OK : require('./services/identity/ipc-gate').guardCall({ getService: () => services.identity, action: 'credentials', name: field === 'geminiKey' ? 'save-gemini-token' : 'save-openrouter-token' }, () => saveKey(file, field, keyArg(k)), 'success'));
-  handle('get-gemini-token', () => keyProxy.placeholderFor('gemini', keys.gemini()));
   handle('save-gemini-token', checked((k) => saveUnlessPlaceholder(paths.getSecretKeyPath(), 'geminiKey', k)));
-  handle('get-openrouter-token', () => keyProxy.placeholderFor('openrouter', keys.openrouter()));
   handle('save-openrouter-token', checked((k) => saveUnlessPlaceholder(paths.getOpenRouterKeyPath(), 'apiKey', k)));
 
   // account / access (local envelope)
-  handle('auth-get-stored', () => authView());
   handle('auth-get-profile', () => {
     // Signed in to a Jarvis account (Google fills the name and picture); otherwise this PC's user.
     const p = services.account && services.account.profile();
@@ -1222,7 +1171,7 @@ function registerMainHandlers() {
   });
   handle('sidecars:status', () => ({
     ok: true,
-    sidecars: [services.voiceBeta?.getSupervisorStatus?.(), services.computer?.getSupervisorStatus?.()].filter(Boolean),
+    sidecars: [services.voiceBeta?.getSupervisorStatus?.()].filter(Boolean),
     // Ctrl+Alt+Esc: held, registered, or taken by another app (services/emergency-stop.js).
     emergencyStop: services.emergencyStop?.status?.() || null,
   }));
@@ -1284,7 +1233,7 @@ function registerMainHandlers() {
     return afterAccountChange(result);
   });
   handle('cloud-account:sign-up', async (args) => afterAccountChange(await services.account.signUp(args || {})));
-  handle('cloud-account:sign-out', async () => { await services.billing.releaseDevice().catch(() => {}); try { services.phone?.stop(); } catch { /* closed */ } try { services.phoneTasks?.clear(); } catch { /* ignore */ } try { services.devices?.signedOut(); } catch { /* */ } try { if (services.computer?.current) services.computer.stop(); } catch { /* */ } try { void services.voiceBeta?.interruptWork?.(); } catch { /* */ } try { void services.keyReveal?.clearNow(); } catch { /* */ } try { services.chromeControl?.onLocked(); } catch { /* */ } securityLog?.record('sign_out', {}); const signedOutNow = await services.account.signOut(); try { services.answerCards?.closeAll(); } catch { /* */ } try { services.ask?.areaSelect?.handleLock(); services.ask?.bubble?.handleLock(); } catch { /* */ } return afterAccountChange(signedOutNow); });
+  handle('cloud-account:sign-out', async () => { await services.billing.releaseDevice().catch(() => {}); try { services.phone?.stop(); } catch { /* closed */ } try { services.phoneTasks?.clear(); } catch { /* ignore */ } try { services.devices?.signedOut(); } catch { /* */ } try { void services.voiceBeta?.interruptWork?.(); } catch { /* */ } try { void services.keyReveal?.clearNow(); } catch { /* */ } try { services.chromeControl?.onLocked(); } catch { /* */ } securityLog?.record('sign_out', {}); const signedOutNow = await services.account.signOut(); try { services.answerCards?.closeAll(); } catch { /* */ } try { services.ask?.areaSelect?.handleLock(); services.ask?.bubble?.handleLock(); } catch { /* */ } return afterAccountChange(signedOutNow); });
   handle('cloud-account:google', async () => {
     const { loginResultPage } = require('./services/login-result-page');
     const result = await services.account.signInWithGoogle({ openBrowser: (url) => shell.openExternal(url), resultPage: (o) => loginResultPage(o) });
@@ -1328,8 +1277,8 @@ function registerMainHandlers() {
     }
     return res;
   });
-  // A new language starts a new conversation: the page reloads so the Classic voice and the
-  // engine both pick it up from the next session.
+  // A new language starts a new conversation: the page reloads so the page and the engine
+  // both pick it up from the next session.
   handle('language:set', (arg) => {
     const mode = typeof arg === 'object' ? arg?.mode : arg;
     if (!LANGUAGES.includes(mode)) return { success: false, error: 'unknown language' };
@@ -1431,18 +1380,12 @@ function buildServices() {
   services.launchAtLogin = new LaunchAtLogin({ app, userDataDir, isPackaged: app.isPackaged, log: console });
   services.launchAtLogin.registerIpc(ipcMain);
 
-  services.computer = new ComputerManager({ prewarm: false });
-  // Own-keys mode (`configure({ mode: 'byok' })`, no key passed in): the sidecar
-  // gets the user's saved OpenRouter key from the key store here (never via the renderer).
-  // Every user may use their own keys in this build (same rule as voiceBeta `isAllowed`).
-  services.computer.setByokProvider({ allowed: () => true, getKey: () => keys.openrouter() || null });
   // The one emergency stop (services/emergency-stop.js): Ctrl+Alt+Esc, the HUD's Esc, the floating window's
-  // Stop and a stop from inside the engine all reach the engine's screen work, the sidecar and open approval
+  // Stop and a stop from inside the engine all reach the engine's screen work and open approval
   // questions, write one security-log entry and tell the page ('emergency-stop:event').
   services.emergencyStop = require('./services/emergency-stop').createEmergencyStop({
     targets: {
       engine: (reason) => services.voiceBeta?.emergencyStop?.(reason) ?? { ok: true, engine: false },
-      sidecar: () => (services.computer?.current ? services.computer.stop() : { ok: true, running: false }),
       asks: () => services.voiceBeta?.declineOpenAsks?.() ?? { ok: true, declined: 0 },
       // A pin write on a board that waits for the board's answer is dropped (Arduino plan section 4).
       boards: () => services.boards?.stopAll?.() ?? { ok: true, cancelled: 0 },
@@ -1463,14 +1406,12 @@ function buildServices() {
   });
   // Workspace tasks and workflows (Phase G): stopped with everything else (voice-beta/work.js stopWorkspaceTasks).
   services.emergencyStop.addStopHook?.('workspace-tasks', () => services.voiceBeta?.stopWorkspaceTasks?.() ?? { ok: true, stopped: [] });
-  services.computer.setEmergencyStop(services.emergencyStop);
   services.overlay = new ComputerOverlay({
     onStop: () => { void services.emergencyStop.stopAll('overlay'); },
     // Roamies plan R4: Esc while only a walkthrough's ring shows ends that walkthrough, not everything.
     onGuideStop: () => { void services.voiceBeta?.stopWalkthrough?.(); },
     isLocked,
   });
-  services.computer.setOverlay(services.overlay);
   // Plan R6 "Teach by showing" (services/teach/recorder.js): off by default. The recording sign is the
   // overlay's (Windows only, so the recorder is too); Ctrl+Alt+Esc is held while it records; a skill is
   // saved only after the user's yes in this dialog (main process), through the skills library's save.
@@ -1649,7 +1590,7 @@ function buildServices() {
   services.voiceBeta = new VoiceBetaManager({
     chromeControl: services.chromeControl,
     webAgent: services.webAgent,
-    // The Classic work desk's memory_* tools (engine app_memory.py) save to the same memory store.
+    // The work desk's memory_* tools (engine app_memory.py) save to the same memory store.
     memory: services.memory,
     userDataDir,
     // Self-awareness (services/self): a refused tool or an answered approval may become a decision record. Nothing happens while it is off.
@@ -1777,7 +1718,7 @@ function buildServices() {
       powerMonitor,
       notify: notifyReminder,
       isLocked: heldOrLocked,
-      ownActivity: () => Boolean(services.computer?.current || services.voiceBeta?._computerBusy || services.voiceBeta?._screen),
+      ownActivity: () => Boolean(services.voiceBeta?._screen),
       log: console,
     });
     services.contextReminders.registerIpc(ipcMain);
@@ -1792,7 +1733,7 @@ function buildServices() {
       if (state?.type === 'locked') { try { services.identity?.reset('app_locked'); } catch { /* */ } }
       // R6: no recording behind the lock (what was recorded is kept as a draft).
       if (state?.type === 'locked') { try { void services.teach?.emergency('locked'); } catch { /* */ } }
-      if (state?.type === 'locked') { destroyAuxWindows(); try { services.devices?.locked(); } catch { /* */ } try { services.presence.handleLock(); } catch { /* */ } try { services.gesture.handleLock(); } catch { /* */ } try { if (services.computer?.current) services.computer.stop(); } catch { /* */ } try { void services.voiceBeta?.interruptWork?.(); } catch { /* */ } try { services.overlay?.clearPointer(); } catch { /* */ } try { services.overlay?.clearDrawing?.(); } catch { /* */ } try { void services.keyReveal?.clearNow(); } catch { /* */ } try { services.chromeControl?.onLocked(); } catch { /* */ } try { services.boards?.stopAll(); } catch { /* */ } }
+      if (state?.type === 'locked') { destroyAuxWindows(); try { services.devices?.locked(); } catch { /* */ } try { services.presence.handleLock(); } catch { /* */ } try { services.gesture.handleLock(); } catch { /* */ } try { void services.voiceBeta?.interruptWork?.(); } catch { /* */ } try { services.overlay?.clearPointer(); } catch { /* */ } try { services.overlay?.clearDrawing?.(); } catch { /* */ } try { void services.keyReveal?.clearNow(); } catch { /* */ } try { services.chromeControl?.onLocked(); } catch { /* */ } try { services.boards?.stopAll(); } catch { /* */ } }
       // Plan R19: the lock switches the engine's notes off at once, and unlocking brings them back.
       if (state?.type === 'locked' || state?.type === 'unlocked') { try { void services.voiceBeta?.pushNotes?.(); } catch { /* */ } }
       if (state?.type === 'unlocked') { try { services.routines?.onUnlock(); } catch { /* */ } try { services.contextReminders?.unlocked(); } catch { /* */ } try { services.proactive?.onUnlock(); } catch { /* */ } try { services.commitments?.onUnlock(); } catch { /* */ } }
@@ -1997,7 +1938,7 @@ function buildServices() {
     const taskList = () => services.voiceBeta.tasksCommand({ action: 'list' });
     // The memory of the person who asks (typed: at the screen, voice: speaking), never simply the screen's.
     const memoryList = (channel, call) => selfWiring.fromMemory(services.memoryScope, services.memory, channel, call);
-    const engines = () => [services.voiceBeta?.getSupervisorStatus?.(), services.computer?.getSupervisorStatus?.()].filter(Boolean);
+    const engines = () => [services.voiceBeta?.getSupervisorStatus?.()].filter(Boolean);
     services.self = selfAwareness.createSelf({
       config: selfAwareness.createSelfConfig({ file: path.join(userDataDir, 'self-awareness.json'), log: console }),
       identity: () => services.identity,
@@ -2126,7 +2067,7 @@ function buildServices() {
     });
     // A browser panel moved to another workspace takes its tabs along.
     services.workspaces?.on?.((ev) => { if (ev.type === 'panel-moved' && ev.panelType === 'browser' && ev.from !== ev.to) services.browser?.moveWorkspace({ from: ev.from, to: ev.to }); });
-    require('./main/ipc/browser-handlers').registerBrowser({ getController: () => services.browser, settings: browserSettings, getAutomation: () => services.browserAutomation, isLocked: heldOrLocked, getWindow: () => mainWindow, log: console });
+    require('./main/ipc/browser-handlers').registerBrowser({ getController: () => services.browser, settings: browserSettings, isLocked: heldOrLocked, getWindow: () => mainWindow, log: console });
   } catch (err) { console.warn('[Browser] could not start:', err?.message || err); }
   // Geographic map (docs/JARVIS_WORKSPACE_PLAN.md Phase E): provider and key in main, tiles over jarvis-tiles://.
   try {
@@ -2281,7 +2222,7 @@ function startReminderWatch(userDataDir, { isHeld = () => false } = {}) {
 
 function attachWindowToServices(win) {
   ipcIndex.setMainWindow(win);
-  for (const s of [services.computer, services.awareness, services.faceLock, services.voiceBeta, services.gesture, services.ptt]) {
+  for (const s of [services.awareness, services.faceLock, services.voiceBeta, services.gesture, services.ptt]) {
     try { s?.setWindow?.(win); } catch (err) { console.warn('[Main] setWindow failed:', err?.message); }
   }
   if (safeMode) return; // no floating window or wallpaper in safe mode
@@ -2318,7 +2259,6 @@ async function shutdownServices() {
     ['reminderWatch', () => services.reminderWatch?.stop()],
     ['webAgent', () => services.webAgent?.shutdown()],
     ['voiceBeta', () => services.voiceBeta?.shutdown()],
-    ['computer', () => services.computer?.shutdown()],
     ['emergencyStop', () => services.emergencyStop?.shutdown()],
     ['boards', () => services.boards?.shutdown()],
     ['teach', () => services.teach?.shutdown()],
@@ -2424,7 +2364,6 @@ function statusProbes() {
     facelock: () => services.faceLock.status(),
     ptt: () => ({ mode: services.ptt.mode(), status: services.ptt.status }),
     gesture: () => services.gesture.getState(),
-    computer: () => services.computer.getStatus(),
     keys: () => ({ gemini: Boolean(keys.gemini()), geminiBackup: Boolean(keys.geminiBackup()), openrouter: Boolean(keys.openrouter()), anthropic: false }),
     'key-file-fields': () => {
       const o = keyStore.readObject(paths.getSecretKeyPath());
@@ -2443,7 +2382,7 @@ function diagnosticSources() {
       os: `${os.type()} ${os.release()}`, platform: process.platform, arch: process.arch, locale: app.getLocale(),
     },
     // Plain settings files only. Never: secret_key.json, auth.json, chats, memories, contacts, notes.
-    settingsFiles: Object.fromEntries(['app-config.json', 'wake_word_settings.json', 'push-to-talk.json', 'voice_assistant_mode.json', 'sub_agent_config.json', 'desktop-presence.json']
+    settingsFiles: Object.fromEntries(['app-config.json', 'wake_word_settings.json', 'push-to-talk.json', 'desktop-presence.json']
       .map((name) => [name, settingsFile(name)])),
     settingsLive: { 'voice-beta (config)': () => services.voiceBeta?.getConfig?.() ?? null },
     logFiles: { app: path.join(LOG_DIR, 'axe-main.log'), engine: path.join(LOG_DIR, 'voice-beta.log'), security: path.join(LOG_DIR, 'security.log') },
@@ -2499,7 +2438,6 @@ app.whenReady().then(async () => {
     crashRecords?.record('helper', String(d.reason || '').replace(/[^a-z0-9_-]/gi, '_').toLowerCase());
   });
   setupSession();
-  registerMediaProtocol();
   try { require('./services/geo/tile-protocol').registerTileProtocol(protocol, () => services.geo || null); } catch (err) { console.warn('[Geo] tile route not registered:', err?.message || err); }
   ensureJarvisDirectories(app);
 
@@ -2595,23 +2533,6 @@ app.whenReady().then(async () => {
         }, Number(step.at) || 0);
       }
     }
-    if (process.env.AXE_SMOKE_CHAT) {
-      // Type into the Classic chat box and press Enter — drives Gemini Live connect + memory end to end.
-      setTimeout(() => {
-        const text = JSON.stringify(String(process.env.AXE_SMOKE_CHAT));
-        mainWindow?.webContents.executeJavaScript(`(() => {
-          const els = [...document.querySelectorAll('textarea, input[type="text"], input:not([type])')];
-          const el = els.find(e => /classic|jarvis|type/i.test(e.placeholder || '')) || els[0];
-          if (!el) return 'no input found (' + els.length + ')';
-          const proto = el.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
-          Object.getOwnPropertyDescriptor(proto, 'value').set.call(el, ${text});
-          el.dispatchEvent(new Event('input', { bubbles: true }));
-          el.focus();
-          el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true }));
-          return 'typed into <' + el.tagName.toLowerCase() + '> placeholder=' + JSON.stringify(el.placeholder || '');
-        })()`).then((r) => console.log('[Smoke] chat:', r)).catch((err) => console.warn('[Smoke] chat failed:', err?.message));
-      }, Number(process.env.AXE_SMOKE_CHAT_AT) || 15000);
-    }
     setTimeout(async () => {
       const probe = (label, fn) => { try { const v = fn(); console.log(`[Smoke] ${label}:`, JSON.stringify(v)?.slice(0, 400)); } catch (err) { console.log(`[Smoke] ${label}: ERR ${err?.message || err}`); } };
       for (const [label, fn] of Object.entries(statusProbes())) probe(label, fn);
@@ -2658,5 +2579,3 @@ app.on('before-quit', (event) => {
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin' && !services.presence?.background) app.quit();
 });
-
-module.exports = { LOG_FILE };

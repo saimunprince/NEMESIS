@@ -1,14 +1,13 @@
 // ═══════════════════════════════════════════════════════════════
-//  Jarvis Computer runtime — kaunsa Python, kaunsa Tesseract
+//  Jarvis Computer runtime — screen ke HUD ka Python
 //
-//  Sidecar (jarvis-computer/runner.py) ko ek Python chahiye jis mein
-//  gui-agents + pyautogui installed hon, aur OCR ke liye tesseract.exe.
+//  Screen ka glow + HUD (jarvis-computer/overlay_hud.py, computer-overlay.js)
+//  is venv ke Python par chalta hai. Engines ke process tree maarna
+//  (killProcessTree) bhi yahin hai.
 //
-//  Packaged app:  resources/computer-runtime/venv   (scripts/setup-computer-runtime.js)
-//                 resources/computer-runtime/tesseract/tesseract.exe
-//  Dev machine:   wahi folder repo ke andar ho to wahi; warna user ka lab ka
-//                 venv (../agent-s-lab/.venv) aur system ka Tesseract — taake
-//                 runtime banaye baghair test ho sake.
+//  Packaged app:  resources/computer-runtime/venv   (tools/setup-runtimes.js)
+//  Dev machine:   wahi folder repo ke andar (pnpm engines:setup), ya
+//                 JARVIS_COMPUTER_PYTHON.
 //
 //  venv bundled CPython (python-runtime/) par bana hai. Us ka pyvenv.cfg
 //  `home` absolute path hai — pehli dafa chalne par python-runtime.js usay
@@ -17,10 +16,9 @@
 
 const fs = require('fs');
 const path = require('path');
-const { venvLaunch, pythonSpawnEnv } = require('./python-runtime');
+const { venvLaunch } = require('./python-runtime');
 
 const isWindows = process.platform === 'win32';
-const { venvPython } = require('../platform/paths');
 const REPO_ROOT = path.join(__dirname, '..', '..');
 
 function candidates(list) {
@@ -41,27 +39,7 @@ function findComputerRuntimeRoot() {
 }
 
 /**
- * Dev fallback ke liye lab ka venv.
- *
- * Lab folder Jarvis repo ke ANDAR nahi hota — wo Desktop par apni jagah para
- * hai (`Desktop/agent-s-lab`, jabke repo `Desktop/Jarvis Ai - AGI/JarvisAi_main`).
- * Is liye do level upar tak dekhna parta hai. Ek hi level dekhne se dev mein
- * hamesha "runtime not installed" milta tha — halanke venv mojood tha.
- */
-function labVenvCandidates() {
-    const names = [venvPython('.venv')];
-    const roots = [
-        path.join(REPO_ROOT, '..', '..', 'agent-s-lab'),   // Desktop/agent-s-lab  ← asal jagah
-        path.join(REPO_ROOT, '..', 'agent-s-lab'),         // repo ke andar rakha ho to
-        path.join(REPO_ROOT, 'agent-s-lab'),
-    ];
-    const out = [];
-    for (const root of roots) for (const name of names) out.push(path.join(root, name));
-    return out;
-}
-
-/**
- * Sidecar ka Python KAISE chalana hai (python-runtime.js venvLaunch):
+ * HUD ka Python KAISE chalana hai (python-runtime.js venvLaunch):
  * { python, env, mode, problem } — `python` null = nahi mila.
  * Spawn hamesha `pythonSpawnEnv(baseEnv, launch)` ke environment ke saath.
  */
@@ -73,93 +51,15 @@ function resolveLaunch() {
     const root = findComputerRuntimeRoot();
     const bundled = root ? venvLaunch(root, 'Computer Runtime') : null;
     if (bundled && bundled.python) return bundled;
-    const lab = candidates(labVenvCandidates());
-    return lab
-        ? { python: lab, env: {}, mode: 'lab', problem: null }
-        : { python: null, env: {}, mode: null, problem: bundled ? bundled.problem : 'computer-runtime folder not found' };
+    return { python: null, env: {}, mode: null, problem: bundled ? bundled.problem : 'computer-runtime folder not found' };
 }
 
-/** Python jo sidecar chalayega, ya null. */
-function resolvePython() {
-    return resolveLaunch().python;
-}
-
-/** tesseract.exe ka rasta, ya null (OCR ke baghair bhi agent chalta hai). */
-function resolveTesseract() {
-    if (process.env.JARVIS_COMPUTER_TESSERACT && fs.existsSync(process.env.JARVIS_COMPUTER_TESSERACT)) {
-        return process.env.JARVIS_COMPUTER_TESSERACT;
-    }
-    const root = findComputerRuntimeRoot();
+/** overlay_hud.py — packaged mein resources ke andar, dev mein repo mein. */
+function resolveOverlayScript() {
     return candidates([
-        root ? path.join(root, 'tesseract', isWindows ? 'tesseract.exe' : 'tesseract') : null,
-        isWindows ? 'C:\\Program Files\\Tesseract-OCR\\tesseract.exe' : '/usr/local/bin/tesseract',
-        isWindows ? null : '/opt/homebrew/bin/tesseract',
-        isWindows ? null : '/usr/bin/tesseract',          // Linux packages (apt install tesseract-ocr)
-        isWindows ? null : '/snap/bin/tesseract',
+        process.resourcesPath ? path.join(process.resourcesPath, 'jarvis-computer', 'overlay_hud.py') : null,
+        path.join(REPO_ROOT, 'jarvis-computer', 'overlay_hud.py'),
     ]);
-}
-
-/** runner.py — packaged mein resources ke andar, dev mein repo mein. */
-function resolveRunnerScript() {
-    return candidates([
-        process.resourcesPath ? path.join(process.resourcesPath, 'jarvis-computer', 'runner.py') : null,
-        path.join(REPO_ROOT, 'jarvis-computer', 'runner.py'),
-    ]);
-}
-
-/**
- * Kya kya mila aur kya nahi — insaan ke parhne ke liye.
- *
- * "runtime not installed" apne aap mein bekar paigham hai: kuch nahi batata ke
- * KYA nahi mila. Ye function har us jagah ka naam leta hai jahan dekha gaya,
- * taake ghalti pehli hi nazar mein pakri jaye (dev mein console par, aur tool
- * ke jawab mein bhi).
- */
-function describeRuntime() {
-    const launch = resolveLaunch();
-    const { python } = launch;
-    const runner = resolveRunnerScript();
-    const missing = [];
-    if (!python) {
-        missing.push(
-            `Python (computer-runtime): the bundled venv did not run (${launch.problem}) and no lab venv was found. `
-            + 'Run `npm run build:computer-runtime`, or set JARVIS_COMPUTER_PYTHON. '
-            + `Looked in: ${labVenvCandidates().join(' | ')}`,
-        );
-    }
-    if (!runner) missing.push('runner.py: jarvis-computer/runner.py not found.');
-    return { ok: missing.length === 0, python, env: launch.env, launchMode: launch.mode, runner, tesseract: resolveTesseract(), missing };
-}
-
-/**
- * Windows ka system cursor user ki apni scheme par wapas laana.
- *
- * Sidecar (jarvis_overlay.py) task ke dauran arrow/hand/I-beam ko "agent
- * cursor" se badal deta hai aur khatam par khud wapas karta hai. Ye backstop
- * sirf us waqt ke liye hai jab sidecar ko zabardasti maara gaya ho aur uska
- * cleanup na chal saka ho. SPI_SETCURSORS registry se scheme dobara load
- * karta hai — idempotent, aur user ki apni custom scheme bhi theek wapas aati
- * hai. Detached is liye ke app quit ke dauran bhi poora ho jaye.
- *
- * Lautata hai: true agar restore shuru hua (Windows + Python mila).
- */
-function restoreSystemCursors() {
-    if (process.platform !== 'win32') return false;
-    const launch = resolveLaunch();
-    if (!launch.python) return false;
-    try {
-        const { spawn } = require('child_process');
-        const child = spawn(
-            launch.python,
-            ['-c', 'import ctypes; ctypes.windll.user32.SystemParametersInfoW(0x57, 0, None, 0)'],
-            { detached: true, stdio: 'ignore', windowsHide: true, env: pythonSpawnEnv(process.env, launch) },
-        );
-        child.on('error', () => { /* backstop hai — chup */ });
-        child.unref();
-        return true;
-    } catch {
-        return false;
-    }
 }
 
 /**
@@ -167,7 +67,7 @@ function restoreSystemCursors() {
  *
  * Ye ehtiyat nahi, zaroorat hai: `venv\Scripts\python.exe` (uv trampoline)
  * KHUD interpreter nahi hai — wo `python-runtime\python\python.exe` ko CHILD
- * bana kar chalata hai. Yani har sidecar/overlay do PID hota hai, aur Node ka
+ * bana kar chalata hai. Yani har engine/overlay do PID hota hai, aur Node ka
  * `child.kill()` sirf UPAR wale (trampoline) ko maarta hai. Asli Python —
  * jis ke paas mouse, keyboard aur agent hai — zinda bach jata aur app band
  * hone ke baad bhi background mein chalta rehta.
@@ -196,11 +96,6 @@ function killProcessTree(pid, { sync = false } = {}) {
 
 module.exports = {
     resolveLaunch,
-    resolvePython,
-    resolveTesseract,
-    resolveRunnerScript,
-    findComputerRuntimeRoot,
-    describeRuntime,
-    restoreSystemCursors,
+    resolveOverlayScript,
     killProcessTree,
 };

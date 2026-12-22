@@ -36,7 +36,6 @@ export interface Prefs {
 
 /** The command wheel, clockwise from the top. `volume` opens the volume slide; the rest are actions. */
 export const WHEEL = ['jarvis', 'taskview', 'forward', 'volume', 'desktop', 'screenshot', 'back', 'playpause'] as const;
-export type WheelItem = (typeof WHEEL)[number];
 
 // ── Tuning ───────────────────────────────────────────────────────────────────────────────────
 /** An open hand must stay this still, this long, to take control. */

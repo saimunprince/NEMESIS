@@ -1,8 +1,7 @@
 """The engine's screen helper (jarvis-voice/jarvis_voice/linux_screen_helper.py), loaded by path.
 
-The sidecar does not import the engine: it runs this file on the system Python (screen_link.py).
-Its tests load it here, so the portal side of the one shared session is tested with the fake `gi`
-(_fake_gi.py) beside the sidecar's own portal helpers."""
+The app runs this file on the system Python. Its tests load it here, so the portal side of the one
+shared session is tested with the fake `gi` (_fake_gi.py) beside the portal helpers of this folder."""
 
 import importlib.util
 import os

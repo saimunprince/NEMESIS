@@ -39,7 +39,7 @@ function world(answers: Record<string, unknown> = {}) {
 }
 
 describe('the lane switch', () => {
-  it('shows the saved lane and saves a new choice where classic reads it', () => {
+  it('shows the saved lane and saves a new choice under the lane key', () => {
     render(<LaneSwitch />);
     const group = screen.getByRole('radiogroup', { name: 'Voice assistant' });
     expect(group.getAttribute('data-lane')).toBe('new');
@@ -53,7 +53,7 @@ describe('the lane switch', () => {
     expect(localStorage.getItem(LANE_KEY)).toBe('beta');
   });
 
-  it('starts on the lane the classic interface saved', () => {
+  it('starts on the lane saved earlier', () => {
     localStorage.setItem(LANE_KEY, 'standard');
     render(<LaneSwitch />);
     expect(screen.getByRole('radio', { name: 'classic' }).getAttribute('aria-checked')).toBe('true');

@@ -6,7 +6,7 @@ import userEvent from '@testing-library/user-event';
 import { createIpcClient } from '../../services/ipc';
 import { fakeBridge } from '../../test/fakes';
 import {
-  GENTLE_FRAME_MS, GENTLE_PACE, GENTLE_SWING, MOTION_EVENT, followSystemMotion, motionPace, motionPreference, reducedMotion,
+  GENTLE_FRAME_MS, GENTLE_PACE, GENTLE_SWING, MOTION_EVENT, followSystemMotion, motionPreference, reducedMotion,
   setFollowSystemMotion, setMotionPreference,
 } from '../../services/motion';
 import { coreFrameGap, coreSteps, frameInterval } from '../../components/Core';
@@ -62,10 +62,6 @@ describe('R17 reduced motion', () => {
   });
 
   it('slows the orb but never stops it', () => {
-    systemAsksLessMotion(false);
-    expect(motionPace()).toBe(1);
-    setMotionPreference(true);
-    expect(motionPace()).toBe(GENTLE_PACE);
     expect(GENTLE_PACE).toBeGreaterThan(0);
     expect(GENTLE_PACE).toBeLessThan(1);
     expect(GENTLE_SWING).toBeGreaterThan(0);

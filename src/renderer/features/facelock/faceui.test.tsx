@@ -290,7 +290,7 @@ describe('face lock set-up', () => {
     expect(screen.getByRole('button', { name: 'Scan again' })).toBeTruthy();
   });
 
-  it('the camera choice is kept under the classic key', async () => {
+  it('the camera choice is kept under its key', async () => {
     Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: { enumerateDevices: async () => [{ kind: 'videoinput', deviceId: 'a', label: 'HD Webcam' }, { kind: 'videoinput', deviceId: 'b', label: 'Iriun Webcam' }] } });
     render(<FaceLockSection ipc={createIpcClient(fakeBridge({ 'facelock:status': OFF }).bridge)} />);
     const select = await screen.findByLabelText('Camera for Face Lock');

@@ -63,5 +63,10 @@ test('LIC-FREEFALL: every engine file with the freefall attribution is named in 
   for (const rel of attributed) assert.ok(flat.includes(rel), `${rel} is not named in ${NOTICE}`);
   const data = JSON.parse(read('jarvis-voice/tests/freefall_typed_cases.json'));
   assert.match(JSON.stringify(data.about || ''), /freefall/i, 'the test data names freefall');
-  assert.ok(flat.includes('tests/freefall_typed_cases.json'));
+  // The test data stays in the repository (electron-builder.yml filters out tests/), so the shipped
+  // notice names it as repository-only rather than as part of resources/jarvis-voice.
+  assert.ok(flat.includes('jarvis-voice/tests/freefall_typed_cases.json'), 'the test data is not named');
+  assert.match(flat, /freefall_typed_cases\.json \(attribution in its "about" field\); it is repository-only and is not in the installer/);
+  const notices = read('docs/THIRD_PARTY_NOTICES.md').replace(/\s+/g, ' ');
+  assert.match(notices, /freefall_typed_cases\.json` \(attribution in its `about` field\); it is repository-only and is not in the installer/);
 });

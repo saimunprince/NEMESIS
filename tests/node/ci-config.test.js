@@ -1,6 +1,6 @@
 'use strict';
 // Pins the test, CI, lock and SBOM set-up of the remediation plan's P2 "tests and CI" and
-// "dependencies and packaging" items (docs/REMEDIATION_PLAN.md; record in docs/PRODUCTION_READINESS.md,
+// "dependencies and packaging" items (docs/REMEDIATION_PLAN.md; record in docs/history/PRODUCTION_READINESS.md,
 // "Remediation wave, 19 Dec 2026"). Reads files only: no network, no build, no app start.
 const test = require('node:test');
 const assert = require('node:assert');
@@ -247,21 +247,16 @@ test('version ranges: the comparison the lock check relies on', () => {
   assert.match(rangeProblems('tiktoken>=0.7\n', lock).join('\n'), /tiktoken: not in the lock/);
 });
 
-test('the computer lock covers every requirement, and the --no-deps packages at their exact version', () => {
+test('the computer lock covers every requirement', () => {
   const lock = pins('jarvis-computer/requirements.lock.txt');
   for (const n of names('jarvis-computer/requirements.txt')) assert.ok(lock.has(n), `lock lacks ${n}`);
   // Each locked version is inside its requirement's range, for the same system (not names only).
   assert.deepStrictEqual(rangeProblems(read('jarvis-computer/requirements.txt'), read('jarvis-computer/requirements.lock.txt')), []);
-  const nodeps = fs.existsSync(path.join(ROOT, 'jarvis-computer/requirements-nodeps.txt'))
-    ? pins('jarvis-computer/requirements-nodeps.txt')
-    : new Map([...pins('jarvis-computer/requirements.txt')].filter(([n]) => n === 'gui-agents'));
-  assert.ok(nodeps.has('gui-agents'));
-  for (const [n, v] of nodeps) assert.strictEqual(lock.get(n), v, n);
 });
 
 test('the locks hold no development tool', () => {
-  // A lock is the same list as requirements.txt with hashes: shipping it is harmless, so the
-  // builder filter is not asked to drop it. The dev tools stay out (dev-deps-excluded.test.js).
+  // A lock is the same list as requirements.txt with hashes, read only by tools/setup-runtimes.js;
+  // the builder filter leaves every requirement file out (dev-deps-excluded.test.js).
   assert.doesNotMatch(read('jarvis-voice/requirements.lock.txt'), /^(coverage|pip-audit)==/m);
   assert.doesNotMatch(read('jarvis-computer/requirements.lock.txt'), /^(coverage|pip-audit)==/m);
 });
@@ -384,10 +379,9 @@ test('check-package: a clean build passes; dev dependencies, dev files and dev t
     for (const want of ['node_modules/vitest', 'node_modules/@vitest/coverage-v8', 'tests/', 'requirements-dev.txt', '.coverage', 'pip_audit']) assert.ok(p.includes(want), `${want} not reported:\n${p}`);
 
     const tests = path.join(tmp, 'tests');
-    fakeBuild(tests, { extra: ['jarvis-voice/tests/test_x.py'] });
-    const r = check(tests, pkg);
-    assert.deepStrictEqual(r.problems, [], 'engine tests are reported, not failed');
-    assert.ok(r.notes.some((n) => /jarvis-voice\/tests: 1 test files/.test(n)));
+    fakeBuild(tests, { extra: ['jarvis-voice/tests/test_x.py', 'jarvis-computer/tests/test_y.py', 'jarvis-voice/.pytest_cache/README.md'] });
+    const r = check(tests, pkg).problems.join('\n');
+    for (const want of ['resources/jarvis-voice/tests/', 'resources/jarvis-computer/tests/', 'jarvis-voice/.pytest_cache/']) assert.ok(r.includes(want), `${want} not reported:\n${r}`);
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }

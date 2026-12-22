@@ -1,6 +1,6 @@
 /**
- * The app's own event log for this window (Status → Logs). The classic interface kept the same kind
- * of list in the page ("CORE_LOG_STREAM"): connection, engine, tool and error events of this run.
+ * The app's own event log for this window (Status → Logs): connection, engine, tool and error
+ * events of this run.
  *
  * Only real events are recorded: every line comes from an action the conversation really took
  * (hooks/useJarvis.ts hands each one to `recordAction`). Nothing is written to disk.
@@ -159,11 +159,6 @@ let shared: LogStore | null = null;
 export function logs(): LogStore {
   if (!shared) shared = createLogStore();
   return shared;
-}
-
-/** Tests only: start from an empty log. */
-export function resetLogsForTests(): void {
-  shared = null;
 }
 
 const pad = (n: number) => String(n).padStart(2, '0');

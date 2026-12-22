@@ -27,7 +27,6 @@ const { parseNote, writeAtomic, MemoryError, VIRTUAL_ROOT } = require('../file-m
 const official = require('../file-memory/official');
 
 const FOLDER = 'photo-memory';
-const IMAGE_EXT = /\.(jpe?g|png|webp|gif)$/i;
 /** Note ke `image:` mein sirf saada naam (koi "/" ya ".." nahi) — isi folder ki file. */
 const IMAGE_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,150}\.(jpe?g|png|webp)$/i;
 const PHOTO_REL = /^photo-memory\/[a-z0-9][a-z0-9-]{0,120}\.(md|jpg)$/;
@@ -426,7 +425,6 @@ module.exports = {
   PhotoMemory,
   PhotoError,
   FOLDER,
-  IMAGE_EXT,
   IMAGE_NAME,
   slugify,
   indexLine,

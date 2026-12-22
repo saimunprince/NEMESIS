@@ -250,7 +250,7 @@ class ListTests(unittest.TestCase):
         self.assertNotIn(" at x ", text(call(tools, wt.LIST_TOOL)))
 
     def test_list_works_even_while_paused(self) -> None:
-        tools, _b, _s = make(halted=lambda: True, busy=lambda: True, latched=lambda: True)
+        tools, _b, _s = make(halted=lambda: True, latched=lambda: True)
         self.assertFalse(call(tools, wt.LIST_TOOL)["is_error"])
 
 
@@ -842,10 +842,9 @@ class LnkTests(unittest.TestCase):
 
 
 class StopTests(unittest.TestCase):
-    def test_paused_busy_and_emergency_stop_refuse_actions(self) -> None:
+    def test_paused_and_emergency_stop_refuse_actions(self) -> None:
         for kwargs, message in (
             ({"halted": lambda: True}, wt.TOOK_MOUSE),
-            ({"busy": lambda: True}, wt.MOUSE_TAKEN),
             ({"latched": lambda: True}, wt.EMERGENCY_STOPPED),
         ):
             tools, backend, _s = make(catalog=FakeCatalog(APPS, SHORTCUTS), **kwargs)

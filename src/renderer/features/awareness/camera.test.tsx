@@ -16,9 +16,9 @@ afterEach(() => {
 });
 
 describe('awareness camera setting', () => {
-  it('is off by default, and stays off here even where the classic interface has it on', () => {
+  it('is off by default, and stays off when only the switch value is set, without the yes', () => {
     expect(awarenessCamera()).toBe(false);
-    localStorage.setItem('jarvis_awareness_camera', 'true'); // the classic interface's own switch
+    localStorage.setItem('jarvis_awareness_camera', 'true'); // the switch alone, no consent
     expect(awarenessCamera()).toBe(false);
     saveAwarenessCamera(true);
     expect(awarenessCamera()).toBe(true);

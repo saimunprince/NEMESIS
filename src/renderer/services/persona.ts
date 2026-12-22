@@ -6,12 +6,10 @@ import { assistantName, withName } from '../i18n/name';
 /**
  * The assistant characters: the ready-made ones, the ones the user wrote, and which one is in use.
  *
- * Everything is kept where the classic interface keeps it, so both interfaces show the same
- * characters and the same choice:
+ * Kept in this page's storage:
  *   JARVIS_ACTIVE_CHARACTER_ID   the id in use
  *   JARVIS_CHARACTERS_V1         the user's own characters (at most 24)
  *   JARVIS_PERSONA_V1            per character: the name it gives, its age, what it calls the user
- *   GEMINI_VOICE_NAME            the classic lane's voice name (follows the character's gender)
  * The id in use is also saved by the main process (voice-beta:save-config `characterId`), which
  * the first-run screen writes too.
  *
@@ -31,20 +29,18 @@ export const MAX_CALLS_YOU = 24;
 const MIN_AGE = 18;
 const MAX_AGE = 60;
 
-/** The ages offered for companion characters (adult ages, as in the classic interface). */
+/** The ages offered for companion characters (adult ages). */
 export const AGES: Record<Gender, readonly number[]> = { female: [21, 24, 27, 31], male: [24, 27, 31, 36] };
 
 export const ACTIVE_KEY = 'JARVIS_ACTIVE_CHARACTER_ID';
 export const CUSTOM_KEY = 'JARVIS_CHARACTERS_V1';
 export const TOUCH_KEY = 'JARVIS_PERSONA_V1';
-const VOICE_KEY = 'GEMINI_VOICE_NAME';
-const VOICE_CHOSEN_KEY = 'JARVIS_VOICE_CHOICE_MADE';
 /** The last `characterId` of the main process this page has followed (see `followConfig`). */
 export const SEEN_KEY = 'jarvis-next:character-config-seen';
 /** What an earlier version of this page kept: a companion name and one own character. Read only. */
 export const LEGACY_KEY = 'jarvis-next:character';
 
-/** Fired on `window` when the character in use changes or is edited (the classic event name). */
+/** Fired on `window` when the character in use changes or is edited. */
 export const CHARACTER_EVENT = 'jarvis:character-changed';
 
 export const DEFAULT_ID = 'male_jarvis';
@@ -87,7 +83,7 @@ const COMPANION_PROMPT = [
   'You can also get things done on the computer when they ask, without fuss.',
 ].join(' ');
 
-/** Ready-made characters: the nine shared with the classic interface, then this interface's Companion. */
+/** Ready-made characters: the nine presets, then the Companion. */
 export const BUILT_INS: readonly CharacterEntry[] = [
   ...PRESETS.map((p) => ({ ...p, builtIn: true })),
   { id: COMPANION_ID, name: 'Companion', gender: 'female', tagline: 'Warm, curious and playful', tags: ['Warm', 'Curious', 'Playful'], prompt: COMPANION_PROMPT, builtIn: true },
@@ -102,7 +98,7 @@ export function kindOf(entry: CharacterEntry): 'professional' | 'companion' {
   return PROFESSIONAL.has(entry.builtIn ? entry.id : entry.basedOn || '') ? 'professional' : 'companion';
 }
 
-// ---------- text cleaning (the same limits the classic interface applies) ----------
+// ---------- text cleaning ----------
 
 const block = (v: unknown, max: number) =>
   String(v ?? '')
@@ -202,7 +198,7 @@ export function listCustom(storage?: Store | null): CharacterEntry[] {
 }
 
 function writeCustom(list: CharacterEntry[], storage: Store | null): boolean {
-  // Only the fields the classic interface stores.
+  // Only the user's own fields are stored (tagline, tags and builtIn are filled in when read).
   const rows = list.map(({ id, name, gender, prompt, awareness, basedOn, tools, createdAt, updatedAt }) => ({ id, name, gender, prompt, awareness, basedOn, tools, createdAt, updatedAt }));
   return write(storage, CUSTOM_KEY, JSON.stringify(rows));
 }
@@ -269,10 +265,7 @@ export function saveCustom(input: CustomInput, storage?: Store | null): CustomRe
   if (at >= 0) list[at] = character;
   else list.push(character);
   if (!writeCustom(list, store)) return { ok: false, problem: 'storage' };
-  if (read(store, ACTIVE_KEY) === character.id) {
-    write(store, VOICE_KEY, voiceNameFor(character.gender));
-    announce(character, 'edited');
-  }
+  if (read(store, ACTIVE_KEY) === character.id) announce(character, 'edited');
   return { ok: true, character };
 }
 
@@ -367,7 +360,7 @@ export function quickPicks(entry: CharacterEntry, userName = ''): string[] {
 
 /**
  * The name the character gives when asked. A ready-made role without a given name answers as
- * "Jarvis" (the classic rule); the Companion without one chooses her own in the first conversation.
+ * "Jarvis"; the Companion without one chooses her own in the first conversation.
  */
 export function spokenName(entry: CharacterEntry, touch: Touch): string {
   const given = line(touch.name, MAX_NAME);
@@ -412,9 +405,6 @@ export const CHARACTER: CharacterPayload = payloadFor(JARVIS, { name: '' });
 
 // ---------- which one is in use ----------
 
-/** The classic lane's voice names; the new engine has the same pair in its own settings. */
-const voiceNameFor = (gender: Gender) => (gender === 'female' ? 'Aoede' : 'Charon');
-
 function announce(entry: CharacterEntry, reason: 'switched' | 'edited'): void {
   try {
     window.dispatchEvent(new CustomEvent(CHARACTER_EVENT, { detail: { id: entry.id, name: entry.name, gender: entry.gender, reason } }));
@@ -424,10 +414,7 @@ function announce(entry: CharacterEntry, reason: 'switched' | 'edited'): void {
 }
 
 function setActiveLocal(entry: CharacterEntry, storage: Store | null): boolean {
-  const ok = write(storage, ACTIVE_KEY, entry.id);
-  write(storage, VOICE_KEY, voiceNameFor(entry.gender));
-  write(storage, VOICE_CHOSEN_KEY, 'true');
-  return ok;
+  return write(storage, ACTIVE_KEY, entry.id);
 }
 
 /** An own character written in an earlier version of this page becomes one of the shared list. */
@@ -444,7 +431,7 @@ function adoptLegacyCustom(storage: Store | null): CharacterEntry | undefined {
 
 /**
  * Follow the main process when its `characterId` changed without this page (the first-run screen
- * writes only that). Otherwise the stored id stands, which the classic interface also writes.
+ * writes only that). Otherwise the stored id stands.
  */
 export function followConfig(configId: string | null | undefined, storage?: Store | null): void {
   const store = pick(storage);

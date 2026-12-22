@@ -27,7 +27,7 @@ Gemini 3 ke do qaide jo yahan nibhaye jate hain:
 Muft key ki haddein (Google numbers publish nahi karta, 429 se naape, Sept 2026):
 3.5 Flash-Lite ~15 requests / minute, ~500 / din. Minute ki hadd par pul khud
 Google ke bataye waqt tak rukta hai (kaam dheema, magar chalta rehta hai); din ki
-hadd par saaf angrezi paigham (Classic ka Gemini Live wahi user ko sunata hai).
+hadd par saaf angrezi paigham (wahi user tak pohnchta hai).
 """
 
 from __future__ import annotations
@@ -869,8 +869,8 @@ def relay_error(error: GoogleError, model: str) -> RelayError:
     """Google ki ghalti -> CLI ke liye Anthropic ki ghalti, saaf angrezi mein.
 
     Jin par dobara koshish bekaar hai (key, din ki hadd, model) wo 400 hain: CLI 400
-    par dobara nahi bhejta aur matn jaisa ka taisa aage deta hai — Classic mein Gemini
-    Live wahi user ko sunata hai. Google ke apne lafz ("API key not valid", "PerDay")
+    par dobara nahi bhejta aur matn jaisa ka taisa aage deta hai — wahi user tak
+    pohnchta hai. Google ke apne lafz ("API key not valid", "PerDay")
     saath rehte hain, taake app ka ghalti ka code (errors.py) bhi sahi bane.
     """
     said = error.message or f"HTTP {error.status}"

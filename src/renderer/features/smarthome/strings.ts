@@ -30,7 +30,6 @@ export const HOME_EN = {
   'shome.warnPlain':
     'This address is not https and not on your home network: the access token and your devices’ state would cross the internet unencrypted. Use an https address (or your Home Assistant’s address at home).',
   'shome.httpLocal': 'Plain http on your home network: fine for most homes. Anyone on the same network could read the traffic.',
-  'shome.testing': 'Asking Home Assistant…',
   'shome.testOk': 'Home Assistant {version} answered: {total} entities, {visible} of them Jarvis may see.',
   'shome.testOkNoVersion': 'Home Assistant answered: {total} entities, {visible} of them Jarvis may see.',
   'shome.how': 'How to make an access token (one time)',
@@ -113,7 +112,6 @@ export const HOME_BN: Record<HomeKey, string> = {
   'shome.warnPlain':
     'এই ঠিকানা https নয় এবং আপনার বাড়ির নেটওয়ার্কেও নয়: অ্যাক্সেস টোকেন আর আপনার ডিভাইসের অবস্থা এনক্রিপশন ছাড়াই ইন্টারনেট দিয়ে যাবে। একটি https ঠিকানা (বা বাড়িতে আপনার হোম অ্যাসিস্ট্যান্টের ঠিকানা) ব্যবহার করুন।',
   'shome.httpLocal': 'বাড়ির নেটওয়ার্কে সাধারণ http: বেশিরভাগ বাড়ির জন্য ঠিক আছে। একই নেটওয়ার্কের যে কেউ এই আদান-প্রদান পড়তে পারে।',
-  'shome.testing': 'হোম অ্যাসিস্ট্যান্টকে জিজ্ঞেস করা হচ্ছে…',
   'shome.testOk': 'হোম অ্যাসিস্ট্যান্ট {version} উত্তর দিয়েছে: {total}টি এন্টিটি, এর মধ্যে {visible}টি জার্ভিস দেখতে পারে।',
   'shome.testOkNoVersion': 'হোম অ্যাসিস্ট্যান্ট উত্তর দিয়েছে: {total}টি এন্টিটি, এর মধ্যে {visible}টি জার্ভিস দেখতে পারে।',
   'shome.how': 'অ্যাক্সেস টোকেন যেভাবে বানাবেন (একবারই)',

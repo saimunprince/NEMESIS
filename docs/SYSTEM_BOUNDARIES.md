@@ -51,7 +51,7 @@ Read [ARCHITECTURE_MAP.md](ARCHITECTURE_MAP.md) first for the processes. Risks a
 - `system-exec-command` (no dialog, no rate limit) was removed on 14 Dec 2026. `command-policy.js`, a deny list with the same limits as boundary 4, remains as the check on a local MCP connector's command line.
 - When this was written, 22 channels validated nothing and 75 only partly. Since `50e081b` every channel checks its argument; some are still rated `partial` (current totals in IPC_CHANNELS.md). The `save-*` JSON writers accept any size. `save-imported-folders` is unvalidated and its content becomes read / open roots for `fs-policy.js` (drive roots, system folders and UNC entries are ignored).
 - `jarvis-cloud-token` returns the Supabase session JWT to the page; `voice-beta:start` returns the engine token.
-- The key proxy stops the page from *reading* provider keys, not from *using* them: page script can call Gemini and OpenRouter at the user's cost. This holds after 14 Dec 2026 although the page's own code no longer calls either: `get-gemini-token` / `get-openrouter-token` still hand out placeholders and `main.js: setupSession` still swaps them. Also, since 9 Dec 2026 `keys:show-saved` returns a saved key to the page for a call with `confirmed: true` (`services/key-reveal.js`; refused while locked or signed out).
+- The key proxy stops the page from *reading* provider keys, not from *using* them: page script can call Gemini and OpenRouter at the user's cost. The page's own code has called neither since 14 Dec 2026, and since 22 Dec 2026 no channel hands the page a placeholder (`get-gemini-token` / `get-openrouter-token` were removed); `main.js: setupSession` still swaps a placeholder that does go out from the app page. Also, since 9 Dec 2026 `keys:show-saved` returns a saved key to the page for a call with `confirmed: true` (`services/key-reveal.js`; refused while locked or signed out).
 - PDF, DOCX and XLSX parsers run in the main process (`read-file-content`), capped at 25 MB but not sandboxed.
 - `.env` in the working folder is loaded in packaged builds too, and `main.js: readKeyValue` falls back to environment keys when no key file exists.
 
@@ -269,27 +269,7 @@ Update 14 Dec 2026: the rows "Open app" (`desktop-open-application`) and "Proces
 
 ## 8. Computer sidecar ↔ desktop
 
-**What crosses:** screenshots and UI Automation element lists go to the planner model (OpenRouter with the user's key, or a gateway URL); planner output becomes mouse and keyboard input.
-
-| Control | What is checked | Where |
-|---|---|---|
-| Action allow-list | Planner code is parsed with `ast` and must be one `agent.<action>(literals)` call from 13 allowed actions (+ UIA actions); arguments type-checked; never `eval`'d; three refusals stop the task | `jarvis-computer/action_guard.py`; `runner.py` |
-| Code agent off | Agent S3's code-execution agent is disabled (`env=None`); `call_code_agent` and `set_cell_values` refused | `runner.py`, `action_guard.py` |
-| Stale screen | An input action runs only if a fresh grab still matches the planning screenshot; three stale re-plans stop the task | `action_safety.py: FreshnessGuard` |
-| No progress | Three actions that change nothing stop the task | `action_safety.py: ProgressTracker` |
-| Emergency stop | Stop flag checked before every low-level input; typing chunked, drags segmented; held keys and buttons released; real Esc key detected by a low-level hook | `action_safety.py: GuardedGui`; `esc_guard.py` |
-| UI Automation | Elements re-checked before acting; values never read; typing into password fields refused | `uia.py` |
-| IPC arguments | Task text capped, numbers ranged | `main/ipc/computer-handlers.js: cleanRunArgs` |
-| Dev overrides ignored when packaged | `JARVIS_COMPUTER_API_*` only in dev | `services/computer-manager.js: _resolvedConfig` |
-
-**Not checked (known gaps)**
-
-- There is **no policy on what is clicked or typed**: the planner reads the screen (web pages, emails, chats) and may be steered by text there. It can type into a terminal. None of this passes `safety.py`.
-- The sidecar still `exec`s the pyautogui code that Agent S3 builds from the guarded call (arguments are type-checked because some are interpolated without `repr`).
-- The Esc hook cannot see keys while an elevated window or an RDP session has focus, and Windows can silently drop a slow hook; there is no re-arm.
-- Every screenshot leaves the PC for the planner / grounding model.
-- The API key is passed in the sidecar's environment.
-- **Reachability in this build is doubtful.** The page asks for `computer:configure {mode:"byok"}`; `computer-manager.js: configure` needs a provider set with `setByokProvider()`, and `main.js` never calls it, so the call returns "custom API is only available on a Lifetime licence". By code reading the sidecar cannot be configured from the UI (not confirmed in the running app). The controls above still matter because the code ships and a dev run can enable it through `JARVIS_COMPUTER_API_URL` / `_KEY`.
+Retired on 22 Dec 2026. The Agent S3 sidecar (`jarvis-computer/runner.py`, `action_guard.py`, `action_safety.py`, `uia.py`) and its Electron manager are gone; nothing in the app plans with a screenshot model and drives the mouse outside the engine any more. Screen control is the engine's own hands, bounded by `action_checks.py` through `screen.py` (see the engine sections above). `jarvis-computer/` keeps the screen HUD (`overlay_hud.py`, with the real-Esc hook `esc_guard.py`) and the Linux portal and window helpers, which take no model output.
 
 ---
 

@@ -20,14 +20,14 @@ function setup(answers: Record<string, unknown> = {}) {
 }
 
 describe('the lane setting', () => {
-  it('is the value the classic interface keeps: beta = new, standard = classic', () => {
+  it('is kept as beta = new, standard = classic', () => {
     expect(readLane()).toBe('new');
     expect(saveLane('classic')).toBe(true);
     expect(localStorage.getItem(LANE_KEY)).toBe('standard');
     expect(readLane()).toBe('classic');
     saveLane('new');
     expect(localStorage.getItem(LANE_KEY)).toBe('beta');
-    // A value written by the classic page is read as it is.
+    // A value written by another window is read as it is.
     localStorage.setItem(LANE_KEY, 'standard');
     expect(readLane()).toBe('classic');
   });
@@ -66,7 +66,7 @@ describe('the work desk', () => {
     expect(events[events.length - 1]).toMatchObject({ kind: 'done', status: 'completed', report: 'Renamed 3 of 4.' });
   });
 
-  it('ignores the events of another desk (the classic page has its own)', async () => {
+  it('ignores the events of another desk (another window has its own)', async () => {
     const { desk, emit } = setup();
     await desk.start('Do it');
     emit('voice-beta:work', { desk: 'classic-abc', task: 'task-1', kind: 'done', status: 'completed', report: 'x' });

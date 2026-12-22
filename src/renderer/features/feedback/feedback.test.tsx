@@ -78,7 +78,7 @@ afterEach(() => {
 });
 
 describe('Feedback', () => {
-  it('opens from the button with the classic words, and Send waits for a star', async () => {
+  it('opens from the button with its words, and Send waits for a star', async () => {
     setup();
     expect(screen.queryByRole('dialog')).toBeNull();
     await openDialog();

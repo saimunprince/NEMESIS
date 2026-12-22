@@ -60,7 +60,7 @@ const byId = (id: string) => BUILT_INS.find((b) => b.id === id)!;
 const OWN = { name: 'Friday', gender: 'female' as const, prompt: 'Cheerful and quick, teases a little, always encouraging.' };
 
 describe('ready-made characters', () => {
-  it('has the nine classic ones: four on the male voice, five on the female voice', () => {
+  it('has the nine presets: four on the male voice, five on the female voice', () => {
     expect(PRESETS.filter((p) => p.gender === 'male').map((p) => p.name)).toEqual(['Jarvis', 'Boyfriend', 'Bro', 'Mentor']);
     expect(PRESETS.filter((p) => p.gender === 'female').map((p) => p.name)).toEqual(['Girlfriend', 'Partner', 'Best Friend', 'Assistant', 'Listener']);
     for (const p of PRESETS) {
@@ -115,7 +115,7 @@ describe('persona', () => {
     expect(readTouches(store)).toEqual({});
   });
 
-  it('saves, changes and deletes own characters in the classic list', () => {
+  it('saves, changes and deletes own characters in the stored list', () => {
     const store = memoryStorage();
     expect(customProblem({ ...OWN, name: 'F' }, store)).toBe('name');
     expect(customProblem({ ...OWN, prompt: 'short' }, store)).toBe('prompt');
@@ -160,7 +160,6 @@ describe('persona', () => {
     window.removeEventListener(CHARACTER_EVENT, heard);
     expect(invoke).toHaveBeenCalledWith('voice-beta:save-config', { characterId: 'female_listener' });
     expect(store.getItem(ACTIVE_KEY)).toBe('female_listener');
-    expect(store.getItem('GEMINI_VOICE_NAME')).toBe('Aoede');
     expect(store.getItem(SEEN_KEY)).toBe('female_listener');
     expect(heard).toHaveBeenCalledTimes(1);
 
@@ -173,7 +172,7 @@ describe('persona', () => {
     const store = memoryStorage();
     const none = createIpcClient(fakeBridge({ 'voice-beta:get-config': { ok: false, code: 'x' } }).bridge);
     expect(await currentCharacter(none, store)).toEqual(CHARACTER);
-    // Chosen in the classic interface: only the shared storage says so.
+    // Chosen in another window: only the shared storage says so.
     store.setItem(ACTIVE_KEY, 'male_mentor');
     saveTouch(byId('male_mentor'), { name: 'Coach', callsYou: 'Boss' }, store);
     const got = await currentPersona(none, store);
@@ -191,7 +190,7 @@ describe('persona', () => {
     const ipc = createIpcClient(fakeBridge({ 'voice-beta:get-config': { ok: true, characterId: 'female_soulmate' } }).bridge);
     expect((await currentCharacter(ipc, store)).id).toBe('female_soulmate');
     expect(store.getItem(ACTIVE_KEY)).toBe('female_soulmate');
-    // Later the classic interface picks another: that stands, the old id of the main process does not win again.
+    // Later another window picks another: that stands, the old id of the main process does not win again.
     store.setItem(ACTIVE_KEY, 'male_bro');
     expect((await currentCharacter(ipc, store)).id).toBe('male_bro');
   });

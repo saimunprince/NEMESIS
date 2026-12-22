@@ -10,7 +10,7 @@ Related: [ARCHITECTURE_MAP.md](ARCHITECTURE_MAP.md) (stores and services), [SYST
 
 | Item | Where it lives | Protected at rest | Who can read it | Leaves the PC to |
 |---|---|---|---|---|
-| Provider API keys (the app's key store: Gemini with a backup, OpenRouter) | `<userData>/secret_key.json`, `openrouter_key.json`; decrypted cache in main's memory. `groq_key.json` and `openai_key.json` belonged to the removed classic UI: their save handlers remain, nothing in the page calls them and nothing reads the files | safeStorage (DPAPI) | main process; same-user processes via DPAPI; the page gets placeholders from `get-*-token`, and one saved key after a confirm through Settings › AI keys › "Show saved key" (`keys:show-saved`) | the provider, in request headers |
+| Provider API keys (the app's key store: Gemini with a backup, OpenRouter) | `<userData>/secret_key.json`, `openrouter_key.json`; decrypted cache in main's memory. `groq_key.json` and `openai_key.json` belonged to the removed classic UI: their save handlers remain, nothing in the page calls them and nothing reads the files | safeStorage (DPAPI) | main process; same-user processes via DPAPI; the page gets one saved key after a confirm through Settings › AI keys › "Show saved key" (`keys:show-saved`) | the provider, in request headers |
 | Provider API keys (engine: Anthropic, Gemini, Groq, OpenRouter) | `<userData>/voice_beta.json`; engine memory; Claude Code CLI child environment | safeStorage | main, engine, CLI process; tool shells see them scrubbed | the provider |
 | Vertex bearer token | main memory only (`register-vertex-token`). The handler and the header hook are still in the code; since 14 Dec 2026 nothing in the page calls the channel | — | main; the page supplied it | Google (`wss://*.aiplatform.googleapis.com`) |
 | Engine token (per launch) | main memory, engine memory, **renderer memory** | — | those three; removed from the engine's environment | nowhere |
@@ -24,7 +24,7 @@ Related: [ARCHITECTURE_MAP.md](ARCHITECTURE_MAP.md) (stores and services), [SYST
 | Microphone audio (New lane) | not stored; streamed renderer → engine over loopback WebRTC | — | engine | Google (Gemini transcription) in cloud speech mode; nobody in offline mode |
 | Microphone audio (wake word) | not stored | — | wake process | nobody (offline spotter); **Google Web Speech, every phrase heard**, in online mode |
 | Microphone audio (phone) | not stored | — | phone, renderer | peer-to-peer WebRTC; relayed through TURN when needed. The PC peer was in the classic UI: on 14 Dec 2026 none was found in `src/renderer` or `electron/` (see flow g) |
-| Conversation text | `<userData>/memory/<account>/memory.db` (verbatim turns, secrets redacted), `chats.json` (written by the page through `save-chats`), `history.json` (the classic UI's history; the file and its handlers remain, nothing in the page writes it now), `<userData>/voice-beta-agent/projects/*/<session>.jsonl` (SDK transcripts incl. tool calls and results) | none | same-user processes; the page through IPC; **the engine brain's file tools** (`safety.py` refuses only secret files and face prints, not the rest of `<userData>`) | the model provider (as context) |
+| Conversation text | `<userData>/memory/<account>/memory.db` (verbatim turns, secrets redacted), `chats.json` (written by the page through `save-chats`), `history.json` (the classic UI's history, left over on older installs; its handlers were removed in `c82827e` and nothing reads or writes it now), `<userData>/voice-beta-agent/projects/*/<session>.jsonl` (SDK transcripts incl. tool calls and results) | none | same-user processes; the page through IPC; **the engine brain's file tools** (`safety.py` refuses only secret files and face prints, not the rest of `<userData>`) | the model provider (as context) |
 | Memories and notes | `memory.db`; `%APPDATA%\Jarvis\Memory\<account>\*.md`; `Documents\Jarvis Data\MEMORY.md`, `SOUL.md`, `USER.md` | none | same-user processes; the brain (by design) | the model provider (in prompts); the user's Ollama (embeddings); Supabase for synced notes / to-dos |
 | Screenshots (brain's screen tools, awareness, `desktop-screenshot`, sidecar) | memory only; smoke runs write PNGs to `<userData>/logs` | — | engine / renderer / sidecar | the model provider that plans or answers (Anthropic, OpenRouter, Google) |
 | Camera photos | memory; kept only when the user says so → memory folder (photo memory) | none | same-user processes | the model provider when the brain "looks" |
@@ -125,7 +125,7 @@ Two stores run side by side.
 
 **File memory (Markdown, `%APPDATA%\Jarvis\Memory\<account>\`)**
 
-- The page: `file-memory:list` / `read` / `save` / `delete` → `file-memory/store.js` (virtual root, `realpath` confinement). The classic UI's `memory` tool channel `file-memory:tool` is still handled; nothing in the page calls it now.
+- The page: `file-memory:list` / `read` / `save` / `delete` → `file-memory/store.js` (virtual root, `realpath` confinement). The classic UI's `memory` tool channel `file-memory:tool` was removed with the other classic-only channels (`c82827e`, 14 Dec 2026).
 - New lane: the engine gives this folder to the Claude Code CLI as its auto-memory directory (`agent.py: memory_options`); the brain reads and writes notes with its file tools. Main only passes the folder that `FileMemoryService` is actually running (`voice-beta-manager.js: _memoryDir`).
 - Soul / world brains write notes there with append-only rules and a backup before each write.
 
@@ -142,14 +142,14 @@ Settings page ── save-*-token ──►  main                  profile menu 
                                         │ decrypted once at start into a cache                 │
         ┌───────────────────────────────┼──────────────────────────┐                           │ POST /beta/config (loopback + token)
         ▼                               ▼                          ▼                           ▼
- page asks get-*-token            main's own calls           engine fallback             engine memory (config.Keys, repr=False)
- → gets a PLACEHOLDER             web-search,                getAppGeminiKey /            ├─ Pipecat services (speech, non-agent brains): header
- page calls provider              fetch-dashboard-data,      getAppOpenRouterKey          ├─ Claude Code CLI child: ANTHROPIC_API_KEY / AUTH_TOKEN in its env
- main swaps the real key          clipboard actions,                                      │    └─ tool shells: scrubbed (CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1)
- in the header (key-proxy.js)     get-openrouter-models                                   └─ Gemini brain: CLI gets a ticket; relay adds the key in a header
+ page: no key reaches it          main's own calls           engine fallback             engine memory (config.Keys, repr=False)
+ (key-proxy.js still swaps a      web-search,                getAppGeminiKey /            ├─ Pipecat services (speech, non-agent brains): header
+ placeholder in the header)       fetch-dashboard-data,      getAppOpenRouterKey          ├─ Claude Code CLI child: ANTHROPIC_API_KEY / AUTH_TOKEN in its env
+                                  clipboard actions,                                      │    └─ tool shells: scrubbed (CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1)
+                                  get-openrouter-models                                   └─ Gemini brain: CLI gets a ticket; relay adds the key in a header
 ```
 
-Update 14 Dec 2026, left column of the diagram: the page's own code no longer calls a provider. It still asks `get-gemini-token` / `get-openrouter-token` (Settings, to know a key is saved) and gets the placeholder; the header swap in main is still installed, but no request from the page that carries a placeholder was found. In the third column the app's Gemini and OpenRouter keys are not only a fallback: `voice-beta-manager.js: _geminiKey, _openRouterKey` use them first and a copy in `voice_beta.json` second.
+Update 14 Dec 2026, left column of the diagram: the page's own code no longer calls a provider. Update 22 Dec 2026: the `get-gemini-token` / `get-openrouter-token` channels that handed the page placeholders were removed (no caller left); the header swap in main is still installed as a guard, but the page no longer receives a placeholder. In the third column the app's Gemini and OpenRouter keys are not only a fallback: `voice-beta-manager.js: _geminiKey, _openRouterKey` use them first and a copy in `voice_beta.json` second.
 
 | Point | Rule | Code |
 |---|---|---|
@@ -158,7 +158,6 @@ Update 14 Dec 2026, left column of the diagram: the page's own code no longer ca
 | Read-back | The page never gets a real key: placeholders (`get-*-token`) or hints "set + last 4" (`voice-beta:get-config`). Exception since 9 Dec 2026: "Show saved key" in Settings returns one saved key to the page for a call with `confirmed: true` (refused while locked or signed out; logged as `key_viewed`) | `key-proxy.js: placeholderFor`; `voice-beta-manager.js: getConfig`; `services/key-reveal.js` |
 | Use from the page | Real key inserted only for the provider's exact host and only when `Origin` is the app page; a sandboxed frame keeps the placeholder | `main.js: setupSession` |
 | To the engine | Only keys for the chosen brain and fallback rungs; in the HTTP body, never on disk or the command line | `voice-beta-manager.js: _enginePayload` |
-| To the sidecar | `JARVIS_COMPUTER_API_KEY` in the child environment | `computer-manager.js: _spawn` |
 | Environment fallback | When no key file was ever saved, `main.js: readKeyValue` uses `GEMINI_API_KEY`, `OPENROUTER_API_KEY` … from the environment or `.env` | `main.js` |
 | Logs | One redactor for all main log lines and the security log; engine sinks without variable dumps | `log-redact.js`, `server.py` |
 

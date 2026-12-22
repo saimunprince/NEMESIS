@@ -4,8 +4,9 @@
 //  STATE CARD KYA HAI
 // ════════════════════════════════════════════════════════════════════════════
 //
-//  Voice ka model (Gemini Live) sessions ke darmiyan khud kuch yaad nahi
-//  rakhta. Har nayi connect par usay ek chhota card milta hai:
+//  Engine ka brain sessions ke darmiyan khud kuch yaad nahi rakhta. Har nayi
+//  session par usay ek chhota card milta hai (memory/service.js `brainCard`,
+//  voice-beta/bridges.js):
 //
 //    ALWAYS KEEP IN MIND   -> pin ki hui baatein (POORI, kabhi kat-ti nahi)
 //    ABOUT THEM            -> pehchan, hidayat, pasand, log, kaam (budget tak)

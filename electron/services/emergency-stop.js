@@ -3,8 +3,8 @@
 //  One emergency stop (docs/DESKTOP_AGENT_PLAN.md, section 3 decision 6, Phase 1).
 //
 //  Every way of saying "stop everything" calls stopAll(reason):
-//    'shortcut'  Ctrl+Alt+Esc, registered globally while the engine's screen hands are on or
-//                the computer sidecar runs a task (both hold it here; see hold / release)
+//    'shortcut'  Ctrl+Alt+Esc, registered globally while the engine's screen hands are on or a
+//                teach-by-showing recording runs (each holds it here; see hold / release)
 //    'overlay'   the screen HUD's stop (its Esc hook, computer-overlay.js onStop)
 //    'floating'  the floating window's Stop (desktop-presence.js 'stop-work')
 //    'voice'     a stop that started inside the engine (engine stop_all.py tells the app
@@ -14,7 +14,7 @@
 //    engine   the engine's screen work, its work desks, its open approval questions and its
 //             screen-holding background tasks (POST /beta/stop-all). The engine then refuses
 //             new screen input until the user's next turn (the latch in hands.py).
-//    sidecar  the computer sidecar's task, if one runs
+//    sidecar  a computer sidecar's task, if one runs (main.js wires none today: absent = nothing to stop)
 //    asks     the app's own approval questions on the banner, answered no
 //    boards   a pin write on a board on USB that waits for the board's answer is dropped
 //             (boards/service.js stopAll; docs/ARDUINO_SENSORS_PLAN.md section 4)
@@ -125,7 +125,7 @@ function createEmergencyStop({ targets = {}, record, notify, globalShortcut, now
     if (!want) { shortcut.conflict = false; shortcut.message = ''; }
   }
 
-  /** `holder` wants the shortcut ('engine-screen', 'sidecar'). Safe to call again. */
+  /** `holder` wants the shortcut ('engine-screen', 'teach'). Safe to call again. */
   function hold(holder) {
     holders.add(String(holder));
     sync();

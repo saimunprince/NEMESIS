@@ -15,7 +15,7 @@ function matches(row: Record<string, unknown>, query: string): boolean {
   return `${row.title ?? ''}\n${row.body ?? ''}`.toLowerCase().includes(q);
 }
 
-/** `manage_notes` → the notes table (the same notes the classic interface shows). */
+/** `manage_notes` → the notes table. */
 export const manageNotes: ToolSpec = {
   name: 'manage_notes',
   description:

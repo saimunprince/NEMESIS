@@ -1,4 +1,4 @@
-"""work.py: the Classic voice's work desk, driven through the module's own entry points
+"""work.py: the classic lane's work desk, driven through the module's own entry points
 (`submit`, `stop`, `close`, `status`, `close_all`) the way server.py calls them.
 
 The brain (Claude Agent SDK process) is a fake at the `AgentBrain` boundary: it records what the
@@ -432,17 +432,6 @@ class StopTests(DeskCase):
             self.assertEqual(result, {"ok": False, "code": "stopped_by_user"}, text)
         self.assertEqual(len(self.brain.said), 1)
         self.assertEqual(len(self.work_events("started")), 1)
-
-    async def test_resume_runs_the_stopped_task_again(self) -> None:
-        await self.submit("Delete the old backups")
-        await work.stop(self.DESK)
-        await self.brain.end_turn(aborted=True)
-        result = await self.submit("Delete the old backups", task="t2", intent="resume")
-        self.assertEqual(result, {"ok": True, "task": "t2", "joined": False})
-        self.assertEqual(self.brain.said[-1], ("Delete the old backups", False))
-        # The guard is spent: after this run ends normally the same words are a plain new task.
-        await self.brain.end_turn()
-        self.assertTrue((await self.submit("Delete the old backups", task="t3"))["ok"])
 
     async def test_an_unknown_intent_is_treated_as_a_plain_task(self) -> None:
         await self.submit("Delete the old backups")

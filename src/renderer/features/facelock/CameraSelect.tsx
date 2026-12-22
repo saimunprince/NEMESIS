@@ -4,7 +4,7 @@ import { listCameras, readSavedCamera, saveCamera, type CameraDevice, type Saved
 import { ft } from './faceStrings';
 
 /**
- * Which camera to use, saved under the key the classic interface uses for the same choice.
+ * Which camera to use, saved in this page's storage (services/camera.ts CAMERA_KEYS).
  * "Automatic" means the first real webcam; a phone, virtual or infrared camera is used only when
  * it is chosen here. Listing cameras does not turn one on.
  */

@@ -249,15 +249,6 @@ class TabSet {
       return true;
     });
   }
-
-  /** Puts the tabs of a workspace in this order (ids not listed keep their relative order after). */
-  reorder(workspaceId, ids) {
-    const tabs = this.of(workspaceId);
-    const listed = ids.map((id) => tabs.find((t) => t.id === id)).filter(Boolean);
-    const rest = tabs.filter((t) => !listed.includes(t));
-    [...listed, ...rest].forEach((t, i) => { t.position = i; });
-    return this.of(workspaceId);
-  }
 }
 
 module.exports = { TabSet, tabInfo, PARTITION, PERSIST_PARTITION, MAX_TABS, MAX_LIVE };

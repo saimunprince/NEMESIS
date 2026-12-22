@@ -15,7 +15,6 @@ function manager(t) {
   mgr._workRoute = () => ({ ok: true, mode: 'local' });
   mgr._ensureEngine = async () => {};
   mgr._enginePayload = () => ({});
-  mgr._pushMouse = async () => {};
   mgr._cancelIdleStop = () => {};
   return mgr;
 }

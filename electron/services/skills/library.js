@@ -10,17 +10,15 @@
  * SKILL.md ke upar YAML frontmatter (`name`, `description`, `when_to_use` …), neeche
  * hidayat. Ye wohi format hai jo Claude Code / Agent SDK khud parhta hai.
  *
- * Dono voice assistants inhein Claude ke official raaste se use karte hain:
+ * Dimagh inhein Claude ke official raaste se use karta hai:
  *
- *   New + Classic ka Claude dimagh   jarvis-voice (Claude Agent SDK) ko `forEngine()`
+ *   Claude dimagh (New aur work desk)  jarvis-voice (Claude Agent SDK) ko `forEngine()`
  *                                    milta hai: ek plugin folder (app ke data mein) jis
  *                                    mein sirf `.claude-plugin/plugin.json` aur `skills/`
  *                                    — user ke folder ka junction (kuch copy nahi hota).
  *                                    SDK `plugins` + `skills` (sirf chalu) se uthata hai;
  *                                    model ko naam + description dikhte hain aur zaroorat
  *                                    par Skill tool poori SKILL.md kholta hai.
- *   Classic ki awaaz (Gemini Live)   wohi fehrist prompt mein, aur `load_skill` wohi
- *                                    SKILL.md parhta hai (skills-handlers.js).
  *
  * Model ko sirf wo skill di jati hai jo Claude Code waqai load kar sake (`usable`):
  * frontmatter saaf YAML ho, description ho, aur aisi koi setting na ho jo Jarvis ke
@@ -618,8 +616,6 @@ class SkillsLibrary {
       warnings: manifest.warnings,
       // Plan R14: { kind: 'web', url, installedAt } for a skill installed from the web, else null.
       origin: this._origin(folderPath),
-      // Purane renderer code ke liye (folderName = skill ka naam).
-      folderName: folder,
       filePath: file,
       modifiedAt: Math.round(stat.mtimeMs),
       size: stat.size,

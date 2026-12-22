@@ -49,15 +49,6 @@ export function photoUrl(raw: unknown): string {
   return typeof url === 'string' && /^https:\/\//i.test(url) && url.length <= 2048 ? url : '';
 }
 
-export type Approval = 'approved' | 'not-approved';
-
-/** The access state out of `auth-get-stored` (its `approved` flag); null when the answer does not say. */
-export function approvedState(raw: unknown): Approval | null {
-  if (!raw || typeof raw !== 'object') return null;
-  const flag = (raw as { approved?: unknown }).approved;
-  return flag === true ? 'approved' : flag === false ? 'not-approved' : null;
-}
-
 /** What the panel's header says about the Jarvis account (`cloud-account:status`). */
 export type AccountLine = { kind: 'in'; email: string } | { kind: 'out' } | { kind: 'local' };
 

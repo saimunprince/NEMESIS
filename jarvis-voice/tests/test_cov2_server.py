@@ -51,7 +51,7 @@ try:
     )
 
     from jarvis_voice import agent as agent_module
-    from jarvis_voice import config, gemini_relay, hands, meeting, model_catalog, pipeline, usage, work
+    from jarvis_voice import config, gemini_relay, meeting, model_catalog, pipeline, usage, work
     from jarvis_voice.config import ConfigError
     from jarvis_voice.tasks import runner as task_runner
 
@@ -153,7 +153,6 @@ class ServerCase(unittest.TestCase):
             mock.patch.object(task_runner, "_runner", None),
             mock.patch.object(gemini_relay, "_client", None),
             mock.patch.object(meeting, "_cached", None),
-            mock.patch.object(hands, "_taken_elsewhere", False),
             *self.more_patches(),
         ):
             patch.start()
@@ -196,7 +195,7 @@ BAD_JSON = b"{not json"
 # Every POST route that reads a JSON body and must answer 400 (not 500) to a body it cannot parse.
 STRICT_JSON_ROUTES = (
     ("/beta/config", "bad_config"), ("/beta/models", "bad_request"), ("/beta/tool-result", "bad_request"),
-    ("/beta/approve", "bad_request"), ("/beta/mouse", "bad_request"), ("/beta/cue", "bad_request"), ("/beta/memory-note", "bad_request"),
+    ("/beta/approve", "bad_request"), ("/beta/cue", "bad_request"), ("/beta/memory-note", "bad_request"),
     ("/beta/interpreter", "bad_request"), ("/beta/turn", "bad_request"), ("/work/task", "bad_request"),
     ("/visual/run", "bad_request"), ("/visual/warm", "bad_request"), ("/world/run", "bad_request"),
     ("/world/search-result", "bad_request"), ("/browser/result", "bad_request"), ("/memory/result", "bad_request"),
@@ -249,7 +248,7 @@ class GateTests(ServerCase):
             sent.append(message)
 
         scope = {
-            "type": "http", "method": "POST", "path": "/beta/mouse", "raw_path": b"/beta/mouse", "query_string": b"",
+            "type": "http", "method": "POST", "path": "/beta/approve", "raw_path": b"/beta/approve", "query_string": b"",
             "headers": [(b"content-length", b"-5"), (b"x-jarvis-voice-token", server.TOKEN.encode())],
         }
         for value in (b"-5", b"lots"):
@@ -401,15 +400,6 @@ class SessionRouteTests(ServerCase):
 
     def test_an_answer_to_no_question_is_not_delivered(self) -> None:
         self.assertEqual(self.post("/beta/approve", {"id": "nobody-asked", "approved": True}).json(), {"ok": True, "delivered": False})
-
-    def test_mouse_flag_follows_the_app(self) -> None:
-        self.assertEqual(self.post("/beta/mouse", {"busy": True}).json(), {"ok": True, "busy": True})
-        self.assertTrue(hands.mouse_taken())
-        self.assertEqual(self.post("/beta/mouse", {"busy": 0}).json(), {"ok": True, "busy": False})
-        self.assertFalse(hands.mouse_taken())
-        self.post("/beta/mouse", {"busy": True})
-        self.assertEqual(self.post("/beta/mouse", ["busy"]).json()["busy"], False)
-        self.assertFalse(hands.mouse_taken())
 
     def test_cue_needs_text_and_a_conversation(self) -> None:
         for body in ({}, {"text": "   "}, ["text"]):
@@ -583,16 +573,13 @@ class WorkRouteTests(ServerCase):
         self.assertEqual(self.task("open notepad", task="t2").json(), {"ok": True, "task": "t1", "joined": True, "duplicate": True})
         self.assertEqual(self.post("/work/stop", {"desk": self.DESK}).json(), {"ok": True, "stopped": True})
         self.assertEqual(brain.interrupts, 1)
-        self.assertEqual(self.post("/work/close", {"desk": self.DESK}).json(), {"ok": True, "closed": True})
-        self.assertTrue(brain.closed)
-        self.assertEqual(self.post("/work/close", {"desk": self.DESK}).json(), {"ok": True, "closed": False})
 
     def test_a_bad_request_is_a_400_with_its_code(self) -> None:
         self.refused(self.post("/work/task", {"desk": "two words", "text": "x", "config": app_config()}), 400, "bad_request")
         self.refused(self.post("/work/task", {"desk": self.DESK, "text": "", "config": app_config()}), 400, "bad_request")
         self.refused(self.post("/work/task", {"desk": self.DESK, "text": "x"}), 400, "bad_config")
         self.refused(self.post("/work/task", ["x"]), 400, "bad_request")
-        for path in ("/work/stop", "/work/close", "/work/status"):
+        for path in ("/work/stop", "/work/status"):
             for body in ({}, {"desk": "../x"}, ["desk"]):
                 self.refused(self.post(path, body), 400, "bad_request")
             self.refused(self.post(path, content=BAD_JSON), 400, "bad_request")
@@ -608,7 +595,6 @@ class WorkRouteTests(ServerCase):
         brain.working = False
         self.client.portal.call(brain.listener, "turn_end", {"aborted": True})  # the brain reports its turn ended
         self.refused(self.task("open the calculator", task="t2"), 409, "stopped_by_user")
-        self.assertEqual(self.task("open the calculator", task="t3", intent="resume").status_code, 200)
 
 
 class CollaboratorAnswerTests(ServerCase):

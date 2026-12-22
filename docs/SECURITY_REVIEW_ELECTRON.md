@@ -156,6 +156,8 @@ Callers in the current renderer bundle: `system-open` (Your World "open folder" 
 
 The page never receives the real Gemini or OpenRouter key. `get-gemini-token`, `get-gemini-token-backup` and `get-openrouter-token` return placeholders with the right shape (`electron/services/key-proxy.js`); main swaps them for the real key in `x-goog-api-key` / `Authorization: Bearer` on the way out, only for requests whose Origin is the app page. Gemini Live (key in the socket URL) needed one bundle rule (`/*jv:keyproxy*/` in `tools/patch-bundle.js`). Verified in the running app: REST 200 with the placeholder, a Classic Live session set up and answered, a sandboxed frame with the placeholder got 400. Remaining: the page can still *use* the keys through the proxy, and DevTools would show the sent header.
 
+Update 22 Dec 2026: the Classic page, `tools/patch-bundle.js` and the `get-*-token` channels are gone, so the page no longer receives a placeholder at all. The header swap and `isPlaceholder` (an echoed placeholder saved through `save-*-token` keeps the stored key) stay.
+
 ## Fixed: E-26 (2026-12-03)
 
 `electron/services/dev-env.js`: `.env` is loaded only when the app is not packaged, and `readKeyValue()` falls back to environment variables only in dev; an unknown packaged state counts as packaged. Tests: `tests/node/dev-env.test.js`. Also on this date every IPC channel got argument checks (`electron/main/ipc/channel-checks.js`, `validate.js`).

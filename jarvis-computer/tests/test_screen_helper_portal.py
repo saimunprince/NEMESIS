@@ -1,9 +1,8 @@
 """The one Wayland screen session's portal side (the engine's linux_screen_helper.py), on a stand-in desktop.
 
-The computer sidecar's own RemoteDesktop helper (portal_input.py) is gone: the sidecar, the engine's
-hands and the app's robot all use this helper's session (screen_link.py). These are its portal tests,
-moved here from that helper's: no portal, no D-Bus, no pointer, no key: PyGObject is the fake in
-tests/_fake_gi.py.
+The engine's hands and the app's robot both use this helper's session. These are its portal tests,
+kept beside the other portal helpers' tests: no portal, no D-Bus, no pointer, no key: PyGObject is
+the fake in tests/_fake_gi.py.
 
 Run:
   computer-runtime\\venv\\Scripts\\python.exe -m unittest discover -s jarvis-computer/tests

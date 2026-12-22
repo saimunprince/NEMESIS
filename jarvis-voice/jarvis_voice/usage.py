@@ -256,8 +256,7 @@ def totals(days: float = 30, *, now: float | None = None, root: Path | None = No
     `by_model` is keyed "provider:model" and each entry also names its provider and model.
     `last_turn` is the newest conversation turn in the window (voice_turn or work): which brain
     answered it and its place on the ladder (`rung`: 0 main, 1.. a spare), or null.
-    It is the newest LOGGED turn: in Classic mode the spoken answers come from the live voice
-    model, which writes no line, so this is the last brain turn, not always the last answer heard.
+    It is the newest LOGGED turn: the last brain turn, not always the last answer heard.
     """
     from jarvis_voice import usage_prices
 

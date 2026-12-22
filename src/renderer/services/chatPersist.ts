@@ -1,6 +1,6 @@
 /**
- * Chats typed or spoken in this interface go into the app's chat file (userData/chats.json, the
- * same file the classic interface writes), so they show under "Earlier" after a restart.
+ * Chats typed or spoken in this interface go into the app's chat file (userData/chats.json), so
+ * they show under "Earlier" after a restart.
  *
  * Read-modify-write, carefully: the file is read again before every write, the one chat is put in
  * (replaced by id, or added at the top), and the rest goes back untouched. If the file cannot be
@@ -10,7 +10,7 @@ import type { IpcClient } from './ipc';
 import type { StoredChat, StoredMessage } from '../types/ipc';
 import type { Chat } from '../state/chats';
 
-/** The shape the classic interface writes (id, title, messages, timestamp). */
+/** The chat file's shape (id, title, messages, timestamp). */
 export function toStoredChat(chat: Chat): StoredChat | null {
   const messages: StoredMessage[] = [];
   for (const m of chat.messages) {

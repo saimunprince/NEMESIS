@@ -618,7 +618,7 @@ class ConfigPart {
 
   /**
    * User ki skills (Skills card) — dono voices ka Claude dimagh (New ki baat-cheet
-   * aur Classic ka kaam) inhein Claude Code ke plugin raaste se parhta hai. Raasta
+   * aur work desk ka kaam) inhein Claude Code ke plugin raaste se parhta hai. Raasta
    * yahin main process mein banta hai (services/skills/library.js), renderer se
    * kabhi nahi. Kuch na ho / ghalti ho to field hi nahi (engine pehle jaisa).
    */

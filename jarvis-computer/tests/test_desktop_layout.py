@@ -1,8 +1,8 @@
-"""Every screen for the computer agent and its glow/HUD, with stand-ins.
+"""Every screen for the glow/HUD, with stand-ins.
 
-No real mouse, no real screen picture, no real window: the screens are fixed
-arrangements (same as tests/node/_monitors-fixtures.js) and the overlay's
-layered windows are swapped for a recorder.
+No real screen and no real window: the screens are fixed arrangements (same as
+tests/node/_monitors-fixtures.js), the monitor reader's user32 / shcore are small
+recorders, and the overlay's layered windows are swapped for a recorder.
 
 Run:
   computer-runtime\\venv\\Scripts\\python.exe -m unittest discover -s jarvis-computer/tests
@@ -11,8 +11,7 @@ Run:
 import os
 import sys
 import unittest
-
-from PIL import Image
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -24,115 +23,131 @@ OWNER_PC = [(-1920, -48, 1920, 1080, False), (0, 0, 1920, 1080, True)]   # secon
 SINGLE = [(0, 0, 1920, 1080, True)]
 MIXED_DPI = [(0, 0, 2560, 1440, True, 1.5), (2560, 0, 1920, 1080, False, 1.0)]
 PORTRAIT_ABOVE = [(0, 0, 1920, 1080, True), (-1080, -1920, 1080, 1920, False)]
-THREE_IN_ROW = [(-1920, 0, 1920, 1080, False), (0, 0, 2560, 1440, True), (2560, 200, 1280, 1024, False)]
 
 
 class LayoutTests(unittest.TestCase):
-    def test_order_and_bounds(self):
+    def test_order(self):
         screens = dl.order(OWNER_PC)
         self.assertEqual([(s.number, s.left, s.primary) for s in screens], [(1, 0, True), (2, -1920, False)])
-        self.assertEqual(dl.bounds(screens), (-1920, -48, 3840, 1128))
-        self.assertEqual(dl.bounds(dl.order(PORTRAIT_ABOVE)), (-1080, -1920, 3000, 3000))
-
-    def test_emergency_corners_on_the_owner_pc(self):
-        corners = set(dl.stuck_corners(dl.order(OWNER_PC)))
-        self.assertNotIn((0, 0), corners)          # leads onto the left screen: the old corner that did not work here
-        self.assertEqual(corners, {(1919, 0), (1919, 1079), (0, 1079), (-1920, -48), (-1, -48), (-1920, 1031)})
-        self.assertEqual(set(dl.stuck_corners(dl.order(SINGLE))), {(0, 0), (1919, 0), (0, 1079), (1919, 1079)})
-
-    def test_picture_size_keeps_each_screen_as_sharp_as_a_lone_one(self):
-        self.assertEqual(dl.picture_size(dl.order(SINGLE), (0, 0, 1920, 1080)), (1920, 1080))
-        self.assertEqual(dl.picture_size(dl.order(OWNER_PC), (-1920, -48, 3840, 1128)), (3840, 1128))
-        # A 2560x1440 panel is shrunk to 1920 wide alone, and so in the desktop picture.
-        self.assertEqual(dl.picture_size(dl.order(MIXED_DPI), (0, 0, 4480, 1440)), (3360, 1080))
-        # Three screens: the whole stays within DESKTOP_MAX_DIM.
-        w, h = dl.picture_size(dl.order(THREE_IN_ROW), dl.bounds(dl.order(THREE_IN_ROW)))
-        self.assertLessEqual(max(w, h), dl.DESKTOP_MAX_DIM)
 
     def test_layout_key_notices_a_change(self):
         self.assertNotEqual(dl.layout_key(dl.order(OWNER_PC)), dl.layout_key(dl.order(SINGLE)))
         self.assertNotEqual(dl.layout_key(dl.order(MIXED_DPI)), dl.layout_key(dl.order([(0, 0, 2560, 1440, True, 1.25), (2560, 0, 1920, 1080, False, 1.0)])))
 
-    def test_privacy_rule_and_blanking(self):
-        self.assertTrue(dl.is_private("New Incognito tab - Google Chrome"))
-        self.assertTrue(dl.is_private("", r"C:\Program Files\Bitwarden\Bitwarden.exe"))
-        self.assertFalse(dl.is_private("Notepad", "notepad.exe"))
-        image = Image.new("RGB", (3840, 1128), (255, 255, 255))
-        self.assertEqual(dl.blank(image, [(-1000, 100, -500, 400)], (-1920, -48)), 1)
-        self.assertEqual(image.getpixel((1000, 300)), (0, 0, 0))
-        self.assertEqual(image.getpixel((2000, 300)), (255, 255, 255))
+
+class LayoutEdges(unittest.TestCase):
+    def test_screens_without_a_size_are_dropped(self):
+        screens = dl.order([(0, 0, 0, 1080, True), (100, 0, 800, 0, False), (0, 0, 1280, 720, False)])
+        self.assertEqual([(s.number, s.width, s.height, s.primary, s.scale) for s in screens], [(1, 1280, 720, False, 1.0)])
+
+    def test_numbering_is_main_first_then_left_to_right_then_top_to_bottom(self):
+        screens = dl.order([(1920, 0, 800, 600, False), (0, -600, 800, 600, False), (0, 600, 800, 600, False), (0, 0, 1920, 600, True, 1.25)])
+        self.assertEqual([(s.left, s.top) for s in screens], [(0, 0), (0, -600), (0, 600), (1920, 0)])
+        self.assertEqual([s.number for s in screens], [1, 2, 3, 4])
+        self.assertEqual(screens[0].scale, 1.25)
+
+    def test_no_screens(self):
+        self.assertEqual(dl.order([]), [])
+        self.assertIsNone(dl.screen_at([], 0, 0))
+        self.assertEqual(dl.layout_key([]), ())
+
+    def test_a_screen_holds_its_left_top_edge_but_not_its_right_bottom_edge(self):
+        one = dl.order(SINGLE)[0]
+        self.assertEqual((one.right, one.bottom), (1920, 1080))
+        self.assertTrue(one.contains(0, 0))
+        self.assertTrue(one.contains(1919.9, 1079.9))
+        self.assertFalse(one.contains(1920, 0))
+        self.assertFalse(one.contains(0, 1080))
+        self.assertFalse(one.contains(-1, 0))
+
+    def test_screen_at_picks_the_screen_under_the_point(self):
+        screens = dl.order(OWNER_PC)
+        self.assertEqual(dl.screen_at(screens, -1, 500).number, 2)
+        self.assertEqual(dl.screen_at(screens, 0, 500).number, 1)
+        self.assertIsNone(dl.screen_at(screens, -1, 1050))     # under the left screen, which sits 48 px higher
+        self.assertIsNone(dl.screen_at(screens, 5000, 5000))
+
+    def test_layout_key_sees_a_move_a_resize_a_new_main_screen_and_a_rescale(self):
+        base = dl.layout_key(dl.order([(0, 0, 1920, 1080, True, 1.0), (1920, 0, 1920, 1080, False, 1.0)]))
+        for other in (
+            [(0, 0, 1920, 1080, True, 1.0), (1920, 10, 1920, 1080, False, 1.0)],
+            [(0, 0, 1920, 1080, True, 1.0), (1920, 0, 1280, 1024, False, 1.0)],
+            [(0, 0, 1920, 1080, False, 1.0), (1920, 0, 1920, 1080, True, 1.0)],
+            [(0, 0, 1920, 1080, True, 1.0), (1920, 0, 1920, 1080, False, 1.5)],
+        ):
+            self.assertNotEqual(dl.layout_key(dl.order(other)), base, other)
+        self.assertEqual(dl.layout_key(dl.order([(1920, 0, 1920, 1080, False), (0, 0, 1920, 1080, True)])), base)
 
 
-# ── runner: model picture -> desktop pixel, and a screen change mid-run ─────
+class OffWindows(unittest.TestCase):
+    def test_the_reader_is_empty_where_there_is_no_win32(self):
+        with mock.patch.object(dl, "IS_WINDOWS", False):
+            self.assertEqual(dl.read_screens(), [])
 
 
-class FakeAci:
-    def __init__(self, width, height, gw, gh):
-        self.width, self.height = width, height
-        self.engine_params_for_grounding = {"grounding_width": gw, "grounding_height": gh}
-
-    def resize_coordinates(self, c):
-        g = self.engine_params_for_grounding
-        return [round(c[0] * self.width / g["grounding_width"]), round(c[1] * self.height / g["grounding_height"])]
-
-    def generate_text_coords(self, phrase, obs, alignment=""):
-        return [100, 50]
+# ── the monitor reader, with recorders in place of the DLLs ─────────────────
 
 
-class RunnerTests(unittest.TestCase):
-    def setUp(self):
-        import runner
-        self.runner = runner
-        self._read = dl.read_screens
-        self._points = list(runner.pyautogui.FAILSAFE_POINTS)
+class FakeUser32:
+    def __init__(self, monitors):
+        self.monitors = monitors
 
-    def tearDown(self):
-        dl.read_screens = self._read
-        self.runner.pyautogui.FAILSAFE_POINTS[:] = self._points
+    def EnumDisplayMonitors(self, _dc, _clip, callback, _data):  # noqa: N802
+        for handle in self.monitors:
+            callback(handle, None, None, 0)
+        return 1
 
-    def agent(self, raw):
-        screens = dl.order(raw)
-        box = dl.bounds(screens)
-        a = self.runner.ComputerAgent.__new__(self.runner.ComputerAgent)
-        a.origin = (box[0], box[1])
-        a.screen_w, a.screen_h = box[2], box[3]
-        a.scaled_w, a.scaled_h = dl.picture_size(screens, box)
-        a._layout = dl.layout_key(screens)
-        a.grounding_agent = FakeAci(a.screen_w, a.screen_h, a.scaled_w, a.scaled_h)
-        a._patch_origin()
-        a._patch_text_coords()
-        return a
+    def GetMonitorInfoW(self, handle, ref):  # noqa: N802
+        monitor = self.monitors[int(handle)]
+        if monitor.get("gone"):
+            return 0
+        info = ref._obj
+        r = info.rcMonitor
+        r.left, r.top, r.right, r.bottom = monitor["rect"]
+        info.dwFlags = 1 if monitor.get("primary") else 0
+        return 1
 
-    def test_click_in_the_picture_lands_on_the_left_screen(self):
-        a = self.agent(OWNER_PC)
-        # Model picture 3840x1128 of a 3840x1128 desktop whose top-left is (-1920, -48).
-        self.assertEqual(a.grounding_agent.resize_coordinates([100, 200]), [-1820, 152])
-        self.assertEqual(a.grounding_agent.resize_coordinates([3839, 1127]), [1919, 1079])
-        self.assertEqual(a.grounding_agent.generate_text_coords("x", {}), [-1820, 2])
 
-    def test_one_screen_pc_is_unchanged(self):
-        a = self.agent(SINGLE)
-        self.assertEqual(a.grounding_agent.resize_coordinates([960, 540]), [960, 540])
+class FakeShcore:
+    def __init__(self, dpi):
+        self.dpi = dpi
 
-    def test_screen_removed_mid_run_moves_picture_coordinates_and_corners(self):
-        a = self.agent(OWNER_PC)
-        dl.read_screens = lambda: dl.order(SINGLE)
-        a._grab_origin = (0, 0)
-        a._sync_layout(Image.new("RGB", (1920, 1080)))
-        self.assertEqual((a.origin, a.screen_w, a.screen_h, a.scaled_w, a.scaled_h), ((0, 0), 1920, 1080, 1920, 1080))
-        self.assertEqual(a.grounding_agent.engine_params_for_grounding, {"grounding_width": 1920, "grounding_height": 1080})
-        self.assertEqual(a.grounding_agent.resize_coordinates([10, 10]), [10, 10])
-        self.assertEqual(set(self.runner.pyautogui.FAILSAFE_POINTS), {(0, 0), (1919, 0), (0, 1079), (1919, 1079)})
+    def GetDpiForMonitor(self, handle, _kind, dx, dy):  # noqa: N802
+        value = self.dpi[int(handle)]
+        if isinstance(value, Exception):
+            raise value
+        if value is None:
+            return 1                               # the call failed
+        dx._obj.value = dy._obj.value = value
+        return 0
 
-    def test_screen_added_above(self):
-        a = self.agent(SINGLE)
-        dl.read_screens = lambda: dl.order(PORTRAIT_ABOVE)
-        a._grab_origin = (-1080, -1920)
-        a._sync_layout(Image.new("RGB", (3000, 3000)))
-        self.assertEqual(a.origin, (-1080, -1920))
-        x, y = a.grounding_agent.resize_coordinates([0, 0])
-        self.assertEqual((x, y), (-1080, -1920))
-        self.assertIn((-1080, -1920), self.runner.pyautogui.FAILSAFE_POINTS)
+
+@unittest.skipUnless(os.name == "nt", "the monitor reader is Win32 (ctypes callbacks and structures)")
+class ScreenReader(unittest.TestCase):
+    MONITORS = {
+        1: {"rect": (-1920, -48, 0, 1032)},
+        2: {"rect": (0, 0, 2560, 1440), "primary": True},
+        3: {"rect": (2560, 0, 4480, 1080)},
+        4: {"rect": (0, 0, 0, 0), "gone": True},
+    }
+
+    def read(self, shcore):
+        with mock.patch.object(dl, "_user32", FakeUser32(self.MONITORS)), mock.patch.object(dl, "_shcore", shcore):
+            return dl.read_screens()
+
+    def test_screens_come_back_numbered_with_their_scale(self):
+        screens = self.read(FakeShcore({1: 96, 2: 144, 3: 120}))
+        self.assertEqual([(s.number, s.left, s.top, s.width, s.height, s.primary, s.scale) for s in screens], [
+            (1, 0, 0, 2560, 1440, True, 1.5),
+            (2, -1920, -48, 1920, 1080, False, 1.0),
+            (3, 2560, 0, 1920, 1080, False, 1.25),
+        ])
+
+    def test_scale_is_one_when_it_cannot_be_read(self):
+        for shcore in (None, FakeShcore({1: None, 2: OSError("no"), 3: 0})):
+            screens = self.read(shcore)
+            self.assertEqual([s.scale for s in screens], [1.0, 1.0, 1.0])
+            self.assertEqual(len(screens), 3)
 
 
 # ── overlay: one glow per screen, HUD on the main one, rebuilt on change ────

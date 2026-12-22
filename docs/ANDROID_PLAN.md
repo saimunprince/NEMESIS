@@ -9,7 +9,7 @@ Jarvis on Android is a **companion to the PC Jarvis**, not a standalone clone an
 
 Why:
 - The engine (voice, brain, computer control, memory) lives on the PC and is local-first. A phone cannot run it.
-- The phone side already exists as a PWA (`phone/`): sign-in with the same account, call Jarvis, photo during a call, switch character, to-dos and notes, Web Push, "from anywhere" over WebRTC + TURN (`docs/PARITY.md` section 5, `docs/ARCHITECTURE_MAP.md`).
+- The phone side already exists as a PWA (`phone/`): sign-in with the same account, call Jarvis, photo during a call, switch character, to-dos and notes, Web Push, "from anywhere" over WebRTC + TURN (`docs/history/PARITY.md` section 5, `docs/ARCHITECTURE_MAP.md`).
 - So the Android app reuses what is there: Supabase (auth, realtime `remote-<uid>`, tables, push keys), the WebRTC path to the PC, and `phone-server.js` / `phone-push.js`. **No new backend.** (Duet's plan needed one, 21 weeks for two people; that part is dropped.)
 
 ## 2. What we take from Duet (ideas, not code)

@@ -59,7 +59,7 @@ export function HistoryRail({ chats, activeChatId, currentMessages, onOpen, past
         <ul className="nx-rail-list" aria-label={t('history.title')}>
           {showCurrent && (
             <li>
-              <button type="button" className="nx-rail-item" aria-current="true">
+              <button type="button" className="nx-rail-item" aria-current="true" onClick={() => onOpen(activeChatId)}>
                 <span className="nx-rail-item-title" title={currentTitle}>{currentTitle}</span>
                 <span className="nx-micro nx-rail-item-meta">{t('history.current')}</span>
               </button>

@@ -132,7 +132,7 @@ Ideas only: no code, art or text was taken from Roamies (AGPL-3.0). Each new fea
 - New UI: optional interface sounds (Settings > Interface, off by default): a quiet tone when the microphone opens, a tool starts, a turn finishes, approval is needed, or something goes wrong.
 - New UI: its own floating window. With "Float on the desktop when minimised" on (Settings > Interface), a notch at the top of the screen shows Jarvis's state; under the pointer it opens to the core, the microphone, stop, "open Jarvis" and a small menu.
 - New IPC channel `system:metrics` (read-only machine numbers for the new UI).
-- Audit documents for the upgrade brief: `REPOSITORY_AUDIT.md`, `ARCHITECTURE.md`, `SECURITY_AUDIT.md`, `PERFORMANCE_BASELINE.md` (first measured numbers), `IMPROVEMENT_ROADMAP.md`, `IMPLEMENTATION_STATUS.md`.
+- Audit documents for the upgrade brief: `history/REPOSITORY_AUDIT.md`, `ARCHITECTURE.md`, `SECURITY_AUDIT.md`, `PERFORMANCE_BASELINE.md` (first measured numbers), `history/IMPROVEMENT_ROADMAP.md`, `history/IMPLEMENTATION_STATUS.md`.
 - A turn that ends with no answer shows a card on its bubble (stopped / could not answer / no answer) with Copy and Retry. Interrupted replies keep their words and are marked "Interrupted".
 - Lean mode (small Ollama models): saving and forgetting from the first message in English, Banglish and Bangla; a save made in the middle of a chat is known on the next turn.
 - Voice benchmark: full run on TTS-made audio (61 lines, 4 audio variants, Whisper base and small). Base stays the default. See `docs/VOICE_BENCHMARK.md`.
@@ -166,7 +166,7 @@ Ideas only: no code, art or text was taken from Roamies (AGPL-3.0). Each new fea
 - **Memory 2.0** (memory schema v4): facts carry when they were true; recall prefers current facts and marks old ones as past; people and things named in a question pull their linked memories first. New `memory:entities` / `memory:entity` channels.
 - **Lean mode for small-context Ollama models**: the model's context size is checked, and a short prompt (safety rules kept) with up to 11 key tools is used when it is small. Fallback brains and the Classic work desk use it too. An 8k model that used to fail now answers (prompt 15.5k -> 3.8k tokens).
 - **Skill developer kit**: `tools/skill-dev` (new, validate, inspect, test, install / remove), three example skills in `examples/skills/`, `docs/SKILLS_DEVELOPER_GUIDE.md`. New skill permission `none` for skills that only talk.
-- **Benchmarks**: memory recall (`tests/node/memory-bench.test.js`), screen control on Notepad / Calculator (`jarvis-computer/bench`, `docs/COMPUTER_BENCHMARK.md`), offline listening in Bangla / English / Banglish (`tools/voice-bench`, `docs/VOICE_BENCHMARK.md`, partial at this date; the full run is under 7-8 December).
+- **Benchmarks**: memory recall (`tests/node/memory-bench.test.js`), screen control on Notepad / Calculator (`jarvis-computer/bench`, `docs/history/COMPUTER_BENCHMARK.md`), offline listening in Bangla / English / Banglish (`tools/voice-bench`, `docs/VOICE_BENCHMARK.md`, partial at this date; the full run is under 7-8 December).
 - Classic work desk saves to the app's memory instead of writing files.
 
 ### Changed

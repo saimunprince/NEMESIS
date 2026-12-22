@@ -1,16 +1,16 @@
 # Jarvis
 
-A voice-first desktop assistant for Windows, with Linux support (see "Linux" below). It talks, remembers, sees your screen when asked, and does real tasks on your PC. It runs on your own API keys. Signing in is required when the build has an account server (the owner's own backend): the interface opens only for a signed-in Jarvis account (owner's decision, 9 Dec 2026; `electron/services/signin-gate.js`), and the account links the phone remote and syncs notes and to-dos (see `docs/PARITY.md`). A build without an account server offers "Continue on this PC only".
+A voice-first desktop assistant for Windows, with Linux support (see "Linux" below). It talks, remembers, sees your screen when asked, and does real tasks on your PC. It runs on your own API keys. Signing in is required when the build has an account server (the owner's own backend): the interface opens only for a signed-in Jarvis account (owner's decision, 9 Dec 2026; `electron/services/signin-gate.js`), and the account links the phone remote and syncs notes and to-dos (backend SQL in `supabase/`). A build without an account server offers "Continue on this PC only".
 
 ## Run
 
 ```
-pnpm install            # then extract Electron's binary if its dist/ is empty (see docs/PLAN.md)
+pnpm install
 pnpm engines:setup      # builds the Python runtimes with uv (voice, computer, wake word)
 pnpm start
 ```
 
-On first run the app walks you through name, character and memory. Add a Google Gemini key under Settings → AI Engine; OpenRouter and Anthropic keys are optional.
+On first run the app walks you through name, character and memory. Add a Google Gemini key under Settings → AI keys; OpenRouter and Anthropic keys are optional.
 
 ## Linux
 
@@ -34,8 +34,12 @@ What differs from Windows:
 | Open app, window list, focused window | `.desktop` entries and the accessibility service |
 | Media keys | `playerctl` |
 | Start at sign-in | `~/.config/autostart/jarvis.desktop` (installed build; a dev run only remembers the switch) |
-| Mouse and keyboard control | X11 only: on a Wayland session clicks and typing reach XWayland windows, not native Wayland ones |
-| Not available | Face Lock, the push-to-talk global shortcut, the wallpaper mode, the on-screen HUD during computer control, reminders while Jarvis is closed, the brain's own screen hands in the New lane |
+| The brain's screen hands | on Wayland through the RemoteDesktop and ScreenCast portal (the desktop asks once); not on X11 or wlroots desktops |
+| Face Lock | needs a keyring (the face numbers are stored through it) |
+| Living wallpaper | GNOME only, through a small shell extension |
+| Reminders while Jarvis is closed | systemd user timers (installed build) |
+
+Per-feature status on each desktop is in `docs/PLATFORM_COMPATIBILITY_MATRIX.md` and `docs/LINUX_SUPPORT.md`.
 
 ## Build the installer
 
@@ -76,18 +80,25 @@ If `XDG_CONFIG_HOME` or `XDG_STATE_HOME` is set, use those folders in place of `
 |---|---|
 | `electron/main.js` | main process: windows, local account, settings, keys, service wiring |
 | `electron/services/` | voice engine manager, memory, awareness, face lock, gestures, push-to-talk, local Notes/To-do store, licence and manual payment (`billing.js`) |
-| `electron/services/linux-desktop.js`, `jarvis-computer/portal_screenshot.py`, `linux_windows.py`, `x11_auth.py` | Linux: apps, windows and screenshots |
+| `electron/platform/` | the per-OS layer (Windows, Linux, macOS adapters, capability table) |
+| `electron/services/linux-desktop.js`, `jarvis-computer/portal_screenshot.py`, `linux_windows.py` | Linux: apps, windows and screenshots |
 | `electron/preload.js` | the IPC allowlist the renderer may call |
 | `src/renderer/` | the interface, with its own source (React + Vite), built to `dist/next/` |
-| `dist/` | files the interface loads as they are: recorded voice lines, the face and hand models, icons; `dist/next/` is build output and not committed |
-| `jarvis-voice/`, `jarvis-computer/`, `wake_word_bg.py` | Python engines |
-| `tools/` | `setup-runtimes.js`, `prepare-dist.js`, `check-ipc.js` |
+| `dist/` | files the interface loads as they are: the face and hand models, tour voice lines, icons; `dist/next/` is build output and not committed |
+| `jarvis-voice/` | the Python voice engine and the brain's tools |
+| `jarvis-computer/` | Python helpers for the screen: the HUD shown during screen work, the real-Esc guard, the Linux window list, screenshot and shortcut portal helpers |
+| `wake_word_bg.py` | the wake word listener |
+| `phone/`, `android/` | the phone remote page and the Android companion app |
+| `extensions/` | the Chrome extension and the GNOME wallpaper extension |
+| `supabase/` | SQL the owner runs on the account backend |
+| `tools/` | runtime setup, build, IPC check, package check, benchmarks, eval runner, skill developer kit |
+| `docs/` | plans, audits, licences and provenance; `docs/qa/` is the current state, `docs/history/` older records |
 
 ## Test
 
-`pnpm test`, `pnpm test:py` and `pnpm test:computer` run the unit tests (Windows and Linux); `pnpm ui:test` runs the new UI's tests and `pnpm ipc:check` checks that every channel has a handler. `pnpm smoke` boots the app, probes every service and saves a screenshot. Scripted walks use `AXE_SMOKE_STEPS` (see `docs/PLAN.md`).
+`pnpm test`, `pnpm test:py` and `pnpm test:computer` run the unit tests (Windows and Linux); `pnpm ui:test` runs the new UI's tests and `pnpm ipc:check` checks that every channel has a handler. `pnpm smoke` boots the app, probes every service and saves a screenshot. Scripted walks use `AXE_SMOKE_STEPS` (see `docs/TESTING_STRATEGY.md`, "Smoke harness variables").
 
-What each suite covers is in `docs/TESTING_STRATEGY.md`. The results of the last run and the overall state are in `docs/MASTER_IMPLEMENTATION_STATUS.md` (section "Current state"); things not yet settled are in `docs/OPEN_QUESTIONS.md`. The current upgrade plan and its task tracker are `docs/IMPROVEMENT_ROADMAP.md` and `docs/IMPLEMENTATION_STATUS.md`; the audit behind them is `docs/REPOSITORY_AUDIT.md`.
+`pnpm test:all` runs all of them. What each suite covers is in `docs/TESTING_STRATEGY.md`. The overall state, the totals of the last full run, the open defects and the owner's open decisions are in `docs/qa/FINAL_QA_REPORT.md`.
 
 ## Product rules
 

@@ -8,7 +8,7 @@ const os = require('os');
 const path = require('path');
 const ws = require('../../electron/services/web-safety');
 
-const { resolve, score, riskOf, consequenceOf, CONSEQUENTIAL, CASUAL, DECISIVE, WANT_CLICK, WANT_TYPE } = ws;
+const { resolve, score, riskOf, CONSEQUENTIAL, CASUAL, DECISIVE, WANT_CLICK, WANT_TYPE } = ws;
 const el = (label, kind = 'button', more = {}) => ({ label, kind, visible: true, enabled: true, ...more });
 
 // ── scoring ─────────────────────────────────────────────────────────────────
@@ -105,8 +105,6 @@ test('risk: looking at a page is never dangerous however it reads; Enter counts 
   assert.equal(riskOf('press', { key: 'Enter', label: 'Search', formLabels: ['Search'] }).level, 'elevated');
   assert.equal(riskOf('press', { key: 'Enter', label: 'Card holder', formLabels: ['Pay now'] }).level, 'dangerous');
   assert.equal(riskOf('press', { key: 'Enter', label: '', formAction: 'https://shop.example/checkout/submit' }).level, 'dangerous');
-  assert.equal(consequenceOf('click', { label: 'Delete' }), CONSEQUENTIAL);
-  assert.equal(consequenceOf('click', { label: 'More' }), CASUAL);
 });
 
 test('risk: words only ever escalate', () => {

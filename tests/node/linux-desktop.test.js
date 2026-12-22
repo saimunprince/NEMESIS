@@ -103,12 +103,6 @@ test('openApplication starts the app detached, with no shell', async () => {
   }
 });
 
-test('focused window: the active one with a title', () => {
-  const windows = [{ title: '', active: true }, { title: 'Notes', active: true }, { title: 'Other', active: false }];
-  assert.strictEqual(linux.pickActive(windows).title, 'Notes');
-  assert.strictEqual(linux.pickActive([{ title: 'x', active: false }]), null);
-});
-
 test('process tree: children are killed before parents', () => {
   const table = parsePs('  10   1\n  11  10\n  12  11\n  13  10\n  99   1\n garbage\n');
   assert.deepStrictEqual(descendants(10, table), [12, 11, 13]);
@@ -208,7 +202,6 @@ test('listWindows reads through the screen helper\'s read-only mode (no screen s
     { title: 'Notes', processName: 'gnome-text-editor', pid: 7, active: true, minimized: false, x: 0, y: 0, width: 0, height: 0 },
     { title: 'Bank', processName: 'firefox', pid: 9, active: false, minimized: true, x: 0, y: 0, width: 0, height: 0 },
   ]);
-  assert.strictEqual(linux.pickActive(got).title, 'Notes');
 });
 
 test('listWindows gives the reader\'s reason when AT-SPI is not there', async () => {

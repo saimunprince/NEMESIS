@@ -10,16 +10,15 @@ The user-facing description is already written and is not repeated here:
 
 - How to run it and what differs from Windows: `README.md`, section "Linux".
 - What the port changed: `docs/CHANGELOG.md`, "Unreleased (3 December 2026): Linux".
-- Profile folder and open items: `docs/PLAN.md`, sections "Linux" and "Open".
+- Profile folder and open items: `docs/history/PLAN.md`, sections "Linux" and "Open".
 
 What an engineer needs on top of that is where the Linux code lives:
 
 | Area | Where | What it does on Linux |
 |---|---|---|
 | Open an app, window list, portal screenshot | `electron/services/linux-desktop.js` | `.desktop` lookup and launch without a shell; AT-SPI window list through the engine's screen helper in its read-only mode (`linux_screen_helper.py --serve --reads`); Screenshot portal through `portal_screenshot.py`; both on the system Python |
-| The one Wayland screen session | `jarvis-voice/jarvis_voice/linux_screen_helper.py` | one RemoteDesktop + ScreenCast session (frames, input, AT-SPI) shared by the engine's hands (`linux_hands.py`), the computer sidecar (`jarvis-computer/screen_link.py`) and the app's robot (`electron/services/wayland-robot.js`); see "One screen session on Wayland" below |
-| The helper scripts | `jarvis-computer/linux_windows.py`, `jarvis-computer/portal_screenshot.py` | AT-SPI window list for Awareness (`--watch`) and the sidecar on X11; one full-screen picture through `org.freedesktop.portal.Screenshot` |
-| XWayland cookie fix | `jarvis-computer/x11_auth.py` | lets python-xlib (under pyautogui) find the X cookie GNOME writes for XWayland |
+| The one Wayland screen session | `jarvis-voice/jarvis_voice/linux_screen_helper.py` | one RemoteDesktop + ScreenCast session (frames, input, AT-SPI) shared by the engine's hands (`linux_hands.py`) and the app's robot (`electron/services/wayland-robot.js`); see "One screen session on Wayland" below |
+| The helper scripts | `jarvis-computer/linux_windows.py`, `jarvis-computer/portal_screenshot.py` | AT-SPI window list for Awareness (`--watch`); one full-screen picture through `org.freedesktop.portal.Screenshot` |
 | Killing a process family | `electron/services/process-tree.js` | reads `ps`, signals children before parents |
 | Shell tool and prompts | `jarvis-voice/jarvis_voice/hostos.py` | Bash instead of PowerShell; five prompt sentences rewritten |
 | Safety rules | `jarvis-voice/jarvis_voice/safety.py` (POSIX deny list), `electron/services/command-policy.js`, `fs-policy.js`, `electron/main/ipc/system-handlers.js` (deny roots), `jarvis_voice/tasks/guard.py` | POSIX rules beside the Windows ones |
@@ -39,14 +38,14 @@ Not available on Linux today, as the README and changelog already say: Face Lock
 
 On a Wayland desktop every part of Jarvis that sees or drives the screen uses ONE portal session: the engine's screen helper, `jarvis-voice/jarvis_voice/linux_screen_helper.py`, run on the system Python. Before this, the computer sidecar opened its own RemoteDesktop session (`portal_input.py`, removed) with its own restore token, and so did the app's robot; that meant two or three consent dialogs, two sharing indicators, and two programs driving one pointer.
 
-- Every user starts the same command, `/usr/bin/python3 -I linux_screen_helper.py --serve`: the engine (`linux_hands.HelperLink`), the sidecar (`screen_link.ScreenLink`, which also takes its pictures and its private-window list from the session) and the app (`wayland-robot.js`). The helper decides by itself whether it opens the session or joins the one that is open.
+- Every user starts the same command, `/usr/bin/python3 -I linux_screen_helper.py --serve`: the engine (`linux_hands.HelperLink`) and the app (`wayland-robot.js`). (The computer sidecar's `screen_link.ScreenLink` was a third caller until the sidecar was removed on 22 Dec 2026.) The helper decides by itself whether it opens the session or joins the one that is open.
 - The first helper takes the owner lock (`flock` on `owner.lock`) in `$XDG_RUNTIME_DIR/jarvis-screen-u<uid>/` (created 0700, refused when it is not the user's own folder or is a link), opens the session (the desktop asks the user once; the answer is the one restore token, `~/.local/state/jarvis/screen-hands.token`), and once it is ready listens on `screen.sock` (0600) beside a fresh random key in `screen.key` (0600).
 - A later helper finds the socket and sends the key as its first line; the owner accepts only a peer of the same user (`SO_PEERCRED`) with the right key (compared in constant time). The joining helper then relays its stdin and stdout to the socket, so its caller speaks the same line protocol and gets the same hello (with `"shared": true`). While the owner still waits for the user's answer, a joining helper waits up to 125 s instead of asking a second time; when the owner ends without a session (the user said no), the joining helper reports that and does not ask again.
-- Commands of all callers run one at a time. When a caller leaves or is killed (the emergency stop kills the computer sidecar's process tree), the buttons and keys it still held are let go. The emergency stop still reaches both users itself: the engine's hands through `POST /beta/stop-all` (the latch in `hands.py`), the sidecar through its own stop.
+- Commands of all callers run one at a time. When a caller leaves or is killed, the buttons and keys it still held are let go. The emergency stop reaches the engine's hands itself, through `POST /beta/stop-all` (the latch in `hands.py`).
 - The owner ends with its own caller. Joined callers then read end of file; their next action starts the helper again, which opens the session with the restore token (no question). When the desktop ends the sharing, every caller gets `{"event": "closed"}`.
-- Frames are written to a private file in the owner's runtime folder and put in place in one step, so two callers never read half a picture. A session without frames (no `gstreamer1.0-pipewire`) still gives input; the sidecar then falls back to the Screenshot portal for its pictures.
-- Not changed: Windows, X11 and macOS paths of the sidecar (pyautogui, the Screenshot portal on X11, `linux_windows.py`); the Awareness focus watcher (`linux_windows.py --watch`); the read-only `--reads` helper (AT-SPI only, no portal); `--no-share` opens a private session.
-- Tests: `jarvis-voice/tests/test_screen_share.py` (real Unix sockets in a temporary folder, a recording session), `jarvis-computer/tests/test_screen_helper_portal.py` (the portal side with the fake `gi`), `jarvis-computer/tests/test_screen_link.py`, `tests/node/wayland-robot.test.js`, `tests/node/linux-desktop.test.js`. No test opens a real portal session.
+- Frames are written to a private file in the owner's runtime folder and put in place in one step, so two callers never read half a picture. A session without frames (no `gstreamer1.0-pipewire`) still gives input.
+- Not changed: the Awareness focus watcher (`linux_windows.py --watch`); the read-only `--reads` helper (AT-SPI only, no portal); `--no-share` opens a private session.
+- Tests: `jarvis-voice/tests/test_screen_share.py` (real Unix sockets in a temporary folder, a recording session), `jarvis-computer/tests/test_screen_helper_portal.py` (the portal side with the fake `gi`), `tests/node/wayland-robot.test.js`, `tests/node/linux-desktop.test.js`. No test opens a real portal session.
 
 ### Living wallpaper on GNOME (December 2026, not manually verified)
 
@@ -76,7 +75,7 @@ What breaks around that, in the order a person meets it:
 |---|---|---|
 | 1 | `pnpm install` runs a native probe that needs `libxtst`; without it the install fails | packaging audit, table 2.2 |
 | 2 | Key storage on a session with no keyring: unresolved, see section 6 | EL-01, NAT-07 |
-| 3 | Mouse and keyboard control reach XWayland windows only on Wayland; the sidecar still counts steps as done; with no X display the main process is predicted to crash | PY-01, EL-06, NAT-01 |
+| 3 | Mouse and keyboard control reach XWayland windows only on Wayland; the sidecar counted steps as done (removed with it on 22 Dec 2026); with no X display the main process is predicted to crash | PY-01, EL-06, NAT-01 |
 | 4 | Screenshots, the window list and Awareness need `python-gobject`, a portal backend with Screenshot, and `at-spi2-core`; none is declared or probed, and the system Python path is fixed at `/usr/bin/python3` | PY-02, EL-09, EL-11, PY-27, PKG-14 |
 | 5 | The emergency stop shortcut may not register on Wayland, silently | EL-04, UI-07, PKG-07 |
 | 6 | Screen control assumes Ubuntu GNOME: `open` presses Super and types, `switch_applications` runs `wmctrl`; no accessibility tree; the voice brain's screen tools are off | PY-10, PY-19, PY-06 |
@@ -122,7 +121,7 @@ Read from Electron's documentation and from the portal backends' own repositorie
 | Input fallback | not needed if the portal works | not needed if the portal works | `zwlr_virtual_pointer_v1` / `zwp_virtual_keyboard_v1` (`wlrctl`, `wtype`) or `ydotool` | same |
 | Window list source | KWin scripting over D-Bus (proposed); AT-SPI today | AT-SPI today; a Shell extension is the alternative | `hyprctl -j activewindow` / `clients` (proposed) | `swaymsg -t get_tree` (proposed) |
 | Secret store chosen by Electron | KWallet | gnome-keyring (libsecret) | not recognised as a desktop: may select the unprotected `basic_text` backend even with a keyring running | same as Hyprland |
-| App launcher key (used by Agent S3's `open`) | Super opens a launcher | Super opens a launcher | Super does not open a launcher | Super does not open a launcher |
+| App launcher key | Super opens a launcher | Super opens a launcher | Super does not open a launcher | Super does not open a launcher |
 | Lock detection through logind (proposed, EL-08) | to be tested | to be tested | `hyprlock` sets `LockedHint` only when started through `loginctl lock-session` | `swaylock`: same |
 | Tray icon (proposed, EL-03) | not stated in the audits | needs the AppIndicator extension | not stated in the audits | not stated in the audits |
 | Notifications | no extra daemon named by the audits | no extra daemon named by the audits | needs a daemon (mako, dunst) | needs a daemon (mako, dunst) |
@@ -153,7 +152,7 @@ Package names are given where the audits give them. JARVIS does not install or c
 
 | Feature | Arch package | Note |
 |---|---|---|
-| Screen reading for computer control (OCR) | `tesseract`, `tesseract-data-eng` | data lives in `/usr/share/tessdata`; today the sidecar points `TESSDATA_PREFIX` at the wrong folder (PY-16) |
+| Screen reading for computer control (OCR) | `tesseract`, `tesseract-data-eng` | data lives in `/usr/share/tessdata`; the engine runs `tesseract` from PATH and sets no `TESSDATA_PREFIX` (the sidecar's wrong folder, PY-16, went with it on 22 Dec 2026) |
 | Media keys | `playerctl` | |
 | Non-ASCII typing in computer control | `wl-clipboard` (Wayland), `xclip` or `xsel` (X11) | Bangla text needs it (PY-11) |
 | X11 screenshot fallback | `scrot`, or `imagemagick` with `xorg-xrandr` | (PY-12, PKG-09) |

@@ -1,7 +1,6 @@
-"""Two small Linux helpers on stand-ins: the X cookie rule (x11_auth.py) and the
-window list from the accessibility service (linux_windows.py).
+"""The Linux window list from the accessibility service (linux_windows.py), on stand-ins.
 
-No X server, no accessibility bus: python-xlib and PyGObject are fakes.
+No accessibility bus: PyGObject is a fake.
 
 Run:
   computer-runtime\\venv\\Scripts\\python.exe -m unittest discover -s jarvis-computer/tests
@@ -21,128 +20,7 @@ sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.dirname(HERE))
 
 import linux_windows  # noqa: E402
-import x11_auth  # noqa: E402
 from _fake_gi import fake_gi, no_gi  # noqa: E402
-
-LOCAL, WILD = 256, x11_auth.FAMILY_WILD
-MIT, XDM = b"MIT-MAGIC-COOKIE-1", b"XDM-AUTHORIZATION-1"
-
-
-class XCookieRule(unittest.TestCase):
-    def test_mutters_wildcard_entry_matches_any_display(self):
-        # What GNOME writes for XWayland: the "any host" family and no display number.
-        entries = [(WILD, b"", b"", MIT, b"cookie")]
-        self.assertEqual(x11_auth.best_auth(entries, LOCAL, b"host", b"0"), (MIT, b"cookie"))
-        self.assertEqual(x11_auth.best_auth(entries, LOCAL, b"other", b"17"), (MIT, b"cookie"))
-
-    def test_an_exact_entry_wins_over_a_wildcard_one(self):
-        entries = [(WILD, b"", b"", MIT, b"wild"), (LOCAL, b"host", b"0", MIT, b"exact")]
-        self.assertEqual(x11_auth.best_auth(entries, LOCAL, b"host", b"0"), (MIT, b"exact"))
-        self.assertEqual(x11_auth.best_auth(list(reversed(entries)), LOCAL, b"host", b"0"), (MIT, b"exact"))
-        # For another display only the wildcard one fits.
-        self.assertEqual(x11_auth.best_auth(entries, LOCAL, b"host", b"1"), (MIT, b"wild"))
-
-    def test_an_entry_for_another_display_number_never_matches(self):
-        self.assertIsNone(x11_auth.best_auth([(LOCAL, b"host", b"1", MIT, b"c")], LOCAL, b"host", b"0"))
-        self.assertIsNone(x11_auth.best_auth([(WILD, b"", b"5", MIT, b"c")], LOCAL, b"host", b"0"))
-
-    def test_an_entry_for_another_host_never_matches(self):
-        self.assertIsNone(x11_auth.best_auth([(LOCAL, b"elsewhere", b"0", MIT, b"c")], LOCAL, b"host", b"0"))
-        self.assertIsNone(x11_auth.best_auth([(0, b"host", b"0", MIT, b"c")], LOCAL, b"host", b"0"))     # other family
-
-    def test_same_host_with_no_display_number_is_a_loose_match(self):
-        entries = [(LOCAL, b"host", b"", MIT, b"loose")]
-        self.assertEqual(x11_auth.best_auth(entries, LOCAL, b"host", b"3"), (MIT, b"loose"))
-
-    def test_only_the_asked_protocols_in_their_order(self):
-        entries = [(LOCAL, b"host", b"0", XDM, b"xdm"), (LOCAL, b"host", b"0", MIT, b"mit")]
-        self.assertEqual(x11_auth.best_auth(entries, LOCAL, b"host", b"0"), (MIT, b"mit"))
-        self.assertEqual(x11_auth.best_auth(entries, LOCAL, b"host", b"0", types=(XDM, MIT)), (XDM, b"xdm"))
-        self.assertIsNone(x11_auth.best_auth(entries[:1], LOCAL, b"host", b"0"))
-        # An exact entry of a later protocol still beats a wildcard entry of the first protocol.
-        mixed = [(WILD, b"", b"", MIT, b"wild-mit"), (LOCAL, b"host", b"0", XDM, b"exact-xdm")]
-        self.assertEqual(x11_auth.best_auth(mixed, LOCAL, b"host", b"0", types=(MIT, XDM)), (XDM, b"exact-xdm"))
-
-    def test_the_first_of_two_equal_entries_is_kept(self):
-        entries = [(WILD, b"", b"", MIT, b"first"), (WILD, b"", b"", MIT, b"second")]
-        self.assertEqual(x11_auth.best_auth(entries, LOCAL, b"host", b"0"), (MIT, b"first"))
-
-    def test_no_entries(self):
-        self.assertIsNone(x11_auth.best_auth([], LOCAL, b"host", b"0"))
-
-
-class XCookiePatch(unittest.TestCase):
-    def setUp(self):
-        patcher = mock.patch.object(x11_auth, "_done", False)
-        patcher.start()
-        self.addCleanup(patcher.stop)
-
-    def xlib(self):
-        class XNoAuthError(Exception):
-            pass
-
-        class XauthError(Exception):
-            pass
-
-        class Xauthority:
-            def __init__(self, entries):
-                if entries is None:
-                    raise XauthError("~/.Xauthority: [Errno 2] No such file or directory")
-                self.entries = entries
-
-            def get_best_auth(self, family, address, dispno, types=(MIT,)):
-                raise AssertionError("the strict upstream rule was used")
-
-        pkg = types.ModuleType("Xlib")
-        pkg.error = types.ModuleType("Xlib.error")
-        pkg.error.XNoAuthError = XNoAuthError
-        pkg.error.XauthError = XauthError
-        pkg.xauth = types.ModuleType("Xlib.xauth")
-        pkg.xauth.Xauthority = Xauthority
-        return pkg, mock.patch.dict(sys.modules, {"Xlib": pkg, "Xlib.error": pkg.error, "Xlib.xauth": pkg.xauth})
-
-    def test_on_linux_the_rule_replaces_python_xlibs_strict_one(self):
-        pkg, modules = self.xlib()
-        with modules, mock.patch.object(sys, "platform", "linux"):
-            self.assertTrue(x11_auth.patch())
-            auth = pkg.xauth.Xauthority([(WILD, b"", b"", MIT, b"cookie")])
-            # python-xlib passes the host as text and the display as a number.
-            self.assertEqual(auth.get_best_auth(LOCAL, "host", 0), (MIT, b"cookie"))
-            self.assertEqual(auth.get_best_auth(LOCAL, b"host", 12), (MIT, b"cookie"))
-            with self.assertRaises(pkg.error.XNoAuthError) as cm:
-                pkg.xauth.Xauthority([(LOCAL, b"elsewhere", b"0", MIT, b"c")]).get_best_auth(LOCAL, "host", 0)
-            self.assertEqual(cm.exception.args, ((LOCAL, "host", 0),))
-
-    def test_a_missing_cookie_file_reads_as_empty(self):
-        # COSMIC starts XWayland with no cookie: no XAUTHORITY, no ~/.Xauthority. Connect without one.
-        pkg, modules = self.xlib()
-        with modules, mock.patch.object(sys, "platform", "linux"):
-            self.assertTrue(x11_auth.patch())
-            auth = pkg.xauth.Xauthority(None)
-            self.assertEqual(auth.entries, [])
-            with self.assertRaises(pkg.error.XNoAuthError):
-                auth.get_best_auth(LOCAL, "host", 0)
-
-    def test_a_second_call_does_nothing_more(self):
-        pkg, modules = self.xlib()
-        with modules, mock.patch.object(sys, "platform", "linux"):
-            self.assertTrue(x11_auth.patch())
-            installed = pkg.xauth.Xauthority.get_best_auth
-            self.assertTrue(x11_auth.patch())
-            self.assertIs(pkg.xauth.Xauthority.get_best_auth, installed)
-
-    def test_nothing_is_touched_off_linux(self):
-        pkg, modules = self.xlib()
-        before = pkg.xauth.Xauthority.get_best_auth
-        for platform in ("win32", "darwin"):
-            with modules, mock.patch.object(sys, "platform", platform):
-                self.assertFalse(x11_auth.patch())
-        self.assertIs(pkg.xauth.Xauthority.get_best_auth, before)
-
-    def test_without_python_xlib_it_reports_false(self):
-        with mock.patch.dict(sys.modules, {"Xlib": None}), mock.patch.object(sys, "platform", "linux"):
-            self.assertFalse(x11_auth.patch())
-            self.assertFalse(x11_auth.patch())     # and tries again next time
 
 
 # ── linux_windows: a stand-in accessibility tree ────────────────────────────

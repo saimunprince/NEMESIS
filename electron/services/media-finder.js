@@ -688,16 +688,6 @@ function isAllowedExternal(raw) {
   }
 }
 
-/** Embed jo player window ke andar khul sakta hai (renderer ki taraf bhi yehi jaanch). */
-const EMBED_ORIGINS = [
-  'https://www.youtube.com',
-  'https://www.tiktok.com',
-  'https://www.instagram.com',
-  'https://www.facebook.com',
-  'https://player.vimeo.com',
-  'https://www.dailymotion.com',
-];
-
 module.exports = {
   createMediaFinder,
   parseInitialData,
@@ -710,7 +700,6 @@ module.exports = {
   parseLink,
   durationSeconds,
   isAllowedExternal,
-  EMBED_ORIGINS,
   MAX_ITEMS,
   PLATFORM_NAMES,
 };

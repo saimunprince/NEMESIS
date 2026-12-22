@@ -6,7 +6,7 @@
  * Wayland display, `loadRobot()` gives this object in robotjs's place: the same method names,
  * each turned into a command for the engine's screen helper
  * (`jarvis-voice/jarvis_voice/linux_screen_helper.py --serve`). That helper is the ONE screen
- * session of the whole app: when the engine's hands or the computer sidecar already opened it,
+ * session of the whole app: when the engine's hands already opened it,
  * it joins that session instead of opening another (one consent, one restore token, one pointer).
  *
  * robotjs's calls are synchronous and the helper is not, so a call queues its command and returns.

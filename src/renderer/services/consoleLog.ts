@@ -300,8 +300,3 @@ export function consoleLog(): ConsoleStore {
   if (!shared) shared = createConsoleStore();
   return shared;
 }
-
-/** Tests only: start from an empty console. */
-export function resetConsoleForTests(): void {
-  shared = null;
-}

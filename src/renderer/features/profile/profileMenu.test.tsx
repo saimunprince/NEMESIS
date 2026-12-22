@@ -8,7 +8,7 @@ import { t, type MessageKey } from '../../i18n';
 import { brainHealthLine } from '../settings/logic';
 import { SettingsView } from '../settings/SettingsView';
 import { ProfileMenu } from './ProfileMenu';
-import { PROFILE_EVENT, approvedState, initialOf, photoUrl, profileFailed, savedName } from './logic';
+import { PROFILE_EVENT, initialOf, photoUrl, profileFailed, savedName } from './logic';
 
 // Strings that are new with this feature: read through t(), so the test holds before and after they are in the tables.
 const k = (key: string, vars?: Record<string, string | number>) => t(key as MessageKey, vars);
@@ -21,7 +21,6 @@ function setup(answers: Record<string, unknown> = {}, props: Partial<Parameters<
     'load-user-profile': { name: 'rahim Ahmed', location: 'Dhaka', bio: 'kept' },
     'save-user-profile': { success: true },
     'auth-get-profile': { email: 'me@x.io', name: 'Me', avatar: null },
-    'auth-get-stored': { email: 'me@x.io', approved: true, local: true },
     'cloud-account:status': { configured: true, signedIn: true, email: 'me@x.io' },
     'language:get': { mode: 'auto' },
     'language:set': (arg: unknown) => ({ success: true, mode: (arg as { mode: string }).mode, changed: true }),
@@ -63,13 +62,10 @@ describe('profile helpers', () => {
     expect(savedName(null)).toBe('');
   });
 
-  it('the picture is the account picture (https only); the state is the stored approved flag', () => {
+  it('the picture is the account picture (https only)', () => {
     expect(photoUrl({ avatarUrl: 'https://pics.example/a.jpg' })).toBe('https://pics.example/a.jpg');
     expect(photoUrl({ avatarUrl: 'http://pics.example/a.jpg' })).toBe('');
     expect(photoUrl({ avatar: null })).toBe('');
-    expect(approvedState({ approved: true })).toBe('approved');
-    expect(approvedState({ approved: false })).toBe('not-approved');
-    expect(approvedState({ ok: false, code: 'x' })).toBeNull();
   });
 
   it('an empty profile is not a failure; a refused read is', () => {
@@ -327,7 +323,7 @@ describe('the profile panel', () => {
   });
 });
 
-describe('what Settings gained from the classic profile panel', () => {
+describe('what Settings shares with the profile panel', () => {
   const settings = (section: 'account' | 'brain', answers: Record<string, unknown>) => {
     const fake = fakeBridge({ 'voice-beta:get-config': CONFIG, ...answers });
     render(<SettingsView ipc={createIpcClient(fake.bridge)} open onClose={() => {}} speakReplies onSpeakReplies={() => {}} conversationLive={false} initialSection={section} />);

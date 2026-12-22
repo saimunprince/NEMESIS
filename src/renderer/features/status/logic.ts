@@ -115,7 +115,7 @@ export function providerRows(health: BrainHealth | null | undefined): ProviderRo
     });
 }
 
-const SIDECARS: Record<string, MessageKey> = { 'voice-engine': 'status.sidecar.voice', computer: 'status.sidecar.computer', 'computer-agent': 'status.sidecar.computer', 'jarvis-computer': 'status.sidecar.computer' };
+const SIDECARS: Record<string, MessageKey> = { 'voice-engine': 'status.sidecar.voice' };
 const SIDECAR_STATES: Record<string, { key: MessageKey; tone: Tone }> = {
   running: { key: 'status.proc.running', tone: 'good' },
   starting: { key: 'status.proc.starting', tone: 'warn' },
@@ -138,7 +138,7 @@ export function sidecarState(state: unknown): { label: string; tone: Tone } {
 
 // ── The emergency stop key (electron/services/emergency-stop.js `status()`, plan I9) ──
 
-const STOP_HOLDERS: Record<string, MessageKey> = { 'engine-screen': 'stopKey.holder.screen', sidecar: 'stopKey.holder.sidecar', teach: 'stopKey.holder.teach' };
+const STOP_HOLDERS: Record<string, MessageKey> = { 'engine-screen': 'stopKey.holder.screen', teach: 'stopKey.holder.teach' };
 
 /** How often the open Status page reads the stop key again (and on every emergency stop). A first value, not measured. */
 export const STOP_KEY_REFRESH_MS = 5000;

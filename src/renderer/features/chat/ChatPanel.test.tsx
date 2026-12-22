@@ -179,13 +179,6 @@ describe('chat panel', () => {
     expect(screen.getByRole('heading', { name: 'Interface' })).toBeTruthy();
   });
 
-  it('the top bar has no button for the removed classic interface', async () => {
-    await setup();
-    await screen.findByRole('button', { name: 'Settings' });
-    expect(screen.queryByRole('button', { name: /classic interface/i })).toBeNull();
-    expect(document.querySelector('[data-tour="classic"]')).toBeNull();
-  });
-
   it('New chat starts over and keeps the old chat in the rail', async () => {
     const { rtc, user } = await setup();
     await user.type(input(), 'first question{Enter}');

@@ -4,27 +4,40 @@ How Jarvis is tested today, and what each layer can and cannot prove.
 
 ## Layers
 
-Test counts are kept in one place only: `docs/MASTER_IMPLEMENTATION_STATUS.md`, section "Current state" (with the date and commit of the run). This file says what each layer covers, not how many tests it has.
+The totals of the last full run (with the date and commit) are in `docs/qa/FINAL_QA_REPORT.md`, section 2. This file says what each layer covers, not how many tests it has; the dated sections further down are the records of earlier runs.
 
 `pnpm ui:test` can time out starting workers when other suites run at the same time; run it alone, with `--maxWorkers=2` if the PC is busy. The Python engine suite makes no outside network call by default; its two live Ollama tests run only when `JARVIS_OLLAMA_URL` names a server that answers.
 
 | Layer | Command | What it covers | Result |
 |---|---|---|---|
-| New UI tests | `pnpm ui:test` (Vitest + Testing Library, jsdom) + `npx tsc -p src/renderer/tsconfig.json` | Own React renderer in `src/renderer`: chat state machine, IPC client, voice session, tool bridge, Settings, Memory, Skills, Character, Visual Hub, World, Notes/To-dos, chat persistence, first-run setup, Face Lock, panels | see the status doc |
-| Node unit tests | `pnpm test` (`node --test tests/node/`) | Electron main services: URL/path guards, command policy (Windows + Linux rules), key store, bridge, engine auth (token stays in main), diagnostics export redaction, security log, supervisor, memory (migrations to v4, provenance, fact validity, entities; SQLite through a `node:sqlite` test stand-in), skills manifest and save confirmation, skill-dev CLI, phone server/push/devices, notify centre, cron, clipboard (Electron 45 async API), Electron 45 API guard, status-panel helpers, app-drawn chat pieces (turn card, Face Lock screen) | see the status doc |
-| Python engine tests | `pnpm test:py` (`node tools/run-py-tests.js voice`) | Voice engine: safety policy (93 reviewed bypass strings + POSIX rules), approval, undo, research, safe fetch, tasks, brain ladder, provider health, usage, audit, capabilities, config, lean mode, skill permissions (incl. `none`), offline voice and Whisper token decoding, voice-bench scoring | see the status doc |
-| Computer sidecar tests | `pnpm test:computer` (`node tools/run-py-tests.js computer`) | Planner action allow-list, stale-screen check, no-progress stop, emergency stop between every input, UIA element actions (incl. focus check while typing), benchmark bookkeeping | see the status doc |
-| IPC contract | `node tools/check-ipc.js` | Every preload-allowlisted channel has a handler and vice versa | see the status doc |
+| New UI tests | `pnpm ui:test` (Vitest + Testing Library, jsdom) + `npx tsc -p src/renderer/tsconfig.json` | Own React renderer in `src/renderer`: chat state machine, IPC client, voice session, tool bridge, Settings, Memory, Skills, Character, Visual Hub, World, Notes/To-dos, chat persistence, first-run setup, Face Lock, panels | see `docs/qa/FINAL_QA_REPORT.md` |
+| Node unit tests | `pnpm test` (`node --test tests/node/`) | Electron main services: URL/path guards, command policy (Windows + Linux rules), key store, bridge, engine auth (token stays in main), diagnostics export redaction, security log, supervisor, memory (migrations to v4, provenance, fact validity, entities; SQLite through a `node:sqlite` test stand-in), skills manifest and save confirmation, skill-dev CLI, phone server/push/devices, notify centre, cron, clipboard (Electron 45 async API), Electron 45 API guard, status-panel helpers, app-drawn chat pieces (turn card, Face Lock screen) | see `docs/qa/FINAL_QA_REPORT.md` |
+| Python engine tests | `pnpm test:py` (`node tools/run-py-tests.js voice`) | Voice engine: safety policy (93 reviewed bypass strings + POSIX rules), approval, undo, research, safe fetch, tasks, brain ladder, provider health, usage, audit, capabilities, config, lean mode, skill permissions (incl. `none`), offline voice and Whisper token decoding, voice-bench scoring | see `docs/qa/FINAL_QA_REPORT.md` |
+| Screen helper tests | `pnpm test:computer` (`node tools/run-py-tests.js computer`) | The Python helpers in `jarvis-computer/`: the screen HUD and its drawing, the real-Esc guard, the private-window layout, the Linux portal and window helpers (the Agent S3 sidecar and its tests were removed on 22 Dec 2026) | see `docs/qa/FINAL_QA_REPORT.md` |
+| IPC contract | `node tools/check-ipc.js` | Every preload-allowlisted channel has a handler and vice versa | see `docs/qa/FINAL_QA_REPORT.md` |
 | Memory benchmark | `node --test tests/node/memory-bench.test.js` (part of the Node suite) | Recall on a fixed fixture: current fact beats a replaced one, guesses never shown as facts, past facts marked, entity-linked memories first, no false FOUND | included in the Node count |
 | Skill developer kit | `node tools/skill-dev/index.js validate <folder>` (also `inspect`, `test`); tests in `tests/node/skill-dev.test.js` | Skill files and examples validate; the CLI's permission map matches the engine's (`skill_perms.py`) | included in the Node count |
-| Screen-control benchmark | `computer-runtime\venv\Scripts\python.exe jarvis-computer\bench\run.py --runs 3` | 7 real scenarios on Notepad, Calculator and a test password box through the real UIA layer, scripted planner (no model). Needs the PC left alone | last run 3 Dec 2026: 6 of 7 scenarios run once, `calc_moved` not run, 3-run pass not done (`docs/COMPUTER_BENCHMARK.md`) |
 | Voice benchmark | `tools/voice-bench/run.py` (dataset, TTS audio maker, record-your-own mode) | Offline Whisper base vs small on Bangla / English / Banglish: WER, CER, roman CER, language ID, speed | full run on TTS-made audio on 7 Dec 2026 (61 lines, 4 audio variants); the owner's own recordings not run (`docs/VOICE_BENCHMARK.md`) |
 | Smoke runs | `AXE_SMOKE=1 AXE_PROFILE=jarvis-smoke npx electron .` with `AXE_SMOKE_STEPS` (scripted page JS + screenshots), `AXE_SMOKE_VOICE=1`, `AXE_SMOKE_TASK=<text>`; Awareness stays off unless `AXE_SMOKE_AWARENESS=1`. Export the variables first: `env VAR=... electron.exe .` made Electron exit at once | Boots the real app in a separate profile, runs page scripts, takes screenshots to `%APPDATA%/<profile name>/logs/`, can start the engine and run a real brain turn | used for every UI and security change |
 
 Python tests run with `JARVIS_DATA_DIR` pointed at a temp folder (`jarvis-voice/tests/__init__.py`), so they never write into the user's `Documents/Jarvis Data`. Linux-only Python tests are skipped on Windows (most of the skipped count).
 
 All of it in one go: `pnpm test:all` (Node, IPC contract, interface typecheck, interface tests, engine, sidecar; the interface part was added on 19 Dec 2026, finding T01). CI: `.github/workflows/ci.yml` runs Node tests, IPC contract, new UI typecheck / tests / build and the SBOM freshness check on Windows, Python tests on Windows, Ubuntu (Node, IPC, Python; computer tests under xvfb and blocking), an Arch Linux container, macOS (Apple Silicon), an unpacked Linux package build with the development-tools check, an Electron smoke run under xvfb, and a gitleaks secret scan on every pull request and push to main. See "Remediation wave, 19 Dec 2026" below.
-All of it in one go: `pnpm test:all` plus `pnpm ui:test` and the typecheck. `test:all` runs Node, IPC, the engine and the sidecar only; it skips the UI suite and the typecheck (checked in `package.json` on 19 Dec 2026; REMEDIATION_PLAN T01 owns the fix), so a green `test:all` alone says nothing about the UI. CI: `.github/workflows/ci.yml` runs Node tests, IPC contract, new UI typecheck / tests / build, Python tests on Windows, a Linux job (Node, IPC, Python), and a gitleaks secret scan on every pull request and push to main.
+
+### Smoke harness variables
+
+Environment variables read by `electron/main.js` (and `electron/services/smoke-gates.js`) when the app is started with `electron .`:
+
+| Variable | Effect |
+|---|---|
+| `AXE_SMOKE=1` | probe services, save `logs/smoke.png`, quit after `AXE_SMOKE_MS` |
+| `AXE_PROFILE=<name>` | separate profile folder under `%APPDATA%` (`~/.config` on Linux) |
+| `AXE_SMOKE_SKIP_ONBOARDING=1`, `AXE_SMOKE_SEED='{json}'` | skip first-run setup; seed the page's localStorage |
+| `AXE_SMOKE_STEPS=<file>` | JSON list of `{ at, js, shot }`: run JS in the page and save `logs/step-<shot>.png` |
+| `AXE_SMOKE_TASK`, `AXE_SMOKE_VOICE=1` | run a PC task / warm the voice engine |
+| `AXE_SMOKE_AWARENESS=1` | let Awareness start as the profile's setting says; without it a smoke run makes no Awareness model calls |
+
+Set the variables with `export` first (or `cross-env`, as `pnpm smoke` does); started as `env VAR=... electron.exe .` from Git Bash, Electron exited at once (15 Dec 2026).
 
 ## Rules
 
@@ -36,18 +49,17 @@ All of it in one go: `pnpm test:all` plus `pnpm ui:test` and the typecheck. `tes
 
 ## Known gaps
 
-- The classic renderer is a prebuilt bundle with no unit tests; it is checked through smoke screenshots. The new UI has Vitest tests.
 - Live Supabase paths (push broadcast to the phone, device revoke) and real SDK background tasks are NOT_VERIFIED.
 - Screen-control benchmark: no model in the loop, so only the execution layer is measured; the focus check added after the first runs has not been re-run live.
 - Voice benchmark: TTS-made audio only (clean, slower, faster, with noise); the owner's own Bangla recordings are the result to trust and are not done.
-- Linux: only the owner's Ubuntu 26.04 (GNOME, Wayland) PC; no Linux installer.
+- Linux: run by hand only on the owner's Ubuntu 26.04 (GNOME, Wayland) PC and, with a built `.deb` and `.tar.gz`, on Pop!_OS 26.04 (`docs/LINUX_SUPPORT.md` section 10).
 - PDF sources: text extraction checked on a small real PDF; large real-world PDFs not yet tried.
 - The installer is built locally and has not been rebuilt since 3 Dec 2026; a clean-machine install test has not been done.
-- Whether CI passes on GitHub was not checked (see `docs/OPEN_QUESTIONS.md`).
+- Whether CI passes on GitHub was not checked.
 
 ## Consolidation audit, 9 Dec 2026, commit acd6f94
 
-Every suite below ran against the same clean checkout of acd6f94 (a separate `git worktree`, fresh `pnpm install --frozen-lockfile`, fresh venvs from the requirements files). Toolchain, install, build and dependency-scan results, plus findings BL-01 to BL-12, are in `docs/PRODUCTION_READINESS.md`, section of the same name. Windows 11 Pro 10.0.26300, Node v26.10.0, pnpm 10.33.2, Python 3.11.16.
+Every suite below ran against the same clean checkout of acd6f94 (a separate `git worktree`, fresh `pnpm install --frozen-lockfile`, fresh venvs from the requirements files). Toolchain, install, build and dependency-scan results, plus findings BL-01 to BL-12, are in `docs/history/PRODUCTION_READINESS.md`, section of the same name. Windows 11 Pro 10.0.26300, Node v26.10.0, pnpm 10.33.2, Python 3.11.16.
 
 ### Results on the clean checkout
 
@@ -98,7 +110,7 @@ Node areas under 50% line coverage (files loaded by tests): media-finder 26.1%, 
 | 10 | `jarvis-voice/jarvis_voice/ears.py` | 1049 | 29% | stdlib trace |
 | 11 | `jarvis-voice/jarvis_voice/clip_ears.py` | 485 | 34% | stdlib trace |
 | 12 | `jarvis-voice/server.py` | 881 | 35% | stdlib trace |
-| 13 | `jarvis-computer/runner.py` | 1445 | 36% | stdlib trace |
+| 13 | `jarvis-computer/runner.py` (removed with the sidecar, 22 Dec 2026) | 1445 | 36% | stdlib trace |
 | 14 | `electron/services/awareness-manager.js` | 684 | 39.4% | Node |
 | 15 | `electron/services/memory/recall-agent.js` | 505 | 42.5% | Node |
 | 16 | `jarvis-voice/jarvis_voice/work.py` | 558 | 43% | stdlib trace |
@@ -111,7 +123,7 @@ Also low among large files: `electron/services/desktop-presence.js` 50.8%, `desk
 
 ## Coverage tools, 10 Dec 2026
 
-Approved by the owner on 9 Dec 2026 (BL-05, BL-06 in `docs/PRODUCTION_READINESS.md`). All of it is development-only: nothing below is in the installer (proof in `docs/PRODUCTION_READINESS.md`, "Dependency upgrade, 10 Dec 2026", and `tests/node/dev-deps-excluded.test.js`). Output goes to `coverage/` (gitignored).
+Approved by the owner on 9 Dec 2026 (BL-05, BL-06 in `docs/history/PRODUCTION_READINESS.md`). All of it is development-only: nothing below is in the installer (proof in `docs/history/PRODUCTION_READINESS.md`, "Dependency upgrade, 10 Dec 2026", and `tests/node/dev-deps-excluded.test.js`). Output goes to `coverage/` (gitignored).
 
 ### How to run
 
@@ -119,7 +131,7 @@ Approved by the owner on 9 Dec 2026 (BL-05, BL-06 in `docs/PRODUCTION_READINESS.
 |---|---|---|
 | UI coverage | `pnpm ui:coverage` (add `--maxWorkers=2` on a busy PC) | `@vitest/coverage-v8` 5.1.2 (same version as vitest), config in `src/renderer/vite.config.mts` `test.coverage`: provider v8, every `.ts`/`.tsx` under `src/renderer` counts (tests, `test/`, `*.d.ts` excluded), reporters text-summary (console), json-summary and html in `coverage/ui/`. `pnpm ui:test` stays without coverage |
 | Python dev tools, once | `pnpm py:dev-setup` | `.venv-dev/` with `coverage==7.18.0` and `pip-audit==2.10.1` from `jarvis-voice/requirements-dev.txt` and `jarvis-computer/requirements-dev.txt`, plus coverage.py alone in `.venv-dev/coverage-lib/`. Needs `uv`. Never install the -dev files into `voice-runtime/`, `computer-runtime/` or `wake-runtime/`: those venvs ship |
-| Python coverage | `pnpm py:coverage` (or `node tools/dev-tools.js py-coverage voice` / `computer`) | each suite runs with its runtime's own interpreter (the packages that ship) and only coverage.py added on `PYTHONPATH`; branch coverage; `--source` the engine folder, tests (and `jarvis-computer/bench`) left out. HTML in `coverage/py-voice/` and `coverage/py-computer/`, also `coverage.json` and a console table. Exits non-zero if a suite fails |
+| Python coverage | `pnpm py:coverage` (or `node tools/dev-tools.js py-coverage voice` / `computer`) | each suite runs with its runtime's own interpreter (the packages that ship) and only coverage.py added on `PYTHONPATH`; branch coverage; `--source` the engine folder, tests left out. HTML in `coverage/py-voice/` and `coverage/py-computer/`, also `coverage.json` and a console table. Exits non-zero if a suite fails |
 | Dependency scans | `pnpm audit:deps` | `pnpm audit --prod`, `pnpm audit`, pip-audit on `jarvis-voice/requirements.txt` and on the three runtime venvs (`--path` site-packages). Exits non-zero when anything is found |
 
 ### First numbers (10 Dec 2026, main tree at 07cc44b plus the dependency change, not committed)
@@ -147,12 +159,12 @@ Both measured with `node tools/dev-tools.js py-coverage` on Windows. Combined li
 | `undo.py` | 91% | 98% | |
 | `hostos.py` | 75% | 100% | |
 | `agent.py` | 71% | 72% | |
-| jarvis-computer, whole | 48% | 92% (4,201 statements, 289 missed) | 604 tests OK, 1 skipped (measured at 6b3047f) |
-| `action_guard.py`, `action_safety.py` | | 99% each | |
+| jarvis-computer, whole | 48% | 92% (4,201 statements, 289 missed) | 604 tests OK, 1 skipped (measured at 6b3047f, with the sidecar; now the screen HUD only) |
+| `action_guard.py`, `action_safety.py` (removed with the sidecar, 22 Dec 2026) | | 99% each | |
 | `desktop_layout.py` | | 97% | |
-| `runner.py` / `wayland_input.py` | | 87% / 84% | |
+| `runner.py` / `wayland_input.py` (removed with the sidecar, 22 Dec 2026) | | 87% / 84% | |
 
-The per-file "Before" figures are the ones the test-writing run read before it started; the 13 Dec figures are from a fresh run. Against the targets (80% core, 90% security-critical): the security modules and the sidecar meet them; the engine as a whole (70%) and `agent.py` (72%) do not. The UI was not re-measured.
+The per-file "Before" figures are the ones the test-writing run read before it started; the 13 Dec figures are from a fresh run. Against the targets (80% core, 90% security-critical): the security modules and the sidecar (removed on 22 Dec 2026) met them; the engine as a whole (70%) and `agent.py` (72%) do not. The UI was not re-measured.
 
 ## Numbers on 14 Dec 2026
 
@@ -162,7 +174,7 @@ Still under the 80% target: `agent.py` 72% (620 lines), and the modules that nee
 
 ## Remediation wave, 19 Dec 2026
 
-Remediation plan P2 "tests and CI" (`docs/REMEDIATION_PLAN.md`). Worked in the worktree `NEMESIS-remediation` (branch `remediation`, from `edb84bb`) while six other streams edited other files in the same tree, so every number below is for the tree as it was at that minute, not for a commit. Machine: Windows 11 Pro 10.0.26300, Node v26.10.0, pnpm 10.33.2, Python 3.11.16 (uv 0.12.19). Lock files, SBOM, scans and the package check are recorded in `docs/PRODUCTION_READINESS.md`, section of the same name.
+Remediation plan P2 "tests and CI" (`docs/REMEDIATION_PLAN.md`). Worked in the worktree `NEMESIS-remediation` (branch `remediation`, from `edb84bb`) while six other streams edited other files in the same tree, so every number below is for the tree as it was at that minute, not for a commit. Machine: Windows 11 Pro 10.0.26300, Node v26.10.0, pnpm 10.33.2, Python 3.11.16 (uv 0.12.19). Lock files, SBOM, scans and the package check are recorded in `docs/history/PRODUCTION_READINESS.md`, section of the same name.
 
 ### T01: `test:all` runs the interface tests
 
@@ -185,7 +197,7 @@ No files were renamed (each suite belongs to the team that wrote it). The split 
 | Mocked (unit) | `tests/node/*.test.js`, `src/renderer/**/*.test.ts(x)`, `jarvis-voice/tests/test_*.py`, `jarvis-computer/tests/test_*.py` | every suite | yes, every job | nothing: fakes for Electron, the OS, the network, the model and audio |
 | Integration (local, gated) | inside the same files; `skipUnless(...)` with the reason, e.g. offline models installed (`real_models()`, `TTS_READY`, `SPOTTER_READY`, Whisper installed), the Claude CLI binary present (`_cli_available()`), Windows UI Automation (`skipUnless(WINDOWS ...)`, 30+ tests), a Linux session | same suites | only where the gate is met: the models are not in git, so CI skips them (the skipped counts) | installed local models, the real CLI, the real OS facility |
 | Integration (live service) | environment-gated: `JARVIS_OLLAMA_URL` (2 engine tests) | `jarvis-voice/tests/test_ollama_provider.py` | no | a reachable Ollama server |
-| Real device | not matched by any test runner: `jarvis-computer/tests/smoke_uia_notepad.py`, `jarvis-computer/bench/run.py`, `tools/voice-bench/`, `tools/identity-bench/`, `tools/perf/`, the smoke harness (`AXE_SMOKE=1`, by hand) | as named | no (the CI smoke run below starts the app with no device, key or account) | the PC left alone, a microphone, a camera, a phone, a desktop session, the owner |
+| Real device | not matched by any test runner: `tools/voice-bench/`, `tools/identity-bench/`, `tools/perf/`, the smoke harness (`AXE_SMOKE=1`, by hand) | as named | no (the CI smoke run below starts the app with no device, key or account) | the PC left alone, a microphone, a camera, a phone, a desktop session, the owner |
 
 ### CI after this wave (`.github/workflows/ci.yml`)
 
@@ -230,7 +242,7 @@ Combined engine figure as coverage.py prints it: 92% (81% on 14 Dec). The two No
 | Audio | `jarvis-voice/jarvis_voice/offline_voice.py` | 90% / 81% | Whisper small missing, falling back to base (106-107); an error in one segment mid-session (324-327) |
 | Audio | `jarvis-voice/jarvis_voice/ears.py` | 95% / 92% | errors while closing a line (562-563) and the recovery replay (644-645) |
 | Audio | `jarvis-voice/jarvis_voice/tts_gemini.py` | 91% / 85% | sentence aggregation branches (205-218) |
-| Desktop | `jarvis-computer/wayland_input.py`, `linux_windows.py` | 84%, 86% | Wayland and X11 error paths; need a Linux run |
+| Desktop | `jarvis-computer/linux_windows.py` | 86% | Wayland error paths; need a Linux run |
 
 What only hardware shows: a real microphone, speaker and Bluetooth device switch, the keyboard hook of push-to-talk, Face Lock with a camera. These stay Requires manual testing whatever the line figures say.
 ## Desktop-agent baseline, 19 Dec 2026
@@ -250,7 +262,7 @@ No test failed. Node skips (11, all by platform): 4 "POSIX folders", 4 marked `#
 
 What was in the tree during the run:
 - Before the first suite: only the untracked plan `docs/DESKTOP_AGENT_PLAN.md`.
-- During the engine suite: this pass's own edits to `docs/IMPLEMENTATION_STATUS.md`, `REPOSITORY_AUDIT.md`, `SECURITY_AUDIT.md` (documents only).
+- During the engine suite: this pass's own edits to `docs/history/IMPLEMENTATION_STATUS.md`, `history/REPOSITORY_AUDIT.md`, `SECURITY_AUDIT.md` (documents only).
 - After the engine suite, during the sidecar suite: another engineer's new untracked folder `jarvis-voice/jarvis_voice/vision/` appeared. The engine suite had already finished, and the sidecar, typecheck and UI suites do not load it, so no suite ran another engineer's code.
 - Side effect of `pnpm ui:test`: Vitest rewrote `src/renderer/services/tools/__snapshots__/surface.test.ts.snap` with LF line endings in this CRLF checkout (`core.autocrlf=true`). `git status` then lists it as modified, but its content is identical to `HEAD` (`git diff` empty; same checksum with `\r` removed). Nothing in it changed; it was left as is.
 

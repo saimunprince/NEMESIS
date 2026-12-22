@@ -2,7 +2,7 @@
 // The coverage and audit tools are development-only (owner, 9 Dec 2026). These checks keep them
 // out of the app and out of the installer: package.json, electron-builder.yml and the runtime
 // setup script. (The built installer itself is checked by listing app.asar; see
-// docs/PRODUCTION_READINESS.md, "Dependency upgrade, 10 Dec 2026".)
+// docs/history/PRODUCTION_READINESS.md, "Dependency upgrade, 10 Dec 2026".)
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');
@@ -38,10 +38,12 @@ test('the engine folders copied into the installer leave out the dev requirement
     const entry = builder.extraResources.find((e) => e.from === from);
     assert.ok(entry, `${from} extraResources entry`);
     const filter = entry.filter || [];
-    for (const rule of ['!**/requirements-dev.txt', '!**/.coverage*', '!**/htmlcov/**']) {
+    for (const rule of ['!**/requirements-dev.txt', '!**/.coverage*', '!**/htmlcov/**', '!tests/**', '!**/.pytest_cache/**', '!requirements*.txt']) {
       assert.ok(filter.includes(rule), `${from}: filter needs ${rule}`);
     }
   }
+  // Test files and the test-only platform adapter are never in app.asar.
+  for (const rule of ['!**/*.test.*', '!electron/platform/adapters/fake/**']) assert.ok(builder.files.includes(rule), `files needs ${rule}`);
   // The dev venv and the coverage output are never a resource.
   for (const e of builder.extraResources) assert.doesNotMatch(String(e.from), /^(\.venv-dev|coverage)\b/);
 });

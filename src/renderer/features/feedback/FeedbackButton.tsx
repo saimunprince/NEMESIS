@@ -7,7 +7,7 @@ import type { VoiceMedia } from './useVoiceNote';
 import '../../styles/feedback.css';
 
 /**
- * "Feedback" in the top bar, as the classic interface has it at the left. It owns its window: the
+ * "Feedback" in the top bar. It owns its window: the
  * window is drawn over the app (not inside the bar), and closing it gives the focus back here.
  */
 export function FeedbackButton({ ipc, fetchImpl, media }: { ipc: IpcClient; fetchImpl?: FeedbackFetch; media?: VoiceMedia | null }) {

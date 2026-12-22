@@ -16,11 +16,11 @@ const markFatal = (error) => Object.defineProperty(error, 'fatal', { value: true
 const START_TIMEOUT_MS = num('JARVIS_VOICE_START_TIMEOUT_MS', 5 * 60 * 1000);
 // User Beta se nikle to engine itni der garam rahe.
 const KEEP_WARM_MS = num('JARVIS_VOICE_KEEP_WARM_MS', 2 * 60 * 1000);
-// Classic ki baat-cheet band hui: engine (aur desk ka dimagh — pichle kaam ki yaad)
+// Classic lane chhori gayi: engine (aur desk ka dimagh — pichle kaam ki yaad)
 // itni der garam, taake jaldi wapas aayein to pehla kaam foran shuru ho.
 const WORK_KEEP_WARM_MS = num('JARVIS_VOICE_WORK_KEEP_WARM_MS', 10 * 60 * 1000);
-// Classic ke kaam ke liye Cloud gateway ka "session" jawab (plan + model) itni der
-// yaad: pehle HAR agent_task (chalte kaam mein hukm bhi) gateway tak jata tha (~1–3 s).
+// Work desk ke kaam ke liye Cloud gateway ka "session" jawab (plan + model) itni der
+// yaad: warna HAR kaam (chalte kaam mein hukm bhi) gateway tak jata (~1–3 s).
 const WORK_CLOUD_TTL_MS = num('JARVIS_VOICE_WORK_CLOUD_TTL_MS', 5 * 60 * 1000);
 const STDERR_TAIL_LINES = 40;
 // Ghalti ke paigham mein stderr ki itni aakhri lines (poora Python traceback aa jaye).
@@ -123,7 +123,7 @@ const MAX_HISTORY_TURN_CHARS = 1500;
 // resume karta hai (agent.py); file JARVIS_VOICE_AGENT_HOME/projects/*/<id>.jsonl.
 const SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const TOOL_NAME = /^[a-z][a-z0-9_]{1,48}$/;
-// Classic ka kaam (engine work.py): desk / kaam ke naam aur hukm ki lambai.
+// Work desk (engine work.py): desk / kaam ke naam aur hukm ki lambai.
 const WORK_ID = /^[A-Za-z0-9_-]{1,64}$/;
 // Engine refusal codes for a background job on a local (Ollama) brain (engine bg_gate.py):
 // the user's turn comes first, so these are expected and logged as one plain "skipped" line.
@@ -261,7 +261,7 @@ function coordinationOf(raw, text, num) {
   if (history.length) out.history = history;
   return out;
 }
-const WORK_INTENTS = new Set(['task', 'update', 'resume']);
+const WORK_INTENTS = new Set(['task', 'update']);
 // Visual Hub ka drawer (engine visual.py): wohi dimagh, bina tools ke, sirf likhai.
 // 'meeting': the summary of a meeting the user recorded (meeting-notes.js) — answered here, never sent to the window.
 const VISUAL_KINDS = new Set(['page', 'meeting']);

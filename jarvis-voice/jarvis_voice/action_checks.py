@@ -28,8 +28,7 @@ checks that screen.py runs before and after every input action:
    high risk (reported only: the gate that acts on it is the next wave);
    with no look at all this turn, typing or keys into one need a look first.
 3. Password boxes. Typing into a focused password box is refused (the user
-   types passwords, never the brain), as the computer sidecar's type_into does;
-   so are key presses that write (letters, digits, a paste).
+   types passwords, never the brain); so are key presses that write (letters, digits, a paste).
    A type or key call whose own keys may move the focus part way through (a
    Tab or a Return before more text, alt+Tab, win+r, a shortcut before
    letters) is sent in parts (`type_parts`, `key_parts`); the focus and
@@ -47,8 +46,8 @@ seen at both reads (another app's window above one hides that part), and
 never in the square around a target.
 
 Original code for this engine. The idea of a fingerprint compare before an
-input and a "no progress" stop comes from the computer sidecar's own
-`jarvis-computer/action_safety.py` (also original, not vendor-derived: see
+input and a "no progress" stop comes from the retired computer sidecar's own
+action_safety.py (also original, not vendor-derived: see
 docs/SOURCE_PROVENANCE.md); the code here is written fresh for the engine's
 live path, with a cell mask (Pillow, in C) instead of a Python loop, a check
 around the target point, own-window masking and a moving-content probe.
@@ -119,7 +118,7 @@ class CheckLimits:
     # Fresh check, whole picture: more than this share of cells changed = the
     # screen changed meaningfully (2 % of 160x90 = 288 cells, about a 200x200
     # pixel area at 1080p). A ticking clock (2-4 cells) or a blinking caret
-    # (1-2 cells) stays far below. Same value as the sidecar's stale check.
+    # (1-2 cells) stays far below.
     stale_frac: float = 0.02
     # Fresh check, around the target point: a square of (2*radius+1)^2 cells
     # (5x5 = about 60x60 pixels at 1080p). At least `near_cells` changed in it =
@@ -148,8 +147,7 @@ class CheckLimits:
     # 1080p.
     rescroll_px: int = 24
     # This many refusals in a row for "the screen changed since your last
-    # look" (or "a different window is in front") stop the screen work, as the
-    # sidecar's MAX_STALE_REPLANS did: a screen that never settles must not
+    # look" (or "a different window is in front") stop the screen work: a screen that never settles must not
     # loop for ever. Cells that changed at two refusals in a row (between
     # different looks) are taken as content that updates on its own (a graph,
     # a ticker), and are left out away from the target; one change alone (a

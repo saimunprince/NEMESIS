@@ -15,10 +15,14 @@
  *     (rolldown, app-builder-lib, @vitest/spy, node-gyp, ...), plus a short list of well-known
  *     tools not in this tree today (rollup, esbuild, webpack, jest, ...)
  *   - resources/jarvis-voice or resources/jarvis-computer holding requirements-dev.txt, .coverage
- *     data or htmlcov/
+ *     data, htmlcov/, .pytest_cache/ or the engine test folder tests/ (electron-builder.yml leaves
+ *     them out)
  *   - a coverage or pip-audit package inside a shipped runtime venv (voice, computer, wake)
- * Reports, without failing: engine test folders that ship today (resources/jarvis-*\/tests), so the
- * number is visible until electron-builder.yml leaves them out (owned by the packaging stream).
+ *   - resources/computer-runtime/venv holding a package that jarvis-computer/requirements.lock.txt
+ *     does not name (pip, setuptools and wheel aside), or a top-level file or folder in its
+ *     site-packages that no installed package's RECORD lists (left behind by a removed package,
+ *     e.g. comtypes/gen). tools/setup-runtimes.js syncs the venv to the lock and makes it again
+ *     when the lock changes; this catches a venv built some other way.
  */
 const fs = require('fs');
 const path = require('path');
@@ -67,6 +71,46 @@ function sitePackages(venv) {
   const posix = path.join(venv, 'lib');
   if (!fs.existsSync(posix)) return [];
   return fs.readdirSync(posix).filter((n) => /^python3/.test(n)).map((n) => path.join(posix, n, 'site-packages')).filter((p) => fs.existsSync(p));
+}
+
+const SEED = new Set(['pip', 'setuptools', 'wheel']);
+// Written into every venv by uv/virtualenv itself, not by a package.
+const VENV_OWN = new Set(['__pycache__', '_virtualenv.py', '_virtualenv.pth']);
+const normName = (n) => n.toLowerCase().replace(/[-_.]+/g, '-');
+
+/** Normalised names a uv-compiled lock pins ("name==version" lines). */
+function lockNames(text) {
+  const out = new Set();
+  for (const line of text.split(/\r?\n/)) {
+    const m = /^([A-Za-z0-9][A-Za-z0-9._-]*)==/.exec(line);
+    if (m) out.add(normName(m[1]));
+  }
+  return out;
+}
+
+/**
+ * What a venv holds beyond its lock: packages (by their .dist-info) the lock does not name, and
+ * top-level site-packages entries no installed package's RECORD lists. Reads files only.
+ */
+function venvExtras(venv, names) {
+  const out = [];
+  for (const sp of sitePackages(venv)) {
+    const entries = fs.readdirSync(sp);
+    const owned = new Set();
+    for (const n of entries.filter((e) => e.endsWith('.dist-info'))) {
+      owned.add(n);
+      const pkg = normName(n.replace(/-[^-]+\.dist-info$/, ''));
+      if (!names.has(pkg) && !SEED.has(pkg)) out.push(`package ${pkg} is not in the lock`);
+      const record = path.join(sp, n, 'RECORD');
+      if (!fs.existsSync(record)) continue;
+      for (const line of fs.readFileSync(record, 'utf8').split(/\r?\n/)) {
+        const first = line.split(',')[0].split(/[\\/]/)[0];
+        if (first && first !== '..') owned.add(first);
+      }
+    }
+    for (const e of entries) if (!owned.has(e) && !VENV_OWN.has(e)) out.push(`${e} belongs to no installed package`);
+  }
+  return out;
 }
 
 // Well-known build and test tools, flagged even when they are not in this project's tree today
@@ -119,23 +163,21 @@ function check(dir, pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.js
   for (const eng of ['jarvis-voice', 'jarvis-computer']) {
     const base = path.join(res, eng);
     if (!fs.existsSync(base)) { problems.push(`resources/${eng} missing`); continue; }
+    if (fs.existsSync(path.join(base, 'tests'))) problems.push(`resources/${eng}/tests/ must not ship`);
     const stack = [base];
-    let testFiles = 0;
     while (stack.length) {
       const d = stack.pop();
       for (const e of fs.readdirSync(d, { withFileTypes: true })) {
         const p = path.join(d, e.name);
         const rel = path.relative(res, p).split(path.sep).join('/');
         if (e.isDirectory()) {
-          if (e.name === 'htmlcov') problems.push(`${rel}/ must not ship`);
+          if (e.name === 'htmlcov' || e.name === '.pytest_cache') problems.push(`${rel}/ must not ship`);
           stack.push(p);
-        } else {
-          if (e.name === 'requirements-dev.txt' || /^\.coverage/.test(e.name)) problems.push(`${rel} must not ship`);
-          if (/\/tests\//.test(`/${rel}`)) testFiles += 1;
+        } else if (e.name === 'requirements-dev.txt' || /^\.coverage/.test(e.name)) {
+          problems.push(`${rel} must not ship`);
         }
       }
     }
-    if (testFiles) notes.push(`resources/${eng}/tests: ${testFiles} test files ship (not a tool; left to the packaging stream)`);
   }
 
   for (const rt of ['voice-runtime', 'computer-runtime', 'wake-runtime']) {
@@ -143,6 +185,10 @@ function check(dir, pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.js
     if (!fs.existsSync(venv)) { notes.push(`resources/${rt}/venv not present`); continue; }
     for (const sp of sitePackages(venv)) {
       for (const n of fs.readdirSync(sp)) if (/^(coverage|pip_audit|pip-audit)([-_.]|$)/i.test(n)) problems.push(`${rt}: ${n} is a development tool`);
+    }
+    if (rt === 'computer-runtime') {
+      const names = lockNames(fs.readFileSync(path.join(ROOT, 'jarvis-computer', 'requirements.lock.txt'), 'utf8'));
+      for (const x of venvExtras(venv, names)) problems.push(`${rt}: ${x} (run node tools/setup-runtimes.js computer)`);
     }
   }
   return { problems, notes, entries: list.length };
@@ -159,4 +205,4 @@ if (require.main === module) {
   process.exit(problems.length ? 1 : 0);
 }
 
-module.exports = { asarList, asarPackages, devOnlyNames, check, KNOWN_DEV_TOOLS };
+module.exports = { asarList, asarPackages, devOnlyNames, check, lockNames, venvExtras, KNOWN_DEV_TOOLS };

@@ -13,7 +13,6 @@ export const DEVICES_EN = {
   'dev.unprotected': 'This PC has no protected storage for secrets (on Linux: no keyring), so a phone cannot be linked here.',
   'dev.unreadable': 'The saved list of linked devices could not be read, so no phone is accepted until it can be.',
   'dev.pending.title': 'A phone wants to link',
-  'dev.pending.who': '{name} ({platform})',
   'dev.pending.replaces': 'This phone is linked already: confirming gives it a new key and starts its permissions again.',
   'dev.pending.code': 'Code on this PC',
   'dev.pending.ask': 'Link only if your phone shows exactly the same code.',

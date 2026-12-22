@@ -10,10 +10,9 @@ const { isInside } = require('./path-guard');
  * here is a blank window for every user, and that is not something to verify
  * only by launching the app and looking at it.
  *
- * `distPath` is the built renderer; `getMediaDir` is resolved per request
- * because the bundled videos live outside dist (see main.js).
+ * `distPath` is the built renderer.
  */
-function createStaticHandler({ distPath, getMediaDir }) {
+function createStaticHandler({ distPath }) {
   return (req, res) => {
   // 1. Decode URL to handle spaces (%20) and special characters in paths
   let decodedUrl = req.url;
@@ -26,18 +25,10 @@ function createStaticHandler({ distPath, getMediaDir }) {
   // 2. Strip query parameters (e.g., ?videoId=xxx)
   const parsedUrl = decodedUrl.split('?')[0];
 
-  // The videos no longer live in dist/: they ship unpacked under
-  // resources/videos so nothing has to read them out of the asar (see
-  // getMediaDir). This route is only the fallback — normally the renderer
-  // asks for them over jarvis-media:// and never reaches this server.
-  const isMediaRoute = parsedUrl.startsWith('/videos/');
-  const rootDir = isMediaRoute ? getMediaDir() : distPath;
-  const relativePath = isMediaRoute
-    ? parsedUrl.slice('/videos/'.length)
-    : parsedUrl;
-  let filePath = path.join(rootDir, relativePath);
+  const rootDir = distPath;
+  let filePath = path.join(rootDir, parsedUrl);
 
-  // Security: prevent directory traversal (each root guards its own tree)
+  // Security: prevent directory traversal
   if (!isInside(rootDir, filePath)) {
     res.writeHead(403);
     res.end('Forbidden');
@@ -71,13 +62,6 @@ function createStaticHandler({ distPath, getMediaDir }) {
   fs.stat(filePath, (err, stats) => {
     if (err) {
       if (err.code === 'ENOENT') {
-        // A missing media file is a plain 404: handing the SPA's index.html
-        // to a <video> element only turns it into an unreadable-format error.
-        if (isMediaRoute) {
-          res.writeHead(404);
-          res.end('Not Found');
-          return;
-        }
         // The page is /next/index.html and refers to its files relatively; it has no routes of
         // its own, so an address that names no file is simply not found.
         res.writeHead(404);

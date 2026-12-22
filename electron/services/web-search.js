@@ -2,8 +2,8 @@
 // ═══════════════════════════════════════════════════════════════
 //  Web search — Jarvis Voice (New / Beta) ka `web_search` tool
 //
-//  Beta ka dimagh "web_search" maange to renderer (lib/beta/agent.ts) yahan
-//  IPC se aata hai. Search main process mein is liye hai ke Beta ki chabiyan
+//  Beta ka dimagh "web_search" maange to sawal voice-beta (providers.js,
+//  world.js) ke zariye yahan aata hai. Search main process mein is liye hai ke Beta ki chabiyan
 //  sirf yahin rehti hain (voice-beta-manager.js) — renderer ko kabhi poori
 //  chabi nahi milti. Raasta wohi jo user ne Beta Settings mein chuna:
 //
@@ -72,9 +72,6 @@ function remember(key, value) {
   memory.set(id, value);
   while (memory.size > MAX_MEMORY) memory.delete(memory.keys().next().value);
 }
-
-/** Sirf test ke liye. */
-function forgetAll() { memory.clear(); }
 
 const cleanQuery = (value) => String(value ?? '').replace(/\s+/g, ' ').trim().slice(0, MAX_QUERY_CHARS);
 
@@ -351,5 +348,4 @@ module.exports = {
   searchAnthropic,
   searchOpenRouter,
   searchWithOwnKeys,
-  _forgetAll: forgetAll,
 };

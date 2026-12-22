@@ -13,7 +13,6 @@ require('./_ipc-electron-stub');
 
 const { createEmergencyStop, ACCELERATOR, REPEAT_MS, SHORTCUT_OFF } = require('../../electron/services/emergency-stop');
 const { ComputerOverlay } = require('../../electron/services/computer-overlay');
-const { ComputerManager } = require('../../electron/services/computer-manager');
 const { VoiceBetaManager } = require('../../electron/services/voice-beta-manager');
 const { supports } = require('../../electron/platform/supports');
 
@@ -246,19 +245,4 @@ test('app quit lets the keys go and nothing takes them again', () => {
   r.stop.hold('sidecar');
   assert.equal(r.shortcut.keys.size, 0);
   assert.equal(r.stop.status().shortcut.wanted, false);
-});
-
-test("the sidecar holds the app's shortcut while its task runs instead of registering its own", () => {
-  const r = rig();
-  const mgr = new ComputerManager({ prewarm: false });
-  mgr._startLater = () => {};
-  mgr.setEmergencyStop(r.stop);
-  mgr._registerShortcut();
-  mgr._registerShortcut();
-  assert.deepEqual(r.stop.status().shortcut.holders, ['sidecar']);
-  assert.equal(r.shortcut.registers, 1);
-  mgr._unregisterShortcut();
-  assert.deepEqual(r.stop.status().shortcut.holders, []);
-  assert.equal(r.shortcut.keys.size, 0);
-  mgr.shutdown();
 });

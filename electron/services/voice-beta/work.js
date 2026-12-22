@@ -35,10 +35,10 @@ class WorkPart {
     }
   }
 
-  // ── Classic voice ka kaam (engine work.py — wohi Claude Agent SDK dimagh) ──
+  // ── Work desk: classic lane ka likha hua kaam (engine work.py — wohi Claude Agent SDK dimagh) ──
 
   /**
-   * Classic ka kaam kis raaste par chalega, ya kyun nahi chal sakta. Kaam Claude
+   * Work desk ka kaam kis raaste par chalega, ya kyun nahi chal sakta. Kaam Claude
    * Code harness karta hai: Jarvis Cloud, apni Anthropic key, OpenRouter par Claude
    * ka model, ya muft Gemini key (engine ka pul — gemini_relay.py).
    */
@@ -65,9 +65,8 @@ class WorkPart {
   }
 
   /**
-   * Classic (Gemini Live) ki baat-cheet judi: engine abhi se garam — pehla PC ka kaam
-   * ~1 s mein shuru (pehle thanda engine ~10 s + gateway ~3 s leta tha, aur user is
-   * khamoshi mein "karo" keh kar wohi kaam dobara bhejwa deta tha). Kaam ka raasta hi
+   * Classic lane chuni gayi: engine abhi se garam — pehla PC ka kaam ~1 s mein shuru
+   * (thanda engine ~10 s + gateway ~3 s leta hai). Kaam ka raasta hi
    * na ho (Claude ki chabi / Cloud nahi) to kuch nahi uthta. Kabhi throw nahi karta.
    */
   async workWarm() {
@@ -90,7 +89,7 @@ class WorkPart {
   }
 
   /**
-   * Classic ki baat-cheet band: thori der (WORK_KEEP_WARM_MS) baad engine bhi band —
+   * Classic lane chhori gayi: thori der (WORK_KEEP_WARM_MS) baad engine bhi band —
    * magar New voice chal rahi ho ya koi kaam chal raha ho to nahi.
    */
   workIdle() {
@@ -100,7 +99,7 @@ class WorkPart {
   }
 
   /**
-   * Gemini Live (Classic) ka `agent_task`: kaam engine ke dimagh ko. Foran lautta
+   * Page se likha hua kaam (services/workDesk.ts): engine ke dimagh ko. Foran lautta
    * hai ("shuru hua" / "chalte kaam mein gaya" / "dohraya — kuch naya nahi"); qadam
    * aur report `voice-beta:work` par aate hain. Kabhi throw nahi karta.
    *
@@ -135,7 +134,7 @@ class WorkPart {
         payload.keys = { ...payload.keys, gemini: brainIsGemini ? payload.keys.gemini : '', gemini_backup: '' };
       }
       payload.agent = { user_name: clean(userName, 60) };
-      // Gemini ka kaun sa tool: naya kaam / chalte kaam mein tabdeeli / roka hua kaam wapas.
+      // Naya kaam, ya chalte kaam mein tabdeeli.
       const kind = WORK_INTENTS.has(intent) ? intent : 'task';
       // Plan F9: the task id doubles as the turn id. When the answer is lost on the way (the engine
       // was unreachable), the same request is sent once more; the engine runs it only once.
@@ -153,15 +152,13 @@ class WorkPart {
       }
       const started = String(res.data.task || taskId);
       this._workTasks.set(started, deskId);
-      // Naya (ya garam) engine: use pata ho ke mouse abhi kis ke paas hai.
-      await this._pushMouse();
       return { ok: true, task: started, joined: Boolean(res.data.joined), ...(res.data.duplicate || res.data.repeat ? { duplicate: true } : null) };
     } catch (err) {
       return { ok: false, code: err?.code || 'engine_failed', message: err?.message || String(err) };
     }
   }
 
-  /** Classic ka chalta kaam roko (dimagh zinda rehta hai). */
+  /** Work desk ka chalta kaam roko (dimagh zinda rehta hai). */
   async workStop({ desk } = {}) {
     const deskId = String(desk || '');
     if (!WORK_ID.test(deskId)) return { ok: false, code: 'bad_request' };
@@ -174,20 +171,7 @@ class WorkPart {
     }
   }
 
-  /** Classic ki baat-cheet khatam aur koi kaam nahi chal raha: dimagh (Claude Code ka process) band. */
-  async workClose({ desk } = {}) {
-    const deskId = String(desk || '');
-    if (!WORK_ID.test(deskId)) return { ok: false, code: 'bad_request' };
-    if (!this.child || this.state !== 'ready') return { ok: true, closed: false };
-    try {
-      const res = await this._request('POST', '/work/close', { desk: deskId });
-      return { ok: true, closed: Boolean(res.data?.closed) };
-    } catch {
-      return { ok: true, closed: false };
-    }
-  }
-
-  /** Classic ka kaam kahan tak pohncha (Gemini ka `agent_task_status`). */
+  /** Work desk ka kaam kahan tak pohncha. */
   async workStatus({ desk } = {}) {
     const deskId = String(desk || '');
     if (!WORK_ID.test(deskId)) return { ok: false, code: 'bad_request' };

@@ -119,7 +119,7 @@ test('computer overlay: steady while a task runs with its HUD process up, not ot
   const states = [];
   const lookSign = { setSteady: (v) => states.push(v) };
   const fakeChild = { stdout: { on() {} }, stderr: { on() {} }, stdin: { on() {}, writable: true, write() {} }, on() {}, pid: 1 };
-  const overlay = new ComputerOverlay({ lookSign, spawnProcess: () => fakeChild, runtime: { resolveLaunch: () => ({ python: 'py', env: {} }), resolveRunnerScript: () => path.join('x', 'runner.py') } });
+  const overlay = new ComputerOverlay({ lookSign, spawnProcess: () => fakeChild, runtime: { resolveLaunch: () => ({ python: 'py', env: {} }), resolveOverlayScript: () => path.join('x', 'overlay_hud.py') } });
   overlay._ensureProcess = function () { this.child = fakeChild; };
   overlay.event({ event: 'task_queued', id: 't1', task: 'x' });
   assert.equal(states.at(-1), true);

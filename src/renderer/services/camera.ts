@@ -24,7 +24,7 @@ export interface CameraDevice {
 /** Why a camera could not be used. */
 export type CameraError = 'denied' | 'missing' | 'busy' | 'virtual' | 'black' | 'no_frame' | 'failed';
 
-// The same lists the classic interface uses to tell a phone/virtual camera and an infrared one from a webcam.
+// Names that tell a phone/virtual camera and an infrared one from a webcam.
 const VIRTUAL = /iriun|droidcam|epoccam|ivcam|\bcamo\b|\bobs\b|virtual|snap camera|manycam|xsplit|nvidia broadcast|\bndi\b|splitcam|altercam|e2esoft|vcam|mmhmm|streamlabs|logi capture|chromacam|youcam|webcamoid|animaze|vtube|avatarify|camtwist|screen[- ]?capture/i;
 const INFRARED = /\bir\b|infra-?red|windows hello|\bdepth\b/i;
 
@@ -153,7 +153,7 @@ export interface SavedCamera {
   label: string;
 }
 
-/** The camera choices the classic interface keeps, under the same keys, so both share one choice. */
+/** Where the camera choices are kept (this page's storage). */
 export const CAMERA_KEYS = {
   awareness: 'jarvis_awareness_camera_device',
   faceLock: 'jarvis_face_lock_camera_device',

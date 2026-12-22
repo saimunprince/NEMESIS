@@ -125,29 +125,6 @@ class ScreenPart {
     }
   }
 
-  /**
-   * Asal computer agent (chat / phone / asal voice ka diya hua kaam) ki khabar.
-   * Mouse ek hai: jab wo chale to Beta ke haath screen nahi chherte, aur Beta
-   * beech mein ho to ruk jata hai (us ka dimagh agle qadam par wajah sunta hai).
-   * main.js is manager ko wohi events deta hai jo us agent ka overlay leta hai —
-   * computer-manager.js ko haath nahi lagta.
-   */
-  onComputerEvent(ev) {
-    const busy =
-      ev?.event === 'task_queued' || ev?.event === 'task_starting' || ev?.event === 'task_started' || ev?.event === 'step' || ev?.event === 'stopping' ? true :
-      ev?.event === 'task_done' || ev?.event === 'process_exit' ? false :
-      null;
-    if (busy === null || busy === this._computerBusy) return;
-    this._computerBusy = busy;
-    void this._pushMouse();
-    if (busy && this._screen) void this.interruptWork();
-  }
-
-  async _pushMouse() {
-    if (!this.child || this.state !== 'ready') return;
-    try { await this._request('POST', '/beta/mouse', { busy: this._computerBusy }); } catch { /* engine ja chuka: agli baat-cheet par dobara jata hai */ }
-  }
-
   _endScreen(status, steps) {
     const screen = this._screen;
     if (!screen) return;

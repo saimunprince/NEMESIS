@@ -23,16 +23,16 @@ Read from `electron-builder.yml` and `package.json`.
 | Part | Where it ends up | Notes |
 |---|---|---|
 | The app (Electron 45.6.0) | `app.asar` | Code from `electron/`, the built interface `dist/`, the phone page `phone/`. Electron fuses are on (no "run as Node", no inspector, asar integrity check). |
-| Voice engine code | `resources/jarvis-voice` | Shipped whole, including its `tests/` folder and, on the owner's build PC, a `.pytest_cache` folder (E9, finding INS-10). |
-| Screen-control sidecar code | `resources/jarvis-computer` | Also with its tests. |
+| Voice engine code | `resources/jarvis-voice` | Shipped without its `tests/` folder, `.pytest_cache` and requirement files since the cleanup of 22 Dec 2026 (INS-10, fixed). When this audit was written they shipped (E9). |
+| Screen helper code | `resources/jarvis-computer` | The screen helper scripts only; the old Agent S3 sidecar, its tests and requirement files left with the cleanup of 22 Dec 2026 (INS-10, fixed). |
 | Python 3.11 | `resources/python-runtime` | Copied by `tools/prepare-dist.js` from the build PC's Python. |
 | Three Python environments | `resources/voice-runtime`, `computer-runtime`, `wake-runtime` | Built by `pnpm engines:setup` on the build PC. The voice one also holds Anthropic's `claude.exe` (342 MB). |
 | Offline speech models | `resources/voice-runtime/models/offline` | Whisper base and small, Silero VAD, the English and Bangla voices, the wake-word model. The two People models (speaker print, meeting segmentation) are filtered out (`tests/node/people-models-not-shipped.test.js`, PASS in E4). |
 | Chrome extension | `resources/jarvis-chrome` | The user loads it by hand in `chrome://extensions` (developer mode). |
 | GNOME wallpaper extension | `resources/gnome-wallpaper` | Copied into the user's home folder when used. |
-| Wake word script, six videos | `resources/` | The videos are not loaded by any code (PROV-09, see the licence audit). |
+| Wake word script | `resources/` | The six unused videos listed here when this audit was written were removed from the repository and from `extraResources` in the cleanup of 22 Dec 2026 (PROV-09). |
 
-Size: the last Windows installer measured was 893 MB (3 Dec 2026, `docs/OPEN_QUESTIONS.md` item 5). The current size is not known; no installer was built from the current code.
+Size: the last Windows installer measured was 893 MB (3 Dec 2026, `docs/history/OPEN_QUESTIONS.md` item 5). The current size is not known; no installer was built from the current code.
 
 ## 3. What the first start downloads
 
@@ -42,7 +42,7 @@ What a customer still has to get on their own:
 
 | Thing | Why | Who gets it |
 |---|---|---|
-| A Google account and internet at first start | Sign-in is required before the main screen (owner decision, 9 Dec 2026; `electron/main.js` line 1348). The Google sign-in app is in "Testing" mode, so only listed test users can sign in (`docs/PARITY.md` line 13). | Owner must publish the Google sign-in app (needs a home page and a privacy policy). |
+| A Google account and internet at first start | Sign-in is required before the main screen (owner decision, 9 Dec 2026; `electron/main.js` line 1348). The Google sign-in app is in "Testing" mode, so only listed test users can sign in (`docs/history/PARITY.md` line 13). | Owner must publish the Google sign-in app (needs a home page and a privacy policy). |
 | A model key (Gemini, Claude, OpenRouter, Groq) or a local Ollama | The assistant brings no model of its own. | The customer. |
 | Ollama and its models (optional) | For local-only use. | The customer installs Ollama and pulls models. |
 | The People speaker model | Not in the installer until the owner and a lawyer decide (LIC-16 to LIC-22). | Today only a developer, with `tools/fetch-offline-models.js --speaker`. |
@@ -55,7 +55,7 @@ Only what a dated record in the repository shows. "From source" means `pnpm star
 
 | System | From source | Packaged app | Installer on a clean PC | Upgrade | Uninstall | Record |
 |---|---|---|---|---|---|---|
-| Windows 11 (the owner's development PC) | PASS (many runs; last smoke runs 8-9 Dec and later work) | PASS on 2 Dec 2026 for that build only (`docs/PRODUCTION_READINESS.md`, "Packaged app starts"). Not repeated for any later code. | BLOCKED (never done, CA-03) | BLOCKED (never done) | BLOCKED (never done, CA-15) | `PRODUCTION_READINESS.md`, `PLATFORM_COMPATIBILITY_MATRIX.md` row "Installer / package" |
+| Windows 11 (the owner's development PC) | PASS (many runs; last smoke runs 8-9 Dec and later work) | PASS on 2 Dec 2026 for that build only (`docs/history/PRODUCTION_READINESS.md`, "Packaged app starts"). Not repeated for any later code. | BLOCKED (never done, CA-03) | BLOCKED (never done) | BLOCKED (never done, CA-15) | `docs/history/PRODUCTION_READINESS.md`, `PLATFORM_COMPATIBILITY_MATRIX.md` row "Installer / package" |
 | Windows 10 | BLOCKED (no record) | BLOCKED | BLOCKED | BLOCKED | BLOCKED | none |
 | Ubuntu 26.04, GNOME on Wayland (office test PC) | PASS for the runs of 3 Dec and 13 Dec 2026, at old commits (`docs/CROSS_PLATFORM_TESTING.md` section 9) | BLOCKED (no record) | BLOCKED | BLOCKED | BLOCKED | `CROSS_PLATFORM_TESTING.md` section 9 |
 | Pop!_OS 26.04, COSMIC on Wayland (home PC) | PASS (16 Dec 2026, branch `linux-production`) | PASS for the built `.deb` / `.tar.gz` contents: the packaged app ran idle and the read-only resources worked (`docs/LINUX_SUPPORT.md` section 10) | SIMULATED: `apt-get install --simulate` only; the `.deb` was not installed | BLOCKED | BLOCKED | `LINUX_SUPPORT.md` section 10 |
@@ -112,17 +112,17 @@ Read from code (E9). Never seen on a real uninstall.
 
 | ID | Severity | Finding | Evidence | Fix | Owner decision? |
 |---|---|---|---|---|---|
-| INS-01 | High (release) | No installer has been built from the current code, and none has ever been tried on a clean PC, upgraded or uninstalled. The last packaged Windows run was 2 Dec 2026. | E11; `PRODUCTION_READINESS.md`; `CUSTOMER_AUDIT.md` CA-03, CA-15 | Build `pnpm dist` from a clean checkout, run `pnpm package:check`, then install, upgrade and uninstall on a second PC or a fresh Windows user, and write the record. | No (needs a second PC and a person) |
-| INS-02 | High (release) | A customer cannot get past the first screen: sign-in is required, and the Google sign-in app is in Testing mode, so only listed test users can sign in. | `electron/main.js` line 1348; `docs/PARITY.md` line 13 | Owner publishes the Google sign-in app (home page and privacy policy needed), or decides sign-in is optional for customers. | Yes |
+| INS-01 | High (release) | No installer has been built from the current code, and none has ever been tried on a clean PC, upgraded or uninstalled. The last packaged Windows run was 2 Dec 2026. | E11; `docs/history/PRODUCTION_READINESS.md`; `docs/history/CUSTOMER_AUDIT.md` CA-03, CA-15 | Build `pnpm dist` from a clean checkout, run `pnpm package:check`, then install, upgrade and uninstall on a second PC or a fresh Windows user, and write the record. | No (needs a second PC and a person) |
+| INS-02 | High (release) | A customer cannot get past the first screen: sign-in is required, and the Google sign-in app is in Testing mode, so only listed test users can sign in. | `electron/main.js` line 1348; `docs/history/PARITY.md` line 13 | Owner publishes the Google sign-in app (home page and privacy policy needed), or decides sign-in is optional for customers. | Yes |
 | INS-03 | Medium | Uninstall leaves scheduled reminder tasks and the "start with Windows" value pointing at a program that is gone. | E9; `os-reminders.js`; `launch-at-login.js`; no `installer.nsh` | Add an uninstall step (NSIS `customUnInstall`) that removes `\Jarvis\reminder-*` and the Run value; Linux `.deb` `postrm` cannot reach user folders, so document it. | No |
 | INS-04 | Low | The old `%APPDATA%\axe` profile is copied, not moved, so a second copy of the settings and the encrypted keys stays on the PC for ever. | `electron/main.js` lines 93-96 | After a successful copy, remove the old folder or tell the user. Behind a flag, as a new behaviour. | No |
 | INS-05 | Low | The brain's reminders live in `<home>\.claude\scheduled_tasks.json`, the folder a developer's own Claude Code uses, and outside the app's profile, so they survive an uninstall and could mix with the user's own tool. | `voice-reminders.js` line 25 and its header comment | Check whether the brain's harness can keep that file under the app's own `voice-beta-agent` home. | No |
 | INS-06 | Medium | On the build PC, `tools/setup-runtimes.js` links the bundled Python to whatever `uv python find 3.11` answers. On 19 Dec 2026 that answer was a development venv. The link was not remade only because one already existed. On a fresh build PC with a venv active, the installer could ship a venv's `Scripts` folder in place of a full Python, and `prepare-dist` would not notice (it only checks that `python.exe` exists). | E10; `tools/setup-runtimes.js` lines 127-145; `tools/prepare-dist.js` line 20 | Ask uv for a managed interpreter only (`--managed-python` or `--system`), or check that the linked folder has `Lib/` and no `pyvenv.cfg`. | No |
 | INS-07 | Medium | The computer-control runtime is installed from `jarvis-computer/requirements.txt`, which has 14 open `>=` ranges, not from its lock file. A runtime rebuilt on another day can differ from what was tested and from the SBOM. | `tools/setup-runtimes.js` line 169; `grep -c ">=" jarvis-computer/requirements.txt` = 14 | Install from `requirements.lock.txt` (with hashes). | No |
-| INS-08 | Low | `electron-updater` ships in the app but no code loads it. | E8 | Remove it from `dependencies`, or keep it and say why. | No |
+| INS-08 | Low | **Fixed (cleanup, 22 Dec 2026).** `electron-updater` shipped in the app but no code loaded it. It was removed from `package.json` (`docs/qa/CODE_CLEANUP_REPORT.md` SHIP-05). | E8 | Done. A future updater must go through `electron/update-signature.js`. | No |
 | INS-09 | Low | The Linux `.tar.gz` declares no dependencies, so on a PC without them the app starts and features fail with no clear message (the `diag:linux` tool exists but is a developer command). | `electron-builder.yml` `linux.target` | Point to `pnpm diag:linux` (or an in-app check) in the customer docs. | No |
-| INS-10 | Low | Engine test folders, and on the build PC a `.pytest_cache`, ship inside the installer. | `electron-builder.yml` `extraResources` filters; `tools/check-package.js` reports tests without failing; E9 | Add `!**/tests/**` and `!**/.pytest_cache/**` to the two filters after checking no runtime code reads them. | No |
-| INS-11 | Low | The Windows installer is unsigned; SmartScreen will warn. | `PRODUCTION_READINESS.md` "Code signing" | Buy a code-signing certificate (an EV or OV certificate, or Azure Trusted Signing). | Yes (cost) |
+| INS-10 | Low | **Fixed (cleanup, 22 Dec 2026).** Engine test folders, and on the build PC a `.pytest_cache`, shipped inside the installer. The two `extraResources` filters now leave out `tests/**`, `**/.pytest_cache/**` and `requirements*.txt` (no runtime code reads them), and `tools/check-package.js` now fails a build that ships them (`tests/node/ci-config.test.js`). | `electron-builder.yml` `extraResources` filters; `tools/check-package.js`; E9 | Done. Confirm with `pnpm package:check` on the first real build (INS-01). | No |
+| INS-11 | Low | The Windows installer is unsigned; SmartScreen will warn. | `docs/history/PRODUCTION_READINESS.md` "Code signing" | Buy a code-signing certificate (an EV or OV certificate, or Azure Trusted Signing). | Yes (cost) |
 
 ## 8. What was not done
 

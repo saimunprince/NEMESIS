@@ -1,8 +1,10 @@
 # Arduino and sensors: plan
 
-Status: **plan only, written 19 Dec 2026. Nothing is built.** The owner said "plan kore rakho, pore
-kaj suru korbe": work starts after the desktop agent's wave 2 and the Roamies ideas are merged. Each
-item will be behind its own setting, off by default, until the owner has tried it.
+Status: written 19 Dec 2026 as a plan (the owner: "plan kore rakho, pore kaj suru korbe"). **Built**
+as A1-A6 in `136bd50` (merged to `main`): `electron/services/boards/`, the sketch in
+`hardware/arduino/jarvis_board/jarvis_board.ino`, the engine side `jarvis-voice/jarvis_voice/boards.py`
+and Settings > Devices > Boards. Off by default; not tried with a real board. Sections 2 and 6 below
+are the state before the build, kept as the plan was written.
 
 ## 1. What the user gets
 

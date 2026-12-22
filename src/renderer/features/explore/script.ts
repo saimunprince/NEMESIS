@@ -2,9 +2,8 @@
  * The Explore tour's script: six chapters, each a few stops. Every stop points at a real control of
  * this interface and says only what that control does today.
  *
- * `clip` names a line the classic interface ships as a recording
- * (dist/tour/voice/<character>-<clip>.mp3). A stop has one only where the recorded words are also
- * true here; the rest are read as text.
+ * `clip` names a line the app ships as a recording (dist/tour/voice/<character>-<clip>.mp3). A stop
+ * has one only where the recorded words are also true here; the rest are read as text.
  */
 export type ChapterId = 'talk' | 'modes' | 'yours' | 'screen' | 'always' | 'help';
 
@@ -62,7 +61,7 @@ export function readingMs(text: string): number {
   return Math.min(12_000, Math.max(4_000, words * 420));
 }
 
-/** Characters the classic interface recorded tour lines for, by engine id. */
+/** Characters with recorded tour lines, by engine id. */
 const RECORDED: ReadonlySet<string> = new Set(['male_jarvis']);
 
 export type VoiceReason = 'ok' | 'character' | 'language' | 'live';

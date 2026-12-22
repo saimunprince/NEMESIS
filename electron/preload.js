@@ -1,4 +1,4 @@
-const { contextBridge, ipcRenderer, webFrame } = require('electron');
+const { contextBridge, ipcRenderer } = require('electron');
 
 // ── SECURITY: renderer -> main ka darwaza ab allowlisted hai ────────────────
 //
@@ -13,10 +13,9 @@ const { contextBridge, ipcRenderer, webFrame } = require('electron');
 //      (wohi shakl jo Electron "No handler registered" par deta hai), taake
 //      purane call-sites ka catch waise hi chale.
 //
-// Ye list HAATH SE MAT LIKHO. `npm run ipc:allowlist` electron/ ko scan kar ke
-// (ipcMain.handle / ipcMain.on / refuseKeyWrite) block dobara banata hai, aur
-// `npm run ipc:check` batata hai ke renderer koi aisa channel to nahi bula
-// raha jo list mein nahi. Build (build-production.js) check khud chalata hai.
+// Channel jodo ya hatao to handler, ye list, src/renderer/types/ipc.ts aur
+// docs/IPC_CHANNELS.md saath badlo. `pnpm ipc:check` (tools/check-ipc.js)
+// batata hai ke list ka har channel handle hota hai aur har handler list mein hai.
 //
 // Renderer -> main ke `on()` (main -> renderer events) par pehra nahi hai:
 // sunna koi ikhtiyar nahi deta.
@@ -33,7 +32,6 @@ const INVOKE_CHANNELS = new Set([
     'ask-overlay:page',
     'ask-relay:answer',
     'auth-get-profile',
-    'auth-get-stored',
     'awareness:configure',
     'awareness:log',
     'awareness:screenshot',
@@ -46,7 +44,6 @@ const INVOKE_CHANNELS = new Set([
     'boards:set-home',
     'boards:status',
     'boards:update',
-    'browser:automation-status',
     'browser:permission-answer',
     'browser:permission-pending',
     'browser:permissions',
@@ -70,9 +67,7 @@ const INVOKE_CHANNELS = new Set([
     'browser:overlay',
     'browser:release',
     'browser:reload',
-    'browser:reorder-tabs',
     'browser:restore',
-    'browser:screenshot',
     'browser:set-view',
     'browser:settings-get',
     'browser:settings-set',
@@ -133,7 +128,6 @@ const INVOKE_CHANNELS = new Set([
     'file-memory:read',
     'file-memory:save',
     'geo:forget',
-    'geo:geocode',
     'geo:location-delete',
     'geo:location-save',
     'geo:locations',
@@ -157,9 +151,7 @@ const INVOKE_CHANNELS = new Set([
     'gesture:start',
     'gesture:stop',
     'get-app-version',
-    'get-gemini-token',
     'get-info-panel-data',
-    'get-openrouter-token',
     'get-wake-word-enabled',
     'heard:summary',
     'home:action',
@@ -241,8 +233,6 @@ const INVOKE_CHANNELS = new Set([
     'meeting:status',
     'meeting:stop',
     'memory:detail',
-    'memory:entities',
-    'memory:entity',
     'memory:export',
     'memory:import',
     'memory:follow-up',
@@ -280,7 +270,6 @@ const INVOKE_CHANNELS = new Set([
     'notify:set-settings',
     'open-external-link',
     'open-info-panel',
-    'open-neural-browser',
     'payment-claim-status',
     'payment-claim-submit',
     'pick-and-read-files',
@@ -296,7 +285,6 @@ const INVOKE_CHANNELS = new Set([
     'presence:snapshot',
     'presence:wallpaper-ready',
     'ptt:get-state',
-    'ptt:recording',
     'ptt:set-prefs',
     'context-reminders:add',
     'context-reminders:delete',
@@ -472,14 +460,6 @@ const JARVIS_CONFIG = (() => { try { return ipcRenderer.sendSync('app-config:syn
 contextBridge.exposeInMainWorld('jarvisConfig', Object.freeze({ ...JARVIS_CONFIG }));
 
 contextBridge.exposeInMainWorld('electronAPI', {
-    // ... existing apis ...
-    onUpdateLog: (callback) => ipcRenderer.on('update-log', (_event, value) => callback(value)),
-    // ... existing apis ...
-    setZoomFactor: (factor) => webFrame.setZoomFactor(factor),
-    getZoomFactor: () => webFrame.getZoomFactor(),
-    // Start with Windows: ye window PC start par chupchaap uthi (main.js RENDERER_QUIET_ARG).
-    // Sync chahiye — boot ki awaaz pehle hi render par bajti hai. Baad ki halat 'startup:launch' event se.
-    launch: { quiet: (() => { try { return process.argv.includes('--jarvis-quiet-launch'); } catch { return false; } })() },
     invoke: (channel, ...args) =>
         isAllowed(channel) ? ipcRenderer.invoke(channel, ...args) : Promise.reject(blocked('invoke', channel)),
     send: (channel, ...args) => {
@@ -491,11 +471,5 @@ contextBridge.exposeInMainWorld('electronAPI', {
         const subscription = (_event, ...args) => callback(...args);
         ipcRenderer.on(channel, subscription);
         return () => ipcRenderer.removeListener(channel, subscription);
-    },
-    // Auto-update APIs
-    onUpdateStatus: (callback) => {
-        const subscription = (_event, data) => callback(data);
-        ipcRenderer.on('update-status', subscription);
-        return () => ipcRenderer.removeListener('update-status', subscription);
     },
 });

@@ -165,4 +165,4 @@ function createSupervisor({
   return { started, exited, stop, reset, dispose, status, get state() { return state; } };
 }
 
-module.exports = { createSupervisor, SUPERVISOR_DEFAULTS: DEFAULTS };
+module.exports = { createSupervisor };

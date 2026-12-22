@@ -81,11 +81,11 @@ const RULES = {
     return entry(IMPLEMENTED, 'The desktop ScreenSaver signal through gdbus (linux-session-lock.js); GNOME and freedesktop names only.');
   },
 
-  // desktop-manager.js through wayland-robot.js loadRobot().
+  // gesture-control.js and quick-actions.js through wayland-robot.js loadRobot().
   // With backend probes (backends.js), a missing route found on the machine overrides the answer
   // read from the session type alone; without them the answer is as before.
   'input.desktop'({ desc, exists, backends }) {
-    if (desc.os === 'windows') return entry(IMPLEMENTED, 'robotjs (desktop-manager.js).');
+    if (desc.os === 'windows') return entry(IMPLEMENTED, 'robotjs (gesture-control.js, quick-actions.js).');
     if (desc.os === 'macos') {
       if (macPermission(backends, 'accessibility') === 'granted') return entry(IMPLEMENTED, 'robotjs; the Accessibility permission is granted (read with systemPreferences); never run on a Mac.');
       return entry(PERMISSION, 'robotjs needs the Accessibility permission; never run on a Mac.', 'Allow Jarvis in System Settings > Privacy & Security > Accessibility.');
@@ -98,7 +98,7 @@ const RULES = {
     if (desc.environment === 'linux-wayland-portal') {
       if (!exists('/usr/bin/python3')) return entry(DEPENDENCY, 'Wayland input runs a helper on /usr/bin/python3, which is missing.', 'Install python3 and python3-gi.');
       if (probe && !probe.success) return lowered(probe, 'The input probe found no RemoteDesktop portal route on this machine.');
-      return entry(PERMISSION, 'The RemoteDesktop portal, one session shared by the app, the engine and the computer sidecar (linux_screen_helper.py); the desktop asks once for consent.', 'Allow remote control when the desktop asks.');
+      return entry(PERMISSION, 'The RemoteDesktop portal, one session shared by the app and the engine (linux_screen_helper.py); the desktop asks once for consent.', 'Allow remote control when the desktop asks.');
     }
     if (desc.environment === 'linux-wayland-wlroots') return entry(PENDING, 'No input backend for wlroots compositors yet (virtual pointer or ydotool).');
     return entry(PENDING, 'No input backend for this session.');
@@ -115,13 +115,13 @@ const RULES = {
       if (!exists('/usr/bin/python3')) return entry(DEPENDENCY, 'The portal screenshot runs a helper on /usr/bin/python3, which is missing.', 'Install python3 and python3-gi.');
       const probe = probed(backends, 'capture');
       if (probe && !probe.success) return lowered(probe, 'The capture probe found no working screenshot route on this machine.');
-      if (probe && probe.result?.route === 'x11-tool') return entry(PARTIAL, 'No Screenshot portal: only the computer-use sidecar\'s X11 tools can take a picture; the Jarvis screenshot tool cannot.', 'Install xdg-desktop-portal and the backend for this desktop.');
+      if (probe && probe.result?.route === 'x11-tool') return entry(PARTIAL, 'No Screenshot portal: only X11 screenshot tools were found, which the Jarvis screenshot tool falls back to (screenshot-desktop); on Wayland they see XWayland windows only.', 'Install xdg-desktop-portal and the backend for this desktop.');
       return entry(IMPLEMENTED, 'The desktop Screenshot portal (linux-desktop.js); the whole desktop in one picture.');
     }
     return entry(PENDING, 'No screen capture for this session.');
   },
 
-  // The stop keys are Electron globalShortcut registrations (computer-manager.js emergency stop,
+  // The stop keys are Electron globalShortcut registrations (emergency-stop.js stop key,
   // gesture-control.js stop key); push-to-talk on Linux has its own GlobalShortcuts portal helper
   // (push-to-talk.js, portal_shortcut.py). On Wayland a key binds only through the GlobalShortcuts
   // portal; whether Chromium's own registration reaches it on each desktop is open (EL-04), so a

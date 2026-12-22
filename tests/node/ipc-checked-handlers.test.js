@@ -99,20 +99,16 @@ test('pick-and-read-files: at most 5 files, a bad file is skipped, data only whe
   electronStub.BrowserWindow.fromWebContents = (sender) => (sender === defaultSender ? win : null);
   electronStub.dialog.showOpenDialog = async (...args) => { seen.push(args); return { canceled: false, filePaths: picked }; };
   try {
-    // The chat box (anyType false): the classic Gemini Live page sends every file's bytes to the model.
-    const classic = await invoke('pick-and-read-files', { anyType: false });
+    // The chat box: the brain opens files by path, so only pictures are read (preview / staging).
+    const files = await invoke('pick-and-read-files');
     assert.strictEqual(seen[0][0], win, 'the dialog belongs to the asking window');
     assert.deepStrictEqual(seen[0][1].properties, ['openFile', 'multiSelections']);
-    assert.deepStrictEqual(classic.map((f) => f.name), ['a.png', 'b.txt', 'c.pdf', 'd.jpg'], 'first five picked, the missing one skipped');
-    assert.deepStrictEqual(classic[0], { name: 'a.png', data: Buffer.from('PNG').toString('base64'), mimeType: 'image/png', path: picked[0] });
-    assert.strictEqual(classic[1].data, Buffer.from('hello').toString('base64'));
-
-    // Jarvis Voice (anyType true) opens files by path: only pictures are read (preview / staging).
-    const voice = await invoke('pick-and-read-files', { anyType: true });
-    assert.deepStrictEqual(voice.map((f) => [f.name, f.data]), [
+    assert.deepStrictEqual(files.map((f) => f.name), ['a.png', 'b.txt', 'c.pdf', 'd.jpg'], 'first five picked, the missing one skipped');
+    assert.deepStrictEqual(files[0], { name: 'a.png', data: Buffer.from('PNG').toString('base64'), mimeType: 'image/png', path: picked[0] });
+    assert.deepStrictEqual(files.map((f) => [f.name, f.data]), [
       ['a.png', Buffer.from('PNG').toString('base64')], ['b.txt', ''], ['c.pdf', ''], ['d.jpg', Buffer.from('JPG').toString('base64')],
     ]);
-    assert.deepStrictEqual(voice.map((f) => f.path), [picked[0], picked[2], picked[3], picked[4]]);
+    assert.deepStrictEqual(files.map((f) => f.path), [picked[0], picked[2], picked[3], picked[4]]);
 
     // No window for the sender: the dialog still opens, without a parent.
     seen.length = 0;

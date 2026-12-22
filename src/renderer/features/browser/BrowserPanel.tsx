@@ -98,7 +98,7 @@ export function BrowserPanel({ workspaceId = null, visible = true, initialUrl = 
       case 'blocked': case 'popup-refused':
         setNotice(message(e.code || e.reason, e.message));
         break;
-      case 'takeover': case 'automation': case 'restored': case 'reordered':
+      case 'takeover': case 'automation': case 'restored':
         void refresh();
         break;
       case 'permission':

@@ -19,9 +19,10 @@
 //  window (UpdateLayeredWindow + WDA_EXCLUDEFROMCAPTURE) screenshot mein bilkul
 //  nahi aata. Isi liye tasveer Python banata hai; yahan sirf state hai.
 //
-//  Ye class state ki maalik hai: manager ke events ek chhote reducer se guzar
+//  Ye class state ki maalik hai: engine ke screen events (voice-beta/screen.js)
+//  ek chhote reducer se guzar
 //  kar poora snapshot Python ko jata hai (`{"cmd":"state"}`). Python ka
-//  `{"event":"stop"}` manager.stop() tak pohnchta hai: HUD par koi Stop button
+//  `{"event":"stop"}` onStop (main.js: emergency stop) tak pohnchta hai: HUD par koi Stop button
 //  nahi, ye user ke ASLI keyboard ka Esc hai (jarvis-computer/esc_guard.py —
 //  agent ka apna dabaya hua Esc nahi ginta). Hook HUD ke process mein is liye
 //  hai ke "HUD dikh raha hai" aur "Esc rokta hai" hamesha ek saath sach hon.
@@ -195,7 +196,7 @@ class ComputerOverlay {
     }
   }
 
-  // ── Events (ComputerManager._broadcast se) ───────────────────────────────
+  // ── Events (voice-beta/screen.js se) ─────────────────────────────────────
 
   event(ev) {
     if (this._destroyed || !ev || !ev.event) return;
@@ -299,7 +300,7 @@ class ComputerOverlay {
         this._scheduleHide();
         break;
       case 'process_exit':
-        // `task_done` pehle aa chuka hota hai (manager _finish se). Agar nahi
+        // `task_done` pehle aa chuka hota hai. Agar nahi
         // aaya — matlab task ke baghair process gira — to bas chhupa do.
         if (s.phase !== 'done' && s.phase !== 'idle') this._hideNow();
         return;
@@ -475,12 +476,11 @@ class ComputerOverlay {
     }
     const launch = this._runtime.resolveLaunch();
     const { python } = launch;
-    const runner = this._runtime.resolveRunnerScript();
-    if (!python || !runner) {
+    const script = this._runtime.resolveOverlayScript();
+    if (!python || !script) {
       if (!this._warned) { this._warned = true; console.warn('[Overlay] Python runtime not found — running without the overlay.'); }
       return;
     }
-    const script = path.join(path.dirname(runner), 'overlay_hud.py');
     let child;
     try {
       child = this._spawn(python, [script], {

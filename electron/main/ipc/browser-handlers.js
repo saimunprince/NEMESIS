@@ -10,13 +10,11 @@
  *   browser:new-tab        { workspaceId?, url?, activate? }        → { ok, tab, activeId }
  *   browser:close-tab      { tabId }                                → { ok, tabId, activeId }
  *   browser:switch-tab     { tabId }                                → { ok, activeId, tab }
- *   browser:reorder-tabs   { workspaceId?, ids[] }                  → { ok, order[] }
  *   browser:navigate       { tabId, input }                         → { ok, tab } (address or search text)
  *   browser:back | browser:forward | browser:reload | browser:stop   { tabId } → { ok, tabId }
  *   browser:find           { tabId, text, forward?, findNext? }     → { ok, requestId } (results: 'find' events)
  *   browser:find-stop      { tabId }                                → { ok }
  *   browser:zoom           { tabId, level? | delta? | reset? }      → { ok, zoom }
- *   browser:screenshot     { tabId }                                → { ok, url, image: { data (base64 PNG), mimeType } }
  *   browser:set-view       { workspaceId?, rect: {x,y,width,height} | null, visible? } → { ok, shown }
  *   browser:overlay        { open, id? }                            → { ok, hidden }
  *   browser:release        { tabId }                                → { ok, userControl: false }
@@ -30,7 +28,6 @@
  *   browser:settings-get   → { ok, settings }
  *   browser:settings-set   { persistProfile?, recordHistory?, downloadsDir?, searchEngine? } → { ok, settings }
  *   browser:clear-data     { history? }                             → { ok, history }
- *   browser:automation-status → { ok, running, tabId, queued }
  *   browser:permission-answer { id, allow }                         → { ok, id, allow } (remembered for the site)
  *   browser:permission-pending { workspaceId? }                     → { ok, asks[] } (questions still open)
  *   browser:permissions    → { ok, permissions: [{ origin, permission, allow, at }] }
@@ -70,7 +67,6 @@ const CHECKS = Object.freeze({
   'browser:new-tab': (a) => ({ workspaceId: wsId(a.workspaceId), url: text(a.url, 'url', 4000), activate: V.boolArg(a.activate, { field: 'activate' }) }),
   'browser:close-tab': (a) => ({ tabId: tabId(a.tabId) }),
   'browser:switch-tab': (a) => ({ tabId: tabId(a.tabId) }),
-  'browser:reorder-tabs': (a) => ({ workspaceId: wsId(a.workspaceId), ids: V.arrayArg(a.ids, { field: 'ids', max: 60 }).map((id, i) => tabId(id, `ids[${i}]`)) }),
   'browser:navigate': (a) => ({ tabId: tabId(a.tabId), input: text(a.input, 'input', 4000, false) }),
   'browser:back': (a) => ({ tabId: tabId(a.tabId) }),
   'browser:forward': (a) => ({ tabId: tabId(a.tabId) }),
@@ -84,7 +80,6 @@ const CHECKS = Object.freeze({
     delta: V.numberArg(a.delta, { field: 'delta', min: -2, max: 2, optional: true }),
     reset: V.boolArg(a.reset, { field: 'reset' }),
   }),
-  'browser:screenshot': (a) => ({ tabId: tabId(a.tabId) }),
   'browser:set-view': (a) => ({ workspaceId: wsId(a.workspaceId), rect: rectArg(a.rect), visible: V.boolArg(a.visible, { field: 'visible' }) }),
   'browser:overlay': (a) => ({ open: V.boolArg(a.open, { field: 'open', optional: false }), id: V.stringArg(a.id, { field: 'id', max: 40, pattern: OVERLAY_ID, optional: true }) }),
   'browser:release': (a) => ({ tabId: tabId(a.tabId) }),
@@ -108,7 +103,6 @@ const CHECKS = Object.freeze({
     searchEngine: V.enumArg(a.searchEngine, ['duckduckgo', 'google', 'bing'], { field: 'searchEngine', optional: true }),
   }),
   'browser:clear-data': (a) => ({ history: V.boolArg(a.history, { field: 'history' }) }),
-  'browser:automation-status': () => ({}),
   'browser:permission-answer': (a) => ({ id: V.stringArg(a.id, { field: 'id', max: 14, pattern: ASK_ID }), allow: V.boolArg(a.allow, { field: 'allow', optional: false }) }),
   'browser:permission-pending': (a) => ({ workspaceId: wsId(a.workspaceId) }),
   'browser:permissions': () => ({}),
@@ -120,14 +114,13 @@ const CHANNELS = Object.freeze(Object.keys(CHECKS));
 const compact = (o) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined));
 
 /** Channel → what it does with the clean arguments. */
-function act(channel, c, a, { settings, automation }) {
+function act(channel, c, a, { settings }) {
   switch (channel) {
     case 'browser:list': return c.list(a);
     case 'browser:restore': return c.restore(a);
     case 'browser:new-tab': return c.newTab(a);
     case 'browser:close-tab': return c.closeTab(a);
     case 'browser:switch-tab': return c.switchTab(a);
-    case 'browser:reorder-tabs': return c.reorderTabs(a);
     case 'browser:navigate': return c.navigate(a);
     case 'browser:back': return c.back(a);
     case 'browser:forward': return c.forward(a);
@@ -136,7 +129,6 @@ function act(channel, c, a, { settings, automation }) {
     case 'browser:find': return c.find(a);
     case 'browser:find-stop': return c.stopFind(a);
     case 'browser:zoom': return c.zoom(a);
-    case 'browser:screenshot': return c.screenshot(a);
     case 'browser:set-view': return c.setView(a);
     case 'browser:overlay': return c.setOverlay(a);
     case 'browser:release': return c.release(a);
@@ -154,7 +146,6 @@ function act(channel, c, a, { settings, automation }) {
     case 'browser:permission-pending': return c.permissions.pending(a);
     case 'browser:permissions': return c.permissions.list();
     case 'browser:permission-revoke': return c.permissions.revoke(a);
-    case 'browser:automation-status': return { ok: true, ...(automation ? automation.status() : { running: false, tabId: null, queued: 0 }) };
     default: return { ok: false, code: 'bad_request' };
   }
 }
@@ -163,11 +154,10 @@ function act(channel, c, a, { settings, automation }) {
  * @param {object} o
  * @param {() => any} o.getController          the browser controller
  * @param {{ get: Function, set: Function }} [o.settings]   services/browser/settings.js
- * @param {() => any} [o.getAutomation]        services/browser/automation.js
  * @param {() => boolean} [o.isLocked]         Face Lock or signed out
  * @param {() => any} [o.getWindow]            the main window: the only sender served, and where events go
  */
-function registerBrowser({ getController, settings = null, getAutomation = () => null, isLocked = () => false, getWindow = () => null, ipcMain = electronIpcMain, log = console } = {}) {
+function registerBrowser({ getController, settings = null, isLocked = () => false, getWindow = () => null, ipcMain = electronIpcMain, log = console } = {}) {
   const locked = () => { try { return Boolean(isLocked()); } catch { return true; } };
   const failed = (err) => {
     log.warn?.(`[Browser] handler failed: ${err && err.message ? err.message : err}`);
@@ -191,9 +181,7 @@ function registerBrowser({ getController, settings = null, getAutomation = () =>
       if (channel === 'browser:set-view' || channel === 'browser:overlay') c.setView({ workspaceId: null, rect: null, visible: false });
       return { ok: false, code: 'locked' };
     }
-    let automation = null;
-    try { automation = getAutomation(); } catch { automation = null; }
-    return act(channel, c, args, { settings, automation });
+    return act(channel, c, args, { settings });
   }, bad, failed);
 
   // Written out one by one: tools/check-ipc.js finds handlers by their literal channel name.
@@ -202,7 +190,6 @@ function registerBrowser({ getController, settings = null, getAutomation = () =>
   ipcMain.handle('browser:new-tab', run('browser:new-tab'));
   ipcMain.handle('browser:close-tab', run('browser:close-tab'));
   ipcMain.handle('browser:switch-tab', run('browser:switch-tab'));
-  ipcMain.handle('browser:reorder-tabs', run('browser:reorder-tabs'));
   ipcMain.handle('browser:navigate', run('browser:navigate'));
   ipcMain.handle('browser:back', run('browser:back'));
   ipcMain.handle('browser:forward', run('browser:forward'));
@@ -211,7 +198,6 @@ function registerBrowser({ getController, settings = null, getAutomation = () =>
   ipcMain.handle('browser:find', run('browser:find'));
   ipcMain.handle('browser:find-stop', run('browser:find-stop'));
   ipcMain.handle('browser:zoom', run('browser:zoom'));
-  ipcMain.handle('browser:screenshot', run('browser:screenshot'));
   ipcMain.handle('browser:set-view', run('browser:set-view'));
   ipcMain.handle('browser:overlay', run('browser:overlay'));
   ipcMain.handle('browser:release', run('browser:release'));
@@ -225,7 +211,6 @@ function registerBrowser({ getController, settings = null, getAutomation = () =>
   ipcMain.handle('browser:settings-get', run('browser:settings-get'));
   ipcMain.handle('browser:settings-set', run('browser:settings-set'));
   ipcMain.handle('browser:clear-data', run('browser:clear-data'));
-  ipcMain.handle('browser:automation-status', run('browser:automation-status'));
   ipcMain.handle('browser:permission-answer', run('browser:permission-answer'));
   ipcMain.handle('browser:permission-pending', run('browser:permission-pending'));
   ipcMain.handle('browser:permissions', run('browser:permissions'));

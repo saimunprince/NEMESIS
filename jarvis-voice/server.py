@@ -1,7 +1,7 @@
 """Jarvis Voice engine ka darwaza — dono voice assistants ka kaam karne wala dimagh yahin hai.
 
-New voice ki poori baat-cheet (WebRTC, /api/offer) aur Classic voice ka kaam
-(/work/*, Gemini Live ke `agent_task` se) — dono ek hi Claude Agent SDK dimagh
+New voice ki poori baat-cheet (WebRTC, /api/offer) aur classic lane ka likha hua
+kaam (/work/*, work desk) — dono ek hi Claude Agent SDK dimagh
 (jarvis_voice/agent.py) par.
 
 App (electron/services/voice-beta-manager.js) ise chalati hai jab user Beta
@@ -105,7 +105,7 @@ from pipecat.transports.smallwebrtc.request_handler import (  # noqa: E402
     SmallWebRTCRequestHandler,
 )
 
-from jarvis_voice import __version__, approval, gemini_relay, hands, pipeline, providers, receipts, soul, speed, visual, work, world  # noqa: E402
+from jarvis_voice import __version__, approval, gemini_relay, pipeline, providers, receipts, soul, speed, visual, work, world  # noqa: E402
 from jarvis_voice.config import (  # noqa: E402
     ConfigError,
     Settings,
@@ -608,18 +608,6 @@ async def speaker_embed(request: Request):
     return await asyncio.to_thread(speaker.embed, pcm, rate, min_speech_secs=2.0)
 
 
-@app.post("/beta/mouse")
-async def mouse(request: Request):
-    """App ki khabar: Jarvis ka doosra computer agent mouse chala raha hai / chhor chuka (hands.py)."""
-    try:
-        body = await request.json()
-    except ValueError:
-        return refuse(400, "bad_request", "the JSON could not be read")
-    busy = bool(body.get("busy")) if isinstance(body, dict) else False
-    hands.set_mouse_taken(busy)
-    return {"ok": True, "busy": busy}
-
-
 @app.post("/beta/cue")
 async def cue(request: Request):
     """Awareness (app) ka ishara: Jarvis khud pehle bole — wohi jo Standard voice ko jata hai."""
@@ -751,9 +739,9 @@ async def turn(request: Request):
     return result
 
 
-# ── Classic voice ka kaam (work.py): wohi Claude Code dimagh, text mein ──────
+# ── Work desk (work.py): classic lane ka likha hua kaam, wohi Claude Code dimagh, text mein ──
 #
-# Gemini Live (Classic) `agent_task` se kaam deta hai; app (main process) yahan
+# Page likha hua kaam deta hai; app (main process) yahan
 # bhejti hai. Natija stdout ki "work" khabron mein aata hai (host.emit) — jawab
 # mein sirf "shuru hua / chalte kaam mein gaya".
 
@@ -796,14 +784,6 @@ async def _desk_of(request: Request) -> str:
 async def work_stop(request: Request):
     try:
         return {"ok": True, "stopped": await work.stop(await _desk_of(request))}
-    except ConfigError as error:
-        return refuse(400, error.code, str(error))
-
-
-@app.post("/work/close")
-async def work_close(request: Request):
-    try:
-        return {"ok": True, "closed": await work.close(await _desk_of(request))}
     except ConfigError as error:
         return refuse(400, error.code, str(error))
 

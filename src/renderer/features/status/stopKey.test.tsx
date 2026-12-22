@@ -19,8 +19,8 @@ describe('the emergency stop key on the Status page (plan I9)', () => {
   afterEach(() => setLanguage('en'));
 
   it('registered: says so, with who holds it', () => {
-    const view = stopKeyView(stop({ wanted: true, registered: true, holders: ['engine-screen', 'sidecar'] }));
-    expect(view).toMatchObject({ state: 'registered', tone: 'good', label: 'Registered', detail: 'Ctrl+Alt+Esc stops everything.', heldFor: 'Held for: screen control, the computer helper', last: '', failed: 0 });
+    const view = stopKeyView(stop({ wanted: true, registered: true, holders: ['engine-screen', 'teach'] }));
+    expect(view).toMatchObject({ state: 'registered', tone: 'good', label: 'Registered', detail: 'Ctrl+Alt+Esc stops everything.', heldFor: 'Held for: screen control, teach by showing', last: '', failed: 0 });
   });
 
   it('taken: the app wants the key and the system refused it', () => {
@@ -64,7 +64,7 @@ describe('the emergency stop key on the Status page (plan I9)', () => {
   });
 
   const page = async (emergencyStop: EmergencyStopStatus | null | undefined) => {
-    const answers = { 'sidecars:status': { ok: true, sidecars: [{ name: 'computer', state: 'running', restarts: 0 }], ...(emergencyStop === undefined ? {} : { emergencyStop }) } };
+    const answers = { 'sidecars:status': { ok: true, sidecars: [{ name: 'voice-engine', state: 'running', restarts: 0 }], ...(emergencyStop === undefined ? {} : { emergencyStop }) } };
     render(<StatusPage ipc={createIpcClient(fakeBridge(answers).bridge)} onClose={() => {}} />);
     await settle();
     return document.querySelector('[data-stop-key]');

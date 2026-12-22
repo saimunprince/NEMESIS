@@ -11,16 +11,15 @@ const { createStaticHandler } = require('../../electron/services/static-server')
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jv-static-'));
 const dist = path.join(dir, 'dist');
-const media = path.join(dir, 'videos');
-fs.mkdirSync(dist);
-fs.mkdirSync(media);
+const media = path.join(dist, 'tour');
+fs.mkdirSync(media, { recursive: true });
 fs.writeFileSync(path.join(dist, 'index.html'), '<html></html>');
-fs.writeFileSync(path.join(media, 'clip.mp4'), '0123456789');
+fs.writeFileSync(path.join(media, 'clip.mp3'), '0123456789');
 
 let server;
 let base;
 test.before(async () => {
-  server = http.createServer(createStaticHandler({ distPath: dist, getMediaDir: () => media }));
+  server = http.createServer(createStaticHandler({ distPath: dist }));
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   base = `http://127.0.0.1:${server.address().port}`;
 });
@@ -31,7 +30,7 @@ test.after(() => {
 
 function get(range) {
   return new Promise((resolve, reject) => {
-    http.get(`${base}/videos/clip.mp4`, { headers: range === undefined ? {} : { Range: range } }, (res) => {
+    http.get(`${base}/tour/clip.mp3`, { headers: range === undefined ? {} : { Range: range } }, (res) => {
       let body = '';
       res.setEncoding('utf8');
       res.on('data', (chunk) => { body += chunk; });
@@ -64,11 +63,11 @@ test('a malformed or unsatisfiable range is 416 with the size, and the server st
 });
 
 test('a media file that cannot be read after the stat ends that response, and the server stays up', { timeout: 5000, skip: (process.platform === 'win32' && 'chmod 000 does not lock a file on Windows') || (process.getuid?.() === 0 && 'root reads any file') }, async () => {
-  const locked = path.join(media, 'locked.mp4');
+  const locked = path.join(media, 'locked.mp3');
   fs.writeFileSync(locked, '0123456789');
   fs.chmodSync(locked, 0o000);
   const fetchLocked = (range) => new Promise((resolve) => {
-    const req = http.get(`${base}/videos/locked.mp4`, { headers: range ? { Range: range } : {} }, (res) => {
+    const req = http.get(`${base}/tour/locked.mp3`, { headers: range ? { Range: range } : {} }, (res) => {
       res.resume();
       res.on('end', () => resolve('ended'));
       res.on('error', () => resolve('destroyed'));

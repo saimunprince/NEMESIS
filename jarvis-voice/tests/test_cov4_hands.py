@@ -118,13 +118,6 @@ class PureHelpers(unittest.TestCase):
         with self.assertRaises(hands.HandsError):
             hands.modifier_keys("ctrl+a")
 
-    def test_the_mouse_can_be_taken_by_the_other_agent(self) -> None:
-        self.addCleanup(hands.set_mouse_taken, hands.mouse_taken())
-        hands.set_mouse_taken(1)
-        self.assertIs(hands.mouse_taken(), True)
-        hands.set_mouse_taken(0)
-        self.assertIs(hands.mouse_taken(), False)
-
     def test_one_pair_of_hands_for_every_session(self) -> None:
         saved = hands._shared
         self.addCleanup(setattr, hands, "_shared", saved)

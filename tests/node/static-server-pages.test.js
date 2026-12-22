@@ -19,7 +19,7 @@ fs.writeFileSync(path.join(dist, 'next', 'assets', 'app.js'), 'console.log(1)');
 let server;
 let base;
 test.before(async () => {
-  server = http.createServer(createStaticHandler({ distPath: dist, getMediaDir: () => dir }));
+  server = http.createServer(createStaticHandler({ distPath: dist }));
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   base = `http://127.0.0.1:${server.address().port}`;
 });

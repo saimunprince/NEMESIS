@@ -275,7 +275,7 @@ test('tabs: open, show over the panel rectangle, switch, close; pages are locked
   c.shutdown();
 });
 
-test('tabs: refused URLs, navigation, back/forward, find, zoom, screenshot, hide', async () => {
+test('tabs: refused URLs, navigation, back/forward, find, zoom, hide', async () => {
   const { c, fake, security } = makeBrowser();
   const t = await c.newTab({ url: 'https://example.com/' });
   assert.equal((await c.navigate({ tabId: t.tab.id, input: 'http://10.0.0.1/' })).code, 'address_refused');
@@ -288,7 +288,6 @@ test('tabs: refused URLs, navigation, back/forward, find, zoom, screenshot, hide
   assert.equal(c.zoom({ tabId: t.tab.id, delta: 0.5 }).zoom, 1.5);
   assert.equal(c.zoom({ tabId: t.tab.id, level: 99 }).zoom, 5);
   assert.equal(c.zoom({ tabId: t.tab.id, reset: true }).zoom, 1);
-  assert.equal((await c.screenshot({ tabId: t.tab.id })).image.mimeType, 'image/png');
   c.setView({ rect: { x: 0, y: 0, width: 100, height: 100 } });
   assert.equal(fake.views[0].visible, true);
   c.setView({ rect: null, visible: false });

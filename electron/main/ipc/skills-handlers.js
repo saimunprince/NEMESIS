@@ -1,17 +1,16 @@
 const { app, ipcMain, shell, dialog } = require('electron');
 const path = require('path');
 const {
-  SkillsLibrary, PLUGIN_NAME, slugify, parsePermissions, parseVersion, checkManifestInput, cleanRequires,
+  SkillsLibrary, slugify, parsePermissions, parseVersion, checkManifestInput, cleanRequires,
   describePermission, CONFIRM_PERMISSIONS,
 } = require('../../services/skills/library');
 
 // Every skill in Jarvis is user-authored, and they all live in ONE folder.
 //
 // That path is load-bearing: skills written by earlier versions of the app are
-// already sitting there on real installs, so it must never move. Both voice
-// assistants read it from here: the Claude brain through a Claude Code plugin
-// whose `skills/` is a junction to this folder (services/skills/library.js), and
-// Classic's Gemini voice through `load_skill` below.
+// already sitting there on real installs, so it must never move. The Claude brain
+// reads it through a Claude Code plugin whose `skills/` is a junction to this
+// folder (services/skills/library.js).
 function getCustomSkillsDir() {
   return path.join(app.getPath('documents'), 'Jarvis Data', 'skills', 'custom');
 }
@@ -35,16 +34,7 @@ function getSkillsLibrary() {
   return library;
 }
 
-// Older renderer code sends `folderName` or `skillName`; both are the skill's name now.
-const nameFrom = (args) => String(args?.name || args?.folderName || args?.skillName || '');
-
-// The assistant may say "jarvis:weekly-report" (Claude's name for it) or an old
-// display name ("Weekly Report") — all of them mean the folder "weekly-report".
-function readByAnyName(lib, raw) {
-  const name = String(raw || '').trim().replace(/^\/+/, '');
-  const bare = name.startsWith(`${PLUGIN_NAME}:`) ? name.slice(PLUGIN_NAME.length + 1) : name;
-  return lib.read(bare) || lib.read(slugify(bare));
-}
+const nameFrom = (args) => String(args?.name || '');
 
 // A saved skill is loaded by the Claude agent later, so a save the user did not ask for is a
 // lasting prompt injection. Every save that changes something is confirmed in a native dialog
@@ -63,9 +53,7 @@ function checkSaveArgs(args) {
   if (args.whenToUse != null && typeof args.whenToUse !== 'string') return '"When to use" must be text.';
   if (typeof args.content !== 'string') return 'Add instructions: the steps the assistant should follow.';
   if (Buffer.byteLength(args.content, 'utf8') > MAX_SAVE_BODY_BYTES) return 'The instructions are too long (over 200 KB). Move reference material into separate files in the skill folder.';
-  for (const key of ['originalName', 'folderName']) {
-    if (args[key] != null && typeof args[key] !== 'string') return 'That skill could not be found.';
-  }
+  if (args.originalName != null && typeof args.originalName !== 'string') return 'That skill could not be found.';
   // Manifest fields (optional): bad version / unknown permission / bad requires is refused before the dialog.
   return checkManifestInput({ version: args.version, permissions: args.permissions, requires: args.requires });
 }
@@ -81,7 +69,7 @@ const requiresKey = (req) => {
  * new skill). After = what the save sends, or the stored list when it sends none.
  */
 function permissionChange(lib, args) {
-  const from = String(args.originalName || args.folderName || '');
+  const from = String(args.originalName || '');
   const stored = from ? lib.read(from) : null;
   const before = stored ? stored.permissions || [] : [];
   const after = args.permissions !== undefined ? parsePermissions(args.permissions).known : before;
@@ -91,7 +79,7 @@ function permissionChange(lib, args) {
 /** True when the save would write back exactly what the skill already holds (same folder, same text). */
 function isUnchangedSave(lib, args) {
   const slug = slugify(args.name);
-  const from = String(args.originalName || args.folderName || '');
+  const from = String(args.originalName || '');
   if (!from || from !== slug) return false;
   const existing = lib.read(slug);
   if (!existing) return false;
@@ -188,7 +176,7 @@ async function saveSkill(lib, args, confirm = confirmSave) {
       description: args.description,
       whenToUse: args.whenToUse,
       body: args.content,
-      originalName: args.originalName || args.folderName || '',
+      originalName: args.originalName || '',
       version: args.version,
       permissions: args.permissions,
       requires: args.requires,
@@ -269,10 +257,6 @@ async function nativeConfirmInstall(info) {
   return response === 0;
 }
 
-let confirmInstall = nativeConfirmInstall;
-/** Tests can replace the install confirmation. null puts the native dialog back. */
-function setSkillInstallConfirm(fn) { confirmInstall = typeof fn === 'function' ? fn : nativeConfirmInstall; }
-
 let installer = null;
 function getSkillInstaller() {
   if (!installer) {
@@ -282,7 +266,7 @@ function getSkillInstaller() {
       userDataDir: app.getPath('userData'),
       fetchImpl: (...args) => require('../../services/safe-fetch').safeFetch(...args),
       localOnly: () => require('../../services/local-only').enabled(),
-      confirm: (info) => confirmInstall(info),
+      confirm: (info) => nativeConfirmInstall(info),
       appVersion: app.getVersion(),
     });
   }
@@ -328,19 +312,11 @@ function registerSkillsHandlers({ confirm } = {}) {
     }
   });
 
-  // Classic's `load_skill` and the editor. A skill the assistant may not use (off, or
-  // needs a fix) is refused for the assistant but still opens in the editor.
+  // The Skills page's editor. A skill that is off or needs a fix still opens here.
   ipcMain.handle('skills-load-content', async (_event, args) => {
     try {
-      const skill = readByAnyName(getSkillsLibrary(), nameFrom(args));
+      const skill = getSkillsLibrary().read(nameFrom(args));
       if (!skill) return { error: `Skill "${nameFrom(args)}" not found` };
-      if (args?.forAssistant && !skill.usable) {
-        return {
-          error: skill.enabled
-            ? `Skill "${skill.name}" needs a fix before it can be used: ${skill.problems[0] || 'open it in Skills.'}`
-            : `Skill "${skill.name}" is turned off in Skills.`,
-        };
-      }
       return {
         success: true,
         content: skill.body,
@@ -409,5 +385,5 @@ module.exports = {
   saveSkill, undoSkill, setSkillSaveConfirm, checkSaveArgs, isUnchangedSave, MAX_SAVE_BODY_BYTES,
   buildSaveDialog, permissionChange,
   // Plan R14
-  buildInstallDialog, setSkillInstallConfirm, getSkillInstaller, registerSkillInstallHandlers,
+  buildInstallDialog, getSkillInstaller, registerSkillInstallHandlers,
 };

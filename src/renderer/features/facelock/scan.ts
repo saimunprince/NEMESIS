@@ -4,8 +4,8 @@ import { Blink, PITCH_REST, alike, faceQuality, meanPrint, type FaceFrame, type 
  * The two face scans of Face Lock, as plain step-by-step logic (no camera, no page): each camera
  * reading goes in through `frame`, and the scan moves on by itself.
  *
- * Both follow the classic interface step for step and number for number, because they work
- * against the same stored face print in the main process.
+ * Their steps and numbers match the face prints already stored by the main process; change
+ * them only together with that store.
  *
  * A scan only gathers face prints. Whether a face is the owner's is decided by the main process.
  */

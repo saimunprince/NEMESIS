@@ -57,7 +57,7 @@ MAX_PENDING = 12
 MAX_RESULT_CHARS = 24000
 
 # Panel types the hub has (src/renderer/features/workspaces/registry.ts, panels/*); `map` is the
-# canonical map type (`geomap` was its name before it was wired, kept as an alias in the window).
+# canonical map type.
 PANEL_TYPES = ("visual", "tasks", "files", "research", "monitoring", "browser", "map")
 TEMPLATES = ("general", "research", "coding", "map", "monitoring")
 WORKSPACE_ID = r"^w_[0-9a-f]{16}$"

@@ -5,8 +5,8 @@
  * where the face is, which way the head points, how big it is in the picture, the five points the
  * face-print model wants (eyes, nose, mouth corners) and whether the person blinked.
  *
- * The numbers match the classic interface exactly, because both interfaces check a face against the
- * same stored face print: a different crop here would make a face enrolled there fail here.
+ * The numbers must match those the stored face prints were made with: a different crop here would
+ * make a face enrolled earlier fail.
  */
 
 export interface Landmark {

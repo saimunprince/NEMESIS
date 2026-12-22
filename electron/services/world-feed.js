@@ -72,11 +72,10 @@ const CARRY_OVER_MS = 36 * 60 * 60 * 1000;
 const CACHE_VERSION = 1;
 
 // GDELT lambi query nahi maanta: 200 + text/html "Your query was too short
-// or too long." (live dekha: 263 harf = rad, 224 = theek). Har query ki
-// had QUERY_MAX_CHARS, test isay pakka karta hai. `domain:` (`domainis:` se
+// or too long." (live dekha: 263 harf = rad, 224 = theek). Har query 220
+// harf se neeche rahe. `domain:` (`domainis:` se
 // chhota) — OR group ke saath live chala. `domain:` aadha-milan bhi le sakta
 // hai, magar jawab mein sirf neeche ke outlets ke link qubool hain.
-const QUERY_MAX_CHARS = 220;
 
 // Har topic: domain → dikhane wala naam. Query sirf inhi se khabrein maangti
 // hai, aur jawab mein bhi sirf inhi ke link qubool hain (dohri hifazat:
@@ -971,28 +970,4 @@ function createWorldFeed({
   };
 }
 
-module.exports = {
-  createWorldFeed,
-  ATTRIBUTION,
-  ATTRIBUTION_URL,
-  USER_AGENT,
-  QUERIES,
-  OUTLETS,
-  _internals: {
-    buildQuery,
-    buildQueryUrl,
-    QUERY_MAX_CHARS,
-    cleanTitle,
-    cleanText,
-    parseSeenDate,
-    parseGdeltBody,
-    normalizeArticle,
-    selectItems,
-    imageInfo,
-    safeHttpsUrl,
-    isSafeImageUrl,
-    urlKey,
-    titleKey,
-    DEFAULTS,
-  },
-};
+module.exports = { createWorldFeed };

@@ -41,16 +41,6 @@
   flex-wrap: nowrap;
 }
 
-/* The Facts / Files / Photos switch was 36px tall beside the 32px Close, which also made the
-   Memory header 4px taller than every other page's. */
-.nx-page .nx-shelf {
-  padding: 2px;
-}
-
-.nx-page .nx-shelf-tab {
-  height: 26px;
-}
-
 /* ── Memory ── */
 
 /* The list keeps its width when it grows long enough to scroll (the search box and the cards
@@ -159,14 +149,6 @@
 
 .nx-page .nx-status-tab {
   max-width: none;
-}
-
-.nx-page .nx-tabs {
-  flex-wrap: wrap;
-}
-
-.nx-page .nx-tab {
-  white-space: nowrap;
 }
 
 /* Logs: the title row starts where the other tabs' first heading starts, and the level list is

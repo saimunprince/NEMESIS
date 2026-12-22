@@ -1,6 +1,5 @@
 /**
- * A due day and time typed inside a to-do ("Call mom tomorrow 6pm"), as the classic to-do box
- * understands them. Pure: text + now in, the cleaned title and the date / time fields out.
+ * A due day and time typed inside a to-do ("Call mom tomorrow 6pm"). Pure: text + now in, the cleaned title and the date / time fields out.
  *
  * Understood: today, tonight, tomorrow, day after tomorrow (also aaj, kal, porshu and the Bangla
  * words); a weekday name (the next one); "in 3 days", "in 2 weeks"; "15 Dec", "Dec 15", "on 15th";
@@ -141,7 +140,7 @@ export function parseQuickDue(input: string, now = new Date()): QuickDue | null 
       } else if (minutes) {
         if (h > 23) return false;
       } else {
-        // "at 6" with nothing else: 1–6 is the afternoon, as the classic box reads it.
+        // "at 6" with nothing else: 1–6 is the afternoon.
         if (h < 1 || h > 23) return false;
         if (h <= 6) h += 12;
       }

@@ -192,7 +192,7 @@ describe('AI keys: live status, get a key, paste, show', () => {
     expect(withKey(checksOf(invoke))).toEqual([]);
   });
 
-  it('Get a key opens the provider page; Groq (no page in classic) has no such button', async () => {
+  it('Get a key opens the provider page; Groq (no page listed) has no such button', async () => {
     const { invoke, user } = setup('keys', { 'open-external-link': { success: true } });
     await screen.findByLabelText('Gemini');
     await user.click(within(row('gemini')).getByRole('button', { name: tx('keys.getFreeFor', { name: 'Gemini' }) }));

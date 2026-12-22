@@ -2,7 +2,7 @@
 
 Written 15 Dec 2026 against commit cb252b0 (the audit snapshot, and the head of `main` on that day). **Plan only: nothing here is built.** Work starts when the owner says go ahead.
 
-This plan sets the order of work. It is not a tracker: status of each item goes into the existing documents (`SECURITY_AUDIT.md`, `IMPLEMENTATION_STATUS.md`, `CROSS_PLATFORM_TESTING.md`, `VOICE_BENCHMARK.md`, `PERFORMANCE_BASELINE.md`, `LICENSING_AND_ATTRIBUTION.md`). Where an item is already in `NEXT_LEVEL_PLAN.md` or `ANDROID_PLAN.md`, that plan's detail stands and this one only places it in the order.
+This plan sets the order of work. It is not a tracker: status of each item goes into the existing documents (`SECURITY_AUDIT.md`, `history/IMPLEMENTATION_STATUS.md`, `CROSS_PLATFORM_TESTING.md`, `VOICE_BENCHMARK.md`, `PERFORMANCE_BASELINE.md`, `LICENSING_AND_ATTRIBUTION.md`). Where an item is already in `NEXT_LEVEL_PLAN.md` or `ANDROID_PLAN.md`, that plan's detail stands and this one only places it in the order.
 
 Statuses used: Pending, In progress, Implemented, Tested, Verified, Blocked. Implemented is not Verified. For every item the record holds: ID, priority, root cause, files, change, tests added, real test output, hand checks needed, limits left, effect on security and speed.
 
@@ -20,7 +20,7 @@ Each audit finding was read against the working tree before being planned.
 | S06 | Provenance record is old | **Confirmed** | `SOURCE_PROVENANCE.md` audits commit e64eab8 (3 Dec, 604 files). The classic interface was deleted on 14 Dec and the figures were not recomputed |
 | T01 | `test:all` skips the interface tests | **Confirmed** | `package.json`: `test:all` runs Node, IPC and Python only. CI does run `ui:test` |
 | D01 | Phone page loads a library from a floating web address | **Confirmed** | `phone/app.js` line 8: `https://esm.sh/@supabase/supabase-js@2` |
-| DOC01 | IPC count 367 in the status document, 266 in the tree | **Confirmed** | `node tools/check-ipc.js`: allowlist 266, handled 266. `MASTER_IMPLEMENTATION_STATUS.md` line 20 says 367 |
+| DOC01 | IPC count 367 in the status document, 266 in the tree | **Confirmed** | `node tools/check-ipc.js`: allowlist 266, handled 266. `history/MASTER_IMPLEMENTATION_STATUS.md` line 20 says 367 |
 | DOC02 | README says no billing; source has billing | **Confirmed** | `README.md` line 68; `electron/services/billing.js` and the billing panel exist. The owner un-shelved billing on 8 Dec, so the README is the stale side |
 | L01 | No real local-only mode | Not found by search | No setting or guard of that name in the engine, main or the page. To be confirmed by reading the provider code at the start of that work |
 | M01 | macOS runtime setup carries Linux assumptions | Not checked | `jarvis-computer/requirements.txt` already has a Darwin-only `pyobjc` line; the rest needs reading, and a Mac to prove it |
@@ -172,7 +172,7 @@ Streams work in separate worktrees. `main.js`, `preload.js`, `types/ipc.ts`, `ag
 
 ## 8. Status per item (19 Dec 2026, after wave 2)
 
-Statuses as in the header. Implemented is not Verified. Details and test output: `IMPLEMENTATION_STATUS.md` (Summary and Runs) and the records named there.
+Statuses as in the header. Implemented is not Verified. Details and test output: `history/IMPLEMENTATION_STATUS.md` (Summary and Runs) and the records named there.
 
 | Item | Status | Where |
 |---|---|---|
@@ -182,12 +182,12 @@ Statuses as in the header. Implemented is not Verified. Details and test output:
 | S05 one approval rule table | Implemented, log-only, tested (wave 2, with T-047). Not read by the engine's own gates yet; `enforce` never run | `SECURITY_AUDIT.md`, "Remediation S05 and desktop T-047" |
 | S06 licensing | Done (documents); the release blockers stand (no release: owner decision) | `SOURCE_PROVENANCE.md` |
 | P1 cross-platform (XP-01 to XP-08) | Implemented, not verified on Linux or macOS | `CROSS_PLATFORM_TESTING.md` |
-| P1 intelligence (IN-01 to IN-03, L01) | Implemented and tested; live session checks open | `IMPLEMENTATION_STATUS.md` |
+| P1 intelligence (IN-01 to IN-03, L01) | Implemented and tested; live session checks open | `history/IMPLEMENTATION_STATUS.md` |
 | P1 voice | Pending (needs the owner's recordings; no model download over 300 MB) | |
 | P1 mobile | D01 implemented (pinned phone client; a `.gitattributes` rule added in wave 2 keeps it byte for byte on Windows checkouts). Android companion screens implemented, 63 unit tests pass, not run on a phone; typed chat, approvals to the phone and a phone stop need PC-side protocol work first | `ANDROID_PLAN.md` section 9 |
 | P1 performance | Measured on this PC (wave 2); the orb's glyph draw calls cut by about two thirds; voice delay not measured | `PERFORMANCE_BASELINE.md`, 19 December 2026 |
 | P2 structure | Pending | |
 | P2 interface (real events) | In progress: screen actions, window tools and screen-text reads now come from the engine's real events (wave 2); "thinking", "completed" and "a picture went to the brain" are still stand-ins | `DESKTOP_AGENT_PLAN.md`, wave 2 overlay section |
 | P2 tests and CI (T01) | Implemented and tested; not run on GitHub | `TESTING_STRATEGY.md` |
-| P2 dependencies and packaging | Implemented in part (hashed Python locks, SBOM, package check); clean install, upgrade and rollback not checked | `PRODUCTION_READINESS.md` |
-| P2 documents (DOC01, DOC02) | Done | `IMPLEMENTATION_STATUS.md` |
+| P2 dependencies and packaging | Implemented in part (hashed Python locks, SBOM, package check); clean install, upgrade and rollback not checked | `history/PRODUCTION_READINESS.md` |
+| P2 documents (DOC01, DOC02) | Done | `history/IMPLEMENTATION_STATUS.md` |

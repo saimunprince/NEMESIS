@@ -256,7 +256,7 @@ export class WorkDesk {
     this.eventListeners.forEach((l) => l(event));
   }
 
-  /** One `voice-beta:work` event. Events of another desk (the classic page's) are not ours. */
+  /** One `voice-beta:work` event. Events of another desk (another window's) are not ours. */
   private onWork(payload: unknown): void {
     const e = (payload && typeof payload === 'object' ? payload : {}) as Record<string, unknown>;
     if (e.desk !== this.deskId) return;

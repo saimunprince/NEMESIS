@@ -190,11 +190,6 @@
   background: rgba(var(--nx-line-rgb), 0.18);
 }
 
-:root:is([data-theme], [data-accent]) .nx-char-avatar:not([data-gender='female']) {
-  background: radial-gradient(circle at 35% 30%, rgba(var(--nx-accent-rgb), 0.35), rgba(var(--nx-panel-rgb), 0.6));
-  color: var(--nx-ice);
-}
-
 /* ── what must stand out where the accent is red or pink ───────────────── */
 
 /* A live microphone: a filled tag, not coloured letters. */

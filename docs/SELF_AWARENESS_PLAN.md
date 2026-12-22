@@ -369,7 +369,7 @@ IPC added: `self:records`, `self:proposal-decide`, `self:snapshot-now` and the p
 - The page's states (loading, off, locked, not allowed, failed, a part not read, nothing recorded):
   `src/renderer/features/self/SelfPage.test.tsx`.
 - The three channels: `tests/node/self-handlers.test.js`.
-- Totals of the last full run are in `docs/IMPLEMENTATION_STATUS.md` (task SA-01).
+- Totals of the last full run are in `docs/history/IMPLEMENTATION_STATUS.md` (task SA-01).
 
 ### Not verified
 

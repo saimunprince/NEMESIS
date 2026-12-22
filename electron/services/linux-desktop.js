@@ -131,12 +131,6 @@ async function listWindows(options) {
   return windowsFromReader(answer.windows);
 }
 
-/** The focused window, or null. */
-function pickActive(windows) {
-  const active = windows.filter((w) => w.active);
-  return active.find((w) => w.title) || active[0] || null;
-}
-
 // ── Installed apps: the platform layer's one catalog (electron/platform/apps.js) ──────────────
 
 const {
@@ -160,6 +154,6 @@ function openApplication(appName, { start = spawn } = {}) {
 }
 
 module.exports = {
-  SYSTEM_PYTHON, helperScript, runHelper, screenshotPng, listWindows, pickActive, screenHelperScript, runReads, windowsFromReader,
+  SYSTEM_PYTHON, helperScript, runHelper, screenshotPng, listWindows, screenHelperScript, runReads, windowsFromReader,
   desktopDirs, parseDesktopEntry, execToArgv, readEntries, matchEntry, findDesktopApp, openApplication, ALIASES,
 };

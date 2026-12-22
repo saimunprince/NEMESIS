@@ -1183,27 +1183,6 @@ class MemoryService extends EventEmitter {
     return { ok: true, items: rows };
   }
 
-  /** Entities (people, projects, places ...) with how many memories each has. */
-  listEntities(filter = {}) {
-    if (!this.ensure()) return { ...OFF(this.reason), items: [] };
-    return { ok: true, items: this.store.listEntities(filter || {}) };
-  }
-
-  /**
-   * One entity and its memories. `id` or `name` (name or alias, exact).
-   * @param {{ id?: number, name?: string, includePast?: boolean, limit?: number }} input
-   */
-  entityDetail(input = {}) {
-    if (!this.ensure()) return OFF(this.reason);
-    const id = Number(input.id);
-    const entity = Number.isInteger(id) && id > 0 ? this.store.getEntity(id)
-      : (input.name ? this.store.findEntity(String(input.name)) : null);
-    if (!entity) return { ok: false, reason: 'not_found' };
-    const items = this.store.entityMemories(entity.id, { includePast: input.includePast === true, limit: input.limit })
-      .map((m) => ({ ...m, triggers: parseJson(m.triggers, []) }));
-    return { ok: true, entity, items };
-  }
-
   memoryDetail(id) {
     if (!this.ensure()) return OFF(this.reason);
     const m = this.store.getMemory(id);
@@ -1551,7 +1530,7 @@ class MemoryService extends EventEmitter {
    * review of its conversation, after the digest's quiet wait.
    * Which conversation: `chat` (the chat the voice conversation was opened for, voice-beta-manager)
    * names it, so with several chats the review reads the right one; that chat's turns may be saved
-   * after the run ends, and then the run waits for them. Without `chat` (Classic work desk, older
+   * after the run ends, and then the run waits for them. Without `chat` (the work desk, older
    * engines): the conversation that had turns during the run, else the next one saved within
    * REVIEW.bindWindowMs.
    * @param {{ status?: string, trigger?: string, toolCalls?: number, durationMs?: number, tools?: Array<string|{name: string}>, chat?: string }} run

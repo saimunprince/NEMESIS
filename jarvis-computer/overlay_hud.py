@@ -2182,7 +2182,7 @@ class OverlayApp:
                     self.hud.set_pointer(pt.x, pt.y, now)
                     if n % 2 == 0:
                         self.hud.frame(now)
-                    # The comet's own ripple guesses a click from a cursor jump (the sidecar agent sends
+                    # The comet's own ripple guesses a click from a cursor jump (the task state carries
                     # no click event). While the engine sends real marks, only their ripple is drawn.
                     self.comet.frame(now, (pt.x, pt.y), live, ph == "running" and not self.marks.active)
                 else:

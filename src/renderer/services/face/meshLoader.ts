@@ -2,8 +2,8 @@ import { FaceLandmarker, FilesetResolver } from '@mediapipe/tasks-vision';
 import { MESH_MODEL_URL, MESH_WASM_URL, type FaceMesh, type MeshFace, type MeshOptions } from './mesh';
 
 /**
- * The real face mesh: MediaPipe "Tasks Vision" (FilesetResolver + FaceLandmarker), the same
- * library and the same version (0.10.35) the classic interface carries. Its WASM and the model
+ * The real face mesh: MediaPipe "Tasks Vision" (FilesetResolver + FaceLandmarker), version
+ * 0.10.35. Its WASM and the model
  * are the files the app already ships (/mediapipe/wasm, /facelock/face_landmarker.task): nothing
  * is fetched from the network.
  *
@@ -28,7 +28,7 @@ export async function createFaceMesh(options: MeshOptions): Promise<FaceMesh> {
   const video = options.mode === 'video';
   let lm: FaceLandmarker;
   if (video) {
-    // Like the classic interface: the graphics card first, the processor when that fails.
+    // The graphics card first, the processor when that fails.
     try {
       lm = await landmarker(options, 'GPU');
     } catch {

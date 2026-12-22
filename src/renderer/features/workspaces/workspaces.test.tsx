@@ -12,7 +12,6 @@ import { panelDefinition, registerPanel } from './registry';
 import { MAX_SAVED_CHARS, restoreVisual, serializeVisual } from './panels/VisualPanel';
 import { restoreResearch, researchCue } from './panels/ResearchPanel';
 import { metricValue } from './panels/MonitoringPanel';
-import { mapSlot } from './panels/PendingPanel';
 import { requestPanel } from './panelRequests';
 
 const PAGE = '<!DOCTYPE html><html><head><title>Moon</title></head><body>moon page</body></html>';
@@ -448,9 +447,10 @@ describe('panels', () => {
     expect(screen.queryByRole('separator')).toBeNull();
   });
 
-  it('shows an unknown type as such, and a placeholder slot as being built until its panel registers', async () => {
+  it('shows an unknown type as such, and a type registered again opens in the new component', async () => {
     const real = panelDefinition('map')!;
-    act(() => registerPanel(mapSlot));
+    const keep = { ...real, serialize: (s: unknown) => s as Record<string, unknown>, restore: (raw: unknown) => raw };
+    act(() => registerPanel({ ...keep, component: () => <p>first map</p> }));
     const { ctl, store } = setup();
     await waitFor(() => expect(tabs()).toHaveLength(1));
     const w = ctl.open[0];
@@ -459,9 +459,8 @@ describe('panels', () => {
       await store.openPanel(w.id, 'map', { state: { center: [1, 2] } });
     });
     expect(await screen.findByText(/This panel \(weather\) is not part of this version/)).toBeTruthy();
-    expect(screen.getByText('This panel is being built.')).toBeTruthy();
-    expect(panelDefinition('map')?.placeholder).toBe(true);
-    act(() => registerPanel({ ...mapSlot, placeholder: false, component: ({ state }) => <p>real map at {JSON.stringify((state as { center: unknown }).center)}</p> }));
+    expect(screen.getByText('first map')).toBeTruthy();
+    act(() => registerPanel({ ...keep, component: ({ state }) => <p>real map at {JSON.stringify((state as { center: unknown }).center)}</p> }));
     expect(await screen.findByText('real map at [1,2]')).toBeTruthy();
     act(() => registerPanel(real));
   });

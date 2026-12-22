@@ -104,7 +104,7 @@ function pyCoverage(names) {
     const data = path.join(out, '.coverage');
     const env = { ...process.env, PYTHONPATH: [COV_LIB, process.env.PYTHONPATH].filter(Boolean).join(path.delimiter) };
     const opts = { env };
-    const omit = `--omit=${s.source}/tests/*,${s.source}/bench/*`;
+    const omit = `--omit=${s.source}/tests/*`;
     const status = run(py, ['-m', 'coverage', 'run', '--branch', `--data-file=${data}`, `--source=${s.source}`, omit, ...s.tests], opts);
     if (status !== 0) { console.error(`${name} tests failed (${status})`); failed++; }
     run(py, ['-m', 'coverage', 'html', `--data-file=${data}`, '-d', out, '--title', `Jarvis ${name} engine`], opts);

@@ -11,13 +11,10 @@ Contents: 1 npm production tree, 2 Electron runtime and renderer bundle, 3 voice
 
 ## 1. Electron main process (npm production dependency tree)
 
-Source: `pnpm licenses list --prod --json` on the installed tree. These are the packages `electron-builder` packs into `app.asar`.
+Source: `pnpm licenses list --prod --json` on the installed tree. These are the packages `electron-builder` packs into `app.asar`. Rows checked against `pnpm-lock.yaml` on 2026-12-22, after `@google/genai`, `axios`, `electron-updater` and `open` left the dependencies; packages no longer in the production tree (those four, their own dependencies, and the earlier `exceljs` tree) were dropped.
 
 | Name | Version | Licence | URL |
 |---|---|---|---|
-| @fast-csv/format | 4.3.5 | MIT | http://c2fo.github.com/fast-csv/packages/format |
-| @fast-csv/parse | 4.3.6 | MIT | http://c2fo.github.com/fast-csv/packages/parse |
-| @google/genai | 1.52.0 | Apache-2.0 | https://github.com/googleapis/js-genai#readme |
 | @jitsi/robotjs | 0.6.24 | MIT | https://github.com/jitsi/robotjs |
 | @napi-rs/canvas | 0.1.80 | MIT | https://github.com/Brooooooklyn/canvas#readme |
 | @napi-rs/canvas-win32-x64-msvc | 0.1.80 | MIT | https://github.com/Brooooooklyn/canvas#readme |
@@ -34,15 +31,6 @@ Source: `pnpm licenses list --prod --json` on the installed tree. These are the 
 | @peculiar/asn1-x509-attr | 2.11.1 | MIT | https://github.com/PeculiarVentures/asn1-schema/tree/master/packages/x509-attr#readme |
 | @peculiar/utils | 2.0.3 | MIT | https://github.com/PeculiarVentures/pvtsutils#readme |
 | @peculiar/x509 | 1.14.3 | MIT | https://github.com/PeculiarVentures/x509#readme |
-| @protobufjs/aspromise | 1.1.2 | BSD-3-Clause | https://github.com/dcodeIO/protobuf.js#readme |
-| @protobufjs/base64 | 1.1.2 | BSD-3-Clause | https://github.com/dcodeIO/protobuf.js#readme |
-| @protobufjs/codegen | 2.0.5 | BSD-3-Clause | https://github.com/dcodeIO/protobuf.js#readme |
-| @protobufjs/eventemitter | 1.1.1 | BSD-3-Clause | https://github.com/dcodeIO/protobuf.js#readme |
-| @protobufjs/fetch | 1.1.1 | BSD-3-Clause | https://github.com/dcodeIO/protobuf.js#readme |
-| @protobufjs/float | 1.0.2 | BSD-3-Clause | https://github.com/dcodeIO/protobuf.js#readme |
-| @protobufjs/path | 1.1.2 | BSD-3-Clause | https://github.com/dcodeIO/protobuf.js#readme |
-| @protobufjs/pool | 1.1.0 | BSD-3-Clause | https://github.com/dcodeIO/protobuf.js#readme |
-| @protobufjs/utf8 | 1.1.2 | BSD-3-Clause | https://github.com/protobufjs/protobuf.js#readme |
 | @serialport/binding-mock | 10.2.2 | MIT | https://github.com/serialport/binding-mock |
 | @serialport/bindings-cpp | 13.0.0 | MIT | https://github.com/serialport/bindings-cpp#readme |
 | @serialport/bindings-interface | 1.2.2 | MIT | https://github.com/serialport/bindings-interface |
@@ -59,314 +47,103 @@ Source: `pnpm licenses list --prod --json` on the installed tree. These are the 
 | @serialport/parser-slip-encoder | 13.0.0 | MIT | https://github.com/serialport/node-serialport#readme |
 | @serialport/parser-spacepacket | 13.0.0 | MIT | https://github.com/serialport/node-serialport#readme |
 | @serialport/stream | 13.0.0 | MIT | https://github.com/serialport/node-serialport#readme |
-| @types/node | 14.18.63 | MIT | https://github.com/DefinitelyTyped/DefinitelyTyped/tree/master/types/node |
-| @types/node | 26.6.11 | MIT | https://github.com/DefinitelyTyped/DefinitelyTyped/tree/master/types/node |
-| @types/retry | 0.12.0 | MIT | https://github.com/DefinitelyTyped/DefinitelyTyped#readme |
 | @xmldom/xmldom | 0.8.15 | MIT | https://github.com/xmldom/xmldom |
-| agent-base | 6.0.2 | MIT | https://github.com/TooTallNate/proxy-agents#readme |
 | agent-base | 7.1.4 | MIT | https://github.com/TooTallNate/proxy-agents#readme |
 | ansi-regex | 5.0.1 | MIT | https://github.com/chalk/ansi-regex#readme |
 | ansi-styles | 4.3.0 | MIT | https://github.com/chalk/ansi-styles#readme |
-| archiver | 5.3.2 | MIT | https://github.com/archiverjs/node-archiver |
-| archiver-utils | 2.1.0 | MIT | https://github.com/archiverjs/archiver-utils#readme |
-| archiver-utils | 3.0.4 | MIT | https://github.com/archiverjs/archiver-utils#readme |
 | argparse | 1.0.10 | MIT | https://github.com/nodeca/argparse#readme |
 | argparse | 2.0.1 | Python-2.0 | https://github.com/nodeca/argparse#readme |
-| array-buffer-byte-length | 1.0.2 | MIT | https://github.com/inspect-js/array-buffer-byte-length#readme |
-| arraybuffer.prototype.slice | 1.0.4 | MIT | https://github.com/es-shims/ArrayBuffer.prototype.slice#readme |
 | asn1.js | 5.4.1 | MIT | https://github.com/indutny/asn1.js |
 | asn1js | 3.1.0 | BSD-3-Clause | https://github.com/PeculiarVentures/ASN1.js#readme |
-| async | 3.2.6 | MIT | https://caolan.github.io/async/ |
-| async-function | 1.0.0 | MIT | https://github.com/ljharb/async-function#readme |
-| asynckit | 0.4.0 | MIT | https://github.com/alexindigo/asynckit#readme |
-| available-typed-arrays | 1.0.7 | MIT | https://github.com/inspect-js/available-typed-arrays#readme |
-| axios | 1.21.1 | MIT | https://axios-http.com |
-| balanced-match | 1.0.2 | MIT | https://github.com/juliangruber/balanced-match |
 | base64-js | 1.5.1 | MIT | https://github.com/beatgammit/base64-js |
 | better-sqlite3 | 13.2.0 | MIT | http://github.com/WiseLibs/better-sqlite3 |
-| big-integer | 1.6.52 | Unlicense | https://github.com/peterolson/BigInteger.js#readme |
-| bignumber.js | 9.3.1 | MIT | https://github.com/MikeMcl/bignumber.js#readme |
-| binary | 0.3.0 | MIT | https://github.com/substack/node-binary#readme |
-| bl | 4.1.0 | MIT | https://github.com/rvagg/bl |
-| bluebird | 3.4.7 | MIT | https://github.com/petkaantonov/bluebird |
 | bn.js | 4.12.5 | MIT | https://github.com/indutny/bn.js |
-| brace-expansion | 1.1.22 | MIT | https://github.com/juliangruber/brace-expansion |
-| brace-expansion | 2.1.8 | MIT | https://github.com/juliangruber/brace-expansion |
-| buffer | 5.7.1 | MIT | https://github.com/feross/buffer |
-| buffer-crc32 | 0.2.13 | MIT | https://github.com/brianloveswords/buffer-crc32 |
 | buffer-equal-constant-time | 1.0.1 | BSD-3-Clause | https://github.com/goinstant/buffer-equal-constant-time#readme |
-| buffer-indexof-polyfill | 1.0.2 | MIT | https://github.com/sarosia/buffer-indexof-polyfill#readme |
-| buffers | 0.1.1 | UNKNOWN (no licence in package.json, README or npm registry record) | https://github.com/substack/node-buffers#readme |
-| builder-util-runtime | 9.7.0 | MIT | https://github.com/electron-userland/electron-builder |
-| bundle-name | 4.1.1 | MIT | https://github.com/sindresorhus/bundle-name#readme |
 | bytestreamjs | 2.0.1 | BSD-3-Clause | https://github.com/PeculiarVentures/ByteStream.js#readme |
-| call-bind | 1.0.9 | MIT | https://github.com/ljharb/call-bind#readme |
-| call-bind-apply-helpers | 1.0.2 | MIT | https://github.com/ljharb/call-bind-apply-helpers#readme |
-| call-bound | 1.0.4 | MIT | https://github.com/ljharb/call-bound#readme |
 | camelcase | 5.3.1 | MIT | https://github.com/sindresorhus/camelcase#readme |
-| chainsaw | 0.1.0 | MIT | https://github.com/substack/node-chainsaw#readme |
 | cliui | 6.0.0 | ISC | https://github.com/yargs/cliui#readme |
 | color-convert | 2.0.1 | MIT | https://github.com/Qix-/color-convert#readme |
 | color-name | 1.1.4 | MIT | https://github.com/colorjs/color-name |
-| combined-stream | 1.0.8 | MIT | https://github.com/felixge/node-combined-stream |
-| compress-commons | 4.1.2 | MIT | https://github.com/archiverjs/node-compress-commons |
-| concat-map | 0.0.1 | MIT | https://github.com/substack/node-concat-map#readme |
 | core-util-is | 1.0.3 | MIT | https://github.com/isaacs/core-util-is#readme |
-| crc-32 | 1.2.2 | Apache-2.0 | https://sheetjs.com/ |
-| crc32-stream | 4.0.3 | MIT | https://github.com/archiverjs/node-crc32-stream |
-| data-uri-to-buffer | 4.0.1 | MIT | https://github.com/TooTallNate/node-data-uri-to-buffer |
-| data-view-buffer | 1.0.2 | MIT | https://github.com/inspect-js/data-view-buffer#readme |
-| data-view-byte-length | 1.0.2 | MIT | https://github.com/inspect-js/data-view-byte-length#readme |
-| data-view-byte-offset | 1.0.1 | MIT | https://github.com/inspect-js/data-view-byte-offset#readme |
-| dayjs | 1.11.23 | MIT | https://day.js.org |
 | debug | 4.4.0 | MIT | https://github.com/debug-js/debug#readme |
 | debug | 4.4.3 | MIT | https://github.com/debug-js/debug#readme |
 | decamelize | 1.2.0 | MIT | https://github.com/sindresorhus/decamelize#readme |
-| default-browser | 5.5.1 | MIT | https://github.com/sindresorhus/default-browser#readme |
-| default-browser-id | 5.0.1 | MIT | https://github.com/sindresorhus/default-browser-id#readme |
-| define-data-property | 1.1.4 | MIT | https://github.com/ljharb/define-data-property#readme |
-| define-lazy-prop | 3.0.0 | MIT | https://github.com/sindresorhus/define-lazy-prop#readme |
-| define-properties | 1.2.1 | MIT | https://github.com/ljharb/define-properties#readme |
-| delayed-stream | 1.0.0 | MIT | https://github.com/felixge/node-delayed-stream |
 | dijkstrajs | 1.0.3 | MIT | https://github.com/tcort/dijkstrajs |
 | dingbat-to-unicode | 1.0.2 | BSD-2-Clause | https://github.com/mwilliamson/dingbat-to-unicode#readme |
 | dotenv | 17.4.2 | BSD-2-Clause | https://github.com/motdotla/dotenv#readme |
 | duck | 0.1.12 | BSD-2-Clause (per shipped LICENSE text; package.json says "BSD") | https://github.com/mwilliamson/duck.js#readme |
-| dunder-proto | 1.0.1 | MIT | https://github.com/es-shims/dunder-proto#readme |
-| duplexer2 | 0.1.4 | BSD-3-Clause | https://github.com/deoxxa/duplexer2#readme |
 | ecdsa-sig-formatter | 1.0.11 | Apache-2.0 | https://github.com/Brightspace/node-ecdsa-sig-formatter#readme |
-| electron-updater | 6.8.11 | MIT | https://github.com/electron-userland/electron-builder |
 | emoji-regex | 8.0.0 | MIT | https://mths.be/emoji-regex |
-| end-of-stream | 1.4.5 | MIT | https://github.com/mafintosh/end-of-stream |
-| es-abstract | 1.24.2 | MIT | https://github.com/ljharb/es-abstract#readme |
-| es-abstract-get | 1.0.0 | MIT | https://github.com/ljharb/es-abstract-get#readme |
-| es-define-property | 1.0.1 | MIT | https://github.com/ljharb/es-define-property#readme |
-| es-errors | 1.3.0 | MIT | https://github.com/ljharb/es-errors#readme |
-| es-object-atoms | 1.1.2 | MIT | https://github.com/ljharb/es-object-atoms#readme |
-| es-set-tostringtag | 2.1.0 | MIT | https://github.com/es-shims/es-set-tostringtag#readme |
-| es-to-primitive | 1.3.4 | MIT | https://github.com/ljharb/es-to-primitive#readme |
-| exceljs | 4.4.0 | MIT | https://github.com/exceljs/exceljs#readme |
-| extend | 3.0.2 | MIT | https://github.com/justmoon/node-extend#readme |
-| fast-csv | 4.3.6 | MIT | http://c2fo.github.com/fast-csv |
-| fetch-blob | 3.2.0 | MIT | https://github.com/node-fetch/fetch-blob#readme |
 | find-up | 4.1.0 | MIT | https://github.com/sindresorhus/find-up#readme |
-| follow-redirects | 1.16.3 | MIT | https://github.com/follow-redirects/follow-redirects |
-| for-each | 0.3.5 | MIT | https://github.com/Raynos/for-each |
-| form-data | 4.0.6 | MIT | https://github.com/form-data/form-data#readme |
-| formdata-polyfill | 4.0.10 | MIT | https://github.com/jimmywarting/FormData#readme |
-| fs-constants | 1.0.0 | MIT | https://github.com/mafintosh/fs-constants |
-| fs-extra | 10.1.0 | MIT | https://github.com/jprichardson/node-fs-extra |
-| fs.realpath | 1.0.0 | ISC | https://github.com/isaacs/fs.realpath#readme |
-| fstream | 1.0.12 | ISC | https://github.com/npm/fstream#readme |
-| function-bind | 1.1.2 | MIT | https://github.com/Raynos/function-bind |
-| function.prototype.name | 1.2.0 | MIT | https://github.com/es-shims/Function.prototype.name#readme |
-| functions-have-names | 1.2.3 | MIT | https://github.com/inspect-js/functions-have-names#readme |
-| gaxios | 7.3.1 | Apache-2.0 | https://github.com/googleapis/google-cloud-node/tree/main/core/packages/gaxios |
-| gcp-metadata | 8.1.2 | Apache-2.0 | https://github.com/googleapis/google-cloud-node-core/tree/main/packages/gcp-metadata |
-| generator-function | 2.0.1 | MIT | https://github.com/TimothyGu/generator-function#readme |
 | get-caller-file | 2.0.5 | ISC | https://github.com/stefanpenner/get-caller-file#readme |
-| get-intrinsic | 1.3.0 | MIT | https://github.com/ljharb/get-intrinsic#readme |
-| get-proto | 1.0.1 | MIT | https://github.com/ljharb/get-proto#readme |
-| get-symbol-description | 1.1.0 | MIT | https://github.com/inspect-js/get-symbol-description#readme |
-| glob | 7.2.3 | ISC | https://github.com/isaacs/node-glob#readme |
-| globalthis | 1.0.4 | MIT | https://github.com/ljharb/System.global#readme |
-| google-auth-library | 10.9.1 | Apache-2.0 | https://github.com/googleapis/google-cloud-node/tree/main/core/packages/google-auth-library-nodejs |
-| google-logging-utils | 1.1.3 | Apache-2.0 | https://github.com/googleapis/google-cloud-node-core/tree/main/dev-packages/logging-utils |
-| gopd | 1.2.0 | MIT | https://github.com/ljharb/gopd#readme |
-| graceful-fs | 4.2.12 | BlueOak-1.0.0 | https://github.com/isaacs/node-graceful-fs#readme |
-| has-bigints | 1.1.0 | MIT | https://github.com/ljharb/has-bigints#readme |
-| has-property-descriptors | 1.0.2 | MIT | https://github.com/inspect-js/has-property-descriptors#readme |
-| has-proto | 1.2.0 | MIT | https://github.com/inspect-js/has-proto#readme |
-| has-symbols | 1.1.0 | MIT | https://github.com/ljharb/has-symbols#readme |
-| has-tostringtag | 1.0.2 | MIT | https://github.com/inspect-js/has-tostringtag#readme |
-| hasown | 2.0.4 | MIT | https://github.com/inspect-js/hasOwn#readme |
 | http_ece | 1.2.0 | MIT | https://github.com/martinthomson/encrypted-content-encoding |
-| https-proxy-agent | 5.0.1 | MIT | https://github.com/TooTallNate/proxy-agents#readme |
 | https-proxy-agent | 7.0.6 | MIT | https://github.com/TooTallNate/proxy-agents#readme |
-| ieee754 | 1.2.1 | BSD-3-Clause | https://github.com/feross/ieee754#readme |
 | immediate | 3.0.6 | MIT | https://github.com/calvinmetcalf/immediate#readme |
-| inflight | 1.0.6 | ISC | https://github.com/isaacs/inflight |
 | inherits | 2.0.4 | ISC | https://github.com/isaacs/inherits#readme |
-| internal-slot | 1.1.0 | MIT | https://github.com/ljharb/internal-slot#readme |
-| is-array-buffer | 3.0.5 | MIT | https://github.com/inspect-js/is-array-buffer#readme |
-| is-async-function | 2.1.1 | MIT | https://github.com/inspect-js/is-async-function#readme |
-| is-bigint | 1.1.0 | MIT | https://github.com/inspect-js/is-bigint#readme |
-| is-boolean-object | 1.2.2 | MIT | https://github.com/inspect-js/is-boolean-object#readme |
-| is-callable | 1.2.7 | MIT | https://github.com/inspect-js/is-callable#readme |
-| is-data-view | 1.0.2 | MIT | https://github.com/inspect-js/is-data-view#readme |
-| is-date-object | 1.1.0 | MIT | https://github.com/inspect-js/is-date-object#readme |
-| is-docker | 3.0.0 | MIT | https://github.com/sindresorhus/is-docker#readme |
-| is-document.all | 1.0.0 | MIT | https://github.com/inspect-js/is-document.all#readme |
-| is-finalizationregistry | 1.1.1 | MIT | https://github.com/inspect-js/is-finalizationregistry#readme |
 | is-fullwidth-code-point | 3.0.0 | MIT | https://github.com/sindresorhus/is-fullwidth-code-point#readme |
-| is-generator-function | 1.1.2 | MIT | https://github.com/inspect-js/is-generator-function#readme |
-| is-in-ssh | 1.0.0 | MIT | https://github.com/sindresorhus/is-in-ssh#readme |
-| is-inside-container | 1.0.0 | MIT | https://github.com/sindresorhus/is-inside-container#readme |
-| is-map | 2.0.3 | MIT | https://github.com/inspect-js/is-map#readme |
-| is-negative-zero | 2.0.3 | MIT | https://github.com/inspect-js/is-negative-zero |
-| is-number-object | 1.1.1 | MIT | https://github.com/inspect-js/is-number-object#readme |
-| is-regex | 1.2.1 | MIT | https://github.com/inspect-js/is-regex |
-| is-set | 2.0.3 | MIT | https://github.com/inspect-js/is-set#readme |
-| is-shared-array-buffer | 1.0.4 | MIT | https://github.com/inspect-js/is-shared-array-buffer#readme |
-| is-string | 1.1.1 | MIT | https://github.com/inspect-js/is-string#readme |
-| is-symbol | 1.1.1 | MIT | https://github.com/inspect-js/is-symbol#readme |
-| is-typed-array | 1.1.15 | MIT | https://github.com/inspect-js/is-typed-array#readme |
-| is-weakmap | 2.0.2 | MIT | https://github.com/inspect-js/is-weakmap#readme |
-| is-weakref | 1.1.1 | MIT | https://github.com/inspect-js/is-weakref#readme |
-| is-weakset | 2.0.4 | MIT | https://github.com/inspect-js/is-weakset#readme |
-| is-wsl | 3.1.1 | MIT | https://github.com/sindresorhus/is-wsl#readme |
 | isarray | 1.0.0 | MIT | https://github.com/juliangruber/isarray |
-| isarray | 2.0.5 | MIT | https://github.com/juliangruber/isarray |
 | js-yaml | 4.3.2 | MIT | https://github.com/nodeca/js-yaml#readme |
-| json-bigint | 1.0.0 | MIT | https://github.com/sidorares/json-bigint#readme |
-| jsonfile | 6.2.1 | MIT | https://github.com/jprichardson/node-jsonfile#readme |
 | jszip | 3.10.2 | (MIT OR GPL-3.0-or-later) | https://github.com/Stuk/jszip#readme |
 | jwa | 2.0.1 | MIT | https://github.com/brianloveswords/node-jwa#readme |
 | jws | 4.0.1 | MIT | https://github.com/brianloveswords/node-jws#readme |
-| lazy-val | 1.0.5 | MIT | https://github.com/develar/lazy-val |
-| lazystream | 1.0.1 | MIT | https://github.com/jpommerening/node-lazystream |
 | lie | 3.3.0 | MIT | https://github.com/calvinmetcalf/lie#readme |
-| listenercount | 1.0.1 | ISC | https://github.com/jden/node-listenercount#readme |
 | locate-path | 5.0.0 | MIT | https://github.com/sindresorhus/locate-path#readme |
-| lodash.defaults | 4.2.0 | MIT | https://lodash.com/ |
-| lodash.difference | 4.5.0 | MIT | https://lodash.com/ |
-| lodash.escaperegexp | 4.1.2 | MIT | https://lodash.com/ |
-| lodash.flatten | 4.4.0 | MIT | https://lodash.com/ |
-| lodash.groupby | 4.6.0 | MIT | https://lodash.com/ |
-| lodash.isboolean | 3.0.3 | MIT | https://lodash.com/ |
-| lodash.isequal | 4.5.0 | MIT | https://lodash.com/ |
-| lodash.isfunction | 3.0.9 | MIT | https://lodash.com/ |
-| lodash.isnil | 4.0.0 | MIT | https://lodash.com/ |
-| lodash.isplainobject | 4.0.6 | MIT | https://lodash.com/ |
-| lodash.isundefined | 3.0.1 | MIT | https://lodash.com/ |
-| lodash.union | 4.6.0 | MIT | https://lodash.com/ |
-| lodash.uniq | 4.5.0 | MIT | https://lodash.com/ |
-| long | 5.3.2 | Apache-2.0 | https://github.com/dcodeIO/long.js#readme |
 | lop | 0.4.2 | BSD-2-Clause | https://github.com/mwilliamson/lop#readme |
 | mammoth | 1.13.0 | BSD-2-Clause | https://github.com/mwilliamson/mammoth.js#readme |
-| math-intrinsics | 1.1.0 | MIT | https://github.com/es-shims/math-intrinsics#readme |
-| mime-db | 1.52.0 | MIT | https://github.com/jshttp/mime-db#readme |
 | mime-db | 1.54.0 | MIT | https://github.com/jshttp/mime-db#readme |
-| mime-types | 2.1.35 | MIT | https://github.com/jshttp/mime-types#readme |
 | mime-types | 3.0.2 | MIT | https://github.com/jshttp/mime-types#readme |
 | minimalistic-assert | 1.0.1 | ISC | https://github.com/calvinmetcalf/minimalistic-assert |
-| minimatch | 3.1.5 | ISC | https://github.com/isaacs/minimatch#readme |
-| minimatch | 5.1.9 | ISC | https://github.com/isaacs/minimatch#readme |
 | minimist | 1.2.8 | MIT | https://github.com/minimistjs/minimist |
-| mkdirp | 0.5.6 | MIT | https://github.com/substack/node-mkdirp#readme |
 | ms | 2.1.3 | MIT | https://github.com/vercel/ms#readme |
 | node-addon-api | 8.3.0 | MIT | https://github.com/nodejs/node-addon-api |
 | node-addon-api | 8.9.2 | MIT | https://github.com/nodejs/node-addon-api |
-| node-domexception | 1.0.0 | MIT | https://github.com/jimmywarting/node-domexception#readme |
-| node-fetch | 3.3.2 | MIT | https://github.com/node-fetch/node-fetch |
 | node-gyp-build | 4.8.4 | MIT | https://github.com/prebuild/node-gyp-build |
-| normalize-path | 3.0.0 | MIT | https://github.com/jonschlinkert/normalize-path |
-| object-inspect | 1.14.0 | MIT | https://github.com/inspect-js/object-inspect |
-| object-keys | 1.1.1 | MIT | https://github.com/ljharb/object-keys#readme |
-| object.assign | 4.1.7 | MIT | https://github.com/ljharb/object.assign#readme |
-| once | 1.4.0 | ISC | https://github.com/isaacs/once#readme |
-| open | 11.0.4 | MIT | https://github.com/sindresorhus/open#readme |
 | option | 0.2.4 | BSD-2-Clause | https://github.com/mwilliamson/node-options#readme |
-| own-keys | 1.0.2 | MIT | https://github.com/ljharb/own-keys#readme |
 | p-limit | 2.3.0 | MIT | https://github.com/sindresorhus/p-limit#readme |
 | p-locate | 4.1.0 | MIT | https://github.com/sindresorhus/p-locate#readme |
-| p-retry | 4.6.2 | MIT | https://github.com/sindresorhus/p-retry#readme |
 | p-try | 2.2.0 | MIT | https://github.com/sindresorhus/p-try#readme |
 | pako | 1.0.11 | (MIT AND Zlib) | https://github.com/nodeca/pako |
 | path-exists | 4.0.0 | MIT | https://github.com/sindresorhus/path-exists#readme |
-| path-is-absolute | 1.0.1 | MIT | https://github.com/sindresorhus/path-is-absolute#readme |
 | pdf-parse | 2.4.5 | Apache-2.0 | https://mehmet-kozan.github.io/pdf-parse/ |
 | pdfjs-dist | 5.4.296 | Apache-2.0 | https://mozilla.github.io/pdf.js/ |
 | pkijs | 3.4.3 | BSD-3-Clause | https://github.com/PeculiarVentures/PKI.js#readme |
 | pngjs | 5.0.0 | MIT | https://github.com/lukeapage/pngjs |
-| possible-typed-array-names | 1.1.0 | MIT | https://github.com/ljharb/possible-typed-array-names#readme |
-| powershell-utils | 0.2.1 | MIT | https://github.com/sindresorhus/powershell-utils#readme |
 | process-nextick-args | 2.0.1 | MIT | https://github.com/calvinmetcalf/process-nextick-args |
-| protobufjs | 7.6.6 | BSD-3-Clause | https://protobufjs.github.io/protobuf.js/ |
-| proxy-from-env | 2.1.0 | MIT | https://github.com/Rob--W/proxy-from-env#readme |
 | pvtsutils | 1.3.6 | MIT | https://github.com/PeculiarVentures/pvtsutils#readme |
 | pvutils | 1.2.0 | MIT | https://github.com/PeculiarVentures/pvutils#readme |
 | qrcode | 1.5.4 | MIT | http://github.com/soldair/node-qrcode |
 | readable-stream | 2.3.8 | MIT | https://github.com/nodejs/readable-stream#readme |
-| readable-stream | 3.6.2 | MIT | https://github.com/nodejs/readable-stream#readme |
-| readdir-glob | 1.1.3 | Apache-2.0 | https://github.com/Yqnn/node-readdir-glob |
 | reflect-metadata | 0.2.2 | Apache-2.0 | http://rbuckton.github.io/reflect-metadata |
-| reflect.getprototypeof | 1.0.10 | MIT | https://github.com/es-shims/Reflect.getPrototypeOf |
-| regexp.prototype.flags | 1.5.4 | MIT | https://github.com/es-shims/RegExp.prototype.flags#readme |
 | require-directory | 2.1.1 | MIT | https://github.com/troygoode/node-require-directory/ |
 | require-main-filename | 2.0.0 | ISC | https://github.com/yargs/require-main-filename#readme |
-| retry | 0.13.1 | MIT | https://github.com/tim-kos/node-retry |
-| rimraf | 2.7.1 | ISC | https://github.com/isaacs/rimraf#readme |
-| run-applescript | 7.1.0 | MIT | https://github.com/sindresorhus/run-applescript#readme |
-| safe-array-concat | 1.1.4 | MIT | https://github.com/ljharb/safe-array-concat#readme |
 | safe-buffer | 5.1.2 | MIT | https://github.com/feross/safe-buffer |
 | safe-buffer | 5.2.1 | MIT | https://github.com/feross/safe-buffer |
-| safe-push-apply | 1.0.0 | MIT | https://github.com/ljharb/safe-push-apply#readme |
-| safe-regex-test | 1.1.0 | MIT | https://github.com/ljharb/safe-regex-test#readme |
 | safer-buffer | 2.1.2 | MIT | https://github.com/ChALkeR/safer-buffer#readme |
-| sax | 1.6.1 | BlueOak-1.0.0 | https://github.com/isaacs/sax-js#readme |
-| saxes | 5.0.1 | ISC | https://github.com/lddubeau/saxes#readme |
 | screenshot-desktop | 1.15.8 | MIT | https://github.com/bencevans/screenshot-desktop#readme |
 | selfsigned | 5.5.0 | MIT | https://github.com/jfromaniello/selfsigned#readme |
-| semver | 7.7.4 | ISC | https://github.com/npm/node-semver#readme |
 | serialport | 13.0.0 | MIT | https://github.com/serialport/node-serialport#readme |
 | set-blocking | 2.0.0 | ISC | https://github.com/yargs/set-blocking#readme |
-| set-function-length | 1.2.2 | MIT | https://github.com/ljharb/set-function-length#readme |
-| set-function-name | 2.0.2 | MIT | https://github.com/ljharb/set-function-name#readme |
-| set-proto | 1.0.0 | MIT | https://github.com/ljharb/set-proto#readme |
 | setimmediate | 1.0.5 | MIT | https://github.com/YuzuJS/setImmediate#readme |
-| side-channel | 1.1.1 | MIT | https://github.com/ljharb/side-channel#readme |
-| side-channel-list | 1.0.1 | MIT | https://github.com/ljharb/side-channel-list#readme |
-| side-channel-map | 1.0.1 | MIT | https://github.com/ljharb/side-channel-map#readme |
-| side-channel-weakmap | 1.0.2 | MIT | https://github.com/ljharb/side-channel-weakmap#readme |
 | sprintf-js | 1.0.3 | BSD-3-Clause | https://github.com/alexei/sprintf.js#readme |
-| stop-iteration-iterator | 1.1.0 | MIT | https://github.com/ljharb/stop-iteration-iterator#readme |
 | string-width | 4.2.3 | MIT | https://github.com/sindresorhus/string-width#readme |
-| string.prototype.trim | 1.2.11 | MIT | https://github.com/es-shims/String.prototype.trim#readme |
-| string.prototype.trimend | 1.0.10 | MIT | https://github.com/es-shims/String.prototype.trimEnd#readme |
-| string.prototype.trimstart | 1.0.8 | MIT | https://github.com/es-shims/String.prototype.trimStart#readme |
 | string_decoder | 1.1.1 | MIT | https://github.com/nodejs/string_decoder |
-| string_decoder | 1.4.0 | MIT | https://github.com/nodejs/string_decoder |
 | strip-ansi | 6.0.1 | MIT | https://github.com/chalk/strip-ansi#readme |
 | systeminformation | 5.33.31 | MIT | https://systeminformation.io |
-| tar-stream | 2.2.0 | MIT | https://github.com/mafintosh/tar-stream |
-| tiny-typed-emitter | 2.1.0 | MIT | https://github.com/binier/tiny-typed-emitter#readme |
-| tmp | 0.2.7 | MIT | http://github.com/raszi/node-tmp |
-| traverse | 0.3.10 | MIT | https://github.com/ljharb/js-traverse |
 | tslib | 1.14.1 | 0BSD | https://www.typescriptlang.org/ |
 | tslib | 2.9.1 | 0BSD | https://www.typescriptlang.org/ |
 | tsyringe | 4.10.0 | MIT | https://github.com/Microsoft/tsyringe#readme |
-| typed-array-buffer | 1.0.3 | MIT | https://github.com/inspect-js/typed-array-buffer#readme |
-| typed-array-byte-length | 1.0.3 | MIT | https://github.com/inspect-js/typed-array-byte-length#readme |
-| typed-array-byte-offset | 1.0.5 | MIT | https://github.com/inspect-js/typed-array-byte-offset#readme |
-| typed-array-length | 1.0.8 | MIT | https://github.com/inspect-js/typed-array-length#readme |
-| typedarray.prototype.slice | 1.0.6 | MIT | https://github.com/es-shims/TypedArray.prototype.slice#readme |
-| unbox-primitive | 1.1.0 | MIT | https://github.com/ljharb/unbox-primitive#readme |
 | underscore | 1.13.8 | MIT | https://underscorejs.org |
-| undici-types | 8.9.0 | MIT | https://undici.nodejs.org |
-| universalify | 2.0.1 | MIT | https://github.com/RyanZim/universalify#readme |
-| unzipper | 0.10.14 | MIT | https://github.com/ZJONSSON/node-unzipper#readme |
 | util-deprecate | 1.0.2 | MIT | https://github.com/TooTallNate/util-deprecate |
-| uuid | 8.3.2 | MIT | https://github.com/uuidjs/uuid#readme |
 | web-push | 3.6.7 | MPL-2.0 | https://github.com/web-push-libs/web-push#readme |
-| web-streams-polyfill | 3.3.3 | MIT | https://github.com/MattiasBuelens/web-streams-polyfill#readme |
-| which-boxed-primitive | 1.1.1 | MIT | https://github.com/inspect-js/which-boxed-primitive#readme |
-| which-builtin-type | 1.2.1 | MIT | https://github.com/inspect-js/which-builtin-type#readme |
-| which-collection | 1.0.2 | MIT | https://github.com/inspect-js/which-collection#readme |
 | which-module | 2.0.1 | ISC | https://github.com/nexdrew/which-module#readme |
-| which-typed-array | 1.1.24 | MIT | https://github.com/inspect-js/which-typed-array#readme |
 | wrap-ansi | 6.2.0 | MIT | https://github.com/chalk/wrap-ansi#readme |
-| wrappy | 1.0.2 | ISC | https://github.com/npm/wrappy |
 | ws | 8.23.1 | MIT | https://github.com/websockets/ws |
-| wsl-utils | 1.0.1 | MIT | https://github.com/sindresorhus/wsl-utils#readme |
 | xmlbuilder | 10.1.1 | MIT | http://github.com/oozcitak/xmlbuilder-js |
-| xmlchars | 2.2.0 | MIT | https://github.com/lddubeau/xmlchars#readme |
 | y18n | 4.0.3 | ISC | https://github.com/yargs/y18n |
 | yargs | 15.4.1 | MIT | https://yargs.js.org/ |
 | yargs-parser | 18.1.3 | ISC | https://github.com/yargs/yargs-parser#readme |
-| zip-stream | 4.1.1 | MIT | https://github.com/archiverjs/node-zip-stream |
 
-Packages: 331
+Packages: 127
 
 ## 2. Electron runtime and renderer bundle
 
@@ -388,7 +165,6 @@ Build-only tools that are not shipped: `electron-builder` 26.x (MIT), `@electron
 
 | Name | Version | Licence | URL |
 |---|---|---|---|
-| @google/genai (browser build) | not identifiable from the bundle | Apache-2.0 | https://github.com/googleapis/js-genai |
 | @mediapipe/tasks-vision (JS and `dist/mediapipe/wasm/*`) | not identifiable from the bundle | Apache-2.0 | https://github.com/google-ai-edge/mediapipe |
 | @supabase/supabase-js (with auth-js, storage-js, ssr) | not identifiable from the bundle | MIT (per upstream; no banner in the bundle) | https://github.com/supabase/supabase-js |
 | DOMPurify (inside mermaid) | 3.3.1 | Apache-2.0 OR MPL-2.0 | https://github.com/cure53/DOMPurify |
@@ -530,7 +306,7 @@ Packages: 106 (100 on 2026-12-03; et_xmlfile, lxml, openpyxl, python-docx, pytho
 
 ## 3a. Code adapted from freefall (voice engine source, `jarvis-voice/`)
 
-Added 22 Dec 2026 (final QA item LIC-FREEFALL). Not a package: parts of the engine's own source are adapted from freefall, https://github.com/walidboulanouar/freefall, commit `67d3757`, MIT. The files are `jarvis_voice/action_checks.py`, `agent_service.py`, `hands.py`, `input_watch.py`, `key_gate.py`, `model_traits.py`, `vision/resolve.py` and the test data `tests/freefall_typed_cases.json`; each names freefall and the licence in its header (the test data in its `about` field). What was taken from where is in [SOURCE_PROVENANCE.md](SOURCE_PROVENANCE.md), the freefall update sections.
+Added 22 Dec 2026 (final QA item LIC-FREEFALL). Not a package: parts of the engine's own source are adapted from freefall, https://github.com/walidboulanouar/freefall, commit `67d3757`, MIT. The shipped files are `jarvis_voice/action_checks.py`, `agent_service.py`, `hands.py`, `input_watch.py`, `key_gate.py`, `model_traits.py` and `vision/resolve.py`; each names freefall and the licence in its header. The repository also holds adapted test data, `jarvis-voice/tests/freefall_typed_cases.json` (attribution in its `about` field); it is repository-only and is not in the installer. What was taken from where is in [SOURCE_PROVENANCE.md](SOURCE_PROVENANCE.md), the freefall update sections.
 
 The installer ships this notice as `resources/licenses/freefall-MIT.txt` (from `licenses/freefall-MIT.txt`, `electron-builder.yml` extraResources; `tests/node/licence-notices-shipped.test.js` keeps the three copies of the text equal). The full notice:
 
@@ -558,63 +334,19 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## 4. Computer-control engine (computer-runtime/venv)
+## 4. Screen HUD runtime (computer-runtime/venv)
 
-Source: `importlib.metadata` run with that environment's own interpreter (License-Expression, then License, then classifiers).
+Source: `importlib.metadata` run with that environment's own interpreter (License-Expression, then License, then classifiers). Since 22 Dec 2026 the runtime is built from a lock holding only `numpy` and `pillow` (the retired computer sidecar's 44 other packages, Agent S3's `gui-agents` and `pyautogui` among them, left with it); `pip`, `setuptools` and `wheel` come with every venv.
 
 | Name | Version | Licence | URL |
 |---|---|---|---|
-| annotated-types | 0.8.0 | MIT | https://github.com/annotated-types/annotated-types |
-| anthropic | 2.15.0 | Apache-2.0 | https://github.com/anthropics/anthropic-sdk-python |
-| anyio | 4.16.0 | MIT | https://github.com/agronholm/anyio |
-| backoff | 2.2.1 | MIT | https://github.com/litl/backoff |
-| certifi | 2026.11.20 | MPL-2.0 | https://github.com/certifi/python-certifi |
-| charset-normalizer | 3.5.3 | MIT | https://pypi.org/project/charset-normalizer/ |
-| colorama | 0.4.6 | BSD (variant not stated in metadata) (classifier only) | https://github.com/tartley/colorama |
-| comtypes | 1.5.0 | MIT | https://github.com/enthought/comtypes |
-| distro | 1.9.0 | Apache-2.0 | https://github.com/python-distro/distro |
-| docstring_parser | 0.18.0 | MIT | https://github.com/rr-/docstring_parser |
-| gui-agents | 0.3.2 | Apache-2.0 (classifier only) | https://github.com/simular-ai/Agent-S |
-| h11 | 0.16.0 | MIT | https://github.com/python-hyper/h11 |
-| httpcore | 1.0.9 | BSD-3-Clause | https://www.encode.io/httpcore/ |
-| httpcore2 | 2.17.0 | BSD-3-Clause | https://github.com/pydantic/httpx2 |
-| httpx | 0.29.0 | BSD-3-Clause | https://github.com/encode/httpx |
-| httpx2 | 2.17.0 | BSD-3-Clause | https://github.com/pydantic/httpx2 |
-| idna | 3.20 | BSD-3-Clause | https://github.com/kjd/idna |
-| jiter | 0.19.0 | MIT | https://github.com/pydantic/jiter/ |
-| MouseInfo | 0.1.3 | GPL-3.0-or-later | https://github.com/asweigart/mouseinfo |
 | numpy | 2.4.6 | BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0 | https://numpy.org |
-| openai | 2.54.0 | Apache-2.0 | https://github.com/openai/openai-python |
-| opentelemetry-api | 1.45.2 | Apache-2.0 | https://github.com/open-telemetry/opentelemetry-python/tree/main/opentelemetry-api |
-| packaging | 26.4 | Apache-2.0 OR BSD-2-Clause | https://github.com/pypa/packaging |
 | pillow | 13.0.0 | MIT-CMU | https://python-pillow.org |
-| pip | 26.3 | MIT | https://pip.pypa.io/ |
-| PyAutoGUI | 0.9.54 | BSD (variant not stated in metadata) | https://github.com/asweigart/pyautogui |
-| pydantic | 2.14.4 | MIT | https://github.com/pydantic/pydantic |
-| pydantic_core | 2.50.5 | MIT | https://github.com/pydantic |
-| PyGetWindow | 0.0.9 | BSD (variant not stated in metadata) | https://github.com/asweigart/pygetwindow |
-| PyMsgBox | 2.0.1 | BSD-3-Clause per shipped LICENSE.txt; the package classifier says GPLv3+ (conflicting metadata, see risk list) | https://github.com/asweigart/pymsgbox |
-| pyperclip | 1.11.0 | BSD (variant not stated in metadata) | https://github.com/asweigart/pyperclip |
-| PyRect | 0.2.0 | BSD (variant not stated in metadata) | https://github.com/asweigart/pyrect |
-| PyScreeze | 1.0.1 | MIT | https://github.com/asweigart/pyscreeze |
-| pytesseract | 0.3.13 | Apache-2.0 | https://github.com/madmaze/pytesseract |
-| pytweening | 1.2.0 | MIT | https://github.com/asweigart/pytweening |
-| pywin32 | 312 | PSF-2.0 | https://github.com/mhammond/pywin32 |
-| pywinauto | 0.6.9 | BSD-3-Clause | https://github.com/pywinauto/pywinauto |
-| regex | 2026.11.30 | Apache-2.0 AND CNRI-Python | https://github.com/mrabarnett/mrab-regex |
-| requests | 2.34.2 | Apache-2.0 | https://github.com/psf/requests |
+| pip | 26.3.1 | MIT | https://pip.pypa.io/ |
 | setuptools | 84.2.1 | MIT | https://github.com/pypa/setuptools |
-| six | 1.17.0 | MIT | https://github.com/benjaminp/six |
-| sniffio | 1.3.1 | MIT OR Apache-2.0 | https://github.com/python-trio/sniffio |
-| tiktoken | 0.14.0 | MIT | https://github.com/openai/tiktoken |
-| tqdm | 4.70.1 | MPL-2.0 AND MIT | https://tqdm.github.io |
-| truststore | 0.10.5 | MIT | https://github.com/sethmlarson/truststore |
-| typing-inspection | 0.4.5 | MIT | https://github.com/pydantic/typing-inspection |
-| typing_extensions | 4.16.0 | PSF-2.0 | https://github.com/python/typing_extensions |
-| urllib3 | 2.8.0 | MIT | https://pypi.org/project/urllib3/ |
 | wheel | 0.48.0 | MIT | https://github.com/pypa/wheel |
 
-Packages: 49
+Packages: 5
 
 ## 5. Wake-word listener (wake-runtime/venv)
 
@@ -703,13 +435,11 @@ Models fetched at run time by the user's own tools (for example Ollama models ch
 
 | Name | Files | Licence | URL |
 |---|---|---|---|
-| Barlow | `dist/onboarding/fonts/barlow-latin-*.woff2` | SIL Open Font License 1.1 (per upstream; the OFL text is not shipped next to the fonts) | https://github.com/jpt/barlow |
-| Barlow Condensed | `dist/facelock/fonts/`, `dist/onboarding/fonts/` `barlow-condensed-latin-*.woff2` | SIL Open Font License 1.1 (same note) | https://github.com/jpt/barlow |
-| JetBrains Mono | `dist/facelock/fonts/`, `dist/onboarding/fonts/` `jetbrains-mono-latin-*.woff2` | SIL Open Font License 1.1 (same note) | https://github.com/JetBrains/JetBrainsMono |
+| Barlow | `dist/onboarding/fonts/barlow-latin-{400,500}-normal.woff2` (the sign-in result page, `electron/services/login-result-page.js`) | SIL Open Font License 1.1 (per upstream; the OFL text is not shipped next to the fonts) | https://github.com/jpt/barlow |
+| Barlow Condensed | `dist/onboarding/fonts/barlow-condensed-latin-{500,600}-normal.woff2` (same page) | SIL Open Font License 1.1 (same note) | https://github.com/jpt/barlow |
 | Orbitron (own UI) | `@fontsource/orbitron` 5.3.1, latin 600 and 700 `woff2`, bundled into `dist/next/assets/` | SIL Open Font License 1.1, "Copyright 2018 The Orbitron Project Authors" (`node_modules/@fontsource/orbitron/LICENSE`; the OFL text is not copied into the bundle) | https://github.com/theleagueof/orbitron |
-| Inter, Outfit, IBM Plex Mono, JetBrains Mono (loaded from Google Fonts at run time, not shipped) | `dist/index.html`, `dist/assets/index-*.css` link `fonts.googleapis.com` | SIL Open Font License 1.1; the request itself is subject to Google Fonts terms and privacy policy | https://fonts.google.com/ |
 
-Images, sounds, music and video in `dist/audio`, `dist/avatar`, `dist/earth`, `dist/onboarding/music`, `dist/tour`, `videos/` and `phone/` have **no licence information in this repository**. They came with the reference app port and are treated in [SOURCE_PROVENANCE.md](SOURCE_PROVENANCE.md), not here.
+Images, sounds and video in `dist/tour`, `videos/` and `phone/` have **no licence information in this repository**. They came with the reference app port and are treated in [SOURCE_PROVENANCE.md](SOURCE_PROVENANCE.md), not here.
 
 ## 10. How this file is generated
 

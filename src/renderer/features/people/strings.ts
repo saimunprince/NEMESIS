@@ -372,7 +372,6 @@ export const PEOPLE_EN = {
 
   // The chip on the home screen
   'people.chip': 'Who Jarvis is dealing with: {who}',
-  'people.chipProven': 'proven',
   'people.chipOpen': 'Open Settings → People.',
 
   // What the main process answers when it refuses
@@ -786,7 +785,6 @@ export const PEOPLE_BN: Record<PeopleKey, string> = {
   'people.micFlagHint': 'মানুষজনের জন্য কণ্ঠের নমুনা রেকর্ড করতে মাইক্রোফোন চালু আছে। রেকর্ডিং থামলে এটি বন্ধ হয়।',
 
   'people.chip': 'Jarvis যার সঙ্গে কাজ করছে: {who}',
-  'people.chipProven': 'প্রমাণিত',
   'people.chipOpen': 'সেটিংস → মানুষজন খুলুন।',
 
   'people.r.prove_first': 'আগে প্রমাণ করুন যে এটি আপনি: নিচে আপনার নাম বেছে PIN লিখুন।',

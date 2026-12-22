@@ -4,7 +4,7 @@ import { Group, Segmented, Toggle } from '../settings/ui';
 import { BUILT_INS, CHARACTER_TOOLS, COMPANION_ID, MAX_AWARENESS, MAX_NAME, MAX_PROMPT, customProblem, type CharacterTool, type CustomInput, type Gender, type Store } from '../../services/persona';
 import { problemText, tc } from './strings';
 
-/** What a good prompt holds (the classic interface's five tips). */
+/** What a good prompt holds (five tips). */
 const TIPS = ['Who', 'Tone', 'Behavior', 'Language', 'Accent'] as const;
 
 /**

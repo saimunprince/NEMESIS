@@ -1,8 +1,8 @@
 'use strict';
 
 // Memory 2.0 (schema v4): temporal facts, entities and their links, the time
-// words remember() reads, export/import of entities, and the two new IPC
-// channels. Runs the real store on node:sqlite (_memory-sqlite-shim.js).
+// words remember() reads, and export/import of entities. Runs the real store
+// on node:sqlite (_memory-sqlite-shim.js).
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -257,17 +257,17 @@ test('remember: about links a subject entity of the given kind; time words are r
   assert.equal(r.ok, true, r.message);
   const m = svc.store.getMemory(r.id);
   assert.equal(m.valid_to, new Date(2026, 11, 31).getTime());
-  const ents = svc.listEntities();
-  assert.equal(ents.items[0].name, 'Nemesis');
-  assert.equal(ents.items[0].kind, 'project');
-  const detail = svc.entityDetail({ name: 'nemesis' });
-  assert.equal(detail.ok, true);
-  assert.equal(detail.items[0].link_role, 'subject');
-  assert.equal(svc.entityDetail({ id: 9999 }).reason, 'not_found');
+  const ents = svc.store.listEntities();
+  assert.equal(ents[0].name, 'Nemesis');
+  assert.equal(ents[0].kind, 'project');
+  const nemesis = svc.store.findEntity('nemesis');
+  assert.ok(nemesis);
+  assert.equal(svc.store.entityMemories(nemesis.id)[0].link_role, 'subject');
+  assert.equal(svc.store.getEntity(9999), null);
 
   // Default kind stays person (as before v4).
   svc.remember({ text: 'Ali likes chess', about: 'Ali', source: 'user' });
-  assert.equal(svc.listEntities({ kind: 'person' }).items[0].name, 'Ali');
+  assert.equal(svc.store.listEntities({ kind: 'person' })[0].name, 'Ali');
 
   // Already over: saved, and the reply says so.
   const past = svc.remember({ text: 'Was in Rome for a week', source: 'user', validFrom: '2026-10-01', validTo: '2026-10-08' });
@@ -284,27 +284,4 @@ test('remember: an unreadable or backwards time is refused with a clear message'
   const back = svc.remember({ text: 'Has a gym membership', source: 'user', validFrom: '2026-12-10', validTo: '2026-12-01' });
   assert.equal(back.reason, 'bad_time');
   assert.equal(svc.store.listMemories().length, 0);
-});
-
-// ── IPC: memory:entities, memory:entity ─────────────────────────────────────
-
-test('IPC: memory:entities and memory:entity pass clean arguments to the service', async () => {
-  const { invoke } = require('./_ipc-electron-stub');
-  const { registerMemoryHandlers } = require('../../electron/main/ipc/memory-handlers');
-  const calls = [];
-  const svc = {
-    on() {},
-    listEntities(f) { calls.push(['list', f]); return { ok: true, items: [] }; },
-    entityDetail(f) { calls.push(['one', f]); return { ok: true, entity: { id: 1 }, items: [] }; },
-  };
-  registerMemoryHandlers({ getMemoryService: () => svc });
-  assert.deepEqual(await invoke('memory:entities', { kind: 'person', limit: '5' }), { ok: true, items: [] });
-  await invoke('memory:entity', { id: '7', includePast: 'yes', name: 42 });
-  await invoke('memory:entity', { name: 'x'.repeat(200), includePast: true });
-  await invoke('memory:entities', null);
-  assert.deepEqual(calls[0], ['list', { kind: 'person', limit: 5 }]);
-  assert.deepEqual(calls[1], ['one', { id: 7, name: undefined, includePast: false, limit: undefined }]);
-  assert.equal(calls[2][1].name.length, 80);
-  assert.equal(calls[2][1].includePast, true);
-  assert.deepEqual(calls[3], ['list', { kind: undefined, limit: undefined }]);
 });

@@ -6,7 +6,7 @@ import { bt } from '../billing/strings';
 import { Group, Section } from './ui';
 
 /**
- * Settings → Subscription (the classic tab of that name): a short section whose button opens the
+ * Settings → Subscription: a short section whose button opens the
  * licence and payment window. The window reads everything fresh, so nothing is repeated here.
  * On a copy with no way to pay the app hides the button itself, so the card says so instead of
  * standing empty.

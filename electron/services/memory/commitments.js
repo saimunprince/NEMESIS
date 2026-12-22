@@ -191,12 +191,6 @@ function forget(store, id, { uid } = {}) {
   return { ok: true, id: key };
 }
 
-/** Was a commitment with these words forgotten? (digest.js through store.addIntention) */
-function isForgotten(store, contentHash) {
-  if (!contentHash) return false;
-  return Boolean(store.q('select 1 from tombstones where content_hash = ?').get(`${TOMB_PREFIX}${contentHash}`));
-}
-
 /**
  * The commitment to nudge now, or null: noticed by the digest, due, never raised, not expired,
  * and due after `since` (the switch's start, or `lateMs` ago). Oldest first.
@@ -370,7 +364,6 @@ module.exports = {
   markDone,
   reschedule,
   forget,
-  isForgotten,
   dueForNudge,
   KIND,
   FILE_NAME,

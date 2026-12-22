@@ -20,8 +20,6 @@ export const RECAST_DONE_EVENT = 'jarvis:character-recast-done';
 export const RECAST_FOLD_MS = 900;
 /** The orb opening out in the new look. */
 export const RECAST_OPEN_MS = 1300;
-/** The whole switch on screen. */
-export const RECAST_FX_MS = RECAST_FOLD_MS + RECAST_OPEN_MS + 150;
 
 export interface RecastDetail {
   fromName: string;

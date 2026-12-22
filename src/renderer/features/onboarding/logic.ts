@@ -5,9 +5,8 @@ import { announceProfileChange } from '../profile/logic';
 /**
  * First run: name, language, character, memory, the AI brain, a microphone check.
  *
- * "Done" is the same flag the classic interface uses (`jarvis_onboarding_seen` in this page's
- * storage, which both interfaces share), so finishing in one counts for the other. The name also
- * goes into the user profile (load-user-profile / save-user-profile), as the classic one does.
+ * "Done" is the flag `jarvis_onboarding_seen` in this page's storage (main.js seeds it for smoke
+ * runs). The name also goes into the user profile (load-user-profile / save-user-profile).
  */
 export const SEEN_KEY = 'jarvis_onboarding_seen';
 export const NAME_KEY = 'jarvis_onboarding_name';

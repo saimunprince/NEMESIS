@@ -37,19 +37,18 @@
 //     kaam shuru hua / qadam / khatam; yahan us par do cheezein hoti hain:
 //       - Jarvis ki apni window raaste se hat-ti hai (Beta ki screen poori app
 //         ke upar khulti hai — warna dimagh ko screen par Jarvis hi dikhta).
-//       - Wohi glow + HUD jo asal computer agent ka hai (ComputerOverlay ka
-//         ALAG instance — asal agent ka apna hai), aur us ka Esc kaam rokta hai.
+//       - Screen ke kaam ka glow + HUD (main.js ka ek hi ComputerOverlay, jo
+//         teach recorder bhi istemal karta hai), aur us ka Esc kaam rokta hai.
 //
-//  4. Classic voice ka kaam (5 Nov 2026): Classic mein baat Gemini Live karta
-//     hai, magar PC ka har kaam (`agent_task`) isi engine ke Claude Agent SDK
-//     dimagh par jata hai (jarvis-voice/jarvis_voice/work.py) — wohi jo New
-//     chalata hai. Yahan se `workTask` / `workStop` / `workClose` / `workStatus`;
+//  4. Work desk (classic lane, 5 Nov 2026): likha hua PC ka kaam isi engine ke
+//     Claude Agent SDK dimagh par jata hai (jarvis-voice/jarvis_voice/work.py) —
+//     wohi jo New chalata hai. Yahan se `workTask` / `workStop` / `workStatus`;
 //     engine ki "work" khabrein (qadam, report) renderer ko `voice-beta:work` par.
 //     Raasta aur chabi wohi jo Jarvis Voice ki Settings mein hai (Cloud ya apni
 //     Claude / OpenRouter key) — har kaam ke saath engine ko jati hai, New ki
 //     chalti baat-cheet ki settings ko chhuye baghair.
 //
-//  5. Kaam ka hisaab (8 Nov 2026): New aur Classic dono ka har kaam wala turn
+//  5. Kaam ka hisaab (8 Nov 2026): New aur work desk dono ka har kaam wala turn
 //     engine stdout par ek "run" deta hai (sirf ginti + tool ke naam). `_onRun`
 //     use saaf kar ke, raasta (Cloud / apni key) jor kar `recordRun` ko deta hai
 //     (main.js apna deta hai). User ka koi matn is raaste se nahi jata.
@@ -179,7 +178,7 @@ class VoiceBetaManager {
     this._webAgent = webAgent && typeof webAgent.run === 'function' ? webAgent : null;
     // B9: tabs of the user's own Chrome they handed over (chrome-control.js) for the brain's `chrome_*` tools.
     this._chrome = chromeControl && typeof chromeControl.run === 'function' ? chromeControl : null;
-    // The app's memory store (memory/service.js) for the Classic work desk's memory_* tools.
+    // The app's memory store (memory/service.js) for the work desk's memory_* tools.
     this._memory = memory && typeof memory.remember === 'function' ? memory : null;
     // Intelligence plan I1 (off by default): a change in memory during a conversation reaches the brain (bridges.js).
     if (this._memory && typeof this._memory.on === 'function') this._memory.on('changed', (info) => this._memoryCardChanged(info));
@@ -203,14 +202,13 @@ class VoiceBetaManager {
     this._idleTimer = null;
     this._stderrTail = [];
     this._shuttingDown = false;
-    this.overlay = null;            // screen ke kaam ka glow + HUD (ComputerOverlay ka apna instance)
+    this.overlay = null;            // screen ke kaam ka glow + HUD (main.js ka ComputerOverlay, setOverlay se)
     this._screen = null;            // chalta hua screen ka kaam: { id, maxSteps } — warna null
     this._screenRuns = 0;
-    this._computerBusy = false;     // asal computer agent is waqt mouse chala raha hai
     this._legacySweep = null;       // purane .pyc cache ki safai (ek hi dafa) — timer / chalta kaam
     this._session = null;           // chalti baat-cheet ka raasta { mode, provider } — web search usi par
-    this._workTasks = new Map();    // Classic ke chalte kaam: task id -> desk (engine band ho to renderer ko "nakaam")
-    this._classicLive = false;      // Classic (Gemini Live) ki baat-cheet chal rahi hai — engine garam rahe
+    this._workTasks = new Map();    // work desk ke chalte kaam: task id -> desk (engine band ho to renderer ko "nakaam")
+    this._classicLive = false;      // classic lane (work desk) chuni hui hai — engine garam rahe
     this._workCloud = null;         // { at, cloud } — kaam ke liye Cloud gateway ka taaza jawab (WORK_CLOUD_TTL_MS)
     this._visualRuns = new Set();   // Visual Hub ke chalte visuals (engine band ho to renderer ko "nakaam")
     this._soulRuns = new Set();     // Ruh ki chalti sochein (engine band ho to renderer ko "nakaam")
@@ -307,7 +305,7 @@ class VoiceBetaManager {
    * person at the screen, and a conversation starts with no memory text and no notes folder.
    */
   setMemoryScope(scope) { this._memoryScope = scope && typeof scope.active === 'function' ? scope : null; }
-  /** A conversation is open (the New lane's or Classic's): its memory tools belong to whoever is speaking. */
+  /** A conversation is open (the New lane's, or the classic lane's work desk): its memory tools belong to whoever is speaking. */
   inConversation() { return Boolean(this._session || this._classicLive); }
 
   /** User ki skills (services/skills/library.js) — engine ko har session / kaam par taaza. */
@@ -1044,8 +1042,6 @@ class VoiceBetaManager {
         // it, so the memory's look back (plan D4) reads that chat. Never sent to the engine.
         const chat = typeof agent?.chat === 'string' ? agent.chat.trim() : '';
         if (RUN_CHAT.test(chat)) this._session.chat = chat;
-        // Naya (ya garam) engine: use pata ho ke mouse abhi kis ke paas hai.
-        await this._pushMouse();
       }
       // `clip`: is baat-cheet ke kaan clip wale hain — renderer ise "tayyar" (standby) rakh sakta hai.
       // `token` is a placeholder (engine-auth.js): main adds the real one on the way out.
@@ -1083,8 +1079,8 @@ class VoiceBetaManager {
   }
 
   /**
-   * Thori der baad engine band — magar Classic ka koi kaam chal raha ho to us ke
-   * khatam hone tak nahi, aur Classic ki baat-cheet chal rahi ho to bilkul nahi
+   * Thori der baad engine band — magar work desk ka koi kaam chal raha ho to us ke
+   * khatam hone tak nahi, aur classic lane chuni hui ho to bilkul nahi
    * (us ka desk — pichle kaam ki yaad — aur garam engine usi ke liye hain).
    */
   _scheduleIdleStop(ms = KEEP_WARM_MS) {

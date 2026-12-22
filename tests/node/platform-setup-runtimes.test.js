@@ -8,7 +8,7 @@ const fs = require('fs');
 const path = require('path');
 
 const ROOT = path.join(__dirname, '..', '..');
-const { planRuntimes, COMPUTER_NODEPS, COMPUTER_REQS, VOICE_REQS } = require('../../tools/setup-runtimes');
+const { planRuntimes, COMPUTER_REQS, VOICE_REQS } = require('../../tools/setup-runtimes');
 
 function reqLines(file) {
   return fs.readFileSync(file, 'utf8').split(/\r?\n/).map((l) => l.replace(/\s+#.*$/, '').replace(/^#.*$/, '').trim()).filter(Boolean);
@@ -30,14 +30,14 @@ function linesFor(file, system) {
   }).map((l) => l.split(';')[0].trim());
 }
 
-test('the computer import check matches each system; macOS never imports Xlib (PY-04, CI-06)', () => {
+test('the computer import check: the two HUD packages, nothing that opens a display (PY-04, CI-06)', () => {
   const win = planRuntimes({ os: 'windows', arch: 'x64' });
   const lin = planRuntimes({ os: 'linux', arch: 'x64' });
   const mac = planRuntimes({ os: 'macos', arch: 'arm64', release: '24.1.0' });
-  assert.match(win.computer.check, /pyautogui, pywinauto/);
-  assert.match(lin.computer.check, /pyscreeze, Xlib/);
-  assert.match(mac.computer.check, /Quartz, AppKit/);
-  assert.doesNotMatch(mac.computer.check, /Xlib|pywinauto/);
+  for (const plan of [win, lin, mac]) {
+    assert.match(plan.computer.check, /^import numpy, PIL;/);
+    assert.doesNotMatch(plan.computer.check, /pyautogui|pyscreeze|Xlib|Quartz|AppKit/);
+  }
   assert.equal(win.win, true);
   assert.equal(lin.win, false);
 });
@@ -60,27 +60,17 @@ test('the wake word: PyAudio required on Windows only; the note off Windows name
 
 test('one package source per runtime: the script reads the files and lists no packages itself', () => {
   const src = fs.readFileSync(path.join(ROOT, 'tools', 'setup-runtimes.js'), 'utf8');
-  for (const pkg of ['openai>=', 'anthropic>=', 'pyautogui>=', 'pywinauto>=', 'pyobjc', 'gui-agents==']) {
+  for (const pkg of ['numpy>=', 'pillow>=']) {
     assert.ok(!src.includes(`'${pkg}`), `setup-runtimes.js lists ${pkg} itself`);
   }
-  assert.equal(path.relative(ROOT, COMPUTER_NODEPS).split(path.sep).join('/'), 'jarvis-computer/requirements-nodeps.txt');
   assert.equal(path.relative(ROOT, COMPUTER_REQS).split(path.sep).join('/'), 'jarvis-computer/requirements.txt');
   assert.equal(path.relative(ROOT, VOICE_REQS).split(path.sep).join('/'), 'jarvis-voice/requirements.txt');
 });
 
-test('the sidecar lists: gui-agents alone without its deps; the rest per system by marker', () => {
-  assert.deepEqual(reqLines(COMPUTER_NODEPS), ['gui-agents==0.3.2']);
-  const names = (sys) => linesFor(COMPUTER_REQS, sys).map((l) => l.split(/[<>=!~]/)[0].toLowerCase());
-  assert.ok(!names('linux').includes('gui-agents'), 'gui-agents is installed with --no-deps from its own file');
-  // Windows installs exactly what the script installed inline before this change.
-  assert.deepEqual(linesFor(COMPUTER_REQS, 'windows'), [
-    'openai>=1.50,<3', 'anthropic>=0.40', 'backoff>=2.2', 'numpy>=1.26,<3', 'pillow>=10', 'pyautogui>=0.9.54',
-    'pyperclip>=1.8', 'pytesseract>=0.3.13', 'tiktoken>=0.7', 'pywin32>=306', 'pywinauto>=0.6.8',
-  ]);
-  assert.ok(!names('linux').some((n) => /pywin|pyobjc/.test(n)));
-  // macOS: pyautogui's backend imports Quartz and AppKit; AppKit is not declared by pyautogui.
-  for (const n of ['pyobjc-core', 'pyobjc-framework-quartz', 'pyobjc-framework-cocoa']) assert.ok(names('macos').includes(n), n);
-  assert.ok(!names('macos').some((n) => /pywin/.test(n)));
+test('the HUD runtime lists the same two packages on every system', () => {
+  for (const sys of ['windows', 'linux', 'macos']) {
+    assert.deepEqual(linesFor(COMPUTER_REQS, sys), ['numpy>=1.26,<3', 'pillow>=10'], sys);
+  }
 });
 
 test('the voice list: exact pins everywhere, Windows-only packages carry a marker', () => {

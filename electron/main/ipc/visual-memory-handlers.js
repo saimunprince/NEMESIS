@@ -1,4 +1,3 @@
-const { BrowserWindow } = require('electron');
 const { ValidationError, objectArg, clip, localPathArg } = require('./validate');
 
 // Tasveer wali yaadash + "Jarvis aap ka chehra jaanta hai" — IPC darwaza
@@ -11,13 +10,6 @@ const { ValidationError, objectArg, clip, localPathArg } = require('./validate')
 // Face Lock (taala) se koi taalluq nahi.
 //
 // Koi handler throw nahi karta; har jawab ek object.
-
-function broadcast(channel, payload) {
-  for (const win of BrowserWindow.getAllWindows()) {
-    if (win.isDestroyed()) continue;
-    try { win.webContents.send(channel, payload); } catch { /* window band ho rahi hai */ }
-  }
-}
 
 const str = clip;
 /** 40 MB ki tasveer base64 mein ~54 MB. */
@@ -80,12 +72,6 @@ function registerVisualMemoryHandlers({ getVisualMemoryService, getMainWindow })
     }
   };
 
-  const faceChanged = async (pending) => {
-    const result = await pending;
-    if (result && result.ok) broadcast('visual-memory:face-changed', { self: result.status ? result.status.self : null });
-    return result;
-  };
-
   // ── Tasveer wali yaadein ──────────────────────────────────────────────────
   ipcMain.handle('visual-memory:photos', call((svc) => svc.listPhotos()));
   ipcMain.handle('visual-memory:thumb', call((svc, p) => svc.thumbnail(str(p.path, 512), sideArg(p.side))));
@@ -104,7 +90,7 @@ function registerVisualMemoryHandlers({ getVisualMemoryService, getMainWindow })
   ipcMain.handle('visual-memory:face-status', call((svc) => svc.faceStatus()));
   ipcMain.handle('visual-memory:face-identify', call((svc, p) => svc.identify(frames(p.frames))));
   ipcMain.handle('visual-memory:face-photo', call((svc, p) => svc.facePhoto(sideArg(p.side))));
-  ipcMain.handle('visual-memory:face-enroll', call((svc, p) => faceChanged(svc.enrollFace({
+  ipcMain.handle('visual-memory:face-enroll', call((svc, p) => svc.enrollFace({
     templates: vectors(p.templates, 12),
     name: str(p.name, 80),
     photo: typeof p.photo === 'string' && p.photo.length <= MAX_IMAGE_CHARS ? p.photo : null,
@@ -112,9 +98,9 @@ function registerVisualMemoryHandlers({ getVisualMemoryService, getMainWindow })
     memory: p.memory && typeof p.memory === 'object'
       ? { title: str(p.memory.title, 120), story: str(p.memory.story, 1200), feeling: str(p.memory.feeling, 80) }
       : null,
-  })), { mainOnly: true }));
-  ipcMain.handle('visual-memory:face-rename', call((svc, p) => faceChanged(svc.renameFace(str(p.name, 80))), { mainOnly: true }));
-  ipcMain.handle('visual-memory:face-forget', call((svc) => faceChanged(svc.forgetFace()), { mainOnly: true }));
+  }), { mainOnly: true }));
+  ipcMain.handle('visual-memory:face-rename', call((svc, p) => svc.renameFace(str(p.name, 80)), { mainOnly: true }));
+  ipcMain.handle('visual-memory:face-forget', call((svc) => svc.forgetFace(), { mainOnly: true }));
 }
 
 module.exports = { registerVisualMemoryHandlers, imageArg, MAX_IMAGE_CHARS };

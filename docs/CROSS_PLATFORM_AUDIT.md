@@ -70,7 +70,7 @@ A run from the source tree is not expected to be blocked: every pinned wheel exi
 | Mic-in-call and busy signals | EL-10, PY-18 | Electron and engine each have their own Windows-only reader |
 | Private windows in screenshots | EL-12, PY-13 | Two capture paths, both unguarded on Linux |
 | Start at sign-in on macOS | EL-22, PKG-08 | |
-| Computer runtime package list kept twice, unpinned | PY-24, PY-04, CI-06 | Also `BL-04` in `docs/PRODUCTION_READINESS.md` |
+| Computer runtime package list kept twice, unpinned | PY-24, PY-04, CI-06 | Also `BL-04` in `docs/history/PRODUCTION_READINESS.md` |
 | `screenshot-desktop` fallback needs X11 tools | PKG-09, NAT-04, PY-12 (pyscreeze twin) | |
 | Stale `better-sqlite3` comment in `memory/db.js` | EL-18, NAT-03 | |
 | System dependencies undeclared | PKG-14 and most Linux findings | |
@@ -732,7 +732,7 @@ The Python side is not Windows-only. Commit `4aaea35` ported much of it. The eng
 - **Existing behaviour:** version ranges, written twice. The Windows venv has pillow 13.0.0, openai 2.54.0, httpx 0.29.0; a Linux build next month can get others.
 - **Affected OS:** all.
 - **Severity:** Low.
-- **Root cause:** two hand-kept lists (also `BL-04` in `docs/PRODUCTION_READINESS.md`).
+- **Root cause:** two hand-kept lists (also `BL-04` in `docs/history/PRODUCTION_READINESS.md`).
 - **Proposed solution:** one compiled lock per platform (`uv pip compile --python-platform linux|macos|windows`), installed with `--no-deps` like the voice runtime.
 - **Required dependencies / testing needed:** Not stated in the audit.
 - **Verification status:** verified from the installed dist-info and both files.
@@ -1061,7 +1061,7 @@ Scope: `package.json`, `electron-builder.yml`, `build/`, `tools/`, `node_modules
 
 ### CI-03 (Medium) No recorded green Linux run at the current commit
 
-- **File and lines:** `docs/MASTER_IMPLEMENTATION_STATUS.md:151`.
+- **File and lines:** `docs/history/MASTER_IMPLEMENTATION_STATUS.md:151`.
 - **Existing behaviour:** the CI row is `NOT_VERIFIED`: "a CI run result was not checked for this update". "The suites run on Linux" is a claim from 3-4 December, not a fact about `07cc44b`.
 - **Affected OS:** Linux.
 - **Severity:** Medium.
@@ -1227,17 +1227,17 @@ Note: the Electron audit (EL-03) reads the floating bar on X11 as "click-through
 ### DOC-01 (Low) The six cross-platform documents did not exist
 
 - **File and lines:** `docs/`.
-- **Existing behaviour:** none of the six files existed on 10 December 2026. Existing text to build on: `README.md:15-39`, `docs/CHANGELOG.md:72-92`, `docs/PLAN.md:39-45` (Linux); `docs/ARCHITECTURE.md`, `docs/ARCHITECTURE_MAP.md`, the header of `electron/services/platform-utils.js:1-16` (architecture); `docs/SYSTEM_BOUNDARIES.md` §7, §8, §9 (OS boundary; the right home for PKG-06 and NAT-07); `docs/TESTING_STRATEGY.md:14-26, 42` (testing). `docs/PARITY.md` is not about platforms and must not be extended for OS parity.
+- **Existing behaviour:** none of the six files existed on 10 December 2026. Existing text to build on: `README.md:15-39`, `docs/CHANGELOG.md:72-92`, `docs/history/PLAN.md:39-45` (Linux); `docs/ARCHITECTURE.md`, `docs/ARCHITECTURE_MAP.md`, the header of `electron/services/platform-utils.js:1-16` (architecture); `docs/SYSTEM_BOUNDARIES.md` §7, §8, §9 (OS boundary; the right home for PKG-06 and NAT-07); `docs/TESTING_STRATEGY.md:14-26, 42` (testing). `docs/history/PARITY.md` is not about platforms and must not be extended for OS parity.
 - **Affected OS:** none.
 - **Severity:** Low.
 - **Root cause:** cross-platform work was not yet planned as a whole.
-- **Proposed solution:** this document set. Follow-up edits the audit advises, **not done here** because those files belong to other work: cut the README "Linux" section down to a pointer plus the three commands; replace the README table with a link to the matrix; add Linux / macOS rows to `SYSTEM_BOUNDARIES.md` §7 to §9; add a "Platform adapters" row and link to `ARCHITECTURE.md`; link from `PRODUCTION_READINESS.md` and `TESTING_STRATEGY.md`.
+- **Proposed solution:** this document set. Follow-up edits the audit advises, **not done here** because those files belong to other work: cut the README "Linux" section down to a pointer plus the three commands; replace the README table with a link to the matrix; add Linux / macOS rows to `SYSTEM_BOUNDARIES.md` §7 to §9; add a "Platform adapters" row and link to `ARCHITECTURE.md`; link from `history/PRODUCTION_READINESS.md` and `TESTING_STRATEGY.md`.
 - **Required dependencies / testing needed:** none.
 - **Verification status:** checked by name and by a tree search.
 
 ### DOC-02 (Medium) "VERIFIED on the owner's Linux PC" is out of date
 
-- **File and lines:** `docs/MASTER_IMPLEMENTATION_STATUS.md:189`, `README.md:17`.
+- **File and lines:** `docs/history/MASTER_IMPLEMENTATION_STATUS.md:189`, `README.md:17`.
 - **Existing behaviour:** the docs call the Linux work verified as of commits `4aaea35` / `c1099ba` (3-4 December). Several UI rounds and the consolidation commits came after. The claim covers one distribution, one desktop and one session type.
 - **Affected OS:** Linux.
 - **Severity:** Medium.

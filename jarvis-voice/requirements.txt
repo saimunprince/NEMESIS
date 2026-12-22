@@ -21,8 +21,8 @@
 # tests/selftest.py isi venv se chalata hai, taake koi zaroori cheez reh gayi
 # ho to build wahin ruk jaye.
 #
-# Agent ka dimagh (13 Oct 2026; 5 Nov 2026 se dono voice assistants — New aur
-# Classic — isi par): `claude-agent-sdk` aur us ke saathi — mcp,
+# Agent ka dimagh (13 Oct 2026; 5 Nov 2026 se New voice aur classic lane ka
+# work desk dono isi par): `claude-agent-sdk` aur us ke saathi — mcp,
 # mcp-types, jsonschema (+ jsonschema-specifications, referencing, rpds-py),
 # pyjwt, python-multipart, pywin32, sse-starlette. SDK ke andar Claude Code ki
 # apni binary aati hai (`_bundled/claude.exe`, ~245 MB) — dimagh wohi process

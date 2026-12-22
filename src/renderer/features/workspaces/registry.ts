@@ -12,8 +12,7 @@
  *     restore: (raw) => S,             // saved JSON (maybe old, maybe damaged) → state; never throws
  *   });
  *
- * Registering a type again replaces it: the `browser` and `map` slots below start as placeholders
- * ("being built") and the Phase D / E panels call registerPanel with their real component.
+ * Registering a type again replaces it (a test can stand in its own component).
  * A saved panel whose type is not registered shows an "unknown panel" state; it is never dropped.
  */
 import type { ComponentType } from 'react';
@@ -60,8 +59,6 @@ export interface PanelDefinition<S = unknown> {
   component: ComponentType<PanelProps<S>>;
   serialize: (state: S) => Record<string, unknown>;
   restore: (raw: unknown) => S;
-  /** A slot whose real panel is not in this build yet: listed, but marked as coming. */
-  placeholder?: boolean;
 }
 
 export const PANEL_TYPE = /^[a-z][a-z0-9-]{0,31}$/;
@@ -77,22 +74,8 @@ export function registerPanel<S>(def: PanelDefinition<S>): void {
   for (const fn of [...listeners]) fn();
 }
 
-const aliases = new Map<string, string>();
-
-/**
- * An old type name that now opens as another type (a saved panel is never dropped or rewritten:
- * it keeps its stored type, and its state goes through the new type's restore). Not listed in
- * panelTypes(), so the "add panel" menu offers only the current name.
- */
-export function aliasPanel(oldType: string, type: string): void {
-  if (!PANEL_TYPE.test(oldType) || !PANEL_TYPE.test(type)) throw new Error(`bad panel alias: ${oldType} → ${type}`);
-  aliases.set(oldType, type);
-  version += 1;
-  for (const fn of [...listeners]) fn();
-}
-
 export function panelDefinition(type: string): PanelDefinition<unknown> | null {
-  return registry.get(type) ?? (aliases.has(type) ? registry.get(aliases.get(type)!) ?? null : null);
+  return registry.get(type) ?? null;
 }
 
 /** Every registered type, in the order they were first registered. */

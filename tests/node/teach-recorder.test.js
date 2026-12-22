@@ -269,7 +269,7 @@ function overlayWith() {
   const overlay = new ComputerOverlay({
     lookSign: { setSteady() {} },
     spawnProcess: () => fakeChild,
-    runtime: { resolveLaunch: () => ({ python: 'py', env: {} }), resolveRunnerScript: () => path.join('x', 'runner.py') },
+    runtime: { resolveLaunch: () => ({ python: 'py', env: {} }), resolveOverlayScript: () => path.join('x', 'overlay_hud.py') },
   });
   overlay._ensureProcess = function () { if (!this.child) { this.child = fakeChild; this.ready = true; } };
   return { overlay, sent };
@@ -320,7 +320,7 @@ function realHud() {
   const overlay = new ComputerOverlay({
     lookSign: { setSteady() {} },
     spawnProcess: () => child,
-    runtime: { resolveLaunch: () => ({ python: 'py', env: {} }), resolveRunnerScript: () => path.join('x', 'runner.py') },
+    runtime: { resolveLaunch: () => ({ python: 'py', env: {} }), resolveOverlayScript: () => path.join('x', 'overlay_hud.py') },
   });
   overlay._ensureProcess = function () {
     if (this.child) return;

@@ -31,7 +31,7 @@ class WorldPart {
   // ── Your world ka brief (engine world.py — wohi Claude Agent SDK dimagh) ──
 
   /**
-   * Baayan panel "Your world": user ka APNA dimagh (wohi raasta jo Classic ke kaam
+   * Baayan panel "Your world": user ka APNA dimagh (wohi raasta jo work desk ke kaam
    * ka hai) yaadash ka folder parhta hai, web par dhoondta hai aur brief likhta hai.
    * Dimagh ke paas sirf parhne ke tools hain, aur wo bhi sirf yaadash ke folder par
    * (engine ka pehra); web search yahin main process mein chalti hai (`_onWorld`).
@@ -87,7 +87,7 @@ class WorldPart {
         if (opened.cloud.brain_provider !== 'anthropic') return refuse('cloud_no_agent');
         cloud = opened.cloud;
       }
-      // Wohi config jo Classic ke kaam ko jata hai — kirdar ke baghair, aur Gemini ki
+      // Wohi config jo work desk ke kaam ko jata hai — kirdar ke baghair, aur Gemini ki
       // chabi sirf tab jab dimagh khud Gemini ho (search ki chabiyan engine tak jati hi nahi).
       const payload = this._enginePayload(config, null, cloud, null);
       if (payload.keys) {
@@ -278,7 +278,7 @@ class WorldPart {
 
   /**
    * Awareness ki ek soch Ruh se: user ka apna dimagh-raasta (Cloud / apni Claude ya
-   * OpenRouter key / muft Gemini — wohi jo Classic ke kaam ka), halka Claude, aur
+   * OpenRouter key / muft Gemini — wohi jo work desk ke kaam ka), halka Claude, aur
    * tools sirf yaadash ke folder ke (engine ka pehra). Yaadash Claude Code ki OFFICIAL
    * auto memory hai — wohi folder aur wohi "# Memory" hidayat jo New voice ki hai
    * (FileMemoryService.agentSetup). Foran lautta hai; qadam aur jawab `voice-beta:soul`

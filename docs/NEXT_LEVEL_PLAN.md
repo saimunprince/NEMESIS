@@ -9,8 +9,8 @@ Written 14 December 2026. Plan only: no code was changed in the session that pro
 | Jarvis code (this repo) | Four read-only scans: memory and prompt, skills and tools, security and process model, voice path | File and line references come from those scans. Re-open each file before editing; lines may have moved. |
 | Hermes Agent (Nous Research, MIT) | Full shallow clone, read statically, nothing executed | Mechanisms confirmed in code |
 | OpenClaw (OpenClaw Foundation, MIT) | Full shallow clone, read statically, nothing executed | Mostly code; a few items rest on its docs |
-| Market research | Seven web research passes, notes in `research_notes/Jarvis market and competitor research/`, report in `reports/` | Mixed. Many figures are vendor surveys or search summaries. Treat numbers as estimates. |
-| Vision, name and gaps research | Ten further passes (fictional JARVIS, trademark, real-world attempts, UX, demand, go-to-market, technology limits, GitHub and GitLab, Wikipedia, AI platforms), notes in `research_notes/Jarvis vision name and gaps/` | Mixed. The trademark facts were read in the US registry. Four passes were still running when this section was written; see section 15. |
+| Market research | Seven web research passes, notes in `docs/research/notes/market-and-competitors/`, report `docs/research/market-and-competitors.md` | Mixed. Many figures are vendor surveys or search summaries. Treat numbers as estimates. |
+| Vision, name and gaps research | Ten further passes (fictional JARVIS, trademark, real-world attempts, UX, demand, go-to-market, technology limits, GitHub and GitLab, Wikipedia, AI platforms), notes in `docs/research/notes/vision-name-and-gaps/`, report `docs/research/vision-name-and-gaps.md` | Mixed. The trademark facts were read in the US registry. Four passes were still running when this section was written; see section 15. |
 
 Licence: both outside projects are MIT. Ideas may be re-implemented freely. If any code, prompt text or pattern list is copied verbatim, keep the MIT notice in `docs/THIRD_PARTY_NOTICES.md`. Two Hermes approval files derive from OpenAI Codex (Apache-2.0) and would need that notice too. The plan below assumes re-implementation, not copying.
 
@@ -19,8 +19,8 @@ Licence: both outside projects are MIT. Ideas may be re-implemented freely. If a
 1. **Additive and flagged.** Every new behaviour sits behind a setting that defaults to off. With the flag off, the code path is the one that runs today.
 2. **Measure first.** No speed change ships without a before and after number from the same test set.
 3. **One change, one commit, one rollback.** Rollback is "turn the flag off"; if that is not enough, revert the single commit.
-4. **Tests gate each step.** Every existing suite must pass (counts are kept in `docs/MASTER_IMPLEMENTATION_STATUS.md`, section "Current state"), plus one new test per change that fails without it.
-4a. **This file sets order and reasons only.** Progress on each item is recorded in the existing trackers (`IMPLEMENTATION_STATUS.md`, `SECURITY_AUDIT.md`, `CUSTOMER_AUDIT.md`, `PERFORMANCE_BASELINE.md`, `VOICE_BENCHMARK.md`, `LICENSING_AND_ATTRIBUTION.md`), per the owner's rule of 9 December: no new tracker. Section 16 maps every open item in those trackers to an item here.
+4. **Tests gate each step.** Every existing suite must pass (counts are kept in `docs/history/MASTER_IMPLEMENTATION_STATUS.md`, section "Current state"), plus one new test per change that fails without it.
+4a. **This file sets order and reasons only.** Progress on each item is recorded in the existing trackers (`history/IMPLEMENTATION_STATUS.md`, `SECURITY_AUDIT.md`, `history/CUSTOMER_AUDIT.md`, `PERFORMANCE_BASELINE.md`, `VOICE_BENCHMARK.md`, `LICENSING_AND_ATTRIBUTION.md`), per the owner's rule of 9 December: no new tracker. Section 16 maps every open item in those trackers to an item here.
 4b. **Nothing is called verified without evidence.** Hardware features need a real device.
 4c. **Other sessions commit to `main`.** Pull with rebase before every push, and re-read a file before editing it.
 5. **Log-only before enforce.** New guards (injection scan, deny rules) first record what they would block. They enforce only after a week of clean logs.
@@ -316,7 +316,7 @@ What only the owner can do, in the order it unblocks work:
 
 ## 15. Research status
 
-All seventeen research passes are folded in as of 14 December 2026. Full notes: `research_notes/Jarvis market and competitor research/` (7 files) and `research_notes/Jarvis vision name and gaps/` (10 files). Reports: `reports/`.
+All seventeen research passes are folded in as of 14 December 2026. Full notes: `docs/research/notes/market-and-competitors/` (7 files) and `docs/research/notes/vision-name-and-gaps/` (10 files). Reports: `docs/research/`.
 
 Not reachable by the tools used: Reddit, the Marvel fan wiki, YouTube view counts and comments, trademark registries outside the US, and most vendor pricing pages (prices came from secondary sites). The dark web was not searched and holds nothing this plan needs.
 
@@ -359,7 +359,7 @@ Read from the trackers on 14 December 2026 at commit `4faa0f5`. "Here" is the it
 | Consolidation point 8 | Bangla and Banglish benchmark on real human recordings | M3 | **Owner's own recordings** |
 | Consolidation point 9 | Three.js performance and leak benchmark | Own | |
 | Consolidation point 10 | Adaptive UI that shows only relevant workspaces | S6 applies the same idea to tools; the UI part is own | |
-| Open Questions 1-3 | Accounts and payment: built or shelved; README wording; whether `PARITY.md` is live | Decision 4 in section 13 | Owner |
+| Open Questions 1-3 | Accounts and payment: built or shelved; README wording; whether `history/PARITY.md` is live | Decision 4 in section 13 | Owner |
 | Open Question 9 | Memory migration v3 to v4 on the owner's real file | G1 below (with a backup first) | Owner |
 | Screen-control benchmark | `calc_moved` not run; 3-run pass not done | M5 below | |
 | Android plan A0-A6 and its four code checks | Nothing built. Check 1 (does the PC relay approvals to the phone): no, `phone-push.js` carries only the task feed. Check 2 and 3: see A1 and the certificate note above | A1, A2, A7, then `ANDROID_PLAN.md` | Owner: A0 or A1 first, a phone, app id, store or sideload |
@@ -370,10 +370,10 @@ Items this adds to the phases above:
 
 | ID | Phase | What | Done when |
 |---|---|---|---|
-| M5 | 0 | A fixed request set of about 40 real tasks (open, find, mail, calendar, file, web, multi-step) scored for right tool chosen and task completed, on Windows and Ubuntu; includes the open screen-control scenarios | A dated table in `COMPUTER_BENCHMARK.md`. This number, not a vendor's, is what marketing may quote |
+| M5 | 0 | A fixed request set of about 40 real tasks (open, find, mail, calendar, file, web, multi-step) scored for right tool chosen and task completed, on Windows and Ubuntu; includes the open screen-control scenarios | A dated table in `history/COMPUTER_BENCHMARK.md`. This number, not a vendor's, is what marketing may quote |
 | L1 | 2 | Processing mode as one setting read by `brain_ladder.route()`: automatic, local only, cloud only | A test with a fake server proves "local only" makes no outside call. Local-only for Bangla waits on an offline Bangla voice and recogniser that pass M3 and F11 |
-| G1 | Gate | Fresh install on a second PC from a new installer: first run, key step, a voice turn, update over an older build, uninstall and data removal | A written record in `PRODUCTION_READINESS.md` |
-| G2 | Gate | Real phone: sign in, find the PC, call both ways, photo, task card, revoke | Record in `PRODUCTION_READINESS.md` |
+| G1 | Gate | Fresh install on a second PC from a new installer: first run, key step, a voice turn, update over an older build, uninstall and data removal | A written record in `history/PRODUCTION_READINESS.md` |
+| G2 | Gate | Real phone: sign in, find the PC, call both ways, photo, task card, revoke | Record in `history/PRODUCTION_READINESS.md` |
 | G3 | Gate | Owner's hand tests: microphone (cloud and offline), camera, Face Lock, gestures, interface live checks | Record in `TESTING_STRATEGY.md` |
 | G4 | Gate | One green CI run on GitHub linked in the status file | Link recorded |
 

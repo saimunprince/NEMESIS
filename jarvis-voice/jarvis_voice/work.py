@@ -1,26 +1,25 @@
-"""Classic voice ka kaam — usi Claude Agent SDK dimagh par jo New chalata hai (agent.py).
+"""Work desk — classic lane ka likha hua kaam, usi Claude Agent SDK dimagh par jo New chalata hai (agent.py).
 
-Classic mein baat Gemini Live karta hai (app ke andar: awaaz sunna, sochna,
-bolna). PC ka har kaam — command, files, screen — wo `agent_task` tool se yahan
-bhejta hai. Yahan ek "desk" hai: ek `AgentBrain` (`voice=False`) — wohi Claude
-Code harness, wohi pehra (safety.py), wohi screen ke haath (screen.py) — jo kaam
-karta hai aur aakhir mein chhoti si report likhta hai. Report app ke zariye
-Gemini Live tak jati hai, aur wo user ko apne lafzon mein sunata hai.
+App ke page par classic lane chuni ho to likha hua har kaam — command, files, screen —
+yahan aata hai (src/renderer/services/workDesk.ts). Yahan ek "desk" hai: ek `AgentBrain`
+(`voice=False`) — wohi Claude Code harness, wohi pehra (safety.py), wohi screen ke haath
+(screen.py) — jo kaam karta hai aur aakhir mein chhoti si report likhta hai. Report app
+ke page tak jati hai.
 
-    Gemini Live ──agent_task──> app ──POST /work/task──> Desk ──> AgentBrain (Claude Code)
-    AgentBrain ki khabrein ──stdout {"event": "work", …}──> app ──> Gemini Live ko report
+    page ──voice-beta:work-task──> app ──POST /work/task──> Desk ──> AgentBrain (Claude Code)
+    AgentBrain ki khabrein ──stdout {"event": "work", …}──> app ──voice-beta:work──> page
 
 Loop, tools, context, compaction, peeche ke command (`run_in_background`) — sab
 Claude Code ke apne. Yahan sirf jor hai: kaam ka shuru, beech ke qadam (screen par
 dikhane ke liye), aur khatam hone par report.
 
-Ek desk = Classic ki ek baat-cheet ka "haath": agla kaam usi dimagh ko jata hai
+Ek desk = page ka ek "haath": agla kaam usi dimagh ko jata hai
 (pichla kaam yaad rehta hai — "ab isay rename bhi kar do"). Kaam chal raha ho aur
 naya hukm aaye to wo usi kaam mein jata hai (Claude Code ki apni qatar: agle qadam
 par model dekhta hai). Itni der koi kaam na ho to dimagh band (RAM wapas); agla
 kaam naye dimagh par.
 
-Teen pehre (6 Nov 2026 — Gemini ne "karo" sun kar wohi kaam baar baar bheja):
+Teen pehre (6 Nov 2026 — wohi kaam baar baar aaya):
   - Chalte kaam mein wohi hukm dobara, ya sirf "karo / jari rakho": dimagh tak nahi
     jata (`duplicate`). Warna Claude wohi kaam do teen dafa karta (email, delete).
   - Roko jab dimagh abhi uth hi raha ho: kaam shuru hi nahi hota ("stopped").
@@ -55,9 +54,9 @@ STOP_SETTLE_SECS = 10.0
 # kare (itni der ke andar) to wo usi hukm ka jawab hai, "peeche ka command" nahi.
 FOLLOWUP_SECS = 30.0
 STOPPED_BEFORE_START = "Stopped before it started — nothing was done on the PC."
-# User ne kaam roka: itni der wohi kaam dobara aaye (Gemini ka dohrana) to nahi chalta.
+# User ne kaam roka: itni der wohi kaam dobara aaye to nahi chalta.
 RESTART_GUARD_SECS = 30.0
-WORK_INTENTS = frozenset({"task", "update", "resume"})
+WORK_INTENTS = frozenset({"task", "update"})
 
 
 def _clip(text: Any, limit: int) -> str:
@@ -132,7 +131,7 @@ def _route_key(settings: Settings) -> tuple[str, ...]:
 
 
 class Desk:
-    """Classic ki ek baat-cheet ka kaam karne wala dimagh."""
+    """Page ke likhe hue kaam karne wala dimagh (ek desk)."""
 
     def __init__(self, desk_id: str) -> None:
         self.id = desk_id
@@ -140,7 +139,7 @@ class Desk:
         self._cid = ""  # correlation id of the current task (B5)
         self._route: tuple[str, ...] | None = None
         self._task: str = ""          # chalta kaam (app ka id)
-        self._origin = "task"         # "task" (Gemini ne diya) | "notice" (peeche ka command khatam) | "followup" (aakhir mein joda hukm) — dono mein CLI ne khud jawab shuru kiya
+        self._origin = "task"         # "task" (page ne diya) | "notice" (peeche ka command khatam) | "followup" (aakhir mein joda hukm) — dono mein CLI ne khud jawab shuru kiya
         self._run_origin = ""         # chalte turn ke kaam ka origin — "run" paigham ke liye (kaam khatam / desk band hone ke baad bhi)
         self._steps = 0
         self._text: list[str] = []     # aakhri tool ke baad ka text = report
@@ -201,8 +200,7 @@ class Desk:
         """Naya kaam, ya chalte kaam mein naya hukm. Foran lautta hai; natija "work" khabron mein.
 
         Jawab: `joined` = chalte kaam mein gaya; `duplicate` = us mein kuch naya nahi tha,
-        dimagh tak nahi bheja (kaam pehle se wohi kar raha hai). `intent` = "task" |
-        "update" | "resume" (Gemini ka tool) — "resume" hi roke hue kaam ko wapas chala sakta hai.
+        dimagh tak nahi bheja (kaam pehle se wohi kar raha hai). `intent` = "task" | "update".
         """
         async with self._lock:
             self._last_activity = time.monotonic()
@@ -226,16 +224,13 @@ class Desk:
                 await brain.say(text, mid_job=True)
                 return {"ok": True, "task": self._task, "joined": True}
             stopped = self._said if (self._task and self._stop_asked) else self._recently_stopped()
-            if intent != "resume" and stopped and adds_nothing(text, stopped):
-                # User ne abhi roka tha aur ye wohi kaam hai (Gemini ka dohrana): dobara nahi
-                # chalta. User sach mein wapas chahe to Gemini `agent_task_resume` deta hai.
+            if stopped and adds_nothing(text, stopped):
+                # User ne abhi roka tha aur ye wohi kaam hai: dobara nahi chalta (RESTART_GUARD_SECS).
                 logger.info(f"Work[{self.id}]: a stopped job came again — not run (the user had stopped it)")
                 return {"ok": False, "code": "stopped_by_user"}
             if self._task and self._stop_asked:
                 # Shuru hone se pehle roka gaya kaam kabhi nahi chalega; ye naya kaam us ki jagah.
                 self._finish("stopped", STOPPED_BEFORE_START)
-            if intent == "resume":
-                self._stopped = None
             if brain is None:
                 # Lean mode (lean.py): how big the user's Ollama model's window is — asked once, 2 s at most.
                 from jarvis_voice import lean
@@ -312,7 +307,7 @@ class Desk:
             builtin_tools=builtin_tools,
             max_turns=settings.agent_limits.max_steps,
             brain_label=brain_ladder.rung_label(brain_settings.provider, brain_settings.model),
-            # Classic: Gemini bolta hai, yaadash bhi wohi rakhta hai (`memory` tool).
+            # Text lane: report likhi jati hai, boli nahi jati.
             voice=False,
             persist=False,
             # The app's memory (app_memory.py): "remember that…" goes to Jarvis's memory, never a file.

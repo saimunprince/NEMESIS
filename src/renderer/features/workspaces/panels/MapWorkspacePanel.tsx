@@ -2,15 +2,14 @@ import { lazy, Suspense, useCallback, useRef } from 'react';
 import { t } from '../../../i18n';
 import { sendUiCommand } from '../../../services/uiCommands';
 import { restoreGeoMap, serializeGeoMap, type GeoMapState } from '../../geomap/state';
-import { GEOMAP_PANEL_TYPE, LEGACY_GEOMAP_PANEL_TYPE } from '../../geomap/panelType';
+import { GEOMAP_PANEL_TYPE } from '../../geomap/panelType';
 import type { PanelDefinition, PanelProps } from '../registry';
 
 /**
  * The `map` panel: the geographic map (Phase E) inside a workspace.
  *
- * Type name: `map` is canonical (GEOMAP_PANEL_TYPE). A panel saved as `geomap` (the name
- * features/geomap exported before it was wired) opens through the registry alias set up in
- * panels/index.ts; restoreGeoMap reads any shape it was saved in, so nothing is lost.
+ * Type name: `map` (GEOMAP_PANEL_TYPE). restoreGeoMap reads any shape it was saved in, so nothing
+ * is lost.
  *
  * The map's truth per workspace is the controller's map_state row (geo:map-get / geo:map-save,
  * which the engine's map_* tools also use). The panel state keeps the same serialized copy, so a
@@ -20,7 +19,6 @@ import type { PanelDefinition, PanelProps } from '../registry';
  */
 const GeoMapPanel = lazy(() => import('../../geomap/GeoMapPanel').then((m) => ({ default: m.GeoMapPanel })));
 
-export { GEOMAP_PANEL_TYPE, LEGACY_GEOMAP_PANEL_TYPE };
 export const restoreMapPanel = (raw: unknown): GeoMapState => restoreGeoMap(raw);
 export const serializeMapPanel = (state: GeoMapState): Record<string, unknown> => serializeGeoMap(state) as unknown as Record<string, unknown>;
 

@@ -28,8 +28,8 @@ Limits: one run, so no spread is known. The smoke run probes every service and t
 | Start-up | ≤ 3 s warm | main process start to first paint: 3.26 s (static server after 0.17 s, first DOM ready after 1.34 s) | just above the goal; second-launch (warm) time not measured separately |
 | Local command without a model | ≤ 500 ms | not measurable: the feature does not exist (every request goes through a brain) | — |
 | First voice response | ≤ 1.5 s | NOT MEASURED (needs a microphone session and a provider key) | — |
-| Task success rate | ≥ 95 % | NOT MEASURED. Screen-control benchmark: 6 of 7 scenarios run once (`COMPUTER_BENCHMARK.md`) | — |
-| Critical vulnerabilities | 0 | 0 known critical. `pnpm audit --prod`: 1 high and 2 moderate under `exceljs`, not reachable from the app's code (`REPOSITORY_AUDIT.md` S-3) | — |
+| Task success rate | ≥ 95 % | NOT MEASURED. The old sidecar's screen-control benchmark (6 of 7 scenarios run once, `history/COMPUTER_BENCHMARK.md`) was retired with the sidecar on 22 Dec 2026 | — |
+| Critical vulnerabilities | 0 | 0 known critical. `pnpm audit --prod`: 1 high and 2 moderate under `exceljs`, not reachable from the app's code (`history/REPOSITORY_AUDIT.md` S-3) | — |
 | Test coverage of core modules | ≥ 80 % | NOT MEASURED: no suite collects coverage | — |
 
 Test run times on this PC: Node 9 s, Python engine 63 s, computer sidecar 7 s, own UI 22 s.

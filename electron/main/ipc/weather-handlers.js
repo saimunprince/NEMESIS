@@ -11,7 +11,7 @@ function cleanCoordsArgs(raw) {
   };
 }
 
-// "Around you" (Classic ka baayan panel) ka mausam. Renderer sirf shehar ke
+// Mausam (features/world/WeatherCard, roz ki brief). Renderer sirf shehar ke
 // coordinates bhejta hai; main process MET Norway se laata hai aur cache karta
 // hai (services/weather.js). Ek channel:
 //

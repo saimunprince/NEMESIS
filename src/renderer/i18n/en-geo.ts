@@ -3,7 +3,6 @@
  * keys; index.ts adds both to the app's tables.
  */
 export const enGeo = {
-  'geo.title': 'Map',
   'geo.notConfiguredTitle': 'Map not set up',
   'geo.reason.no_provider': 'No map provider is set up. Choose one and enter its key in Settings → Map provider.',
   'geo.reason.no_key': 'The map provider needs your key. Enter it in Settings → Map provider.',
@@ -32,7 +31,6 @@ export const enGeo = {
   'geo.markerLabel': 'Marker {n}',
   'geo.areaLabel': 'Area {n}',
   'geo.routeLabel': 'Route {n}',
-  'geo.label': 'Name',
   'geo.distance': 'Distance: {d}',
   'geo.areaSize': 'Area: {a}',
   'geo.straightLine': 'A straight line over the ground, not a road route.',
@@ -49,7 +47,6 @@ export const enGeo = {
   'geo.saveRoute': 'Save route',
   'geo.history': 'Recent searches',
   'geo.markers': 'On the map',
-  'geo.show': 'Show',
   'geo.delete': 'Delete',
   'geo.remove': 'Remove',
   'geo.none': 'None yet.',

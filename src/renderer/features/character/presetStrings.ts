@@ -5,7 +5,7 @@ import type { CharacterEntry, Gender } from '../../services/persona';
 /**
  * Words shown for the ready-made characters in the interface's language: their one-line taglines,
  * their tags, and the sample names in the Name field. The characters' stored data stays as it is
- * (English, shared with the classic interface); a character the user made keeps its own words.
+ * (English); a character the user made keeps its own words.
  * The app's tables (i18n/*.ts) win as soon as they carry a key; until then the words come from
  * here (scratchpad design-left-i18n.tsv has the same rows).
  */

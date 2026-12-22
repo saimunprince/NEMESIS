@@ -6,9 +6,8 @@
  */
 
 const JSONRPC_VERSION = '2.0';
-// The MCP revisions this client speaks; the first is offered, a server may answer with any of them.
+// The MCP revision this client offers.
 const PROTOCOL_VERSION = '2025-06-18';
-const SUPPORTED_VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05'];
 
 class RPCError extends Error {
   constructor(code, message, data) {
@@ -58,6 +57,6 @@ function isServerRequest(msg) {
 }
 
 module.exports = {
-  JSONRPC_VERSION, PROTOCOL_VERSION, SUPPORTED_VERSIONS, RPCError,
+  JSONRPC_VERSION, PROTOCOL_VERSION, RPCError,
   request, notification, parseResult, answerServerRequest, isResponse, isServerRequest,
 };

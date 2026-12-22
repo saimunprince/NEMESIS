@@ -1,13 +1,13 @@
-"""Record the onboarding and tour voice lines in English with Gemini TTS.
+"""Record the guided tour's voice lines in English with Gemini TTS.
 
     voice-runtime/venv/Scripts/python.exe -X utf8 tools/gen-voice.py [--live] [--only PREFIX] [--force] [--limit N]
 
 --live speaks each line through Gemini Live (the app's "Standard" voice) instead of Gemini TTS:
 a little less expressive, but it has no requests-per-day limit, so it works on a free key.
 
-Text:      tools/voice-lines.en.json  (the same text the interface shows as the caption)
-Direction: tools/voice-meta.json      (how each character speaks, and the mood of each line)
-Output:    dist/onboarding/voice/<character>-<line>.mp3, dist/tour/voice/<character>-<line>.mp3
+Text:      tools/voice-lines.en.json  (the words each recording says)
+Direction: tools/voice-meta.json      (how the character speaks, and the mood of each line)
+Output:    dist/tour/voice/<character>-<line>.mp3
 
 The Gemini key comes from the GEMINI_API_KEY environment variable (the key saved inside the
 Jarvis app is encrypted and is not read here).
@@ -24,7 +24,6 @@ import hashlib
 import io
 import json
 import os
-import re
 import sys
 import time
 from pathlib import Path
@@ -38,7 +37,7 @@ ROOT = Path(__file__).resolve().parent.parent
 LINES = ROOT / "tools" / "voice-lines.en.json"
 META = ROOT / "tools" / "voice-meta.json"
 DONE = ROOT / "tools" / "voice-recorded.json"
-OUT = {"onboarding": ROOT / "dist" / "onboarding" / "voice", "tour": ROOT / "dist" / "tour" / "voice"}
+OUT = {"tour": ROOT / "dist" / "tour" / "voice"}
 
 MODEL = "gemini-3.8-flash-tts"
 LIVE_MODEL = "gemini-3.8-live"
@@ -51,8 +50,6 @@ LIVE_INSTRUCTION = (
 )
 VOICES = {"male": "Charon", "female": "Aoede"}
 RATE = 24000
-# The billing stop is gone from the tour and has no text; its old files were deleted.
-UNUSED = re.compile(r"-(billing)$")
 LANGUAGE = "Speak natural, warm English with a neutral international accent."
 # The butler is described in plain words, with no film or actor named.
 JARVIS_STYLE = "Say briskly, in the crisp, composed, quietly amused voice of an impeccable English butler"
@@ -73,9 +70,9 @@ def direction(part: str, key: str, meta: dict) -> str:
     line = key[len(cid) + 1 :]
     voice = meta[cid]
     style = JARVIS_STYLE if cid == "male_jarvis" else str(voice.get("style") or "")
-    moments = meta.get(f"tour:{cid}", {}).get("moments", {}) if part == "tour" else (voice.get("moments") or {})
-    if part == "tour" and not style:
-        style = str(meta.get(meta.get(f"tour:{cid}", {}).get("voiceFrom", cid), {}).get("style") or "")
+    moments = meta.get(f"{part}:{cid}", {}).get("moments", {})
+    if not style:
+        style = str(meta.get(meta.get(f"{part}:{cid}", {}).get("voiceFrom", cid), {}).get("style") or "")
     moment = str(moments.get(line) or "")
     return " ".join(piece for piece in (style.rstrip(".") + ".", LANGUAGE, moment) if piece.strip(". "))
 
@@ -151,9 +148,9 @@ def main() -> int:
     done = json.loads(DONE.read_text(encoding="utf-8")) if DONE.exists() else {}
 
     todo = []
-    for part in ("tour", "onboarding"):
+    for part in ("tour",):
         for name, text in lines[part].items():
-            if not text or UNUSED.search(name) or not name.startswith(args.only):
+            if not text or not name.startswith(args.only):
                 continue
             style = direction(part, name, meta)
             stamp = hashlib.sha256(f"{MODEL}|{style}|{text}".encode("utf-8")).hexdigest()[:16]

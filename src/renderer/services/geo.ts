@@ -78,7 +78,6 @@ export const testGeo = (ipc: IpcClient) => ipc.invoke('geo:test');
 export const setGeoRouting = (ipc: IpcClient, provider: string, key?: string) => ipc.invoke('geo:set-routing', key ? { provider, key } : { provider });
 export const testGeoRouting = (ipc: IpcClient) => ipc.invoke('geo:test-routing');
 export const geoSearch = (ipc: IpcClient, args: { query: string; near?: { lat: number; lng: number }; limit?: number; language?: string }) => ipc.invoke('geo:search', args);
-export const geoGeocode = (ipc: IpcClient, args: { query: string; limit?: number; language?: string }) => ipc.invoke('geo:geocode', args);
 export const geoReverse = (ipc: IpcClient, args: { lat: number; lng: number; language?: string }) => ipc.invoke('geo:reverse', args);
 export const geoRoute = (ipc: IpcClient, args: { points: [number, number][]; mode?: RouteMode }) => ipc.invoke('geo:route', args);
 export const mapGet = (ipc: IpcClient, workspaceId: string) => ipc.invoke('geo:map-get', { workspaceId });
@@ -99,7 +98,6 @@ export interface GeoInvokeMap {
   'geo:test': [undefined, { ok: true; provider: string } | GeoFail];
   'geo:set-routing': [{ provider: string; key?: string }, GeoStatus | GeoFail];
   'geo:test-routing': [undefined, { ok: true; provider: string } | GeoFail];
-  'geo:geocode': [{ query: string; limit?: number; language?: string; proximity?: { lat: number; lng: number } }, GeoAnswer];
   'geo:reverse': [{ lat: number; lng: number; language?: string }, GeoAnswer];
   'geo:search': [{ query: string; near?: { lat: number; lng: number }; bbox?: [number, number, number, number]; limit?: number; language?: string }, GeoAnswer];
   'geo:route': [{ points: [number, number][]; mode?: RouteMode }, GeoRouteAnswer];

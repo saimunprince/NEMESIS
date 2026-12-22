@@ -42,7 +42,7 @@ Protocol: one JSON object per line on stdin, one answer per line on stdout.
   {"op": "ping"}
 An unsolicited {"event": "closed"} line means the desktop ended the session.
 
-One session for every part of Jarvis (the engine's hands, the computer sidecar, the app's robot):
+One session for every part of Jarvis (the engine's hands, the app's robot):
 `--serve` first looks for a session that is already open. The first helper takes the owner lock
 (`owner.lock`, flock) in `$XDG_RUNTIME_DIR/jarvis-screen-u<uid>/` (0700) and opens the portal session;
 once it is ready it listens on `screen.sock` (0600) in that folder. Every later `--serve` (while the
@@ -51,8 +51,8 @@ relaying its stdin and stdout to the owner's socket, so its caller speaks the sa
 gets the same hello (with "shared": true). A client is let in only when the peer is the same user
 (SO_PEERCRED) and its first line carries the key in `screen.key` (0600, new for every owner):
   {"op": "hello", "key": "..."}          -> the owner's hello, or {"ready": false, "error"}
-Commands of all callers run one at a time. When a caller leaves (or is killed: the emergency stop
-kills the computer sidecar) the buttons and keys it still held are let go. The owner ends with its
+Commands of all callers run one at a time. When a caller leaves (or is killed, as by the emergency
+stop) the buttons and keys it still held are let go. The owner ends with its
 own caller (its stdin); joined callers then read end-of-file, and their next action starts a new
 owner with the same restore token (no question). `--no-share` opens a private session.
 

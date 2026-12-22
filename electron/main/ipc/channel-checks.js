@@ -103,13 +103,6 @@ function infoPanelArgs(raw) {
   return { data, panelId };
 }
 
-/** open-neural-browser: an http(s) URL (plain or `{ url }`), or nothing for an empty browser. */
-function browserUrl(raw) {
-  const value = raw !== null && typeof raw === 'object' ? V.objectArg(raw).url : raw;
-  if (value === undefined || value === null || value === '') return '';
-  return V.urlArg(value, { field: 'url', max: 4096 });
-}
-
 /** phone:revoke: the subscription id the phone panel shows. */
 function phoneId(raw) {
   return V.stringArg(raw, { field: 'id', min: 1, max: 200, pattern: /^[\w.:@-]+$/ });
@@ -209,7 +202,6 @@ module.exports = {
   keyText,
   wakeName,
   infoPanelArgs,
-  browserUrl,
   phoneId,
   clipboardArgs,
   notificationArgs,

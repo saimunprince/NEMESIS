@@ -12,7 +12,7 @@ and are tested alone (tests/test_screens.py). The two readers at the bottom
 thread; the rest of the engine reaches them through desk.WindowsDesk (desk.py).
 
 The privacy rule is the same as awareness-timeline.js (PRIVATE_TITLE,
-PRIVATE_APPS) and jarvis-computer/desktop_layout.py; tests keep them equal.
+PRIVATE_APPS); tests keep them equal.
 """
 
 from __future__ import annotations

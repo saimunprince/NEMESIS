@@ -68,7 +68,6 @@ from jarvis_voice.hands import (
     HandsStopped,
     InputStyle,
     TypingCut,
-    mouse_taken,
     Shot,
     UserTookMouse,
     modifier_keys,
@@ -186,10 +185,6 @@ TOOK_INPUT = (
 )
 # The longest the hands wait for them to go idle before the brain is told anyway. First value.
 TAKEOVER_MAX_WAIT_SECS = 30.0
-MOUSE_TAKEN = (
-    "Jarvis's other screen agent is using the mouse and keyboard right now (a task given from chat or from the phone), "
-    "and two cannot drive at once. Tell them, and try again once that task has finished."
-)
 NOT_EXECUTED = "Not executed: an earlier screen action in this step did not go through."
 STOPPED = "Stopped."
 # Checks around an action (action_checks.py).
@@ -804,7 +799,7 @@ class ScreenTools:
             logger.info(f"Screen: {name} refused by a check before acting ({self._stale} in a row); a fresh picture was sent back")
             told = f"NOT DONE: {error}.{LOOK_AGAIN}"
             if self._stale >= max(1, self._checks.max_stale):
-                # A screen that never settles must not loop for ever (the sidecar's MAX_STALE_REPLANS).
+                # A screen that never settles must not loop for ever.
                 self._stuck = self._stale
                 self._stuck_text = UNSETTLED.format(n=self._stale)
                 self._record("stuck", False, name, "the screen never settled", in_a_row=self._stale)
@@ -1264,8 +1259,6 @@ class ScreenTools:
             logger.info(f"Screen: {tool} not approved (risky click, matched the {risk.why})")
             self.last_checks.append(action_checks.CheckRecord("risky", False, tool, "not approved"))
             raise HandsError(risky_click.DECLINED)
-        if mouse_taken():
-            raise HandsError(MOUSE_TAKEN)
         # They moved the mouse to answer the question: that was the answer, not "the user took the mouse".
         await self._hands.run(self._hands.forget_cursor)
         if known is None:
@@ -1281,8 +1274,6 @@ class ScreenTools:
             self._check(epoch)
             await asyncio.sleep(0.05)
         self._check(epoch)
-        if mouse_taken():
-            raise HandsError(MOUSE_TAKEN)
         if await self._hands.run(self._hands.user_moved):
             raise UserTookMouse()
         if points:

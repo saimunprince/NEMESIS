@@ -15,10 +15,10 @@ const chat = (id: string, text = 'hello'): Chat => ({
   ],
 });
 
-const OLD = { id: 'classic-1', title: 'Old chat', messages: [{ id: 'm', role: 'user', text: 'old', timestamp: 1, source: 'chat' }], timestamp: 1, model: 'Gemini' };
+const OLD = { id: 'older-1', title: 'Old chat', messages: [{ id: 'm', role: 'user', text: 'old', timestamp: 1, source: 'chat' }], timestamp: 1, model: 'Gemini' };
 
 describe('chat file entries', () => {
-  it('stores only what was said, in the classic file shape', () => {
+  it('stores only what was said, in the chat file shape', () => {
     expect(toStoredChat(chat('c1'))).toEqual({
       id: 'c1',
       title: 'hello',
@@ -84,7 +84,7 @@ describe('saving to the chat file', () => {
     await persister.idle();
     const writes = fake.invoke.mock.calls.filter(([c]) => c === 'save-chats').map(([, list]) => list as { id: string; title?: string }[]);
     expect(writes).toHaveLength(2);
-    expect(writes[1].map((c) => c.id)).toEqual(['c2', 'c1', 'classic-1']);
+    expect(writes[1].map((c) => c.id)).toEqual(['c2', 'c1', 'older-1']);
     expect(writes[1][0].title).toBe('abc');
     expect(results).toEqual([true, true]);
   });

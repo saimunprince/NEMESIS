@@ -26,7 +26,7 @@ this wave (Windows 11 Pro 10.0.26300, Node v26.10.0, pnpm 10.33.2, Python 3.11.1
 | Node | `node --test "tests/node/*.test.js"` | 1570 tests: 1559 pass, 0 fail, 11 skipped | 35.5 s |
 | IPC contract | `node tools/check-ipc.js` | allowlist 296 · handled 296 · owed 0 · unreachable 0 | 0.4 s |
 | Voice engine | `node tools/run-py-tests.js voice` | 2948 run, OK, 35 skipped | 272.5 s (317 s wall) |
-| Computer sidecar | `node tools/run-py-tests.js computer` | 616 run, OK, 1 skipped | 34.7 s |
+| Computer sidecar (removed 22 Dec 2026, DC-01; the suite now runs the screen helpers only) | `node tools/run-py-tests.js computer` | 616 run, OK, 1 skipped | 34.7 s |
 | Typecheck | `npx tsc -p src/renderer/tsconfig.json` | exit 0, no errors | 3.5 s |
 | UI | `pnpm ui:test` | 145 files, 1586 tests passed | 67.1 s |
 
@@ -286,16 +286,16 @@ workflows (wave 2); scheduled background jobs never touch the screen.
 |---|---|---|---|
 | Phase 0 (T-041) | Baseline on `edb84bb` (section 2); stale docs fixed (2.4) | none | Done |
 | Checks around every screen action (T-042) | New `jarvis_voice/action_checks.py` (original; the idea of the sidecar's `action_safety.py`, no code copied). Before: fresh-screen fingerprint against the brain's last look (moving content and Jarvis's own visible windows left out), focus check for type and key, password-box refusal (type, and key presses that write characters), re-find before `click_element`. After: "no visible change" note, stop after 3 in a row; stop after 3 refusals for a screen that never settles. Each check is reported as a `screen` event with phase `check` and kept in `ScreenTools.last_checks`. A reading that fails skips its check (ok `null`), never the action | on (only refuses more); `CheckLimits` defaults, not yet in settings.toml | Tested with fakes |
-| Window and app tools (T-043) | New `jarvis_voice/windows_tools.py`: `list_windows`, `focus_window`, `minimise_window`, `maximise_window`, `restore_window`, `move_window`, `close_window` (confirm + on-screen approval, WM_CLOSE only), `launch_app` (Start menu shortcuts, Store apps, Program Files .exe; shells, script hosts, uninstallers, Downloads/Temp refused; asks in a turn tainted by anything but the screen). On the `computer` server, so the existing review, People rules, permission and taint apply | `[screen] window_tools`, default **on**, but only where screen control is on (`screen.aim`, off by default) | Tested with fakes |
+| Window and app tools (T-043) | New `jarvis_voice/windows_tools.py`: `list_windows`, `focus_window`, `minimise_window`, `maximise_window`, `restore_window`, `move_window`, `close_window` (confirm + on-screen approval, WM_CLOSE only), `launch_app` (Start menu shortcuts, Store apps, Program Files .exe; shells, script hosts, uninstallers, Downloads/Temp refused; asks in a turn tainted by anything but the screen). On the `computer` server, so the existing review, People rules, permission and taint apply | `[screen] window_tools`, default **on**, on the brain that has the screen hands (the app always sends aim `claude`, `electron/services/voice-beta/config.js` `_aim()`; there is no off switch for screen control in Settings) | Tested with fakes |
 | Live vision and OCR (T-044, T-045 first part) | New `jarvis_voice/vision/` (`frames.py`, `regions.py`, `ocr.py`, `tools.py`): `read_screen_text` (Windows OCR through the OS, Tesseract only if already installed; output marked UNTRUSTED; taints the turn as `taint.SCREEN_TEXT`, so screen typing and keys ask after it) and `wait_for_screen_change` (local change detection, adaptive pace, nothing written to disk, no picture leaves the engine) | `[screen] live_vision`, default off | Tested with fakes |
-| One emergency stop (T-046) | New `electron/services/emergency-stop.js` (`stopAll(reason)`): Ctrl+Alt+Esc (held while the engine has screen hands; the sidecar now shares it), the HUD's Esc and Stop (before this wave it did not reach engine screen work), the floating window's Stop, and a stop started in the engine. Reaches the engine (`POST /beta/stop-all` → `stop_all.py`: hands latched until the user's next turn, live-vision watches ended, approval questions answered no, screen-holding tasks stopped, conversation work and work desks stopped), the sidecar and the app's open questions; one security-log entry; page event `emergency-stop:event` | none (only stops and refuses) | Tested with fakes |
+| One emergency stop (T-046) | New `electron/services/emergency-stop.js` (`stopAll(reason)`): Ctrl+Alt+Esc (held while the engine has screen hands; the sidecar shared it until the sidecar was removed on 22 Dec 2026, DC-01), the HUD's Esc and Stop (before this wave it did not reach engine screen work), the floating window's Stop, and a stop started in the engine. Reaches the engine (`POST /beta/stop-all` → `stop_all.py`: hands latched until the user's next turn, live-vision watches ended, approval questions answered no, screen-holding tasks stopped, conversation work and work desks stopped), the sidecar (until its removal on 22 Dec 2026) and the app's open questions; one security-log entry; page event `emergency-stop:event` | none (only stops and refuses) | Tested with fakes |
 
 Not built in wave 1: the target resolver that falls back from UI Automation to OCR text (T-045 second
 part); the physical Esc hook during an action; a spoken stop that goes through `stopAll` (a spoken
 stop still interrupts the brain and the hands as before, see "Wave 2"); target boxes on the overlay;
 the renderer showing `emergency-stop:event` and the `check` events.
 
-Test totals at the end of wave 1 are in `IMPLEMENTATION_STATUS.md` (Runs) and `TESTING_STRATEGY.md`.
+Test totals at the end of wave 1 are in `history/IMPLEMENTATION_STATUS.md` (Runs) and `TESTING_STRATEGY.md`.
 
 What only a real desktop run can show (none of it was done): whether the first-value thresholds
 refuse a changed screen without refusing correct actions (caret blink, video, animations, checkbox
@@ -318,7 +318,7 @@ taken by another app; the emergency stop end to end.
    recovery), started by the user only; scheduled jobs never touch the screen.
 5. The spoken stop through `stop_all` (`agent_service.py`), the target resolver (UIA, then OCR text),
    `CheckLimits` in settings.toml, the new tools named in the system prompt, and a refusal of new
-   sidecar tasks while the stop holds.
+   sidecar tasks while the stop holds (no longer needed: the sidecar was removed on 22 Dec 2026, DC-01).
 
 ### Wave 2 status (integration, 19 Dec 2026): built, tested with fakes, not run on a real desktop
 
@@ -331,9 +331,9 @@ below has the details; this table is the state of the five points above after th
 | 2. Dry-run (T-024) | Built inside workflows: a plan with a medium or high step waits for the approval banner; a high step is asked again before it is handed out | `[agent] workflows`, default off |
 | 3. Overlay target boxes, check events in the step view | Built: target box, click ripple, refusal marker, step results in the HUD timeline and `ActionTrail.tsx` ("Not done" / "Partly done"). The floating window does not show the check events | none (display only) |
 | 4. Workflows with screen steps | Built: checkpoints, pause and resume, restart recovery, emergency stop; screen steps only in a turn the user began | `[agent] workflows`, default off |
-| 5. Rest | Target resolver built (`find_on_screen`, `click_text`, `[screen] live_vision`). Action-check findings fixed and `strict_checks` on by default. **Not built:** the spoken stop through `stop_all`, `CheckLimits` in settings.toml, the new tools in the system prompt's hands list (`config.SCREEN_TOOL_NAMES`), refusing new sidecar tasks while the stop holds | |
+| 5. Rest | Target resolver built (`find_on_screen`, `click_text`, `[screen] live_vision`). Action-check findings fixed and `strict_checks` on by default. **Not built:** the spoken stop through `stop_all`, `CheckLimits` in settings.toml, the new tools in the system prompt's hands list (`config.SCREEN_TOOL_NAMES`). (Refusing new sidecar tasks while the stop holds is no longer needed: the sidecar was removed on 22 Dec 2026, DC-01.) | |
 
-Integration test run (all suites green): see `IMPLEMENTATION_STATUS.md`, Runs, 19 Dec 2026 `wave2`.
+Integration test run (all suites green): see `history/IMPLEMENTATION_STATUS.md`, Runs, 19 Dec 2026 `wave2`.
 Still only a real desktop can show any of it working; the list under wave 1 applies, plus: the
 resolver's scores on real apps, the overlay marks' positions at high DPI and on several monitors, and
 whether `strict_checks` refuses correct actions in daily use.
@@ -487,7 +487,7 @@ What the overlay shows around one engine screen action, only from the engine's o
 - Main: `voice-beta/screen.js` hands `target`, `acted` and `check` on as `screen_mark` overlay events, cut to safe fields by `electron/services/overlay-marks.js` `cleanScreenMark` (a check's window title, program name and kind never leave it). A refused check (ok false, before the input) also goes to the page as `voice-beta:screen`.
 - `overlay-marks.js` (pure): target box from `target`; a click ripple from `acted` only for click tools with a box of the same step (a drag ripples at its end point; scroll and pointer moves have a box, no ripple); a refusal marker with the engine's reason from `check` ok false, only where that step had a box. `ok: null` (could not check) draws nothing; `effect` and `stuck` (after the input) are a timeline result, not a marker. Ripple and refusal ids keep counting across runs, so an old ripple never replays.
 - `computer-overlay.js` keeps the marks, sends `{"cmd":"marks"}` to the HUD process, clears them on a new step, stopping, the task's end and hide, and writes each step's result (`running`, `ran`, `refused`, `no_change`, with the reason) on its row of `state.history`, the HUD's details panel (the action timeline, last 8 rows).
-- `overlay_hud.py` class `Marks` draws them: a rounded box (no corner marks) centred on the point, a growing ring, a red ring with a short "NOT DONE" card; all click-through and excluded from capture like the rest of the HUD. Pure rules and first-value sizes and times in `jarvis-computer/overlay_marks.py`. While a run sends real marks, the comet's own ripple (a guess from a cursor jump, still used for the sidecar agent) is off. The capture indicator, the Esc hook and the emergency stop are unchanged.
+- `overlay_hud.py` class `Marks` draws them: a rounded box (no corner marks) centred on the point, a growing ring, a red ring with a short "NOT DONE" card; all click-through and excluded from capture like the rest of the HUD. Pure rules and first-value sizes and times in `jarvis-computer/overlay_marks.py`. While a run sends real marks, the comet's own ripple (a guess from a cursor jump; it was also used for the sidecar agent, removed on 22 Dec 2026) is off. The capture indicator, the Esc hook and the emergency stop are unchanged.
 - Step view: `ActionTrail.tsx` marks a step a check refused as "Not done" with the reason (`voice-beta:screen`, bound to the newest screen step of the same tool, `features/command/screenRefusals.ts`). New strings `trail.refused` (en, bn).
 
 Core states (`src/renderer/state/coreState.ts`, the table at its top lists each state's event):

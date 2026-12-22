@@ -931,22 +931,6 @@ class Hands:
     def wait(self, seconds: float) -> None:
         self._pause(min(max(float(seconds), 0.0), MAX_WAIT_SECS))
 
-# Mouse ek hai, aur Jarvis mein use chalane wale do hain: ye haath (Beta ka
-# dimagh) aur asal computer agent (chat, phone ya asal voice assistant ka diya
-# hua kaam — jarvis-computer/runner.py). App batati hai ke doosra kab chal raha
-# hai (POST /beta/mouse); us dauran ye haath screen nahi chherte.
-_taken_elsewhere = False
-
-
-def set_mouse_taken(taken: bool) -> None:
-    global _taken_elsewhere
-    _taken_elsewhere = bool(taken)
-
-
-def mouse_taken() -> bool:
-    return _taken_elsewhere
-
-
 # The emergency stop's latch (stop_all.py, from the app's stop-all): while it is set, every pair of
 # hands stays stopped, because `Hands.resume()` no longer clears the stop, so each new click, key,
 # typing, drag, scroll or wait ends as "Stopped." before any input is sent. Looking (screenshot, zoom)

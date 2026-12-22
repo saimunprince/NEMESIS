@@ -19,7 +19,7 @@ export interface ProviderModel {
 
 export type CheckResult = { ok: true; models: ProviderModel[] } | { ok: false; code: string };
 
-/** What can be wrong with a key, in the words of the classic status badge. */
+/** What can be wrong with a key, as the status badge names it. */
 export type KeyIssue = 'needed' | 'rejected' | 'credits' | 'keyLimit' | 'quota' | 'busy' | 'blocked' | 'modelBlocked' | 'providerBusy' | 'region' | 'offline' | 'locked' | 'unknown';
 
 const ISSUES: readonly [RegExp, KeyIssue][] = [

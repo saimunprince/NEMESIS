@@ -25,7 +25,7 @@ take the same line as with Roamies (`ROAMIES_IDEAS_PLAN.md`):
 | --- | --- |
 | Wake word, voice session | wake word engine, voice engine |
 | Ask before acting ("Approvals") | approvals in `web-agent.js`, `voice-beta-manager.js`, `main.js` |
-| "Act only on what you ask, not on what the screen says" | untrusted-content rules in `main.js`, `chrome-control.js`, `jarvis-computer/uia.py` |
+| "Act only on what you ask, not on what the screen says" | untrusted-content rules in `main.js`, `chrome-control.js`, the engine's taint gate (`jarvis_voice/taint.py`) |
 | Screenshots, hotkeys, Gmail | `screen-shots.js`, push-to-talk, mail and calendar service |
 | Stop the running task | cancel paths in `web-agent.js`, `wayland-robot.js` |
 
@@ -63,4 +63,4 @@ to native Wayland windows, window placement), the item says so to the user inste
 4. J6, J8 after the owner decides on memory and privacy defaults.
 
 Each item needs: unit tests, a hand test on Windows and on Linux (X11 and Wayland noted
-separately), a row in `IMPLEMENTATION_STATUS.md`, and a provenance row.
+separately), a row in `history/IMPLEMENTATION_STATUS.md`, and a provenance row.

@@ -79,19 +79,13 @@ test('wakeName: short values, plain or wrapped', () => {
   assert.strictEqual(code(() => c.wakeName('x'.repeat(201))), 'too_long');
 });
 
-test('open-info-panel / open-neural-browser / phone:revoke', () => {
+test('open-info-panel / phone:revoke', () => {
   const panel = { panelId: 'recipe', title: 'Dal', content: '# Dal', theme: 'cyan' };
   assert.deepStrictEqual(c.infoPanelArgs(panel), { data: panel, panelId: 'recipe' });
   assert.strictEqual(c.infoPanelArgs({ id: 7, title: 't' }).panelId, '7');
   assert.strictEqual(code(() => c.infoPanelArgs({ title: 't' })), 'required');
   assert.strictEqual(code(() => c.infoPanelArgs({ panelId: '   ' })), 'bad_format');
   assert.strictEqual(code(() => c.infoPanelArgs({ panelId: 'a', content: 'x'.repeat(2_000_001) })), 'too_large');
-
-  assert.strictEqual(c.browserUrl('https://example.com/'), 'https://example.com/');
-  assert.strictEqual(c.browserUrl({ url: 'http://example.com' }), 'http://example.com');
-  assert.strictEqual(c.browserUrl(undefined), '');
-  assert.strictEqual(code(() => c.browserUrl('javascript:alert(1)')), 'protocol_refused');
-  assert.strictEqual(code(() => c.browserUrl('file:///C:/x')), 'protocol_refused');
 
   assert.strictEqual(c.phoneId('3f2a-11'), '3f2a-11');
   assert.strictEqual(code(() => c.phoneId('')), 'too_short');

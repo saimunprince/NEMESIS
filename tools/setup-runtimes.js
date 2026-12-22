@@ -5,15 +5,15 @@
  *
  *   python-runtime/python/        bundled CPython 3.11 (copied from uv's managed install)
  *   voice-runtime/venv/           jarvis-voice engine  (pinned list, --no-deps, like the reference)
- *   computer-runtime/venv/        jarvis-computer sidecar (its hashed lock, --no-deps --require-hashes)
+ *   computer-runtime/venv/        jarvis-computer screen HUD (its hashed lock, pip sync --require-hashes)
  *   wake-runtime/venv/            wake word (SpeechRecognition + PyAudio)
  *
  * Idempotent. Needs `uv` on PATH. Usage: node tools/setup-runtimes.js [voice|computer|wake|python]
  *
  * One package source per runtime (remediation P1 cross-platform): the voice engine installs
- * jarvis-voice/requirements.txt (exact pins, --no-deps), the sidecar jarvis-computer/requirements.lock.txt
- * (INS-07: exact pins with sha256 hashes, --no-deps --require-hashes; made by tools/py-lock.js from
- * jarvis-computer/requirements.txt, whose ranges are only the lock's input, and requirements-nodeps.txt).
+ * jarvis-voice/requirements.txt (exact pins, --no-deps), the screen HUD jarvis-computer/requirements.lock.txt
+ * (INS-07: exact pins with sha256 hashes, pip sync --require-hashes; made by tools/py-lock.js from
+ * jarvis-computer/requirements.txt, whose ranges are only the lock's input).
  * A lock that no longer matches its inputs stops the setup instead of installing something untested.
  * Differences between Windows, Linux and macOS are environment markers inside those files, not lists
  * in this script. What is still decided
@@ -21,6 +21,7 @@
  * from planRuntimes(), which is pure and tested on any OS (tests/node/platform-setup-runtimes.test.js).
  */
 const { spawnSync } = require('child_process');
+const crypto = require('crypto');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -31,10 +32,9 @@ const ROOT = path.resolve(__dirname, '..');
 const PY = '3.11';
 
 const VOICE_REQS = path.join(ROOT, 'jarvis-voice', 'requirements.txt');
-const COMPUTER_NODEPS = path.join(ROOT, 'jarvis-computer', 'requirements-nodeps.txt');
 const COMPUTER_REQS = path.join(ROOT, 'jarvis-computer', 'requirements.txt');
-// INS-07: what the sidecar is installed from. requirements.txt (open >= ranges) and requirements-nodeps.txt
-// are only the inputs tools/py-lock.js makes this lock from; installing the ranges gave a different
+// INS-07: what the HUD runtime is installed from. requirements.txt (open >= ranges) is only the input
+// tools/py-lock.js makes this lock from; installing the ranges gave a different
 // runtime on another day than the one tested and listed in the SBOM.
 const COMPUTER_LOCK = path.join(ROOT, 'jarvis-computer', 'requirements.lock.txt');
 
@@ -61,14 +61,9 @@ function planRuntimes({ os: osName, arch, release = '' }) {
     // at macOS 13 av 17.1.0 has no wheel (onnxruntime's arm64 wheel is tagged macosx_14_0 too).
     if (major && major < 23) voiceBlocked = 'The voice engine needs macOS 14 or newer on Apple Silicon: the av and onnxruntime wheels are built for macOS 14 (PY-05). Update macOS, then run this again.';
   }
-  // pyautogui opens the display when imported, so off Windows the check imports its parts instead
-  // (the setup must also pass over SSH and in CI, where there is no display). On macOS the parts
-  // are PyObjC's Quartz and AppKit (pyautogui's macOS backend), never Xlib (PY-04, CI-06).
-  const check = win
-    ? 'import gui_agents, pyautogui, pywinauto, openai, anthropic; print("computer venv ok")'
-    : mac
-      ? 'import gui_agents, pyscreeze, Quartz, AppKit, openai, anthropic; print("computer venv ok")'
-      : 'import gui_agents, pyscreeze, Xlib, openai, anthropic; print("computer venv ok")';
+  // The HUD imports numpy and Pillow only; neither opens a display, so the same check passes over
+  // SSH and in CI on every system (PY-04, CI-06).
+  const check = 'import numpy, PIL; print("computer venv ok")';
   // PyAudio has no ready-made package off Windows: it compiles against PortAudio's headers.
   // On Linux the wake word falls back to pw-record / parecord / arecord; macOS has no such
   // fallback (PY-17), so there the missing PyAudio means no wake word.
@@ -78,19 +73,35 @@ function planRuntimes({ os: osName, arch, release = '' }) {
   return {
     win,
     voice: { requirements: VOICE_REQS, blocked: voiceBlocked },
-    computer: { lock: COMPUTER_LOCK, nodeps: COMPUTER_NODEPS, requirements: COMPUTER_REQS, check },
+    computer: { lock: COMPUTER_LOCK, requirements: COMPUTER_REQS, check },
     wake: { pyaudioRequired: win, pyaudioHelp },
   };
 }
 
 /**
- * The `uv` argument lists that fill the computer runtime (INS-07). Pure. One install from the hashed
- * lock: --no-deps because the lock is already the whole set (gui-agents without its ~700 MB of unused
- * dependencies included), --require-hashes so a file whose sha256 is not in the lock is refused.
- * Packages for other systems are skipped by the markers in the lock.
+ * The `uv` argument lists that fill the computer runtime (INS-07). Pure. One sync from the hashed
+ * lock: `pip sync` installs exactly the lock (no dependency resolution: the lock is already the
+ * whole set) and uninstalls every package the lock does not name, so a venv made from an older lock
+ * loses what was taken out of it (installing alone never removes anything). --require-hashes refuses
+ * a file whose sha256 is not in the lock. uv keeps the venv's seed packages (pip, setuptools).
  */
 function computerInstall(plan, py) {
-  return [['pip', 'install', '--python', py, '--no-deps', '--require-hashes', '-r', plan.computer.lock]];
+  return [['pip', 'sync', '--python', py, '--require-hashes', plan.computer.lock]];
+}
+
+/** sha256 of a lock's text with LF line endings: recorded in runtime.json as the lock the venv was made from. */
+function lockDigest(file) {
+  return crypto.createHash('sha256').update(fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n')).digest('hex');
+}
+
+/**
+ * True when an existing computer-runtime/venv was made from another lock, or by an older setup that
+ * recorded none (runtime.json `lockSha256`). Such a venv is made again from nothing: `pip sync` takes
+ * out the packages a lock no longer names, but not files they generated at run time (comtypes/gen of
+ * the removed sidecar, for one). Pure.
+ */
+function venvFromOtherLock(runtimeJson, digest) {
+  return !runtimeJson || runtimeJson.lockSha256 !== digest;
 }
 
 /** '' when the computer lock matches its input files, else the sentence to print (no uv, no network). */
@@ -109,7 +120,7 @@ function main() {
   const only = new Set(process.argv.slice(2));
   const want = (n) => only.size === 0 || only.has(n);
 
-  // Everything runs WITHOUT a shell: cmd.exe would turn `openai>=1.50,<3` into redirections and
+  // Everything runs WITHOUT a shell: cmd.exe would turn `numpy>=1.26,<3` into redirections and
   // mangle `-c "import …; print()"`. So resolve uv to an absolute path once.
   function which(name) {
     const r = spawnSync(win ? 'where' : 'which', [name], { encoding: 'utf8' });
@@ -199,9 +210,7 @@ function main() {
     writeRuntimeJson(root, { requirements: 'jarvis-voice/requirements.txt' });
   }
 
-  // 2. computer: the hashed lock (INS-07). gui-agents is in it without its 700 MB of unused deps;
-  // platform-only packages (pywin32 and pywinauto on Windows, PyObjC on macOS, python3-xlib on Linux)
-  // carry environment markers, so the same lock serves every system.
+  // 2. computer: the hashed lock (INS-07); the same lock serves every system.
   if (want('computer')) {
     const problem = computerLockProblem();
     if (problem) {
@@ -209,10 +218,17 @@ function main() {
       process.exit(1);
     }
     const root = path.join(ROOT, 'computer-runtime');
+    const digest = lockDigest(plan.computer.lock);
+    let built = null;
+    try { built = JSON.parse(fs.readFileSync(path.join(root, 'runtime.json'), 'utf8')); } catch { /* none yet */ }
+    if (fs.existsSync(path.join(root, 'venv')) && venvFromOtherLock(built, digest)) {
+      console.log('\ncomputer-runtime/venv was made from another lock: making it again');
+      fs.rmSync(path.join(root, 'venv'), { recursive: true, force: true });
+    }
     const py = ensureVenv(root);
     for (const args of computerInstall(plan, py)) run('uv', args);
     run(py, ['-c', plan.computer.check]);
-    writeRuntimeJson(root, { tesseract: false, requirements: 'jarvis-computer/requirements.lock.txt' });
+    writeRuntimeJson(root, { requirements: 'jarvis-computer/requirements.lock.txt', lockSha256: digest });
   }
 
   // 3. wake word: what python-embedded shipped
@@ -239,4 +255,4 @@ function main() {
 
 if (require.main === module) main();
 
-module.exports = { planRuntimes, computerInstall, computerLockProblem, VOICE_REQS, COMPUTER_NODEPS, COMPUTER_REQS, COMPUTER_LOCK };
+module.exports = { planRuntimes, computerInstall, lockDigest, venvFromOtherLock, computerLockProblem, VOICE_REQS, COMPUTER_REQS, COMPUTER_LOCK };

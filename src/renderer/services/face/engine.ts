@@ -322,7 +322,7 @@ export function createFaceEngine(loadOrt: OrtLoader = defaultOrt): FaceEngine {
   };
 }
 
-// The classic interface's limits for calling a face in a photo "clear".
+// The limits for calling a face in a photo "clear".
 const STILL_MIN_SPAN = 0.035;
 const CLEAR_SPAN = 0.06;
 const CLEAR_YAW = 25;

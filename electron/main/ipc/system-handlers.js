@@ -101,20 +101,15 @@ function registerSystemHandlers() {
     }
   });
 
-  // `anyType`: Jarvis Voice (Claude Agent SDK) har file khud kholta hai — tasveer
-  // aur PDF Read se, baqi PowerShell se — is liye wahan koi qaid nahi. Classic
-  // (Gemini Live) sirf neeche wali qisam samajhta hai.
-  //
-  // Ek dafa mein zyada se zyada 5 files (dono interfaces ki apni hadd). `data` (base64):
-  // tasveer ke liye hamesha (chat box ka preview / stage-files); baqi qisam ke liye sirf
-  // jab `anyType` na ho — classic Gemini Live un ka `data` seedha model ko bhejta hai.
-  // `anyType` mein baqi files sirf apne raaste se jati hain, is liye parhi nahi jatin.
-  ipcMain.handle('pick-and-read-files', async (event, opts) => {
-    const anyType = Boolean(opts && opts.anyType);
+  // Chat box ka "Attach files": dimagh (Claude Agent SDK) har file apne raaste se
+  // kholta hai, is liye sirf tasveer ka `data` (base64) parha jata hai (chat box ka
+  // preview / stage-files); baqi files sirf raaste ke saath. Ek dafa mein zyada se
+  // zyada 5 files (chat box ki hadd).
+  ipcMain.handle('pick-and-read-files', async (event) => {
     const multimodal = { name: 'Multimodal Files', extensions: ['jpg', 'png', 'jpeg', 'webp', 'pdf', 'doc', 'docx', 'txt', 'mp3', 'wav', 'mpeg'] };
     const options = {
       properties: ['openFile', 'multiSelections'],
-      filters: anyType ? [{ name: 'All Files', extensions: ['*'] }] : [multimodal],
+      filters: [multimodal],
     };
     let parent = null;
     try { parent = event && event.sender ? BrowserWindow.fromWebContents(event.sender) : null; } catch { parent = null; }
@@ -130,10 +125,9 @@ function registerSystemHandlers() {
         if (!stats.isFile() || stats.size > 50 * 1024 * 1024) continue;
 
         const mimeType = mime.lookup(filePath) || 'application/octet-stream';
-        const wantData = /^image\//i.test(mimeType) || !anyType;
         results.push({
           name: path.basename(filePath),
-          data: wantData ? (await fs.promises.readFile(filePath)).toString('base64') : '',
+          data: /^image\//i.test(mimeType) ? (await fs.promises.readFile(filePath)).toString('base64') : '',
           mimeType,
           path: filePath,
         });

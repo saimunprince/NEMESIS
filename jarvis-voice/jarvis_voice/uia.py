@@ -6,8 +6,7 @@ called (the accessibility tree). `click_element` uses that: the brain names the
 control ("Save", role button) and it is clicked in the middle of its real
 rectangle, at any scaling, without reading a pixel off a picture.
 
-This is the same idea as the classic computer agent's `jarvis-computer/uia.py`
-and keeps its rules:
+The rules:
 
   - Only the window in front is read, only visible, actionable controls
     (buttons, boxes, list / menu / tree / tab items, links, check boxes...).
@@ -18,9 +17,8 @@ and keeps its rules:
   - Time-boxed: a slow or hung app costs at most `SNAPSHOT_TIMEOUT_S`, never an
     exception; the brain falls back to clicking by position.
 
-That module runs in the computer agent's own Python (with pywinauto). The voice
-engine's runtime has no pywinauto or comtypes, so the reader here talks to
-UI Automation's COM interfaces directly through ctypes (no new package). The
+The voice engine's runtime has no pywinauto or comtypes, so the reader here
+talks to UI Automation's COM interfaces directly through ctypes (no new package). The
 matching, cleaning and walking rules are pure and tested with a fake tree
 (tests/test_uia_voice.py); the COM part is the thin `ComNode` / `WindowsFinder`.
 """
@@ -36,7 +34,7 @@ from typing import Any, Callable, Protocol, Sequence
 
 IS_WINDOWS = os.name == "nt"
 
-# ── Limits (same values as jarvis-computer/uia.py) ──────────────────────────
+# ── Limits ───────────────────────────────────────────────────────────────────
 
 MAX_ELEMENTS = 150
 SNAPSHOT_TIMEOUT_S = 1.5
@@ -56,7 +54,7 @@ CONTROL_TYPES: dict[int, str] = {
     50029: "DataItem", 50030: "Document", 50031: "SplitButton", 50032: "Window", 50033: "Pane", 50034: "Header",
     50035: "HeaderItem", 50036: "Table", 50037: "TitleBar", 50038: "Separator",
 }
-# The controls worth offering (same set as jarvis-computer/uia.py).
+# The controls worth offering.
 ACTIONABLE_ROLES = frozenset({
     "Button", "SplitButton", "Edit", "Document", "ComboBox", "ListItem",
     "MenuItem", "Hyperlink", "CheckBox", "RadioButton", "TabItem", "TreeItem",

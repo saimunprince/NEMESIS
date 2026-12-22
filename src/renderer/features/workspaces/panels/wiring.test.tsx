@@ -11,7 +11,7 @@ import { BrowserPanel } from '../../browser/BrowserPanel';
 import { browserError } from '../../browser/strings';
 import { enBrowser } from '../../../i18n/en-browser';
 import { bnBrowser } from '../../../i18n/bn-browser';
-import { GEOMAP_PANEL_TYPE, LEGACY_GEOMAP_PANEL_TYPE } from '../../geomap/panelType';
+import { GEOMAP_PANEL_TYPE } from '../../geomap/panelType';
 import { panelDefinition, panelTypes, type PanelContext } from '../registry';
 import { registerBuiltInPanels } from './index';
 import { browserPanel, isFirstBrowserPanel, restoreBrowserPanel, serializeBrowserPanel } from './BrowserWorkspacePanel';
@@ -32,18 +32,13 @@ vi.mock('maplibre-gl', () => ({
 afterEach(() => resetBrowserOverlaysForTests());
 
 describe('browser and map panels in the hub registry', () => {
-  it('registers real browser and map panels (not placeholders), and opens a saved geomap panel as the map', () => {
+  it('registers the browser and map panels, each offered once in "add panel"', () => {
     registerBuiltInPanels();
     const browser = panelDefinition('browser')!;
     const map = panelDefinition('map')!;
-    expect(browser.placeholder).toBeFalsy();
-    expect(map.placeholder).toBeFalsy();
     expect(browser.title).toBe('ws.panel.browser');
     expect(map.title).toBe('ws.panel.map');
     expect(GEOMAP_PANEL_TYPE).toBe('map');
-    // The old name resolves to the same definition, and is not offered twice in "add panel".
-    expect(panelDefinition(LEGACY_GEOMAP_PANEL_TYPE)).toBe(map);
-    expect(panelTypes().map((d) => d.type)).not.toContain('geomap');
     expect(panelTypes().filter((d) => d.type === 'map')).toHaveLength(1);
   });
 

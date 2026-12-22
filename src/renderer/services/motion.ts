@@ -3,7 +3,7 @@
  * operating system asks for less animation and the user lets the app follow it (on unless the user
  * turned it off, which keeps the behaviour this app always had). Both are kept in this page's
  * local storage. `html[data-motion="reduced"]` lets the stylesheet calm everything down; the
- * animation loops listen for `nx:motion` or read reducedMotion() / motionPace() each frame.
+ * animation loops listen for `nx:motion` or read reducedMotion() each frame.
  *
  * Owner's rule (13 Dec 2026): the orb is always moving while it can be seen. Reduced motion does
  * not stop it: the orb turns and breathes at GENTLE_PACE of its usual speed, with smaller swings.
@@ -48,11 +48,6 @@ export function systemReducedMotion(): boolean {
 
 export function reducedMotion(): boolean {
   return motionPreference() || (followSystemMotion() && systemReducedMotion());
-}
-
-/** 1 at full motion, GENTLE_PACE under reduced motion. Never 0: the orb keeps moving. */
-export function motionPace(): number {
-  return reducedMotion() ? GENTLE_PACE : 1;
 }
 
 /** The page flag carries the user's own switch; the system's choice reaches the stylesheet by @media. */

@@ -2,7 +2,7 @@
 
 The target design for running JARVIS natively on Windows, Linux and macOS: one Universal Platform API, one resolver, one adapter per operating environment.
 
-> **Status: proposed, not yet implemented.** Nothing in this file exists in the code unless it is marked **Exists today**. No folder named `electron/platform/` or `jarvis_platform/` is in the repository (checked 10 December 2026). The design merges the adapter contracts proposed by the three audits recorded in [CROSS_PLATFORM_AUDIT.md](CROSS_PLATFORM_AUDIT.md); finding IDs such as `EL-06` or `PY-01` point there.
+> **Status: partly built.** Steps 1 to 3 of the migration (section 7.2) exist since 13 Dec 2026: `electron/platform/` is the live Node platform layer (resolver, contract, capabilities, probes, OS adapters). The Python half (`jarvis_platform/`) and the later steps are still proposed. Anything else in this file exists in the code only where it is marked **Exists**; on 10 December 2026, when the design was written, neither folder existed. The design merges the adapter contracts proposed by the three audits recorded in [CROSS_PLATFORM_AUDIT.md](CROSS_PLATFORM_AUDIT.md); finding IDs such as `EL-06` or `PY-01` point there.
 
 This file covers the platform layer only. The processes, the request path and the repository layout are in [ARCHITECTURE.md](ARCHITECTURE.md) and [ARCHITECTURE_MAP.md](ARCHITECTURE_MAP.md); the security boundaries with the operating system are in [SYSTEM_BOUNDARIES.md](SYSTEM_BOUNDARIES.md) §7 to §9. They are not repeated here.
 
@@ -32,11 +32,11 @@ The repository already has platform pieces. They are real, and the design below 
 | OS checks are spread across the main process | `process.platform` or `os.platform()` appears on 54 lines in 30 files under `electron/` (grep, 10 December 2026) |
 | OS checks are spread across the Python code | `sys.platform`, `platform.system()` or `os.name` appears in 22 non-test Python files under `jarvis-voice/`, `jarvis-computer/` and `wake_word_bg.py` (same grep) |
 | The renderer has none, and also no capability information | zero platform branches in `src/renderer`; `electron/preload.js` exposes no platform value (UI-01) |
-| A "platform utilities" module exists and prescribes the branching pattern | `electron/services/platform-utils.js`: its header calls itself the "single source of truth for OS detection" and shows `if (isWindows) { … } else if (isMac) { … }` as the way to use it. Only three files import it. This is the pattern the owner's rule replaces |
+| A "platform utilities" module exists and prescribes the branching pattern (retired in `7852d20`; kept here as the audit found it) | `electron/services/platform-utils.js`: its header calls itself the "single source of truth for OS detection" and shows `if (isWindows) { … } else if (isMac) { … }` as the way to use it. Only three files import it. This is the pattern the owner's rule replaces |
 | Several services already take the platform as an injected parameter | `launch-at-login.js`, `notification-reader.js`, `os-reminders.js`, `gesture-motor.js`, `facelock-manager.js` (CI-05). These are the closest thing to adapters today |
-| Linux helpers exist as separate modules | `electron/services/linux-desktop.js`, `electron/services/process-tree.js`, `jarvis-computer/linux_windows.py`, `jarvis-computer/portal_screenshot.py`, `jarvis-computer/x11_auth.py` |
-| The engine has one switch module | `jarvis-voice/jarvis_voice/hostos.py` (`IS_WINDOWS`, `IS_MAC`, `IS_LINUX`, `SHELL_TOOL`, prompt rewrites); other engine files still check `os.name` themselves (`config.py:608`, `hands.py:287`, and the sidecar's `esc_guard.py:175`) |
-| Results are not uniform | some services return `{ ok, error }`, some throw, some return `supported: false`, and some report success without acting: pyautogui on Wayland (PY-01), robotjs on macOS without the Accessibility grant (EL-06), `open -a` in lean mode (PY-20), `desktopCapturer` on macOS without Screen Recording (EL-11) |
+| Linux helpers exist as separate modules | `electron/services/linux-desktop.js`, `electron/services/process-tree.js`, `jarvis-computer/linux_windows.py`, `jarvis-computer/portal_screenshot.py` |
+| The engine has one switch module | `jarvis-voice/jarvis_voice/hostos.py` (`IS_WINDOWS`, `IS_MAC`, `IS_LINUX`, `SHELL_TOOL`, prompt rewrites); other engine files still check `os.name` themselves (`config.py:608`, `hands.py:287`, and the screen HUD's `jarvis-computer/esc_guard.py`) |
+| Results are not uniform | some services return `{ ok, error }`, some throw, some return `supported: false`, and some report success without acting: pyautogui on Wayland (PY-01; removed with the sidecar on 22 Dec 2026), robotjs on macOS without the Accessibility grant (EL-06), `open -a` in lean mode (PY-20), `desktopCapturer` on macOS without Screen Recording (EL-11) |
 
 ## 3. Layering (proposed)
 
@@ -45,10 +45,10 @@ The repository already has platform pieces. They are real, and the design below 
    │  IPC (preload allowlist)
  Brain                   jarvis-voice/jarvis_voice (agent, tools)     decides what to do
    │
- Planner                 jarvis-computer/runner.py + gui-agents;      turns a goal into steps
+ Planner                 the brain's own tool loop (Claude Agent SDK); turns a goal into steps
    │                     electron tool handlers in electron/main/ipc
- Permission gateway      electron/services/command-policy.js, fs-policy.js, process-policy.js;
-   │                     jarvis_voice/safety.py, tasks/guard.py; jarvis-computer/action_guard.py;
+ Permission gateway      electron/services/command-policy.js, engine-policy.js, fs-policy.js;
+   │                     jarvis_voice/safety.py, tasks/guard.py, action_checks.py;
    │                     the approval setting                         allow / ask / deny, before any OS call
  Platform API            electron/platform (Node)  ·  jarvis_platform (Python)
    │                     one typed contract, the same names on both sides
@@ -134,23 +134,23 @@ This replaces three conventions proposed separately by the audits: `{ ok: false,
 | `session.idleSeconds()` | main | `powerMonitor.getSystemIdleTime()`. **Exists** | same | same (to verify) or `ext-idle-notify` | same |
 | `session.busySignals()` → foreground, mic users, display inhibited | engine | `floor.py:211-327`. **Exists** | X11 foreground + PipeWire + ScreenSaver inhibitors | compositor IPC + PipeWire + inhibitors | `NSWorkspace` + `pmset -g assertions` + CoreAudio |
 | `hotkey.register(accel, { hold })` → `down` / `up` | main | `push-to-talk.js` (RegisterHotKey helper), `globalShortcut`. **Exists** | `globalShortcut` | GlobalShortcuts portal; compositor binding + a CLI argument as fallback | `globalShortcut` |
-| `hotkey.watchStopKey(cb)` (computer use) | sidecar | `esc_guard.py` (`WH_KEYBOARD_LL`). **Exists** | XRecord / XInput2 | GlobalShortcuts portal with a non-Esc shortcut | `CGEventTap` |
-| `windows.active()`, `list()`, `watch(cb)` | main | PowerShell + `user32.dll` (`desktop-manager.js:600-655`, `awareness-focus-watch.js`). **Exists** | `_NET_ACTIVE_WINDOW` / `_NET_CLIENT_LIST`; AT-SPI fallback (`linux-desktop.js` + `linux_windows.py`, **exists**) | `swaymsg`, `hyprctl`, KWin D-Bus; AT-SPI (**exists**) | `osascript` System Events (`platform-utils.js`, **exists**); `CGWindowListCopyWindowInfo` |
-| `windows.activate(window)` | sidecar | Win+D + typing (gui-agents) | EWMH `_NET_ACTIVE_WINDOW` message | compositor IPC where it exists | `NSRunningApplication.activate` |
-| `windows.privateRects()` | sidecar | `desktop_layout.private_windows`. **Exists** | from the window list | where geometry is known; otherwise block the task | from the window list |
-| `apps.open(name)`, `apps.openUrl(url)` | both | `resolveWindowsLaunch` + `shell.openPath`; `lean.py:874-918`. **Exists** | `.desktop` lookup (`linux-desktop.js:68-215`, `lean.py:921-1043`, **exist**, duplicated), `xdg-open` | same | `open -a` (`platform-utils.js`, **exists**; must read the exit code, PY-20) |
-| `uiTree.tree(window)`, `act(element, action)`, `isPassword(element)` | sidecar, engine | `jarvis-computer/uia.py:201-342`, `jarvis_voice/uia.py:379-585`. **Exists** | AT-SPI2 | AT-SPI2 (actions, no coordinates) | AXUIElement (pyobjc) |
+| `hotkey.watchStopKey(cb)` (computer use) | HUD | `esc_guard.py` (`WH_KEYBOARD_LL`). **Exists** | XRecord / XInput2 | GlobalShortcuts portal with a non-Esc shortcut | `CGEventTap` |
+| `windows.active()`, `list()`, `watch(cb)` | main | PowerShell + `user32.dll` (`desktop-manager.js:600-655`, `awareness-focus-watch.js`). **Exists** | `_NET_ACTIVE_WINDOW` / `_NET_CLIENT_LIST`; AT-SPI fallback (`linux-desktop.js` + `linux_windows.py`, **exists**) | `swaymsg`, `hyprctl`, KWin D-Bus; AT-SPI (**exists**) | `osascript` System Events (`electron/platform/adapters/macos/windows.js`, **exists**, never run on a Mac); `CGWindowListCopyWindowInfo` |
+| `windows.activate(window)` | engine | `windows_tools.py` (focus a window by id) | EWMH `_NET_ACTIVE_WINDOW` message | compositor IPC where it exists | `NSRunningApplication.activate` |
+| `windows.privateRects()` | engine | `jarvis_voice/desktop.py: private_windows`. **Exists** | from the window list | where geometry is known; otherwise block the task | from the window list |
+| `apps.open(name)`, `apps.openUrl(url)` | both | `resolveWindowsLaunch` + `shell.openPath`; `lean.py:874-918`. **Exists** | `.desktop` lookup (`linux-desktop.js:68-215`, `lean.py:921-1043`, **exist**, duplicated), `xdg-open` | same | `open` (`electron/platform/apps.js`, **exists**; `platform-utils.js` retired in `7852d20`; must read the exit code, PY-20) |
+| `uiTree.tree(window)`, `act(element, action)`, `isPassword(element)` | engine | `jarvis_voice/uia.py:379-585`. **Exists** | AT-SPI2 | AT-SPI2 (actions, no coordinates) | AXUIElement (pyobjc) |
 
 **Screen, input, clipboard and audio**
 
 | Function | Owner | Windows today | Linux X11 | Linux Wayland | macOS |
 |---|---|---|---|---|---|
 | `screens.list()` | both | `desktop_layout.read_screens`, `jarvis_voice/desktop.py:200-215`. **Exists** | RandR via python-xlib | ScreenCast stream `position` / `size`; `wlr-randr`, `hyprctl monitors -j` | `CGGetActiveDisplayList`, `CGDisplayBounds` |
-| `capture.screen({ display, region })` | both | `desktopCapturer` (`screen-shots.js`); `desktop_layout.grab_desktop`. **Exists** | `PIL.ImageGrab.grab(xdisplay)` or `mss`; portal Screenshot (**exists**) | ScreenCast + PipeWire frame with a restore token; Screenshot portal fallback (`portal_screenshot.py`, **exists**) | `desktopCapturer` after a Screen Recording check; `CGDisplayCreateImage` / ScreenCaptureKit |
-| `input.pointer()` | sidecar, engine | `GetCursorPos` (`hands.py:421`). **Exists** | `XQueryPointer` | not available in general; track own moves; `hyprctl cursorpos` | `CGEventGetLocation` |
-| `input.move / click / drag / scroll` | both | `SendInput` (`hands.py`), pyautogui, `@jitsi/robotjs`. **Exists** | pyautogui / XTEST, robotjs with scale correction (**exists** apart from the scale fix) | RemoteDesktop portal `NotifyPointer*` (GNOME, KDE); `zwlr_virtual_pointer_v1` or `ydotool` (wlroots) | `CGEventPost` (pyautogui, robotjs) after an Accessibility check |
-| `input.key(combo)`, `input.typeText(text)` | both | `SendInput` with `KEYEVENTF_UNICODE`; pyautogui + pyperclip. **Exists** | XTEST; clipboard paste for non-ASCII | `NotifyKeyboardKeysym`; `zwp_virtual_keyboard_v1` (`wtype`) | `CGEventKeyboardSetUnicodeString` |
-| `clipboard.get()`, `set(text)` | both | `clipboard-compat.js`; pyperclip. **Exists** | `xclip` / `xsel` | `wl-copy` / `wl-paste`; read only while focused | `pbcopy` / `pbpaste` |
+| `capture.screen({ display, region })` | both | `desktopCapturer` (`screen-shots.js`); the engine hands' screenshot (`hands.py`). **Exists** | `PIL.ImageGrab.grab(xdisplay)` or `mss`; portal Screenshot (**exists**) | ScreenCast + PipeWire frame with a restore token; Screenshot portal fallback (`portal_screenshot.py`, **exists**) | `desktopCapturer` after a Screen Recording check; `CGDisplayCreateImage` / ScreenCaptureKit |
+| `input.pointer()` | engine | `GetCursorPos` (`hands.py:421`). **Exists** | `XQueryPointer` | not available in general; track own moves; `hyprctl cursorpos` | `CGEventGetLocation` |
+| `input.move / click / drag / scroll` | both | `SendInput` (`hands.py`), `@jitsi/robotjs`. **Exists** | XTEST, robotjs with scale correction (**exists** apart from the scale fix) | RemoteDesktop portal `NotifyPointer*` (GNOME, KDE); `zwlr_virtual_pointer_v1` or `ydotool` (wlroots) | `CGEventPost` (pyautogui, robotjs) after an Accessibility check |
+| `input.key(combo)`, `input.typeText(text)` | both | `SendInput` with `KEYEVENTF_UNICODE`. **Exists** | XTEST; clipboard paste for non-ASCII | `NotifyKeyboardKeysym`; `zwp_virtual_keyboard_v1` (`wtype`) | `CGEventKeyboardSetUnicodeString` |
+| `clipboard.get()`, `set(text)` | both | `clipboard-compat.js`. **Exists** | `xclip` / `xsel` | `wl-copy` / `wl-paste`; read only while focused | `pbcopy` / `pbpaste` |
 | `audio.captureSystem()` | main | `getDisplayMedia` with `audio: 'loopback'`. **Exists** | sink monitor (`parec` / `pw-record`, or `getUserMedia` on the monitor device) | same | ScreenCaptureKit helper, `desktopCapturer` audio on 14.2+, or BlackHole (route undecided) |
 | `audio.openMic(rate, device)` (wake word) | wake process | PyAudio (`wake_word_bg.py:486-506`). **Exists** | sounddevice or the `pw-record` pipe (pipe **exists**) | same | sounddevice (CoreAudio) |
 | `audio.micUsage.watch(cb)` → app name or null | main | Core Audio sessions (`desktop-presence-native.js`, focus watcher). **Exists** | `pactl -f json list source-outputs` | same | CoreAudio helper (app name not available without one) |
@@ -187,8 +187,8 @@ This replaces three conventions proposed separately by the audits: `{ ok: false,
 
 | Capability | How the adapter confirms the effect | Exists today |
 |---|---|---|
-| `input.*` | a screen frame before and after; pointer position read back where the environment allows it | the sidecar's stale-screen check and no-progress stop (`jarvis-computer/action_safety.py`, `runner.py`) cover the loop, not the single call |
-| `input.typeText` into an element | the element's text read back through the UI tree | partly, on Windows UIA: the element is re-resolved before acting (`jarvis-computer/uia.py`), and the screen-control benchmark reads the text back (`docs/COMPUTER_BENCHMARK.md`) |
+| `input.*` | a screen frame before and after; pointer position read back where the environment allows it | the engine's stale-screen check and no-change stop (`jarvis_voice/action_checks.py`) cover the loop, not the single call |
+| `input.typeText` into an element | the element's text read back through the UI tree | partly, on Windows UIA: the element is re-resolved before acting (`jarvis_voice/uia.py`, `action_checks.py`) |
 | `apps.open` | the process or a window of the app appears within a timeout | Linux looks the app up before starting it; macOS lean mode reports success blindly (PY-20) |
 | `capture.screen` | the image is non-empty, has the expected size, and is not "wallpaper only" where a permission is missing | no (EL-11) |
 | `hotkey.register` | the boolean `globalShortcut.register` returns; a portal bind response | no: the false case is silent (EL-04, UI-07) |
@@ -202,8 +202,8 @@ This replaces three conventions proposed separately by the audits: `{ ok: false,
 | Concern | Owner | Why |
 |---|---|---|
 | Windows, tray, overlay, global shortcuts, secrets, autostart, permissions, capability service, Python launch | Electron main (`electron/platform`) | they are Electron or app-lifetime concerns |
-| Screen frames, pointer and keyboard for computer use, the UI tree, the stop key | Python (`jarvis_platform`), used by the sidecar and by the engine's screen tools | the planner loop lives there; today the engine (`hands.py`) and the sidecar each have their own Windows code (PY-06) |
-| Desktop tools asked by voice, Gesture Control, WhatsApp typing (robotjs today) | Electron main today; proposed to call the same input backend through the sidecar instead of keeping a second input stack | two stacks (robotjs and pyautogui) share one Wayland limit (EL-06, NAT-01, PY-01). This move is an open decision |
+| Screen frames, pointer and keyboard for computer use, the UI tree, the stop key | Python (`jarvis_platform`), used by the engine's screen tools | the planner loop lives there; the engine (`hands.py`) holds the Windows code (the sidecar's second copy was removed on 22 Dec 2026, PY-06) |
+| Desktop tools asked by voice, Gesture Control, WhatsApp typing (robotjs today) | Electron main today; proposed to call the engine's input backend instead of keeping a second input stack | two stacks (robotjs in main, the engine's `SendInput` in Python; pyautogui left with the sidecar on 22 Dec 2026) share one Wayland limit (EL-06, NAT-01, PY-01). This move is an open decision |
 | Portal sessions (ScreenCast + RemoteDesktop) | one holder only | one consent and one restore token; the holder is an open decision (section 9) |
 | Shell dialect, prompt wording, known folders for the brain | Python (`jarvis_platform`, from `hostos.py`) | they shape what the model is told |
 
@@ -240,7 +240,7 @@ Rules:
 No parallel system: existing modules become adapters or move behind the resolver. The repository is not reorganised beyond this (see "Target layout against the repository" in [ARCHITECTURE.md](ARCHITECTURE.md)). Windows behaviour does not change: the Windows adapter wraps today's code as it is, which keeps the one rule worth keeping from the header of `platform-utils.js`.
 
 ```
-electron/platform/                     Node half (main process). Proposed.
+electron/platform/                     Node half (main process). Exists (steps 1 to 3).
   index.js                             the resolver: the only file that reads process.platform
   contract.js                          capability ids, result builders ok() / fail(), error codes
   capabilities.js                      the capability service; answers the platform:capabilities IPC channel
@@ -255,7 +255,7 @@ electron/platform/                     Node half (main process). Proposed.
     macos/                             permissions (TCC), windows (osascript), autostart, launchd reminders
     fake/                              the fake adapter the contract tests and callers' unit tests use
 
-jarvis-platform/jarvis_platform/       Python half (engine, sidecar, wake word). Proposed.
+jarvis-platform/jarvis_platform/       Python half (engine, screen HUD, wake word). Proposed.
   __init__.py                          the resolver: the only file that reads sys.platform / os.name
   contract.py                          the same capability ids and error codes, loaded from the shared JSON
   capabilities.py
@@ -272,9 +272,9 @@ jarvis-platform/tests/                 contract tests (Python) and the Python gu
 
 ### 7.1 What becomes what
 
-| Exists today | Becomes | What moves |
+| Existed when this was written (10 Dec 2026) | Becomes | What moves |
 |---|---|---|
-| `electron/services/platform-utils.js` (flags `isWindows` / `isMac` / `isLinux`, Chromium path lookup, user-agent string, `macOpenApplication`, `macGetActiveWindow`, `macListWindows`) | split and retired as a branching helper | the flags stay private to `electron/platform/index.js`; the three `mac*` functions go to `adapters/macos/` (`apps`, `windows`); the Chromium path lookup goes to `paths`. Its three importers call the Platform API instead |
+| `electron/services/platform-utils.js` (retired in `7852d20`; flags `isWindows` / `isMac` / `isLinux`, Chromium path lookup, user-agent string, `macOpenApplication`, `macGetActiveWindow`, `macListWindows`) | split and retired as a branching helper | the flags stay private to `electron/platform/index.js`; the three `mac*` functions go to `adapters/macos/` (`apps`, `windows`); the Chromium path lookup goes to `paths`. Its three importers call the Platform API instead |
 | `electron/services/linux-desktop.js` | three Linux adapter modules | `desktopDirs`, `parseDesktopEntry`, `execToArgv`, `readEntries`, `matchEntry`, `findDesktopApp`, `openApplication`, `ALIASES` → `adapters/linux/apps.js`; `listWindows`, `pickActive` → the AT-SPI provider of `windows`; `screenshotPng` → the Screenshot-portal provider of `capture`; `helperScript`, `runHelper`, `SYSTEM_PYTHON` → `adapters/linux/system-python.js`, with the interpreter found by lookup instead of the fixed `/usr/bin/python3` |
 | `electron/services/process-tree.js` (`parsePs`, `descendants`, `killTreePosix`) | `adapters/posix/process.js` | as is; add process groups to close the fork race (EL-28). The Windows `taskkill` calls in `computer-runtime.js`, `shell-runner.js` and `mcp/stdio.js` gather in `adapters/windows/process.js` |
 | `electron/services/python-runtime.js` (`findPythonRuntimeRoot`, `pythonHomeDir`, `relocateVenv`, `relocateVenvStatus`, `venvLaunch`, `pythonSpawnEnv`) | `python.launch` | the Windows plan (venv redirector, `__PYVENV_LAUNCHER__` fallback) becomes the Windows adapter unchanged; a POSIX plan is added that starts the bundled interpreter with the runtime's site-packages and never writes into the install folder (EL-02, PY-03, PKG-03) |
@@ -286,11 +286,10 @@ jarvis-platform/tests/                 contract tests (Python) and the Python gu
 | `jarvis-voice/jarvis_voice/hostos.py` (`IS_WINDOWS`, `IS_MAC`, `IS_LINUX`, `SHELL_TOOL`, `os_label`, `shell_tools`, `localize`) | the seed of `jarvis_platform` | the three flags become the resolver's private detection; `SHELL_TOOL`, `shell_tools`, `os_label` → `shell.tool()` and `describe()`; `localize` → `shell.promptVars()` with placeholders in the prompt files (PY-28). `hostos.py` stays as a thin import shim until its four importers (`agent.py`, `config.py`, `pipeline.py`, `work.py`) are moved |
 | `jarvis-computer/linux_windows.py` | `jarvis_platform/helpers/`, the AT-SPI provider of `windows` | the script stays a standalone file because it runs on the system Python; later also the AT-SPI node source for `uiTree` (PY-19) |
 | `jarvis-computer/portal_screenshot.py` | `jarvis_platform/helpers/`, the Screenshot-portal fallback of `capture.screen` | stays standalone for the same reason; the primary Wayland path becomes one ScreenCast session (PY-02) |
-| `jarvis-computer/x11_auth.py` | part of the `x11` backend | as is |
-| `jarvis-computer/desktop_layout.py` | split | pure maths (`Screen`, `order`, `bounds`, `screen_at`, `stuck_corners`, `picture_size`, `layout_key`, `is_private`, `blank`) stays shared; the Win32 readers (`read_screens`, `private_windows`, `grab_desktop`) → `backends/windows.py` as `screens.list`, `windows.privateRects`, `capture.screen` |
-| `jarvis_voice/hands.py`, `desktop.py`, `uia.py`; `jarvis-computer/uia.py`, `esc_guard.py`; Windows half of `floor.py` | `backends/windows.py` for `input`, `screens`, `uiTree`, `hotkey.watchStopKey`, `session.busySignals` | moved; the gates `os.name == "nt"` (`config.py:608`, `hands.py:287`, `esc_guard.py:175`) are replaced by `capabilities()` |
-| `.desktop` lookup in `jarvis_voice/lean.py:921-1043` | `apps.open` in `jarvis_platform` | one copy shared with the sidecar's `open` override (PY-10) |
-| `jarvis-computer/overlay_hud.py`, `jarvis_overlay.py` | not an adapter | the HUD is proposed as an Electron window on every OS (PY-14, UI-12) |
+| `jarvis-computer/desktop_layout.py` | split | pure maths (`Screen`, `order`, `screen_at`, `layout_key`) stays shared; the Win32 reader (`read_screens`) → `backends/windows.py` as `screens.list` |
+| `jarvis_voice/hands.py`, `desktop.py`, `uia.py`; `jarvis-computer/esc_guard.py`; Windows half of `floor.py` | `backends/windows.py` for `input`, `screens`, `uiTree`, `hotkey.watchStopKey`, `session.busySignals` | moved; the gates `os.name == "nt"` (`config.py:608`, `hands.py:287`, `esc_guard.py:175`) are replaced by `capabilities()` |
+| `.desktop` lookup in `jarvis_voice/lean.py:921-1043` | `apps.open` in `jarvis_platform` | one copy (the sidecar's `open` override, PY-10, was removed with the sidecar on 22 Dec 2026) |
+| `jarvis-computer/overlay_hud.py` | not an adapter | the HUD is proposed as an Electron window on every OS (PY-14, UI-12) |
 | `tools/setup-runtimes.js`, `tools/prepare-dist.js` | build-time side of `python.*` | three-way package checks (PY-04, CI-06); cross-platform staging (PKG-02) |
 
 ### 7.2 Order of migration (proposed)
@@ -345,8 +344,8 @@ jarvis-platform/tests/                 contract tests (Python) and the Python gu
 |---|---|---|---|
 | 1 | The Linux desktop identity string | `com.jarvis.desktop.desktop` (EL-04) or `jarvis.desktop` (PKG-07) | a real GNOME and KDE Wayland run of the GlobalShortcuts portal |
 | 2 | Behaviour when the secret store is `basic_text` | refuse (today's rule), or a deliberate opt-in to weak storage, or a passphrase-derived fallback | the owner; first the real Linux run that settles what happens today |
-| 3 | One input stack or two | keep robotjs in main and pyautogui in Python, or route main's input through the Python backend | implementation phase |
-| 4 | Who holds the portal session | main (Electron's `getDisplayMedia` with a stored token) or the sidecar (D-Bus client) | a real run on GNOME and KDE |
+| 3 | One input stack or two | keep robotjs in main and the engine's input in Python, or route main's input through the Python backend | implementation phase |
+| 4 | Who holds the portal session | main (Electron's `getDisplayMedia` with a stored token) or the engine's Linux screen helper (D-Bus client) | a real run on GNOME and KDE |
 | 5 | Intel Mac support | a separate pin set, or "Apple Silicon, macOS 14+" only (PY-05) | the owner |
 | 6 | Overlay on Wayland | tray only, or run the app under XWayland, or a layer-shell helper | the owner, after a real run |
 | 7 | D-Bus access from Node | `dbus-next` (pure JS), `gdbus` as a child process, or the system-Python helper pattern already used | implementation phase |

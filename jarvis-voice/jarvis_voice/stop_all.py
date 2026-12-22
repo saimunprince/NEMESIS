@@ -14,8 +14,8 @@ The app's emergency stop (electron/services/emergency-stop.js) reaches here thro
 
 Nothing here gives a permission or approves anything: it only stops and refuses.
 A stop that starts in the engine itself (for example a spoken stop) calls `stop_all(reason, tell_app=True)`,
-which also tells the app, so the app's own parts (the computer sidecar, the app's approval questions,
-the security log, the page) follow.
+which also tells the app, so the app's own parts (the app's approval questions, the security log,
+the page) follow.
 """
 
 from __future__ import annotations

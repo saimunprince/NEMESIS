@@ -2,7 +2,7 @@
 
 Every channel the renderer may call, taken from the code on 3 Dec 2026.
 
-- **Source of truth:** the allowlist in `electron/preload.js` (`INVOKE_CHANNELS`, between the `@generated-ipc-allowlist` markers). `node tools/check-ipc.js` compares it with the registered handlers; the result of the last run is in `docs/MASTER_IMPLEMENTATION_STATUS.md`, section "Current state".
+- **Source of truth:** the allowlist in `electron/preload.js` (`INVOKE_CHANNELS`, between the `@generated-ipc-allowlist` markers). `node tools/check-ipc.js` compares it with the registered handlers; the count at the last recount is under "Totals" below.
 - **How this file was made:** a script mapped each allowlisted channel to the file and line that registers its handler (`ipcMain.handle`, `ipcMain.on`, main.js `handle()` and `jsonPair()`); purpose, validation and sensitivity were then filled in by reading each handler. Line numbers are those of 3 Dec 2026 and will drift.
 - Related: [SYSTEM_BOUNDARIES.md](SYSTEM_BOUNDARIES.md) (boundary 1), [THREAT_MODEL.md](THREAT_MODEL.md).
 
@@ -10,7 +10,7 @@ Every channel the renderer may call, taken from the code on 3 Dec 2026.
 
 | Step | Where | What it does |
 |---|---|---|
-| 1. Allowlist | `electron/preload.js` `isAllowed()` | `electronAPI.invoke(channel)` and `electronAPI.send(channel)` reject any channel that is not in the one shared set of 298 names (19 Dec 2026). **One set serves both invoke and send.** |
+| 1. Allowlist | `electron/preload.js` `isAllowed()` | `electronAPI.invoke(channel)` and `electronAPI.send(channel)` reject any channel that is not in the one shared set of 422 names (22 Dec 2026). **One set serves both invoke and send.** |
 | 2. Sender gate | `electron/main.js` lines 36-69 (wraps `ipcMain.handle` and `ipcMain.on` before any handler registers) | The message is served only if it comes from the **top frame** of a page whose origin is exactly the local page server (`services/url-guard.js` `isAppUrl`). Otherwise the handler throws `Not allowed from this page.` and `ipc_refused` goes to `security.log`. |
 | 3. Per-handler checks | each handler | Argument validation (table below). Some handlers add a window check: Face Lock and face enrol / rename / forget accept only the main window; presence and gesture `send` channels accept only their own overlay / HUD / main window. |
 
@@ -18,21 +18,19 @@ Things the allowlist does **not** do:
 
 - `electronAPI.on(channel, cb)` (main → renderer events) is **not filtered**: any channel name can be listened to. Listening grants no power, but any page script can read every event main sends to that window (for example `clipboard-actions:offer` carries clipboard text, `voice-beta:approve` carries the approval id).
 - `app-config:sync` is called by the preload itself with `ipcRenderer.sendSync`. It is also in the allowlist.
-- The allowlist is the same for every window. Info panels, the in-app browser window, the presence overlay and the gesture HUD load the same preload and can call every channel (the sender gate passes them because they are app pages).
+- The allowlist is the same for every window. Info panels, the presence overlay and the gesture HUD load the same preload and can call every channel (the sender gate passes them because they are app pages).
 
 ## Totals
 
 | | Count |
 |---|---|
-| Allowlisted channels (`check-ipc.js`, 19 Dec 2026, worktree `people-fixes`: "allowlist 298 · handled 298 · owed 0 · unreachable 0") | 298 |
-| Allowlisted channels with a row in the tables below (19 Dec 2026) | 192. The other 106 (connectors, docindex, mail-calendar, meeting, routines, proactive, home, chrome and others added after 3 Dec) have a handler but no row yet; that gap is older than People |
+| Allowlisted channels (`check-ipc.js`, 22 Dec 2026, production cleanup, worktree `NEMESIS-clean`: "allowlist 422 · handled 422 · owed 0 · unreachable 0"; 433 before the cleanup removed the channels with no caller) | 422 |
+| Allowlisted channels with a row in the tables below (22 Dec 2026) | 186 distinct channels in "All channels" (counted 22 Dec 2026 by matching the first cell of each row against the preload allowlist; every row names a live channel). The other 236 (connectors, docindex, mail-calendar, meeting, routines, proactive, home, chrome, browser, workspaces, geo and others added after 3 Dec) have a handler but no row yet |
 | `invoke` handler registrations (`ipcMain.handle`) | 284 (counted 3 Dec 2026; not recounted since) |
 | `send` listener registrations (`ipcMain.on`) | 12 (`startup:used` has both) |
-| Validation: yes | 247 |
-| Validation: partial | 48 (incl. `memory:entities` / `memory:entity`, not yet in the table below) |
-| Validation: no | 0 |
+| Validation: yes / partial / no | not recounted since 14 Dec 2026 (then 247 / 46 / 0); "no" is still 0 in every row |
 
-**Note, 19 Dec 2026 (remediation DOC01): this register is behind the code.** `node tools/check-ipc.js` at `edb84bb` (head of `main`): allowlist 296, handled 296, owed 0, unreachable 0. The 47 channels added since `c82827e` have no row below and have not been rated for validation or sensitivity: `assistant-name:get`, `assistant-name:set`, `doctor:run`, `heard:summary`, 27 `identity:*` channels (People / identity, owned by another team in the remediation wave), `memory:conversations`, `memory:review-approve`, `memory:review-dismiss`, `memory:review-drafts`, `memory:set-digest-cap`, `memory:set-review`, `notify:learned-quiet`, `quick:run`, `reminders:forget`, `reminders:kept`, `safe-mode:leave`, `safe-mode:status`, `skills-undo`, `tool-stats:summary`, `user-blocked:get`, `user-blocked:set`. The remediation wave's uncommitted working tree adds 9 more (`devices:*` for trusted devices, `local-only:get` / `local-only:set`; 305 / 305 on 19 Dec). The totals in this table, the "one shared set of 249 names" in step 1 above and the validation counts are those of 14 Dec. How the count moved from 367 to 266 to 296 is in `MASTER_IMPLEMENTATION_STATUS.md`, section "IPC count: 367 to 266 to 296 (DOC01, 19 Dec 2026)". Rating the new channels needs a reading of each handler; it is listed there as open.
+**Note, 19 Dec 2026 (remediation DOC01): this register is behind the code.** `node tools/check-ipc.js` at `edb84bb` (head of `main`): allowlist 296, handled 296, owed 0, unreachable 0. The 47 channels added since `c82827e` have no row below and have not been rated for validation or sensitivity: `assistant-name:get`, `assistant-name:set`, `doctor:run`, `heard:summary`, 27 `identity:*` channels (People / identity, owned by another team in the remediation wave), `memory:conversations`, `memory:review-approve`, `memory:review-dismiss`, `memory:review-drafts`, `memory:set-digest-cap`, `memory:set-review`, `notify:learned-quiet`, `quick:run`, `reminders:forget`, `reminders:kept`, `safe-mode:leave`, `safe-mode:status`, `skills-undo`, `tool-stats:summary`, `user-blocked:get`, `user-blocked:set`. The remediation wave's uncommitted working tree adds 9 more (`devices:*` for trusted devices, `local-only:get` / `local-only:set`; 305 / 305 on 19 Dec). When this note was written, the totals in this table, the shared set in step 1 above and the validation counts were those of 14 Dec. The allowlist count in step 1 and the counts in the first two rows of the totals were redone on 22 Dec 2026 (422 channels); the validation counts are still those of 14 Dec. How the count moved from 367 to 266 to 296 is in `history/MASTER_IMPLEMENTATION_STATUS.md`, section "IPC count: 367 to 266 to 296 (DOC01, 19 Dec 2026)". Rating the new channels needs a reading of each handler; it is listed there as open.
 
 Column meanings:
 
@@ -58,7 +56,7 @@ The 22 channels that took their payload unchecked, and the riskiest `partial` on
 
 | Where | Channels |
 |---|---|
-| `main.js` (`checked()` wrapper) | the `jsonPair` `save-user-profile` store, `phone:revoke`, the two `save-*-token` channels, `set-wake-word-name`, `open-info-panel`, `open-neural-browser` |
+| `main.js` (`checked()` wrapper) | the `jsonPair` `save-user-profile` store, `phone:revoke`, the two `save-*-token` channels, `set-wake-word-name`, `open-info-panel` |
 | `main/ipc/system-handlers.js` | `clipboard-write`, `send-notification`, `visual-hub-capture`, `visual-hub-capture-page` |
 | `main/ipc/voice-beta-handlers.js` | every `voice-beta:*` channel (plain object, no prototype keys); type and size caps on `start`, `work-task`, `web-search`, `check-provider`, `ollama-models`, `stage-files`, `visual-run`, `world-run`, `soul-think` |
 
@@ -78,7 +76,6 @@ Still `partial`: the `memory:*` channels (checked inside the memory service), `c
 | `app-config:get` | invoke | main.js:1065 | Owner config for the page (payment / support flags) | yes (no args) | UI only |
 | `app-config:sync` | send | main.js:1067 | Sync send used by preload at load: page config + language rule | yes (no args) | UI only |
 | `auth-get-profile` | invoke | main.js:976 | Signed-in profile (email, name, avatar) or the Windows user | yes (no args) | user data (email) |
-| `auth-get-stored` | invoke | main.js:972 | Local account view with a placeholder token ("local") | yes (no args) | user data (email) |
 | `cloud-account:google` | invoke | main.js:1035 | Google sign-in (PKCE, loopback callback, system browser) | yes (no args) | secrets (session written), network |
 | `cloud-account:sign-in` | invoke | main.js:1024 | Email + password sign-in to Supabase; uploads local notes/to-dos | partial (checked in cloud-account.js) | secrets (password in transit, session written), network |
 | `cloud-account:sign-out` | invoke | main.js:1034 | Sign out, stop the phone server, release the device, reload page | yes (no args) | secrets (session removed) |
@@ -98,8 +95,6 @@ Still `partial`: the `memory:*` channels (checked inside the memory service), `c
 
 | Channel | Kind | Handler | Purpose | Validation | Sensitivity |
 |---|---|---|---|---|---|
-| `get-gemini-token` | invoke | main.js:961 | Placeholder Gemini key (real key swapped in by main on the way out) | yes (no args) | uses secrets (never returns the real key) |
-| `get-openrouter-token` | invoke | main.js:967 | Placeholder OpenRouter key | yes (no args) | uses secrets (placeholder only) |
 | `save-gemini-token` | invoke | main.js:963 | Save the Gemini key (a placeholder echo is ignored) | yes (channel-checks.js keyText: string or { key }, 4096 chars, no line breaks; placeholder echo ignored) | writes secrets (secret_key.json) |
 | `save-openrouter-token` | invoke | main.js:968 | Save the OpenRouter key | yes (channel-checks.js keyText; placeholder echo ignored) | writes secrets (openrouter_key.json) |
 
@@ -127,7 +122,7 @@ Still `partial`: the `memory:*` channels (checked inside the memory service), `c
 | `voice-beta:work-idle` | invoke | main/ipc/voice-beta-handlers.js:63 | Let the engine cool down | yes (no args) | UI only |
 | `voice-beta:work-status` | invoke | main/ipc/voice-beta-handlers.js:66 | Status / report of a desk | partial (desk id) | reads user data (task output) |
 | `voice-beta:work-stop` | invoke | main/ipc/voice-beta-handlers.js:64 | Stop the current work on a desk | partial (desk id) | UI only |
-| `voice-beta:work-task` | invoke | main/ipc/voice-beta-handlers.js:60 | Give the engine brain a PC task (Classic lane agent_task) | yes (channel-checks.js VOICE_BETA: strings capped; ids by regex and text clipped in the manager) | RUNS COMMANDS (brain with shell) |
+| `voice-beta:work-task` | invoke | main/ipc/voice-beta-handlers.js:60 | Give the engine brain a PC task typed in the classic lane (work desk) | yes (channel-checks.js VOICE_BETA: strings capped; ids by regex and text clipped in the manager) | RUNS COMMANDS (brain with shell) |
 | `voice-beta:work-warm` | invoke | main/ipc/voice-beta-handlers.js:62 | Warm the engine for work | yes (no args) | starts a process |
 | `voice-beta:world-run` | invoke | main/ipc/voice-beta-handlers.js:80 | Run the "Your world" brief brain | yes (channel-checks.js VOICE_BETA: strings capped; prompts clipped, memory folder pinned by main) | uses secrets, network, reads memory |
 | `voice-beta:world-stop` | invoke | main/ipc/voice-beta-handlers.js:81 | Stop a world run | partial (run id) | UI only |
@@ -143,7 +138,7 @@ Still `partial`: the `memory:*` channels (checked inside the memory service), `c
 | `clipboard-actions:set` | invoke | main.js:799 | Turn clipboard quick actions on / off (starts the 800 ms poll) | yes (boolean only) | settings (clipboard watcher) |
 | `clipboard-read` | invoke | main/ipc/system-handlers.js:608 | Read clipboard text, HTML and image | yes (no args) | reads clipboard |
 | `clipboard-write` | invoke | main/ipc/system-handlers.js:620 | Write text / HTML / image to the clipboard | yes (channel-checks.js clipboardArgs: strings, 10 MB caps, image must be a data:image URL) | writes clipboard |
-| `pick-and-read-files` | invoke | main/ipc/system-handlers.js:582 | Native file picker, returns the chosen files' contents | yes (user picks) | reads files |
+| `pick-and-read-files` | invoke | main/ipc/system-handlers.js:582 | Native file picker (chat box): the chosen files' paths, and the bytes of pictures only | yes (user picks) | reads files |
 | `send-notification` | invoke | main/ipc/system-handlers.js:643 | Desktop notification | yes (channel-checks.js notificationArgs: strings, title cut to 256 and body to 4000; icon path checked by fs-policy) | UI only |
 | `visual-hub-capture` | invoke | main/ipc/system-handlers.js:434 | Screenshot a rectangle of the calling window | yes (channel-checks.js captureRect: four finite numbers in range) | screen capture (own window) |
 | `visual-hub-capture-page` | invoke | main/ipc/system-handlers.js:463 | Render model-written HTML offscreen (no network) and save a PNG | yes (channel-checks.js capturePageArgs: html 1.5 MB, numbers, title; isolated partition; sizes clamped in the service) | writes files |
@@ -177,8 +172,6 @@ Still `partial`: the `memory:*` channels (checked inside the memory service), `c
 |---|---|---|---|---|---|
 | `memory:backup` | invoke | main/ipc/memory-handlers.js:85 | Make a database backup now | yes (no args) | writes files (userData) |
 | `memory:detail` | invoke | main/ipc/memory-handlers.js:74 | One memory with evidence | partial (id coerced to number) | reads user data |
-| `memory:entities` | invoke | main/ipc/memory-handlers.js | People, projects, places and things memories are linked to, with counts (`{kind?, limit?}`) | partial | reads user data |
-| `memory:entity` | invoke | main/ipc/memory-handlers.js | Memories linked to one entity (`{id? \| name?, includePast?, limit?}`) | partial | reads user data |
 | `memory:embed-model` | invoke | main/ipc/memory-handlers.js:62 | Choose the Ollama embedding model | partial (in service) | settings |
 | `memory:embed-reindex` | invoke | main/ipc/memory-handlers.js:63 | Re-embed all memories | yes (no args) | memory text goes to the user's Ollama |
 | `memory:export` | invoke | main/ipc/memory-handlers.js:86 | Export memory to a JSON file the user picks (save dialog in main) | yes (path from a native dialog) | writes files (user-chosen) |
@@ -336,7 +329,6 @@ Known difference (open for the owner): for an unrecognised person `quick:run` ma
 | `presence:snapshot` | send | services/desktop-presence.js:266 | Main page pushes the presence snapshot (main window only) | partial (sender check; object forwarded as is) | UI only |
 | `presence:wallpaper-ready` | send | services/desktop-presence.js:318 | Wallpaper window loaded (wallpaper only) | yes (sender check) | UI only |
 | `ptt:get-state` | invoke | services/push-to-talk.js:238 | Push-to-talk state | yes (no args) | UI only |
-| `ptt:recording` | send | services/push-to-talk.js:241 | Settings is recording a new shortcut: pause the key helper | yes (boolean) | UI only |
 | `ptt:set-prefs` | invoke | services/push-to-talk.js:239 | Push-to-talk mode and shortcut | partial (checked in _setPrefs) | settings (global key hook) |
 
 ### Local settings and data files (41)
@@ -354,7 +346,7 @@ Known difference (open for the owner): for an unrecognised person `quick:run` ma
 | `security:recent` | invoke | main.js:1008 | Last entries of security.log | yes (count clamped to 1-500) | user data (security log) |
 | `set-wake-word-enabled` | invoke | main.js:916 | Turn the wake word on / off (starts or stops wake_word_bg.py) | yes (coerced to boolean) | starts a process (microphone listener) |
 | `set-wake-word-name` | invoke | main.js:923 | Set the extra wake name; restarts the listener | yes (channel-checks.js wakeName: 200 chars, no control characters; letters-only filter at spawn) | starts a process |
-| `sidecars:status` | invoke | main.js:1004 | Supervisor status of the voice engine and computer sidecar | yes (no args) | UI only |
+| `sidecars:status` | invoke | main.js:1171 | Supervisor status of the voice engine, and the emergency stop key status | yes (no args) | UI only |
 | `system:metrics` | invoke | main.js (`services/system-metrics.js`) | Command centre telemetry: CPU, memory, home-drive space, battery, online or not, the Jarvis app's own CPU and memory, the focused app's name (never a title; nothing for a private window). GPU load is always null (no source) | yes (no args) | UI only |
 
 ### App, windows, updates, feeds (29)
@@ -368,7 +360,6 @@ Known difference (open for the owner): for an unrecognised person `quick:run` ma
 | `minimize-window` | invoke | main.js:857 | Minimize the calling window | yes (no args) | UI only |
 | `open-external-link` | invoke | main.js:846 | Open an https: / mailto: link in the system browser | yes (URL parse, scheme allowlist) | opens external app |
 | `open-info-panel` | invoke | main.js:865 | Open / update an info panel window with Markdown data | yes (channel-checks.js infoPanelArgs: panelId required, 200 chars; whole object 2 MB, no prototype keys) | UI only |
-| `open-neural-browser` | invoke | main.js:864 | Open the in-app browser window (app page with #url=...) | yes (channel-checks.js browserUrl: http(s) URL without credentials, or nothing) | UI only |
 | `startup:get-state` | invoke | services/launch-at-login.js:129 | "Start with Windows" state | yes (no args) | UI only |
 | `startup:set-enabled` | invoke | services/launch-at-login.js:130 | Turn "Start with Windows" on or off | yes (boolean only) | OS setting (login item / Run key) |
 | `weather:get` | invoke | main/ipc/weather-handlers.js:40 | Weather from MET Norway for a lat / lon | yes (validate.js ranges) | network (api.met.no; location leaves the PC) |
@@ -383,14 +374,12 @@ Sent with `webContents.send`; not allowlisted in the preload (see above). Found 
 |---|---|---|
 | `voice-beta:state`, `voice-beta:work`, `voice-beta:visual`, `voice-beta:world`, `voice-beta:soul`, `voice-beta:task`, `voice-beta:brain-health`, `voice-beta:model-resolved` | `services/voice-beta-manager.js` | Engine state, work steps and reports, model output, task summaries |
 | `voice-beta:approve`, `voice-beta:approve-closed` | `services/voice-beta-manager.js` | Approval question with its one-time id; close notice |
-| `computer:event` | `services/computer-manager.js` | Screen-task progress |
 | `clipboard-actions:offer` | `main.js` `registerClipboardActions` | **Clipboard text** (only while the feature is on and the window is visible) |
 | `memory:event` | `main/ipc/memory-handlers.js` | Memory changed |
-| `file-memory:changed`, `visual-memory:face-changed` | their handler files | Change notices |
 | `awareness:event`, `facelock:event`, `ptt:event`, `ptt:state` | their services | Activity, lock and push-to-talk state |
 | `identity:event` | `main.js` (People service `send`, main window only) | `{ type: 'state' \| 'changed', status }`: the same status `identity:status` gives. `changed` follows a change of people or switches; `state` a change of who is recognised or proven |
 | `presence:*` (`state`, `snapshot`, `frame`, `command`, `ghost`, `host-config`, `visible`, `wallpaper-*`), `gesture:to-hud` | `services/desktop-presence.js`, `services/gesture-control.js` | Overlay / HUD state |
-| `info-panel-updated`, `main-window-close`, `startup:launch`, `wake-word-detected`, `update-status` | `main.js` | Window and launch notices; wake word text |
+| `info-panel-updated`, `wake-word-detected` | `main.js` | Info panel content; wake word text |
 
 ### Roamies R14: install a skill from the web (19 Dec 2026, branch `roamies`)
 

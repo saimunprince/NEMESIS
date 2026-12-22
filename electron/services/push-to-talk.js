@@ -225,7 +225,6 @@ class PushToTalk {
     this.childStopping = false;
     this.readyTimer = null;
     this.restarts = 0;
-    this.recording = false;
     this.status = { state: 'off', error: null };
 
     this.gesture = new PttGesture();
@@ -253,11 +252,6 @@ class PushToTalk {
     this.ipcRegistered = true;
     ipcMain.handle('ptt:get-state', () => this._state());
     ipcMain.handle('ptt:set-prefs', (_event, patch) => this._setPrefs(patch));
-    // Settings mein naya shortcut record ho raha hai: helper ruke, warna purana shortcut keys kha leta.
-    ipcMain.on('ptt:recording', (_event, active) => {
-      this.recording = Boolean(active);
-      this._sync();
-    });
   }
 
   shutdown() {
@@ -352,7 +346,7 @@ class PushToTalk {
   // ── Helper ka chalna / rukna ────────────────────────────────────────────
 
   _wanted() {
-    return supportedPlatform() && this.prefs.mode === 'ptt' && !this.recording && Boolean(this.win);
+    return supportedPlatform() && this.prefs.mode === 'ptt' && Boolean(this.win);
   }
 
   _sync() {

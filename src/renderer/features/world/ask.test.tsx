@@ -131,7 +131,6 @@ describe('daily picks', () => {
     render(<WorldPage ipc={createIpcClient(fake.bridge)} onClose={() => {}} onTalk={() => {}} />);
     const fresh = (await screen.findByRole('button', { name: tx('world.fresh') })) as HTMLButtonElement;
     expect(fresh.disabled).toBe(false);
-    expect(document.body.textContent).not.toContain(tx('world.freshTomorrow'));
     await userEvent.click(fresh);
     await waitFor(() => expect(fake.invoke).toHaveBeenCalledWith('voice-beta:world-run', expect.anything()));
     await userEvent.click(await screen.findByRole('button', { name: /Stop/ }));

@@ -75,18 +75,6 @@ export interface MemoryWrite {
   action: 'created' | 'updated';
 }
 
-/** `voice-beta:soul` when a thought ends. */
-export interface SoulDone {
-  run: string;
-  kind: 'done';
-  status: 'done' | 'failed' | 'stopped';
-  error: string;
-  detail: string;
-  text: string;
-  writes: MemoryWrite[];
-  model: string;
-}
-
 export type SoulResult = { ok: true; route: string; text: string; writes: MemoryWrite[] } | { ok: false; code: string };
 
 interface LooseIpc {
@@ -199,7 +187,6 @@ export async function soulThink(ipc: IpcClient, args: { system: string; prompt: 
 
 // ── the saved choice ────────────────────────────────────────────────────────
 
-/** The same keys the classic interface uses, so the choice is one choice in both. */
 const ENABLED_KEY = 'jarvis_awareness_enabled';
 const CONSENT_KEY = 'jarvis_awareness_consent';
 
@@ -240,16 +227,15 @@ export function saveAwarenessEnabled(on: boolean): void {
 
 // ── the camera ──────────────────────────────────────────────────────────────
 
-/** The classic interface's key for "Camera" (there it counts as on until switched off). */
+/** The saved "Camera" switch. */
 const CAMERA_KEY = 'jarvis_awareness_camera';
-/** This interface's own yes: the camera text was read and agreed to here. */
+/** The user's yes to the camera text. */
 const CAMERA_CONSENT_KEY = 'jarvis-next:awareness-camera-consent';
 export const CAMERA_EVENT = 'jarvis-next:awareness-camera';
 
 /**
  * May Awareness look through the webcam? Off unless the saved setting says on AND the user said
- * yes to the camera text in this interface. So it is off by default here, even on a PC where the
- * classic interface has it on.
+ * yes to the camera text. So a switch value without that yes keeps it off.
  */
 export function awarenessCamera(): boolean {
   try {
@@ -297,10 +283,7 @@ export interface Thought {
   topic?: string;
 }
 
-/** Written by this interface. */
 const THOUGHTS_KEY = 'jarvis-next:awareness-thoughts';
-/** Written by the classic interface (read here, never changed). */
-const CLASSIC_DIARY_KEY = 'jarvis_soul_diary';
 const MAX_THOUGHTS = 200;
 export const THOUGHTS_EVENT = 'jarvis-next:awareness-thoughts';
 
@@ -343,14 +326,10 @@ function clean(raw: Record<string, unknown>, kind: ThoughtKind): Thought {
 }
 
 const KINDS: readonly ThoughtKind[] = ['said', 'held', 'quiet', 'kept', 'sleep'];
-/** The classic diary's kinds: said, moment (something was written to memory), sleep. */
-const classicKind = (kind: unknown): ThoughtKind => (kind === 'said' ? 'said' : kind === 'sleep' ? 'sleep' : 'kept');
-
-/** Every stored thought for a character, from both interfaces, newest first. */
+/** Every stored thought for a character, newest first. */
 export function readThoughts(characterId: string): Thought[] {
   const mine = readList(keyFor(THOUGHTS_KEY, characterId)).map((x) => clean(x, KINDS.includes(x.kind as ThoughtKind) ? (x.kind as ThoughtKind) : 'quiet'));
-  const classic = readList(keyFor(CLASSIC_DIARY_KEY, characterId)).map((x) => clean(x, classicKind(x.kind)));
-  return [...mine, ...classic].filter((x) => x.text || x.say || x.files?.length).sort((a, b) => b.t - a.t);
+  return mine.filter((x) => x.text || x.say || x.files?.length).sort((a, b) => b.t - a.t);
 }
 
 /** Keep one thought (the newest 200 per character stay). */
@@ -372,8 +351,8 @@ export function addThought(characterId: string, thought: Thought): void {
 }
 
 /**
- * Mark one of this interface's thoughts (found by its time) with what the user made of it, e.g.
- * "dismissed" from the Thoughts page. The classic diary is never changed. True when it was found.
+ * Mark one thought (found by its time) with what the user made of it, e.g. "dismissed" from the
+ * Thoughts page. True when it was found.
  */
 export function markThought(characterId: string, t: number, outcome: NonNullable<Thought['outcome']>): boolean {
   const key = keyFor(THOUGHTS_KEY, characterId);

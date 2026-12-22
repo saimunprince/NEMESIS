@@ -4,7 +4,7 @@ Dono voice assistants isi ek engine par chalte hain (5 Nov 2026):
 
     New      Pipecat ki awaaz wali pipeline ka dimagh (agent_service.py): jo awaaz
              baat kar rahi hai wohi PowerShell chala rahi hai.
-    Classic  Gemini Live baat karta hai; PC ka har kaam `agent_task` se isi dimagh
+    Classic  page ka likha hua kaam (workDesk.ts -> POST /work/task) isi dimagh
              ko jata hai (work.py) — text mein, `voice=False`.
 
 Dimagh Claude Code wala hi engine hai (Anthropic ki `claude-agent-sdk`, andar

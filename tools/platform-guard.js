@@ -19,11 +19,11 @@ const NODE = {
   comment: /^\s*(\/\/|\*|\/\*)/,
 };
 
-// Python: the engine, the sidecar and the wake word. Tests and benchmarks are not scanned.
+// Python: the engine, the screen HUD helpers and the wake word. Tests are not scanned.
 const PY = {
   roots: ['jarvis-voice/jarvis_voice', 'jarvis-computer', 'wake_word_bg.py'],
   exts: ['.py'],
-  skipDirs: ['__pycache__', 'jarvis-computer/tests', 'jarvis-computer/bench', 'jarvis_platform'],
+  skipDirs: ['__pycache__', 'jarvis-computer/tests', 'jarvis_platform'],
   skipFiles: [],
   // Direct reads, and hostos's OS flags (an indirect read).
   pattern: /\bsys\.platform\b|\bplatform\.system\(\)|\bos\.name\b|\bhostos\.IS_(WINDOWS|MAC|LINUX)\b|import[^\n]*\bIS_(WINDOWS|MAC|LINUX)\b/,

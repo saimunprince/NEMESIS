@@ -267,7 +267,7 @@ Changed:
 - `jarvis_voice/pipeline.py` (audio tap), `agent.py` (policy question in the pre-tool hook), `turns.py` (speaker on each turn), `meeting.py` (offline diarization)
 - `tools/fetch-offline-models.js` (speaker and segmentation models with hashes)
 - `security-log.js` (new kinds), `tool-availability.js`
-- Docs: `THREAT_MODEL.md`, `LICENSING_AND_ATTRIBUTION.md`, `THIRD_PARTY_NOTICES.md`, `IPC_CHANNELS.md`, `PERFORMANCE_BASELINE.md`, `CROSS_PLATFORM_TESTING.md`, `IMPLEMENTATION_STATUS.md`
+- Docs: `THREAT_MODEL.md`, `LICENSING_AND_ATTRIBUTION.md`, `THIRD_PARTY_NOTICES.md`, `IPC_CHANNELS.md`, `PERFORMANCE_BASELINE.md`, `CROSS_PLATFORM_TESTING.md`, `history/IMPLEMENTATION_STATUS.md`
 
 ## 7. Phases
 

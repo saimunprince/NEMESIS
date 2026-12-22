@@ -18,8 +18,8 @@ import '../../styles/saved-key.css';
  * (the page does not pass it back) and main empties the clipboard 30 s later if it still holds it.
  * Both write a `key_viewed` entry (no key) to the security log.
  *
- * 'get-gemini-token' and 'get-openrouter-token' still answer a fixed stand-in
- * (electron/services/key-proxy.js, security review E-10): a stand-in is never shown as a key.
+ * A key-proxy stand-in (electron/services/key-proxy.js, security review E-10) is never shown as
+ * a key.
  */
 export const SHOW_SAVED_CHANNEL = 'keys:show-saved';
 export const COPY_SAVED_CHANNEL = 'keys:copy-saved';
@@ -34,7 +34,7 @@ export const SAVED_KEY_CHANNELS: Partial<Record<KeyName, string>> = {
 /** How long a shown key stays on screen. */
 export const REVEAL_MS = 20_000;
 
-/** The stand-ins main gives the page instead of a key: never shown as a key. */
+/** The key-proxy stand-ins: never shown as a key. */
 const STAND_IN = /jarvis[\s_-]*key[\s_-]*proxy|jarvis00keyproxy/i;
 
 /** The key out of the channel's answer; '' when it gave none (or a stand-in). */

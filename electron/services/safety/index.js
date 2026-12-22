@@ -75,11 +75,6 @@ function readModeFile(file) {
   }
 }
 
-/** The mode in a settings file: 'enforce' only when it says exactly that. */
-function readMode(file) {
-  return readModeFile(file).mode;
-}
-
 /**
  * main.js, once. `record(kind, fields)` is the security log's. Returns the mode in use.
  * With a `file`, the mode in use is announced once (console `log` and one security-log entry).
@@ -247,7 +242,7 @@ function checkDeviceRequest({ kind, body, today = 'allow' } = {}) {
 
 module.exports = {
   FILE_NAME, REFUSED, PHONE_CALL_MAX_MS,
-  configure, setMode, mode, readMode, readModeFile, phoneCallOpen,
+  configure, setMode, mode, phoneCallOpen,
   observeIpc, observeEngineAsk, observeScreenCheck, observeBoardSet, checkDeviceRequest,
   rules, decide: rules.decide, decideAll: rules.decideAll,
 };

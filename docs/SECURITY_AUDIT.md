@@ -1,12 +1,12 @@
 # Security Audit
 
-Summary of the security state on 8 December 2026. The findings themselves, with code references and fixes, are in `SECURITY_REVIEW_ELECTRON.md` (31 findings), `SECURITY_REVIEW_ENGINE.md` (24 findings) and `THREAT_MODEL.md` (actors, STRIDE tables, top 10 residual risks). This file says what is closed, what is open and in what order to close it. Finding ids (S-1 …) match `REPOSITORY_AUDIT.md`.
+Summary of the security state on 8 December 2026. The findings themselves, with code references and fixes, are in `SECURITY_REVIEW_ELECTRON.md` (31 findings), `SECURITY_REVIEW_ENGINE.md` (24 findings) and `THREAT_MODEL.md` (actors, STRIDE tables, top 10 residual risks). This file says what is closed, what is open and in what order to close it. Finding ids (S-1 …) match `history/REPOSITORY_AUDIT.md`.
 
 ## Checked for this summary
 
 | Check | Result |
 |---|---|
-| Node and Python security tests (URL and path guards, command policy with 186 cases, brain shell policy with 93 bypass strings, key store, IPC argument checks, log redaction) | pass (part of the suites in `REPOSITORY_AUDIT.md`) |
+| Node and Python security tests (URL and path guards, command policy with 186 cases, brain shell policy with 93 bypass strings, key store, IPC argument checks, log redaction) | pass (part of the suites in `history/REPOSITORY_AUDIT.md`) |
 | IPC contract | 294 channels, all handled, all with argument checks |
 | `pnpm audit --prod` | 1 high, 2 moderate, all under `exceljs` (S-3) |
 | Secrets in the repository | `.gitleaks.toml` and a CI job exist; no scan was run locally for this summary |

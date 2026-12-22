@@ -8,7 +8,7 @@ import { cameraUses, resetCameraForTests } from '../../services/camera';
 import { setFaceMeshLoader } from '../../services/face/mesh';
 import type { FaceEngine, PresenceReader, SeenFace } from '../../services/face/engine';
 import { unit, type FaceFrame } from '../../services/face/geometry';
-import { createIdentityWatch, createSampler, groupFaces, resetWatchSettingsForTests, saveWatchSettings, watchEvery, watchSettings, WATCH_EVERY_CHOICES, type Look, type Sampler, type WatchInput } from '../../services/identityWatch';
+import { createIdentityWatch, createSampler, groupFaces, type Look, type Sampler, type WatchInput } from '../../services/identityWatch';
 import { look } from '../../services/appControl';
 import type { EnrolScan } from '../facelock/scan';
 import { EnrolDialog } from '../facelock/EnrolDialog';
@@ -33,7 +33,6 @@ afterEach(() => {
   setFaceMeshLoader(null);
   resetCameraForTests();
   localStorage.clear();
-  resetWatchSettingsForTests();
 });
 
 // ── a stand-in camera ───────────────────────────────────────────────────────
@@ -318,17 +317,7 @@ describe('the watch (W1, W3, the 2 s pace)', () => {
   });
 });
 
-describe('the look interval (W5)', () => {
-  it('offers 10, 15 and 20 s; an older stored 60 or 30 is the default', () => {
-    expect([...WATCH_EVERY_CHOICES]).toEqual([10, 15, 20]);
-    expect([10, 15, 20, 30, 60, 'x'].map(watchEvery)).toEqual([10, 15, 20, 20, 20, 20]);
-    localStorage.setItem('jarvis_identity_camera_every', '60');
-    resetWatchSettingsForTests();
-    expect(watchSettings().everySec).toBe(20);
-    saveWatchSettings({ everySec: 60 });
-    expect(watchSettings().everySec).toBe(20);
-  });
-
+describe('one look: faces that are read only once', () => {
   it('a face read in only one picture is sent as a face of one print; the look is unclear only when no face was read twice (W9)', () => {
     const p = (n: number) => [n];
     const at = (cx: number, n: number) => ({ cx, cy: 0.5, print: p(n) });

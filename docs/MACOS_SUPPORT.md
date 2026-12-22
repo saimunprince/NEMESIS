@@ -10,15 +10,13 @@ Linux on Arch comes first in the owner's plan. macOS work starts after it, excep
 
 | Area | Where | State |
 |---|---|---|
-| Open an app, active window, window list | `electron/services/platform-utils.js` (`macOpenApplication`, `macGetActiveWindow`, `macListWindows`) | `open -a` and `osascript` System Events. Never run |
+| Open an app, active window | `electron/platform/apps.js` (`open`), `electron/platform/adapters/macos/windows.js` (`macGetActiveWindow`); `platform-utils.js` was retired in `7852d20` | `open` and `osascript` System Events. Never run |
 | Awareness focus | `electron/services/awareness-manager.js` | polls `osascript`; stops silently after 3 failures |
 | Shell tool for the brain | `jarvis-voice/jarvis_voice/hostos.py` | Bash; prompt says "Mac PC" and `open` |
 | Safety rules | `jarvis_voice/safety.py`, `electron/services/command-policy.js` | macOS entries in the POSIX rules (`launchctl load`, `dscl`, `csrutil disable`, `spctl --master-disable`, `security find-…-password`, `MAC_SYSTEM_DIRS`); file deny root is `~/Library` only |
 | Process family kill | `electron/services/process-tree.js` | shared with Linux |
 | App stays alive with no window | `electron/main.js` 1803-1805 | `darwin` branch |
 | Lean-mode `open` | `jarvis_voice/lean.py` 1034-1036 | `open -a`, reports success without checking (PY-20) |
-| Tesseract lookup | `electron/services/computer-runtime.js` 95-99 | looks in `/opt/homebrew/bin` |
-| Computer sidecar requirement | `jarvis-computer/requirements.txt` line 23 | `pyobjc; platform_system == "Darwin"`, never installed by the setup script |
 | Chromium path for the browser manager | `platform-utils.js` | `chrome-mac-arm64`, `chrome-mac-x64` candidates |
 
 Features that are honest stubs on macOS (they report "unsupported"): Start at sign-in, Face Lock, push-to-talk shortcut, media control, notification reader, closed-app reminders, living wallpaper.
@@ -31,7 +29,7 @@ In the order they are met.
 
 | # | Blocker | Affects | Findings |
 |---|---|---|---|
-| 1 | `pnpm engines:setup` cannot finish: the computer runtime's self-check imports `Xlib`, which pyautogui installs on Linux only. The script exits 1, `runtime.json` is not written, and the wake-word step never runs | both CPUs | PY-04, CI-06 |
+| 1 | Fixed (22 Dec 2026). `pnpm engines:setup` could not finish: the computer runtime's self-check imported `Xlib`, which pyautogui installs on Linux only. The sidecar and pyautogui are gone; the check is now `import numpy, PIL`, the screen HUD's only packages, the same on every system | both CPUs | PY-04, CI-06 |
 | 2 | Three pinned voice-engine packages have no Intel Mac wheel: `cryptography` 50.0.2, `loudness` 0.2.0, `onnxruntime` 1.24.4 (which has no source package either). The voice runtime cannot be installed | Intel only | PY-05 |
 | 3 | The `onnxruntime` wheel for Apple Silicon is tagged for macOS 14, so the voice engine needs macOS 14 or newer | Apple Silicon | PY-05 |
 | 4 | The wake word has no microphone path without compiling PyAudio against PortAudio (`brew install portaudio`); there is no fallback as on Linux | both | PY-17 |
@@ -58,12 +56,12 @@ From the adapter contracts in the audits, merged in [PLATFORM_ARCHITECTURE.md](P
 | Activate a window | none | `NSRunningApplication.activate` |
 | Open an app or URL | `open -a`, `open` | same, with the exit code checked (PY-20) |
 | Accessibility tree (act by element, password-field refusal) | none | `AXUIElement` through `pyobjc-framework-ApplicationServices`; password fields by subrole `AXSecureTextField` |
-| Screens | `pyautogui.size()`, main display only | `CGGetActiveDisplayList`, `CGDisplayBounds` |
-| Screen capture | `desktopCapturer` in Electron; `screencapture` through pyscreeze in the sidecar | `desktopCapturer` after a Screen Recording check (so the permission is asked for Jarvis itself); `CGDisplayCreateImage` or ScreenCaptureKit from Python; `mss` |
-| Private-window blackout | the Electron screenshot tool refuses; the sidecar blacks out nothing | window rectangles from `CGWindowListCopyWindowInfo` |
-| Pointer position | pyautogui | `CGEventGetLocation` |
-| Mouse and keyboard | robotjs and pyautogui over Quartz (`CGEventPost`) | same, gated on the Accessibility check; Unicode text through `CGEventKeyboardSetUnicodeString` |
-| Clipboard | Electron clipboard; `pbcopy` / `pbpaste` through pyperclip | same |
+| Screens | none in Python (the sidecar's `pyautogui.size()` was removed on 22 Dec 2026) | `CGGetActiveDisplayList`, `CGDisplayBounds` |
+| Screen capture | `desktopCapturer` in Electron | `desktopCapturer` after a Screen Recording check (so the permission is asked for Jarvis itself); `CGDisplayCreateImage` or ScreenCaptureKit from Python; `mss` |
+| Private-window blackout | the Electron screenshot tool refuses | window rectangles from `CGWindowListCopyWindowInfo` |
+| Pointer position | none in Python (pyautogui left with the sidecar) | `CGEventGetLocation` |
+| Mouse and keyboard | robotjs over Quartz (`CGEventPost`) | same, gated on the Accessibility check; Unicode text through `CGEventKeyboardSetUnicodeString` |
+| Clipboard | Electron clipboard | same |
 | System audio for meeting notes | not captured: microphone only, silently | undecided between a ScreenCaptureKit helper (macOS 13+), `desktopCapturer` audio on macOS 14.2+ with `NSAudioCaptureUsageDescription`, and a virtual device (BlackHole); the audits disagree on which Electron supports (audit section 2.2) |
 | Microphone for the wake word | PyAudio only (needs a compiler) | `sounddevice`, whose macOS wheels bundle PortAudio |
 | Mic-in-call and busy signals | none | CoreAudio `kAudioDevicePropertyDeviceIsRunningSomewhere` (says "in use", not by which app; the app name needs a small Swift helper), `pmset -g assertions`, `NSWorkspace` |
@@ -89,7 +87,7 @@ macOS asks the user per app, and remembers the answer against the app's signatur
 | Microphone | voice session, wake word, meeting notes | `systemPreferences.getMediaAccessStatus('microphone')`, `askForMediaAccess('microphone')` | `NSMicrophoneUsageDescription`; entitlement `com.apple.security.device.audio-input` | EL-13, PKG-12 |
 | Camera | camera tools, gesture control, Face Lock | `getMediaAccessStatus('camera')`, `askForMediaAccess('camera')` | `NSCameraUsageDescription`; entitlement `com.apple.security.device.camera` | EL-13, PKG-12 |
 | Screen Recording | screenshots, Awareness pictures, computer control | `getMediaAccessStatus('screen')`; from Python `CGPreflightScreenCaptureAccess`. The audits name a status check only; how and when the system prompt appears is to be seen on a real Mac | none; `NSAudioCaptureUsageDescription` is needed as well when audio is captured with `desktopCapturer` (Electron 39+: without it the audio track is created already ended and no error reaches JavaScript) | EL-11, EL-13, PKG-12 |
-| Accessibility | mouse and keyboard injection (robotjs, pyautogui), `osascript` System Events window queries, the proposed AX tree | `systemPreferences.isTrustedAccessibilityClient(true)` (true also opens the prompt); from Python `AXIsProcessTrusted` | none | EL-06, EL-13, PY-19 |
+| Accessibility | mouse and keyboard injection (robotjs), `osascript` System Events window queries, the proposed AX tree | `systemPreferences.isTrustedAccessibilityClient(true)` (true also opens the prompt); from Python `AXIsProcessTrusted` | none | EL-06, EL-13, PY-19 |
 | Input Monitoring | listening for keys globally: the proposed `CGEventTap` stop key | to be confirmed on a real Mac | none | The audits do not name this permission. It is listed here because the proposed `CGEventTap` watcher (PY-14) listens to the keyboard; which grant macOS asks for must be seen on a machine. **Not verified** |
 | Automation (Apple Events) | the `osascript` calls that drive System Events and other apps | the audits name no status call for it; to be seen on a real Mac | `NSAppleEventsUsageDescription`; entitlement `com.apple.security.automation.apple-events` | EL-13, PKG-12 |
 
@@ -122,11 +120,11 @@ The wheel lists were read from PyPI; **no install was run on any Mac.**
 ## 6. Other macOS-specific points
 
 - **File policy** has only `~/Library` as a deny root; the Linux list is longer (matrix row "File tools and file policy").
-- **Retina and second displays**: the sidecar's coordinates are points against pixels (a uniform 2x the resize should absorb), and pyautogui covers the main display only. Unproven (PY-15).
-- **`TESSDATA_PREFIX`** is set to the executable's folder, which is wrong for Homebrew (`/opt/homebrew/share/tessdata`) (PY-16).
+- **Retina and second displays**: points against pixels on Retina and more than one display are unproven on macOS (PY-15). The sidecar's main-display-only pyautogui went with the sidecar (22 Dec 2026).
+- **`TESSDATA_PREFIX`**: the sidecar set it to the executable's folder, wrong for Homebrew (PY-16); moot since the sidecar was removed (22 Dec 2026). The engine's OCR runs `tesseract` from PATH and sets nothing.
 - **Wording**: 302 strings say "PC"; shortcut labels say "Ctrl + K" although Cmd + K works (UI-01, UI-09).
 - **Firewall prompt** for the phone remote's LAN server.
-- **Tests on hosted macOS runners**: the computer suite imports pyautogui, which needs a logged-in session (CI-05).
+- **Tests on hosted macOS runners**: the computer suite no longer imports pyautogui (removed 22 Dec 2026); its Win32 tests skip off Windows. Not yet run on a hosted macOS runner (CI-05).
 
 ## 7. Ordered work list (proposed)
 

@@ -20,7 +20,7 @@ export function ThemeMenu() {
   const button = useRef<HTMLButtonElement>(null);
   const items = useRef<(HTMLButtonElement | null)[]>([]);
 
-  // Follows a change made anywhere: here, another window, or the classic interface.
+  // Follows a change made anywhere: here or another window.
   useEffect(() => {
     const sync = () => setShown(shownTheme());
     sync();

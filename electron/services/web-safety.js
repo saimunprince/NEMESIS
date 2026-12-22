@@ -93,11 +93,6 @@ function riskOf(action, target = {}) {
   return { level: 'elevated', reason: `browser ${act}`, word: '' };
 }
 
-/** CONSEQUENTIAL or CASUAL, for resolve(). */
-function consequenceOf(action, target) {
-  return riskOf(action, target).level === 'dangerous' ? CONSEQUENTIAL : CASUAL;
-}
-
 // ── Resolve (ERIX core/browser/resolve.py) ──────────────────────────────────
 
 const WANT_CLICK = 'click';
@@ -318,7 +313,6 @@ module.exports = {
   DECISIVE,
   DEFAULTS,
   riskOf,
-  consequenceOf,
   score,
   resolve,
   redactPageText,

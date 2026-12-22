@@ -140,25 +140,11 @@ test('urlArg: http(s) only, no credentials, capped', () => {
   assert.strictEqual(code(() => v.urlArg('')), 'too_short');
 });
 
-test('base64Arg caps the size', () => {
-  assert.strictEqual(v.base64Arg('QUJD', { maxChars: 10 }), 'QUJD');
-  assert.strictEqual(code(() => v.base64Arg('A'.repeat(11), { maxChars: 10 })), 'too_long');
-});
-
 test('logLine: one line, control characters replaced, capped', () => {
   assert.strictEqual(v.logLine('a\r\nfake 2026 [info] line\tb'), 'a fake 2026 [info] line b');
   assert.strictEqual(v.logLine('x'.repeat(500), 10), 'x'.repeat(10));
   assert.strictEqual(v.logLine(undefined), '');
   assert.strictEqual(v.logLine('a\u2028b'), 'a b');
-});
-
-test('looksCatastrophic: nested repeats refused, normal patterns pass', () => {
-  for (const bad of ['(a+)+', '(\\w*)*b', '(x+y){2,}', '((ab)+)+', '(?:a|b+)*$', '([a-z]+)*@']) {
-    assert.strictEqual(v.looksCatastrophic(bad), true, bad);
-  }
-  for (const ok of ['ammi|mother', '(?i)sister', '\\(a+\\)+', '[(a+)]+', 'birthday.*cake', '(foo|bar)+', '(a+)?', '\\d{4}-\\d{2}']) {
-    assert.strictEqual(v.looksCatastrophic(ok), false, ok);
-  }
 });
 
 test('guard: ValidationError → onInvalid, other errors → onError or rethrow', async () => {

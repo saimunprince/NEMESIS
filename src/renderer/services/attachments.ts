@@ -72,7 +72,7 @@ export async function stagePictures(ipc: IpcClient, pictures: { name: string; da
 
 /** The system's file chooser. Pictures are staged; other files keep their own path. */
 export async function pickAttachments(ipc: IpcClient, room: number): Promise<Result> {
-  const picked = await ipc.invoke('pick-and-read-files', { anyType: false });
+  const picked = await ipc.invoke('pick-and-read-files');
   if (!Array.isArray(picked)) return { ok: false, code: 'pick_failed' };
   const chosen = picked.filter((f) => f && typeof f.path === 'string' && typeof f.name === 'string').slice(0, Math.max(0, room));
   const pictures = chosen.filter((f) => isPicture(String(f.mimeType)));

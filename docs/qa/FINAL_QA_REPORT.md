@@ -180,8 +180,11 @@ flags skip. No claim was found to be false.
   needs updating (QA-INV-04).
 - **UI:** UI-05 to UI-17.
 - **Performance and stability:** PS-05, PS-07, PS-08 (owner), PS-09, PS-10, PS-11.
-- **Install and release:** INS-04, INS-05, INS-08, INS-10, REL-SIGN (owner), REL-PUSH-CONTACT (owner), LIC-SBOM-GAP,
+- **Install and release:** INS-04, INS-05, REL-SIGN (owner), REL-PUSH-CONTACT (owner), LIC-SBOM-GAP,
   LIC-MAPLIBRE, DOC-REMINDERS-LINUX.
+- **Fixed later, in the cleanup of 22 Dec 2026** (`docs/qa/CODE_CLEANUP_REPORT.md`): INS-08 (`electron-updater`
+  removed, SHIP-05) and INS-10 (engine tests, test caches and requirement files left out of the installer;
+  `tools/check-package.js` fails a build that ships them).
 
 ## 6. Owner decisions needed
 
