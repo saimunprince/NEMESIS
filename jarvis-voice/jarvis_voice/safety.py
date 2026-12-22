@@ -559,6 +559,12 @@ _BASH_COMMAND_WORD = re.compile(
 
 
 def _command_name(word: str) -> str:
+    # Not a Bash command name: a Windows path, a quoted string, a variable or a .NET call that follows a
+    # ( or { (PowerShell run through the Bash tool). Its backslashes are path separators: removing them
+    # turned C:\Windows into C:Windows, and the protected-place rules no longer saw it (regression from
+    # c848a05, caught by test_cov_safety_paths).
+    if re.search(r"[:'\"$%{}\[\]]", word):
+        return word
     word = re.sub(r"\\(?=[a-z0-9_./-])", "", word)  # \rm, r\m: a backslash only quotes the next letter
     return re.sub(r"^(?:/usr)?(?:/local)?/s?bin/(?=[a-z])", "", word)  # /bin/rm, /usr/sbin/mkfs.ext4
 
