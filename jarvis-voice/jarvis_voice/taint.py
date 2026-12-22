@@ -37,6 +37,15 @@ SCREEN_TYPE_TOOL = "mcp__computer__type"
 SCREEN_KEY_TOOL = "mcp__computer__key"
 # Plan R19: a note written into the user's notes folder (notes.py): a file change outside Jarvis's own folders.
 NOTES_WRITE_TOOL = "mcp__notes__notes_write"
+# Intelligence plan I1 (the memory card, off by default in the app): while a conversation starts from
+# the app's memory card, what these tools save is read by every later brain at its start, like MEMORY.md.
+# After outside content a save is asked about first (gated_action, `memory_card`). Tool -> the argument shown.
+MEMORY_SAVE_TOOLS = {
+    "mcp__jarvis__remember": "text",
+    "mcp__jarvis__correct_memory": "text",
+    "mcp__jarvis__follow_up": "what",  # an open promise is a line on the card too
+    "mcp__memory__memory_remember": "text",  # the Classic work desk's save into the same store (app_memory.py)
+}
 # Tools that put file contents into the conversation.
 FILE_READ_TOOLS = frozenset({"Read", "Grep", "NotebookRead"})
 
@@ -271,7 +280,7 @@ def _clip(text: Any, limit: int) -> str:
 
 def gated_action(
     name: str, args: Mapping[str, Any] | None, safe_dirs: Iterable[str] = (), sources: Iterable[str] = (),
-    gated_dirs: Iterable[str] = (),
+    gated_dirs: Iterable[str] = (), memory_card: bool = False,
 ) -> str:
     """What this call would do that needs approval after untrusted content — "" when it is not gated.
 
@@ -279,7 +288,10 @@ def gated_action(
     pin write on a board (boards.py), and screen typing / key press is gated. A file change
     is gated unless its target is inside one of `safe_dirs` (Jarvis Data, the memory folder)
     and not inside one of `gated_dirs` (files or folders there that later brains read as instructions).
-    A file change with no path fails closed.
+    A file change with no path fails closed. `memory_card` (plan I1): the conversation started from
+    the app's memory card, so a save into that memory (MEMORY_SAVE_TOOLS) is gated too: a line saved
+    after a web page or a mail would be read by every later conversation, a lasting prompt injection.
+    Closing a promise (follow_up with done) saves nothing and is not gated.
 
     `sources` = what tainted the turn. When the screen is the only source (owner, 9 Dec 2026),
     screen typing and key presses are not gated (shell, file changes, background tasks and
@@ -317,6 +329,11 @@ def gated_action(
         value = args.get("value")
         shown = _clip("(no value given)" if value is None else str(value), 16)
         return f"set pin {_clip(args.get('pin'), 8) or '(no pin given)'} to {shown} on {board}"
+    if memory_card and name in MEMORY_SAVE_TOOLS:
+        if name.endswith("follow_up") and args.get("done") is True:
+            return ""
+        shown = _clip(args.get(MEMORY_SAVE_TOOLS[name]) or "(nothing given)", SUMMARY_LIMIT)
+        return f"save this to memory, where every later conversation reads it: {shown}"
     if name == BROWSER_UI_CLICK_TOOL:
         return f"click item {_clip(str(args.get('index', '?')), 12)} on the web page in the Jarvis Browser"
     if name == BROWSER_UI_TYPE_TOOL:

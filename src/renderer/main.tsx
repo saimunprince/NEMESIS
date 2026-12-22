@@ -1,5 +1,6 @@
 import { createRoot } from 'react-dom/client';
 import { App } from './app/App';
+import { ErrorBoundary } from './components/ErrorBoundary';
 // Orbitron (state word, gauge names, brand): shipped with the app, never fetched.
 import '@fontsource/orbitron/latin-600.css';
 import '@fontsource/orbitron/latin-700.css';
@@ -40,6 +41,9 @@ const root = document.getElementById('root');
 if (root) {
   const view =
     route.kind === 'area' ? <AreaSelectPage ipc={ipc()} /> : route.kind === 'ask' ? <AskBubblePage ipc={ipc()} /> :
-    route.kind === 'card' ? <CardWindow ipc={ipc()} id={route.id} /> : route.kind === 'gesture' ? <GestureHud ipc={ipc()} /> : route.kind === 'wallpaper' ? <WallpaperPage ipc={ipc()} /> : route.kind === 'presence' ? <PresenceOverlay ipc={ipc()} /> :route.kind === 'info' ? <InfoPanelWindow ipc={ipc()} panelId={route.panelId} /> : route.kind === 'browser' ? <BrowserWindowPage ipc={ipc()} url={route.url} /> : <App />;
+    route.kind === 'card' ? <CardWindow ipc={ipc()} id={route.id} /> : route.kind === 'gesture' ? <GestureHud ipc={ipc()} /> : route.kind === 'wallpaper' ? <WallpaperPage ipc={ipc()} /> : route.kind === 'presence' ? <PresenceOverlay ipc={ipc()} /> :route.kind === 'info' ? <InfoPanelWindow ipc={ipc()} panelId={route.panelId} /> : route.kind === 'browser' ? <BrowserWindowPage ipc={ipc()} url={route.url} /> : (
+      // Plan I9: the last line of defence for the main window; each page has its own boundary in App.tsx.
+      <ErrorBoundary scope="window"><App /></ErrorBoundary>
+    );
   createRoot(root).render(view);
 }

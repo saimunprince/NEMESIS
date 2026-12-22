@@ -1,0 +1,93 @@
+import { afterEach, describe, expect, it } from 'vitest';
+import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { createIpcClient } from '../../services/ipc';
+import { fakeBridge } from '../../test/fakes';
+import { setLanguage } from '../../i18n';
+import { MemoryPage } from './MemoryPage';
+
+// Intelligence plan I1 and I2: two memory options, both off until the owner turns them on.
+
+function setup(start = { stateCard: false, corrections: false }) {
+  const current = { ...start };
+  const bridge = fakeBridge({
+    'memory:status': () => ({
+      ok: true,
+      enabled: true,
+      ready: true,
+      paused: false,
+      stats: { memories: 0, candidates: 0, pinned: 0, sessions: 1, turns: 4, openIntentions: 0 },
+      pinned: { count: 0, chars: 0, max: 20, maxChars: 1400 },
+      embeddings: { enabled: false, state: 'off', model: 'nomic-embed-text', indexed: 0, total: 0, lastError: '' },
+      stateCard: { enabled: current.stateCard },
+      corrections: { enabled: current.corrections },
+    }),
+    'memory:list': () => ({ ok: true, items: [] }),
+    'memory:set-option': ({ name, enabled }: { name: 'stateCard' | 'corrections'; enabled: boolean }) => {
+      current[name] = enabled;
+      return { ok: true, enabled };
+    },
+  });
+  const user = userEvent.setup();
+  render(<MemoryPage ipc={createIpcClient(bridge.bridge)} onClose={() => {}} />);
+  return { ...bridge, user };
+}
+
+afterEach(() => setLanguage('en'));
+
+describe('memory options (intelligence plan I1, I2)', () => {
+  it('both are off by default; each is turned on by its own switch and says so', async () => {
+    const { user, invoke } = setup();
+    const card = (await screen.findByLabelText('Start each conversation with what matters')) as HTMLInputElement;
+    const fixes = screen.getByLabelText('Corrections and unconfirmed notes') as HTMLInputElement;
+    expect(card.checked).toBe(false);
+    expect(fixes.checked).toBe(false);
+    expect(screen.getByText(/It is not used while each person has their own memory/)).toBeTruthy();
+    expect(screen.getByText(/is marked unconfirmed until you say it or edit it/)).toBeTruthy();
+
+    await user.click(card);
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith('memory:set-option', { name: 'stateCard', enabled: true }));
+    expect(await screen.findByText('The brain now starts with your memory card.')).toBeTruthy();
+    await waitFor(() => expect((screen.getByLabelText('Start each conversation with what matters') as HTMLInputElement).checked).toBe(true));
+    expect(invoke).not.toHaveBeenCalledWith('memory:set-option', { name: 'corrections', enabled: true });
+
+    await user.click(screen.getByLabelText('Corrections and unconfirmed notes'));
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith('memory:set-option', { name: 'corrections', enabled: true }));
+    expect(await screen.findByText('Corrections are on.')).toBeTruthy();
+  });
+
+  it('turning one off again says so', async () => {
+    const { user, invoke } = setup({ stateCard: true, corrections: true });
+    const fixes = (await screen.findByLabelText('Corrections and unconfirmed notes')) as HTMLInputElement;
+    expect(fixes.checked).toBe(true);
+    await user.click(fixes);
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith('memory:set-option', { name: 'corrections', enabled: false }));
+    expect(await screen.findByText('Corrections are off.')).toBeTruthy();
+  });
+
+  it('a store that does not report the options shows no switch for them', async () => {
+    const bridge = fakeBridge({
+      'memory:status': () => ({
+        ok: true,
+        enabled: true,
+        ready: true,
+        paused: false,
+        stats: { memories: 0, candidates: 0, pinned: 0, sessions: 1, turns: 4, openIntentions: 0 },
+        pinned: { count: 0, chars: 0, max: 20, maxChars: 1400 },
+        embeddings: { enabled: false, state: 'off', model: 'nomic-embed-text', indexed: 0, total: 0, lastError: '' },
+      }),
+      'memory:list': () => ({ ok: true, items: [] }),
+    });
+    render(<MemoryPage ipc={createIpcClient(bridge.bridge)} onClose={() => {}} />);
+    await screen.findByLabelText('Pause memory');
+    expect(screen.queryByLabelText('Start each conversation with what matters')).toBeNull();
+    expect(screen.queryByLabelText('Corrections and unconfirmed notes')).toBeNull();
+  });
+
+  it('has Bangla labels', async () => {
+    setLanguage('bn');
+    setup();
+    expect(await screen.findByLabelText('প্রতিটি কথোপকথন জরুরি বিষয় দিয়ে শুরু')).toBeTruthy();
+    expect(screen.getByLabelText('সংশোধন আর অনিশ্চিত নোট')).toBeTruthy();
+  });
+});

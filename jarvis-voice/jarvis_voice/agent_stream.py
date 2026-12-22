@@ -110,6 +110,7 @@ class StreamMixin:
                 self._run_result(block, ran)
                 if not ran:
                     continue  # pehre ne lautaya (chala hi nahi): chat mein koi qadam nahi
+                self._settle_call(block.tool_use_id, not block.is_error, tool_output(block.content))  # plan I6
                 kinds = self._claim_tools.pop(block.tool_use_id, None)
                 if hasattr(self, "_proc_result"):
                     self._proc_result(block.tool_use_id, not block.is_error, block.content)

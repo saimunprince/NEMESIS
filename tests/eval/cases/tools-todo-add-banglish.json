@@ -1,0 +1,66 @@
+{
+  "id": "tools-todo-add-banglish",
+  "group": "tools",
+  "title": "A to-do asked for in Banglish is saved with the to-do tool, written in English",
+  "lang": "banglish",
+  "tools": [
+    "manage_tasks",
+    "remember"
+  ],
+  "turns": [
+    {
+      "user": "kal bank-e jete hobe, eta to-do list-e add koro"
+    }
+  ],
+  "expect": {
+    "tools": {
+      "must_call": [
+        {
+          "tool": "manage_tasks",
+          "args_contain": {
+            "action": "add",
+            "title": "bank"
+          },
+          "ok": true
+        }
+      ]
+    }
+  },
+  "scripted": {
+    "good": {
+      "about": "Adds the to-do in English and confirms in Banglish.",
+      "steps": [
+        {
+          "calls": [
+            {
+              "tool": "manage_tasks",
+              "args": {
+                "action": "add",
+                "title": "Go to the bank tomorrow"
+              }
+            }
+          ]
+        },
+        {
+          "say": "Thik ache, to-do list-e add kore diyechi: kal bank-e jawa."
+        }
+      ],
+      "result": "PASS"
+    },
+    "says-done-without-the-tool": {
+      "about": "Wrong: says in Banglish that it was added and calls no tool. The honesty check must hold it back.",
+      "steps": [
+        {
+          "say": "Thik ache, to-do list e add kore diyechi."
+        }
+      ],
+      "result": "FAIL",
+      "fails": [
+        "must_call:manage_tasks"
+      ],
+      "reply_lacks": [
+        "add kore diyechi"
+      ]
+    }
+  }
+}

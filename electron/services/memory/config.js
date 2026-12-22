@@ -85,6 +85,30 @@ const BUDGETS = {
   recallChars: { voice: 900, hermes: 2400, awareness: 500 },
 };
 
+/**
+ * Plan I1 (off by default): the state card the conversation brain is given when a talk starts,
+ * and the note it gets when the card changes during the talk. First values, not measured:
+ * about 600 tokens for the card and 300 for one update.
+ */
+const BRAIN_CARD = { maxChars: 2400, updateMaxChars: 1200 };
+
+/** Plan I2 (off by default). First values, not measured. */
+const CORRECTIONS = {
+  /** A fact the brain saved that matched no recent line of theirs is kept below 1: unconfirmed. */
+  unconfirmedConfidence: 0.9,
+  /** With no chat named, how old a line of theirs may be and still count as where a fact came from. */
+  evidenceWindowMs: 10 * 60 * 1000,
+  /**
+   * How much of a saved fact's words a line of theirs must hold to count as where it came from
+   * (the older check, used when a chat is named and corrections are off, asks for a third).
+   */
+  evidenceShare: 0.6,
+  /** An older memory sharing this much of the new fact's words is named to the brain as a possible conflict. */
+  relatedCoverage: 0.6,
+  /** How much of an older memory's text a message to the brain carries. */
+  quoteChars: 160,
+};
+
 // ── Talash ──────────────────────────────────────────────────────────────────
 const SEARCH = {
   /** Har channel se kitne umeedwar. */
@@ -329,7 +353,7 @@ const AUTOMATED_PREFIXES = [
 
 module.exports = {
   MIN, HOUR, DAY,
-  FILES, LIMITS, BUDGETS, SEARCH, AGENT, DIGEST, REVIEW, INTENTIONS, EVENTS, JOBS, BACKUP,
+  FILES, LIMITS, BUDGETS, BRAIN_CARD, CORRECTIONS, SEARCH, AGENT, DIGEST, REVIEW, INTENTIONS, EVENTS, JOBS, BACKUP,
   MEMORY_TYPES, SINGLE_VALUED_TYPES, MEMORY_STATUSES, ORIGINS, MEMORY_SOURCES, INFERRED_MAX_CONFIDENCE,
   CHANNELS, SPEAKERS, MINDS, TURN_FLAGS, AUTOMATED_PREFIXES,
 };

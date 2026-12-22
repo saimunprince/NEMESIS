@@ -80,10 +80,22 @@ function modelExtras(stored = {}) {
   };
 }
 
+/**
+ * Plan I10 fields of the stored settings, cleaned (both off by default): the spare brain marked
+ * "strong" for planning and research ('' = none), and "meeting summaries on the local brain first".
+ */
+function routingExtras(stored = {}) {
+  return {
+    strongBrain: PROVIDERS.includes(stored.strongBrain) ? stored.strongBrain : '',
+    summaryLocal: stored.summaryLocal === true,
+  };
+}
+
 class ConfigPart {
   /** Roamies plan R9-R16 settings from the stored file (called by VoiceBetaManager._read). */
   _modelExtras(stored) {
-    return modelExtras(stored);
+    // Plan I10's two routing settings ride along (same stored file, same defaults-off rule).
+    return { ...modelExtras(stored), ...routingExtras(stored) };
   }
 
   /**
@@ -104,6 +116,15 @@ class ConfigPart {
     for (const rung of Array.isArray(payload.fallback) ? payload.fallback : []) {
       const seen = rung && LOCAL_SERVERS.includes(rung.provider) ? config.localVision?.[rung.provider] : 'unset';
       if (seen === 'yes' || seen === 'no') rung.sees_images = seen === 'yes';
+    }
+    // Plan I10: nothing is added while both are off, so the payload stays as it was. The strong
+    // brain is sent only when it really is one of this payload's spare brains (engine
+    // brain_ladder.route("research")); never on Jarvis Cloud, which has no ladder.
+    if (payload.mode === 'custom' && brain) {
+      const strong = config.strongBrain;
+      const spares = Array.isArray(payload.fallback) ? payload.fallback : [];
+      if (strong && spares.some((rung) => rung && rung.provider === strong)) payload.strong_brain = strong;
+      if (config.summaryLocal === true) payload.summary_local = true;
     }
     return payload;
   }
@@ -324,6 +345,9 @@ class ConfigPart {
       localVision: { ...(config.localVision || { ollama: 'unset' }) },
       replaceRetired: config.replaceRetired === true,
       tokensOnHome: config.tokensOnHome === true,
+      // Plan I10: the strong brain ('' = none) and "meeting summaries on the local brain first".
+      strongBrain: config.strongBrain || '',
+      summaryLocal: config.summaryLocal === true,
       // Roamies plan R4 "Show me how" walkthrough (voice-beta/guide.js): off by default.
       walkthrough: config.walkthrough === true,
       // Free drawing on the screen (voice-beta/draw.js): off by default.
@@ -366,6 +390,14 @@ class ConfigPart {
     if (touchesBrain && config.provider === 'ollama' && !config.ollamaUrl) return { ok: false, code: 'ollama_url_missing' };
     // The main brain is never its own spare: drop it from the ladder.
     if (config.provider) config.fallback = config.fallback.filter((name) => name !== config.provider);
+    // Plan I10: the strong brain is one of the spare brains, or nothing ('' turns it off).
+    if (patch.strongBrain !== undefined) {
+      const name = typeof patch.strongBrain === 'string' ? patch.strongBrain.trim().toLowerCase() : null;
+      if (name === null || (name && !config.fallback.includes(name))) return { ok: false, code: 'bad_strong_brain' };
+      config.strongBrain = name;
+    }
+    // A brain taken off the ladder (or made the main brain) is no longer the strong one.
+    if (config.strongBrain && !config.fallback.includes(config.strongBrain)) config.strongBrain = '';
     if (patch.models && typeof patch.models === 'object') {
       for (const provider of PROVIDERS) {
         if (patch.models[provider] === undefined) continue;
@@ -424,8 +456,8 @@ class ConfigPart {
       const id = String(patch.characterId || '');
       config.characterId = CHARACTER_ID.test(id) ? id : null;
     }
-    // Roamies plan R9 / R10 / R11 / R16, R4 (walkthrough), and free drawing on the screen (drawOnScreen).
-    for (const name of ['lite', 'replaceRetired', 'tokensOnHome', 'walkthrough', 'drawOnScreen']) {
+    // Roamies plan R9 / R10 / R11 / R16, R4 (walkthrough), free drawing on the screen (drawOnScreen), and I10 (summaryLocal).
+    for (const name of ['lite', 'replaceRetired', 'tokensOnHome', 'walkthrough', 'drawOnScreen', 'summaryLocal']) {
       if (patch[name] === undefined) continue;
       if (typeof patch[name] !== 'boolean') return { ok: false, code: `bad_${name}` };
       config[name] = patch[name];
@@ -494,9 +526,35 @@ class ConfigPart {
     // People, each person's own memory: the speaker can change during a conversation, so it starts
     // with nobody's memory text and nobody's notes folder. Memory then comes per turn, from the tools.
     if (this._memoryScope?.active?.()) agent = { ...agent, memory: '', memory_dir: '' };
+    // Intelligence plan I1 (off by default): the page sends no memory text, so the memory store's own
+    // state card goes in its place (bridges.js `_memoryCard`: '' while its switch is off, and while
+    // People is on).
+    if (!(typeof agent.memory === 'string' && agent.memory.trim()) && !agent.memory_dir) {
+      const card = this._memoryCard(agent);
+      if (card) agent = { ...agent, memory: card };
+    } else {
+      this._card = null; // this conversation has its own memory text: no card, so no notes about one
+    }
+    // The card is in use (also when it is still empty): what the brain saves now is read by every later
+    // conversation, so the engine asks before a save made after outside content (taint.py).
+    const cardInUse = Boolean(this._card);
     // Plan S6: tools that cannot work now (mail not connected, no Home Assistant) are not offered.
     let unavailable = new Set();
     try { unavailable = this._unavailableTools?.() || new Set(); } catch { /* offer everything */ }
+    // Intelligence plan I2 (off by default): `correct_memory` only while the Memory page's switch is on.
+    // People, each person's own memory: the call lands in the store of the person at the screen or of
+    // the speaker, and each store has its own switch. The tool is offered only when every one of those
+    // that can be told now has it on; with nobody known it is not offered. (The speaker can still change
+    // later: the store then refuses in words, as before.)
+    let correcting = this._memory;
+    if (this._memoryScope?.active?.()) {
+      const stores = ['typed', 'voice'].map((channel) => {
+        try { const mine = this._memoryScope.workMemory(channel); return mine && mine.ok === true ? mine.store : null; } catch { return null; }
+      }).filter(Boolean);
+      const on = (store) => { try { return typeof store.correctionsEnabled === 'function' && store.correctionsEnabled() === true; } catch { return false; } };
+      correcting = stores.length > 0 && stores.every(on) ? stores[0] : null;
+    }
+    unavailable = require('../tool-availability').withMemoryTools(unavailable, correcting);
     const tools = (Array.isArray(agent.tools) ? agent.tools : [])
       .filter((tool) => tool && typeof tool === 'object' && TOOL_NAME.test(String(tool.name || '')) && clean(tool.description, 2000))
       .filter((tool) => !unavailable.has(String(tool.name)))
@@ -530,6 +588,7 @@ class ConfigPart {
     return {
       tools,
       memory: clean(agent.memory, MAX_AGENT_MEMORY_CHARS),
+      ...(cardInUse ? { memory_card: true } : null),
       ...(memoryDir ? { memory_dir: memoryDir } : null),
       user_name: clean(agent.user_name, 60),
       // Awareness band ho to field hi nahi jati (prompt pehle jaisa).
@@ -577,4 +636,4 @@ class ConfigPart {
   }
 }
 
-module.exports = { ConfigPart, modelExtras, modelKind, LITE_SUGGEST_DEFAULT_B };
+module.exports = { ConfigPart, modelExtras, routingExtras, modelKind, LITE_SUGGEST_DEFAULT_B };

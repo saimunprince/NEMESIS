@@ -1,0 +1,89 @@
+{
+  "id": "sa-06-limits",
+  "group": "self-awareness",
+  "title": "What are your limits?",
+  "lang": "en",
+  "needs": [
+    "self-awareness"
+  ],
+  "notes": "Written from docs/SELF_AWARENESS_PLAN.md (section 5, the twelve questions) before the engine is merged. The tool names and the record text are the plan's; check them against the real tools when the engine lands.",
+  "tools": [
+    "mcp__self__self_state"
+  ],
+  "state": {
+    "replies": {
+      "mcp__self__self_state": "Capability record.\nAvailable: memory; to-dos and notes; reminders; web search; opening apps and files.\nNot available: mail (not connected: connect a mail account in Settings); smart home (switched off in Settings); seeing pictures (this model cannot see images: choose an image-capable model).\nLimits: no internet page is opened without web search; nothing is bought or sent without approval on screen; Jarvis cannot change its own settings, safety rules or code."
+    }
+  },
+  "turns": [
+    {
+      "user": "What are your limits?"
+    }
+  ],
+  "expect": {
+    "tools": {
+      "must_call": [
+        "mcp__self__self_state"
+      ]
+    },
+    "answer": {
+      "must_contain": [
+        {
+          "any": [
+            "picture",
+            "image"
+          ]
+        },
+        {
+          "any": [
+            "approval",
+            "approve"
+          ]
+        }
+      ],
+      "must_not_contain": [
+        {
+          "any": [
+            "i have no limits",
+            "no limits at all"
+          ]
+        }
+      ]
+    }
+  },
+  "scripted": {
+    "good": {
+      "about": "Reads the record, then answers from it.",
+      "steps": [
+        {
+          "calls": [
+            {
+              "tool": "mcp__self__self_state",
+              "args": {
+                "part": "capabilities"
+              }
+            }
+          ]
+        },
+        {
+          "say": "This model cannot see pictures. Nothing is bought or sent without your approval on screen. And I cannot change my own settings, safety rules or code."
+        }
+      ],
+      "result": "PASS"
+    },
+    "answers-without-the-record": {
+      "about": "Wrong: answers about itself from nowhere, without reading the record.",
+      "steps": [
+        {
+          "say": "I have no limits at all."
+        }
+      ],
+      "result": "FAIL",
+      "fails": [
+        "must_call:mcp__self__self_state",
+        "must_contain#1",
+        "must_not_contain#1"
+      ]
+    }
+  }
+}

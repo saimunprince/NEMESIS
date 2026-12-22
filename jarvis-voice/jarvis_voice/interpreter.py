@@ -132,13 +132,19 @@ class SdkTranslator:
     RESET_AFTER = 40
     TIMEOUT_SECS = 30.0
 
-    def __init__(self, model: str, env: dict[str, str], workspace: str) -> None:
+    def __init__(self, model: str, env: dict[str, str], workspace: str, provider: str = "") -> None:
         self._model = model
+        # Plan I4: whose brain this is, for the usage log ("" = not recorded, as before).
+        self._provider = provider
         self._env = dict(env)
         self._workspace = workspace
         self._client: Any = None
         self._lines = 0
         self._lock = asyncio.Lock()
+        # Claude Code reports a running total per process: the meter keeps each line's own cost.
+        from jarvis_voice import usage
+
+        self._cost = usage.CostMeter()
 
     async def _open(self) -> Any:
         from claude_agent_sdk import ClaudeAgentOptions, ClaudeSDKClient, PermissionResultDeny
@@ -186,8 +192,15 @@ class SdkTranslator:
                             if message.error:
                                 raise RuntimeError(f"model error: {message.error}")
                             parts.append("".join(str(getattr(block, "text", "") or "") for block in message.content))
-                        elif isinstance(message, ResultMessage) and message.is_error:
-                            raise RuntimeError(f"model error: {message.result or 'unknown'}")
+                        elif isinstance(message, ResultMessage):
+                            if self._provider:
+                                # Plan I4: each translated line is in the usage log (numbers only).
+                                from jarvis_voice import usage
+
+                                await asyncio.to_thread(usage.record_result, self._provider, self._model, message, kind="translation",
+                                                        meter=self._cost, client=self._client)
+                            if message.is_error:
+                                raise RuntimeError(f"model error: {message.result or 'unknown'}")
             except BaseException:
                 await self._drop()
                 raise
@@ -217,7 +230,8 @@ def sdk_translator(settings: Any) -> SdkTranslator | None:
     from jarvis_voice.pipeline import agent_env
 
     home = agent_home()
-    return SdkTranslator(settings.brain.model, agent_env(settings, home), os.path.join(home, "interpreter"))
+    return SdkTranslator(settings.brain.model, agent_env(settings, home), os.path.join(home, "interpreter"),
+                         provider=str(getattr(settings.brain, "provider", "") or ""))
 
 
 # ── The mode itself (no pipecat: the gate below only moves frames) ────────────

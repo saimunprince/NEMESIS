@@ -104,6 +104,7 @@ const APP = {
   recall: 'memory',
   remember: 'memory',
   forget: 'memory',
+  correct_memory: 'memory',
   follow_up: 'memory',
   remember_photo: 'memory',
   remember_face: 'memory',

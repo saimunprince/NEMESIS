@@ -1,5 +1,5 @@
 import { language, t, type MessageKey } from '../../i18n';
-import type { BrainHealth, SecurityEntry } from '../../types/ipc';
+import type { BrainHealth, EmergencyStopStatus, SecurityEntry } from '../../types/ipc';
 
 /** Pure helpers for the Jarvis status page: brain health, usage, background processes, the security log. */
 
@@ -134,6 +134,56 @@ export function sidecarName(name: unknown): string {
 export function sidecarState(state: unknown): { label: string; tone: Tone } {
   const s = typeof state === 'string' ? SIDECAR_STATES[state] : undefined;
   return s ? { label: t(s.key), tone: s.tone } : { label: clip(state || t('status.unknownState'), 20), tone: 'warn' };
+}
+
+// ── The emergency stop key (electron/services/emergency-stop.js `status()`, plan I9) ──
+
+const STOP_HOLDERS: Record<string, MessageKey> = { 'engine-screen': 'stopKey.holder.screen', sidecar: 'stopKey.holder.sidecar', teach: 'stopKey.holder.teach' };
+
+/** How often the open Status page reads the stop key again (and on every emergency stop). A first value, not measured. */
+export const STOP_KEY_REFRESH_MS = 5000;
+
+/** "Control+Alt+Escape" as people say it. */
+const keysText = (accelerator: unknown): string => clip(typeof accelerator === 'string' && accelerator ? accelerator : 'Ctrl+Alt+Esc', 40).replace(/\bControl\b/g, 'Ctrl').replace(/\bEscape\b/g, 'Esc');
+
+export interface StopKeyView {
+  state: 'registered' | 'taken' | 'idle';
+  tone: Tone;
+  label: string;
+  detail: string;
+  /** Who holds the key now ("Held for: screen control"), '' when nobody does. */
+  heldFor: string;
+  /** "Last emergency stop 5 min ago": any emergency stop (the key, a Stop button, voice), not only the key. '' when there was none in this run. */
+  last: string;
+  /** How many parts did not confirm the last stop. */
+  failed: number;
+}
+
+/**
+ * What the Status page says about the stop key: registered (it works), taken (the app wants it and
+ * the system refused it: the stop itself still works by button), or idle (nothing needs it now).
+ * Null when the main process sent no status: the page then says "Not available", never a guess.
+ */
+export function stopKeyView(status: EmergencyStopStatus | null | undefined, now = Date.now()): StopKeyView | null {
+  const shortcut = status && typeof status === 'object' ? status.shortcut : null;
+  if (!shortcut || typeof shortcut !== 'object') return null;
+  const keys = keysText(shortcut.accelerator);
+  const state: StopKeyView['state'] = shortcut.registered === true ? 'registered' : shortcut.wanted === true ? 'taken' : 'idle';
+  const who = (Array.isArray(shortcut.holders) ? shortcut.holders : [])
+    .map((holder) => STOP_HOLDERS[String(holder)])
+    .filter(Boolean)
+    .map((key) => t(key));
+  const lastStop = status?.lastStop && typeof status.lastStop === 'object' ? status.lastStop : null;
+  const when = lastStop ? ago(lastStop.at, now) : '';
+  return {
+    state,
+    tone: state === 'registered' ? 'good' : state === 'taken' ? 'bad' : 'dim',
+    label: t(state === 'registered' ? 'stopKey.ready' : state === 'taken' ? 'stopKey.taken' : 'stopKey.idle'),
+    detail: t(state === 'registered' ? 'stopKey.readyDetail' : state === 'taken' ? 'stopKey.takenDetail' : 'stopKey.idleDetail', { keys }),
+    heldFor: state !== 'idle' && who.length ? t('stopKey.heldFor', { who: who.join(', ') }) : '',
+    last: when ? t('stopKey.last', { when }) : '',
+    failed: lastStop && Array.isArray(lastStop.failed) ? lastStop.failed.length : 0,
+  };
 }
 
 const KINDS: Record<string, { key: MessageKey; tone: Tone }> = {

@@ -130,8 +130,9 @@ TOOL_STEP_KINDS: dict[str, str] = {
 }
 # A tool whose own name sends, deletes, pays or publishes is high whatever the brain called it
 # (whole name parts: send_mail, whatsapp_send, delete_event, ...).
-_HIGH_PART = re.compile(
-    r"(?:^|_)(?:send|delete|remove|erase|pay|payment|purchase|buy|checkout|refund|transfer|publish|post|submit)(?:_|$)", re.I)
+HIGH_WORDS = ("send", "delete", "remove", "erase", "pay", "payment", "purchase", "buy", "checkout", "refund", "transfer",
+              "publish", "post", "submit")   # also read by risky_click.py (plan I5): one list of risk words
+_HIGH_PART = re.compile(r"(?:^|_)(?:" + "|".join(HIGH_WORDS) + r")(?:_|$)", re.I)
 # A tool not named above whose People kinds are all among these is low; anything else is at least medium.
 LOW_TABLE_KINDS = frozenset({"talk", "everyday", "own_memory"})
 # People kinds that mean the screen (identity_gate.CONTROL_SCREEN): mcp__jarvis__operate_app, take_screenshot, ...
@@ -160,6 +161,7 @@ REFUSED_TOOLS = ("Task", "Agent", "CronCreate", "CronDelete", "Skill", "TaskStop
 REFUSED_PREFIXES = ("mcp__tasks__", "mcp__taskwork__")
 
 MAX_TOOL_CHARS = 120
+MAX_EXPECT_CHARS = 100   # vision/resolve.py QUERY_MAX_CHARS: the resolver takes no longer query
 MAX_ARGS_CHARS = 4000
 _TOOL_NAME = re.compile(r"^[A-Za-z][A-Za-z0-9_\-]*$")
 
@@ -276,6 +278,7 @@ def make_step(index: int, raw: Any, *, origin: str = "") -> dict[str, Any]:
     kind = str(raw.get("kind") or "").strip().lower()
     if kind not in KINDS:
         kind = UNKNOWN_KIND
+    expect = _clean_text(raw.get("expect"), MAX_EXPECT_CHARS)
     declared = str(raw.get("risk") or "").strip().lower()
     base = KINDS.get(kind, ("high", False, False))[0]
     args = json.loads(encoded)
@@ -292,6 +295,9 @@ def make_step(index: int, raw: Any, *, origin: str = "") -> dict[str, Any]:
         # The workflow's own.
         "kind": kind, "risk": risk, "tool": tool, "args": args, "screen": screen,
         "retry_safe": retry_safe, "attempts": 0, "check": "", "seen": "", "error": "", "table": table,
+        # Plan I6: what should be on the screen once a screen step has worked (a control's name or the
+        # words shown); looked for after the step (workflow.py). Kept only for a step that acts on the screen.
+        "expect": expect if screen else "",
     }
 
 

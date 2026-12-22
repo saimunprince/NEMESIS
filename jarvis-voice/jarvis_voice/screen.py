@@ -48,7 +48,7 @@ from typing import Any, Protocol
 from claude_agent_sdk import tool
 from loguru import logger
 
-from jarvis_voice import action_checks, desktop, host, uia
+from jarvis_voice import action_checks, approval, desktop, host, risky_click, uia
 from jarvis_voice.aim import AimError, Aimer
 from jarvis_voice.config import ScreenLimits
 from jarvis_voice.hands import (
@@ -409,6 +409,7 @@ class ScreenTools:
         emit: Callable[..., None] = host.emit,
         finder: Any = None,
         checks: action_checks.CheckLimits | None = None,
+        approvals: Any = None,
     ) -> None:
         if aim not in AIMS:
             raise ValueError(f"aim '{aim}' — must be one of {', '.join(AIMS)}")
@@ -418,6 +419,11 @@ class ScreenTools:
         self._limits = limits
         self._max_steps = max_steps
         self._emit = emit
+        # Plan I5 (risky_click.py): where a risky click is asked about; None = the engine's one channel to the app.
+        self._approvals = approvals
+        wanted = str(getattr(limits, "risky_clicks", risky_click.OFF) or risky_click.OFF).strip().lower()
+        if wanted not in risky_click.MODES:
+            logger.warning("Screen: [screen] risky_clicks must be off, log or ask; it counts as off")
         # Controls by name (uia.py): the window in front, read through Windows UI Automation.
         self._finder = finder if finder is not None else self._default_finder(hands)
         self._pointing = False        # a "show me how" ring is on the screen (point_at)
@@ -958,7 +964,7 @@ class ScreenTools:
         if name in CLICKS:
             button, count, _verb = CLICKS[name]
             spot = await self._spot(args, epoch)
-            await self._guard(epoch, spot, action=name)
+            await self._guard(epoch, spot, action=name, click={"said": [args.get("target")], "read": [args.get("found")]})
             await hands.run(hands.click, spot[0], spot[1], button, count, held)
             return f"Clicked at {self._where(spot)}." if told else "Clicked."
 
@@ -1019,19 +1025,94 @@ class ScreenTools:
 
         raise HandsError(f"{name} is not a screen tool.")
 
-    async def _guard(self, epoch: int, *points: tuple[int, int], action: str | None = None, writes: bool = False) -> None:
+    async def _guard(self, epoch: int, *points: tuple[int, int], action: str | None = None, writes: bool = False,
+                     click: dict[str, Any] | None = None) -> None:
         """Haath lagane se theek pehle: user bol to nahi raha, roka to nahi gaya, mouse user ke haath mein to nahi,
         aur screens wohi hain jin ki tasveer par jagah chuni gayi (koi screen jur / hat / khisak gayi ho to nahi).
 
         With `action` (every input tool but mouse_move), the checks of action_checks.py run last, right before the input.
-        `writes`: key presses that put text in the focused box (the password check runs for them as for typing)."""
+        `writes`: key presses that put text in the focused box (the password check runs for them as for typing).
+        `click`: this is a click; what is known about its target, for the risky-click question (plan I5, `_risky_click`).
+        The question comes before the freshness checks, so they still run right before the input."""
         await self._guard_basic(epoch, *points)
+        if click is not None:
+            await self._risky_click(epoch, action or "", points, click)
         if points:
             # The overlay's target box (computer-overlay.js): where the input about to run aims, before its checks.
             self._notify("target", step=self._step, tool=action or "mouse_move", points=[[int(x), int(y)] for x, y in points])
         if action is not None:
             await self._verify_before(action, points, epoch, writes=writes)
             self._stale = 0   # the checks passed: the "never settles" count starts again
+
+    async def _risky_click(self, epoch: int, tool: str, points: tuple[tuple[int, int], ...], click: dict[str, Any]) -> None:
+        """Plan I5 (risky_click.py): a click whose target looks like Pay, Send, Delete or Uninstall asks first.
+
+        `[screen] risky_clicks`: "off" (default) does nothing; "log" lets the click run and logs that it would
+        have asked; "ask" asks on the approval banner, and no / no answer / no app means no click.
+
+        `click` holds what the caller knows: `names` (the control click_element found, with `title` its window),
+        `read` (words the resolver read there), `said` (the brain's words). Without `names` the controls under the
+        point are read from UI Automation here. Names and titles are screen text: matched and shown on the banner
+        only, never logged, and they can never answer the question."""
+        setting = risky_click.mode(getattr(self._limits, "risky_clicks", risky_click.OFF))
+        if setting == risky_click.OFF:
+            return
+        point = points[0] if points else None
+        known = click.get("names")
+        names, title = list(known or []), click.get("title")
+
+        async def under_point() -> tuple[list[str], str]:
+            try:
+                snap = await self._snapshot(epoch)
+            except HandsStopped:
+                raise
+            except Exception as error:  # noqa: BLE001: UI Automation not readable = a target with no name
+                logger.debug(f"Screen: the controls under the click could not be read ({type(error).__name__})")
+                return [], ""
+            if getattr(snap, "error", None) == uia.PRIVATE:
+                return [], ""   # a private window is never read; the click itself is refused further on
+            if point is not None and getattr(snap, "window", 0):
+                # The click may land on a window that is not the one in front (another window, a menu, a
+                # dialog over it). Then the front window's controls and title are not the target's: that
+                # window is read instead, and when it cannot be, the target has no name and no title.
+                spot = uia.Element(role="", name="", automation_id="", enabled=True,
+                                   rect=(int(point[0]), int(point[1]), int(point[0]) + 1, int(point[1]) + 1))
+                if not await asyncio.to_thread(self._finder.reachable, snap, spot):
+                    read_at = getattr(self._finder, "snapshot_at", None)
+                    snap = await asyncio.to_thread(read_at, int(point[0]), int(point[1])) if callable(read_at) else None
+                    self._check(epoch)
+                    if snap is None or getattr(snap, "error", None) == uia.PRIVATE:
+                        return [], ""
+            return risky_click.names_at(snap, point), str(getattr(snap, "window_title", "") or "")
+
+        if known is None:
+            names, title = await under_point()
+        risk = risky_click.assess(names=names, read=click.get("read") or (), said=click.get("said") or (), window_title=title)
+        if risk is None:
+            return
+        if setting == risky_click.LOG:
+            # Log-only first: how often the question would come up, without the name (screen text stays out of the log).
+            logger.info(f"Screen: {tool} looks like a risky click (matched the {risk.why}); log-only, it runs without a question")
+            self.last_checks.append(action_checks.CheckRecord("risky", None, tool, f"would ask ({risk.why})"))
+            return
+        approvals = self._approvals or approval.APPROVALS
+        approved = await approvals.ask(risk.question())
+        self._check(epoch)   # a Stop while they were deciding wins over the approval
+        if not approved:
+            logger.info(f"Screen: {tool} not approved (risky click, matched the {risk.why})")
+            self.last_checks.append(action_checks.CheckRecord("risky", False, tool, "not approved"))
+            raise HandsError(risky_click.DECLINED)
+        if mouse_taken():
+            raise HandsError(MOUSE_TAKEN)
+        # They moved the mouse to answer the question: that was the answer, not "the user took the mouse".
+        await self._hands.run(self._hands.forget_cursor)
+        if known is None:
+            # The same thing must still be under the click (click_element finds its control again by itself, `_refind`).
+            again, _title = await under_point()
+            if again != names:
+                self.last_checks.append(action_checks.CheckRecord("risky", False, tool, "the target changed while asking"))
+                raise HandsError(risky_click.CHANGED)
+        self.last_checks.append(action_checks.CheckRecord("risky", True, tool, "approved"))
 
     async def _guard_basic(self, epoch: int, *points: tuple[int, int]) -> None:
         while time.monotonic() < self._hold_until:
@@ -1445,7 +1526,7 @@ class ScreenTools:
                 raise HandsError(f'No control named "{uia.clean(name)}" was found{window}{why}. '
                                  "Take a screenshot and click it by position instead.")
             spot = await self._spot(fallback, epoch)
-            await self._guard(epoch, spot, action=ELEMENT_TOOL)
+            await self._guard(epoch, spot, action=ELEMENT_TOOL, click={"said": [name, args.get("target")]})
             await hands.run(hands.click, spot[0], spot[1], button, count, held)
             return f'No control is named "{uia.clean(name)}", so the position you gave was clicked.'
         index = args.get("index")
@@ -1479,7 +1560,8 @@ class ScreenTools:
         if not await asyncio.to_thread(self._finder.reachable, snap, element):
             raise HandsError(f"The {element.describe()} is covered by another window, or that window is no longer in front. "
                              "Take a screenshot to see what is in the way.")
-        await self._guard(epoch, spot, action=ELEMENT_TOOL)
+        await self._guard(epoch, spot, action=ELEMENT_TOOL,
+                          click={"names": [element.name], "title": snap.window_title, "said": [name]})
         await self._refind(snap, element, name, args.get("role"), found_at, epoch)
         await hands.run(hands.click, spot[0], spot[1], button, count, held)
         return f"Clicked the {element.describe()} at {self._where(spot)}."

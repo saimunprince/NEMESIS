@@ -13,6 +13,7 @@ const MAIL_TOOLS = ['search_mail', 'read_mail', 'draft_mail', 'send_mail', 'trac
 const CALENDAR_TOOLS = ['read_calendar', 'find_free_time', 'meeting_prep'];
 const HOME_TOOLS = ['home_state', 'home_action'];
 const BOARD_TOOLS = ['board_list', 'board_read', 'board_set'];
+const MEMORY_CORRECT_TOOLS = ['correct_memory'];
 
 /** The names of the tools that cannot work now. */
 function unavailableTools({ mail, home, boards } = {}) {
@@ -38,4 +39,16 @@ function unavailableTools({ mail, home, boards } = {}) {
   return out;
 }
 
-module.exports = { unavailableTools, MAIL_TOOLS, CALENDAR_TOOLS, HOME_TOOLS, BOARD_TOOLS };
+/**
+ * Intelligence plan I2 (off by default): `correct_memory` is offered only while the memory store's
+ * "Corrections" switch is on. No store, or it cannot say: the tool is left out. Returns the same set.
+ */
+function withMemoryTools(unavailable, memory) {
+  const out = unavailable instanceof Set ? unavailable : new Set();
+  let on = false;
+  try { on = Boolean(memory && typeof memory.correctionsEnabled === 'function' && memory.correctionsEnabled() === true); } catch { on = false; }
+  if (!on) MEMORY_CORRECT_TOOLS.forEach((name) => out.add(name));
+  return out;
+}
+
+module.exports = { unavailableTools, withMemoryTools, MAIL_TOOLS, CALENDAR_TOOLS, HOME_TOOLS, BOARD_TOOLS, MEMORY_CORRECT_TOOLS };

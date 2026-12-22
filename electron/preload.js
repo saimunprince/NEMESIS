@@ -262,6 +262,7 @@ const INVOKE_CHANNELS = new Set([
     'memory:review-drafts',
     'memory:set-paused',
     'memory:set-digest-cap',
+    'memory:set-option',
     'memory:set-review',
     'memory:status',
     'memory:update',

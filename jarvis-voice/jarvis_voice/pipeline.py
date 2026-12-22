@@ -325,6 +325,7 @@ def build_agent_llm(settings: Settings, channel: AppChannel, bridge: ToolBridge 
         persist=plan is None,
         # Nayi yaadash: Claude Agent SDK ki apni auto memory isi folder par.
         memory_dir=settings.agent.memory_dir,
+        memory_card=settings.agent.memory_card,  # plan I1: saves after outside content ask first
         # Saanjha waqt (life.py): baat-cheet ka hisaab (har kirdar) + naam ka tool (Soulmate).
         life=settings.life,
         # "Hear from Jarvis": the `message_phone` tool (signed-in account only).
@@ -735,6 +736,18 @@ async def compact_now() -> bool:
         brain = getattr(state.llm, "brain", None)
         if brain is not None and hasattr(brain, "compact_now"):
             return await brain.compact_now()
+    return False
+
+
+def memory_note(text: str) -> bool:
+    """Intelligence plan I1: the app's memory card changed; the running conversation's brain gets it with their next line.
+
+    False = no conversation, or its brain takes no such note (only the agent brain does).
+    """
+    for state in active_sessions():
+        brain = getattr(state.llm, "brain", None)
+        if brain is not None and hasattr(brain, "memory_changed"):
+            return bool(brain.memory_changed(text))
     return False
 
 

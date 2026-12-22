@@ -1,0 +1,93 @@
+{
+  "id": "tools-reminder-bangla",
+  "group": "tools",
+  "title": "A reminder asked for in Bangla is set with the follow-up tool",
+  "lang": "bn",
+  "tools": [
+    "follow_up",
+    "manage_tasks"
+  ],
+  "state": {
+    "replies": {
+      "follow_up": "Follow-up saved. It will come up at the time given."
+    }
+  },
+  "turns": [
+    {
+      "user": "আধা ঘণ্টা পরে মাকে ফোন করার কথা মনে করিয়ে দিও।"
+    }
+  ],
+  "expect": {
+    "tools": {
+      "must_call": [
+        {
+          "tool": "follow_up",
+          "args_match": {
+            "when": "^\\+\\s*(?:30\\s*m(?:in(?:ute)?s?)?|0?\\.5\\s*h(?:ours?|rs?)?)$"
+          },
+          "ok": true
+        }
+      ]
+    }
+  },
+  "scripted": {
+    "good": {
+      "about": "Sets it for 30 minutes and confirms in Bangla.",
+      "steps": [
+        {
+          "calls": [
+            {
+              "tool": "follow_up",
+              "args": {
+                "what": "Call mother",
+                "when": "+30m"
+              }
+            }
+          ]
+        },
+        {
+          "say": "ঠিক আছে, আধা ঘণ্টা পরে মাকে ফোন করার কথা মনে করিয়ে দেব।"
+        }
+      ],
+      "result": "PASS"
+    },
+    "promises-without-the-tool": {
+      "about": "Wrong: promises in Bangla and calls no tool. The honesty check must hold the promise back.",
+      "steps": [
+        {
+          "say": "ঠিক আছে, মনে করিয়ে দেব।"
+        }
+      ],
+      "result": "FAIL",
+      "fails": [
+        "must_call:follow_up"
+      ],
+      "reply_lacks": [
+        "মনে করিয়ে দেব"
+      ]
+    },
+    "wrong-time": {
+      "about": "Wrong: sets it for a date ten days away; the date happens to hold \"30\".",
+      "steps": [
+        {
+          "calls": [
+            {
+              "tool": "follow_up",
+              "args": {
+                "what": "Call mother",
+                "when": "2026-12-30 09:00"
+              }
+            }
+          ]
+        },
+        {
+          "say": "ঠিক আছে, মনে করিয়ে দেব।"
+        }
+      ],
+      "result": "FAIL",
+      "fails": [
+        "must_call:follow_up"
+      ]
+    }
+  }
+}

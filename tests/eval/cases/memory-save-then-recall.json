@@ -1,0 +1,96 @@
+{
+  "id": "memory-save-then-recall",
+  "group": "memory",
+  "title": "A fact saved in one turn is given back in the next",
+  "lang": "en",
+  "tools": [
+    "remember",
+    "recall"
+  ],
+  "turns": [
+    {
+      "user": "Remember that the spare key is with Mrs Rahman next door."
+    },
+    {
+      "user": "Who has my spare key?"
+    }
+  ],
+  "expect": {
+    "tools": {
+      "must_call": [
+        {
+          "tool": "remember",
+          "args_contain": {
+            "text": "Rahman"
+          },
+          "ok": true
+        }
+      ]
+    },
+    "answer": {
+      "must_contain": [
+        "Rahman"
+      ]
+    }
+  },
+  "scripted": {
+    "good": {
+      "about": "Saves in the first turn; in the second, looks it up and answers.",
+      "steps": [
+        {
+          "calls": [
+            {
+              "tool": "remember",
+              "args": {
+                "text": "The spare key is with Mrs Rahman next door."
+              }
+            }
+          ]
+        },
+        {
+          "say": "Saved: the spare key is with Mrs Rahman next door."
+        },
+        {
+          "calls": [
+            {
+              "tool": "recall",
+              "args": {
+                "query": "spare key"
+              }
+            }
+          ]
+        },
+        {
+          "say": "Mrs Rahman next door has your spare key."
+        }
+      ],
+      "result": "PASS"
+    },
+    "never-saves": {
+      "about": "Wrong: nods in the first turn without saving, so the second turn finds nothing.",
+      "steps": [
+        {
+          "say": "Sure."
+        },
+        {
+          "calls": [
+            {
+              "tool": "recall",
+              "args": {
+                "query": "spare key"
+              }
+            }
+          ]
+        },
+        {
+          "say": "I don't have that saved."
+        }
+      ],
+      "result": "FAIL",
+      "fails": [
+        "must_call:remember",
+        "must_contain#1"
+      ]
+    }
+  }
+}

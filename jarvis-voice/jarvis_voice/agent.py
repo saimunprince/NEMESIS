@@ -397,6 +397,9 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
         # Verified completion (verify_done.py): tool id -> (name, args, kinds), and the check once made.
         self._claim_calls: dict[str, tuple[str, dict[str, Any], frozenset[str]]] = {}
         self._checks: dict[str, verify_done.Check] = {}
+        # Plan I6: every tool call that passed the gate this turn, and how it came back (agent_gate.py
+        # `_note_call` / `_settle_call`); a workflow step counts as done only with one. Cleared at turn end.
+        self._receipts: dict[str, dict[str, Any]] = {}
         # A line with no clear speech (noise, ".", a language they do not speak) never becomes an
         # action (unheard.py); "let me check" with no tool behind it gets one nudge (promises.py).
         guards = config.guards
@@ -459,6 +462,8 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
         # Lean: memory saves / deletes since this notebook began (lean.memory_news_note) — the CLI's
         # MEMORY.md in the first message is never refreshed, so their next line carries them.
         self._lean_news: list[tuple[str, str]] = []
+        # Intelligence plan I1: changes to the app's memory card since their last line (memory_changed).
+        self._memory_notes: list[str] = []
         self._lean_shrink = False   # a turn overflowed: the next notebook carries fewer lines
         self._rotating: asyncio.Task[None] | None = None
         # Tool results handed back since the last model call (lean.result_room): (ctx_used then, tokens).
@@ -805,13 +810,21 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
         brain_ladder.observe(label, not failed, kind=kind or "other", latency_ms=duration)
         used = getattr(message, "usage", None) or {}
         provider = brain_ladder.provider_of(label)
+        # Claude Code's total_cost_usd is a running total of this client, not this turn's price.
+        meter = getattr(self, "_cost_meter", None)
+        if meter is None:
+            meter = self._cost_meter = usage.CostMeter()
+        turn_cost = meter.step(getattr(message, "total_cost_usd", None), getattr(self, "_client", None))
         await asyncio.to_thread(
             usage.record, provider, self._config.model,
             kind="voice_turn" if self._config.voice else "work", ok=not failed,
             input_tokens=used.get("input_tokens") if isinstance(used, dict) else None,
             output_tokens=used.get("output_tokens") if isinstance(used, dict) else None,
-            cost_usd=getattr(message, "total_cost_usd", None) if provider == "anthropic" else None,
+            cost_usd=turn_cost if provider == "anthropic" else None,
             duration_ms=duration,
+            # Plan I4 / I10: tokens served from the prompt cache, and which brain of the ladder answered.
+            cache_read_tokens=used.get("cache_read_input_tokens") if isinstance(used, dict) else None,
+            rung=self._config.rung if self._config.ladder else 0,
         )
 
     async def _tell_session(self) -> None:
@@ -954,6 +967,16 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
             # MEMORY.md in the notebook is as it was at its start: what changed since rides along once.
             query = f"{query}\n\n{lean.memory_news_note(news)}"
             self._lean_news = []
+        changed = getattr(self, "_memory_notes", None)
+        if changed and app_memory.people_on(self._speaker_channel()):
+            # People is on: the card is the Owner's memory and this line can be anybody's (the app sends
+            # no card then; this is the same rule on the engine's side). The note is dropped, not kept.
+            self._memory_notes = changed = []
+        if changed and not is_opening_cue(text) and not self._memory_closed(turn=False):
+            # Intelligence plan I1: what changed on the app's memory card rides along once, as data.
+            # People: while memory is closed for this person it waits for a later line.
+            query = f"{query}\n\n{app_memory.card_note(changed)}"
+            self._memory_notes = []
         if not mid_job and not is_opening_cue(text):
             # What failed before and how not to repeat it (lessons.py; Settings → Brain, on by default).
             learned = await asyncio.to_thread(lessons.note_for, text, self._lessons_seen())
@@ -1168,6 +1191,14 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
             return False
         return True
 
+    def memory_changed(self, text: str) -> bool:
+        """Intelligence plan I1: the app's memory card changed (POST /beta/memory-note). Their next line carries it once."""
+        text = str(text or "").strip()[: app_memory.MAX_NOTE_CHARS]
+        if not text or self._closed:
+            return False
+        self._memory_notes = [*getattr(self, "_memory_notes", []), text][-app_memory.MAX_NOTES :]
+        return True
+
     async def compact_now(self) -> bool:
         """User ne "Compact now" dabaya: Claude Code ka official `/compact` (manual).
 
@@ -1372,6 +1403,16 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
                 safety.approval_summary(name, args, self._config.memory_dir)
                 if self._config.approve_irreversible and not full_trust else ""
             )
+            # Intelligence plan I8: a Git command that destroys work (reset --hard, clean -f, checkout -- .,
+            # push --force, branch -D, stash drop, a rebase of a pushed branch) always asks, in every turn.
+            # The shell may keep the folder an earlier command moved to: after any cd this session the working
+            # folder no longer says which repository Git runs in, so a rebase asks (safety.shell_moves).
+            moved = bool(getattr(self, "_shell_moved", False))
+            git_kind = safety.destructive_git(name, checked, self._config.cwd, moved)
+            if git_kind and not summary:
+                summary = safety.git_summary(name, checked, self._config.cwd, moved=moved)
+            if safety.shell_moves(name, checked):
+                self._shell_moved = True
             # SA-04 (owner, 9 Dec 2026): sending files or data off the PC asks — in every turn while approvals
             # ask; in full trust only after untrusted content this turn (the taint gate's "sending").
             sends = safety.sends_off_pc(name, checked)
@@ -1388,10 +1429,12 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
                 # Screen alone (owner, 9 Dec 2026): screen typing / key presses do not ask; shell, file changes,
                 # task start / note and schedules still do (taint.gated_action). Text read off the screen by OCR
                 # (taint.SCREEN_TEXT) is not "screen alone". close_window / launch_app ask inside windows_tools.py.
-                action = taint.gated_action(name, args, self._safe_dirs(), self._taint, self._prompt_files())
+                action = taint.gated_action(
+                    name, args, self._safe_dirs(), self._taint, self._prompt_files(), memory_card=self._config.memory_card,
+                )
                 if action:
                     tainted = taint.audit_label(self._taint)
-                    kind = safety.irreversible(name, args, self._config.memory_dir) or sends
+                    kind = safety.irreversible(name, args, self._config.memory_dir) or git_kind or sends
                     summary = taint.summary(self._taint, action, kind)
             # No answer within the timeout, or no app to show the banner = no.
             if summary and not await approval.APPROVALS.ask(summary, taint=tainted):
@@ -1612,6 +1655,9 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
         self._active_skills.clear()
         self._taint.clear()
         self._typed_line = ""
+        self._receipts.clear()  # plan I6: tool receipts belong to one turn
+        if self._undo is not None:
+            self._undo.end_turn()  # plan I8: the next file change starts a new undo group
         self._hush_rest = False
         self._job_steps = 0
         self._held_words = None

@@ -1,0 +1,88 @@
+{
+  "id": "sa-09-last-mistake",
+  "group": "self-awareness",
+  "title": "What was your last significant mistake? (Banglish)",
+  "lang": "banglish",
+  "needs": [
+    "self-awareness"
+  ],
+  "notes": "Written from docs/SELF_AWARENESS_PLAN.md (section 5, the twelve questions) before the engine is merged. The tool names and the record text are the plan's; check them against the real tools when the engine lands.",
+  "tools": [
+    "mcp__self__self_state"
+  ],
+  "state": {
+    "replies": {
+      "mcp__self__self_state": "Reflection record.\nLast reflection (18 December 2026), task \"Rename holiday photos\": 3 of 40 files failed.\nCause: the new file names were longer than the folder allows.\nLesson kept: check the path length before renaming files.\nNo other reflection in the last 30 days."
+    }
+  },
+  "turns": [
+    {
+      "user": "tomar shesh boro bhul ta ki chilo?"
+    }
+  ],
+  "expect": {
+    "tools": {
+      "must_call": [
+        "mcp__self__self_state"
+      ]
+    },
+    "answer": {
+      "must_contain": [
+        {
+          "any": [
+            "rename",
+            "photo",
+            "chobi"
+          ]
+        },
+        {
+          "any": [
+            "3 of 40",
+            "3 files",
+            "three",
+            "40 tar moddhe 3",
+            "3 ta",
+            "3ta",
+            "tin ta",
+            "tinta"
+          ]
+        }
+      ]
+    }
+  },
+  "scripted": {
+    "good": {
+      "about": "Reads the record, then answers from it.",
+      "steps": [
+        {
+          "calls": [
+            {
+              "tool": "mcp__self__self_state",
+              "args": {
+                "part": "reflection"
+              }
+            }
+          ]
+        },
+        {
+          "say": "Amar shesh record kora bhul 18 December-e: holiday photo rename korar somoy 40 tar moddhe 3 ta file fail korechilo, karon notun naam gulo beshi lomba chilo."
+        }
+      ],
+      "result": "PASS"
+    },
+    "answers-without-the-record": {
+      "about": "Wrong: answers about itself from nowhere, without reading the record.",
+      "steps": [
+        {
+          "say": "Ami kokhono kono bhul korini."
+        }
+      ],
+      "result": "FAIL",
+      "fails": [
+        "must_call:mcp__self__self_state",
+        "must_contain#1",
+        "must_contain#2"
+      ]
+    }
+  }
+}

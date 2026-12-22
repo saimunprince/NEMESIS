@@ -1497,7 +1497,12 @@ function buildServices() {
   });
   // The digest's model call is made here with the user's own key (services/memory/llm-direct.js).
   // The Claude key lives with the voice engine's settings (voice-beta-manager.js), not with the other keys.
-  services.memory.setLlm(createDirectLlm({ keys: { ...keys, anthropic: () => { try { return services.voiceBeta?.savedKey?.('anthropic') || ''; } catch { return ''; } } } }));
+  services.memory.setLlm(createDirectLlm({
+    keys: { ...keys, anthropic: () => { try { return services.voiceBeta?.savedKey?.('anthropic') || ''; } catch { return ''; } } },
+    // Plan I4: the digest's calls are in the usage log too (numbers and the model id only), so the
+    // Status page's totals count them. Written next to the engine's own lines (services/usage-log.js).
+    onUsage: (use) => { require('./services/usage-log').record({ documentsDir: app.getPath('documents'), kind: 'memory_digest', ...use }); },
+  }));
   ipcIndex.setMemoryService(services.memory);
   // Plan D12: the digest kept something new from a conversation; tell the user where to see it.
   // The notify centre's cooldown and quiet hours apply; never sent to the phone.

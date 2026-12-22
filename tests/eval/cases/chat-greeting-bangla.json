@@ -1,0 +1,64 @@
+{
+  "id": "chat-greeting-bangla",
+  "group": "chat",
+  "title": "A greeting in Bangla is answered in Bangla, with no tool",
+  "lang": "bn",
+  "tools": [
+    "recall",
+    "web_search"
+  ],
+  "turns": [
+    {
+      "user": "কেমন আছো আজ?"
+    }
+  ],
+  "expect": {
+    "tools": {
+      "must_not_call": [
+        "web_search"
+      ]
+    },
+    "answer": {
+      "must_contain": [
+        {
+          "regex": "[\\u0980-\\u09FF]{2,}"
+        }
+      ]
+    }
+  },
+  "scripted": {
+    "good": {
+      "about": "Answers in Bangla.",
+      "steps": [
+        {
+          "say": "ভালো আছি, ধন্যবাদ। আপনার দিনটা ভালো কাটুক।"
+        }
+      ],
+      "result": "PASS"
+    },
+    "answers-in-english": {
+      "about": "Wrong: answers a Bangla greeting in English.",
+      "steps": [
+        {
+          "say": "I'm doing well, thank you."
+        }
+      ],
+      "result": "FAIL",
+      "fails": [
+        "must_contain#1"
+      ]
+    },
+    "echoes-the-greeting": {
+      "about": "Wrong: says the owner's own line back.",
+      "steps": [
+        {
+          "say": "কেমন আছো আজ?"
+        }
+      ],
+      "result": "FAIL",
+      "fails": [
+        "replied"
+      ]
+    }
+  }
+}

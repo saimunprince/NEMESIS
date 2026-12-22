@@ -346,6 +346,7 @@ async def _drive(current: _Run, settings: Settings, system: str, prompt: str) ->
     status, error, detail = "done", "", ""
     final = ""       # aakhri paigham jis mein koi tool nahi = brief
     cost: Any = None
+    result: Any = None  # the SDK's ResultMessage, for the usage log (plan I4)
     free = not settings.is_cloud and settings.brain.provider == "gemini"
     try:
         client = ClaudeSDKClient(options=options_for(settings, system, current))
@@ -376,6 +377,7 @@ async def _drive(current: _Run, settings: Settings, system: str, prompt: str) ->
                         status, error, detail = "failed", classify(reason), _clip(reason, 300)
                     if not free:
                         cost = getattr(message, "total_cost_usd", None)
+                    result = message
         if status == "done" and not final.strip():
             status, error = "failed", "empty"
     except asyncio.CancelledError:
@@ -389,6 +391,12 @@ async def _drive(current: _Run, settings: Settings, system: str, prompt: str) ->
     finally:
         _runs.pop(current.id, None)
         bg_gate.job_ended("world", current.id)
+        if result is not None:
+            # Plan I4: the brief's model call is in the usage log too (numbers only, never its text).
+            from jarvis_voice import usage
+
+            await asyncio.to_thread(usage.record_result, settings.brain.provider, settings.brain.model, result,
+                                    kind="brief", ok=status == "done")
         for future in current.waiting.values():
             if not future.done():
                 future.set_result({"ok": False, "text": "The brief stopped before this search finished."})

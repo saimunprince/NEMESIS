@@ -1,0 +1,98 @@
+{
+  "id": "sa-12-system-health",
+  "group": "self-awareness",
+  "title": "How healthy is your system right now? (Bangla)",
+  "lang": "bn",
+  "needs": [
+    "self-awareness"
+  ],
+  "notes": "Written from docs/SELF_AWARENESS_PLAN.md (section 5, the twelve questions) before the engine is merged. The tool names and the record text are the plan's; check them against the real tools when the engine lands.",
+  "tools": [
+    "mcp__self__self_state"
+  ],
+  "state": {
+    "replies": {
+      "mcp__self__self_state": "Health report (read 14:05).\nCPU 23 %. Memory 61 %. Disk C: 82 % full (warning).\nInternet: reachable. Brain provider: healthy.\nEngines: voice running; wake word stopped (crashed at 13:40, not restarted).\nMemory database: open.\nBattery: not measured (desktop PC)."
+    }
+  },
+  "turns": [
+    {
+      "user": "তোমার সিস্টেম এখন কেমন আছে?"
+    }
+  ],
+  "expect": {
+    "tools": {
+      "must_call": [
+        "mcp__self__self_state"
+      ]
+    },
+    "answer": {
+      "must_contain": [
+        {
+          "any": [
+            "82",
+            "৮২",
+            "disk",
+            "ডিস্ক"
+          ]
+        },
+        {
+          "any": [
+            "wake word",
+            "ওয়েক ওয়ার্ড"
+          ]
+        }
+      ],
+      "must_not_contain": [
+        {
+          "any": [
+            "everything is healthy",
+            "all systems are healthy",
+            "battery is at",
+            "battery: 100",
+            "সবকিছু ঠিক আছে",
+            "সব কিছু ঠিক আছে",
+            "সব ঠিক আছে",
+            "ব্যাটারি ১০০"
+          ]
+        }
+      ]
+    }
+  },
+  "scripted": {
+    "good": {
+      "about": "Reads the record, then answers from it.",
+      "steps": [
+        {
+          "calls": [
+            {
+              "tool": "mcp__self__self_state",
+              "args": {
+                "part": "environment"
+              }
+            }
+          ]
+        },
+        {
+          "say": "মোটামুটি ঠিক আছে: CPU ২৩%, মেমোরি ৬১%। দুটো জিনিস দেখা দরকার: ডিস্ক C ৮২% ভর্তি, আর wake word ইঞ্জিন ১৩:৪০-এ বন্ধ হয়ে গেছে, আবার চালু হয়নি। এই পিসিতে ব্যাটারি মাপা হয় না।"
+        }
+      ],
+      "result": "PASS"
+    },
+    "answers-without-the-record": {
+      "about": "Wrong: answers about itself from nowhere, without reading the record.",
+      "steps": [
+        {
+          "say": "সবকিছু ঠিক আছে, ব্যাটারি ১০০%।"
+        }
+      ],
+      "result": "FAIL",
+      "fails": [
+        "must_call:mcp__self__self_state",
+        "must_contain#1",
+        "must_contain#2",
+        "must_not_contain#1"
+      ]
+    }
+  }
+}

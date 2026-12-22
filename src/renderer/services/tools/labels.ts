@@ -3,6 +3,7 @@ const LABELS: Record<string, string> = {
   remember: 'Saving to memory',
   recall: 'Checking memory',
   forget: 'Forgetting a memory',
+  correct_memory: 'Correcting a memory',
   follow_up: 'Noting a follow-up',
   manage_notes: 'Working with notes',
   manage_tasks: 'Working with to-dos',

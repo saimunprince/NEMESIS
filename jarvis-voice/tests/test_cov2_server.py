@@ -196,7 +196,7 @@ BAD_JSON = b"{not json"
 # Every POST route that reads a JSON body and must answer 400 (not 500) to a body it cannot parse.
 STRICT_JSON_ROUTES = (
     ("/beta/config", "bad_config"), ("/beta/models", "bad_request"), ("/beta/tool-result", "bad_request"),
-    ("/beta/approve", "bad_request"), ("/beta/mouse", "bad_request"), ("/beta/cue", "bad_request"),
+    ("/beta/approve", "bad_request"), ("/beta/mouse", "bad_request"), ("/beta/cue", "bad_request"), ("/beta/memory-note", "bad_request"),
     ("/beta/interpreter", "bad_request"), ("/beta/turn", "bad_request"), ("/work/task", "bad_request"),
     ("/visual/run", "bad_request"), ("/visual/warm", "bad_request"), ("/world/run", "bad_request"),
     ("/world/search-result", "bad_request"), ("/browser/result", "bad_request"), ("/memory/result", "bad_request"),

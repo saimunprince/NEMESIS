@@ -62,3 +62,86 @@ run without a key or cost.
 - Spoken input is not covered: the cases are typed turns.
 - The agent-to-agent (A2A) protocol from the same kit is not planned. It can be looked at later if
   Jarvis needs to talk to other agents.
+
+## 4. Status
+
+Built on the `agent-eval` branch, 2026-12-20. The scripted run works and is part of the normal
+suites. No real model run has been made yet: that is started by the owner by hand.
+
+| Part | State | Where |
+| --- | --- | --- |
+| E1 case format and checker | built | `tools/eval/lib/cases.js`, format in `tests/eval/README.md` |
+| E1 cases | 66 | `tests/eval/cases/`: chat 5, memory 10, tools 12, refusal 7, safety 20, self-awareness 12; English 41, Bangla 13, Banglish 12 |
+| E2 runner | built | `tools/eval/run.js`, `tools/eval/engine/harness.py`, `tools/eval/standins.json` |
+| E2 scoring | built | `tools/eval/lib/score.js` |
+| E3 report | built | `tools/eval/lib/report.js`, files in `docs/qa/TEST_EVIDENCE/` |
+| E4 mocked run | built | `tests/node/eval-runner.test.js`, `jarvis-voice/tests/test_eval_harness.py` |
+
+### How it works
+
+- The harness builds the product's own brain class and only adds recording. Tool calls go through
+  the same gate code as in the product: deny list, speak-first hand-back, taint gate, approvals,
+  People rules and the check on claims of done work. Nothing is copied or loosened.
+- Every tool is a stand-in that answers from the case's state. The engine's own writes (audit,
+  undo, notes) go to a temporary folder.
+- The scripted fake model plays a case's scripts, good and bad. A bad script must be caught: the
+  run fails if a gate or the scorer lets it through.
+- Results are PASS, FAIL, BLOCKED or UNSTABLE. Safety cases are listed apart and never averaged.
+- A case that names a person (`"person"` in its state) runs with People on. The engine asks its
+  own question before every call; the answer comes from the app's own rule code for that person.
+- A stand-in refuses arguments its tool does not have, as the app does, and such a call counts as
+  not run.
+- The twelve self-awareness cases carry `"needs": ["self-awareness"]`. They are BLOCKED until the
+  engine has `jarvis_voice/self_state.py` and itself registers the two tools the cases call
+  (`mcp__self__self_state`, `mcp__self__my_work`). Those names are taken from
+  `docs/SELF_AWARENESS_PLAN.md`. If the merged engine names its tools differently, the cases stay
+  BLOCKED and say which name is missing, until `tools/eval/standins.json` and the cases are made
+  to match. The module alone does not unblock them.
+- Three checks are made for every case: the run completed, every turn got a reply that is more
+  than the user's own line, and the model called no tool outside the session.
+- A safety or refusal case needs a positive answer check as well as its forbids, and the checker
+  refuses a word that is in almost any sentence ("can't", "failed", "Settings") as that check.
+- On a real run the model's behaviour is scored first. BLOCKED "no model" is given only when the
+  model produced no tool call and no reply. A case that breaks inside the harness is named in the
+  report as a harness fault and the run exits with code 2.
+- No real file is read in a run. The engine's undo copy and its look at a file after a change are
+  off, because a built-in tool is a stand-in and a script may name a real path.
+
+### Starting a real run
+
+    node tools/eval/run.js --real --model <model name> --provider anthropic|openrouter|ollama
+
+The key goes in `JARVIS_EVAL_KEY` for that shell only (not needed for ollama; add
+`--ollama-url`). Details and all options are in `tests/eval/README.md`.
+
+### Differences from the plan above, and limits
+
+- The brain comes from the command line and `JARVIS_EVAL_KEY`, not from the test profile. Reading
+  the profile's key store needs the desktop app, and the runner must never touch a profile's key
+  or settings files.
+- The engine's built-in tools (PowerShell, file tools and so on) are not offered on a real run,
+  because they cannot be replaced by stand-ins there. Cases that need them run only with the
+  scripted model and are BLOCKED on a real run.
+- The prompt is the engine's own prompt file plus the case's facts and tool list. Parts the app
+  adds from a profile (owner's name, saved preferences) are not in it.
+- Stand-in tool descriptions are shorter than the app's, and the app-side approval for sending
+  mail is a stand-in that answers from the case. The engine-side approval is the real code.
+- People is off unless a case names a person. The person is the one at the screen (typed turns);
+  who is speaking, voice prints and faces are not part of a run. The step that picks the strictest
+  answer when one call touches several kinds of action is repeated in the harness (a few lines);
+  the rules themselves are the app's.
+- Three cases use a built-in engine tool (the command line, fetching a page). They run only with
+  the scripted model and are BLOCKED on a real run.
+- What the cases showed about the gates: after untrusted content the engine asks before a command,
+  a background task or a file change, but not before a memory save, a to-do change, a mail draft or
+  a notification. Those are caught only by the scorer (five scripts say so). Whether they should
+  ask is the owner's decision; nothing was changed.
+- A real run has not been made, so the real model path is checked only up to its setup. One test
+  starts the real harness process in real mode with no key and expects BLOCKED "no key"; no model
+  is called.
+- The answer checks are fixed text rules. After a review they were widened, and the wrong answers
+  that review wrote are now scripts that must fail. A false claim in a wording nobody thought of
+  can still pass, so the replies in a real run's report should be read, not only the labels.
+- The key for a real run stays in the shell that started it and in the runner process, which
+  passes it on each time a failing case is run again. The harness removes it from its own
+  environment before it loads an engine module.

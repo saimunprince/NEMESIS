@@ -44,8 +44,13 @@ conversation is up after a restart.
 
 Which brain a task uses: when the engine also handed over the Settings
 (`set_settings`), each attempt picks from `brain_ladder.route("background_task", ...)`
-— only brains the user configured, a local (Ollama) one first, open circuits skipped,
-resting rungs skipped. The chosen brain is saved as task["brain"] ("provider:model").
+— only brains the user configured: the user's chosen brain first, then the spare brains
+in the user's order (a local Ollama brain is NOT put first for a task; that is only done
+for short summaries), open circuits skipped, resting rungs skipped. The planning and
+researcher agents use `route("research", ...)`: the same order, except that a brain the
+user marked as "strong" in Settings goes first (plan I10; nothing is marked by default).
+An agent's own `model:` line still wins. The chosen brain is saved as task["brain"]
+("provider:model").
 If a round fails on it with a quota / unreachable / server error before it used a
 tool, that rung rests (brain_ladder.cool) and the same prompt goes to the next brain
 right away, like the main ladder. Every finished round is recorded in provider health
@@ -127,6 +132,16 @@ class Route:
     label: str = ""               # "provider:model" for usage / health ("" = not recorded)
 
 
+# Plan I10: the shipped agents whose work is planning or research. They are routed with
+# brain_ladder.route("research"), where the user's "strong brain" (if one is marked) goes first.
+STRONG_AGENTS = ("planning", "researcher")
+
+
+def route_kind(agent_name: Any) -> str:
+    """The brain_ladder kind of work for one background agent."""
+    return "research" if str(agent_name or "") in STRONG_AGENTS else "background_task"
+
+
 def prefer_model(routes: list[Route], wanted: str) -> list[Route]:
     """Plan A4: an agent's `model` puts that configured brain first; the rest stay as the fallback.
 
@@ -157,6 +172,7 @@ class RoundResult:
     output_tokens: int | None = None
     cost_usd: float | None = None
     duration_ms: int | None = None
+    cache_read_tokens: int | None = None   # served from the provider's prompt cache (plan I4)
 
 
 @dataclass
@@ -259,6 +275,10 @@ class SdkSession:
         self._result = ""
         self._writes = 0
         self._calls = 0
+        # Claude Code's total_cost_usd is a running total of the client: each round keeps its own share.
+        from jarvis_voice import usage
+
+        self._cost = usage.CostMeter()
 
     async def _guard_hook(self, input_data: Any, _tool_use_id: str | None, _context: Any) -> dict[str, Any]:
         name, args = str(input_data.get("tool_name") or ""), dict(input_data.get("tool_input") or {})
@@ -386,9 +406,10 @@ class SdkSession:
                 used = getattr(message, "usage", None) or {}
                 if isinstance(used, dict):
                     out.input_tokens, out.output_tokens = used.get("input_tokens"), used.get("output_tokens")
+                    out.cache_read_tokens = used.get("cache_read_input_tokens")
                 out.reported = True
                 out.status = getattr(message, "api_error_status", None)
-                out.cost_usd = getattr(message, "total_cost_usd", None)
+                out.cost_usd = self._cost.step(getattr(message, "total_cost_usd", None), self._client)
                 out.duration_ms = getattr(message, "duration_ms", None)
                 if message.is_error and message.subtype not in ("error_max_turns",):
                     detail = "; ".join(message.errors or []) or str(message.result or message.subtype)
@@ -589,12 +610,14 @@ class TaskRunner:
         self.settings = settings
         self.kick()
 
-    def routes(self) -> list[Route]:
+    def routes(self, kind: str = "background_task") -> list[Route]:
         """The brains a background task may use, best first. [] until the main brain handed its route.
 
-        Built from brain_ladder.route("background_task", settings, health): never a provider
-        the user did not configure. The SDK home comes from the main brain's route. Without
-        Settings (or on Jarvis Cloud) it is the main brain's route alone.
+        Built from brain_ladder.route(kind, settings, health): never a provider the user did
+        not configure. `kind` is "background_task", or "research" for planning / research work
+        (`route_kind`; also deep_research when a strong brain is marked). The SDK home comes from
+        the main brain's route. Without Settings (or on Jarvis Cloud) it is the main brain's
+        route alone.
         """
         main = self.route
         if main is None:
@@ -609,7 +632,7 @@ class TaskRunner:
         from jarvis_voice import provider_health
         from jarvis_voice.config import agent_thinking
 
-        brains = brain_ladder.route("background_task", settings, self._health if self._health is not None else provider_health.HEALTH)
+        brains = brain_ladder.route(kind, settings, self._health if self._health is not None else provider_health.HEALTH)
         home = str(main.env.get("CLAUDE_CONFIG_DIR") or "")
         out: list[Route] = []
         for index, choice in enumerate(brains):
@@ -637,6 +660,7 @@ class TaskRunner:
                 self._usage_log, provider, route.model, kind="background_task", ok=ok,
                 input_tokens=result.input_tokens, output_tokens=result.output_tokens,
                 cost_usd=result.cost_usd if provider == "anthropic" else None, duration_ms=result.duration_ms,
+                cache_read_tokens=result.cache_read_tokens,
             )
         except Exception as error:  # noqa: BLE001 — bookkeeping never breaks a task
             logger.debug(f"Tasks: usage not recorded — {error}")
@@ -1035,7 +1059,7 @@ class TaskRunner:
             if agent is None:
                 self._finish(task_id, "failed", "agent_missing", f"The agent '{task['agent']}' no longer exists.")
                 return
-            routes = prefer_model(self.routes(), agent.model)
+            routes = prefer_model(self.routes(route_kind(agent.name)), agent.model)
             assert routes
             rung = brain_ladder.first_ready(routes)
             tried = {rung}
