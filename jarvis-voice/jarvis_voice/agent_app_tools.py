@@ -190,10 +190,28 @@ class AppToolsMixin:
                 ok, text = await asyncio.to_thread(lean.recall_memory, memory_dir, (args or {}).get("query"))
             except Exception as error:  # noqa: BLE001 — the brain gets a plain answer, never a crash
                 ok, text = False, f"Memory could not be read ({type(error).__name__})."
+            if ok:
+                text = await self._lean_recall_again((args or {}).get("query"), text, memory_dir)
             logger.info(f"Agent: recall — {'ok' if ok else 'failed'}")
             return {"content": [{"type": "text", "text": text}], **({} if ok else {"is_error": True})}
 
         return handler
+
+    async def _lean_recall_again(self, query: Any, text: str, memory_dir: str) -> str:
+        """Plan I14 (off by default): a typed turn's `recall` that found nothing, once more in other words."""
+        from jarvis_voice import recall_retry
+
+        async def search(words: str) -> tuple[bool, str]:
+            return await asyncio.to_thread(lean.recall_memory, memory_dir, words)
+
+        try:
+            again = await recall_retry.for_brain(self, query, text, search)
+        except asyncio.CancelledError:
+            raise
+        except Exception as error:  # noqa: BLE001 — the first answer stands
+            logger.warning(f"Agent: recall again failed — {type(error).__name__}")
+            return text
+        return text if again is None else again
 
     def _forget_tool(self) -> Any:
         """Lean mode's `forget`: deletes the one matching note and its MEMORY.md line (lean.forget_memory)."""

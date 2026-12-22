@@ -105,8 +105,12 @@ function registerSystemHandlers() {
   // kholta hai, is liye sirf tasveer ka `data` (base64) parha jata hai (chat box ka
   // preview / stage-files); baqi files sirf raaste ke saath. Ek dafa mein zyada se
   // zyada 5 files (chat box ki hadd).
-  ipcMain.handle('pick-and-read-files', async (event) => {
-    const multimodal = { name: 'Multimodal Files', extensions: ['jpg', 'png', 'jpeg', 'webp', 'pdf', 'doc', 'docx', 'txt', 'mp3', 'wav', 'mpeg'] };
+  //
+  // `more` (plan I11, the chat box while the voice setting "attachedFiles" is on): tables, workbooks and
+  // slide decks too, and two more sound kinds — the engine reads them (jarvis_voice/attached.py).
+  ipcMain.handle('pick-and-read-files', async (event, opts) => {
+    const more = Boolean(opts && opts.more === true);
+    const multimodal = { name: 'Multimodal Files', extensions: ['jpg', 'png', 'jpeg', 'webp', 'pdf', 'doc', 'docx', 'txt', 'mp3', 'wav', 'mpeg', ...(more ? ['csv', 'tsv', 'xlsx', 'pptx', 'm4a', 'ogg'] : [])] };
     const options = {
       properties: ['openFile', 'multiSelections'],
       filters: [multimodal],

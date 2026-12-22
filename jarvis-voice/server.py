@@ -801,9 +801,11 @@ async def work_status(request: Request):
 
 @app.get("/usage")
 async def usage_totals(days: float = 30):
-    from jarvis_voice import provider_health, usage
+    from jarvis_voice import provider_health, retry_effort, usage
 
-    return {"ok": True, "usage": usage.totals(max(1.0, min(float(days), 366.0))), "health": provider_health.HEALTH.summary()}
+    days = max(1.0, min(float(days), 366.0))
+    # Plan I15: how often a line retried a failed turn, and whether it was raised (counts only).
+    return {"ok": True, "usage": usage.totals(days), "health": provider_health.HEALTH.summary(), "retry_effort": retry_effort.totals(days)}
 
 
 @app.post("/tasks/command")

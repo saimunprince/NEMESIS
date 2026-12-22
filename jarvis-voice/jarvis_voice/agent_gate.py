@@ -627,6 +627,9 @@ class ToolGateMixin:
             except Exception as error:  # noqa: BLE001
                 logger.warning(f"Agent: app tool {spec.name} failed — {error}")
                 result = {"ok": False, "text": f"{spec.name} did not work: {error}"}
+            if spec.name == "recall" and result.get("ok"):
+                # Plan I14 (off by default): a typed turn's search that found nothing, once more in other words.
+                result = await _recall_again(self, call_app, dict(args or {}), result)
             content: list[dict[str, Any]] = []
             image = result.get("image")
             if isinstance(image, dict) and image.get("data"):
@@ -651,6 +654,28 @@ class ToolGateMixin:
             return {"content": content, "is_error": not result.get("ok", False)}
 
         return tool(spec.name, spec.description, spec.schema)(handler)
+
+
+async def _recall_again(brain: Any, call_app: Any, args: dict[str, Any], result: dict[str, Any]) -> dict[str, Any]:
+    """Plan I14: the app's `recall` found nothing on a typed turn: its result, or the second search's
+    (through the same app tool, so the app's own checks apply to it too). Never raises."""
+    from jarvis_voice import recall_retry
+
+    if not recall_retry.missed(result.get("text")):
+        return result
+
+    async def search(words: str) -> tuple[bool, str]:
+        again = await call_app("recall", {**args, "query": words})
+        return bool(again.get("ok")), str(again.get("text") or "")
+
+    try:
+        text = await recall_retry.for_brain(brain, args.get("query"), result.get("text"), search)
+    except asyncio.CancelledError:
+        raise
+    except Exception as error:  # noqa: BLE001 — the first answer stands
+        logger.warning(f"Agent: recall again failed — {type(error).__name__}")
+        return result
+    return result if text is None else {**result, "text": text}
 
 
 # ── People: helpers for the question before a tool call (module level: tests call the methods on stand-ins) ──

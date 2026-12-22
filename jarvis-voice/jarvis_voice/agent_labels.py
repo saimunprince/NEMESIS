@@ -155,6 +155,8 @@ def describe_tool(name: str, args: dict[str, Any], memory_dir: str = "") -> str:
         return boards.label_for(name)
     if name.startswith(APP_MEMORY_PREFIX):
         return app_memory.label_for(name)
+    if name == "mcp__attached__read_attached_file":  # plan I11 (attached.py)
+        return "Reading an attached file"
     if name == lean.LEAN_PREFIX + lean.REMEMBER_TOOL:
         return "Saving to memory"
     if name == lean.LEAN_PREFIX + lean.RECALL_TOOL:

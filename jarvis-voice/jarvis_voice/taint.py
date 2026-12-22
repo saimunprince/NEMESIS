@@ -118,8 +118,12 @@ MAP_TEXT = "text from the map provider"
 BROWSER_UI_CLICK_TOOL = "mcp__jarvis_browser__browser_click"
 BROWSER_UI_TYPE_TOOL = "mcp__jarvis_browser__browser_type"
 BROWSER_UI_PRESS_TOOL = "mcp__jarvis_browser__browser_press"
+# Plan I11 (attached.py, off by default): a file attached in the chat box may hold anyone's words. A message
+# that carries attached files taints its turn (agent.py `say`), and so does reading one later (here).
+ATTACHED_FILE = "a file attached in the chat box"
 # Engine MCP servers: exact tools, then whole servers.
 _MCP_TOOLS = {
+    "mcp__attached__read_attached_file": ATTACHED_FILE,
     "mcp__research__deep_research": RESEARCH,
     "mcp__research__past_research": RESEARCH,
     "mcp__tasks__task_status": TASK_RESULTS,
@@ -334,7 +338,11 @@ def source(name: str, args: Mapping[str, Any] | None = None, fetched: Iterable[s
         return found
     if name in FILE_READ_TOOLS:
         target = args.get("file_path") or args.get("notebook_path") or args.get("path") or ""
-        return DOWNLOADED_FILE if from_outside(target) or _in_fetched(target, fetched) else ""
+        if from_outside(target) or _in_fetched(target, fetched):
+            return DOWNLOADED_FILE
+        from jarvis_voice import attached  # plan I11: in-memory list of attached paths, no I/O
+
+        return ATTACHED_FILE if attached.is_attached(target) else ""
     if name in _MCP_TOOLS:
         return _MCP_TOOLS[name]
     if name == SELF_STATE_TOOL:

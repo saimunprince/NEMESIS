@@ -107,6 +107,33 @@ tool_timeout_secs = 90.0
 # `run_in_background` se peeche chalta hai — dimagh azaad rehta hai aur khatam
 # hone par SDK use khud khabar deta hai.
 tools = ["PowerShell", "Read", "Write", "Edit", "Glob", "Grep", "TaskStop"]
+# Background tasks (jarvis_voice/tasks/runner.py, intelligence plan I13): a limit per task on tokens
+# (fresh input + cache reads + output, as the provider reports them) and on cost in USD (only rounds
+# whose cost is known or can be estimated from list prices; a local or unpriced brain counts tokens
+# only). Checked after every round, so one round can go past it. On reaching it the task pauses with
+# its progress kept; each resume allows the same amount again. 0 = no limit (default). First values.
+task_token_limit = 0
+task_cost_limit_usd = 0.0
+# Intelligence plan I12 (jarvis_voice/tasks/research_check.py): when the background researcher
+# finishes, each quote in its result is looked up in the pages the task itself opened (read again
+# through the safe page reader, at most 12 pages / 90 s, first values) with deep research's quote
+# check; the result says what was checked and marks the rest. No model call; nothing in Local-only
+# mode. false = off (default).
+research_check = false
+# Intelligence plan I14 (jarvis_voice/recall_retry.py): on a typed turn only, when the brain's memory
+# search (`recall`) finds nothing, one small model call on the brain's own route turns the search
+# words into other words (it gets only those words: no memory, no conversation), and memory is
+# searched once more. At most once a turn; never on a spoken turn; in Local-only mode only with a
+# local Ollama brain. Adds one model call per miss. false = off (default; measure first).
+recall_retry = false
+# Intelligence plan I15 (jarvis_voice/retry_effort.py): a turn failed (a tool error, a claim held
+# back, work found not done, an error) or their next line says it was wrong, and that next line
+# retries it. measure = one line of counts in Jarvis Data/effort (reasons only, never words).
+# raise = that one turn runs on the strong brain (Settings) or one effort step higher, then back to
+# the usual; never twice in a row, nothing is sent again, every approval asks again. Restarts the
+# brain's process (same conversation). raise false = off (default; measure first).
+retry_effort_measure = true
+retry_effort_raise = false
 
 [screen]
 # Dimagh ke screen wale haath (jarvis_voice/hands.py, screen.py): wo khud screen

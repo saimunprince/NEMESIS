@@ -91,6 +91,8 @@ describe('the rows (plan I4)', () => {
     expect(rows.map((row) => row.name)).toEqual(['Voice turns', 'Deep research', 'Other', 'Memory digest']);
     expect(kindLabel('reflection')).toBe('Awareness thoughts');
     expect(kindLabel('<b>x</b>')).toBe('Other');
+    // Plan I14: the engine's "recall_rephrase" calls (recall_retry.py) are named, not lumped under "Other".
+    expect(kindLabel('recall_rephrase')).toBe('Memory search, other words');
   });
 
   it('per provider keeps the reported and the estimated cost apart', () => {

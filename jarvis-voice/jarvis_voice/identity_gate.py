@@ -265,6 +265,7 @@ _ENGINE_KINDS: dict[str, str] = {
     "mcp__docs__make_slides": CHANGE_FILES,
     "mcp__docs__add_to_document": CHANGE_FILES,
     "mcp__docs__read_document": BY_PATH_READ,
+    "mcp__attached__read_attached_file": BY_PATH_READ,  # plan I11: a file the user attached in the chat box, by its path
     # Pictures (images.py): a PNG is written into Documents\Jarvis\Images.
     "mcp__images__make_image": CHANGE_FILES,
     "mcp__images__edit_image": CHANGE_FILES,

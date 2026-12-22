@@ -46,6 +46,7 @@ from typing import Any
 KINDS = (
     "voice_turn", "work", "background_task", "research", "summary",
     "brief", "reflection", "visual", "translation", "memory_digest",
+    "recall_rephrase",  # plan I14: a memory search's words said another way (recall_retry.py)
 )
 # The kinds that are a turn of the conversation brain (`totals()["last_turn"]`).
 TURN_KINDS = ("voice_turn", "work")

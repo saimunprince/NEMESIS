@@ -94,8 +94,9 @@ function routingExtras(stored = {}) {
 class ConfigPart {
   /** Roamies plan R9-R16 settings from the stored file (called by VoiceBetaManager._read). */
   _modelExtras(stored) {
-    // Plan I10's two routing settings ride along (same stored file, same defaults-off rule).
-    return { ...modelExtras(stored), ...routingExtras(stored) };
+    // Plan I10's two routing settings ride along (same stored file, same defaults-off rule), and plan I11's
+    // "read more attached files" switch (sound, tables, workbooks, slides; a PDF to a Gemini brain itself).
+    return { ...modelExtras(stored), ...routingExtras(stored), attachedFiles: stored.attachedFiles === true };
   }
 
   /**
@@ -126,6 +127,8 @@ class ConfigPart {
       if (strong && spares.some((rung) => rung && rung.provider === strong)) payload.strong_brain = strong;
       if (config.summaryLocal === true) payload.summary_local = true;
     }
+    // Plan I11 (engine attached.py): nothing is added while it is off.
+    if (config.attachedFiles === true) payload.attached_files = true;
     return payload;
   }
 
@@ -348,6 +351,8 @@ class ConfigPart {
       // Plan I10: the strong brain ('' = none) and "meeting summaries on the local brain first".
       strongBrain: config.strongBrain || '',
       summaryLocal: config.summaryLocal === true,
+      // Plan I11: read sound files, tables, workbooks and slides attached in the chat box (off by default).
+      attachedFiles: config.attachedFiles === true,
       // Roamies plan R4 "Show me how" walkthrough (voice-beta/guide.js): off by default.
       walkthrough: config.walkthrough === true,
       // Free drawing on the screen (voice-beta/draw.js): off by default.
@@ -456,8 +461,9 @@ class ConfigPart {
       const id = String(patch.characterId || '');
       config.characterId = CHARACTER_ID.test(id) ? id : null;
     }
-    // Roamies plan R9 / R10 / R11 / R16, R4 (walkthrough), free drawing on the screen (drawOnScreen), and I10 (summaryLocal).
-    for (const name of ['lite', 'replaceRetired', 'tokensOnHome', 'walkthrough', 'drawOnScreen', 'summaryLocal']) {
+    // Roamies plan R9 / R10 / R11 / R16, R4 (walkthrough), free drawing on the screen (drawOnScreen), I10 (summaryLocal)
+    // and I11 (attachedFiles).
+    for (const name of ['lite', 'replaceRetired', 'tokensOnHome', 'walkthrough', 'drawOnScreen', 'summaryLocal', 'attachedFiles']) {
       if (patch[name] === undefined) continue;
       if (typeof patch[name] !== 'boolean') return { ok: false, code: `bad_${name}` };
       config[name] = patch[name];

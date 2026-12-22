@@ -153,6 +153,8 @@ export interface VoiceConfig {
   strongBrain?: string;
   /** Plan I10: a meeting summary is written by the local brain first. Off by default. */
   summaryLocal?: boolean;
+  /** Plan I11: sound files, tables, workbooks and slides attached in the chat box are read. Off by default. */
+  attachedFiles?: boolean;
   /** Roamies plan R4: "Show me how" guided walkthrough (engine walkthrough.py). Off by default. */
   walkthrough?: boolean;
   /** Free drawing on the screen (engine draw.py, brain tool draw_on_screen). Off by default. */
@@ -212,6 +214,8 @@ export interface ConfigPatch {
   /** Plan I10 (see VoiceConfig). */
   strongBrain?: string;
   summaryLocal?: boolean;
+  /** Plan I11 (see VoiceConfig). */
+  attachedFiles?: boolean;
   /** Roamies plan R4 (see VoiceConfig). */
   walkthrough?: boolean;
   /** Free drawing on the screen (see VoiceConfig). */
@@ -1646,7 +1650,7 @@ export interface InvokeMap extends GeoInvokeMap {
   'visual-memory:forget': [{ path: string }, { ok: true } | TextFailure];
   'visual-memory:save': [{ image: { data: string }; title: string; story: string; source: string }, { ok: true } | TextFailure];
   'voice-beta:stage-files': [{ files: { name: string; data: string; mimeType: string }[] }, { ok: true; paths: string[] } | Failure];
-  'pick-and-read-files': [undefined, { name: string; data: string; mimeType: string; path: string }[] | Failure];
+  'pick-and-read-files': [{ more?: boolean } | undefined, { name: string; data: string; mimeType: string; path: string }[] | Failure];
   'gesture:get-state': [undefined, GestureState | Failure];
   'gesture:hud-init': [undefined, GestureHudInit | Failure];
   'gesture:start': [undefined, GestureState | Failure];

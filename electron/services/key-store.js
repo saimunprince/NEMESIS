@@ -152,16 +152,30 @@ function syncDecrypt(blob) {
   return JSON.parse(safeStorage.decryptString(Buffer.from(blob, 'base64')));
 }
 
+/** The .json files in `dir`, and in its folders down to `depth` more levels (links are not followed). */
+function jsonFiles(dir, depth) {
+  let entries = [];
+  try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return []; }
+  const out = [];
+  for (const e of entries) {
+    const full = path.join(dir, e.name);
+    if (e.isFile() && e.name.toLowerCase().endsWith('.json')) out.push(full);
+    else if (depth > 0 && e.isDirectory()) out.push(...jsonFiles(full, depth - 1));
+  }
+  return out;
+}
+
 /** Start-up: async availability check + decrypt every encrypted .json in `dir` into the cache. */
 async function init(dir, options = {}) {
   if (options.log) log = options.log;
   if (!safeStorage || !hasAsyncApi() || typeof safeStorage.isAsyncEncryptionAvailable !== 'function') return { ok: false, reason: 'no_async_api' };
   try { asyncAvailable = Boolean(await safeStorage.isAsyncEncryptionAvailable()); } catch { asyncAvailable = false; }
-  let names = [];
-  try { names = fs.readdirSync(dir).filter((n) => n.toLowerCase().endsWith('.json')); } catch { /* no folder yet */ }
+  // `options.subdirs`: folders under `dir` that also hold key files (People keeps one per user in
+  // identity/<user>/), read here too, two levels deep, so their first read needs no deprecated sync call.
+  const files = jsonFiles(dir, 0);
+  for (const sub of options.subdirs || []) files.push(...jsonFiles(path.join(dir, String(sub)), 2));
   let loaded = 0;
-  for (const name of names) {
-    const file = path.join(dir, name);
+  for (const file of files) {
     let parsed;
     try { parsed = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { continue; }
     if (!parsed || parsed.enc !== ENC_MARK || typeof parsed.data !== 'string' || !asyncAvailable) continue;

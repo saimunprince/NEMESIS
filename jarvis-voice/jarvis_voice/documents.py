@@ -764,7 +764,12 @@ def add_to_document(args: dict[str, Any], undo: Undo) -> Made:
 def read_document(args: dict[str, Any]) -> str:
     """The file as plain text (at most MAX_READ_CHARS characters)."""
     path = resolve_source(args.get("path"))
-    kind = KINDS[os.path.splitext(path)[1].lower()]
+    return file_text(path, KINDS[os.path.splitext(path)[1].lower()])
+
+
+def file_text(path: str, kind: str) -> str:
+    """A .docx / .xlsx / .pptx already checked by the caller, as plain text (at most MAX_READ_CHARS).
+    Also used for a file attached in the chat box (attached.py, plan I11)."""
     if kind == "xlsx":
         from openpyxl import load_workbook
 

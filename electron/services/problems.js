@@ -73,6 +73,10 @@ const CAUSES = [
   [/screen sharing/i, "The desktop's screen sharing was stopped or not allowed, so Jarvis could not see or use the screen.", 'Ask Jarvis again and allow screen sharing when the desktop asks (Jarvis never answers that question itself).'],
   [/engine (?:stopped unexpectedly|kept stopping)/i, 'The engine process ended on its own (a crash or a killed process).', 'It restarts by itself with a growing wait; if it keeps happening, copy this report and look at the engine log lines in the details.'],
   [/local[_ -]?only/i, 'Local-only mode is on, so cloud services are blocked.', 'Turn Local-only off in Settings, or use a local brain (Ollama).'],
+  // Before the AI-provider rule: the world feed's free news source limits requests too, and no key helps there.
+  [/\[WorldFeed\]|GDELT/i, 'The free news source behind the world feed asked for fewer requests (too many in a short time).', 'Nothing to do: the feed waits and asks again later. If it happens every hour, make the feed ask less often.'],
+  // Before the generic 'could not' rule: a global keyboard shortcut another program (or a second copy of the app) holds.
+  [/could not be registered|global shortcuts?/i, 'Another program, or a second running copy of the app, already holds this keyboard shortcut, or the desktop does not allow global shortcuts.', 'Close the other program or copy; the shortcut is claimed again the next time it is needed. Until then the on-screen Stop buttons work.'],
   [/\b429\b|quota|rate[ -]?limit|RESOURCE_EXHAUSTED|too many requests|কোটা|লিমিট|limit sesh|limit shesh/i, 'The AI provider refused: the free quota or rate limit is used up.', 'Wait a minute, add a backup key (Settings → Keys) or set a spare brain (Ollama or OpenRouter).'],
   [/\b40[13]\b|unauthori[sz]ed|forbidden|invalid[ _-]?(?:api[ _-]?)?key|API key not valid|PERMISSION_DENIED/i, 'The provider rejected the key: it is wrong, expired or not allowed for this service.', 'Check or replace the key in Settings → Keys.'],
   [/\b5\d\d\b.*(?:server|unavailable|gateway)|UNAVAILABLE|overloaded|service unavailable|bad gateway/i, 'The service was down or overloaded on its side.', 'Usually passes by itself; try again shortly.'],
@@ -250,7 +254,20 @@ function createProblems({ dir, now = () => Date.now(), appInfo = () => ({}) } = 
 
   /** Markdown for a coding agent (Copy / Download on Status → Problems). */
   function report({ since = 0, kinds = KINDS } = {}) {
-    const chosen = items({ since }).filter((p) => kinds.includes(p.kind));
+    // One problem seen in several separate runs (more than SAME_MS apart) is one entry here, with all its times.
+    const merged = new Map();
+    for (const p of items({ since }).filter((q) => kinds.includes(q.kind))) {
+      const k = `${p.kind}|${p.source}|${p.title}`;
+      const had = merged.get(k);
+      if (!had) { merged.set(k, { ...p, runs: 1 }); continue; }
+      had.count += p.count;
+      had.runs += 1;
+      had.firstAt = Math.min(had.firstAt, p.firstAt);
+      if (p.lastAt > had.lastAt) { had.lastAt = p.lastAt; if (p.detail) had.detail = p.detail; }
+      if (!had.where && p.where) had.where = p.where;
+      had.asks = [...new Set([...had.asks, ...p.asks])].slice(-5);
+    }
+    const chosen = [...merged.values()];
     const info = appInfo() || {};
     const iso = (ms) => new Date(ms).toISOString().replace('T', ' ').slice(0, 19);
     const counts = summary({ since });
@@ -279,7 +296,7 @@ function createProblems({ dir, now = () => Date.now(), appInfo = () => ({}) } = 
       out.push('', `## ${titles[kind]} (${group.length})`);
       group.forEach((p, i) => {
         out.push('', `### ${i + 1}. [${p.source}] ${p.title}`);
-        out.push(`- Times: ${p.count}; first ${iso(p.firstAt)}, last ${iso(p.lastAt)} UTC`);
+        out.push(`- Times: ${p.count}${p.runs > 1 ? ` (in ${p.runs} separate stretches)` : ''}; first ${iso(p.firstAt)}, last ${iso(p.lastAt)} UTC`);
         out.push(`- Where: ${p.where || `${p.source} (no place in the code was given)`}`);
         for (const ask of p.asks) out.push(`- Asked: "${ask.replace(/\n/g, ' ')}"`);
         out.push(`- Why: ${p.why}`);

@@ -138,7 +138,7 @@ Still `partial`: the `memory:*` channels (checked inside the memory service), `c
 | `clipboard-actions:set` | invoke | main.js:799 | Turn clipboard quick actions on / off (starts the 800 ms poll) | yes (boolean only) | settings (clipboard watcher) |
 | `clipboard-read` | invoke | main/ipc/system-handlers.js:608 | Read clipboard text, HTML and image | yes (no args) | reads clipboard |
 | `clipboard-write` | invoke | main/ipc/system-handlers.js:620 | Write text / HTML / image to the clipboard | yes (channel-checks.js clipboardArgs: strings, 10 MB caps, image must be a data:image URL) | writes clipboard |
-| `pick-and-read-files` | invoke | main/ipc/system-handlers.js:582 | Native file picker (chat box): the chosen files' paths, and the bytes of pictures only | yes (user picks) | reads files |
+| `pick-and-read-files` | invoke | main/ipc/system-handlers.js:582 | Native file picker (chat box): the chosen files' paths, and the bytes of pictures only (`more: true`, plan I11: also csv, tsv, xlsx, pptx, m4a, ogg) | yes (user picks) | reads files |
 | `send-notification` | invoke | main/ipc/system-handlers.js:643 | Desktop notification | yes (channel-checks.js notificationArgs: strings, title cut to 256 and body to 4000; icon path checked by fs-policy) | UI only |
 | `visual-hub-capture` | invoke | main/ipc/system-handlers.js:434 | Screenshot a rectangle of the calling window | yes (channel-checks.js captureRect: four finite numbers in range) | screen capture (own window) |
 | `visual-hub-capture-page` | invoke | main/ipc/system-handlers.js:463 | Render model-written HTML offscreen (no network) and save a PNG | yes (channel-checks.js capturePageArgs: html 1.5 MB, numbers, title; isolated partition; sizes clamped in the service) | writes files |

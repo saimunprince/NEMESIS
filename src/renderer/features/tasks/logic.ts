@@ -1,4 +1,4 @@
-import type { MessageKey } from '../../i18n';
+import { t, type MessageKey } from '../../i18n';
 import type { IpcClient } from '../../services/ipc';
 import type { TaskCommand, TaskSummary } from '../../types/ipc';
 import { deskFor, isDeskJob } from '../../services/workDesk';
@@ -37,9 +37,13 @@ export const STATUS_LABEL: Record<string, MessageKey> = {
   stopped: 'task.cancelled',
 };
 
+/** Plan I13 (jarvis_voice/tasks/runner.py): why a task paused at its own token or cost limit. */
+const LIMIT_LINE: Record<string, MessageKey> = { budget_tokens: 'task.limitTokens', budget_cost: 'task.limitCost' };
+
 /** The one line under the goal: the question, the progress, or how it ended. */
 export function taskLine(task: TaskSummary): string {
   if (task.status === 'needs_input') return task.question || '';
+  if (task.status === 'paused' && task.reason && LIMIT_LINE[task.reason]) return t(LIMIT_LINE[task.reason]);
   if (OPEN_STATES.has(task.status)) return task.progress || '';
   return task.result || task.reason || '';
 }

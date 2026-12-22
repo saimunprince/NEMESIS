@@ -2408,7 +2408,7 @@ app.whenReady().then(async () => {
   nativeTheme.themeSource = 'dark';
   // Async safeStorage (Electron 45): decrypt the key files once, before anything reads a key.
   try {
-    const ks = await keyStore.init(USER_DATA, { log: console });
+    const ks = await keyStore.init(USER_DATA, { log: console, subdirs: ['identity'] });
     console.log(`[Main] key store: ${ks.ok ? `async, ${ks.loaded} file(s), encryption ${ks.available ? 'on' : 'OFF'}` : ks.reason}`);
   } catch (err) { console.warn('[Main] key store init:', err?.message || err); }
   quiet.launch = !SMOKE && (isQuietLaunch(process.argv, { simulate: process.env.JARVIS_SIMULATE_STARTUP }) || Boolean(LAUNCH_REMINDER_ID));

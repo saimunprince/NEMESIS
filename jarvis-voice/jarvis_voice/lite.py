@@ -52,8 +52,11 @@ LITE_RULE = (
 
 def _keep_servers() -> tuple[str, ...]:
     from jarvis_voice.agent_words import APP_MEMORY_SERVER, LIFE_SERVER, MCP_SERVER, PHONE_SERVER
+    from jarvis_voice.attached import SERVER as ATTACHED_SERVER
 
-    return (MCP_SERVER, LIFE_SERVER, PHONE_SERVER, APP_MEMORY_SERVER)
+    # Plan I11: read_attached_file only reads files they attached; it is there only while its switch is on
+    # (agent.py `_options`), and the message's note names it (attached.note_for).
+    return (MCP_SERVER, LIFE_SERVER, PHONE_SERVER, APP_MEMORY_SERVER, ATTACHED_SERVER)
 
 
 def builtin_tools(names: list[str]) -> list[str]:
@@ -94,7 +97,7 @@ def apply(config: Any) -> Any:
 
 
 def servers(found: dict[str, Any]) -> dict[str, Any]:
-    """The MCP servers Lite mode keeps: the app's tools, the name tool, phone messages, the desk's memory."""
+    """The MCP servers Lite mode keeps: the app's tools, the name tool, phone messages, the desk's memory, attached files (I11)."""
     keep = _keep_servers()
     kept = {name: server for name, server in found.items() if name in keep}
     if len(kept) != len(found):

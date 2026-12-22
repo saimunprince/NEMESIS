@@ -167,8 +167,15 @@ class TaskStore:
         self, agent: str, goal: str, minutes: int, rounds: int, *,
         priority: str = "normal", deadline: str = "", workspace: str = "", tool_calls: int = 0,
         workspace_id: str = "", depends_on: list[str] | None = None, role: str = "",
+        tokens: int = 0, cost_usd: float = 0.0,
     ) -> dict[str, Any]:
         now = time.time()
+        budget: dict[str, Any] = {"minutes": clamp_minutes(minutes, 30), "rounds": max(1, min(MAX_ROUNDS, int(rounds)))}
+        # Plan I13: a token / cost limit, only when one is set (runner.py `limits_of`).
+        if int(tokens or 0) > 0:
+            budget["tokens"] = int(tokens)
+        if float(cost_usd or 0) > 0:
+            budget["cost_usd"] = round(float(cost_usd), 6)
         with self._lock:
             while True:
                 task_id = f"t-{uuid.uuid4().hex[:8]}"
@@ -182,7 +189,7 @@ class TaskStore:
                 "created": now,
                 "updated": now,
                 "rounds_done": 0,
-                "budget": {"minutes": clamp_minutes(minutes, 30), "rounds": max(1, min(MAX_ROUNDS, int(rounds)))},
+                "budget": budget,
                 "attempts": 0,
                 "notes": [],
                 "result": "",
