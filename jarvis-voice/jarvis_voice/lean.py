@@ -359,6 +359,11 @@ def probe_context(url: str, model: str, *, timeout: float = PROBE_TIMEOUT_SECS) 
     try:
         show = _get_json(f"{base}/api/show", {"model": model}, timeout)
         note_reach(base, True)
+        # F9 (sight.py): the same answer says whether the model can see pictures.
+        from jarvis_voice import sight
+
+        if sight.learn(base, model, show.get("capabilities") if isinstance(show, dict) else None) is False:
+            logger.info(f"Lean: the Ollama server reports {model} cannot see pictures — no screenshot tools for it unless the user marks it able")
     except Exception as error:  # noqa: BLE001 — a probe never stops a session
         if no_answer(error):
             note_reach(base, False, _why(error))

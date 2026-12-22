@@ -43,6 +43,11 @@ class ToolGateMixin:
         if self._memory_save(name, args):
             self._memory_saved = True
             kinds = kinds | {honesty.MEMORY, honesty.TODO, honesty.REMINDER}
+        if not kinds and tool_id and verify_done.screen_effect_call(name, args):
+            # A screen Enter: watched like a click, so one that changed nothing holds back a claim of done
+            # work (verify_done UNCHANGED). It never makes a claim true itself (its check says NONE).
+            self._claim_tools[tool_id] = frozenset({honesty.OPENED})
+            self._claim_calls[tool_id] = (name, dict(args), frozenset({honesty.OPENED}))
         if kinds:
             if tool_id:
                 self._claim_tools[tool_id] = kinds  # made true when its result comes back fine

@@ -83,6 +83,7 @@ from jarvis_voice import connectors
 from jarvis_voice import hold_line
 from jarvis_voice import boards
 from jarvis_voice import chrome
+from jarvis_voice import key_gate
 from jarvis_voice import verify_done
 from jarvis_voice import notes
 from jarvis_voice import self_state
@@ -273,6 +274,11 @@ INTERRUPT_WAIT_SECS = 5.0
 NO_OUTPUT_SECS = 90.0
 # After giving up: how long the CLI gets to stop (interrupt) before its process is replaced.
 GIVE_UP_WAIT_SECS = 8.0
+# F9 (`_reread_once`): with the line asked again after the Ollama server could not read the reply.
+REREAD_NOTE = (
+    "(Engine note: the model server could not read your last reply, so nothing of it reached them. Answer this "
+    "again. Call tools only through the tool interface, never by writing tool-call markup or XML as text.)"
+)
 # Plan R19: the user's own notes folder (notes.py).
 NOTES_SERVER = notes.SERVER
 # Moqa (Floor / Awareness) aaya aur dimagh abhi uth raha hai: itni der intezar.
@@ -347,7 +353,8 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
         # Calls handed back with SPEAK_FIRST and not called again yet: (name, args).
         self._handed_back: list[tuple[str, dict[str, Any]]] = []
         self._speak_retried = False  # this user turn already got its one engine retry note
-        self._turn_line = ""         # the user's own words for this turn (REMEMBER_ASK)
+        self._reread = False         # F9: this line was already asked again after Ollama could not read the reply
+        self._turn_line = ""       # the user's own words for this turn (REMEMBER_ASK)
         self._memory_saved = False   # a memory save ran in this turn
         self._typed_recall: tuple[str, str] | None = None  # lean: a recall typed as text, looked up (query, result)
         self._lean_claimed = False   # lean: the reply said it saved (lean.SAVE_CLAIM) — _save_from_line
@@ -823,6 +830,7 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
         # Aakhri paigham yaad: resume nakaam ho to nayi notebook par yehi dobara jata hai.
         self._last_query = text
         self._tried = {self._config.rung}
+        self._reread = False
         self._arm_watchdog()
         await client.query(text)
 
@@ -1364,6 +1372,16 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
                         logger.info(f"Agent: {name} refused — the user did not confirm the purchase / sign-up / send")
                         return False, browser.CONFIRM_DECLINED
                     return True, ""
+            if name in key_gate.TOOLS:
+                # FREEFALL_AUDIT F4 (key_gate.py): a key press that closes, sends, deletes, runs, locks, or an
+                # Enter in a chat or mail box, asks in both approvals modes and before the taint gate (Alt+F4
+                # must not get round close_window's question). A yes only lets the gates below decide.
+                question = await key_gate.question(name, args, self._key_language(), self._key_reader())
+                if question:
+                    tainted = taint.audit_label(self._taint)
+                    if not await approval.APPROVALS.ask(question, taint=tainted):
+                        logger.info(f"Agent: {name} refused — the user did not confirm the key press")
+                        return False, key_gate.DECLINED
             # Approvals mode (approval.py, owner decision "Full trust + 2 safety"): in full trust (the default)
             # Jarvis's own questions are off; the hard-deny list above and the taint gate below still hold.
             full_trust = approval.full_trust(getattr(self._config, "approvals_mode", approval.FULL_TRUST))
@@ -1486,6 +1504,32 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
             return False
         return True
 
+    async def _reread_once(self, detail: str) -> bool:
+        """F9 (FREEFALL_AUDIT.md): the Ollama server ended the reply because it could not parse the
+        model's own words (its Qwen tool-call parser: "XML syntax error", "tool call parsing failed").
+        The request was fine, so the same line goes to the same brain once more — only when nothing of
+        this turn was said or run yet (the ladder's rule: nothing is ever done twice), and never while
+        the emergency stop holds. True = asked again; the turn goes on."""
+        from jarvis_voice.hands import stop_latched
+        from jarvis_voice.model_traits import unreadable_reply
+
+        client = self._client
+        if (
+            self._reread or client is None or self._closed or not self._last_query
+            or self._spoke or self._turn_spoken or self._used_tools
+            or not ollama_base(self._config.env) or not unreadable_reply(detail) or stop_latched()
+        ):
+            return False
+        self._reread = True
+        logger.warning(f"Agent: the Ollama server could not read the model's reply ({_clip(detail, 160)}) — asking the same line once more")
+        self._arm_watchdog()
+        try:
+            await client.query(f"{self._last_query}\n\n{REREAD_NOTE}")
+        except Exception as error:  # noqa: BLE001
+            logger.error(f"Agent: the line could not be asked again: {error}")
+            return False
+        return True
+
     def _next_rung(self) -> int | None:
         """The next fallback rung for this line: not tried, not resting, its server not known down."""
         ladder = self._config.ladder
@@ -1561,6 +1605,8 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
             if self._resume_lost(detail) and await self._start_fresh(detail):
                 return
             aborting = (str(getattr(message, "terminal_reason", "") or "").startswith("aborted") or bool(self._drop_until)) and not self._gave_up
+            if not aborting and not self._error_told and await self._reread_once(detail):
+                return
             if not aborting and not self._error_told and await self._fall_back(
                 brain_ladder.classify(None, getattr(message, "api_error_status", None), detail), detail
             ):
@@ -1971,6 +2017,21 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
         text = lean.notice(self._config.language, speaks_bangla(line))
         logger.info("Agent: lean mode notice shown")
         await self._emit("thinking", {"text": text})
+
+    def _key_reader(self) -> Callable[[], Any]:
+        """key_gate.py reads the desk the screen hands use (desk.py); no screen tools here = no key can be
+        pressed, so nothing is read."""
+        reads = getattr(getattr(self._screen, "_hands", None), "reads", None)
+        if reads is None:
+            return lambda: key_gate.NOWHERE
+        return lambda: key_gate.read_place(reads)
+
+    def _key_language(self) -> str:
+        """key_gate.py's question in their language: the app's Language switch, else the words of this turn."""
+        language = getattr(self._config, "language", "auto")
+        if language == "bn" or (language != "en" and speaks_bangla(getattr(self, "_turn_line", "") or "")):
+            return "bn"
+        return "en"
 
     def _lean_keep_reply(self) -> None:
         """Turn done: the spoken reply goes into the session's own record of the talk."""

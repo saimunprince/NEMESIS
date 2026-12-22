@@ -126,6 +126,20 @@ between_ms = 120
 # User bolna shuru kare to haath thehar jate hain (naya click / tehreer nahi).
 # Wo chup ho to itni der (ms) aur: us ka jumla is dauran dimagh tak pohnchta hai.
 hold_after_ms = 1000
+# Freefall audit wave F1 (docs/FREEFALL_AUDIT.md; first values). input_watch: their own key,
+# click or wheel during screen work stops it too (listen-only hooks while screen work runs;
+# which key is never read); the brain hears it after takeover_idle_ms of quiet. Off until tried
+# by hand. modifier_guard: nothing is sent while they hold Shift / Ctrl / Alt / Win. window_lock:
+# typing stops when another window comes to the front part way. type_char_by_char: one character
+# per input call, type_gap_ms apart (slower; off). type_read_back: after typing, say whether the
+# text is in the box (lengths only, never the text; off).
+input_watch = false
+takeover_idle_ms = 1500
+modifier_guard = true
+window_lock = true
+type_char_by_char = false
+type_gap_ms = 15
+type_read_back = false
 # UI-TARS: user ki apni OpenRouter key par.
 aim_url = "https://openrouter.ai/api/v1"
 aim_model = "bytedance/ui-tars-1.5-7b"
@@ -140,6 +154,16 @@ quick_quiet_ms = 150
 # plus a small overview, when it already has a picture from this turn. Fewer bytes; not for
 # the grid aim; not tried with a real model yet.
 changed_part = false
+# resolve_wait: find_on_screen / click_text (live_vision) look again for up to 0.6 s / 1.5 s,
+# sooner when the screen changes, before "not found" (a dialog still opening). Off until tried.
+resolve_wait = false
+# unchanged_claims: when the last click or Enter changed nothing on the screen, "done" is not
+# said as done (FREEFALL_AUDIT.md F7). Off: a slow page that changes after the check would be
+# held as "nothing changed" although it worked.
+unchanged_claims = false
+# How the brain gives positions: "auto" picks by the model (Gemini, Qwen3-VL, Qwen3.5, Holo3 on
+# a 0-1000 grid, the rest in pixels); "pixels" or "grid" forces one (FREEFALL_AUDIT.md F9).
+pointing = "auto"
 
 [floor]
 # Baat-cheet ka ehsaas (jarvis_voice/floor.py) — sirf jab dimagh Claude (agent) ho.

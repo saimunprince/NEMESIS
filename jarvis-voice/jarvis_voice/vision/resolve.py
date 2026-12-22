@@ -20,16 +20,41 @@ The cloud pointing model (aim.py, UI-TARS) is never used here.
 `find_again()` is the re-find right before a click: the same control or text, from the same
 source, still there, in the same place (within a few pixels), and still the only good fit.
 
+Three more rules (freefall audit, wave F1 item F6):
+
+  ordinals    "the second result", "the last link", "third button", "দ্বিতীয় লিংক", "second ta":
+              when no control is itself named that, the good fits of one kind are counted in
+              reading order (rows of 8 pixels, then left to right) and that one is picked. Two
+              kinds with as many fits each are ambiguous: the caller asks. With a name, only exact
+              fits of it are counted. "result" / "item" never count links (a page's menu links
+              would be counted too). When the window had more controls than were read
+              (uia.Snapshot.truncated), a count is ambiguous, never a pick.
+  open layer  a control inside an open menu or a dialog of the window in front (uia.Element.layer)
+              wins a tie with controls behind it, and an ordinal counts inside that layer only.
+              Two tied in the layer are still ambiguous: nothing is ever picked by position alone
+              (freefall's own tie-break picks the higher one and clicks; that part is not taken).
+  waiting     with `wait_s`, a lookup that found nothing is tried again every POLL_S, sooner when
+              `pause` says the screen changed, until the time is up: a control that is about to
+              appear (a dialog opening) is found instead of an immediate "not found".
+
 Names and text come from the screen: they are untrusted, cleaned to one line and cut before
 anything shows them. Every threshold below is a first value, not tuned on real screens yet.
 
 The ranking is pure and tested with fake UI Automation trees and fake OCR results
-(tests/test_vision_resolve.py). All of this file is original code written for this project.
+(tests/test_vision_resolve.py).
+
+Parts adapted from freefall (https://github.com/walidboulanouar/freefall, commit 67d3757), MIT License,
+Copyright (c) 2026 Freefall contributors: the ordinal words and the counting of ordinals (most common
+kind among the good fits, reading order by rows of 8 pixels) from src/freefall/live/resolve.py
+match_ax, and the retry-every-0.25-s shape of its find / _wait_for_retry (docs/SOURCE_PROVENANCE.md).
+The rest of this file is original code written for this project.
 """
 
 from __future__ import annotations
 
 import re
+import time
+import unicodedata
 from dataclasses import dataclass, field
 from difflib import SequenceMatcher
 from typing import Any, Awaitable, Callable, Sequence
@@ -77,6 +102,52 @@ SCOPE_NOTE = ("Only the window in front's controls were checked: UI Automation f
               "elsewhere on the screen was not read (another window may show the same name).")
 ROLE_NOTE = ("A kind of control was asked for, and only UI Automation knows kinds: the text on the screen (OCR) "
              "was not read.")
+LAYER_NOTE = ("An open menu or dialog was searched first: the fit inside it was taken over an equally good one "
+              "behind it.")
+
+# ── Ordinals (freefall live/resolve.py ORDINALS, plus Bangla and Banglish) ───
+
+ORDINALS: dict[str, int] = {
+    "first": 1, "1st": 1, "second": 2, "2nd": 2, "third": 3, "3rd": 3, "fourth": 4, "4th": 4,
+    "fifth": 5, "5th": 5, "sixth": 6, "6th": 6, "seventh": 7, "7th": 7, "eighth": 8, "8th": 8,
+    "ninth": 9, "9th": 9, "tenth": 10, "10th": 10, "last": -1,
+    # Bangla (compared after NFC, so both spellings of য় match)
+    "প্রথম": 1, "দ্বিতীয়": 2, "তৃতীয়": 3, "চতুর্থ": 4, "পঞ্চম": 5, "ষষ্ঠ": 6, "সপ্তম": 7,
+    "অষ্টম": 8, "নবম": 9, "দশম": 10, "শেষ": -1, "শেষের": -1,
+    "১ম": 1, "২য়": 2, "৩য়": 3, "৪র্থ": 4, "৫ম": 5,
+    # Banglish
+    "prothom": 1, "pratham": 1, "ditiyo": 2, "dwitiyo": 2, "dwitio": 2, "tritiyo": 3, "tritio": 3,
+    "choturtho": 4, "ponchom": 5, "shesh": -1, "sesh": -1, "shesher": -1, "sesher": -1,
+}
+# A counter word after an ordinal ("second ta", "দ্বিতীয়টা"): dropped.
+_COUNTERS = ("টার", "টা", "টি")
+_FILLER = frozenset({"the", "a", "an", "one", "ta", "ti", "tar", "টা", "টি", "টার", "number", "no"})
+# Kinds named in the query ("the third button") -> uia.ROLE_WORDS keys; "result" / "item" mean any
+# kind of list entry (the most common one among the fits is counted).
+_ROLE_NOUNS: dict[str, str] = {
+    "button": "button", "buttons": "button", "বাটন": "button",
+    "link": "link", "links": "link", "লিংক": "link", "লিঙ্ক": "link",
+    "tab": "tab", "tabs": "tab", "ট্যাব": "tab",
+    "checkbox": "checkbox", "checkboxes": "checkbox",
+    "field": "field", "fields": "field",
+    "menu": "menu item", "মেনু": "menu item",
+}
+# Links are not list entries here: on a web page they include the header and menu links ("Images",
+# "News"), so "the second result" would count its way onto those. Links are counted only when
+# "link" is said.
+ENTRY_ROLES = frozenset({"ListItem", "DataItem", "TreeItem", "MenuItem"})
+ENTRY_NOTE = ("Links are not counted as results or items (a page's header and menu links would be counted too): "
+              "give the result's name, or ask which one they mean.")
+# The window had more controls than are read (uia.MAX_ELEMENTS; the walk keeps the shallow ones), so
+# a count over what was read may be off: the deep ones dropped can sit anywhere in reading order.
+CUT_NOTE = ("Not every control of this window was read (it has more than {limit}), so the {word} cannot be "
+            "counted surely. Ask which one they mean, or use its name.")
+_ENTRY_NOUNS = frozenset({"result", "results", "item", "items", "entry", "entries", "option", "options", "row", "rows",
+                          "রেজাল্ট", "ফলাফল", "আইটেম"})
+# Reading order: rows of this many pixels, then left to right (freefall: y / 8). First value.
+ROW_PX = 8
+# Waiting for a control that is about to appear: a new lookup this often (freefall AX_POLL_S). First value.
+POLL_S = 0.25
 
 
 def norm(text: Any) -> str:
@@ -140,6 +211,7 @@ class Candidate:
     enabled: bool = True
     precise: bool = True           # False: the box is a whole line, not the words themselves
     element: Any = field(default=None, compare=False, repr=False)   # the uia.Element (UI Automation only)
+    layer: bool = False            # inside an open menu or dialog of the window in front (uia.Element.layer)
 
     def center(self) -> tuple[int, int]:
         left, top, right, bottom = self.rect
@@ -206,8 +278,19 @@ def uia_candidates(snap: uia.Snapshot | None, query: Any, role: Any = None) -> l
         if fit <= 0:
             continue
         out.append(Candidate(UIA, clean(element.name, 200), tuple(element.rect), fit, title, element.role,
-                             snap.window or None, bool(element.enabled), True, element))
+                             snap.window or None, bool(element.enabled), True, element,
+                             bool(getattr(element, "layer", False))))
     return out
+
+
+def role_candidates(snap: uia.Snapshot | None, roles: frozenset[str]) -> list[Candidate]:
+    """Every control of these kinds in the window in front ("the second link": no name was given)."""
+    if snap is None or not snap.elements or not roles:
+        return []
+    title = clean(snap.window_title, 80) or "the window in front"
+    return [Candidate(UIA, clean(element.name, 200), tuple(element.rect), EXACT, title, element.role, snap.window or None,
+                      bool(element.enabled), True, element, bool(getattr(element, "layer", False)))
+            for element in snap.elements if element.role in roles]
 
 
 def _union(boxes: Sequence[Rect]) -> Rect:
@@ -314,6 +397,121 @@ def verdict(ranked: Sequence[Candidate]) -> str:
     return ONE
 
 
+def with_layer_first(ranked: Sequence[Candidate], status: str) -> tuple[list[Candidate], str, str]:
+    """An open menu or dialog first: when the best fits tie and exactly one of them is inside an open
+    layer, that one is the verdict (it is on top; the one behind is covered). Otherwise unchanged:
+    two tied in the layer, or none in it, stay ambiguous. Returns (ranked, status, note or "")."""
+    ranked = list(ranked)
+    if status != AMBIGUOUS or not ranked:
+        return ranked, status, ""
+    tied = [c for c in ranked if ranked[0].confidence - c.confidence < AMBIGUITY_GAP]
+    layered = [c for c in tied if c.layer]
+    if len(layered) != 1 or len(tied) < 2:
+        return ranked, status, ""
+    winner = layered[0]
+    return [winner, *[c for c in ranked if c is not winner]], ONE, LAYER_NOTE
+
+
+# ── Ordinals (pure) ─────────────────────────────────────────────────────────
+
+
+def _nfc(text: Any) -> str:
+    return unicodedata.normalize("NFC", str(text or ""))
+
+
+_ORDINALS_NFC = {_nfc(word): index for word, index in ORDINALS.items()}
+_COUNTERS_NFC = tuple(_nfc(c) for c in _COUNTERS)
+_FILLER_NFC = frozenset(_nfc(w) for w in _FILLER)
+_ROLE_NOUNS_NFC = {_nfc(w): kind for w, kind in _ROLE_NOUNS.items()}
+_ENTRY_NOUNS_NFC = frozenset(_nfc(w) for w in _ENTRY_NOUNS)
+
+
+@dataclass(frozen=True)
+class Ordinal:
+    index: int                        # 1 = the first, -1 = the last
+    word: str                         # the ordinal as said ("second")
+    rest: str                         # the query without the ordinal, filler and kind words ("" = none)
+    roles: frozenset[str] | None      # the kinds named in the query; None = none named
+
+
+def ordinal(query: Any) -> Ordinal | None:
+    """The ordinal in a query: "the second result" -> 2 of any list entry, "the last link" -> -1 of the
+    links, "second Reply" -> 2 of the controls named Reply. None when there is none."""
+    found: tuple[int, str] | None = None
+    rest: list[str] = []
+    roles: frozenset[str] | None = None
+    for token in (_nfc(w) for w in words(query)):
+        if found is None:
+            bare = next((token[:-len(c)] for c in _COUNTERS_NFC if token.endswith(c) and token[:-len(c)] in _ORDINALS_NFC), token)
+            if bare in _ORDINALS_NFC:
+                found = (_ORDINALS_NFC[bare], bare)
+                continue
+        if token in _FILLER_NFC:
+            continue
+        if token in _ROLE_NOUNS_NFC:
+            roles = (roles or frozenset()) | (uia.roles_for(_ROLE_NOUNS_NFC[token]) or frozenset())
+            continue
+        if token in _ENTRY_NOUNS_NFC:
+            roles = (roles or frozenset()) | ENTRY_ROLES
+            continue
+        rest.append(token)
+    if found is None:
+        return None
+    return Ordinal(found[0], found[1], " ".join(rest), roles)
+
+
+def _reading_order(candidate: Candidate) -> tuple[int, int]:
+    return round(candidate.rect[1] / ROW_PX), candidate.rect[0]
+
+
+def count(pick: Ordinal, found: Sequence[Candidate], *, kind_named: bool,
+          truncated: bool = False) -> tuple[list[Candidate], str, str]:
+    """The ordinal's pick among the good fits. Returns (candidates, status, note).
+
+    When a name is given ("second Reply", "the second Delete button") only exact fits of the name
+    are counted, kind named or not: "first name" never counts its way to a box called "Last name",
+    and "Delete all" is never counted as one of the "Delete" buttons. Fits inside an open menu or
+    dialog are counted alone when there are any. Among the rest the most common kind is counted
+    (result rows, not the heading that also says "results"); two kinds with as many fits each are
+    ambiguous. `truncated`: the window's controls were not all read (uia.Snapshot.truncated), so a
+    count over them is ambiguous, never a pick."""
+    floor = EXACT if pick.rest or not kind_named else CLICK_MIN
+    good = [c for c in found if c.confidence >= floor]
+    good = rank(good, limit=max(len(good), 1))        # one thing found twice counts once
+    if not good:
+        return [], NONE, ""
+    notes: list[str] = []
+    layered = [c for c in good if c.layer]
+    if layered and len(layered) < len(good):
+        good = layered
+        notes.append("Counted inside the open menu or dialog only.")
+    counts: dict[tuple[str, str | None], int] = {}
+    for c in good:
+        counts[(c.source, c.role)] = counts.get((c.source, c.role), 0) + 1
+    most = max(counts.values())
+    kinds = [k for k, n in counts.items() if n == most]
+    if len(kinds) > 1:
+        notes.append(f"The {pick.word} cannot be counted: as many controls of different kinds fit. Ask which kind they mean.")
+        return rank(good), AMBIGUOUS, " ".join(notes)
+    group = sorted((c for c in good if (c.source, c.role) == kinds[0]), key=_reading_order)
+    at = len(group) - 1 if pick.index == -1 else pick.index - 1
+    if not 0 <= at < len(group):
+        if truncated and group[0].source == UIA:
+            notes.append(CUT_NOTE.format(limit=uia.MAX_ELEMENTS, word=pick.word))
+            return [], NONE, " ".join(notes)
+        notes.append(f"Only {len(group)} fit{'s' if len(group) != 1 else ''} when counted in reading order: "
+                     f"there is no {pick.word} one.")
+        return [], NONE, " ".join(notes)
+    chosen = group[at]
+    if truncated and chosen.source == UIA:
+        notes.append(CUT_NOTE.format(limit=uia.MAX_ELEMENTS, word=pick.word))
+        return [chosen, *[c for c in group if c is not chosen]][:MAX_CANDIDATES], AMBIGUOUS, " ".join(notes)
+    what = (chosen.role or "control") if chosen.source == UIA else "text"
+    notes.append(f"Counted in reading order (top to bottom, then left to right): the {pick.word} of {len(group)} "
+                 f"that fit ({what}).")
+    return [chosen, *[c for c in group if c is not chosen]][:MAX_CANDIDATES], ONE, " ".join(notes)
+
+
 def check_query(query: Any) -> str:
     text = " ".join(str(query or "").split())
     if not words(text):
@@ -329,18 +527,49 @@ UiaReader = Callable[[], Awaitable[tuple["uia.Snapshot | None", str]]]
 OcrReader = Callable[[], Awaitable[tuple["OcrResult | None", "Area | None", str]]]
 
 
+Pause = Callable[[float], Awaitable[Any]]
+
+
 async def resolve(query: Any, *, read_uia: UiaReader | None, read_ocr: OcrReader | None, role: Any = None,
-                  check: Callable[[], None] | None = None) -> Resolution:
+                  check: Callable[[], None] | None = None, wait_s: float = 0.0, pause: Pause | None = None,
+                  clock: Callable[[], float] = time.monotonic) -> Resolution:
     """Every candidate for `query`, ranked, and the verdict. UI Automation first; OCR only when it
     found nothing good enough.
 
     `read_uia()` -> (snapshot or None, note): the window in front's controls; a note says why none.
     `read_ocr()` -> (OCR result or None, the area read, note).
-    `check()` raises when the work was stopped (between the two reads).
+    `check()` raises when the work was stopped (between the two reads, and after each wait).
 
     With a `role`, OCR is not read: text read off the screen has no kind, so it can never be the
-    "button" (or other kind) that was asked for."""
+    "button" (or other kind) that was asked for.
+
+    With `wait_s` and `pause`, a lookup that found nothing is made again until `wait_s` is used up:
+    `pause(seconds)` waits at most that long and may return sooner (the screen changed)."""
     text = check_query(query)
+    started = clock()
+    tries = 0
+    while True:
+        res = await _resolve_once(text, read_uia, read_ocr, role, check)
+        tries += 1
+        waited = clock() - started
+        if res.status != NONE or wait_s <= 0 or pause is None:
+            if tries > 1:
+                res = _noted(res, f"It was not there at first; it was found after {waited:.1f} s.")
+            return res
+        left = started + wait_s - clock()
+        if left <= 0:
+            return _noted(res, f"Looked again for {wait_s:g} s; it did not appear.") if tries > 1 else res
+        await pause(min(POLL_S, left))
+        if check is not None:
+            check()
+
+
+def _noted(res: Resolution, note: str) -> Resolution:
+    return Resolution(res.query, res.candidates, res.status, (*res.notes, note), res.sources, res.snapshot)
+
+
+async def _resolve_once(text: str, read_uia: UiaReader | None, read_ocr: OcrReader | None, role: Any,
+                        check: Callable[[], None] | None) -> Resolution:
     notes: list[str] = []
     sources: list[str] = []
     found: list[Candidate] = []
@@ -355,12 +584,25 @@ async def resolve(query: Any, *, read_uia: UiaReader | None, read_ocr: OcrReader
             sources.append(UIA)
             used_snap = snap
             found.extend(uia_candidates(snap, text, role))
+    # An ordinal ("the second result") is counted only when no control is itself named that ("First name").
+    pick = ordinal(text)
+    counting = pick is not None and not any(c.confidence >= CLICK_MIN for c in found)
+    asked_roles = uia.roles_for(role)
+    named_roles = asked_roles if asked_roles is not None else (pick.roles if pick is not None else None)
+    lookup = text
+    if counting and pick is not None:
+        lookup = pick.rest
+        if lookup:
+            found = [c for c in uia_candidates(used_snap, lookup, None) if named_roles is None or c.role in named_roles]
+        else:
+            found = role_candidates(used_snap, named_roles or frozenset())
+    kind_asked = asked_roles is not None or (counting and named_roles is not None)
     enough = any(c.source == UIA and c.confidence >= UIA_ENOUGH for c in found)
     if read_ocr is not None and enough:
         notes.append(SCOPE_NOTE)
-    elif read_ocr is not None and uia.roles_for(role) is not None:
+    elif read_ocr is not None and kind_asked:
         notes.append(ROLE_NOTE)
-    elif read_ocr is not None:
+    elif read_ocr is not None and lookup:
         result, area, note = await read_ocr()
         if check is not None:
             check()
@@ -368,9 +610,24 @@ async def resolve(query: Any, *, read_uia: UiaReader | None, read_ocr: OcrReader
             notes.append(note)
         if result is not None and area is not None:
             sources.append(OCR)
-            found.extend(ocr_candidates(result, area, text))
+            found.extend(ocr_candidates(result, area, lookup))
+    if counting and pick is not None:
+        if not lookup and named_roles is None:
+            notes.append(f'"{clean(pick.word)}" of what: give the kind of control ("the {clean(pick.word)} link") or its name.')
+            return Resolution(text, (), NONE, tuple(notes), tuple(sources), used_snap)
+        picked, status, note = count(pick, found, kind_named=named_roles is not None,
+                                     truncated=bool(getattr(used_snap, "truncated", False)))
+        if note:
+            notes.append(note)
+        if status == NONE and not lookup and named_roles == ENTRY_ROLES and used_snap is not None \
+                and any(e.role == "Hyperlink" for e in used_snap.elements):
+            notes.append(ENTRY_NOTE)
+        return Resolution(text, tuple(picked), status, tuple(notes), tuple(sources), used_snap)
     ranked = rank(found)
-    return Resolution(text, tuple(ranked), verdict(ranked), tuple(notes), tuple(sources), used_snap)
+    ranked, status, note = with_layer_first(ranked, verdict(ranked))
+    if note:
+        notes.append(note)
+    return Resolution(text, tuple(ranked), status, tuple(notes), tuple(sources), used_snap)
 
 
 def find_again(before: Candidate, again: Resolution, move_px: int = MOVE_PX) -> tuple[Candidate | None, str | None]:

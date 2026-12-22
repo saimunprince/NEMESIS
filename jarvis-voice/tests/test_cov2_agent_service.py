@@ -140,6 +140,28 @@ class PhraseTests(unittest.TestCase):
         for text in ("", None, "find a picture of a stop sign", "don't stop", "stop the music and open notepad", "cancel my 3 pm meeting", "thamo na"):
             self.assertFalse(is_stop_request(text), text)
 
+    def test_a_stop_said_twice_or_three_times_is_still_a_stop(self) -> None:
+        # freefall F10: under stress people repeat it.
+        for text in ("stop stop", "Stop, stop!", "stop stop stop", "থামো থামো", "thamo thamo", "cancel, cancel", "please stop stop"):
+            self.assertTrue(is_stop_request(text), text)
+
+    def test_precomposed_and_decomposed_bangla_both_match(self) -> None:
+        # ড় as one code point (U+09DC, what many keyboards and transcribers write) or as ড + nukta (U+09A1 U+09BC).
+        for text in ("দাঁ\u09dcাও", "দাঁ\u09a1\u09bcাও", "ছে\u09dcে দাও", "ছে\u09a1\u09bcে দাও", "ছা\u09dcো", "থা\u200cমো"):
+            self.assertTrue(is_stop_request(text), ascii(text))
+
+    def test_more_bangla_banglish_and_hindi_stop_forms(self) -> None:
+        for text in (
+            "never mind", "nevermind", "abort", "halt", "cancel everything", "stop koro", "cancel koren", "thamen",
+            "thamo to", "chhere dao", "baad dao", "dara", "ruko", "ruk jao", "bas karo",
+            "থামেন", "থামো তো", "বন্ধ করেন", "বাদ দে", "স্টপ করো", "ক্যানসেল করো", "দাঁড়া", "रुको", "रुक जाओ", "بس کرو",
+        ):
+            self.assertTrue(is_stop_request(text), text)
+
+    def test_a_whole_line_about_stopping_something_else_is_still_not_a_stop(self) -> None:
+        for text in ("don't stop the music", "stop stop the music", "never mind the music, open notepad", "ruko mat", "bas karo aur notepad kholo", "থামাও"):
+            self.assertFalse(is_stop_request(text), text)
+
     def test_short_nods_are_backchannel(self) -> None:
         for text in ("ok", "Okay.", "hmm", "achha", "thik ache", "yes yes", "ok, good, nice", "হ্যাঁ", "ঠিক আছে", "Right!"):
             self.assertTrue(is_backchannel(text), text)
@@ -307,6 +329,31 @@ class RunningWorkTests(ServiceCase):
         await self.hear("Stop it.")
         self.assertEqual([call[0] for call in self.brain.calls if call[0] in ("interrupt", "say")], ["interrupt", "say"])
         self.assertEqual(self.brain.named("say")[0], ("say", "Stop it.", "", False))
+
+    async def test_a_repeated_stop_reaches_a_running_job_that_is_not_on_screen(self) -> None:
+        # The audit's case (freefall F10): a PowerShell-style job, not screen work, and "stop stop".
+        await self.make()
+        self.brain.working = self.brain.doing_work = True
+        await self.hear("stop stop")
+        self.assertEqual([call[0] for call in self.brain.calls if call[0] in ("interrupt", "say")], ["interrupt", "say"])
+
+    async def test_a_stop_during_work_never_goes_to_the_quick_command_matcher(self) -> None:
+        class TakesEverything(Bridge):
+            def __init__(self) -> None:
+                super().__init__()
+                self.lines: list[str] = []
+
+            async def call(self, tool, args=None, **_kwargs):
+                if tool == agent_service.QUICK_TOOL:
+                    self.lines.append(str((args or {}).get("line")))
+                return {"ok": True, "text": "Done."}
+
+        bridge = TakesEverything()
+        await self.make(bridge=bridge)
+        self.brain.working = self.brain.doing_work = True
+        await self.hear("stop")
+        self.assertEqual(bridge.lines, [])
+        self.assertEqual(len(self.brain.named("interrupt")), 1)
 
     async def test_stop_during_screen_work_tells_the_brain_it_was_cut_mid_way(self) -> None:
         await self.make()

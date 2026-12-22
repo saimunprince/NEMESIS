@@ -79,7 +79,9 @@ const WHY = {
 
 // A command starts the text, or follows a pipe / semicolon / bracket, or a shell launcher.
 // Without this the "del" inside "model" would count as a delete.
-const AT_COMMAND = /(?:^|[;|&({\n]\s*|\b(?:cmd(?:\.exe)?\s*\/[ck]|powershell(?:\.exe)?|pwsh(?:\.exe)?|bash(?:\.exe)?|sh|zsh|wsl(?:\.exe)?)\s+(?:-\w+\s+)*["']?\s*|\bxargs\s+(?:-\S+\s+)*|-exec\s+|\b(?:sudo|doas|pkexec|nohup|time|nice|ionice|exec|command|builtin|stdbuf|setsid)\s+(?:-{1,2}[\w-]+(?:[= ]\S+)?\s+)*|\benv\s+(?:-\S+\s+|\w+=\S*\s+)*)/;
+// `(?:["']\s*)?`, not `["']?\s*`: two whitespace runs side by side made a long run of spaces after
+// "powershell" cost seconds (quadratic); the same change as safety.py's _AT_COMMAND (FREEFALL_AUDIT F4).
+const AT_COMMAND = /(?:^|[;|&({\n]\s*|\b(?:cmd(?:\.exe)?\s*\/[ck]|powershell(?:\.exe)?|pwsh(?:\.exe)?|bash(?:\.exe)?|sh|zsh|wsl(?:\.exe)?)\s+(?:-\w+\s+)*(?:["']\s*)?|\bxargs\s+(?:-\S+\s+)*|-exec\s+|\b(?:sudo|doas|pkexec|nohup|time|nice|ionice|exec|command|builtin|stdbuf|setsid)\s+(?:-{1,2}[\w-]+(?:[= ]\S+)?\s+)*|\benv\s+(?:-\S+\s+|\w+=\S*\s+)*)/;
 
 const DELETE = rx('i',
   AT_COMMAND, /(remove-item|rm|ri|del|erase|rd|rmdir|clear-content|clear-recyclebin|remove-itemproperty)(?![\w-])/,

@@ -23,7 +23,7 @@ from google import genai
 from google.genai import errors as genai_errors
 from google.genai import types as genai_types
 
-from jarvis_voice import model_catalog
+from jarvis_voice import model_catalog, sight
 from jarvis_voice.config import _MODEL_ID, ConfigError, Ears, Voice, ollama_url, openrouter_claude
 from jarvis_voice.tts_gemini import classify_google_error
 
@@ -226,6 +226,7 @@ async def _ollama_models(url: str) -> dict[str, Any]:
         if not name or not _MODEL_ID.fullmatch(name):
             continue
         capabilities = item.get("capabilities")
+        sight.learn(base, name, capabilities)  # F9: whether it can see pictures, when the server lists that here
         if isinstance(capabilities, list) and ("tools" not in capabilities or "embedding" in capabilities):
             continue
         details = item.get("details") if isinstance(item.get("details"), dict) else {}

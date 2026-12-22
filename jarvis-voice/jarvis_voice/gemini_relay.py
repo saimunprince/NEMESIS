@@ -53,6 +53,7 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from loguru import logger
 
 from jarvis_voice import pseudo_calls, tool_picker
+from jarvis_voice.model_traits import thinking_refused
 
 # Pul ka raasta engine ke server par: CLI isay ANTHROPIC_BASE_URL samajhta hai aur
 # aage khud "/v1/messages" lagata hai.
@@ -213,6 +214,7 @@ def forget_all() -> None:
     _routes.clear()
     _tickets.clear()
     _calls.clear()
+    _no_thinking.clear()
 
 
 def thinking_level(route: Route) -> str:
@@ -1048,6 +1050,23 @@ def _rest(route: Route, model: str, error: GoogleError) -> None:
     _resting[(route.key, model)] = time.monotonic() + secs
 
 
+# F9 (FREEFALL_AUDIT.md): models that refused `thinkingConfig` with a 400 and then answered without it.
+# In this process only; a new engine asks again once.
+_no_thinking: set[str] = set()
+
+
+def _thinks(payload: dict[str, Any]) -> bool:
+    return isinstance(payload.get("generationConfig"), dict) and "thinkingConfig" in payload["generationConfig"]
+
+
+def _without_thinking(payload: dict[str, Any]) -> dict[str, Any]:
+    """The same request with no thinking setting (the caller's payload is left as it is)."""
+    if not _thinks(payload):
+        return payload
+    generation = {key: value for key, value in payload["generationConfig"].items() if key != "thinkingConfig"}
+    return {**payload, "generationConfig": generation}
+
+
 async def _open(route: Route, payload: dict[str, Any]) -> httpx.Response:
     """Google ka stream kholo. Minute ki hadd / 5xx par pehle saathi model, phir ruk kar dobara; baqi ghalti RelayError."""
     headers = {"x-goog-api-key": route.key, "content-type": "application/json"}
@@ -1059,21 +1078,35 @@ async def _open(route: Route, payload: dict[str, Any]) -> httpx.Response:
         passing: tuple[int, GoogleError] | None = None  # a limit that lifts in seconds, on any of the models
         for model in candidates(route):
             url = f"{_gemini_url()}/models/{model}:streamGenerateContent?alt=sse"
-            request = _http().build_request("POST", url, headers=headers, json=payload)
-            try:
-                response = await _http().send(request, stream=True)
-            except httpx.TimeoutException as exc:
-                raise RelayError(529, "overloaded_error", "Google's Gemini service did not answer in time (timed out).") from exc
-            except httpx.HTTPError as exc:
-                raise RelayError(529, "overloaded_error", f"Could not reach Google's Gemini service (connection error: {type(exc).__name__}). Check the internet connection.") from exc
+            body = _without_thinking(payload) if model in _no_thinking else payload
+            while True:
+                request = _http().build_request("POST", url, headers=headers, json=body)
+                try:
+                    response = await _http().send(request, stream=True)
+                except httpx.TimeoutException as exc:
+                    raise RelayError(529, "overloaded_error", "Google's Gemini service did not answer in time (timed out).") from exc
+                except httpx.HTTPError as exc:
+                    raise RelayError(529, "overloaded_error", f"Could not reach Google's Gemini service (connection error: {type(exc).__name__}). Check the internet connection.") from exc
+                if response.status_code == 200:
+                    break
+                raw = await response.aread()
+                await response.aclose()
+                status = response.status_code
+                error = parse_google_error(status, raw)
+                if body is payload and _thinks(payload) and thinking_refused(status, error.message):
+                    # F9: this model does not take the thinking setting. Nothing was streamed yet, so the
+                    # same request goes once more without it; remembered for the model once it works.
+                    logger.warning(f"Gemini relay: {model} refused the thinking setting ({error.message[:160]}) — asking once more without it")
+                    body = _without_thinking(payload)
+                    continue
+                break
             if response.status_code == 200:
+                if body is not payload and model not in _no_thinking:
+                    _no_thinking.add(model)
+                    logger.info(f"Gemini relay: {model} answered without the thinking setting — it is left out for this model from now on")
                 if model != route.model:
                     logger.info(f"Gemini relay: {route.model} hit its limit — {model} answered this time")
                 return response
-            raw = await response.aread()
-            await response.aclose()
-            status = response.status_code
-            error = parse_google_error(status, raw)
             logger.warning(f"Gemini relay: Google {status} {error.code} {error.quotas or error.reasons} ({model}) — {error.message[:200]}")
             if status != 429 and status < 500:
                 raise relay_error(error, model)

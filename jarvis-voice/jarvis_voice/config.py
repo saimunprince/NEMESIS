@@ -290,6 +290,29 @@ class ScreenLimits:
     # User bolna band kare to haath itni der aur thehre rehte hain: us ka jumla
     # (jo kaam rok ya badal sakta hai) is dauran pohnch jata hai.
     hold_after_ms: int = 1000
+    # Freefall audit wave F1 (docs/FREEFALL_AUDIT.md). Numbers are first values.
+    # input_watch (F3): their own key, click or wheel during screen work stops it, not only the pointer
+    # moving (input_watch.py: listen-only hooks, armed only while screen work runs; the hands' own input
+    # is tagged and not counted; which key was pressed is never read). The brain is told once they have
+    # left keyboard and mouse alone for takeover_idle_ms. If the watch stops working, the hands stop.
+    # Off until it is tried by hand.
+    input_watch: bool = False
+    takeover_idle_ms: int = 1500
+    # modifier_guard (F2): nothing is sent while they hold Shift, Ctrl, Alt or Win (the hands' "w" would
+    # be Ctrl+W); a short wait for them to let go, then a refusal. window_lock (F2): a line of typing stops
+    # at once when another window comes to the front part way, and the brain hears how much went. Both
+    # only refuse or stop, so they are on.
+    modifier_guard: bool = True
+    window_lock: bool = True
+    # type_char_by_char (F1): one character per input call, type_gap_ms apart (freefall measured this exact
+    # in 30 of 30 runs on Windows 11 Notepad, 8-character bursts in 14 of 30; not measured here). Slower:
+    # about 15 ms a character. Off: bursts of 12 as before, until it is tried by hand.
+    type_char_by_char: bool = False
+    type_gap_ms: int = 15
+    # type_read_back (F1): after typing, the focused box's text is read through UI Automation and the brain
+    # hears "typed", "not confirmed" or "differs" with two lengths, never the text. Never for password,
+    # PIN or code boxes or private windows. Off: it reads box contents, which nothing did before.
+    type_read_back: bool = False
     # UI-TARS ka pata aur naam (user ki apni OpenRouter key par).
     aim_url: str = "https://openrouter.ai/api/v1"
     aim_model: str = "bytedance/ui-tars-1.5-7b"
@@ -323,6 +346,17 @@ class ScreenLimits:
     # adding its corner would click in the wrong place. "No visible change" and the "no progress" stop
     # always come with the whole picture; the Gemini relay keeps the pictures a part rests on.
     changed_part: bool = False
+    # resolve_wait (FREEFALL_AUDIT.md F6): find_on_screen / click_text look again every 0.25 s, sooner when
+    # the screen changes, for up to 0.6 s (find) or 1.5 s (click) before saying "not found", so a control
+    # that is about to appear (a dialog opening) is found. Off by default until tried by hand; first values.
+    # Only with live_vision. The re-find right before a click never waits, and every check of a click stays.
+    resolve_wait: bool = False
+    # unchanged_claims (FREEFALL_AUDIT.md F7): when the turn's latest click or Enter changed nothing on the
+    # screen (the effect check, within settle_ms), a claim of done work is not said as done and the brain is
+    # told to look again. Off by default: a page that answers after settle_ms (a slow load, a form that waits
+    # on the network) would be held as "nothing changed" although it worked. The "No visible change" note in
+    # the tool result stays either way.
+    unchanged_claims: bool = False
     # Roamies plan R4, "Show me how" (walkthrough.py): the brain tool guide_walkthrough rings each step's
     # control and waits for the user to do it; it never sends input. Set from the app's own switch
     # (AppConfig.screen_walkthrough, Settings > Interface), off by default; only where screen control is on.
@@ -331,6 +365,10 @@ class ScreenLimits:
     # underlines and short labels on the overlay; it never sends input. Set from the app's own switch
     # (AppConfig.screen_draw, Settings > Interface), off by default; only where screen control is on.
     draw: bool = False
+    # How the brain gives positions (FREEFALL_AUDIT.md F9, `screen_pointing`): "auto" picks by the model
+    # (Gemini, Qwen3-VL, Qwen3.5 and Holo3 on a 0-1000 grid, the rest in pixels, model_traits.py);
+    # "pixels" or "grid" forces one, for a model the name rule gets wrong.
+    pointing: str = "auto"
 
 
 # ── app ka config ────────────────────────────────────────────────────────────
@@ -693,8 +731,18 @@ class Settings:
     def screen_pointing(self) -> str:
         """Screen par nishana kis shakal mein (screen.py): Claude tasveer ke pixel deta hai;
         Gemini "grid" — har tasveer par 0–1000 ka jaal (Gemini isi par sikhaya gaya hai,
-        Google ke docs: jagah 0–1000 par). UI-TARS / off waise hi."""
-        if self.screen_aim == "claude" and not self.is_cloud and self.brain.provider == "gemini":
+        Google ke docs: jagah 0–1000 par). UI-TARS / off waise hi.
+
+        F9: a local (Ollama) model trained on the same grid — Qwen3-VL, Qwen3.5, Holo3 — gets it too
+        (model_traits.points_on_grid); settings.toml [screen] pointing = "pixels" / "grid" forces one."""
+        if self.screen_aim != "claude" or self.is_cloud:
+            return self.screen_aim
+        forced = getattr(self.screen_limits, "pointing", "auto")
+        if forced in ("pixels", "grid"):
+            return "claude" if forced == "pixels" else "grid"
+        from jarvis_voice.model_traits import points_on_grid
+
+        if self.brain.provider == "gemini" or (self.brain.provider == "ollama" and points_on_grid(self.brain.model)):
             return "grid"
         return self.screen_aim
 
@@ -776,6 +824,8 @@ def _file_settings() -> Settings:
     settings.agent_limits.tools = hostos.shell_tools(settings.agent_limits.tools)
     if settings.voice.script not in _SCRIPT_RULES:
         raise ConfigError("bad_settings_file", f"settings.toml: voice.script '{settings.voice.script}' — write bengali or roman")
+    if settings.screen_limits.pointing not in ("auto", "pixels", "grid"):
+        raise ConfigError("bad_settings_file", f"settings.toml: screen.pointing '{settings.screen_limits.pointing}' — write auto, pixels or grid")
     return settings
 
 

@@ -57,6 +57,17 @@ Everything except the small Windows readers at the bottom is pure and is
 tested with generated images and fakes (tests/test_action_checks.py,
 tests/test_screen_checks.py). No real screen, mouse or keyboard there.
 
+Freefall audit wave F1 (docs/FREEFALL_AUDIT.md), at the bottom: F5, a box whose
+password flag cannot be read (UI Automation timed out or failed) counts as one
+that cannot be typed into, and a text box named for a PIN, a one-time code, a
+card's security code or a passcode counts as a password box (`credential_name`;
+the word list is adapted from freefall's SENSITIVE_FIELD, MIT, narrowed to
+credentials, Bangla added); F1, the read-back of what was typed
+(`focused_value`, `read_back`): the box's text is read in memory, compared, and
+dropped. Only a match flag and two lengths ever leave this module.
+Parts adapted from freefall (https://github.com/walidboulanouar/freefall, commit 67d3757), MIT License,
+Copyright (c) 2026 Freefall contributors (src/freefall/safety/gate.py SENSITIVE_FIELD stems).
+
 Every threshold below is a FIRST VALUE, chosen by reasoning about a 1920x1080
 screen, not measured on real desktops. A real desktop run has to confirm them.
 """
@@ -66,6 +77,8 @@ from __future__ import annotations
 import ctypes
 import math
 import os
+import re
+import unicodedata
 from dataclasses import dataclass, field
 from typing import Any, Iterable, Sequence
 
@@ -181,6 +194,9 @@ class CheckLimits:
     refind_move_px: int = 8
     # Reading the focused control (password check) gives up after this long.
     focus_timeout_s: float = 1.0
+    # Freefall audit F5: when that read cannot tell (UI Automation timed out or failed), nothing is typed
+    # (before: it was typed). A fix, on by default; `false` brings back the old behaviour.
+    unknown_box_refuses: bool = True
 
 
 # A click-through (WS_EX_TRANSPARENT) window of Jarvis bigger than this many
@@ -905,3 +921,239 @@ class CheckRecord:
 
     def event(self, step: int) -> dict[str, Any]:
         return {"step": step, "tool": self.tool, "check": self.check, "ok": self.ok, "reason": self.reason, **self.fields}
+
+
+# ── Credential boxes, and reading back what was typed (freefall audit F5, F1) ──
+
+# Names of text boxes that take a secret the user types themselves: a password, a PIN, a one-time or
+# verification code, a card's security code, a passcode, a recovery phrase. Adapted from freefall's
+# SENSITIVE_FIELD stems (src/freefall/safety/gate.py, MIT), narrowed to credentials: freefall's list
+# also holds e-mail, user name, address and phone, because there a match only costs one more model
+# question; here a match refuses the typing, so ordinary form boxes must not match. Bangla and Hindi
+# words added. Matched on the box's own name and automation id, folded (NFKC, case, no accents).
+# The narrowing is not exact, and errs on the safe side: the one word "pincode" (India's postal code)
+# does not match, but "PIN code", "pinCode", "পিন কোড" and "पिन कोड" (also used for the postal code) do;
+# the Bangla and Hindi words match anywhere in the name, with no word edge ("পিন" inside a longer word).
+_CREDENTIAL_LATIN = (
+    r"pass ?(?:word|wd|code|phrase|key)|\bpwd\b|\bpin\b|\botp\b|one[- ]?time|"
+    r"\bcvv2?\b|\bcvc2?\b|\bcsc\b|\bcvn\b|security code|card code|verification code|verify code|confirmation code|"
+    r"auth(?:entication|enticator)? code|\b2fa\b|\bmfa\b|two[- ]factor|sms code|"
+    r"seed phrase|recovery phrase|recovery key|mnemonic|private key|secret key|"
+    r"kennwort|passwort|contrasena|senha|mot de passe|wachtwoord|haslo|hasło|parola|sifre|lozinka|heslo|jelszo|salasana|losenord"
+)
+_CREDENTIAL_OTHER = (
+    # bn: password, PIN, OTP, passcode, verification code, secret code / number
+    "পাসওয়ার্ড|পাসওয়ার্ড|পাসওয়াড|পিন|ওটিপি|পাসকোড|যাচাই কোড|যাচাইকরণ কোড|ভেরিফিকেশন কোড|গোপন কোড|গোপন নম্বর|গোপন সংখ্যা|"
+    # hi (from freefall's list): password, PIN, OTP
+    "पासवर्ड|पिन|ओटीपी"
+)
+# The roles a credential name is looked for on: boxes that take typed text. A document's name is its
+# title ("pin_notes.txt"), so documents are left out.
+CREDENTIAL_ROLES = frozenset({"Edit", "ComboBox"})
+
+
+# Word edges inside an automation id (a web box's HTML id is its automation id): lower case to upper
+# case ("otpInput", "txtPin"), an upper-case run to a word ("OTPCode"; not "PINs"), and two or more
+# letters to a digit ("otp1", "cvv2"; not "a2fa9c", so a hex id does not read as "2fa").
+_ID_WORD_EDGE = re.compile(r"(?<=[a-z])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z]{2})|(?<=[A-Za-z]{2})(?=[0-9])")
+
+
+def _fold_name(text: str) -> str:
+    """NFKC, camelCase and letters-then-digits split into words, case folded, Latin accents dropped, "_" read as a
+    space ("-" is a word edge already); Bangla and Devanagari kept as they are."""
+    folded = _ID_WORD_EDGE.sub(" ", unicodedata.normalize("NFKC", str(text or ""))).casefold().replace("_", " ")
+    plain = "".join(ch for ch in unicodedata.normalize("NFKD", folded)
+                    if not (unicodedata.combining(ch) and ord(ch) < 0x0900))
+    return unicodedata.normalize("NFC", " ".join(plain.split()))
+
+
+# The Bangla and Hindi words in the same folded form as the names they are matched on (one spelling of
+# "য়" or "ড়" is a single code point, the other two; both become the same here).
+CREDENTIAL_FIELD = re.compile(_CREDENTIAL_LATIN + "|" + "|".join(re.escape(_fold_name(w)) for w in _CREDENTIAL_OTHER.split("|")))
+
+
+def credential_name(*texts: str) -> bool:
+    """Does any of these names (a box's name, its automation id) say it takes a PIN, a code or a password?"""
+    return any(text and CREDENTIAL_FIELD.search(_fold_name(text)) for text in texts)
+
+
+@dataclass(frozen=True)
+class FieldCheck:
+    """The box with the keyboard focus, for the typing checks. Never its text.
+
+    `password`: Windows flags it as a password box. `credential`: a text box named for a PIN, a code or a
+    password (credential_name). `failed`: it could not be read (UI Automation timed out or failed), so
+    whether it takes a secret is not known."""
+
+    password: bool = False
+    credential: bool = False
+    failed: bool = False
+
+
+@dataclass(frozen=True)
+class FieldValue:
+    """The focused box's text, for the read-back after typing. Lives in memory for a moment; never logged,
+    never sent. `key` tells the same box again (process, role, automation id). `text` None = it cannot be
+    read (no text to read, a password or credential box, a private window, longer than READ_BACK_MAX_CHARS)."""
+
+    key: tuple = ()
+    text: str | None = field(default=None, repr=False)
+
+
+# Longer box texts are not read back (a whole document): the result is "not confirmed". First value.
+READ_BACK_MAX_CHARS = 100_000
+
+
+@dataclass(frozen=True)
+class ReadBack:
+    """What the read-back found: `verdict` "typed", "not_confirmed" or "differs", and two lengths. Never text."""
+
+    verdict: str
+    typed_chars: int
+    box_chars: int | None = None
+
+
+def _plain(text: str) -> str:
+    return text.replace("\r\n", "\n").replace("\r", "\n").replace("\u00a0", " ")
+
+
+def read_back(typed: str, before: FieldValue | None, after: FieldValue | None) -> ReadBack:
+    """Did the typed text land in the box? It must be in the box after typing, more times than before when
+    it was there already (freefall's rule, Executor.swift). Text with a Tab or a new line in it is not
+    judged (they move the focus, or send the box's text)."""
+    want = _plain(typed)
+    if not want or "\t" in want or "\n" in want or after is None or after.text is None:
+        return ReadBack("not_confirmed", len(want))
+    now = _plain(after.text)
+    had = 0
+    if before is not None and before.text is not None and before.key == after.key:
+        had = _plain(before.text).count(want)
+    return ReadBack("typed" if now.count(want) > had else "differs", len(want), len(now))
+
+
+# IUIAutomation / IUIAutomationElement slots (UIAutomationClient.h; IUnknown is 0-2).
+_E_GET_PROPERTY = 10          # IUIAutomationElement::GetCurrentPropertyValue
+_E_GET_PATTERN_AS = 14        # IUIAutomationElement::GetCurrentPatternAs
+_E_PROCESS_ID = 20
+_TP_DOCUMENT_RANGE = 7        # IUIAutomationTextPattern::get_DocumentRange
+_TR_GET_TEXT = 12             # IUIAutomationTextRange::GetText
+_UIA_VALUE_VALUE = 30045      # UIA_ValueValuePropertyId
+_UIA_TEXT_PATTERN = 10014     # UIA_TextPatternId
+_IID_TEXT_PATTERN = "{32eba289-3583-42c9-9c59-3b6d9a1e9b6a}"
+_VT_BSTR = 8
+
+
+class _Variant(ctypes.Structure):
+    # VARIANT: vt, three reserved words, then a union two pointers wide (16 bytes on 32-bit, 24 on 64-bit).
+    _fields_ = [("vt", ctypes.c_ushort), ("r1", ctypes.c_ushort), ("r2", ctypes.c_ushort), ("r3", ctypes.c_ushort),
+                ("p1", ctypes.c_void_p), ("p2", ctypes.c_void_p)]
+
+
+def _focused_node(reader: Any) -> Any:
+    from jarvis_voice import uia
+
+    out = ctypes.c_void_p()
+    method = uia._method(reader._uia, _A_GET_FOCUSED_ELEMENT, ctypes.POINTER(ctypes.c_void_p))  # noqa: SLF001
+    if method(ctypes.byref(out)) < 0 or not out.value:
+        return None
+    return reader._keep(out.value)  # noqa: SLF001
+
+
+def focused_field(timeout_s: float = CheckLimits.focus_timeout_s) -> FieldCheck | None:
+    """The box with the keyboard focus: a password box, a credential box, or could not tell (`failed`).
+    None off Windows. Its flag, role, name and automation id are read; never its text."""
+    if not IS_WINDOWS:
+        return None
+    from jarvis_voice import uia
+
+    def work() -> FieldCheck:
+        with uia._Uia() as reader:  # noqa: SLF001 — same package: one IUIAutomation, released on exit
+            node = _focused_node(reader)
+            if node is None:
+                return FieldCheck(failed=True)
+            if node.is_password:
+                return FieldCheck(password=True)
+            named = node.role in CREDENTIAL_ROLES and credential_name(node.name, node.automation_id)
+            return FieldCheck(credential=bool(named))
+
+    try:
+        finished, result = uia._timed(work, timeout_s, "jarvis-focus-field")  # noqa: SLF001
+    except Exception:  # noqa: BLE001 — a failed read is "could not tell", never an error
+        return FieldCheck(failed=True)
+    return result if finished and isinstance(result, FieldCheck) else FieldCheck(failed=True)
+
+
+def _bstr(ptr: int | None, limit: int) -> str | None:
+    """A BSTR's text, or None when it is empty or longer than `limit` (then it is not copied at all)."""
+    from jarvis_voice import uia
+
+    if not ptr:
+        return None
+    length = uia._oleaut32.SysStringLen(ptr)  # noqa: SLF001
+    return None if length > limit else ctypes.wstring_at(ptr, length)
+
+
+def _value_text(node: Any, limit: int) -> str | None:
+    """ValuePattern's value (edit boxes), else TextPattern's whole document (editors such as Notepad)."""
+    from jarvis_voice import uia
+
+    var = _Variant()
+    hr = uia._method(node._ptr, _E_GET_PROPERTY, ctypes.c_int, ctypes.POINTER(_Variant))(_UIA_VALUE_VALUE, ctypes.byref(var))  # noqa: SLF001
+    try:
+        if hr >= 0 and var.vt == _VT_BSTR and var.p1:
+            return _bstr(var.p1, limit)
+    finally:
+        _oleaut32.VariantClear(ctypes.byref(var))
+    pattern = ctypes.c_void_p()
+    iid = uia._guid(_IID_TEXT_PATTERN)  # noqa: SLF001
+    hr = uia._method(node._ptr, _E_GET_PATTERN_AS, ctypes.c_int, ctypes.c_void_p, ctypes.POINTER(ctypes.c_void_p))(  # noqa: SLF001
+        _UIA_TEXT_PATTERN, ctypes.byref(iid), ctypes.byref(pattern))
+    if hr < 0 or not pattern.value:
+        return None
+    rng = ctypes.c_void_p()
+    try:
+        if uia._method(pattern.value, _TP_DOCUMENT_RANGE, ctypes.POINTER(ctypes.c_void_p))(ctypes.byref(rng)) < 0 or not rng.value:  # noqa: SLF001
+            return None
+        text = ctypes.c_void_p()
+        if uia._method(rng.value, _TR_GET_TEXT, ctypes.c_int, ctypes.POINTER(ctypes.c_void_p))(limit + 1, ctypes.byref(text)) < 0:  # noqa: SLF001
+            return None
+        try:
+            return _bstr(text.value, limit)
+        finally:
+            if text.value:
+                uia._oleaut32.SysFreeString(text.value)  # noqa: SLF001
+    finally:
+        uia._release(rng.value)  # noqa: SLF001
+        uia._release(pattern.value)  # noqa: SLF001
+
+
+def focused_value(timeout_s: float = CheckLimits.focus_timeout_s, limit: int = READ_BACK_MAX_CHARS) -> FieldValue | None:
+    """The focused box's text, for the read-back after typing (freefall audit F1). None = no box could be
+    read in time. Never for a password box, a credential box or a private window (`text` None there)."""
+    if not IS_WINDOWS:
+        return None
+    from jarvis_voice import desktop, uia
+
+    def work() -> FieldValue | None:
+        front = foreground_window()
+        with uia._Uia() as reader:  # noqa: SLF001
+            node = _focused_node(reader)
+            if node is None:
+                return None
+            role, automation_id = node.role, node.automation_id
+            key = (node._int(_E_PROCESS_ID), role, automation_id)  # noqa: SLF001
+            if (front is None or desktop.is_private(front.title, front.exe) or node.is_password
+                    or (role in CREDENTIAL_ROLES and credential_name(node.name, automation_id))):
+                return FieldValue(key, None)
+            return FieldValue(key, _value_text(node, limit))
+
+    try:
+        finished, result = uia._timed(work, timeout_s, "jarvis-focus-value")  # noqa: SLF001
+    except Exception:  # noqa: BLE001
+        return None
+    return result if finished else None
+
+
+if IS_WINDOWS:
+    _oleaut32 = ctypes.WinDLL("oleaut32")
+    _oleaut32.VariantClear.argtypes = [ctypes.c_void_p]

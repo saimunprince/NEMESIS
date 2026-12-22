@@ -34,6 +34,13 @@ Rokna: user mouse hilaye (ya pointer kisi screen ke kone mein phenke) to agla ka
 nahi hota aur dimagh ko bataya jata hai ke control user ne le liya; Stop /
 "ruk jao" / Esc chalta kaam wahin rok dete hain. User bolna shuru kare to haath
 thehar jate hain (us ka jumla kaam badal sakta hai).
+
+Freefall audit wave F1 (docs/FREEFALL_AUDIT.md): with [screen] input_watch on, the user's own key, click
+or wheel during screen work stops it too (input_watch.py); the hands wait until the user has been idle
+for takeover_idle_ms, then the brain is told. A box whose password flag cannot be read, or that is named
+for a PIN or a code, is not typed into (action_checks.focused_field). With [screen] type_read_back on,
+the focused box's text is read back after typing and only "typed / not confirmed / differs" and two
+lengths reach the brain (action_checks.read_back).
 """
 
 from __future__ import annotations
@@ -48,7 +55,7 @@ from typing import Any, Protocol
 from claude_agent_sdk import tool
 from loguru import logger
 
-from jarvis_voice import action_checks, desktop, host, uia
+from jarvis_voice import action_checks, desktop, host, input_watch, uia, verify_done
 from jarvis_voice.aim import AimError, Aimer
 from jarvis_voice.config import ScreenLimits
 from jarvis_voice.hands import (
@@ -59,6 +66,8 @@ from jarvis_voice.hands import (
     Hands,
     HandsError,
     HandsStopped,
+    InputStyle,
+    TypingCut,
     mouse_taken,
     Shot,
     UserTookMouse,
@@ -170,6 +179,13 @@ TOOK_MOUSE = (
     "NOT DONE: they moved the mouse themselves, so the controls are theirs again. Leave the screen alone now. "
     "Tell them in one short line where you stopped, and carry on only when they ask."
 )
+# [screen] input_watch: their own key, click or wheel (input_watch.py); said once they have been idle.
+TOOK_INPUT = (
+    "NOT DONE: they pressed a key or a mouse button themselves while you were working, so the controls are theirs again. "
+    "Leave the screen alone now. Tell them in one short line where you stopped, and carry on only when they ask."
+)
+# The longest the hands wait for them to go idle before the brain is told anyway. First value.
+TAKEOVER_MAX_WAIT_SECS = 30.0
 MOUSE_TAKEN = (
     "Jarvis's other screen agent is using the mouse and keyboard right now (a task given from chat or from the phone), "
     "and two cannot drive at once. Tell them, and try again once that task has finished."
@@ -178,7 +194,13 @@ NOT_EXECUTED = "Not executed: an earlier screen action in this step did not go t
 STOPPED = "Stopped."
 # Checks around an action (action_checks.py).
 LOOK_AGAIN = " Nothing was done. This is the screen right now: look at it, and send the action again only if it is still right."
-NO_CHANGE_NOTE = " No visible change on the screen."
+# The completion check (verify_done.py, UNCHANGED) reads this mark in a click's or an Enter's result.
+NO_CHANGE_NOTE = " " + verify_done.NO_CHANGE_MARK
+# The same action again, and again nothing changed (FREEFALL_AUDIT.md F7): a nudge before the no-progress stop.
+REPEAT_NOTE = (
+    " That is the same action as the one before, and again nothing changed: do something different,"
+    " or tell them in one short line what is in the way."
+)
 NO_PROGRESS = (
     "The last {n} screen actions changed nothing on the screen, so screen work is stopped for now. "
     "Tell them in one short line where you got stuck, and carry on only when they ask."
@@ -195,6 +217,25 @@ PASSWORD_PART = (
     "The keyboard focus moved to a password box part way through. {sent}. "
     "They type passwords themselves, never you; tell them. The screen now:"
 )
+# Freefall audit F5: a box named for a PIN or a code, and a box that could not be checked.
+CREDENTIAL_BOX = ("The box with the keyboard focus is for a PIN, a one-time code, a security code or a password, so nothing was "
+                  "typed. They type those themselves, never you; tell them.")
+UNKNOWN_BOX = ("Windows did not say in time whether the box with the keyboard focus is a password or code box, so nothing "
+               "was typed. Try once more; if it happens again, tell them they can type it themselves.")
+CREDENTIAL_PART = ("The keyboard focus moved to a box for a PIN, a code or a password part way through. {sent}. "
+                   "They type those themselves, never you; tell them. The screen now:")
+UNKNOWN_PART = ("Part way through, Windows did not say in time whether the box with the keyboard focus is a password or "
+                "code box. {sent}. The screen now:")
+# Freefall audit F1, [screen] type_read_back: what the box holds after typing. Lengths only, never its text.
+READ_BACK_NOTES = {
+    "typed": " Read back from the box: the typed text is in it.",
+    "not_confirmed": " Not confirmed: the box's text could not be read back.",
+    "differs": (" Read back: the box does not hold exactly the typed text ({box} characters in the box, {typed} typed). "
+                "Some boxes change what is typed (formatting, autocorrect); look at the screen before going on."),
+}
+# Reads after typing until the text shows up (the app takes a moment to take the last keys). First values.
+READ_BACK_TRIES = 3
+READ_BACK_GAP_SECS = 0.1
 LEARNED_NOTE = (
     " Note: {pct}% of the screen kept changing on its own between your looks and was not checked before this action;"
     " if something new may have appeared there, look again."
@@ -431,6 +472,7 @@ class ScreenTools:
         self._step = 0
         self._task = ""
         self._halt = False            # user ne mouse le liya: jab tak wo na bole, screen nahi chherni
+        self._halt_text = TOOK_MOUSE  # what the brain hears meanwhile (TOOK_INPUT after their own key or click)
         self._broken_seq: int | None = None  # is jawab ka koi kaam nakaam hua: us ke baqi kaam nahi chalte
         self._epoch = 0               # har "roko" par badalta hai
         self._settle_at = 0.0
@@ -456,14 +498,30 @@ class ScreenTools:
         self._progress = action_checks.ProgressCounter(self._checks.max_no_change)
         self._stuck = 0               # >0: screen work stopped until they speak (no progress, or a screen that never settles)
         self._stuck_text = ""         # why, for every refused action meanwhile
+        self._dead_last: tuple[Any, ...] | None = None  # the last action that changed nothing (REPEAT_NOTE)
         self._notes: list[str] = []   # short notes for the brain, added to this tool call's result
         # The checks of the latest tool call (action_checks.CheckRecord), for the next wave's gate.
         self.last_checks: list[action_checks.CheckRecord] = []
+        # The effect check's own outcome per tool call this turn (tool id -> changed), for verify_done
+        # UNCHANGED ([screen] unchanged_claims, `effect_of`): never read back from the result's text,
+        # which also holds names shown on the screen.
+        self._effects: dict[str, bool] = {}
         # The speed settings of [screen] (config.ScreenLimits quick_settle, changed_part); all unused while they are off.
         self._acted_at = 0.0          # when the hands' last input ended (quick_settle measures from it)
         self._sent: Any = None        # changed_part: the downscaled picture the brain got last in this turn (memory only)
         self._sent_region: tuple[int, int, int, int] | None = None
         self._parts = 0               # changed_part: parts sent in a row since the last whole picture
+        # Freefall audit F1-F3: how input is sent ([screen] type_char_by_char, modifier_guard, window_lock), and
+        # whether the user's own keys and clicks are watched while screen work runs ([screen] input_watch).
+        configure = getattr(hands, "configure", None)
+        if callable(configure):
+            configure(InputStyle(
+                one_by_one=getattr(limits, "type_char_by_char", False) is True,
+                gap_secs=max(0, int(getattr(limits, "type_gap_ms", 15))) / 1000,
+                modifier_guard=getattr(limits, "modifier_guard", True) is not False,
+                window_lock=getattr(limits, "window_lock", True) is not False,
+            ))
+        self._watching = False        # this conversation's screen work has the input watch armed
 
     # ── Dimagh ki taraf se ──────────────────────────────────────────────────
 
@@ -492,6 +550,9 @@ class ScreenTools:
         """User bola: mouse wala taala khula, aur ye jumla HUD par "kaam" ke taur par dikhta hai."""
         self._halt = False
         self._reset_progress()
+        watch = input_watch.current() if self._watching else None
+        if watch is not None:
+            watch.rebase()   # their new words decide; keys and clicks before them no longer count
         # The emergency stop's latch (hands.py, stop_all.py) also ends with the user's own turn.
         from jarvis_voice.hands import release_stop
 
@@ -542,11 +603,16 @@ class ScreenTools:
         self._sent = None             # the next turn starts from a whole picture again
         self._sent_region = None
         self._parts = 0
+        self._effects = {}
         self._reset_progress()
+        if self._watching:
+            self._watching = False
+            input_watch.disarm(self)
 
     def _reset_progress(self) -> None:
         """The "no progress" and "never settles" counts start again (their new turn, or a new brain turn)."""
         self._progress.reset()
+        self._dead_last = None
         self._stale = 0
         self._stuck = 0
         self._stuck_text = ""
@@ -644,7 +710,7 @@ class ScreenTools:
 
                 draw.screen_changes(self)
         if self._halt:
-            return self._fail(TOOK_MOUSE)
+            return self._fail(self._halt_text)
         if self._broken_seq is not None and self._broken_seq == seq:
             return self._fail(NOT_EXECUTED)
         if self._stuck and name not in _LOOKS and name not in (FIND_TOOL, "wait"):
@@ -677,12 +743,14 @@ class ScreenTools:
                 await self._remember(after)
                 self._own_last = (name, self._pre_points)
                 stop = self._effect(name, args, after)
+                self._keep_effect(tool_id)
                 if stop:
                     self._broken_seq = seq
                     return self._fail(f"{done}{''.join(self._notes)} {stop}")
                 return self._ok(f"{done}{''.join(self._notes)}")
             shot = await self._look(epoch, own=name != "wait")
             stop = self._effect(name, args, getattr(shot, "fp", None)) if name != "wait" else None
+            self._keep_effect(tool_id)
             if getattr(shot, "part", None) is not None and (stop or NO_CHANGE_NOTE in self._notes):
                 # changed_part: "no visible change" and the "no progress" stop always come with the whole picture
                 # (the effect check counts cells, the part pixels: a few pixels can be a part and still no change).
@@ -692,10 +760,16 @@ class ScreenTools:
                 self._broken_seq = seq
                 return self._fail(f"{done}{''.join(self._notes)} {stop} {now}", shot)
             return self._ok(f"{done}{''.join(self._notes)} {now}", shot)
-        except UserTookMouse:
+        except UserTookMouse as error:
             self._halt = True
             self._broken_seq = seq
+            if getattr(error, "by_input", False):
+                logger.info("Screen: the user pressed a key or a button — work stopped until they are idle")
+                self._halt_text = TOOK_INPUT
+                await self._until_idle(epoch)
+                return self._fail(TOOK_INPUT)
             logger.info("Screen: the user took the mouse — work stopped")
+            self._halt_text = TOOK_MOUSE
             return self._fail(TOOK_MOUSE)
         except HandsStopped:
             logger.info(f"Screen: {name} was stopped")
@@ -746,6 +820,18 @@ class ScreenTools:
             logger.exception(f"Screen: {name} failed")
             return self._fail(f"NOT DONE: {name} failed ({type(error).__name__}: {error}).")
 
+    async def _until_idle(self, epoch: int) -> None:
+        """[screen] input_watch: the user took over with a key or a click. Nothing more is done (the halt holds) and
+        the brain hears of it only once they have left keyboard and mouse alone for takeover_idle_ms (first value
+        1.5 s), at most TAKEOVER_MAX_WAIT_SECS. A stop ends the wait at once."""
+        idle = max(0, int(getattr(self._limits, "takeover_idle_ms", 1500))) / 1000
+        until = time.monotonic() + TAKEOVER_MAX_WAIT_SECS
+        while time.monotonic() < until and epoch == self._epoch:
+            watch = input_watch.current()
+            if watch is None or watch.problem() or watch.idle_for() >= idle:
+                return
+            await asyncio.sleep(0.1)
+
     async def _begin(self, epoch: int) -> None:
         # Pichhla "roko" yahan saaf hota hai — haathon ke apne thread par, taake
         # jo kaam abhi ruk raha hai wo pehle poora ruk le.
@@ -753,6 +839,11 @@ class ScreenTools:
         self._check(epoch)
         if self._active:
             return
+        if getattr(self._limits, "input_watch", False) is True and not self._watching:
+            # Armed off the event loop: the hooks' thread takes up to a moment to start. Armed before the job
+            # counts as begun: if arming fails, this action fails and the next one tries again (never unwatched).
+            await asyncio.to_thread(input_watch.arm, self)
+            self._watching = True
         self._active = True
         self._step = 0
         await self._hands.run(self._hands.forget_cursor)
@@ -998,8 +1089,25 @@ class ScreenTools:
             if len(parts) > 1 and len(text) > MAX_TYPE_CHARS:
                 raise HandsError(f"That is {len(text)} characters; type at most {MAX_TYPE_CHARS} at a time, or write a file instead.")
             await self._guard(epoch, action=name)
-            await self._in_parts(name, parts, epoch, lambda part: hands.run(hands.type_text, part))
-            return "Typed."
+            back = getattr(self._limits, "type_read_back", False) is True and self._sensor("field_value") is not None
+            before = await self._read("field_value", own_thread=True) if back else None
+            done = [0]
+
+            async def send(part: str) -> None:
+                await hands.run(hands.type_text, part)
+                done[0] += len(part.replace("\r\n", "\n").replace("\r", "\n"))
+
+            try:
+                await self._in_parts(name, parts, epoch, send)
+            except TypingCut as cut:
+                # Freefall audit F2: another window came to the front, or a modifier went down, part way.
+                sent, total = done[0] + cut.sent, len(text.replace("\r\n", "\n").replace("\r", "\n"))
+                self._record("window" if "window" in cut.why else "modifier", False, name, cut.why, sent=sent, total=total)
+                if not sent:
+                    raise HandsError(f"{cut.why}, so nothing was typed.") from None
+                self._acted()
+                raise _PartDone(f"{cut.why}: {sent} of {total} characters were typed, the rest was not{PART_LOOK_AGAIN}") from None
+            return "Typed." + (await self._read_back(text, before, epoch) if back else "")
 
         if name == "key":
             chords = parse_keys(str(args.get("text") or ""))
@@ -1018,6 +1126,60 @@ class ScreenTools:
             return "Pressed."
 
         raise HandsError(f"{name} is not a screen tool.")
+
+    async def _read_back(self, text: str, before: Any, epoch: int) -> str:
+        """[screen] type_read_back (freefall audit F1): is the typed text in the focused box now? The box's text is
+        compared in memory and dropped; the brain and the check event get a verdict and two lengths only."""
+        found = action_checks.read_back(text, before, None)
+        if "\t" not in text and "\n" not in text.replace("\r", "\n"):   # a Tab or a new line moves the focus: not judged
+            for attempt in range(READ_BACK_TRIES):
+                if attempt:
+                    await asyncio.sleep(READ_BACK_GAP_SECS)
+                self._check(epoch)
+                found = action_checks.read_back(text, before, await self._read("field_value", own_thread=True))
+                if found.verdict == "typed":
+                    break
+        ok = {"typed": True, "differs": False}.get(found.verdict)
+        self._record("read_back", ok, "type", found.verdict, typed=found.typed_chars, box=found.box_chars)
+        return READ_BACK_NOTES[found.verdict].format(box=found.box_chars, typed=found.typed_chars)
+
+    async def _secret_box(self, action: str, epoch: int, **fields: Any) -> str | None:
+        """The password check before typing (and before writing keys): "password", "credential" or "unknown" when
+        nothing may be typed, else None. Freefall audit F5: on Windows, a box that could not be read (UI Automation
+        timed out or failed) is "unknown" and is refused (CheckLimits.unknown_box_refuses), and a text box named for
+        a PIN, a one-time code or a security code counts as a password box. Desks without that reader (a stand-in,
+        Linux) are asked focused_password as before; a reader that raises is "could not be read", not "no reader"."""
+        check = None
+        reader = self._sensor("field_check")
+        if reader is not None:
+            try:
+                check = await asyncio.to_thread(reader)
+            except HandsStopped:
+                raise
+            except Exception as error:  # noqa: BLE001 — the box could not be read: unknown, never "go ahead"
+                logger.debug(f"Screen check: reading field_check failed — {type(error).__name__}: {error}")
+                check = action_checks.FieldCheck(failed=True)
+        self._check(epoch)
+        if check is None:
+            password = await self._read("focused_password", own_thread=True)
+            self._check(epoch)
+            if password is True:
+                self._record("password", False, action, "the focused box is a password box", **fields)
+                return "password"
+            self._record("password", None if password is None else True, action, **fields)
+            return None
+        if check.password or check.credential:
+            reason = "the focused box is a password box" if check.password else "the focused box is named for a PIN or a code"
+            self._record("password", False, action, reason, **fields)
+            return "password" if check.password else "credential"
+        if check.failed:
+            if self._checks.unknown_box_refuses:
+                self._record("password", False, action, "the focused box could not be checked", **fields)
+                return "unknown"
+            self._record("password", None, action, **fields)
+            return None
+        self._record("password", True, action, **fields)
+        return None
 
     async def _guard(self, epoch: int, *points: tuple[int, int], action: str | None = None, writes: bool = False) -> None:
         """Haath lagane se theek pehle: user bol to nahi raha, roka to nahi gaya, mouse user ke haath mein to nahi,
@@ -1084,6 +1246,23 @@ class ScreenTools:
             logger.debug(f"Screen check: reading {name} failed — {type(error).__name__}: {error}")
             return None
 
+    def _keep_effect(self, tool_id: str | None) -> None:
+        """This call's effect check outcome, kept by its tool id for `effect_of` (the latest ones only)."""
+        rec = next((r for r in reversed(self.last_checks) if r.check == "effect"), None)
+        if not tool_id or rec is None or rec.ok is None:
+            return
+        self._effects[tool_id] = bool(rec.ok)
+        while len(self._effects) > 64:
+            self._effects.pop(next(iter(self._effects)))
+
+    def effect_of(self, tool_id: str | None) -> bool | None:
+        """Did this tool call's action change the screen, by the hands' own effect check? True changed,
+        False no visible change, None not checked or not known. Only with `[screen] unchanged_claims`
+        (verify_done UNCHANGED, FREEFALL_AUDIT.md F7); None while that setting is off."""
+        if getattr(self._limits, "unchanged_claims", False) is not True or not tool_id:
+            return None
+        return self._effects.get(tool_id)
+
     def _record(self, check: str, ok: bool | None, tool: str, reason: str = "", **fields: Any) -> None:
         """One check's outcome: kept for the next wave's gate and sent as the screen event (phase "check")."""
         rec = action_checks.CheckRecord(check=check, ok=ok, tool=tool, reason=reason, fields=fields)
@@ -1140,13 +1319,11 @@ class ScreenTools:
             self._acted()
             raise _PartDone(f"{error}. {sent}{PART_LOOK_AGAIN}") from None
         if c.password:
-            password = await self._read("focused_password", own_thread=True)
-            self._check(epoch)
-            if password is True:
-                self._record("password", False, action, "the focused box is a password box", part=index)
+            secret = await self._secret_box(action, epoch, part=index)
+            if secret is not None:
                 self._acted()
-                raise _PartDone(PASSWORD_PART.format(sent=sent))
-            self._record("password", None if password is None else True, action, part=index)
+                part_text = {"password": PASSWORD_PART, "credential": CREDENTIAL_PART}.get(secret, UNKNOWN_PART)
+                raise _PartDone(part_text.format(sent=sent))
 
     @staticmethod
     def _window_words(info: action_checks.WindowInfo | None) -> str:
@@ -1163,12 +1340,9 @@ class ScreenTools:
         if c.focus and action in ("type", "key"):
             await self._check_focus(action, epoch)
         if c.password and (action == "type" or writes):
-            password = await self._read("focused_password", own_thread=True)
-            self._check(epoch)
-            if password is True:
-                self._record("password", False, action, "the focused box is a password box")
-                raise HandsError(PASSWORD_BOX)
-            self._record("password", None if password is None else True, action)
+            secret = await self._secret_box(action, epoch)
+            if secret is not None:
+                raise HandsError({"password": PASSWORD_BOX, "credential": CREDENTIAL_BOX}.get(secret, UNKNOWN_BOX))
         if not (c.fresh or c.effect) or self._sensor("fingerprint") is None:
             return
         started = time.monotonic()
@@ -1365,7 +1539,10 @@ class ScreenTools:
         points, self._pre_points = self._pre_points, ()
         before_own, self._pre_own = self._pre_own, []
         c = self._checks
-        if not c.effect or not action_checks.expects_change(name, args, c):
+        # An Enter is looked at too (FREEFALL_AUDIT.md F7: a click or Enter that changed nothing is not done), but
+        # only for the note: it never counts towards the no-progress stop, which stays as it was.
+        enter = name == "key" and verify_done.presses_enter(args.get("text"))
+        if not c.effect or not (enter or action_checks.expects_change(name, args, c)):
             return None
         if not action_checks.comparable(before, after):
             if before is not None or after is not None:
@@ -1383,18 +1560,42 @@ class ScreenTools:
             changed = result.changed >= c.type_min_cells
         else:
             changed = result.changed >= c.progress_min_cells or (bool(points) and near >= c.effect_near_cells)
+        if enter:
+            self._record("effect", changed, name, "" if changed else "no visible change",
+                         changed=round(result.fraction, 4), cells=result.changed, in_a_row=self._progress.no_change)
+            if not changed:
+                self._notes.append(NO_CHANGE_NOTE)
+            return None
         stop = self._progress.record(changed)
         self._record("effect", changed, name, "" if changed else "no visible change",
                      changed=round(result.fraction, 4), cells=result.changed, near=near, in_a_row=self._progress.no_change)
+        dead = self._dead_last
+        self._dead_last = None if changed else (name, self._same_args(args), points)
         if changed:
             return None
         self._notes.append(NO_CHANGE_NOTE)
+        if dead is not None and self._same_action(dead, self._dead_last):
+            self._notes.append(REPEAT_NOTE)   # a note only: not a check event (the app shows those as refusals)
+            logger.info(f"Screen: {name} repeated with no visible change ({self._progress.no_change} in a row)")
         if not stop:
             return None
         self._stuck = self._progress.no_change
         self._stuck_text = NO_PROGRESS.format(n=self._stuck)
         self._record("stuck", False, name, "no progress", in_a_row=self._stuck)
         return self._stuck_text
+
+    @staticmethod
+    def _same_args(args: dict[str, Any]) -> tuple[tuple[str, str], ...]:
+        """An action's arguments without its position (compared on the desktop instead, in _same_action)."""
+        return tuple(sorted((str(k), repr(v)) for k, v in args.items() if k not in ("coordinate", "start_coordinate", "target")))
+
+    def _same_action(self, a: tuple[Any, ...], b: tuple[Any, ...] | None) -> bool:
+        """The same tool, the same arguments, and every point within the re-find distance (a pixel or two
+        off on a new picture is still the same click)."""
+        if b is None or a[0] != b[0] or a[1] != b[1] or len(a[2]) != len(b[2]):
+            return False
+        near = max(0, int(self._checks.refind_move_px))
+        return all(abs(p[0] - q[0]) <= near and abs(p[1] - q[1]) <= near for p, q in zip(a[2], b[2]))
 
     # ── Controls by name (uia.py) ───────────────────────────────────────────
 

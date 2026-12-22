@@ -169,6 +169,15 @@ class WindowsDesk:
     def focused_password(self, timeout_s: float = action_checks.CheckLimits.focus_timeout_s) -> Optional[bool]:
         return action_checks.focused_is_password(timeout_s)
 
+    def field_check(self, timeout_s: float = action_checks.CheckLimits.focus_timeout_s) -> Optional[action_checks.FieldCheck]:
+        """Freefall audit F5: a password box, a box named for a PIN or a code, or "could not tell". Only Windows' desk
+        has it (the hands fall back to focused_password on the others)."""
+        return action_checks.focused_field(timeout_s)
+
+    def focused_value(self, timeout_s: float = action_checks.CheckLimits.focus_timeout_s) -> Optional[action_checks.FieldValue]:
+        """Freefall audit F1: the focused box's text, for the read-back after typing (never a secret box's)."""
+        return action_checks.focused_value(timeout_s)
+
     def open_windows(self) -> list[OpenWindow]:
         from jarvis_voice.vision import regions
 

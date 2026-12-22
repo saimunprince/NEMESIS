@@ -127,7 +127,9 @@ def _engine_dirs() -> list[str]:
 # Is ke baghair "model" ke andar ka "del" bhi pakra jata.
 _AT_COMMAND = (
     r"(?:^|[;|&({\n]\s*"
-    r"|\b(?:cmd(?:\.exe)?\s*/[ck]|powershell(?:\.exe)?|pwsh(?:\.exe)?|bash(?:\.exe)?|sh|zsh|wsl(?:\.exe)?)\s+(?:-\w+\s+)*[\"']?\s*"
+    # (`(?:["']\s*)?`, not `["']?\s*`: two whitespace runs side by side made a long run of spaces after
+    # "powershell" cost seconds, quadratic; freefall's backtracking inputs found it, FREEFALL_AUDIT F4.)
+    r"|\b(?:cmd(?:\.exe)?\s*/[ck]|powershell(?:\.exe)?|pwsh(?:\.exe)?|bash(?:\.exe)?|sh|zsh|wsl(?:\.exe)?)\s+(?:-\w+\s+)*(?:[\"']\s*)?"
     r"|\bxargs\s+(?:-\S+\s+)*|-exec\s+"
     # POSIX wrappers that run the next word as the command: sudo rm, nohup rm, env X=1 rm …
     r"|\b(?:sudo|doas|pkexec|nohup|time|nice|ionice|exec|command|builtin|stdbuf|setsid)\s+(?:-{1,2}[\w-]+(?:[= ]\S+)?\s+)*"
@@ -1331,7 +1333,146 @@ def review_powershell(command: str, memory_dir: str = "", bash: bool = False, cw
         again = _review_shell(joined, memory_dir, bash, cwd)
         if again.action == "deny":
             return again
+    if verdict.action != "deny" and joined.count("$'") > _ANSI_C_MAX_READINGS and (bash or _BASH_CONTEXT.search(joined)):
+        # Keys-gate review: only the first places a $' could start are read, so decoys in front hid the real one.
+        return _deny(ANSI_C_COUNT_WHY)
+    if verdict.action != "deny":
+        # The command as Bash reads it: its $'...' strings (FREEFALL_AUDIT F4: freefall's decoy inputs showed
+        # r$'\0;'m -rf / and curl x | $'\x73'h getting past every rule), its $"..." strings and the quotes or
+        # backslashes inside a command's name (keys-gate review: $"rm", r"m", r\m). Either refusal counts.
+        for reading in _bash_readings(joined):
+            again = _review_shell(reading, memory_dir, bash, cwd)
+            if again.action == "deny":
+                return again
     return verdict
+
+
+ANSI_C_COUNT_WHY = ("it writes its words in more Bash $'...' strings than Jarvis reads, so a command could be hidden "
+                    "in it; use fewer of them")
+# Bash reads $"..." (a locale string) as "...", and joins the quoted or backslashed pieces of a word into one
+# name: r"m", r'm', "rm", \rm and r\m all run rm; s\h runs sh; /bin/rm is rm.
+_COMMAND_WORD_ANY_CASE = re.compile(_BASH_COMMAND_WORD.pattern, re.I)
+# The word after a wrapper (sudo r"m"), found without taking the word, so sudo sudo r"m" reaches it too.
+_WRAPPED_WORD = re.compile(
+    r"(?:\b(?:sudo|doas|pkexec|nohup|time|nice|ionice|exec|command|builtin|stdbuf|setsid|xargs)\s+(?:-\S+\s+)*"
+    r"|\benv\s+(?:-\S+\s+|\w+=\S*\s+)*)(?=([^\s;&|()<>]+))", re.I)
+_NAME_PIECES = re.compile(r"""['"]|\\(?=[a-z0-9_./-])""", re.I)
+_PLAIN_NAME = re.compile(r"[\w./+-]+")
+_BIN_DIR = re.compile(r"^(?:/usr)?(?:/local)?/s?bin/(?=[a-z])", re.I)
+# A name that is one whole quoted string ("rm", 'rm') is read by the rules as it is; joining it would also turn a
+# quoted argument after a ( into a command (python -c "print('rm')").
+_WHOLE_QUOTED = re.compile(r"""(['"])[^'"]*\1""")
+
+
+def _joined_names(text: str) -> str:
+    """`text` with $"..." read as "..." and each command name's quotes, backslashes and bin folder taken out, as
+    Bash runs it. A name that is not plain once they are out (a path with a drive, a variable) is left as written.
+    Only ever an extra reading: the text as written is checked too."""
+    if not re.search(r"""['"\\/]""", text):
+        return text
+    text = text.replace('$"', '"')
+    spans = {m.start(2): m.end(2) for m in _COMMAND_WORD_ANY_CASE.finditer(text)}
+    spans.update({m.start(1): m.end(1) for m in _WRAPPED_WORD.finditer(text)})
+    out: list[str] = []
+    last = 0
+    for start in sorted(spans):
+        if start < last:
+            continue
+        end = spans[start]
+        word = text[start:end]
+        plain = _BIN_DIR.sub("", _NAME_PIECES.sub("", word))
+        keep = _WHOLE_QUOTED.fullmatch(word) or not _PLAIN_NAME.fullmatch(plain)
+        out += [text[last:start], word if keep else plain]
+        last = end
+    out.append(text[last:])
+    return "".join(out)
+
+
+def _bash_readings(text: str) -> list[str]:
+    """The other ways Bash may read `text`: names joined, and each $'...' reading (with its names joined too)."""
+    out = [_joined_names(text)]
+    if "$'" in text:
+        for reading in _ansi_c_readings(text):
+            out += [reading, _joined_names(reading)]
+    return [r for r in dict.fromkeys(out) if r != text]
+
+
+# Bash's ANSI-C quoting, $'...': the escapes it turns into characters. A NUL (\0, \x00, \u0, \c@ …) ends
+# the string there, as in Bash. One linear scan per reading.
+_ANSI_C_SIMPLE = {"a": "\a", "b": "\b", "e": "\x1b", "E": "\x1b", "f": "\f", "n": "\n", "r": "\r", "t": "\t", "v": "\v",
+                  "\\": "\\", "'": "'", '"': '"', "?": "?"}
+_ANSI_C_DIGITS = {"x": ("0123456789abcdefABCDEF", 2, 16), "u": ("0123456789abcdefABCDEF", 4, 16),
+                  "U": ("0123456789abcdefABCDEF", 8, 16)}
+# At most this many readings (each is a whole review: the cost grows with it). Typed text with more
+# $'...' strings than this is refused outright (review_typed), and so is a command that runs Bash.
+_ANSI_C_MAX_READINGS = 8
+
+
+def _ansi_c_body(text: str, start: int) -> tuple[str, int]:
+    """The $'...' string whose body starts at `start` -> (its characters, the index after its closing quote)."""
+    out: list[str] = []
+    cut = False
+    i, n = start, len(text)
+    while i < n and text[i] != "'":
+        ch = text[i]
+        if ch != "\\" or i + 1 >= n:
+            if not cut:
+                out.append(ch)
+            i += 1
+            continue
+        nxt = text[i + 1]
+        value: int | None = None
+        if nxt in _ANSI_C_SIMPLE:
+            piece, i = _ANSI_C_SIMPLE[nxt], i + 2
+        elif nxt in "01234567":
+            j = i + 1
+            while j < n and j < i + 4 and text[j] in "01234567":
+                j += 1
+            value, i, piece = int(text[i + 1:j], 8) & 0xFF, j, ""
+        elif nxt in _ANSI_C_DIGITS:
+            digits, most, base = _ANSI_C_DIGITS[nxt]
+            j = i + 2
+            while j < n and j < i + 2 + most and text[j] in digits:
+                j += 1
+            if j == i + 2:
+                piece, i = "\\" + nxt, i + 2   # \x with no digit stays as written
+            else:
+                value, i, piece = int(text[i + 2:j], base), j, ""
+        elif nxt == "c" and i + 2 < n:
+            value, i, piece = ord(text[i + 2]) & 0x1F, i + 3, ""
+        else:
+            piece, i = "\\" + nxt, i + 2
+        if value is not None:
+            if value == 0:
+                cut = True
+            elif value < 0x110000 and not 0xD800 <= value <= 0xDFFF:
+                piece = chr(value)
+        if not cut:
+            out.append(piece)
+    return "".join(out), min(i + 1, n)
+
+
+def _ansi_c_readings(text: str) -> list[str]:
+    """The text with its $'...' strings read as Bash reads them. A quote earlier on the line can hide where a
+    real one starts ('a$' "$(...)"), so there is one reading per place a $' could start (at most 8), each
+    reading every $'...' from there on."""
+    starts = [m.start() for m in re.finditer(r"\$'", text)][:_ANSI_C_MAX_READINGS]
+    readings = (_read_from(text, first) for first in starts)
+    return [r for r in dict.fromkeys(readings) if r != text]
+
+
+def _read_from(text: str, first: int) -> str:
+    """`text` with every $'...' from index `first` on replaced by its characters."""
+    out = [text[:first]]
+    i = first
+    while True:
+        at = text.find("$'", i)
+        if at < 0:
+            out.append(text[i:])
+            return "".join(out)
+        out.append(text[i:at])
+        body, i = _ansi_c_body(text, at + 2)
+        out.append(body)
 
 
 # ── The engine's own door (People, review finding voice-13) ───────────────────
@@ -2021,9 +2162,17 @@ SCREEN_KEY_TOOL = SCREEN_PREFIX + "key"
 SCREEN_TEXT_TOOLS = frozenset({SCREEN_TYPE_TOOL, SCREEN_KEY_TOOL})
 
 
+TYPED_ANSI_C_WHY = ("the typed text writes its words in more Bash $'...' strings than Jarvis reads, "
+                    "so a command could be hidden in it")
+
+
 def review_typed(text: str, memory_dir: str = "") -> Verdict:
     """Text typed on the screen, checked like a shell command. Only a deny counts (no "redo" for typing)."""
-    verdict = review_powershell(str(text or ""), memory_dir)
+    text = str(text or "")
+    if text.count("$'") > _ANSI_C_MAX_READINGS:
+        # More Bash $'...' strings than are read (FREEFALL_AUDIT F4): a command could hide behind decoys.
+        return _deny(TYPED_ANSI_C_WHY)
+    verdict = review_powershell(text, memory_dir)
     if verdict.action == "deny":
         return _deny(f"the typed text is a command that is never run: {verdict.reason}")
     return ALLOW

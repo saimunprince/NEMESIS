@@ -268,6 +268,25 @@ def asked_line(kind: str, said: str = "") -> str:
     return english
 
 
+# Verified completion (verify_done UNCHANGED): the turn's latest screen click or Enter changed nothing
+# on the screen (FREEFALL_AUDIT.md F7). A claim of done work is said as this instead.
+_UNCHANGED = (
+    "I tried, but nothing changed on the screen, so I can't say it's done.",
+    "Chesta korechi, kintu screen e kichui bodlayni, tai hoye geche bolte parchi na.",
+    "চেষ্টা করেছি, কিন্তু স্ক্রিনে কিছুই বদলায়নি, তাই হয়ে গেছে বলতে পারছি না।",
+)
+
+
+def unchanged_line(said: str = "") -> str:
+    """What is said instead of a claim of done work when the last screen click or Enter changed nothing."""
+    english, banglish, bangla = _UNCHANGED
+    if _BANGLA_CHARS.search(said or ""):
+        return bangla
+    if _banglish(" ".join(str(said or "").split())):
+        return banglish
+    return english
+
+
 def failure_note(tool: str, reason: str = "") -> str:
     """The note the brain gets right after a tool failed in this turn."""
     name = str(tool or "a tool")
@@ -289,6 +308,8 @@ class Held:
     kinds: set[str] = field(default_factory=set)
     # Every kind it claims was only asked for (verify_done ASKED), none seen done: say `asked_line`.
     asked: bool = False
+    # The turn's latest screen click or Enter changed nothing (verify_done UNCHANGED): say `unchanged_line`.
+    unchanged: bool = False
 
 
 class ClaimGuard:
@@ -301,6 +322,11 @@ class ClaimGuard:
         self.done: set[str] = set()
         self.asked: set[str] = set()  # kinds a tool accepted without its effect being seen (verify_done)
         self.missing: set[str] = set()  # kinds a tool reported done but the check did not find (verify_done)
+        # Screen work (verify_done UNCHANGED): kinds held back because the latest click or Enter changed
+        # nothing, and the kinds other tools made true (those stay true whatever the screen did).
+        self.unchanged: set[str] = set()
+        self._screen_held: set[str] = set()
+        self._other_done: set[str] = set()
         self._sentence = ""
         self._holding: Held | None = None   # a claim in the message being written now
         self._pending: list[Held] = []      # claims from finished messages, no matching tool yet
@@ -345,10 +371,15 @@ class ClaimGuard:
             self._holding = None
         return out
 
-    def tool_ran(self, kinds: frozenset[str] | set[str]) -> str:
-        """A tool succeeded: held claims it makes true are let through (in order)."""
+    def tool_ran(self, kinds: frozenset[str] | set[str], *, screen: bool = False) -> str:
+        """A tool succeeded: held claims it makes true are let through (in order).
+
+        `screen`: a screen click or Enter (verify_done.screen_effect_call), whose effect a later
+        unchanged one may take back (`screen_unchanged`)."""
         if not kinds:
             return ""
+        if not screen:
+            self._other_done |= set(kinds)
         self.done |= set(kinds)
         released = [held for held in self._pending if held.kinds <= self.done]
         self._pending = [held for held in self._pending if not held.kinds <= self.done]
@@ -365,6 +396,23 @@ class ClaimGuard:
         accepted for the same kind. A checked failure is not work in progress."""
         self.missing |= set(kinds)
 
+    def screen_unchanged(self, kinds: frozenset[str] | set[str]) -> None:
+        """The turn's latest screen click or Enter changed nothing (verify_done UNCHANGED): its kinds,
+        and those earlier screen actions made true, are not done now. Claims of them stay held and
+        are said with `unchanged_line` at turn end, unless a later click or Enter is not unchanged
+        (`screen_changed`). Kinds another tool made true stay true."""
+        kinds = set(kinds) - self._other_done
+        self._screen_held |= kinds
+        self.done -= kinds
+        self.unchanged |= kinds
+
+    def screen_changed(self) -> str:
+        """A later screen click or Enter came back without "no visible change": what an unchanged one
+        held back counts as before (the old rule: the tool's receipt). Returns claims let through."""
+        held, self._screen_held = self._screen_held, set()
+        self.unchanged -= held
+        return self.tool_ran(held, screen=True)
+
     @property
     def holding(self) -> bool:
         return bool(self._pending) or self._holding is not None
@@ -378,8 +426,9 @@ class ClaimGuard:
         kinds: set[str] = set()
         for held in pending:
             kinds |= held.kinds - self.done
-        asked = bool(kinds) and kinds <= self.asked and not kinds & self.missing
-        return Held("".join(held.text for held in pending), kinds, asked=asked)
+        unchanged = bool(kinds & self.unchanged) and kinds <= (self.unchanged | self.asked) and not kinds & self.missing
+        asked = not unchanged and bool(kinds) and kinds <= self.asked and not kinds & self.missing
+        return Held("".join(held.text for held in pending), kinds, asked=asked, unchanged=unchanged)
 
 
 def first_kind(held: Held) -> str:

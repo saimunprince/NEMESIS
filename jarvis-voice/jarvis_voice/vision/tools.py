@@ -55,6 +55,12 @@ RESOLVER_TOOL_NAMES = (FIND_TOOL, CLICK_TOOL)
 _ELEMENT_TOOL = "click_element"
 CLICK_ACTIONS = ("left_click", "double_click", "right_click")
 FIND_MAX_LISTED = 8   # first value
+# `[screen] resolve_wait` (off by default): a lookup that found nothing is made again every
+# resolve.POLL_S, sooner when the area changed, for at most this long before "not found". First values.
+CLICK_WAIT_SECS = 1.5     # click_text's first lookup (the re-find right before the click never waits)
+FIND_WAIT_SECS = 0.6      # find_on_screen
+# How often the area is looked at for a change while such a lookup waits. First value.
+RESOLVE_TICK_SECS = 0.1
 
 # The 0..GRID positions of the "grid" aim (screen.py GRID).
 GRID = 1000
@@ -221,6 +227,10 @@ class _Link:
         """The screen hands' UI Automation reader (uia.Finder): the window in front's controls."""
         return getattr(self.screen, "_finder", None)
 
+    def resolve_wait(self) -> bool:
+        """`[screen] resolve_wait` (config.ScreenLimits), exactly True: a lookup that found nothing waits briefly."""
+        return getattr(getattr(self.screen, "_limits", None), "resolve_wait", False) is True
+
     def move_px(self) -> int:
         """How far a target may move between finding and clicking (the hands' own re-find limit)."""
         value = getattr(getattr(self.screen, "_checks", None), "refind_move_px", None)
@@ -376,7 +386,8 @@ class VisionTools:
             "Only this window: its handle number, or words from its title (\"front\" = the window in front). "
             "Leave out for the window in front's controls and the text on the latest screenshot (or every screen)."
         )}
-        query = {"type": "string", "description": 'The control\'s name or the words shown on it, as on the screen ("Save", "Sign in").'}
+        query = {"type": "string", "description": 'The control\'s name or the words shown on it, as on the screen ("Save", "Sign in"); '
+                                                  'or one of several by its place: "the second result", "the last link", "third button".'}
         role = {"type": "string", "enum": list(uia.ROLE_CHOICES),
                 "description": "Only this kind of control. With a kind, only the window in front's controls (UI Automation) "
                                "are looked at: text read by OCR has no kind, so it is not read."}
@@ -654,9 +665,39 @@ class VisionTools:
 
     # The target resolver: find_on_screen and click_text (vision/resolve.py).
 
-    async def _resolution(self, args: dict[str, Any], epoch: int, stops: int) -> rs.Resolution:
+    async def _until_change(self, seconds: float, area: Area, epoch: int, stops: int, *, hands: bool) -> bool:
+        """A lookup that found nothing waits here at most `seconds` before it is made again; True as soon
+        as the area changed (a dialog opening), so the next lookup is not held back. Stop ends it."""
+        end = self._clock() + max(0.0, seconds)
+
+        async def look() -> frames.Fingerprint | None:
+            try:
+                _image, _hidden, print_ = await self._capturer.grab_then(area, lambda picture: frames.fingerprint(picture, area.region))
+                return print_
+            except (HandsError, OSError, VisionError) as error:
+                logger.debug(f"Vision: no look while waiting for a control ({type(error).__name__}: {error})")
+                return None
+
+        base = await look()
+        while True:
+            self._check(epoch, stops, hands=hands)
+            left = end - self._clock()
+            if left <= 0:
+                return False
+            await self._sleep(min(left, RESOLVE_TICK_SECS))
+            self._check(epoch, stops, hands=hands)
+            if base is None:
+                continue
+            now = await look()
+            if now is not None and (await self._compare(base, now)).changed:
+                return True
+
+    async def _resolution(self, args: dict[str, Any], epoch: int, stops: int, *, wait_s: float = 0.0,
+                          hands: bool = False) -> rs.Resolution:
         """Every candidate for args["query"]: the window in front's controls (UI Automation), then the
-        text read by OCR on this PC when they gave nothing good enough. Never the cloud pointing model."""
+        text read by OCR on this PC when they gave nothing good enough. Never the cloud pointing model.
+
+        `wait_s` (only with `[screen] resolve_wait`): nothing found is looked for again, at most this long."""
         try:
             query = rs.check_query(args.get("query"))
         except ValueError as error:
@@ -700,8 +741,14 @@ class VisionTools:
                 notes.append("Text in Jarvis's own windows was not read.")
             return result, area, " ".join(notes)
 
+        wait_s = wait_s if self._link.resolve_wait() else 0.0
+
+        async def pause(seconds: float) -> bool:
+            return await self._until_change(seconds, area, epoch, stops, hands=hands)
+
         return await rs.resolve(query, read_uia=read_uia, read_ocr=read_ocr, role=args.get("role"),
-                                check=lambda: self._check(epoch, stops))
+                                check=lambda: self._check(epoch, stops, hands=hands), wait_s=wait_s, pause=pause,
+                                clock=self._clock)
 
     def _positions(self, candidates: tuple[rs.Candidate, ...]) -> _Positions:
         boxes = [c.rect for c in candidates] or [(0, 0, 1, 1)]
@@ -743,7 +790,7 @@ class VisionTools:
                 + "\n".join(rows) + f"\n{verdict}")
 
     async def _find(self, args: dict[str, Any], epoch: int, stops: int) -> dict[str, Any]:
-        res = await self._resolution(args, epoch, stops)
+        res = await self._resolution(args, epoch, stops, wait_s=FIND_WAIT_SECS)
         self._check(epoch, stops)
         logger.info(f"Vision: find_on_screen — {len(res.candidates)} candidate(s), {res.status}, sources {','.join(res.sources) or 'none'}")
         return _ok(self.describe_found(res))
@@ -781,7 +828,7 @@ class VisionTools:
             raise VisionError(f"action must be one of {', '.join(CLICK_ACTIONS)}.")
         # A click is an action, not a look: the hands' emergency stop refuses it too.
         self._check(epoch, stops, hands=True)
-        first = await self._resolution(args, epoch, stops)
+        first = await self._resolution(args, epoch, stops, wait_s=CLICK_WAIT_SECS, hands=True)
         self._check(epoch, stops, hands=True)
         if first.status == rs.NONE:
             return _fail(f"NOT DONE: nothing was clicked. {self.describe_found(first)}")
@@ -794,7 +841,7 @@ class VisionTools:
         if best.source == rs.OCR:
             self._click_point(best)   # refuse early (no screenshot, pointing model, off the picture, too small)
         # The re-find right before the click: same source, same name, same place, still the one good fit.
-        again = await self._resolution(args, epoch, stops)
+        again = await self._resolution(args, epoch, stops, hands=True)   # right before the click: never waits
         self._check(epoch, stops, hands=True)
         now, problem = rs.find_again(best, again, self._link.move_px())
         if problem or now is None:

@@ -1,3 +1,5 @@
+# Parts adapted from freefall (https://github.com/walidboulanouar/freefall, commit 67d3757), MIT License, Copyright (c) 2026 Freefall contributors
+# (the stop phrases: a repeated stop word, Unicode normalisation, a few English and Hindi phrases; see docs/SOURCE_PROVENANCE.md).
 """Agent ke dimagh ki jagah Pipecat ki pipeline mein.
 
     … sunna ──> user aggregator ──> [ClaudeAgentLLMService] ──> awaaz ──> speaker
@@ -23,6 +25,7 @@ from __future__ import annotations
 
 import asyncio
 import re
+import unicodedata
 import uuid
 from collections import deque
 from typing import Any
@@ -112,16 +115,32 @@ TYPED_LINES_KEPT = 16
 # tasveer dhoondo") rokne ka hukm nahi — wo model ko jati hai aur wohi samajhta hai.
 _SOFT = r"(?:please|plz|bas|ok|okay|arey|are|ei|ektu|ekhon|ekhoni|now|jarvis|একটু|এখন|এখনই|এই|প্লিজ|জার্ভিস)"
 _STOP = (
-    r"stop(?:\s+(?:it|that|now|everything))?|cancel(?:\s+(?:it|that))?"
-    r"|tham(?:o|un|\s+to)?|theme\s+ja(?:o|n)|bondho?\s+kor(?:o|un)?|bad\s+d(?:ao|in)|thak(?:\s+thak)?|chere\s+d(?:ao|in)|darao|daran"
-    r"|থামো|থামুন|থাম|থেমে\s*যাও|থেমে\s*যান|বন্ধ\s*করো|বন্ধ\s*করুন|বন্ধ\s*কর|বাদ\s*দাও|বাদ\s*দিন|থাক|ছেড়ে\s*দাও|ছেড়ে\s*দিন"
-    r"|দাঁড়াও|দাঁড়ান|স্টপ|ক্যানসেল|ক্যান্সেল"
+    r"stop(?:\s+(?:it|that|now|everything))?|cancel(?:\s+(?:it|that|everything))?|never\s*mind|abort|halt"
+    r"|(?:stop|cancel)\s+kor(?:o|un|en)"
+    r"|tham(?:o|un|en)?(?:\s+to)?|theme\s+ja(?:o|n)?|bondho?\s+kor(?:o|un|en)?|ba{1,2}d\s+d(?:ao|in|e)|thak(?:\s+thak)?"
+    r"|ch{1,2}ere\s+d(?:ao|in|e)|dara(?:o|n)?"
+    r"|ruk(?:o|\s+ja(?:o|iye)?)|bas\s+kar(?:o|iye)?"
+    r"|থাম(?:ো|ুন|েন)?(?:\s*তো)?|থেমে\s*যা(?:ও|ন)?|বন্ধ\s*কর(?:ো|ুন|েন)?|বাদ\s*দ(?:াও|িন|ে)|থাক|ছেড়ে\s*দ(?:াও|িন|ে)|ছাড়ো"
+    r"|দাঁড়া(?:ও|ন)?|স্টপ(?:\s*কর(?:ো|ুন|েন))?|ক্যানসেল(?:\s*কর(?:ো|ুন|েন))?|ক্যান্সেল(?:\s*কর(?:ো|ুন|েন))?"
+    r"|रुको|रुक\s*जाओ|बस\s*करो|رکو|رک\s*جاؤ|بس\s*کرو"
 )
-_STOP_PHRASE = re.compile(rf"^\W*(?:{_SOFT}\W+)*(?:{_STOP})(?:\W+{_SOFT})*\W*$", re.IGNORECASE)
+# The same stop said two or three times ("stop stop", "থামো থামো") is still only a stop (freefall's
+# utterance.is_stop). The whole line must be the stop: "don't stop the music" never matches.
+_STOP_PHRASE = re.compile(
+    unicodedata.normalize("NFC", rf"^\W*(?:{_SOFT}\W+)*(?:{_STOP})(?:\W+(?:{_STOP})){{0,2}}(?:\W+{_SOFT})*\W*$"), re.IGNORECASE,
+)
+# Marks a keyboard or a transcriber may leave inside a word; they change nothing that is said.
+_INVISIBLE = dict.fromkeys(map(ord, "\u200b\u200c\u200d\u2060\ufeff"), None)
+
+
+def _plain(text: Any) -> str:
+    """One Unicode form for matching (NFC). Bangla ড় / ঢ় / য় may come precomposed (U+09DC, U+09DD,
+    U+09DF) or as letter + nukta; NFC gives both the same letter + nukta form the patterns use."""
+    return unicodedata.normalize("NFC", str(text or "")).translate(_INVISIBLE).strip()
 
 
 def is_stop_request(text: str) -> bool:
-    return bool(_STOP_PHRASE.fullmatch(str(text or "").strip()))
+    return bool(_STOP_PHRASE.fullmatch(_plain(text)))
 
 
 # Kaam ke dauran chhoti si "haan / theek / achha": ye hukm nahi, sirf sunne ka
@@ -134,7 +153,7 @@ _NOD_PHRASE = re.compile(rf"^\W*{_NOD}(?:\W+{_NOD}){{0,2}}\W*$", re.IGNORECASE)
 
 
 def is_backchannel(text: str) -> bool:
-    return bool(_NOD_PHRASE.fullmatch(str(text or "").strip()))
+    return bool(_NOD_PHRASE.fullmatch(_plain(text)))
 
 
 def _user_text(message: Any) -> str:
@@ -410,9 +429,11 @@ class ClaudeAgentLLMService(LLMService):
         # People: where this line came from, and the stretches of speech behind a spoken one.
         origin = "typed" if self._take_typed(text) else "spoken"
         stretches = self._take_turn() if origin == "spoken" else None
-        if await self._quick(text, origin=origin, stretches=stretches):
+        stopping = self._brain.working and is_stop_request(text)
+        # A stop while the brain works always reaches that work: the quick-command matcher never takes it.
+        if not stopping and await self._quick(text, origin=origin, stretches=stretches):
             return True
-        if self._brain.working and is_stop_request(text):
+        if stopping:
             logger.info("Agent: the user asked to stop — stopping the running job")
             if self._brain.on_screen:
                 note = STOPPED_MID

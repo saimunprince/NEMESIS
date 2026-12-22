@@ -82,12 +82,18 @@ class VoiceMixin:
             return
         await self._voice(text)
 
-    async def _claims_made_true(self, kinds: frozenset[str]) -> None:
-        """A tool succeeded: held claims it makes true are said now."""
-        released = self._claims.tool_ran(kinds)
+    async def _claims_made_true(self, kinds: frozenset[str], *, screen: bool = False) -> None:
+        """A tool succeeded: held claims it makes true are said now (`screen`: a screen click or Enter)."""
+        released = self._claims.tool_ran(kinds, screen=screen)
         if released:
             logger.debug(f"Agent: a held claim came true — {_clip(released)}")
             await self._voice(released)
+
+    def _screen_effect(self, tool_id: str) -> bool | None:
+        """The screen hands' own effect check of this call (screen.ScreenTools.effect_of): False = no
+        visible change; None = not known, no screen hands, or [screen] unchanged_claims off."""
+        effect_of = getattr(getattr(self, "_screen", None), "effect_of", None)
+        return effect_of(tool_id) if callable(effect_of) else None
 
     def _check_call(self, tool_id: str, output: object = None) -> verify_done.Check | None:
         """Verified completion: the check of one finished call that could make a claim true (cached per call).
@@ -102,7 +108,8 @@ class VoiceMixin:
             return None
         name, args, kinds = call
         try:
-            found = verify_done.check(name, args, output, kinds=kinds)
+            changed = self._screen_effect(tool_id) if verify_done.screen_effect_call(name, args) else None
+            found = verify_done.check(name, args, output, kinds=kinds, screen_changed=changed)
         except Exception as error:  # noqa: BLE001 — a broken check never blocks the answer: the old rule (the tool's word)
             logger.debug(f"Agent: completion check skipped for {name} — {type(error).__name__}: {error}")
             found = verify_done.Check(verify_done.RECEIPT, kinds=kinds)
@@ -111,11 +118,22 @@ class VoiceMixin:
 
     async def _claims_checked(self, tool_id: str, kinds: frozenset[str], output: str) -> None:
         """A tool that could make a claim true came back without an error: what was checked decides."""
-        found = await asyncio.to_thread(self._check_call, tool_id, output) if tool_id in self._claim_calls else None
+        call = self._claim_calls.get(tool_id)
+        found = await asyncio.to_thread(self._check_call, tool_id, output) if call is not None else None
         self._claim_calls.pop(tool_id, None)
         self._checks.pop(tool_id, None)
+        # A screen click or Enter: the turn's latest one decides (verify_done UNCHANGED, FREEFALL_AUDIT.md F7).
+        screen = call is not None and verify_done.screen_effect_call(call[0], call[1])
+        if found is not None and found.status == verify_done.UNCHANGED:
+            logger.info(f"Agent: {found.seen} — a claim of done work will not be said as done")
+            self._claims.screen_unchanged(found.kinds or kinds)
+            return
+        if screen:
+            released = self._claims.screen_changed()
+            if released:
+                await self._voice(released)
         if found is None or found.makes_true:
-            await self._claims_made_true(kinds)
+            await self._claims_made_true(kinds, screen=screen)
             return
         if found.status == verify_done.ASKED:
             # Only the kinds the call could be doing are asked (a build in the background backs no
@@ -147,6 +165,11 @@ class VoiceMixin:
             return
         if silent:
             logger.info(f"Agent: held claim dropped (turn stopped or failed) — {_clip(held.text, 200)}")
+            return
+        if held.unchanged:
+            line = honesty.unchanged_line(held.text)
+            logger.info(f"Agent: a claim of done work after a screen action that changed nothing — {_clip(held.text, 200)} → {line}")
+            await self._voice(line)
             return
         if held.asked:
             line = honesty.asked_line(honesty.first_kind(held), held.text)

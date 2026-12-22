@@ -128,6 +128,11 @@ def describe(settings: Any, extras: Mapping[str, Any] | None = None) -> list[Cap
 
     # Screen control and aim mode.
     screen = bool(extras["screen"]) if "screen" in extras else bool(settings.uses_screen)
+    from jarvis_voice import sight
+
+    # A brain that cannot see pictures gets no screen hands (sight.py), so the prompt never says it can see.
+    sightless = "screen" not in extras and sight.blind(getattr(settings, "brain", None))
+    screen = screen and not sightless
     if screen:
         caps.append(Capability(
             "screen", f"You can see the screen and use the mouse and keyboard, {_AIM_TEXT.get(settings.screen_pointing, settings.screen_pointing)}.", True,
@@ -137,6 +142,8 @@ def describe(settings: Any, extras: Mapping[str, Any] | None = None) -> list[Cap
             reason = no_agent
         elif settings.screen_aim == "off":
             reason = "screen control is turned off in Settings"
+        elif sightless:
+            reason = "this model cannot see pictures"
         else:
             reason = "this desktop gives no way in for screen control (it works on Windows, and on a Linux Wayland desktop with screen sharing)"
         caps.append(Capability("screen", "You can see the screen and use the mouse and keyboard.", False, reason))

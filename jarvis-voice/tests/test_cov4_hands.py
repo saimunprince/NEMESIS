@@ -54,6 +54,16 @@ class FakeUser32:
     def MapVirtualKeyW(self, code, kind):  # noqa: N802
         return code + 1000
 
+    # Freefall audit F2: the keys the user holds and the window in front (both read, never changed).
+    held: frozenset = frozenset()
+    front = 100
+
+    def GetAsyncKeyState(self, code):  # noqa: N802
+        return -32768 if code in self.held else 0   # the high bit: down right now
+
+    def GetForegroundWindow(self):  # noqa: N802
+        return self.front
+
 
 class FollowingUser32(FakeUser32):
     """The pointer goes where the absolute move sends it (so no SetCursorPos is needed)."""

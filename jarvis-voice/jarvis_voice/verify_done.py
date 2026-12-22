@@ -18,6 +18,14 @@ the claim true. Now the effect is checked where it can be, and the check decides
              claim stays held and the honest "I couldn't" line is said (honesty.honest_line),
              even when another tool in the same turn was only asked (ClaimGuard.tool_missing)
     none     the tool claims no effect (reads, searches)
+    unchanged  a screen click or Enter (mcp__computer__) whose own effect check (screen.py,
+             ScreenTools.effect_of, never the result's text) saw no change: nothing was seen to
+             happen. Only with [screen] unchanged_claims (off by default: a page that changes
+             after the check's settle time would be held although it worked). Not "done": while the turn's latest click or Enter is unchanged, a claim of
+             done work is held and said as "nothing changed" (honesty.ClaimGuard.screen_unchanged);
+             a later click or Enter that is not unchanged brings back the old rule (its receipt)
+             (FREEFALL_AUDIT.md F7). An action meant to change nothing is still reportable: the
+             brain is told, and says what it sees ("it was already open"), which claims nothing
 
 `note()` is the short engine note the brain gets with the tool result for the cases that change
 what it should say (missing, asked) and for files it wrote outside the memory folder (what was
@@ -36,6 +44,17 @@ from typing import Any
 from jarvis_voice import honesty
 
 SEEN, RECEIPT, ASKED, MISSING, NONE = "seen", "receipt", "asked", "missing", "none"
+UNCHANGED = "unchanged"
+
+# The screen hands' tools (screen.py SERVER "computer") and the words their effect check adds to a
+# result when an action changed nothing (screen.py NO_CHANGE_NOTE is built from this). The words are
+# for the brain only: `check` never looks for them (the same text holds names read off the screen).
+SCREEN_PREFIX = "mcp__computer__"
+NO_CHANGE_MARK = "No visible change on the screen."
+# The screen tools whose "nothing changed" means the turn's work may not be done: the clicks
+# (vision/tools.py click_text goes through them) and a key press ending in Enter.
+SCREEN_CLICKS = frozenset({"left_click", "double_click", "triple_click", "right_click", "click_element", "click_text"})
+_ENTER_KEYS = frozenset({"return", "enter", "kp_enter"})
 
 # Files up to this size are read back and compared; bigger ones are checked by existence and
 # size only. First value (not measured): a written report or note is far smaller.
@@ -102,6 +121,24 @@ class Check:
     def makes_true(self) -> bool:
         """The claim of done work may be said as it is."""
         return self.status in (SEEN, RECEIPT)
+
+
+def presses_enter(text: Any) -> bool:
+    """Does this key text (the screen `key` tool's, hands.parse_keys form) end with Enter ("Return",
+    "ctrl+Return", "h i Return")?"""
+    cleaned = re.sub(r"\s*\+\s*(?=\S)", "+", str(text or "").strip())
+    last = cleaned.split()[-1] if cleaned.split() else ""
+    return any(part.casefold() in _ENTER_KEYS for part in re.split(r"\+(?=.)", last) if part)
+
+
+def screen_effect_call(name: Any, args: dict[str, Any] | None) -> bool:
+    """A screen click, or a key press ending in Enter: the actions whose "nothing changed" means the
+    turn's work may not be done (`UNCHANGED`)."""
+    name = str(name or "")
+    if not name.startswith(SCREEN_PREFIX):
+        return False
+    short = name[len(SCREEN_PREFIX):]
+    return short in SCREEN_CLICKS or (short == "key" and presses_enter((args or {}).get("text")))
 
 
 def asked_note(what: str = "") -> str:
@@ -233,12 +270,16 @@ def _check_notebook(args: dict[str, Any], kinds: frozenset[str], response: Any =
     return Check(SEEN, f"{os.path.basename(path)} is there", kinds, path)
 
 
-def check(name: str, args: dict[str, Any] | None, response: Any = None, *, kinds: frozenset[str] | None = None) -> Check:
+def check(name: str, args: dict[str, Any] | None, response: Any = None, *, kinds: frozenset[str] | None = None,
+          screen_changed: bool | None = None) -> Check:
     """What can be said about a tool call that came back without an error.
 
     `kinds` are the claim kinds the call could make true (honesty.kinds_for_tool, plus the memory
     kinds for a memory save); None = work them out from the name. `response` is the tool's
-    answer (text, the SDK's tool_response, or result blocks).
+    answer (text, the SDK's tool_response, or result blocks). `screen_changed`: for a screen click
+    or Enter, the screen hands' own effect check of this call (screen.ScreenTools.effect_of: False =
+    no visible change; None = not known, or [screen] unchanged_claims is off). Never taken from the
+    result's text: that also holds the names of controls on the screen, which anyone can set.
     """
     name = str(name or "")
     args = dict(args or {})
@@ -246,6 +287,12 @@ def check(name: str, args: dict[str, Any] | None, response: Any = None, *, kinds
     text = _text_of(response)
     if name.startswith(APP_TOOL_PREFIX) and _ASKED_TAIL.search(text):
         return Check(ASKED, "it was handed on; the result was not checked", kinds)
+    if screen_effect_call(name, args):
+        if screen_changed is False:
+            what = "Enter" if name == SCREEN_PREFIX + "key" else "click"
+            return Check(UNCHANGED, f"nothing changed on the screen after the {what}", kinds or frozenset({honesty.OPENED}))
+        if name == SCREEN_PREFIX + "key":
+            return Check(NONE)  # a key press never makes a claim of done work true on its own
     if not kinds:
         return Check(NONE)
     if name in WRITE_TOOLS:
@@ -293,6 +340,12 @@ def note(found: Check, *, memory_dir: str = "") -> str:
         return (
             f"[Engine note, not their words: {found.seen}. "
             "Say it was asked for or started, not that it is done.]"
+        )
+    if found.status == UNCHANGED:
+        return (
+            f"[Engine note, not their words: {found.seen} (checked within a moment of it), so it is not confirmed "
+            "done. Do not say it worked yet. Look again (a screenshot) before trying again: a slow page may still "
+            "change. If nothing was meant to change (it was already so), say that.]"
         )
     if found.status == SEEN and found.path and not _inside(found.path, memory_dir):
         return f"[Engine note, not their words: checked — {found.seen}. Say only what was seen.]"

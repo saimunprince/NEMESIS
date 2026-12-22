@@ -77,6 +77,10 @@ ROLE_WORDS: dict[str, frozenset[str]] = {
     "dropdown": frozenset({"ComboBox", "SplitButton"}),
 }
 ROLE_CHOICES = tuple(ROLE_WORDS)
+# Open layers inside the window in front: a menu that is open, or a window inside it (a dialog).
+# Their controls are marked (`Element.layer`) so the target resolver (vision/resolve.py) can prefer
+# them when they fit as well as a control behind them. First values.
+LAYER_ROLES = frozenset({"Menu", "Window"})
 
 Rect = tuple[int, int, int, int]  # left, top, right, bottom (real desktop pixels)
 
@@ -103,6 +107,7 @@ class Element:
     enabled: bool
     rect: Rect
     is_password: bool = False
+    layer: bool = False           # inside an open menu or a dialog of the window in front (walk, LAYER_ROLES)
 
     def center(self) -> tuple[int, int]:
         left, top, right, bottom = self.rect
@@ -214,7 +219,7 @@ def _safe(fn: Callable[[], Any], default: Any = None) -> Any:
         return default
 
 
-def element_of(node: Any) -> Element | None:
+def element_of(node: Any, layer: bool = False) -> Element | None:
     role = _safe(lambda: node.role, "") or ""
     if role not in ACTIONABLE_ROLES:
         return None
@@ -229,29 +234,34 @@ def element_of(node: Any) -> Element | None:
         enabled=bool(_safe(lambda: node.enabled, False)),
         rect=(left, top, right, bottom),
         is_password=bool(_safe(lambda: node.is_password, False)),
+        layer=bool(layer),
     )
 
 
 def walk(root: Any, cancel: threading.Event, max_elements: int = MAX_ELEMENTS) -> tuple[list[Element], bool]:
-    """Breadth-first: the actionable controls under `root`. Returns (controls, cut short)."""
+    """Breadth-first: the actionable controls under `root`. Returns (controls, cut short).
+
+    A control under an open menu or a window inside the window in front (LAYER_ROLES, below the
+    root) is marked `layer`."""
     out: list[Element] = []
-    queue: list[tuple[Any, int]] = [(root, 0)]
+    queue: list[tuple[Any, int, bool]] = [(root, 0, False)]
     visited = 0
     while queue:
         if cancel.is_set():
             return out, True
-        node, depth = queue.pop(0)
+        node, depth, layer = queue.pop(0)
         visited += 1
         if visited > MAX_NODES_VISITED:
             return out, True
-        el = element_of(node)
+        el = element_of(node, layer)
         if el is not None:
             out.append(el)
             if len(out) >= max_elements:
                 return out, True
         if depth >= MAX_DEPTH:
             continue
-        queue.extend((kid, depth + 1) for kid in (_safe(node.children, []) or []))
+        inner = layer or (depth > 0 and (_safe(lambda: node.role, "") or "") in LAYER_ROLES)
+        queue.extend((kid, depth + 1, inner) for kid in (_safe(node.children, []) or []))
     return out, False
 
 

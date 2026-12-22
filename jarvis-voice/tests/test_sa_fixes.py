@@ -228,7 +228,8 @@ class BrainGates(unittest.TestCase):
             ("Write", {"file_path": outside, "content": "x"}),
             ("mcp__tasks__start_task", {"goal": "Summarise news"}),
             # Last: a screen tool hands back a screenshot, so it taints the rest of the turn (taint.SCREEN).
-            ("mcp__computer__key", {"text": "win+r"}),
+            # (Not win+r any more: FREEFALL_AUDIT F4 asks before Win+R in every turn, test_freefall_f4.py.)
+            ("mcp__computer__key", {"text": "ctrl+s"}),
         ]:
             with self.subTest(tool=name):
                 self.assertEqual(self.decide(brain, name, args), (True, ""))

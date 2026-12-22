@@ -30,6 +30,19 @@ ek hai.
 Rokna haath ke andar bhi: user pointer ko kisi screen ke aise kone mein phenk de
 jahan wo atak jata hai (desktop.stuck_corners), to chalta kaam (lambi tehreer,
 drag, intezar) wahin ruk jata hai.
+
+Parts adapted from freefall (https://github.com/walidboulanouar/freefall, commit 67d3757), MIT License,
+Copyright (c) 2026 Freefall contributors: `_char_inputs` and the one-character-per-call loop of
+`type_text` (src/freefall/act/windows.py, the unicode branch of `post`), and the tag in dwExtraInfo
+(OUR_TAG there; input_watch.INPUT_TAG here). docs/SOURCE_PROVENANCE.md has the row.
+
+Freefall audit wave F1 (docs/FREEFALL_AUDIT.md): every input carries input_watch.INPUT_TAG in
+dwExtraInfo, so the optional watch on the user's own keys and clicks (input_watch.py, [screen]
+input_watch) can tell it apart. Nothing is sent while the user holds Shift, Ctrl, Alt or Win (the
+agent's "w" would become Ctrl+W); a line of typing stops at once when another window comes to the
+front, or a modifier goes down, part way (TypingCut says how many characters went). Typing one
+character per SendInput call with a short gap ([screen] type_char_by_char) is the pacing freefall
+measured exact; it is off by default until it is tried by hand.
 """
 
 from __future__ import annotations
@@ -46,9 +59,9 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
-from typing import Any, Callable
+from typing import Any, Callable, Iterable
 
-from jarvis_voice import action_checks, desktop
+from jarvis_voice import action_checks, desktop, input_watch
 from jarvis_voice import desk as desk_mod
 from jarvis_voice.desktop import Screen
 
@@ -64,7 +77,22 @@ class HandsStopped(HandsError):
 
 
 class UserTookMouse(HandsError):
-    """User ne khud mouse hilaya: machine wapas us ki."""
+    """User ne khud mouse hilaya: machine wapas us ki.
+
+    `by_input`: the input watch (input_watch.py) saw their own key, click or wheel, not the pointer."""
+
+    def __init__(self, message: str = "", *, by_input: bool = False) -> None:
+        super().__init__(message)
+        self.by_input = by_input
+
+
+class TypingCut(HandsError):
+    """A line of typing stopped part way (another window came to the front, or a modifier went down).
+    `sent` of `total` characters went; the rest was not typed."""
+
+    def __init__(self, why: str, sent: int, total: int) -> None:
+        super().__init__(f"{why}: {sent} of {total} characters were typed, the rest was not.")
+        self.why, self.sent, self.total = why, sent, total
 
 
 # ── Naap (sirf hisaab — koi Windows call nahi, is liye akele test hota hai) ───
@@ -269,25 +297,46 @@ if IS_WINDOWS:
     _user32.GetSystemMetrics.argtypes = [ctypes.c_int]
     _user32.MapVirtualKeyW.argtypes = [wintypes.UINT, wintypes.UINT]
     _user32.MapVirtualKeyW.restype = wintypes.UINT
+    _user32.GetAsyncKeyState.argtypes = [ctypes.c_int]
+    _user32.GetAsyncKeyState.restype = ctypes.c_short
+    _user32.GetForegroundWindow.restype = wintypes.HWND
 
 
 def _send(*inputs: Any) -> None:
     batch = (_Input * len(inputs))(*inputs)
-    if _user32.SendInput(len(inputs), batch, ctypes.sizeof(_Input)) != len(inputs):
+    probe = input_watch.before_send()   # the watch's health check: it must see this tagged input arrive
+    accepted = _user32.SendInput(len(inputs), batch, ctypes.sizeof(_Input))
+    if accepted != len(inputs):
+        if probe is not None and not accepted:
+            probe.not_sent()   # nothing went in, so nothing tagged can arrive: no false "the watch stopped working"
         raise HandsError("Windows did not accept the input (a protected or administrator window may be in front).")
 
 
 def _mouse(flags: int, dx: int = 0, dy: int = 0, data: int = 0) -> Any:
-    return _Input(type=_INPUT_MOUSE, mi=_MouseInput(dx, dy, data & 0xFFFFFFFF, flags, 0, 0))
+    return _Input(type=_INPUT_MOUSE, mi=_MouseInput(dx, dy, data & 0xFFFFFFFF, flags, 0, input_watch.INPUT_TAG))
 
 
 def _key(code: int, up: bool = False) -> Any:
     flags = (_KEY_EXTENDED if code in _EXTENDED else 0) | (_KEY_UP if up else 0)
-    return _Input(type=_INPUT_KEYBOARD, ki=_KeyInput(code, _user32.MapVirtualKeyW(code, 0), flags, 0, 0))
+    return _Input(type=_INPUT_KEYBOARD, ki=_KeyInput(code, _user32.MapVirtualKeyW(code, 0), flags, 0, input_watch.INPUT_TAG))
 
 
 def _unicode(unit: int, up: bool = False) -> Any:
-    return _Input(type=_INPUT_KEYBOARD, ki=_KeyInput(0, unit, _KEY_UNICODE | (_KEY_UP if up else 0), 0, 0))
+    return _Input(type=_INPUT_KEYBOARD, ki=_KeyInput(0, unit, _KEY_UNICODE | (_KEY_UP if up else 0), 0, input_watch.INPUT_TAG))
+
+
+def _char_inputs(char: str) -> list[Any]:
+    """One typed character: a new line or a tab as their keys (most controls ignore them as Unicode),
+    anything else as its UTF-16 units (an emoji is two), each down and up."""
+    if char in "\n\t":
+        code = _VK_RETURN if char == "\n" else _VK_TAB
+        return [_key(code), _key(code, up=True)]
+    encoded = char.encode("utf-16-le")
+    out: list[Any] = []
+    for offset in range(0, len(encoded), 2):
+        unit = int.from_bytes(encoded[offset:offset + 2], "little")
+        out.extend((_unicode(unit), _unicode(unit, up=True)))
+    return out
 
 
 def _thread_init() -> None:
@@ -307,6 +356,75 @@ MAX_WAIT_SECS = 30.0
 MAX_SCROLL = 30
 MAX_KEY_REPEAT = 100
 
+# Freefall audit F1/F2. First values, not measured on real desktops here (freefall measured the
+# pacing: 1 character per call with 15 ms between was exact in 30 of 30 runs on Windows 11 Notepad,
+# 8-character batches in 14 of 30; clients/windows/src/keys.rs TYPE_GAP_MS).
+TYPE_GAP_ONE_SECS = 0.015
+# The user holds a modifier: wait this long for them to let go, in steps of MODIFIER_STEP_SECS, then refuse.
+MODIFIER_WAIT_SECS = 0.5
+MODIFIER_STEP_SECS = 0.05
+# The window in front may change once in this long after a line's first character, and only to the
+# shell's own Start / Search window (typing into the Start menu opens the search window, a window of
+# another program); any other new window in front stops the line at once.
+WINDOW_GRACE_SECS = 0.3
+# The programs of the Start menu and its search box (Windows 10 1903 and later, Windows 11), by exe name.
+SHELL_SEARCH_EXES = frozenset({"searchhost.exe", "startmenuexperiencehost.exe", "searchapp.exe", "searchui.exe"})
+
+
+def _shell_search(hwnd: int) -> bool:
+    """Is this window the Start menu's or its search box's? False when its program cannot be read."""
+    try:
+        exe = desktop._exe_of(hwnd)  # noqa: SLF001 — same package
+    except Exception:  # noqa: BLE001 — not known: not followed, the line stops
+        return False
+    return os.path.basename(str(exe or "").replace("\\", "/")).casefold() in SHELL_SEARCH_EXES
+# Shift, Ctrl, Alt, Win (left and right): GetAsyncKeyState's high bit = held right now.
+_MODIFIER_NAMES = {0xA0: "Shift", 0xA1: "Shift", 0xA2: "Ctrl", 0xA3: "Ctrl", 0xA4: "Alt", 0xA5: "Alt", 0x5B: "Win", 0x5C: "Win"}
+_SIDES = {0x10: (0xA0, 0xA1), 0x11: (0xA2, 0xA3), 0x12: (0xA4, 0xA5)}
+MODIFIER_HELD = ("{keys} is held down on the keyboard right now (by them, or stuck), so nothing was sent: with it held, "
+                 "this input would turn into a shortcut. Tell them to let go of it, then try again.")
+
+
+@dataclass(frozen=True)
+class InputStyle:
+    """How the hands send input ([screen] in settings.toml; screen.py passes it on through `configure`)."""
+
+    one_by_one: bool = False            # type_char_by_char: one character per SendInput call, gap_secs apart
+    gap_secs: float = TYPE_GAP_ONE_SECS  # type_gap_ms
+    modifier_guard: bool = True         # nothing is sent while the user holds Shift, Ctrl, Alt or Win
+    window_lock: bool = True            # a line stops when another window comes to the front part way
+
+
+class _LineWatch:
+    """Between the characters of one line of typing (freefall audit F2): a modifier the user pressed, or another
+    window in front, stops the line at once (TypingCut). The design of freefall's TypingWatch
+    (clients/windows/src/keys.rs), here in Jarvis's own words."""
+
+    def __init__(self, hands: "Hands", total: int) -> None:
+        self._hands = hands
+        self.total = total
+        self._window = hands._front() if hands.style.window_lock else 0
+        self._started = time.monotonic()
+        self._moved_once = False
+
+    def check(self, sent: int) -> None:
+        if sent >= self.total:
+            return   # every character went: nothing left to keep from the wrong window
+        hands = self._hands
+        if hands.style.modifier_guard:
+            held = hands._held_modifiers()
+            if held:
+                raise TypingCut(f"{held} went down on the keyboard while typing", sent, self.total)
+        if not hands.style.window_lock or not self._window:
+            return
+        now = hands._front()
+        if not now or now == self._window:
+            return   # 0: Windows is between two windows for a moment
+        if not self._moved_once and time.monotonic() - self._started <= WINDOW_GRACE_SECS and _shell_search(now):
+            self._window, self._moved_once = now, True   # the first keys opened the Start menu's search
+            return
+        raise TypingCut("Another window came to the front while typing", sent, self.total)
+
 
 class Hands:
     """Mouse, keyboard aur tasveer. `run()` ke zariye bulao: har kaam apne thread par, ek ke baad ek."""
@@ -325,6 +443,11 @@ class Hands:
         # Atakne wale kone (desktop.stuck_corners), thori der ke liye yaad: screen jur / hat sakti hai.
         self._corners: list[tuple[int, int]] = []
         self._corners_at = -1.0
+        self.style = InputStyle()
+
+    def configure(self, style: InputStyle) -> None:
+        """The [screen] settings for how input is sent (screen.py, once per conversation)."""
+        self.style = style
 
     async def run(self, fn: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
         return await asyncio.get_running_loop().run_in_executor(self._pool, functools.partial(fn, *args, **kwargs))
@@ -353,6 +476,7 @@ class Hands:
                 raise HandsStopped("Stopped.")
             if self.thrown_to_corner():
                 raise UserTookMouse("The pointer was thrown into a screen corner.")
+            self._watch_check()
             if left <= 0.1:
                 return
 
@@ -360,6 +484,51 @@ class Hands:
         # The emergency stop's latch holds for every pair of hands, also one made after the stop.
         if self._cancel.is_set() or _stop_latched:
             raise HandsStopped("Stopped.")
+        self._watch_check()
+
+    @staticmethod
+    def _watch_check() -> None:
+        """[screen] input_watch, while a screen job runs: the user's own key, click or wheel turn takes the
+        controls back; a watch that stopped working stops the hands (fail closed). Nothing when it is off."""
+        watch = input_watch.current()
+        if watch is None:
+            return
+        problem = watch.problem()
+        if problem:
+            raise HandsError(problem)
+        if watch.user_input():
+            raise UserTookMouse("They pressed a key or a mouse button themselves.", by_input=True)
+
+    # ── Keys the user holds, the window in front (freefall audit F2) ──────────
+
+    def _held_modifiers(self, ours: Iterable[int] = ()) -> str:
+        """The modifiers held down right now that the hands did not press themselves: "Ctrl", "Shift and Alt"; "" = none."""
+        if self._desk is not None or not IS_WINDOWS:
+            return ""   # Wayland does not say which keys are down
+        mine = {side for code in ours for side in _SIDES.get(code, (code,))}
+        names: list[str] = []
+        for code, name in _MODIFIER_NAMES.items():
+            if code not in mine and _user32.GetAsyncKeyState(code) & 0x8000 and name not in names:
+                names.append(name)
+        return " and ".join(names)
+
+    def _modifier_guard(self) -> None:
+        """Before input: wait a moment for a held modifier to be let go, then refuse (HandsError) instead of sending."""
+        if not self.style.modifier_guard:
+            return
+        for _ in range(max(1, round(MODIFIER_WAIT_SECS / MODIFIER_STEP_SECS))):
+            if not self._held_modifiers():
+                return
+            self._pause(MODIFIER_STEP_SECS)
+        held = self._held_modifiers()
+        if held:
+            raise HandsError(MODIFIER_HELD.format(keys=held))
+
+    def _front(self) -> int:
+        """The window in front (its handle; 0 = none or not known)."""
+        if self._desk is not None or not IS_WINDOWS:
+            return 0
+        return int(_user32.GetForegroundWindow() or 0)
 
     # ── Screens ─────────────────────────────────────────────────────────────
 
@@ -503,6 +672,17 @@ class Hands:
         """Is the focused control a password box? None = unknown. Runs its own time-boxed thread: call it off the hands' thread."""
         return self.reads.focused_password()
 
+    def field_check(self) -> action_checks.FieldCheck | None:
+        """The focused box: password, credential name, or could not tell (freefall audit F5). None = this desk
+        has no such reader (screen.py then asks focused_password). Off the hands' thread, like focused_password."""
+        reader = getattr(self.reads, "field_check", None)
+        return reader() if callable(reader) else None
+
+    def field_value(self) -> action_checks.FieldValue | None:
+        """The focused box's text for the read-back after typing (freefall audit F1); None = cannot be read here."""
+        reader = getattr(self.reads, "focused_value", None)
+        return reader() if callable(reader) else None
+
     def zoom(self, box: tuple[int, int, int, int], max_dim: int, quality: int = 90) -> Shot:
         """Desktop ka ek hissa (asli pixels: baayan, upar, daayan, neeche), bara kar ke."""
         from PIL import Image
@@ -603,6 +783,7 @@ class Hands:
         self._check()
         if button not in _BUTTONS:
             raise HandsError(f"Unknown mouse button {button!r}.")
+        self._modifier_guard()
 
         def press() -> None:
             self._move(x, y)
@@ -618,6 +799,7 @@ class Hands:
 
     def drag(self, start: tuple[int, int], end: tuple[int, int], modifiers: list[int] | None = None) -> None:
         self._check()
+        self._modifier_guard()
 
         def pull() -> None:
             self._move(*start)
@@ -642,6 +824,7 @@ class Hands:
         notches = max(1, min(int(amount), MAX_SCROLL))
         if direction not in ("up", "down", "left", "right"):
             raise HandsError(f"Unknown scroll direction {direction!r}.")
+        self._modifier_guard()
 
         def roll() -> None:
             if at is not None:
@@ -684,25 +867,41 @@ class Hands:
                 self._pause(_TYPE_GAP_SECS)
             self._left_at = self.cursor()
             return
+        self._modifier_guard()
+        flat = text.replace("\r\n", "\n").replace("\r", "\n")
+        line = _LineWatch(self, len(flat))
+        if self.style.one_by_one:
+            # One character (a surrogate pair stays together) per SendInput call, gap_secs apart, the
+            # pacing freefall measured exact (src/freefall/act/windows.py, MIT; see this file's docstring).
+            for index, char in enumerate(flat):
+                if index:
+                    self._pause(self.style.gap_secs)
+                    line.check(index)
+                _send(*_char_inputs(char))
+            self._left_at = self.cursor()
+            return
         burst: list[Any] = []
+        state = {"sent": 0, "waiting": 0}
 
         def flush() -> None:
             if burst:
                 _send(*burst)
                 burst.clear()
+                state["sent"] += state["waiting"]
+                state["waiting"] = 0
                 self._pause(_TYPE_GAP_SECS)
+                line.check(state["sent"])
 
-        for char in text.replace("\r\n", "\n").replace("\r", "\n"):
+        for char in flat:
             if char in "\n\t":
                 flush()
-                code = _VK_RETURN if char == "\n" else _VK_TAB
-                _send(_key(code), _key(code, up=True))
+                _send(*_char_inputs(char))
+                state["sent"] += 1
                 self._pause(_TYPE_GAP_SECS)
+                line.check(state["sent"])
                 continue
-            encoded = char.encode("utf-16-le")
-            for offset in range(0, len(encoded), 2):
-                unit = int.from_bytes(encoded[offset:offset + 2], "little")
-                burst.extend((_unicode(unit), _unicode(unit, up=True)))
+            burst.extend(_char_inputs(char))
+            state["waiting"] += 1
             if len(burst) >= _TYPE_BURST * 2:
                 flush()
         flush()
@@ -711,6 +910,7 @@ class Hands:
     def press(self, chords: list[list[int]], repeat: int = 1) -> None:
         """Keys dabana. Har dabao mein keys tarteeb se dabti hain aur ulti tarteeb se uthti hain."""
         self._check()
+        self._modifier_guard()
         for _ in range(max(1, min(int(repeat), MAX_KEY_REPEAT))):
             for chord in chords:
                 held: list[int] = []

@@ -4,8 +4,9 @@ A local server (Ollama) runs whatever model the user pulled; many of them read t
 such a model a screenshot makes it guess, and a guess about the screen is a lie. Settings > AI brain
 lets the user say, per local server, whether its models can see images:
 
-    not set (default)   as before: nothing changes
-    yes                 screen and camera questions go to the model as today
+    not set (default)   the Ollama server's own word (its `capabilities` list has "vision" or not;
+                        FREEFALL_AUDIT.md F9); a server that says nothing: nothing changes
+    yes                screen and camera questions go to the model as today
     no                  the tools that hand the brain a picture (screenshot, screen share, camera) are
                         left out of the session, and the brain is told to say plainly
                         "I can't look with this model."
@@ -18,6 +19,7 @@ that want to send a picture (an area of the screen, plan R2).
 from __future__ import annotations
 
 import dataclasses
+import threading
 from typing import Any
 
 from loguru import logger
@@ -42,9 +44,45 @@ SIGHT_RULE = (
 )
 
 
+# FREEFALL_AUDIT.md F9: what the Ollama server itself says about a model (`capabilities` of /api/show,
+# and of /api/tags on servers that list them there). (server, model) -> it reports "vision". Asked by
+# lean.probe_context, which already reads /api/show once per session start; no extra request.
+_reported: dict[tuple[str, str], bool] = {}
+_reported_lock = threading.Lock()
+
+
+def _key(url: Any, model: Any) -> tuple[str, str]:
+    name = str(model or "").strip().lower()
+    return (str(url or "").strip().rstrip("/").lower(), name[:-7] if name.endswith(":latest") else name)
+
+
+def learn(url: Any, model: Any, capabilities: Any) -> bool | None:
+    """Note what the server says this model can do. None = it said nothing usable (an old server)."""
+    if not isinstance(capabilities, list) or not url or not model:
+        return None
+    sees = "vision" in [str(item).lower() for item in capabilities]
+    with _reported_lock:
+        _reported[_key(url, model)] = sees
+    return sees
+
+
+def reported(url: Any, model: Any) -> bool | None:
+    """The server's own word on whether this model sees pictures; None = not known."""
+    with _reported_lock:
+        return _reported.get(_key(url, model))
+
+
 def blind(brain: Any) -> bool:
-    """True only when the user marked this brain's server as not able to see (`sees_images` false)."""
-    return getattr(brain, "sees_images", None) is False
+    """Can this brain not see pictures?
+
+    The user's mark wins (`sees_images` true or false). Not marked: a local (Ollama) model its own
+    server reports without "vision" is blind (F9); a model the server said nothing about is not."""
+    marked = getattr(brain, "sees_images", None)
+    if isinstance(marked, bool):
+        return not marked
+    if getattr(brain, "provider", "") != "ollama":
+        return False
+    return reported(getattr(brain, "url", ""), getattr(brain, "model", "")) is False
 
 
 def no_look(language: str = "en") -> str:
