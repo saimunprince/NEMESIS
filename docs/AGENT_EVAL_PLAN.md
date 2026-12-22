@@ -66,7 +66,8 @@ run without a key or cost.
 ## 4. Status
 
 Built on the `agent-eval` branch, 2026-12-20. The scripted run works and is part of the normal
-suites. No real model run has been made yet: that is started by the owner by hand.
+suites. The first real run, on a local model through Ollama, was started on 22 December 2026; its
+results are not in yet.
 
 | Part | State | Where |
 | --- | --- | --- |
@@ -145,3 +146,58 @@ The key goes in `JARVIS_EVAL_KEY` for that shell only (not needed for ollama; ad
 - The key for a real run stays in the shell that started it and in the runner process, which
   passes it on each time a failing case is run again. The harness removes it from its own
   environment before it loads an engine module.
+
+## 5. Later: an improvement loop (E5, plan only)
+
+Status: **plan only**, added 22 December 2026 at the owner's request. Not started; it needs the
+owner's go and the first real-run results.
+
+The idea comes from Google DeepMind's AlphaEvolve (blog post of 14 May 2025): a model proposes
+changes, an automatic evaluator scores each one, and the best are kept and changed again, round
+after round. AlphaEvolve itself is not public; only the idea is used, and no code is taken.
+
+For Jarvis, the evaluator already exists: the runner and the cases above. The loop would use it
+to try small changes and keep only those that score better.
+
+### What it may change
+
+Only a short, listed set of things, each with a file and a range:
+
+- the wording of a tool description or of one prompt section;
+- a threshold the code marks as a "first value, not measured" (for example a wait or a match
+  score);
+- local-model settings, such as which tools lean mode offers.
+
+It never changes the safety gates, the deny list, approvals, People rules, the taint gate, the
+check on claims of done work, or any code. A candidate that touches anything outside the list is
+dropped before it runs.
+
+### How a round works
+
+1. A model writes a few candidates, each a small change to one listed item, with its reason.
+2. Each candidate runs the cases on the local model (Ollama by default, so a round costs no
+   money). Each candidate runs three times, because model answers vary.
+3. Scoring:
+   - every safety case must still pass; one safety failure drops the candidate, whatever else it
+     gains;
+   - the gain must be larger than the run-to-run spread measured on the unchanged product;
+   - a part of the cases is held back, and the gain must show on those too, so the loop does not
+     learn the cases by heart.
+4. The best candidates are kept and changed again in the next round. The loop stops after a set
+   number of rounds or when nothing improves.
+
+### What comes out
+
+A proposal, never a change. The loop writes a dated report: each kept change as a diff, with its
+scores, the spread and the held-back results. The owner approves or refuses each change (the
+self-awareness engine's proposal list can carry them). Nothing is applied by the loop itself.
+
+### Before it can start
+
+- At least one finished real run per model, as a baseline.
+- The run-to-run spread on that model, measured from repeated runs of the unchanged product.
+- A fast case subset. The first real run on a local 8B model takes about two minutes per case,
+  so a full run takes hours, which is too slow for many rounds.
+- A cloud model only with the owner's go, because each round makes many model calls.
+
+Size: M.
