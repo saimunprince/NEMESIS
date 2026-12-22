@@ -144,7 +144,7 @@ flags skip. No claim was found to be false.
 | ID | Problem | Owner |
 |---|---|---|
 | QA-INV-02 / HS-05 | Full trust (the default) skips the SA-04 upload question in a turn with no outside content. QA-SEC-01 made more turns count as tainted, but a clean turn still sends with no question | yes |
-| INS-01 | No installer from the current code; never installed clean, upgraded or uninstalled | no (needs a second PC: owner) |
+| INS-01 | **Partly done (22 Dec 2026, 4d64a21).** `pnpm run dist` builds `release/Jarvis-Setup-1.0.0.exe` (897 MB, unsigned; unpacked 2.2 GB, voice runtime 1.4 GB); `node tools/check-package.js` finds no development tools and no test folders. Still never installed clean, upgraded or uninstalled | no (needs a second PC: owner) |
 | INS-02 | Customers cannot sign in: the Google sign-in app is in Testing mode | yes |
 | LIC-REL-01 | Nothing is cleared for distribution (P-2/P-3, `claude.exe`, GPL runtime parts, voice data terms, no licence step) | yes |
 | LIC-NAME | "Jarvis" trademark risk; no lawyer's view | yes |

@@ -32,7 +32,7 @@ Each line has a state: **DONE** (with evidence), **OPEN** (work to do), **BLOCKE
 
 | # | Item | State | Who | Notes |
 |---|---|---|---|---|
-| B1 | Build the installer from a clean checkout of the release commit | OPEN | Developer | Last installer from 3 Dec 2026; none from current code (INS-01). Build with no Python venv active (INS-06). |
+| B1 | Build the installer from a clean checkout of the release commit | PARTLY DONE | Developer | Built from 4d64a21 on 22 Dec 2026 (897 MB, unsigned, package check passes); rebuild from the final release commit (INS-01). Build with no Python venv active (INS-06). |
 | B2 | `pnpm package:check` on the built folder | OPEN | Developer | Implemented, never run on a current build |
 | B3 | Install, start, upgrade over the old version, uninstall, on a second PC or a fresh Windows user | BLOCKED | Owner (second PC) and developer | Never done (CA-03, CA-15) |
 | B4 | Windows code-signing certificate | BLOCKED | Owner buys it (OV, EV, or Azure Trusted Signing) | Without it SmartScreen warns "unknown publisher". The certificate and its password must never enter the repository; electron-builder reads them from environment variables on the build PC. |
