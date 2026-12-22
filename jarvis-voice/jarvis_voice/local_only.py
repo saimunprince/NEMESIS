@@ -79,7 +79,8 @@ NETWORK_APP_TOOLS = frozenset({
     "search_mail", "read_mail", "draft_mail", "send_mail", "track_reply", "snooze_mail", "mail_reminders",
 })
 # The engine's own MCP servers that reach the internet (agent_words.py names).
-NETWORK_SERVERS = frozenset({"research", "browser", "chrome", "images", "phone", "whatsapp"})
+# Phase F: the visible Jarvis Browser (browser_ui.py) and the map (geomap.py, its provider is on the internet).
+NETWORK_SERVERS = frozenset({"research", "browser", "chrome", "images", "phone", "whatsapp", "jarvis_browser", "geomap"})
 # User-added connectors (connectors.py): a server by URL (ext_) or a program on this PC (extl_),
 # which may itself go online. Both are refused.
 CONNECTOR_PREFIXES = ("ext_", "extl_")

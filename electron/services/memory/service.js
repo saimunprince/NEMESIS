@@ -1012,7 +1012,7 @@ class MemoryService extends EventEmitter {
       ok: true,
       status: result.status,
       items: result.items,
-      text: this.context.formatRecall(result, { mind, now: this.now(), forPrompt: !!input.forPrompt }),
+      text: this.context.formatRecall(result, { mind, now: this.now(), forPrompt: !!input.forPrompt, characterId: input.characterId || null }),
       tookMs: result.tookMs,
     };
   }

@@ -26,6 +26,7 @@ const {
   PROVIDERS,
   SESSION_ID,
   SPEECH,
+  APPROVALS,
   THINKING,
   TOOL_NAME,
   VOICES,
@@ -329,6 +330,7 @@ class ConfigPart {
       captions: config.captions,
       stayQuiet: config.stayQuiet,
       askBeforeIrreversible: config.askBeforeIrreversible,
+      approvals: config.approvals,
       speech: config.speech,
       offlineEars: config.offlineEars,
       imageModel: config.imageModel,
@@ -348,6 +350,8 @@ class ConfigPart {
       summaryLocal: config.summaryLocal === true,
       // Roamies plan R4 "Show me how" walkthrough (voice-beta/guide.js): off by default.
       walkthrough: config.walkthrough === true,
+      // Free drawing on the screen (voice-beta/draw.js): off by default.
+      drawOnScreen: config.drawOnScreen === true,
       missing,
       // Cloud par "tayyar" = login hai. Plan na ho to screen khud batati hai
       // (cloud.active) aur gateway start() par pakka jawab deta hai.
@@ -440,6 +444,10 @@ class ConfigPart {
       if (!SPEECH.includes(patch.speech)) return { ok: false, code: 'bad_speech' };
       config.speech = patch.speech;
     }
+    if (patch.approvals !== undefined) {
+      if (!APPROVALS.includes(patch.approvals)) return { ok: false, code: 'bad_approvals' };
+      config.approvals = patch.approvals;
+    }
     if (patch.askBeforeIrreversible !== undefined) {
       if (typeof patch.askBeforeIrreversible !== 'boolean') return { ok: false, code: 'bad_ask_before_irreversible' };
       config.askBeforeIrreversible = patch.askBeforeIrreversible;
@@ -448,8 +456,8 @@ class ConfigPart {
       const id = String(patch.characterId || '');
       config.characterId = CHARACTER_ID.test(id) ? id : null;
     }
-    // Roamies plan R9 / R10 / R11 / R16, and R4 (walkthrough).
-    for (const name of ['lite', 'replaceRetired', 'tokensOnHome', 'walkthrough', 'summaryLocal']) {
+    // Roamies plan R9 / R10 / R11 / R16, R4 (walkthrough), free drawing on the screen (drawOnScreen), and I10 (summaryLocal).
+    for (const name of ['lite', 'replaceRetired', 'tokensOnHome', 'walkthrough', 'drawOnScreen', 'summaryLocal']) {
       if (patch[name] === undefined) continue;
       if (typeof patch[name] !== 'boolean') return { ok: false, code: `bad_${name}` };
       config[name] = patch[name];
@@ -475,10 +483,14 @@ class ConfigPart {
       // Remediation S01: a refusal for want of a (protected) key store keeps its own code, so the page can say why.
       return { ok: false, code: err?.code === 'secure_storage_unprotected' || err?.code === 'secure_storage_unavailable' ? err.code : 'save_failed' };
     }
+    // Free drawing (voice-beta/draw.js): turned off, a drawing that is up goes now.
+    if (patch.drawOnScreen !== undefined) this._drawSwitched(patch.drawOnScreen);
     return this.getConfig();
   }
 
   _characterPayload(character) {
+    // The memory labels each character's conversations with its name (memory/character-names.js).
+    try { require('../memory/character-names').noteCharacterName(character?.id, character?.name); } catch { /* labels only */ }
     return {
       id: CHARACTER_ID.test(String(character?.id || '')) ? String(character.id).toLowerCase() : 'custom',
       name: clean(character?.name, 60),

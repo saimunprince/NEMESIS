@@ -4,6 +4,7 @@ said, and the floor (when a reply may be spoken). Split out of agent.py as a mix
 from __future__ import annotations
 
 import asyncio
+import time
 from typing import TYPE_CHECKING
 
 from loguru import logger
@@ -128,6 +129,8 @@ class VoiceMixin:
                 await self._claims_made_true(found.also_true)
             return
         if found.status == verify_done.MISSING:
+            if getattr(self, "_proc_log", None) is not None:
+                self._proc_log.missing = True  # nothing is learned from a turn whose effect was not found
             logger.warning(f"Agent: the tool said it worked but the check did not find it — {found.seen}")
             self._claims.tool_missing(found.kinds or kinds)
 
@@ -176,6 +179,7 @@ class VoiceMixin:
         """Text awaaz ko (aur app ki chat mein jawab ki tarah)."""
         self._turn_spoken += len(text)
         self._spoken_tail = (self._spoken_tail + text)[-600:]
+        self._last_said = time.monotonic()  # the turn watch (agent.PROGRESS_SECS) counts silence from here
         if self._lean_track:
             self._lean_reply.append(text)
         if self._cut or self._user_speaking:

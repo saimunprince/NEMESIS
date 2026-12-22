@@ -301,6 +301,24 @@ class LadderRulesTest(unittest.TestCase):
         self.assertIsNone(brain_ladder.next_rung(rungs, {0, 1, 2}, now=500.0))
         self.assertEqual(brain_ladder.cool("c:3", "", now=0.0), 0)
 
+    def test_next_rung_skips_a_provider_whose_circuit_is_open(self) -> None:
+        from jarvis_voice import provider_health
+
+        rungs = [brain_ladder.Rung("a:1", "1"), brain_ladder.Rung("b:2", "2"), brain_ladder.Rung("b:3", "3"), brain_ladder.Rung("c:4", "4")]
+        health = provider_health.ProviderHealth()
+        for _ in range(provider_health.FAIL_THRESHOLD):
+            health.record("b", False, None, "server")
+        self.assertEqual(brain_ladder.next_rung(rungs, {0}, now=0.0, health=health), 3, "both b rungs skipped, not only on cooldown")
+        self.assertIsNone(brain_ladder.next_rung(rungs, {0, 3}, now=0.0, health=health))
+        self.assertEqual(brain_ladder.next_rung(rungs, {0}, now=0.0, health=provider_health.ProviderHealth()), 1, "healthy: the order stays")
+        # The engine's own health is the default.
+        try:
+            for _ in range(provider_health.FAIL_THRESHOLD):
+                provider_health.record("b", False, None, "server")
+            self.assertEqual(brain_ladder.next_rung(rungs, {0}, now=0.0), 3)
+        finally:
+            provider_health.reset()
+
 
 # ── Provider check (Settings "Check" + model list) ──────────────────────────
 

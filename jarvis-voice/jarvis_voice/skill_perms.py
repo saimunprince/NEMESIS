@@ -113,6 +113,10 @@ _MCP_SERVERS: dict[str, str] = {
     "whatsapp": "messages",
     # Background agents (tasks/tools.py) run with their own shell and file tools.
     "tasks": "shell",
+    # Phase F: the Hub's workspaces are on screen (like show_visual); the Jarvis Browser and the map reach the web.
+    "workspace": "screen",
+    "jarvis_browser": "web",
+    "geomap": "web",
 }
 
 # The app's own tools (bridged under `mcp__jarvis__`), by bare name.

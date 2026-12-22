@@ -35,6 +35,7 @@ import {
   type Touch,
 } from '../../services/persona';
 import { CharacterEditor } from './CharacterEditor';
+import { switchCharacter } from '../../services/characterSwitch';
 import { problemText, tc } from './strings';
 import { nameExample, presetText, tagText, taglineText } from './presetStrings';
 import '../../styles/character.css';
@@ -125,7 +126,7 @@ export function CharacterPage({ ipc, onClose, conversationLive, storage }: { ipc
     save.saving();
     if (!saveTouch(selected, draft, storage)) return save.failed(t('character.keepError'));
     if (!isActive) {
-      const res = await activate(ipc, selected, storage);
+      const res = await switchCharacter(ipc, selected, storage);
       if (!res.ok) {
         // Not in use: put the earlier words back, so nothing is half changed.
         saveTouch(selected, kept, storage);
@@ -146,7 +147,7 @@ export function CharacterPage({ ipc, onClose, conversationLive, storage }: { ipc
     setEditing(null);
     select(res.character);
     if (andUse && res.character.id !== activeId) {
-      const on = await activate(ipc, res.character, storage);
+      const on = await switchCharacter(ipc, res.character, storage);
       if (!on.ok) return save.failed(failText(on));
       setActiveId(res.character.id);
       return save.saved(savedText(res.character, touchFor(res.character.id, storage)));

@@ -135,6 +135,16 @@ aim_timeout_secs = 20.0
 # log says a question would have been asked (count the false alarms first). "ask" = the user is asked
 # on the approval banner before the click. The word lists are first values, not measured.
 risky_clicks = "off"
+# Speed of one screen step (docs/PERFORMANCE_BASELINE.md, "The screen step"). Both off: each
+# is to be tried by hand first (docs/DESKTOP_HAND_TESTS.md). No check changes with them.
+# quick_settle: after an action the picture is taken once the screen changed and then stood
+# still for quick_quiet_ms, in place of always waiting settle_ms. No change seen = settle_ms.
+quick_settle = false
+quick_quiet_ms = 150
+# changed_part: after an action the brain gets only the part of the picture that changed,
+# plus a small overview, when it already has a picture from this turn. Fewer bytes; not for
+# the grid aim; not tried with a real model yet.
+changed_part = false
 
 [floor]
 # Baat-cheet ka ehsaas (jarvis_voice/floor.py) — sirf jab dimagh Claude (agent) ho.

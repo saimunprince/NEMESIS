@@ -150,6 +150,22 @@ def find_claim(sentence: str, *, asked_to_remember: bool = False, asked_to_forge
 _READ_ONLY = re.compile(r"recall|search|list|read|get_|find|query|status|what_can|glob|grep|fetch|screenshot")
 
 
+# Phase F tools (workspaces.py, browser_ui.py, geomap.py), named one by one: a claim they can make true only
+# when the call came back ok (a failed one carries is_error and failure_note, so the claim stays held).
+_PHASE_F_KINDS: dict[str, frozenset[str]] = {
+    **{name: frozenset({OPENED}) for name in (
+        "workspace_create", "workspace_switch", "workspace_restore", "workspace_duplicate", "workspace_open_panel",
+        "browser_open", "browser_search", "browser_new_tab", "browser_switch_tab", "browser_click", "map_open",
+    )},
+    "browser_type": frozenset({SENT}),
+    "browser_press": frozenset({SENT, OPENED}),
+    **{name: frozenset({MEMORY}) for name in (
+        "workspace_rename", "browser_bookmark", "map_add_marker", "map_draw_area", "map_save_location", "map_set_view",
+    )},
+    # Closing and removing make no claim kind true (a "removed from memory" claim is not backed by them).
+}
+
+
 def kinds_for_tool(name: str) -> frozenset[str]:
     """Which claimed kinds a successful call of this tool makes true (judged loosely)."""
     name = str(name or "")
@@ -161,6 +177,8 @@ def kinds_for_tool(name: str) -> frozenset[str]:
         return frozenset({REMINDER}) if "create" in name.lower() else frozenset()
     full = name[len("mcp__"):].lower() if name.startswith("mcp__") else name.lower()
     short = full.rsplit("__", 1)[-1]
+    if full.startswith(("workspace__", "jarvis_browser__", "geomap__")):
+        return _PHASE_F_KINDS.get(short, frozenset())
     if _READ_ONLY.search(short):
         return frozenset()
     kinds: set[str] = set()

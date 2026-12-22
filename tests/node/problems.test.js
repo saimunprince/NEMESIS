@@ -1,0 +1,156 @@
+'use strict';
+// Status → Problems (electron/services/problems.js, electron/main/ipc/problems-handlers.js).
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+
+require('./_ipc-electron-stub');
+const { createProblems, createEngineLineReader, MAX } = require('../../electron/services/problems');
+const { registerProblems, PAGE_PER_MINUTE } = require('../../electron/main/ipc/problems-handlers');
+
+function fresh(t, clock = { t: Date.UTC(2026, 11, 21, 9) }) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jv-problems-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const p = createProblems({ dir, now: () => clock.t, appInfo: () => ({ name: 'Jarvis', version: '1.0.0', packaged: false }) });
+  return { p, dir, clock };
+}
+
+test('one problem again soon is counted, not listed twice; numbers do not make it new', (t) => {
+  const { p, clock } = fresh(t);
+  p.record({ kind: 'error', source: 'engine', title: 'Timeout after 30 s on port 4512' });
+  clock.t += 60_000;
+  p.record({ kind: 'error', source: 'engine', title: 'Timeout after 31 s on port 4519' });
+  p.record({ kind: 'error', source: 'main', title: 'Timeout after 30 s on port 4512' });
+  const items = p.items();
+  assert.equal(items.length, 2);
+  assert.equal(items[0].count, 2);
+  assert.equal(items[0].lastAt - items[0].firstAt, 60_000);
+  // Much later it is a new entry.
+  clock.t += 3600_000;
+  p.record({ kind: 'error', source: 'engine', title: 'Timeout after 30 s on port 4512' });
+  assert.equal(p.items().length, 3);
+});
+
+test('keys, tokens, e-mail and the user folder never reach the list', (t) => {
+  const { p } = fresh(t);
+  p.record({ kind: 'failed', source: 'tool', title: 'web_search failed for key=AIzaSyA0123456789abcdefghijklmnop', detail: 'at /home/prince/app/x.js and C:\\Users\\Prince\\a.txt mail me@example.com', ask: 'my token: sk-ant-api03-abcdefghijk' });
+  const [e] = p.items();
+  assert.doesNotMatch(JSON.stringify(e), /AIzaSy|prince|Prince|me@example|sk-ant-api03-abc/);
+  assert.match(e.detail, /\/home\/<user>\//);
+});
+
+test('kept across starts, at most MAX, and clear empties it', (t) => {
+  const { p, dir, clock } = fresh(t);
+  p.record({ kind: 'unmet', source: 'conversation', title: 'Jarvis said it could not do what was asked', ask: 'open my bank site' });
+  p.flush();
+  const again = createProblems({ dir, now: () => clock.t });
+  assert.equal(again.items()[0].asks[0], 'open my bank site');
+  for (let i = 0; i < MAX + 20; i += 1) again.record({ kind: 'warning', source: 'main', title: `w ${'x'.repeat(i % 7)} ${String.fromCharCode(97 + (i % 26))}${i}` });
+  assert.ok(again.items().length <= MAX);
+  again.clear();
+  assert.equal(again.items().length, 0);
+  assert.equal(createProblems({ dir }).items().length, 0);
+});
+
+test('the report is Markdown for a coding agent: counts, groups, times, what was asked, details', (t) => {
+  const { p } = fresh(t);
+  assert.match(p.report(), /No problems recorded/);
+  p.record({ kind: 'error', source: 'engine', title: 'KeyError: model', detail: 'Traceback ...\nKeyError: model' });
+  p.record({ kind: 'unmet', source: 'conversation', title: 'Jarvis said it could not do what was asked', ask: 'search the weather', detail: 'The web search quota has been exceeded.' });
+  const md = p.report();
+  assert.match(md, /^# Jarvis problem report/);
+  assert.match(md, /1 errors, 0 failures, 1 times Jarvis could not do what was asked, 0 warnings/);
+  assert.match(md, /## Errors \(1\)\n\n### 1\. \[engine\] KeyError: model/);
+  assert.match(md, /- Asked: "search the weather"/);
+  assert.match(md, /```\nTraceback/);
+  assert.match(md, /For the coding agent/);
+  assert.doesNotMatch(p.report({ kinds: ['unmet'] }), /KeyError/);
+});
+
+test('engine stderr: ERROR lines and whole tracebacks become problems; INFO does not', () => {
+  const got = [];
+  const read = createEngineLineReader((e) => got.push(e));
+  read('2026-12-21 10:31:26.460 | INFO     | jarvis_voice.pipeline:952 | cid=- - Voice session 1 started');
+  read('2026-12-21 10:31:27.000 | ERROR    | jarvis_voice.agent:717 | cid=abc - Brain call failed: 429 quota');
+  read('Traceback (most recent call last):');
+  read('  File "x.py", line 3, in <module>');
+  read('    boom()');
+  read('ValueError: bad value');
+  read('next line');
+  assert.equal(got.length, 2);
+  assert.equal(got[0].title, 'Brain call failed: 429 quota');
+  assert.equal(got[0].where, 'jarvis_voice.agent:717');
+  assert.equal(got[1].title, 'ValueError: bad value');
+  assert.match(got[1].detail, /File "x.py"/);
+});
+
+test('IPC: the page reports within limits; bad input is refused; list, report and clear answer', async (t) => {
+  const { p } = fresh(t);
+  const handlers = new Map();
+  let at = 0;
+  registerProblems({ problems: p, ipcMain: { handle: (ch, fn) => handlers.set(ch, fn) }, now: () => at });
+  const call = (ch, arg) => handlers.get(ch)({ sender: {} }, arg);
+  assert.equal((await call('problems:add', { kind: 'error', source: 'page', title: 'x is not a function' })).ok, true);
+  assert.equal((await call('problems:add', { kind: 'nope', source: 'page', title: 'x' })).ok, false);
+  assert.equal((await call('problems:add', { kind: 'error', source: 'main', title: 'pretend main' })).ok, false, 'the page cannot speak for main');
+  for (let i = 0; i < PAGE_PER_MINUTE + 5; i += 1) await call('problems:add', { kind: 'warning', source: 'page', title: `w${'z'.repeat(i)}` });
+  assert.equal((await call('problems:add', { kind: 'warning', source: 'page', title: 'one more' })).code, 'busy');
+  at += 61_000;
+  assert.equal((await call('problems:add', { kind: 'warning', source: 'page', title: 'after a minute' })).ok, true);
+  const list = await call('problems:list', {});
+  assert.equal(list.ok, true);
+  assert.ok(list.items.some((i) => i.title === 'x is not a function'));
+  assert.equal(list.summary.error, 1);
+  assert.match((await call('problems:report', { kinds: ['error'] })).text, /x is not a function/);
+  assert.equal((await call('problems:clear')).ok, true);
+  assert.equal((await call('problems:list')).items.length, 0);
+});
+
+test("Chromium's harmless notes are not problems; main's copy of a page error is the page's, counted once", (t) => {
+  const { p, clock } = fresh(t);
+  assert.equal(p.record({ kind: 'error', source: 'page', title: 'ResizeObserver loop completed with undelivered notifications.' }), null);
+  assert.equal(p.record({ kind: 'warning', source: 'main', title: '[Main][net] error net::ERR_CACHE_MISS http://127.0.0.1/x.woff2' }), null);
+  p.record({ kind: 'error', source: 'page', title: 'Cannot read properties of undefined', detail: 'at Stage.tsx:10' });
+  clock.t += 200;
+  p.record({ kind: 'error', source: 'main', title: '[Renderer] (index.js:4) Cannot read properties of undefined' });
+  const items = p.items();
+  assert.equal(items.length, 1);
+  assert.equal(items[0].source, 'page');
+  assert.equal(items[0].count, 1);
+  // Main alone (no page report): still the page's, with where it came from.
+  clock.t += 60_000;
+  p.record({ kind: 'error', source: 'main', title: '[Renderer] (app.js:9) x is not defined' });
+  assert.deepEqual(p.items().map((i) => [i.source, i.title, i.where]).at(-1), ['page', 'x is not defined', 'app.js:9']);
+});
+
+test('each entry says where it happened, why, and a first step to fix it; so does the report', (t) => {
+  const { p } = fresh(t);
+  p.record({ kind: 'error', source: 'main', title: "TypeError: Cannot read properties of undefined (reading 'x')", detail: "TypeError: x\n    at f (node:internal/a:1:1)\n    at load (/home/prince/ai-agent/NEMESIS/electron/services/skills.js:42:7)" });
+  p.record({ kind: 'error', source: 'engine', title: 'ModuleNotFoundError: No module named kokoro', detail: 'Traceback (most recent call last):\n  File "/opt/x/jarvis_voice/tts.py", line 9, in load\nModuleNotFoundError: No module named kokoro' });
+  p.record({ kind: 'failed', source: 'tool', title: 'web_search: Web search failed', detail: 'HTTP 429 RESOURCE_EXHAUSTED', where: 'tool web_search' });
+  p.record({ kind: 'warning', source: 'main', title: '[Voice] something odd' });
+  p.record({ kind: 'unmet', source: 'conversation', title: 'Jarvis said it could not do what was asked', detail: 'I cannot do that.' });
+  const [js, py, tool, tag, unmet] = p.items();
+  assert.equal(js.where, 'electron/services/skills.js:42 (load)');
+  assert.match(js.why, /bug in the code/);
+  assert.equal(py.where, 'jarvis_voice/tts.py:9 (load)');
+  assert.match(py.fix, /setup-runtimes\.js voice/);
+  assert.equal(tool.where, 'tool web_search');
+  assert.match(tool.why, /quota or rate limit/);
+  assert.equal(tag.where, 'Voice');
+  assert.match(tag.why, /not one of the known/);
+  assert.match(unmet.why, /did not have a way/);
+  const md = p.report();
+  assert.match(md, /- Where: electron\/services\/skills\.js:42 \(load\)/);
+  assert.match(md, /- Why: The AI provider refused/);
+  assert.match(md, /- Fix: Run `node tools\/setup-runtimes\.js voice`/);
+});
+
+test('Local-only mode refusing a cloud address is the switch working, not a problem', (t) => {
+  const { p } = fresh(t);
+  assert.equal(p.record({ kind: 'warning', source: 'main', title: '[LocalOnly] refused fetch to x.supabase.co' }), null);
+  assert.equal(p.record({ kind: 'warning', source: 'main', title: '[Main][net] error net::ERR_BLOCKED_BY_CLIENT https://x.supabase.co/rest/v1/tasks' }), null);
+  assert.equal(p.items().length, 0);
+});

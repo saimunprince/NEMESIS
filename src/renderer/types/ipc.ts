@@ -6,6 +6,7 @@
  * channel here must also be in the preload allowlist (electron/preload.js INVOKE_CHANNELS);
  * `tools/check-ipc.js` keeps the two in step.
  */
+import type { GeoInvokeMap } from '../services/geo';
 
 /** Every failed main-process answer has this shape. `code` is machine-readable, `message` may be empty. */
 export interface Failure {
@@ -129,6 +130,8 @@ export interface VoiceConfig {
   thinking?: string;
   stayQuiet?: boolean;
   askBeforeIrreversible?: boolean;
+  /** Settings > Safety > Approvals (engine approval.py): full trust (default) or ask first. */
+  approvals?: ApprovalsMode;
   speech?: SpeechMode;
   offlineEars?: 'base' | 'small';
   ollama?: { url: string; set: boolean };
@@ -152,6 +155,8 @@ export interface VoiceConfig {
   summaryLocal?: boolean;
   /** Roamies plan R4: "Show me how" guided walkthrough (engine walkthrough.py). Off by default. */
   walkthrough?: boolean;
+  /** Free drawing on the screen (engine draw.py, brain tool draw_on_screen). Off by default. */
+  drawOnScreen?: boolean;
 }
 
 export type LocalVision = 'unset' | 'yes' | 'no';
@@ -177,6 +182,9 @@ export type TokenUseResult =
 export type ConfigResult = VoiceConfig | Failure;
 
 /** The fields voice-beta:save-config accepts (voice-beta-manager `saveConfig`). */
+/** Full trust: no on-screen questions of Jarvis's own; the never list and the after-outside-text questions stay. */
+export type ApprovalsMode = 'full-trust' | 'ask';
+
 export interface ConfigPatch {
   imageModel?: string;
   speechLanguages?: string[];
@@ -190,6 +198,8 @@ export interface ConfigPatch {
   speech?: SpeechMode;
   offlineEars?: 'base' | 'small';
   askBeforeIrreversible?: boolean;
+  /** Settings > Safety > Approvals (engine approval.py): full trust (default) or ask first. */
+  approvals?: ApprovalsMode;
   stayQuiet?: boolean;
   thinking?: 'low' | 'medium' | 'high';
   characterId?: string | null;
@@ -204,6 +214,8 @@ export interface ConfigPatch {
   summaryLocal?: boolean;
   /** Roamies plan R4 (see VoiceConfig). */
   walkthrough?: boolean;
+  /** Free drawing on the screen (see VoiceConfig). */
+  drawOnScreen?: boolean;
 }
 
 /** Answers whose shape varies by handler: `ok` or `success`, and a message under one of several names. */
@@ -361,6 +373,37 @@ export interface TaskSummary {
   maxRounds?: number | null;
   minutes?: number | null;
   steps?: TaskStep[];
+  /** Phase G (jarvis_voice/tasks/coordinator.py, roles.py); each only when the engine sent one. */
+  role?: TaskRole;
+  workspaceId?: string;
+  dependsOn?: string[];
+  /** Why it is not going on now: a task it waits for, or a workspace / tab another one holds. */
+  waiting?: string;
+  /** What it holds now: `workspace:<id|active>` or `tab:<id|active>`. */
+  locks?: string[];
+  /** Status changes, oldest first; `at` in seconds since the epoch. */
+  history?: TaskHistoryItem[];
+}
+
+export type TaskRole = 'research' | 'browser' | 'map' | 'coding' | 'file' | 'monitoring';
+export interface TaskHistoryItem {
+  at: number | null;
+  from: string;
+  to: string;
+  reason: string;
+}
+
+/** workspaces:tasks — an engine task linked to a workspace (workspace_tasks) with its last checkpoint. */
+export interface WorkspaceTaskLink {
+  id: string;
+  engineTaskId: string | null;
+  workspaceId: string;
+  title: string;
+  role: string;
+  status: string;
+  createdAt: number;
+  updatedAt: number;
+  checkpoint: { done: number; total: number; step: number; text: string; stepStatus: string; status: string; at: number } | null;
 }
 
 /** voice-beta:tasks { action: 'list' } */
@@ -1124,7 +1167,147 @@ export interface SystemMetrics {
   activeApp: string | null;
 }
 
-export interface InvokeMap {
+/** Jarvis Browser (electron/services/browser/controller.js, docs/JARVIS_WORKSPACE_PLAN.md Phase D). */
+export interface BrowserTab {
+  id: string;
+  workspaceId: string | null;
+  url: string;
+  /** Page text: show as text only. */
+  title: string;
+  /** An http(s) icon address, or ''. */
+  favicon: string;
+  loading: boolean;
+  canGoBack: boolean;
+  canGoForward: boolean;
+  zoom: number;
+  /** false: suspended or restored, the page loads when shown. */
+  live: boolean;
+  crashed: boolean;
+  /** The user took over this tab: Jarvis's actions wait until released. */
+  userControl: boolean;
+  automating: boolean;
+  position: number;
+  error: string;
+}
+export interface BrowserRect { x: number; y: number; width: number; height: number }
+export interface BrowserBookmark { id: string; workspaceId: string | null; url: string; title: string; folder: string; createdAt: number }
+export interface BrowserHistoryEntry { id: number; workspaceId: string | null; url: string; title: string; visitedAt: number }
+export interface BrowserDownload {
+  id: string | null;
+  tabId: string | null;
+  url: string;
+  fileName: string;
+  state: 'asking' | 'progressing' | 'paused' | 'interrupted' | 'completed' | 'cancelled' | 'failed' | 'refused';
+  received?: number;
+  total?: number;
+  savePath?: string;
+  reason?: string;
+}
+export interface BrowserSettings { persistProfile: boolean; recordHistory: boolean; downloadsDir: string; searchEngine: 'duckduckgo' | 'google' | 'bing' }
+/** Every browser:* refusal: bad_request, forbidden, locked, not_ready, not_found, not_loaded, no_history, limit, no_window, address_refused, protocol_refused, dns_failed, invalid_url, credentials_refused, load_failed, failed. */
+export type BrowserRefusal = { ok: false; code: string; message?: string; field?: string };
+type BrOk<T> = ({ ok: true } & T) | BrowserRefusal;
+export type BrowserTabList = BrOk<{ workspaceId: string | null; activeId: string | null; tabs: BrowserTab[] }>;
+export interface BrowserEvent {
+  type: 'tab-created' | 'tab-updated' | 'tab-closed' | 'tab-crashed' | 'active-changed' | 'reordered' | 'restored'
+    | 'blocked' | 'popup-refused' | 'takeover' | 'automation' | 'find' | 'download' | 'data-cleared'
+    | 'permission' | 'permission-done';
+  at: number;
+  tab?: BrowserTab;
+  tabId?: string;
+  workspaceId?: string | null;
+  activeId?: string | null;
+  what?: string;
+  reason?: string;
+  url?: string;
+  code?: string;
+  message?: string;
+  userControl?: boolean;
+  active?: boolean;
+  action?: string;
+  activeMatch?: number;
+  matches?: number;
+  final?: boolean;
+  order?: string[];
+  tabs?: BrowserTab[];
+  download?: BrowserDownload;
+  history?: boolean;
+  /** 'permission': a site asks for one of the askable permissions. */
+  ask?: BrowserPermissionAsk;
+  /** 'permission-done': which question was answered (or dropped). */
+  id?: string;
+  allow?: boolean;
+}
+
+/** The permissions a site may be asked about (electron/services/browser/guards.js ASKABLE_PERMISSIONS). */
+export type BrowserPermissionName = 'camera' | 'microphone' | 'geolocation' | 'notifications' | 'clipboard-read';
+export interface BrowserPermissionAsk {
+  id: string;
+  tabId?: string;
+  origin: string;
+  permissions: BrowserPermissionName[];
+}
+export interface BrowserSitePermission {
+  origin: string;
+  permission: BrowserPermissionName;
+  allow: boolean;
+  at: number;
+}
+
+/** Workspaces (electron/services/workspaces/controller.js, docs/JARVIS_WORKSPACE_PLAN.md Phase B). */
+export type WorkspaceTemplate = 'general' | 'research' | 'coding' | 'map' | 'monitoring';
+export interface WorkspacePanel {
+  id: string;
+  workspaceId: string;
+  type: string;
+  title: string;
+  position: number;
+  state: Record<string, unknown>;
+  createdAt: number;
+  updatedAt: number;
+}
+export interface Workspace {
+  id: string;
+  title: string;
+  position: number;
+  pinned: boolean;
+  state: 'open' | 'closed';
+  template: WorkspaceTemplate;
+  layout: Record<string, unknown>;
+  activePanelId: string | null;
+  createdAt: number;
+  updatedAt: number;
+  closedAt: number | null;
+  panels?: WorkspacePanel[];
+  panelCount?: number;
+}
+export type WorkspaceClosed = { id: string; title: string; closedAt: number | null };
+/** Every workspaces:* refusal: bad_request, not_found, not_open, limit, locked, not_ready, unavailable, too_new, failed. */
+export type WorkspaceRefusal = { ok: false; code: string; message?: string; field?: string };
+type WsOk<T> = ({ ok: true; revision: number; unchanged?: boolean } & T) | WorkspaceRefusal;
+export interface WorkspaceEvent {
+  type: 'created' | 'renamed' | 'closed' | 'reopened' | 'duplicated' | 'reordered' | 'pinned' | 'switched'
+    | 'panel-opened' | 'panel-closed' | 'panel-moved' | 'saved' | 'restored' | 'restore-failed'
+    | 'map-saved' | 'location-saved' | 'location-deleted' | 'route-saved' | 'route-deleted';
+  revision: number;
+  at: number;
+  workspaceId?: string;
+  panelId?: string;
+  activeId?: string | null;
+  order?: string[];
+  [key: string]: unknown;
+}
+
+/** visual-hub-capture / visual-hub-capture-page: a PNG written to Downloads. */
+export interface VisualCaptureAnswer {
+  success?: boolean;
+  path?: string;
+  error?: string;
+  width?: number;
+  height?: number;
+}
+
+export interface InvokeMap extends GeoInvokeMap {
   'voice-beta:status': [undefined, StatusResult];
   'voice-beta:start': [StartArgs, StartResult];
   'voice-beta:hangup': [undefined, OkResult];
@@ -1420,6 +1603,12 @@ export interface InvokeMap {
   'meeting:finish': [{ id: string; summary?: boolean }, import('../services/meeting').MeetingResult | import('../services/meeting').MeetingFail];
   'meeting:close': [{ id: string; deleteAudio?: boolean }, { ok: true } | import('../services/meeting').MeetingFail];
   'meeting:reveal': [{ file: string }, { ok: true } | import('../services/meeting').MeetingFail];
+  // Status → Problems (electron/services/problems.js).
+  'problems:list': [{ since?: number } | undefined, { ok: true; items: ProblemItem[]; summary: ProblemSummary; file: string } | Failure];
+  'problems:report': [{ since?: number; kinds?: ProblemKind[] } | undefined, { ok: true; text: string } | Failure];
+  'problems:save': [{ since?: number } | undefined, { ok: true; path: string } | Failure];
+  'problems:clear': [undefined, OkResult];
+  'problems:add': [{ kind: ProblemKind; source: 'page' | 'tool' | 'conversation' | 'work'; title: string; detail?: string; ask?: string; where?: string }, OkResult | Failure];
   'app-control:ask': [{ action: 'press' | 'set'; label: string; where?: string; value?: string }, { ok: true; approved: boolean } | Failure];
   'home:status': [undefined, import('../services/homeAssistant').HomeStatus | Failure];
   'home:set-connection': [{ url: string; token?: string }, import('../services/homeAssistant').HomeStatus | Failure];
@@ -1499,6 +1688,62 @@ export interface InvokeMap {
   'close-info-panel': [{ panelId: string }, Loose];
   'close-window': [undefined, Loose];
   'minimize-window': [undefined, Loose];
+
+  // Jarvis Browser (electron/main/ipc/browser-handlers.js); every change also arrives as 'browser:event'
+  'browser:list': [{ workspaceId?: string } | undefined, BrowserTabList];
+  'browser:restore': [{ workspaceId: string }, BrowserTabList];
+  'browser:new-tab': [{ workspaceId?: string; url?: string; activate?: boolean } | undefined, BrOk<{ tab: BrowserTab; activeId: string | null }>];
+  'browser:close-tab': [{ tabId: string }, BrOk<{ tabId: string; activeId: string | null }>];
+  'browser:switch-tab': [{ tabId: string }, BrOk<{ activeId: string; tab: BrowserTab }>];
+  'browser:reorder-tabs': [{ workspaceId?: string; ids: string[] }, BrOk<{ order: string[] }>];
+  'browser:navigate': [{ tabId: string; input: string }, BrOk<{ tab: BrowserTab }>];
+  'browser:back': [{ tabId: string }, BrOk<{ tabId: string }>];
+  'browser:forward': [{ tabId: string }, BrOk<{ tabId: string }>];
+  'browser:reload': [{ tabId: string }, BrOk<{ tabId?: string; tab?: BrowserTab }>];
+  'browser:stop': [{ tabId: string }, BrOk<{ tabId: string }>];
+  'browser:find': [{ tabId: string; text: string; forward?: boolean; findNext?: boolean }, BrOk<{ tabId: string; requestId: number }>];
+  'browser:find-stop': [{ tabId: string }, BrOk<{ tabId: string }>];
+  'browser:zoom': [{ tabId: string; level?: number; delta?: number; reset?: boolean }, BrOk<{ tabId: string; zoom: number }>];
+  'browser:screenshot': [{ tabId: string }, BrOk<{ url: string; image: { data: string; mimeType: 'image/png' } }>];
+  'browser:set-view': [{ workspaceId?: string; rect: BrowserRect | null; visible?: boolean }, BrOk<{ shown: boolean }>];
+  'browser:overlay': [{ open: boolean; id?: string }, BrOk<{ hidden: boolean }>];
+  'browser:release': [{ tabId: string }, BrOk<{ tabId: string; userControl: false }>];
+  'browser:bookmarks': [{ folder?: string } | undefined, BrOk<{ bookmarks: BrowserBookmark[] }>];
+  'browser:bookmark-add': [{ url: string; title?: string; folder?: string; workspaceId?: string }, BrOk<{ bookmark: BrowserBookmark; existed: boolean }>];
+  'browser:bookmark-remove': [{ id: string }, BrOk<{ id: string }>];
+  'browser:history': [{ query?: string; limit?: number; before?: number; workspaceId?: string } | undefined, BrOk<{ entries: BrowserHistoryEntry[] }>];
+  'browser:history-clear': [{ since?: number } | undefined, BrOk<{ removed: number }>];
+  'browser:downloads': [undefined, BrOk<{ downloads: BrowserDownload[] }>];
+  'browser:download-cancel': [{ id: string }, BrOk<{ id: string }>];
+  'browser:settings-get': [undefined, BrOk<{ settings: BrowserSettings }>];
+  'browser:settings-set': [Partial<BrowserSettings>, BrOk<{ settings: BrowserSettings }>];
+  'browser:clear-data': [{ history?: boolean } | undefined, BrOk<{ history: boolean }>];
+  'browser:automation-status': [undefined, BrOk<{ running: boolean; tabId: string | null; queued: number }>];
+  'browser:permission-answer': [{ id: string; allow: boolean }, BrOk<{ id: string; allow: boolean }>];
+  'browser:permission-pending': [{ workspaceId?: string } | undefined, BrOk<{ asks: BrowserPermissionAsk[] }>];
+  'browser:permissions': [undefined, BrOk<{ permissions: BrowserSitePermission[] }>];
+  'browser:permission-revoke': [{ origin: string; permission?: BrowserPermissionName }, BrOk<{ removed: number }>];
+
+  // Workspaces (electron/main/ipc/workspaces-handlers.js); every change also arrives as 'workspaces:event'
+  'workspaces:list': [undefined, WsOk<{ activeId: string | null; workspaces: Workspace[]; closed: WorkspaceClosed[] }>];
+  'workspaces:get': [{ id: string }, WsOk<{ workspace: Workspace }>];
+  'workspaces:create': [{ title?: string; template?: WorkspaceTemplate; pinned?: boolean; activate?: boolean } | undefined, WsOk<{ workspace: Workspace; activeId: string | null }>];
+  'workspaces:rename': [{ id: string; title: string }, WsOk<{ workspace: Workspace }>];
+  'workspaces:close': [{ id: string }, WsOk<{ activeId: string | null; pruned: string[] }>];
+  'workspaces:reopen': [{ id?: string } | undefined, WsOk<{ workspace: Workspace; activeId: string }>];
+  'workspaces:duplicate': [{ id: string; title?: string }, WsOk<{ workspace: Workspace; activeId: string }>];
+  'workspaces:reorder': [{ ids: string[] }, WsOk<{ order: string[] }>];
+  'workspaces:pin': [{ id: string; pinned: boolean }, WsOk<{ order: string[] }>];
+  'workspaces:switch': [{ id: string }, WsOk<{ activeId: string }>];
+  'workspaces:open-panel': [{ workspaceId: string; type: string; title?: string; state?: Record<string, unknown>; position?: number }, WsOk<{ panel: WorkspacePanel }>];
+  'workspaces:close-panel': [{ panelId: string }, WsOk<{ workspaceId: string }>];
+  'workspaces:move-panel': [{ panelId: string; workspaceId?: string; position?: number }, WsOk<{ panel: WorkspacePanel }>];
+  'workspaces:save': [{ workspaceId: string; layout?: Record<string, unknown>; activePanelId?: string | null; panels?: { id: string; title?: string; state?: Record<string, unknown> }[] }, WsOk<{ workspace: Workspace }>];
+  // Visual Hub: save as a picture (electron/main/ipc/system-handlers.js); the answer is { success, path?, error? }
+  'visual-hub-capture': [{ x: number; y: number; width: number; height: number }, VisualCaptureAnswer];
+  'visual-hub-capture-page': [{ html: string; width?: number; height?: number; title?: string }, VisualCaptureAnswer];
+  'workspaces:tasks': [{ workspaceId?: string } | undefined, WsOk<{ tasks: WorkspaceTaskLink[] }>];
+  'workspaces:restore': [undefined, WsOk<{ activeId: string; recovered: boolean; healthy: boolean; problems: string[]; migrated: { from: number; to: number; applied: number } | null; workspaces: Workspace[]; closed: WorkspaceClosed[] }>];
 }
 
 export type InvokeChannel = keyof InvokeMap;
@@ -1508,6 +1753,7 @@ export type InvokeChannel = keyof InvokeMap;
 export type ContextReminderRaw = { id: string; kind: 'app' | 'back' | 'call_end'; text: string; app?: string; createdAt: number };
 
 export interface EventMap {
+  'geo:event': import('../services/geo').GeoEvent;
   'docindex:event': import('../services/docIndex').DocIndexEvent;
   'notes:event': import('../services/notesFolder').NotesEvent;
   'mail-calendar:event': import('../services/mailCalendar').MailEvent;
@@ -1580,6 +1826,12 @@ export interface EventMap {
   'ask-relay:submit': import('../features/area-select/protocol').RelaySubmit;
   'ask-area:state': { open: boolean };
   'ask-overlay:update': import('../features/area-select/protocol').BubbleState;
+  /** What the hand tracker sees (electron/services/gesture-control.js sanitizeTelemetry); null when it stops. Read by HandPanel.tsx readTelemetry. */
+  'gesture:telemetry': unknown;
+  /** One committed workspace change (electron/services/workspaces/events.js). */
+  'workspaces:event': WorkspaceEvent;
+  /** One Jarvis Browser change (electron/services/browser/controller.js). */
+  'browser:event': BrowserEvent;
 }
 
 export type EventChannel = keyof EventMap;
@@ -1596,3 +1848,23 @@ declare global {
     electronAPI?: ElectronBridge;
   }
 }
+
+/** Status → Problems (electron/services/problems.js). */
+export type ProblemKind = 'error' | 'failed' | 'unmet' | 'warning';
+export interface ProblemItem {
+  id: number;
+  kind: ProblemKind;
+  source: 'main' | 'engine' | 'page' | 'tool' | 'conversation' | 'work';
+  title: string;
+  detail: string;
+  where: string;
+  /** The likely cause, read from the message by the main process. */
+  why: string;
+  /** A first step to fix it ('' when unknown). */
+  fix: string;
+  asks: string[];
+  count: number;
+  firstAt: number;
+  lastAt: number;
+}
+export type ProblemSummary = Record<ProblemKind, number>;

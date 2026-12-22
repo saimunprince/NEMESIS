@@ -9,16 +9,19 @@ import { Icon } from '../../components/Icon';
 import { ViewSwitch } from '../../components/ViewSwitch';
 import { latestBrainHealth, onBrainHealth } from '../../services/brainHealth';
 import { LogsView } from '../logs/LogsView';
-import { ago, clip, clock, kindBadge, newestFirst, providerRows, securityDetails, sidecarName, sidecarState, STOP_KEY_REFRESH_MS, stopKeyView, type Tone } from './logic';
+import { ProblemsView } from '../problems/ProblemsView';
+import { px } from '../problems/strings';
+import { ago, clip, clock, count, kindBadge, money, newestFirst, providerRows, securityDetails, sidecarName, sidecarState, STOP_KEY_REFRESH_MS, stopKeyView, type Tone } from './logic';
 import '../../styles/polish-design-pages2.css';
 import { LogCheckLine } from '../websafety/LogCheckLine';
 import { doctorLine, doctorSummary, doctorTone, mergeChecks, micCheck } from './doctor';
 import { speedSummary } from '../../services/speedLog';
 import { UsageSection } from './UsageSection';
 
-type Tab = 'brain' | 'doctor' | 'notify' | 'security' | 'logs';
+type Tab = 'brain' | 'problems' | 'doctor' | 'notify' | 'security' | 'logs';
 const TABS: readonly { id: Tab; label: () => string }[] = [
   { id: 'brain', label: () => t('status.tab.brain') },
+  { id: 'problems', label: () => px('pr.tab') },
   { id: 'doctor', label: () => t('status.tab.doctor') },
   { id: 'notify', label: () => t('status.tab.notify') },
   { id: 'security', label: () => t('status.tab.security') },
@@ -62,6 +65,7 @@ export function StatusPage({ ipc, onClose, onOpenSettings }: { ipc: IpcClient; o
           {tab === 'security' && <SecurityTab key={round} ipc={ipc} />}
           {/* The log is live (it updates by itself), so Refresh has nothing to reload here. */}
           {tab === 'logs' && <LogsView ipc={ipc} />}
+          {tab === 'problems' && <ProblemsView ipc={ipc} />}
         </div>
       </div>
     </PageShell>

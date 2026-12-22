@@ -46,6 +46,33 @@ class BridgesPart {
     } catch { /* engine gone: its pending call ends on its own timeout */ }
   }
 
+  // ── Workspaces, the Jarvis Browser and the map (Phase F): the engine asks, engine-bridge.js acts ──
+
+  /**
+   * Engine event `{"event":"workspace","id","action":"<area>.<verb>","args"}` (jarvis_voice/workspaces.py,
+   * browser_ui.py, geomap.py): run it through services/workspaces/engine-bridge.js (the Workspace Controller,
+   * the Jarvis Browser's automation, the geo service) and POST the result to `/workspace/result`. Page and
+   * provider text is passed through as data; the engine wraps it as untrusted. Never throws.
+   */
+  async _onWorkspace(message) {
+    const id = String(message.id || '');
+    if (!/^[A-Za-z0-9_-]{1,64}$/.test(id)) return;
+    let result;
+    if (!this._workspaceBridge) {
+      result = { ok: false, code: 'unavailable', message: 'Workspaces are not available in this app.' };
+    } else {
+      try {
+        const args = message.args && typeof message.args === 'object' && !Array.isArray(message.args) ? message.args : {};
+        result = await this._workspaceBridge.run(String(message.action || '').slice(0, 60), args);
+      } catch (err) {
+        result = { ok: false, code: 'failed', message: String(err?.message || err).slice(0, 300) };
+      }
+    }
+    try {
+      await this._request('POST', '/workspace/result', { id, result });
+    } catch { /* engine gone: its pending call ends on its own timeout */ }
+  }
+
   // ── Memory for the work desk: the engine asks, memory/service.js acts, the result goes back ──
 
   /**

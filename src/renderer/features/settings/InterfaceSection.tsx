@@ -13,6 +13,7 @@ import { AssistantNameControl } from './AssistantNameControl';
 import { AskSettingsGroup } from '../area-select/AskSettingsGroup';
 import { AnswerCardsGroup } from '../cards/AnswerCardsGroup';
 import { WalkthroughGroup } from './WalkthroughGroup';
+import { DrawGroup } from './DrawGroup';
 import { cmt } from './cliMotionStrings';
 
 interface Props {
@@ -154,6 +155,7 @@ export function InterfaceSection({ ipc, onRerunSetup }: Props) {
       </Group>
       <AskSettingsGroup ipc={ipc} />
       <WalkthroughGroup ipc={ipc} />
+      <DrawGroup ipc={ipc} />
       <Group title={t('iface.sounds')}>
         <Toggle
           label={t('iface.soundsOn')}

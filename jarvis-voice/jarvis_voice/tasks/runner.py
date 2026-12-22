@@ -27,7 +27,15 @@ MAX_OPEN open tasks, and no recursive delegation (a task cannot start a task).
 
 Engine start: tasks left "running" (app closed, crash) go back to the queue. When
 they run again the saved SDK session is resumed if it is still on disk; otherwise
-a fresh session starts from a summary of the saved transcript.
+a fresh session starts from a summary of the saved transcript. A workflow whose plan
+still has a step that writes, sends or clicks becomes "interrupted" instead (store.py):
+it waits for the user's resume, said once in the next voice conversation and shown in
+the tasks panel; it is never resumed silently.
+
+Phase G (coordinator.py): a task can wait for others (`depends_on`): a queued task starts
+only when all of them are done, and fails ("dependency_failed") when one of them ended
+any other way. The runner's coordinator holds the workspace / browser tab locks that
+workflows take; everything a task holds is let go the moment it stops running.
 
 The runner needs a route (model + environment with the credentials) to start a
 session. It is never written to disk: the main brain hands it over every time it
@@ -66,11 +74,12 @@ from typing import Any, Protocol
 from loguru import logger
 
 from jarvis_voice import brain_ladder
+from jarvis_voice.tasks import coordinator as coordinator_mod
 from jarvis_voice.tasks import guard
 from jarvis_voice.tasks.agents import AgentDef, load_agents
 from jarvis_voice.tasks.store import (
     MAX_ATTEMPTS, MAX_NOTE_CHARS, MAX_NOTES, OPEN_STATUSES, PRIORITIES, TaskStore, TransitionError, atomic_write,
-    clamp_minutes, flag_unfinished_irreversible, priority_of, summary,
+    clamp_minutes, clean_workspace_id, flag_unfinished_irreversible, priority_of, summary,
 )
 
 MAX_CONCURRENT = 2
@@ -83,7 +92,8 @@ MAX_TEXT_CHARS = 8000
 MAX_RESULT_CHARS = 20000
 MAX_WRITES = 40
 MAX_OPEN = 20               # open tasks (queued, running, paused, needs input) at once
-EVENT_KEYS = ("status", "plan", "evidence", "question", "priority", "rounds_done", "stop_reason", "pause_requested")
+EVENT_KEYS = ("status", "plan", "evidence", "question", "priority", "rounds_done", "stop_reason", "pause_requested",
+              "waiting", "depends_on", "workspace_id", "role")
 
 # Set while a task's own round runs: anything that tries to start a task from there is refused.
 _IN_TASK: contextvars.ContextVar[str] = contextvars.ContextVar("jarvis_in_task", default="")
@@ -478,6 +488,7 @@ class TaskRunner:
         brain_env: Callable[[Any, Any, str], dict[str, str]] | None = None,
         usage_log: Callable[..., Any] | None = None,
         health: Any = None,
+        coordinator: coordinator_mod.Coordinator | None = None,
     ) -> None:
         self.store = store or TaskStore()
         self.factory: SessionFactory = factory or SdkSessions()
@@ -497,21 +508,33 @@ class TaskRunner:
         self._not_before: dict[str, float] = {}
         self._timer: asyncio.TimerHandle | None = None
         self._closing = False
+        self.coordinator = coordinator or coordinator_mod.Coordinator()
+        self._announced = False
         self.store.on_change = self._changed
 
     # ── Events ──────────────────────────────────────────────────────────────
 
+    def summary(self, task: dict[str, Any]) -> dict[str, Any]:
+        """store.summary with the locks this runner's coordinator says the task holds now."""
+        out = summary(task)
+        out["locks"] = self.coordinator.held_by(str(task.get("id") or "")) if task.get("status") == "running" else []
+        return out
+
     def _changed(self, task: dict[str, Any], old: dict[str, Any] | None) -> None:
         """Store hook: one compact event per saved change the app cares about."""
+        if task.get("status") != "running":
+            # Not running any more (done, stopped, cancelled, paused, interrupted, ...): let go of every lock.
+            self.coordinator.release_owner(str(task.get("id") or ""))
         if old is not None and all(old.get(key) == task.get(key) for key in EVENT_KEYS):
             return
         try:
-            self.notify("task", task=summary(task), id=task.get("id"), status=task.get("status"))
+            self.notify("task", task=self.summary(task), id=task.get("id"), status=task.get("status"))
         except Exception:  # noqa: BLE001 — the app being gone never breaks a task
             pass
         # Plan D10: news of the task is said in a live voice conversation, at a break.
-        # Not for a workflow (workflow.py): the brain runs it and hears each change in its own tool results.
-        if task.get("workflow"):
+        # Not for a workflow (workflow.py): the brain runs it and hears each change in its own tool results,
+        # except that it was interrupted by a restart: the user is told once, so it is never resumed unasked.
+        if task.get("workflow") and task.get("status") != "interrupted":
             return
         try:
             from jarvis_voice import task_voice
@@ -523,10 +546,11 @@ class TaskRunner:
     # ── Engine life ─────────────────────────────────────────────────────────
 
     def recover(self) -> list[str]:
-        """Engine start: tasks left running go back to the queue (or fail after MAX_ATTEMPTS)."""
+        """Engine start: tasks left running go back to the queue (or fail after MAX_ATTEMPTS); a workflow
+        with a step left to do that writes, sends or clicks becomes "interrupted" (store.requeue_interrupted)."""
         moved = self.store.requeue_interrupted()
         if moved:
-            logger.info(f"Tasks: {len(moved)} interrupted task(s) re-queued: {', '.join(moved)}")
+            logger.info(f"Tasks: {len(moved)} interrupted task(s) recovered: {', '.join(moved)}")
         for task_id in moved:
             # A workflow (workflow.py) never goes on by itself after a restart: it waits paused for the user.
             task = self.store.load(task_id)
@@ -548,7 +572,38 @@ class TaskRunner:
 
     def set_route(self, route: Route) -> None:
         self.route = route
+        self.announce_interrupted()
         self.kick()
+
+    def interrupted(self) -> list[dict[str, Any]]:
+        return [task for task in self.store.all() if task.get("status") == "interrupted"]
+
+    def interrupted_note(self) -> str:
+        """The short typed note about tasks a restart interrupted ("" when there are none)."""
+        found = self.interrupted()
+        if not found:
+            return ""
+        names = "; ".join(f"{task['id']} ({_clip(task.get('goal'), 80)})" for task in found[:5])
+        return (f"{len(found)} task(s) stopped when the app closed, in the middle of work that changes things: {names}. "
+                "They wait in the tasks panel and go on only when the user says resume (resume_task), never by themselves.")
+
+    def announce_interrupted(self) -> None:
+        """Once per engine life, when the brain is first up: each interrupted task is said in a live voice
+        conversation (task_voice); without one, the tasks panel and task_status show them."""
+        if self._announced:
+            return
+        self._announced = True
+        found = self.interrupted()
+        if not found:
+            return
+        logger.info(f"Tasks: {len(found)} interrupted task(s) wait for the user's resume")
+        try:
+            from jarvis_voice import task_voice
+
+            for task in found:
+                task_voice.VOICE.note(None, self.summary(task))
+        except Exception:  # noqa: BLE001 — speaking about a task never breaks it
+            pass
 
     def set_settings(self, settings: Any) -> None:
         """The engine's Settings, so tasks can pick their own brain (brain_ladder.route)."""
@@ -632,6 +687,7 @@ class TaskRunner:
     def start(
         self, agent: str, goal: str, minutes: Any = None, *,
         priority: Any = "normal", deadline: Any = "", workspace: Any = "",
+        workspace_id: Any = "", depends_on: Any = None,
     ) -> dict[str, Any]:
         if in_task():
             raise TaskError(guard.NO_DELEGATION)
@@ -655,17 +711,31 @@ class TaskRunner:
             raise TaskError(f"The {name} agent cannot read a workspace folder.")
         if definition.workspace and not folder:
             raise TaskError(f"The {name} agent needs a workspace: the full path of the folder to look at.")
+        try:
+            linked = clean_workspace_id(workspace_id)
+            needs = self.check_dependencies(depends_on)
+        except ValueError as error:
+            raise TaskError(str(error)) from None
         if sum(1 for task in self.store.all() if task["status"] in OPEN_STATUSES) >= self.max_open:
             raise TaskError(f"There are already {self.max_open} open tasks; finish or cancel some first.")
         task = self.store.create(
             name, goal, clamp_minutes(minutes, definition.minutes) if minutes not in (None, "") else definition.minutes,
             definition.rounds, priority=priority_of(priority), deadline=str(deadline or "").strip() if due else "",
-            workspace=folder, tool_calls=definition.tool_calls,
+            workspace=folder, tool_calls=definition.tool_calls, workspace_id=linked, depends_on=needs,
         )
         logger.info(f"Tasks: {task['id']} queued ({name}, {task['budget']['minutes']} min, {task['priority']})")
         self._changed(task, None)
         self.kick()
         return task
+
+    def check_dependencies(self, raw: Any) -> list[str]:
+        """The checked `depends_on` of a new task (coordinator.clean_dependencies), refusing one that
+        could never start because a task it waits for already ended without finishing."""
+        needs = coordinator_mod.clean_dependencies(self.store, raw)
+        state, why = coordinator_mod.dependency_state(self.store, {"depends_on": needs})
+        if state == "failed":
+            raise ValueError(f"it could never start: {why}")
+        return needs
 
     def _end(self, task_id: str, status: str, verb: str, wrap_up: bool = False) -> str:
         task = self.store.load(task_id)
@@ -714,6 +784,10 @@ class TaskRunner:
                 asyncio.get_running_loop().create_task(self._hard_stop(task_id), name=f"jarvis-task-stop-{task_id}")
             logger.info(f"Tasks: {task_id} stopped by the emergency stop")
             stopped.append(task_id)
+        # Every lock goes with them (each stop above already let go of its own; this also frees any a
+        # stale owner left behind), so nothing stays held after the emergency stop.
+        for lock in self.coordinator.snapshot():
+            self.coordinator.release_owner(str(lock.get("owner") or ""))
         return stopped
 
     def cancel(self, task_id: str) -> str:
@@ -747,8 +821,8 @@ class TaskRunner:
         if task["status"] == "running" and task.get("pause_requested"):
             self.store.update(task_id, pause_requested=False)
             return f"Task {task_id} keeps running (the pause was called off)."
-        if task["status"] != "paused":
-            return f"Task {task_id} is {task['status']}, not paused."
+        if task["status"] not in ("paused", "interrupted"):
+            return f"Task {task_id} is {task['status'].replace('_', ' ')}, not paused."
         due = parse_deadline(task.get("deadline"))
         if due is not None and due <= self.wall():
             self._finish(task_id, "failed", "deadline_passed", "Deadline passed before the task was resumed.")
@@ -800,7 +874,7 @@ class TaskRunner:
         return f"Noted. Task {task_id} will follow it from its next round."
 
     def summaries(self) -> list[dict[str, Any]]:
-        return [summary(task) for task in self.store.all()]
+        return [self.summary(task) for task in self.store.all()]
 
     def status(self, task_id: str | None = None) -> str:
         if task_id:
@@ -812,6 +886,9 @@ class TaskRunner:
         open_ = [task for task in tasks if task["status"] in OPEN_STATUSES]
         closed = [task for task in tasks if task["status"] not in OPEN_STATUSES][-3:]
         lines = [describe(task) for task in open_ + closed]
+        note = self.interrupted_note()
+        if note:
+            lines.append(note)
         if self.route is None and any(task["status"] == "queued" for task in open_):
             lines.append("Queued tasks start once the assistant's brain is connected.")
         return "\n".join(lines)
@@ -834,7 +911,7 @@ class TaskRunner:
             return
         tasks = self.store.all()
         for task in tasks:
-            if task["status"] in ("queued", "paused", "needs_input") and task["id"] not in self._running and self._deadline_passed(task):
+            if task["status"] in ("queued", "paused", "needs_input", "interrupted") and task["id"] not in self._running and self._deadline_passed(task):
                 self._finish(task["id"], "failed", "deadline_passed", task.get("last_text") or "Deadline passed before the task could finish.")
                 task["status"] = "failed"
         if self.route is None:
@@ -842,7 +919,8 @@ class TaskRunner:
         now = self.clock()
         wait: list[float] = []
         # A workflow (workflow.py) is run by the brain, step by step, never by a task session here.
-        queued = [task for task in tasks if task["status"] == "queued" and task["id"] not in self._running and not task.get("workflow")]
+        queued = [task for task in tasks if task["status"] == "queued" and task["id"] not in self._running and not task.get("workflow")
+                  and self._dependencies_ready(task)]
         queued.sort(key=lambda task: (-PRIORITIES.get(priority_of(task.get("priority")), 1), task.get("created", 0)))
         for task in queued:
             if len(self._running) >= self.max_concurrent:
@@ -854,6 +932,23 @@ class TaskRunner:
             self._running[task["id"]] = loop.create_task(self._run(task["id"]), name=f"jarvis-task-{task['id']}")
         if wait and (self._timer is None or self._timer.cancelled()):
             self._timer = loop.call_later(min(wait) + 0.05, self._timer_kick)
+
+    def _dependencies_ready(self, task: dict[str, Any]) -> bool:
+        """A queued task's `depends_on`: True when it may start. One that waits says why (`waiting`); one
+        whose dependency ended without finishing fails ("dependency_failed")."""
+        if not task.get("depends_on"):
+            return True
+        state, why = coordinator_mod.dependency_state(self.store, task)
+        if state == "failed":
+            self._finish(task["id"], "failed", "dependency_failed", f"Not started: {why}.")
+            task["status"] = "failed"
+            return False
+        if str(task.get("waiting") or "") != why:
+            try:
+                self.store.update(task["id"], waiting=why)
+            except TransitionError:
+                return False
+        return state == "ready"
 
     def _timer_kick(self) -> None:
         self._timer = None
@@ -970,7 +1065,7 @@ class TaskRunner:
             tried = {rung}
             route = routes[rung]
             task = self.store.update(task_id, status="running", attempts=int(task.get("attempts") or 0) + 1, stop_reason="",
-                                     brain=route.label)
+                                     brain=route.label, waiting="")
             assert task is not None
             base_elapsed = float(task.get("elapsed") or 0.0)
             started = self.clock()
@@ -1127,6 +1222,12 @@ def describe(task: dict[str, Any], full: bool = False) -> str:
             head += f", {task['priority']} priority"
     elif task.get("stop_reason"):
         head += f" ({str(task['stop_reason']).replace('_', ' ')})"
+    if task["status"] == "interrupted":
+        head += " (stopped by a restart in the middle of work that changes things; it goes on only when the user says resume)"
+    if task.get("role"):
+        head += f", {task['role']} role"
+    if task.get("waiting") and task["status"] in OPEN_STATUSES:
+        head += f", {task['waiting']}"
     text = f"{head}. Goal: {_clip(task['goal'], 160 if not full else 600)}"
     if task.get("question") and task["status"] == "needs_input":
         text += f"\nQuestion for you: {_clip(task['question'], 400)}"

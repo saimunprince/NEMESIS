@@ -118,6 +118,8 @@ if (process.platform === 'linux') { try { app.setDesktopName('jarvis.desktop'); 
 // Must precede app.ready.
 protocol.registerSchemesAsPrivileged([
   { scheme: 'jarvis-media', privileges: { secure: true, supportFetchAPI: true, stream: true, corsEnabled: true } },
+  // The map's tiles through main, so the provider key never reaches the page (services/geo/tile-protocol.js).
+  require('./services/geo/tile-protocol').TILE_SCHEME_PRIVILEGES,
 ]);
 
 const USER_DATA = app.getPath('userData');
@@ -152,6 +154,12 @@ const LOG_DIR = path.join(USER_DATA, 'logs');
 // JARVIS_V8_DEFAULT_HEAP=1 leaves V8 as it is, to compare.
 if (process.env.JARVIS_V8_DEFAULT_HEAP !== '1') app.commandLine.appendSwitch('js-flags', '--optimize-for-size');
 securityLog = createSecurityLog({ dir: LOG_DIR });
+// Status → Problems: every error, failure, warning and request Jarvis could not do, in one list (services/problems.js).
+const problems = require('./services/problems').createProblems({
+  dir: LOG_DIR,
+  appInfo: () => ({ name: APP_NAME, version: app.getVersion(), packaged: app.isPackaged }),
+});
+require('./services/problems').setCurrent(problems);
 
 // ─── file logging (console → userData/logs/axe-main.log, rotated) ────────────
 
@@ -166,7 +174,15 @@ function setupFileLogging() {
   // Keys and tokens never reach the log file: consoleLine runs log-redact.js on every line
   // (Google, Anthropic, OpenAI, OpenRouter, Groq, JWT, Bearer, …).
   const { consoleLine } = require('./services/log');
+  // Errors and warnings also go to Status → Problems; the first line is the title, the whole message the detail.
+  const toProblem = (level, args) => {
+    if (level !== 'ERROR' && level !== 'WARN') return;
+    const text = args.map((a) => (a instanceof Error ? a.stack || a.message : typeof a === 'object' && a !== null ? safeJson(a) : String(a))).join(' ');
+    const lines = text.split('\n');
+    problems.record({ kind: level === 'ERROR' ? 'error' : 'warning', source: 'main', title: lines[0], detail: lines.length > 1 ? text : '' });
+  };
   const wrap = (level, orig) => (...args) => {
+    try { toProblem(level, args); } catch { /* the list never breaks logging */ }
     const line = `${consoleLine(level, args)}\n`;
     try { rotate(); fs.appendFileSync(file, line); } catch { /* disk */ }
     try { orig.apply(console, args); } catch { /* EPIPE */ }
@@ -534,7 +550,12 @@ function createMainWindow() {
       (level >= 3 ? console.error : level === 2 ? console.warn : console.log)(`[Renderer]${src} ${String(message).slice(0, 600)}`);
     }
   });
+  // The Jarvis Browser's overlay ids and panel rectangle belong to this page: a reload (did-navigate
+  // is main-frame only) or a dead renderer drops them, so the browser page never stays hidden or
+  // stuck over the window (services/browser/controller.js resetWindow).
+  win.webContents.on('did-navigate', () => { try { services.browser?.resetWindow?.('reload'); } catch { /* browser optional */ } });
   win.webContents.on('render-process-gone', (_e, d) => {
+    try { services.browser?.resetWindow?.('renderer-gone'); } catch { /* browser optional */ }
     console.error('[Main] Renderer gone:', d?.reason);
     if (d?.reason !== 'clean-exit' && !quitting) crashRecords?.record('window', String(d?.reason || '').replace(/[^a-z0-9_-]/gi, '_').toLowerCase());
     if (d?.reason !== 'clean-exit' && !quitting) {
@@ -700,9 +721,9 @@ function setupSession() {
     "default-src 'self'",
     "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' blob:",
     "worker-src 'self' blob:",
-    "connect-src * ws: wss: data: blob:",
+    "connect-src * ws: wss: data: blob: jarvis-tiles:",
     'media-src * data: blob:',
-    'img-src * data: blob:',
+    'img-src * data: blob: jarvis-tiles:',
     "style-src 'self' 'unsafe-inline' https:",
     "font-src 'self' data: https:",
     "frame-src 'self' https: http: blob: data:",
@@ -795,24 +816,11 @@ function setupSession() {
 }
 
 app.on('web-contents-created', (_e, contents) => {
-  contents.setWindowOpenHandler(({ url }) => { openOutside(url); return { action: 'deny' }; });
-  // Electron 45: the positional url / isMainFrame arguments are deprecated; read them from the
-  // event object (they are still passed today, so they stay as the fallback).
-  contents.on('will-navigate', (event, legacyUrl) => {
-    const url = String(event?.url ?? legacyUrl ?? '');
-    if (!isLocalAppUrl(url)) { event.preventDefault(); console.log('[Main][nav] blocked navigation to', url.split('?')[0]); securityLog?.record('nav_blocked', { how: 'navigate', url: String(url || '').split('?')[0] }); openOutside(url); }
+  // App windows stay on the app's pages; the web agent's and the Jarvis Browser's pages follow
+  // their own guards instead (main/nav-guard.js, services/browser/guards.js).
+  require('./main/nav-guard').installAppNavigationGuard(contents, {
+    isLocalAppUrl, openOutside, shouldBlockFrameNavigation, isGuarded: require('./services/browser/guards').isGuarded, getSecurityLog: () => securityLog,
   });
-  // A server redirect must not carry an app window (and its preload) to another site either.
-  contents.on('will-redirect', (event, legacyUrl, _inPlace, legacyMainFrame) => {
-    const url = String(event?.url ?? legacyUrl ?? '');
-    const isMainFrame = event?.isMainFrame ?? legacyMainFrame;
-    if (isMainFrame && !isLocalAppUrl(url)) { event.preventDefault(); console.log('[Main][nav] blocked redirect to', String(url).split('?')[0]); securityLog?.record('nav_blocked', { how: 'redirect', url: String(url || '').split('?')[0] }); }
-  });
-  // A Visual Hub page (sandboxed) may not send itself, or a frame inside it, to another site.
-  contents.on('will-frame-navigate', (event) => {
-    try { if (shouldBlockFrameNavigation(event)) { event.preventDefault(); console.log('[Main][nav] blocked a Visual Hub page navigating to', String(event.url || '').split('?')[0].slice(0, 120)); } } catch { /* never break navigation */ }
-  });
-  contents.on('will-attach-webview', (e) => e.preventDefault());
   contents.on('context-menu', (_ev, params) => {
     if (!params.isEditable) return;
     const { Menu } = require('electron');
@@ -973,6 +981,7 @@ function registerClipboardActions() {
     return { success: true, ...saved };
   });
   handle('clipboard-actions:run', async (arg) => {
+    if (services.windowMayAct && !services.windowMayAct()) return { ok: false, code: 'locked', message: 'Jarvis is locked or signed out.' };
     if (!clipActions.readSettings(USER_DATA).enabled) return { ok: false, code: 'off', message: 'Clipboard quick actions are turned off.' };
     // Only the action name and outcome are logged: never the text, never a key.
     const result = await clipActions.runAction({ action: arg?.action, text: arg?.text, keys });
@@ -1076,7 +1085,8 @@ function registerMainHandlers() {
     writeJson(WAKE_FILE(), { ...wakeSettings(), enabled });
     wake.restarts = 0;
     wake.gaveUp = null;
-    if (enabled) startWakeWord(); else stopWakeWord();
+    // Safe mode starts nothing on its own: the choice is saved and the listener starts with the next normal start.
+    if (enabled && !safeMode) startWakeWord(); else if (!enabled) stopWakeWord();
     return { success: true, enabled };
   });
   handle('set-wake-word-name', checked((v) => {
@@ -1281,6 +1291,7 @@ function registerMainHandlers() {
   // Plan A4: the user's own "never run" phrases (services/user-blocked.js); the engine gets them with the next session.
   handle('user-blocked:get', () => ({ ok: true, phrases: userBlocked().get() }));
   handle('user-blocked:set', (arg) => {
+    if (services.windowMayAct && !services.windowMayAct()) return { ok: false, code: 'locked' };
     const res = userBlocked().set(Array.isArray(arg) ? arg.slice(0, 200) : typeof arg === 'string' ? arg.slice(0, 20000) : []);
     if (res.ok) require('./services/command-policy').setUserBlocked(res.phrases);
     return res;
@@ -1330,8 +1341,9 @@ function buildServices() {
     loadRobot: () => require('./services/wayland-robot').loadRobot(),
     openExternal: (url) => shell.openExternal(url),
     isLocked,
-    // Linux: the desktop's own text editor, terminal, settings ... from the installed apps.
-    findApp: (name) => require('./services/linux-desktop').findDesktopApp(name),
+    // The desktop's own text editor, terminal, settings ... from the installed apps: the platform
+    // layer's one app catalog (electron/platform/apps.js), the same one linux-desktop.js reads.
+    findApp: (name) => require('./platform/apps').findApp(name),
   });
   // Sign-in is required (owner, 9 Dec 2026): while nobody is signed in, the jobs Jarvis runs on its
   // own (routines, situation reminders, follow-ups, mail checks) wait, as they do behind Face Lock.
@@ -1340,6 +1352,11 @@ function buildServices() {
     try { return require('./services/signin-gate').heldWhileSignedOut(services.account?.status?.()); } catch { return false; }
   };
   const heldOrLocked = () => isLocked() || signedOut();
+  // What the window may start or change (a chat turn, a work-desk task, a skill, the never-run list, a
+  // clipboard action): not behind Face Lock, nor while signed out. Smoke runs of a dev build that skip the
+  // sign-in screen are let through (signin-gate.js).
+  services.windowMayAct = () => !isLocked() && (!signedOut() || require('./services/signin-gate').smokeSkipsSignIn({ smoke: SMOKE, env: process.env }));
+  require('./main/ipc/skills-handlers').setSkillsGate(services.windowMayAct);
 
   services.chatStore = createChatStore({ getFilePath: paths.getChatsPath });
   try { services.toolStats = createToolStats({ userDataDir, log: console }); } catch (err) { console.warn('[ToolStats] could not start:', err?.message || err); }
@@ -1412,6 +1429,11 @@ function buildServices() {
       asks: () => services.voiceBeta?.declineOpenAsks?.() ?? { ok: true, declined: 0 },
       // A pin write on a board that waits for the board's answer is dropped (Arduino plan section 4).
       boards: () => services.boards?.stopAll?.() ?? { ok: true, cancelled: 0 },
+      // Jarvis Browser automation: the running action ends, queued ones are dropped (services/browser/automation.js).
+      browser: (reason) => services.browserAutomation?.stopAll?.(reason) ?? { ok: true, running: false },
+      // The engine's workspace_* / browser_* / map_* calls still running in the app answer 'stopped' (workspaces/engine-bridge.js).
+      workspaces: (reason) => services.workspaceEngine?.stopAll?.(reason) ?? { ok: true, stopped: 0 },
+      // 'tasks': workspace tasks register their own stop with services.emergencyStop.addStopHook(name, fn) (Phase H hook point).
     },
     notify: (payload) => {
       // R6: the emergency stop also ends a teach-by-showing recording (its steps are kept as a draft).
@@ -1422,6 +1444,8 @@ function buildServices() {
     },
     globalShortcut: require('electron').globalShortcut,
   });
+  // Workspace tasks and workflows (Phase G): stopped with everything else (voice-beta/work.js stopWorkspaceTasks).
+  services.emergencyStop.addStopHook?.('workspace-tasks', () => services.voiceBeta?.stopWorkspaceTasks?.() ?? { ok: true, stopped: [] });
   services.computer.setEmergencyStop(services.emergencyStop);
   services.overlay = new ComputerOverlay({
     onStop: () => { void services.emergencyStop.stopAll('overlay'); },
@@ -1586,6 +1610,8 @@ function buildServices() {
     getSettings: () => services.webSafety.get(),
     askUser: (q) => (heldOrLocked() || !services.voiceBeta || typeof services.voiceBeta.askUser !== 'function' ? Promise.resolve(false) : services.voiceBeta.askUser(q)),
   });
+  // Status → Problems: the list, the report for a coding agent, saving and clearing it, the page's own reports.
+  require('./main/ipc/problems-handlers').registerProblems({ problems });
   // Jarvis working its own interface (operate_app): important controls wait for the user's Approve.
   require('./main/ipc/app-control-handlers').registerAppControl({
     isLocked: heldOrLocked,
@@ -1610,10 +1636,13 @@ function buildServices() {
     memory: services.memory,
     userDataDir,
     onSecurity: (kind, fields) => securityLog?.record(kind, fields),
-    onTask: (task) => { try { services.phoneTasks?.update(task); } catch { /* phone is optional */ } try { services.self?.notify('task'); } catch { /* self-awareness is optional */ } },
+    onTask: (task) => { try { services.phoneTasks?.update(task); } catch { /* phone is optional */ } try { services.self?.notify('task'); } catch { /* self-awareness is optional */ } try { if (task?.workspaceId) services.workspaces?.taskSync(task); } catch { /* the workspace link is optional */ } },
     getAppGeminiKey: () => keys.gemini() || null,
     getAppOpenRouterKey: () => keys.openrouter() || null,
-    isAllowed: () => true,
+    // Starting work from the window (a chat turn, a work-desk task, the Visual Hub, the world brief) is held
+    // while Face Lock is on or the account is signed out, like mail, docs and routines; stopping stays open.
+    // Smoke runs of a dev build that skip the sign-in screen are let through (signin-gate.js).
+    isAllowed: () => services.windowMayAct(),
     getCloudState: () => ({ signedIn: false, active: false }),
     getCloudAccess: async () => ({ ok: false, code: 'cloud_signin' }),
     // Each finished piece of work (counts and kind only, never what was said) goes to `events`.
@@ -1639,7 +1668,7 @@ function buildServices() {
   } catch (err) { console.warn('[Main] memory embeddings:', err?.message || err); }
   services.voiceBeta.setOverlay(services.overlay);
   // Emergency stop: one that began in the engine (its stop_all.py) is followed by the app's parts; Ctrl+Alt+Esc
-  // is held while the engine has screen hands (Windows, screen setting on). Taken by another app: status says so.
+  // is held while the engine has screen hands (Windows or a Wayland portal desktop, screen setting on). Taken by another app: status says so.
   services.voiceBeta.onEmergencyStop = () => { void services.emergencyStop.stopAll('voice', { skip: ['engine'] }); };
   try { services.emergencyStop.setHeld('engine-screen', services.voiceBeta.screenHandsOn()); } catch (err) { console.warn('[EmergencyStop] shortcut:', err?.message || err); }
   services.voiceBeta.setFileMemory(services.fileMemory);
@@ -1653,6 +1682,10 @@ function buildServices() {
   // Roamies plan R11: a retired model was replaced (switch on): the user is told once.
   services.voiceBeta.onModelReplaced = ({ provider, from, to }) => {
     try { services.notifyCenter?.notify?.({ key: `model-replaced-${provider}`, title: 'AI model replaced', body: `${provider} no longer offers ${from}, so ${to} is used from now on. You can pick another model in Settings > AI brain.`, priority: 'normal' }); } catch { /* the log line is enough */ }
+  };
+  // Something the user must do (the desktop's screen sharing was stopped): told once, by the notify center.
+  services.voiceBeta.onNotice = ({ key, title, body }) => {
+    try { services.notifyCenter?.notify?.({ key, title, body, priority: 'normal' }); } catch { /* the Problems entry is enough */ }
   };
   // People: the engine's speaker prints go to the identity service, which answers "who is speaking".
   // Every stretch goes (CORE-01): one too short or too quiet to print names nobody, and the service
@@ -1739,7 +1772,7 @@ function buildServices() {
       if (state?.type === 'locked') { try { services.identity?.reset('app_locked'); } catch { /* */ } }
       // R6: no recording behind the lock (what was recorded is kept as a draft).
       if (state?.type === 'locked') { try { void services.teach?.emergency('locked'); } catch { /* */ } }
-      if (state?.type === 'locked') { destroyAuxWindows(); try { services.devices?.locked(); } catch { /* */ } try { services.presence.handleLock(); } catch { /* */ } try { services.gesture.handleLock(); } catch { /* */ } try { if (services.computer?.current) services.computer.stop(); } catch { /* */ } try { void services.voiceBeta?.interruptWork?.(); } catch { /* */ } try { services.overlay?.clearPointer(); } catch { /* */ } try { void services.keyReveal?.clearNow(); } catch { /* */ } try { services.chromeControl?.onLocked(); } catch { /* */ } try { services.boards?.stopAll(); } catch { /* */ } }
+      if (state?.type === 'locked') { destroyAuxWindows(); try { services.devices?.locked(); } catch { /* */ } try { services.presence.handleLock(); } catch { /* */ } try { services.gesture.handleLock(); } catch { /* */ } try { if (services.computer?.current) services.computer.stop(); } catch { /* */ } try { void services.voiceBeta?.interruptWork?.(); } catch { /* */ } try { services.overlay?.clearPointer(); } catch { /* */ } try { services.overlay?.clearDrawing?.(); } catch { /* */ } try { void services.keyReveal?.clearNow(); } catch { /* */ } try { services.chromeControl?.onLocked(); } catch { /* */ } try { services.boards?.stopAll(); } catch { /* */ } }
       // Plan R19: the lock switches the engine's notes off at once, and unlocking brings them back.
       if (state?.type === 'locked' || state?.type === 'unlocked') { try { void services.voiceBeta?.pushNotes?.(); } catch { /* */ } }
       if (state?.type === 'unlocked') { try { services.routines?.onUnlock(); } catch { /* */ } try { services.contextReminders?.unlocked(); } catch { /* */ } try { services.proactive?.onUnlock(); } catch { /* */ } try { services.commitments?.onUnlock(); } catch { /* */ } }
@@ -2044,6 +2077,46 @@ function buildServices() {
       log: console,
     });
   } catch (err) { console.warn('[MeetingNotes] could not start:', err?.message || err); }
+  // Workspaces (docs/JARVIS_WORKSPACE_PLAN.md Phase B): the one writer of workspace state, in <userData>/workspaces/workspaces.db (opened on first use).
+  try {
+    services.workspaces = require('./services/workspaces/controller').createWorkspaceController({ dir: path.join(userDataDir, 'workspaces'), log: console });
+    require('./main/ipc/workspaces-handlers').registerWorkspaces({ getController: () => services.workspaces, isLocked: heldOrLocked, isSignedOut: () => !isLocked() && signedOut(), getWindow: () => mainWindow, log: console });
+    // Phase H: a crash restore and a restore failure are also kept in Status → Problems.
+    require('./services/workspaces/recovery').watchWorkspaceRecovery({ controller: services.workspaces, problems });
+    // Task links (workspace_tasks) of finished tasks older than 30 days, or of engine tasks that are gone: dropped at start and daily.
+    require('./services/workspaces/task-prune').startWorkspaceTaskPrune({ controller: services.workspaces, listEngineTasks: () => (services.voiceBeta?.tasksCommand ? services.voiceBeta.tasksCommand({ action: 'list' }) : Promise.resolve({ ok: false })), log: console });
+  } catch (err) { console.warn('[Workspaces] could not start:', err?.message || err); }
+  // Jarvis Browser (Phase D, services/browser/*): visible tabs in the Visual Hub, the web agent's guards, tabs/history/bookmarks in workspaces.db.
+  try {
+    const browserSettings = require('./services/browser/settings').createBrowserSettings({ userDataDir });
+    const onSecurity = (kind, fields) => securityLog?.record(kind, fields);
+    services.browser = require('./services/browser/controller').createBrowserController({
+      getWindow: () => mainWindow, settings: browserSettings, onSecurity, log: console,
+      data: (fn, o) => (services.workspaces ? services.workspaces.browserData(fn, o) : { ok: false, code: 'unavailable' }),
+    });
+    services.browserAutomation = require('./services/browser/automation').createBrowserAutomation({
+      controller: services.browser, onSecurity, getSettings: () => services.webSafety?.get(),
+      askUser: (q) => (heldOrLocked() || !services.voiceBeta?.askUser ? Promise.resolve(false) : services.voiceBeta.askUser(q)),
+    });
+    // A browser panel moved to another workspace takes its tabs along.
+    services.workspaces?.on?.((ev) => { if (ev.type === 'panel-moved' && ev.panelType === 'browser' && ev.from !== ev.to) services.browser?.moveWorkspace({ from: ev.from, to: ev.to }); });
+    require('./main/ipc/browser-handlers').registerBrowser({ getController: () => services.browser, settings: browserSettings, getAutomation: () => services.browserAutomation, isLocked: heldOrLocked, getWindow: () => mainWindow, log: console });
+  } catch (err) { console.warn('[Browser] could not start:', err?.message || err); }
+  // Geographic map (docs/JARVIS_WORKSPACE_PLAN.md Phase E): provider and key in main, tiles over jarvis-tiles://.
+  try {
+    services.geo = require('./main/ipc/geo-handlers').registerGeo({ userDataDir, keyStore, getController: () => services.workspaces, isLocked: heldOrLocked, getWindow: () => mainWindow, log: console });
+  } catch (err) { console.warn('[Geo] could not start:', err?.message || err); }
+  // Phase F: the engine's workspace_* / browser_* / map_* tools act through these same services (engine-bridge.js).
+  try {
+    const { SEARCH_ENGINES } = require('./services/browser/settings');
+    const browserSettings = require('./services/browser/settings').createBrowserSettings({ userDataDir });
+    services.workspaceEngine = require('./services/workspaces/engine-bridge').createWorkspaceEngineBridge({
+      getWorkspaces: () => services.workspaces, getBrowser: () => services.browser, getAutomation: () => services.browserAutomation,
+      getGeo: () => services.geo, isLocked: heldOrLocked, log: console,
+      searchUrl: () => SEARCH_ENGINES[browserSettings.get().searchEngine] || SEARCH_ENGINES.duckduckgo,
+    });
+    services.voiceBeta?.setWorkspaceBridge?.(services.workspaceEngine, () => ({ workspaces: Boolean(services.workspaces), browser: Boolean(services.browser && services.browserAutomation), geo: Boolean(services.geo) }));
+  } catch (err) { console.warn('[Workspaces] engine tools could not start:', err?.message || err); }
 }
 
 /** Notification centre (quiet hours, cooldown, phone) + hardware monitor. Other services call services.notifyCenter.notify(). */
@@ -2240,6 +2313,9 @@ async function shutdownServices() {
     // People: each person's own open stores are closed, and no chat waits for a speaker any more.
     ['memoryScope', () => { try { chatFeed.close(); } catch { /* */ } services.memoryScope?.shutdown(); }],
     ['memory', () => services.memory?.shutdown()],
+    ['browser', () => services.browser?.shutdown()],
+    ['workspaces', () => services.workspaces?.shutdown()],
+    ['geo', () => services.geo?.stop()],
     ['fileMemory', () => services.fileMemory?.close()],
     ['chats', async () => { try { await services.chatStore?.idle?.(); } catch { /* ignore */ } services.chatStore?.flushSync?.(); }],
     ['tool-stats', () => { services.toolStats?.flush?.(); }],
@@ -2398,6 +2474,7 @@ app.whenReady().then(async () => {
   });
   setupSession();
   registerMediaProtocol();
+  try { require('./services/geo/tile-protocol').registerTileProtocol(protocol, () => services.geo || null); } catch (err) { console.warn('[Geo] tile route not registered:', err?.message || err); }
   ensureJarvisDirectories(app);
 
   registerMainHandlers();
@@ -2537,6 +2614,7 @@ app.whenReady().then(async () => {
 });
 
 app.on('before-quit', (event) => {
+  try { problems.flush(); } catch { /* disk */ }
   try { services.localData?.stop(); } catch { /* ignore */ }
   try { services.phone?.stop(); } catch { /* ignore */ }
   try { void services.keyReveal?.clearNow(); } catch { /* ignore */ }

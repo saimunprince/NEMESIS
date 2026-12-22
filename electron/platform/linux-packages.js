@@ -26,6 +26,10 @@ const NEEDS = Object.freeze([
   { id: 'bubblewrap', required: true, for: 'the work desk\'s command sandbox', arch: ['bubblewrap'], debian: ['bubblewrap'] },
   { id: 'socat', required: true, for: 'the work desk\'s command sandbox', arch: ['socat'], debian: ['socat'] },
   { id: 'portal', required: true, for: 'screenshots, input and shortcuts on Wayland', arch: ['xdg-desktop-portal'], debian: ['xdg-desktop-portal'] },
+  // Electron itself loads libgbm (readelf, 20 Dec 2026); Arch's mesa is on every desktop, so it is not a hard Arch dependency.
+  { id: 'gbm', required: false, for: 'GPU buffers for Electron (the app does not start without it)', arch: ['mesa'], debian: ['libgbm1'] },
+  // The window list behind computer control's private-window check (linux_windows.py) needs the Atspi typelib.
+  { id: 'atspi-gi', required: false, for: 'the window list computer control checks for private windows', arch: ['at-spi2-core'], debian: ['gir1.2-atspi-2.0'] },
   // Optional, by feature.
   { id: 'portal-backend', required: false, for: 'the portal backend for this desktop', arch: ['xdg-desktop-portal-gnome', 'xdg-desktop-portal-kde', 'xdg-desktop-portal-hyprland', 'xdg-desktop-portal-wlr', 'xdg-desktop-portal-gtk'], debian: ['xdg-desktop-portal-gnome', 'xdg-desktop-portal-kde', 'xdg-desktop-portal-wlr', 'xdg-desktop-portal-gtk'] },
   { id: 'keyring', required: false, for: 'protected key storage (without a keyring keys are not saved)', arch: ['gnome-keyring', 'kwallet'], debian: ['gnome-keyring', 'kwalletmanager', 'kwallet6', 'libkf5wallet-bin'] },

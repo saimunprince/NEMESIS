@@ -7,10 +7,11 @@
  *
  * Privacy: what you and Jarvis say is never logged (only its length); a tool's target and result are
  * left out (they can hold file paths, file text or search words); every remaining text goes through
- * `redact`, which masks keys, tokens and the user folder name.
+ * `redact`, which applies the shared mask (keys, tokens, the user folder name, e-mail addresses).
  */
 import { cx, type CxKey } from '../features/chat/strings';
 import type { ChatAction } from '../state/chatMachine';
+import { maskStrict } from './mask';
 
 export type LogLevel = 'info' | 'tool' | 'success' | 'warning' | 'error';
 export const LOG_LEVELS: readonly LogLevel[] = ['info', 'tool', 'success', 'warning', 'error'];
@@ -27,31 +28,16 @@ export interface LogEntry {
 /** The newest lines kept; older ones drop off. */
 export const MAX_LOGS = 300;
 const MAX_TEXT = 400;
-const MASK = '[hidden]';
 
 // Words come from features/chat/strings.ts until the shared tables carry these keys.
 const s = (key: string, vars?: Record<string, string | number>) => cx(key as CxKey, vars);
 
-/** Mask anything that looks like a key, token or password, and the Windows / macOS / Linux user folder name. */
+/**
+ * The shared mask (services/mask.ts, rules in electron/services/mask-rules.json: keys, tokens,
+ * passwords, the user folder name, e-mail addresses, long key-like runs), then one line, capped.
+ */
 export function redact(input: unknown): string {
-  let text = typeof input === 'string' ? input : input == null ? '' : String(input);
-  text = text
-    .replace(/\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{6,}/gi, `$1 ${MASK}`)
-    // name = value pairs whose name says it is secret
-    .replace(/\b((?:api[_-]?key|access[_-]?token|refresh[_-]?token|token|secret|password|passwd|pwd|authorization|auth|cookie|session[_-]?id|key)["']?\s*[=:]\s*["']?)([^\s"',;&}]+)/gi, `$1${MASK}`)
-    // well-known key shapes
-    .replace(/\bsk-[A-Za-z0-9_-]{8,}/g, MASK)
-    .replace(/\bAIza[0-9A-Za-z_-]{10,}/g, MASK)
-    .replace(/\bgh[pousr]_[A-Za-z0-9]{10,}/g, MASK)
-    .replace(/\bxox[abprs]-[A-Za-z0-9-]{8,}/g, MASK)
-    .replace(/\beyJ[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]*/g, MASK)
-    // any long unbroken run of key-like characters
-    .replace(/[A-Za-z0-9_+/=-]{32,}/g, MASK)
-    // e-mail addresses
-    .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, MASK)
-    // the user folder name in a path
-    .replace(/([A-Za-z]:[\\/]+Users[\\/]+)[^\\/\s"']+/gi, `$1${MASK}`)
-    .replace(/(\/(?:Users|home)\/)[^/\s"']+/g, `$1${MASK}`);
+  let text = maskStrict(input);
   text = text.replace(/\s+/g, ' ').trim();
   return text.length > MAX_TEXT ? `${text.slice(0, MAX_TEXT - 1)}…` : text;
 }

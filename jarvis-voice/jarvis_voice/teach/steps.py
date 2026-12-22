@@ -7,7 +7,7 @@ this file decides what becomes a step:
                button, and whether it was a double click (same control, same button, soon after)
     type       characters typed into one control, joined into one step until the control changes
                or another kind of step comes. A password box (UI Automation's IsPassword, the
-               desktop agent's own check, action_checks.focused_is_password) is NEVER recorded:
+               desktop agent's own check, read through desk.py) is NEVER recorded:
                the step only says "a password went here", with no characters and no count. A
                character whose box could not be checked, or that was read too late to be sure of
                the box (`stale`), is not kept either (counted in `dropped`, never written).

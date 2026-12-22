@@ -31,6 +31,23 @@ describe('memory files', () => {
     await waitFor(() => expect(invoke).toHaveBeenCalledWith('file-memory:delete', { path: 'memories/work.md' }));
   });
 
+  it('a slow read of a file no longer open does not land in the one that is', async () => {
+    const user = userEvent.setup();
+    const two = [notes[0], { ...notes[0], path: 'memories/home.md', name: 'home', description: 'Where they live' }];
+    let releaseWork: (v: unknown) => void = () => {};
+    const { bridge } = fakeBridge({
+      'file-memory:list': { ok: true, dir: 'D:/m', notes: two },
+      'file-memory:read': (a: { path: string }) => (a.path === 'memories/work.md' ? new Promise((r) => (releaseWork = r)) : { ok: true, text: 'Lives in Dhaka.' }),
+    });
+    render(<MemoryFiles ipc={createIpcClient(bridge)} />);
+    await user.click(await screen.findByRole('button', { name: /work/ }));
+    await user.click(screen.getByRole('button', { name: /home/ }));
+    const box = (await screen.findByLabelText('File text')) as HTMLTextAreaElement;
+    await waitFor(() => expect(box.value).toBe('Lives in Dhaka.'));
+    await act(async () => releaseWork({ ok: true, text: 'Builds apps.' }));
+    expect(box.value).toBe('Lives in Dhaka.');
+  });
+
   it('says so when file memory is off, and shows the store\'s own reason when a read fails', async () => {
     const off = fakeBridge({ 'file-memory:list': { ok: false, reason: 'disabled', notes: [] } });
     const first = render(<MemoryFiles ipc={createIpcClient(off.bridge)} />);

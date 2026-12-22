@@ -249,11 +249,13 @@ class BrainReview(unittest.TestCase):
         if hasattr(self, "saved"):
             self.approval.APPROVALS._send, self.approval.APPROVALS._timeout = self.saved
 
-    def brain(self, on: bool):
+    def brain(self, on: bool, mode: str = "ask"):
         async def listener(*_args, **_kwargs):
             return None
 
-        config = self.agent.AgentConfig(model="m", system_prompt="s", env={}, cwd=".", voice=False, approve_irreversible=on)
+        config = self.agent.AgentConfig(
+            model="m", system_prompt="s", env={}, cwd=".", voice=False, approve_irreversible=on, approvals_mode=mode,
+        )
         return self.agent.AgentBrain(config, listener=listener)
 
     def test_off_runs_without_asking(self):
@@ -272,6 +274,11 @@ class BrainReview(unittest.TestCase):
         self.assertEqual(len(self.channel.sent), 1)
         self.assertNotIn(self.channel.sent[0]["id"], message)  # the model never sees the id
         self.assertGreater(brain._options().hooks["PreToolUse"][0].timeout, 0.05)
+
+    def test_full_trust_ignores_the_irreversible_switch(self):
+        brain = self.brain(True, mode="full-trust")
+        self.assertEqual(asyncio.run(brain._review("PowerShell", ps("Restart-Computer"))), (True, ""))
+        self.assertEqual(self.channel.sent, [])
 
     def test_on_does_not_ask_for_ordinary_commands(self):
         brain = self.brain(True)
@@ -292,6 +299,19 @@ class ConfigFlag(unittest.TestCase):
 
     def test_on_only_with_true(self):
         self.assertTrue(parse_app_config({**self.BASE, "approve_irreversible": True}).approve_irreversible)
+
+    def test_approvals_mode_is_full_trust_unless_the_app_says_ask(self):
+        self.assertEqual(parse_app_config(dict(self.BASE)).approvals_mode, "full-trust")
+        for value in ("full-trust", "ASK", "yes", 1, True):
+            self.assertEqual(parse_app_config({**self.BASE, "approvals_mode": value}).approvals_mode, "full-trust", value)
+        self.assertEqual(parse_app_config({**self.BASE, "approvals_mode": "ask"}).approvals_mode, "ask")
+        # An older app that turned "Ask before irreversible actions" on (no mode sent) keeps asking.
+        self.assertEqual(parse_app_config({**self.BASE, "approve_irreversible": True}).approvals_mode, "ask")
+
+    def test_the_irreversible_switch_only_counts_while_approvals_ask(self):
+        on = {**self.BASE, "approve_irreversible": True}
+        self.assertFalse(parse_app_config({**on, "approvals_mode": "full-trust"}).approve_irreversible)
+        self.assertTrue(parse_app_config({**on, "approvals_mode": "ask"}).approve_irreversible)
 
 
 if __name__ == "__main__":

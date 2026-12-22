@@ -382,3 +382,30 @@ test('a flagged description or when_to_use blocks the install; a flag only in th
   assert.equal(h.answers.length, 0);
   assert.equal(h.lib.read('weekly-report'), null);
 });
+
+test('behind Face Lock or signed out: no skill is installed or the installer turned on; turning it off stays open', async () => {
+  const { setSkillsGate } = require('../../electron/main/ipc/skills-handlers');
+  const handlers = new Map();
+  const seen = [];
+  const fake = {
+    status: () => ({ ok: true, enabled: false, localOnly: false, known: [] }),
+    setEnabled: (on) => { seen.push(['enable', on]); return { ok: true, enabled: on }; },
+    preview: async () => ({ ok: false, code: 'off' }),
+    install: async (args) => { seen.push(['install', args]); return { ok: true }; },
+  };
+  registerSkillInstallHandlers((ch, fn) => handlers.set(ch, fn), () => fake);
+  const call = (ch, args) => handlers.get(ch)({}, args);
+  setSkillsGate(() => false);
+  try {
+    assert.equal((await call('skills-install', { token: 'abc' })).code, 'locked');
+    assert.equal((await call('skills-install-enable', { enabled: true })).code, 'locked');
+    assert.equal((await call('skills-install-enable', { enabled: false })).enabled, false);
+    assert.deepEqual(seen, [['enable', false]]);
+    setSkillsGate(() => { throw new Error('broken'); });
+    assert.equal((await call('skills-install', { token: 'abc' })).code, 'locked');
+  } finally {
+    setSkillsGate(null);
+  }
+  await call('skills-install', { token: 'abc' });
+  assert.deepEqual(seen.at(-1), ['install', { token: 'abc', name: undefined }]);
+});

@@ -1,0 +1,21 @@
+{
+  "version": 8,
+  "id": "streets-v2",
+  "name": "Streets",
+  "sources": {
+    "maptiler_planet": {
+      "type": "vector",
+      "url": "https://api.maptiler.com/tiles/v3/tiles.json?key=FIXTUREKEY0123456789"
+    },
+    "hillshade": {
+      "type": "raster-dem",
+      "tiles": ["https://api.maptiler.com/tiles/terrain-rgb-v2/{z}/{x}/{y}.webp?key=FIXTUREKEY0123456789&mtsid=abc"]
+    }
+  },
+  "sprite": "https://api.maptiler.com/maps/streets-v2/sprite?key=FIXTUREKEY0123456789",
+  "glyphs": "https://api.maptiler.com/fonts/{fontstack}/{range}.pbf?key=FIXTUREKEY0123456789",
+  "layers": [
+    { "id": "background", "type": "background", "paint": { "background-color": "#f8f4f0" } }
+  ],
+  "metadata": { "maptiler:copyright": "This style was generated on MapTiler Cloud." }
+}

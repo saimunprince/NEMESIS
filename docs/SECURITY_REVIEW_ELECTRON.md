@@ -94,6 +94,7 @@ Absolute paths are used as they are, and `..` is not checked. A prompt-injected 
 
 - `contextIsolation: true`, `nodeIntegration: false`, `sandbox: true`, `webviewTag: false`. `will-attach-webview` is blocked, and devtools are off outside dev (with F12 and Ctrl+Shift+I swallowed).
 - `setWindowOpenHandler` denies all new windows and sends only `https:`/`mailto:` to `shell.openExternal`. `open-external-link` validates the same way, and `world-feed:open` only opens links that are in the current feed.
+- Websites never load in an app window (a window with the preload). Since Phase D (docs/DECISIONS.md 0006) the Jarvis Browser shows websites inside the main window, but each tab is a separate `WebContentsView` with no preload, its own in-memory session, public addresses only (DNS checked on every request), permissions denied, downloads asked, pop-ups checked or refused (`electron/services/browser/`). The app-wide navigation guard exempts only these pages and the web agent's (`main/nav-guard.js`, `guards.js: isGuarded`); before that fix it cancelled every link click inside the web agent.
 - The Visual Hub page runs in a `sandbox="allow-scripts"` srcdoc iframe, and `frame-guard.js` blocks it from navigating itself. `visual-page-capture.js` uses a separate partition that blocks all network traffic, denies permissions and blocks navigation. This is very good.
 - Permission handler: media, notifications and clipboard only, and only for local-app pages. `getDisplayMedia` is blocked, and `get-screen-sources` was removed.
 - The static server and local-data bind `127.0.0.1`. Local-data uses a random port, a random per-launch API key (also required for WS upgrade), and a 4 MB body cap.
@@ -158,3 +159,54 @@ The page never receives the real Gemini or OpenRouter key. `get-gemini-token`, `
 ## Fixed: E-26 (2026-12-03)
 
 `electron/services/dev-env.js`: `.env` is loaded only when the app is not packaged, and `readKeyValue()` falls back to environment variables only in dev; an unknown packaged state counts as packaged. Tests: `tests/node/dev-env.test.js`. Also on this date every IPC channel got argument checks (`electron/main/ipc/channel-checks.js`, `validate.js`).
+
+## Phase H review: Jarvis Browser, `jarvis-tiles://`, `workspaces.db`, engine bridge (2026-12-21)
+
+Scope: the parts the workspace plan added (docs/JARVIS_WORKSPACE_PLAN.md Phases B–F, checked against
+Phase H and section 5): `electron/services/browser/*`, `electron/services/geo/*`,
+`electron/services/workspaces/*`, `electron/main/nav-guard.js`, `electron/main/ipc/{browser,geo,workspaces}-handlers.js`,
+`electron/services/emergency-stop.js` and their wiring in `electron/main.js`. Method: read the code, and
+tests for each control (`tests/node/jarvis-browser.test.js`, `geo.test.js`, `workspaces.test.js`,
+`workspace-engine-bridge.test.js`, `workspace-phase-h.test.js`). The app was not run against hostile sites.
+
+### Threats and controls
+
+| # | Threat | Control | Where |
+|---|---|---|---|
+| H-01 | A website in a Jarvis Browser tab reaches app IPC | Each tab is a `WebContentsView` with no preload, sandboxed, context-isolated, no Node; main serves IPC only to the app's own top frame (sender URL checked by the browser process, not the page), and `browser:*` only to the main window | `browser/tabs.js: ensureView`, `browser/guards.js: pagePreferences`, `main.js: trusted`, `main/ipc/browser-handlers.js` |
+| H-02 | A tab navigates the app window, or the app's navigation guard breaks the tab | App windows: cross-origin navigation and redirects cancelled; tabs are exempt from that guard only because they carry their own (`isGuarded`), which checks every navigation, redirect and request | `main/nav-guard.js`, `browser/guards.js: guardContents, prepareSession, isGuarded` |
+| H-03 | A page reaches the LAN or loopback (SSRF, DNS rebinding) | Public http(s) only: DNS resolved and checked on open, every navigation and every request; a response from a private address closes that tab | `guards.js: checkUrl, prepareSession`; `controller.js: sessionFor (onPrivateResponse)` |
+| H-04 | A page asks for camera, microphone, location, screen, HTTP auth or a client certificate | Every permission request and check denied, display media refused, `login` and `select-client-certificate` answered empty, `<webview>` never attached | `guards.js: prepareSession, guardContents` |
+| H-05 | Logins kept on disk | In-memory partition `jarvis-browser` by default; `persist:jarvis-browser` only with the `persistProfile` setting; Clear browsing data wipes both | `browser/tabs.js`, `browser/settings.js`, `controller.js: clearData` |
+| H-06 | Silent downloads, pop-up floods | Downloads always ask (system save dialog); pop-ups are new tabs after the same URL checks, at most 3 per tab in 10 s | `browser/downloads.js`, `controller.js: popup` |
+| H-07 | Automation acts on what the user is doing, or keeps going after a stop | Actions run one at a time in one queue (engine-made tabs too, since this review); the user's own key, click or wheel pauses the tab until released; the emergency stop ends the running action and drops the queue | `browser/automation.js`, `workspaces/engine-bridge.js` (`auto.run('new_tab', …)`), `emergency-stop.js` targets `browser` and `workspaces` |
+| H-08 | The engine approves its own risky click | The bridge deletes `approved` from every engine call; only the user's yes on the app's own banner approves | `workspaces/engine-bridge.js: runOne` |
+| H-09 | A browser page drawn over an app dialog (clickjacking the approval banner) | The page is hidden while any app overlay is open; overlay ids from a page that reloaded or crashed are dropped (`resetWindow` on the main window's `did-navigate` and `render-process-gone`), so the page can neither stay over a dialog nor stay hidden for good | `controller.js: setOverlay, resetWindow`, `main.js`, `src/renderer/services/browser/overlay.ts` |
+| H-10 | `jarvis-tiles://` path traversal or open proxy | The handler accepts GET/HEAD only; the path must be 2–8 safe segments under a known top folder (`..`, `.`, `%2e%2e`, `%2f`, `%5c` refused); the host must be the provider's; requests are rate limited and cached | `geo/tile-protocol.js`, `geo/maptiler.js: upstreamUrl`, `geo/service.js: tile` |
+| H-11 | The map key leaks to the page | The key is added in main only; a `key=` in the page's URL is dropped; JSON answers are rewritten and refused if the key still appears; geocode/search go over IPC | `geo/maptiler.js: upstreamUrl, rewriteJson`, `geo/service.js: tile` |
+| H-12 | Websites use the tile route (and the user's quota) | The scheme is handled on the app's default session only (`protocol.handle` in `main.js`); browser tabs and the web agent use their own partitions, where it has no handler, and their request guard refuses non-http(s) anyway; Visual Hub pages have `default-src 'none'` | `main.js: registerTileProtocol(protocol, …)`, `browser/guards.js: prepareSession`, `services/visual/html.ts: PAGE_CSP` |
+| H-13 | Tile cache grows without bound | In-memory LRU, 64 MB and 5000 entries, one answer at most a quarter of the cap; nothing written to disk | `geo/cache.js` |
+| H-14 | `workspaces.db` readable by other local users (browsing history, places) | The folder is created owner-only (`0700`; Windows: the profile's ACL) — **fixed in this review** | `workspaces/store.js: openWorkspacesDb` |
+| H-15 | A damaged or newer `workspaces.db` silently loses state | Quick check, copy before an upgrade, refusal of a newer file; a store that cannot be opened is answered, sent as `restore-failed`, shown with Try again, and kept in Status → Problems (**added in this review**); a crash restore is shown as a notice and kept as a warning | `workspaces/store.js`, `workspaces/controller.js: restore`, `workspaces/recovery.js`, `WorkspaceHub.tsx` |
+| H-16 | Untrusted input through the engine bridge (prototype keys, bad ids, oversized args) | Every engine action is checked like an IPC call: ids by pattern, `__proto__`/`constructor`/`prototype` refused, lengths and counts capped; refused while Jarvis is locked; the controller checks again | `workspaces/engine-bridge.js`, `workspaces/controller.js` |
+| H-17 | The window spoofs a Jarvis map change, or a Jarvis change overwrites the user's unsaved edit | `geo:map-save` never passes `origin` from the page; a save carries `baseUpdatedAt` and a newer row answers `conflict` with the current map, which the panel merges (three-way) and saves again; Jarvis's changes arriving during an unsaved edit are merged too — **added in this review** | `main/ipc/geo-handlers.js`, `workspaces/controller.js: mapSave`, `features/geomap/state.ts: mergeGeoMap`, `GeoMapPanel.tsx` |
+| H-18 | Too many live pages (memory, CPU) | At most 6 live `WebContentsView`s (least recently used suspended); a background tab not shown for 10 minutes is suspended (not one that automation drives or that plays sound); a suspended tab reloads its address through the checks when shown | `browser/tabs.js: MAX_LIVE, idle`, `controller.js: layout, sweepIdle` |
+| H-19 | Two browser panels fight over one page position (one hides the other's page) | One browser panel per workspace: a second open answers the first, moving one into a workspace that has one is refused; an older workspace with two shows the browser in the first only | `workspaces/controller.js: SINGLE_PANEL_TYPES`, `panels/BrowserWorkspacePanel.tsx: isFirstBrowserPanel` |
+| H-20 | Work keeps running after "stop everything" | `stopAll` reaches `browser` (automation), `workspaces` (engine calls in flight answer `stopped`) and `tasks` (hooks registered with `addStopHook`; workspace tasks register theirs there) | `emergency-stop.js`, `main.js` |
+
+### Fixed in this review
+
+- **H-14** `workspaces/` is created with mode `0700`.
+- **H-15** restore failures and crash restores are recorded in Problems (`workspaces/recovery.js`).
+- **H-07** engine-made tabs no longer skip the automation queue.
+- **H-09** overlay ids are cleared when the window reloads or its renderer dies.
+- **H-17** map saves are conditional (`baseUpdatedAt`), and the panel merges instead of overwriting.
+- **H-18 / H-19 / H-20** as listed above.
+
+### Still open
+
+- An existing `workspaces/` folder made before this fix keeps its old mode (the mode applies on creation; it is not changed on start).
+- The tile route is reachable by any script in the app's own page (by design: MapLibre runs there). A script injected into the app page could spend the user's map quota; the rate limit (60/s) bounds it.
+- A suspended tab loses its in-page state (form text, scroll position); it reloads its address.
+- Map merge is by item id: two edits of the same marker keep the user's version; Jarvis's version of that marker is dropped without a separate notice (the "both kept" note is shown for the merge as a whole).
+- With `persistProfile` on, cookies are on disk in Electron's store (encrypted where the OS store is available).

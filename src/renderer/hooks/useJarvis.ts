@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { chatReducer, historyOf, initialChatState, type ChatAction, type ChatState } from '../state/chatMachine';
 import { logs } from '../services/logs';
+import { consoleLog } from '../services/consoleLog';
 import { loadChats, saveChats, upsertChat, type Chat } from '../state/chats';
 import { ipc as sharedIpc, type IpcClient } from '../services/ipc';
 import { VoiceSession, type ClientFactory, type VoiceDiagnostics } from '../services/voiceSession';
@@ -12,6 +13,9 @@ import { createDeskChat } from '../features/lane/deskChat';
 import { lx } from '../features/lane/strings';
 import { attachRoutineChat } from '../features/routines/chat';
 import { useDailyBrief } from '../features/routines/dailyBrief';
+import { RECAST_OPEN_MS, greetCue, onRecastDone, releaseSpeaker } from '../services/recast';
+import { speakerName } from '../services/persona';
+import { sendProblems, turnProblems, watchPageErrors } from '../services/problemWatch';
 
 /** What the session needs from outside; tests swap in fakes through this context. */
 export interface SessionDeps {
@@ -70,9 +74,10 @@ export interface Jarvis {
 export function useJarvis(): Jarvis {
   const deps = useContext(SessionDepsContext);
   const [state, rawDispatch] = useReducer(chatReducer, initialChatState);
-  // Every action also leaves a line in the window's log (Status → Logs); what was said is not in it.
+  // Every action also leaves a line in the window's log (Status → Logs) and the side panel's Console; what was said is not in either.
   const dispatch = useCallback((action: ChatAction) => {
     logs().recordAction(action);
+    consoleLog().recordAction(action);
     rawDispatch(action);
   }, []);
   const [chats, setChats] = useState<Chat[]>(() => loadChats());
@@ -93,7 +98,7 @@ export function useJarvis(): Jarvis {
       new VoiceSession({
         ipc: deps.ipc ?? sharedIpc(),
         dispatch,
-        history: () => historyOf(stateRef.current.messages),
+        history: () => historyOf(stateRef.current.messages, speakerName()),
         createClient: deps.createClient,
         fetchImpl: deps.fetchImpl,
         speakReplies: () => speakRef.current,
@@ -130,6 +135,53 @@ export function useJarvis(): Jarvis {
     void session.init();
     return () => session.dispose();
   }, [session]);
+
+  // Status → Problems (services/problemWatch.ts): when a turn settles, its errors, failed tools and
+  // "could not do it" replies are recorded once; so are the page's own uncaught errors.
+  const problemSeen = useRef(new Set<string>());
+  const problemSince = useRef(Date.now());
+  useEffect(() => watchPageErrors(deps.ipc ?? sharedIpc()), [deps.ipc]);
+  useEffect(() => {
+    if (state.turn !== 'idle') return;
+    sendProblems(deps.ipc ?? sharedIpc(), turnProblems(state.messages, problemSeen.current, problemSince.current));
+  }, [state.turn, state.messages, deps.ipc]);
+
+  // A character switch asked for in the conversation (tools/character.ts, services/recast.ts): the reply
+  // under way finishes, then the call is opened again so the new character answers in its own voice and
+  // says hello. The microphone comes back if it was on. A newer switch takes over from an older one.
+  const recasts = useRef(0);
+  useEffect(
+    () =>
+      onRecastDone((detail) => {
+        const mine = ++recasts.current;
+        const current = () => mine === recasts.current;
+        void (async () => {
+          const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+          const settled = () => stateRef.current.turn === 'idle' && !stateRef.current.botSpeaking;
+          // Let the tool's answer reach the brain and its last words end (at most 15 s).
+          await pause(400);
+          for (let waited = 0; !settled() && waited < 15_000 && current(); waited += 200) await pause(200);
+          if (!current()) return;
+          // The orb is still opening out in the new look: the call changes under it.
+          await pause(Math.round(RECAST_OPEN_MS / 2));
+          if (!current()) return;
+          const voice = session.isVoiceOn;
+          // No conversation going (a switch on the Character page): the next one starts with the new character.
+          if (!session.isOnline && !voice) {
+            releaseSpeaker();
+            return;
+          }
+          await session.hangup();
+          // The old character's call is over: from here the replies are the new one's.
+          releaseSpeaker();
+          if (!current()) return;
+          if (voice) await session.startVoice(undefined, false);
+          if (!current()) return;
+          await session.cue(greetCue(detail.toName));
+        })();
+      }),
+    [session],
+  );
 
   // The classic lane (services/lane.ts): typed jobs go to the background work desk instead of the voice line.
   const lane = useLane();

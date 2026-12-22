@@ -16,8 +16,9 @@ What an engineer needs on top of that is where the Linux code lives:
 
 | Area | Where | What it does on Linux |
 |---|---|---|
-| Open an app, window list, portal screenshot | `electron/services/linux-desktop.js` | `.desktop` lookup and launch without a shell; AT-SPI window list and Screenshot portal through two helper scripts run on the system Python |
-| The helper scripts | `jarvis-computer/linux_windows.py`, `jarvis-computer/portal_screenshot.py` | AT-SPI window list (also a `--watch` mode for Awareness); one full-screen picture through `org.freedesktop.portal.Screenshot` |
+| Open an app, window list, portal screenshot | `electron/services/linux-desktop.js` | `.desktop` lookup and launch without a shell; AT-SPI window list through the engine's screen helper in its read-only mode (`linux_screen_helper.py --serve --reads`); Screenshot portal through `portal_screenshot.py`; both on the system Python |
+| The one Wayland screen session | `jarvis-voice/jarvis_voice/linux_screen_helper.py` | one RemoteDesktop + ScreenCast session (frames, input, AT-SPI) shared by the engine's hands (`linux_hands.py`), the computer sidecar (`jarvis-computer/screen_link.py`) and the app's robot (`electron/services/wayland-robot.js`); see "One screen session on Wayland" below |
+| The helper scripts | `jarvis-computer/linux_windows.py`, `jarvis-computer/portal_screenshot.py` | AT-SPI window list for Awareness (`--watch`) and the sidecar on X11; one full-screen picture through `org.freedesktop.portal.Screenshot` |
 | XWayland cookie fix | `jarvis-computer/x11_auth.py` | lets python-xlib (under pyautogui) find the X cookie GNOME writes for XWayland |
 | Killing a process family | `electron/services/process-tree.js` | reads `ps`, signals children before parents |
 | Shell tool and prompts | `jarvis-voice/jarvis_voice/hostos.py` | Bash instead of PowerShell; five prompt sentences rewritten |
@@ -32,7 +33,31 @@ What an engineer needs on top of that is where the Linux code lives:
 | Tests | `tests/node/linux-desktop.test.js`, `tests/node/command-policy-posix.test.js`, `jarvis-voice/tests/test_safety_posix.py`, `test_hostos.py`, `test_lean_open_linux.py` | the POSIX ones are skipped on Windows |
 | CI | `.github/workflows/ci.yml`, job `linux` (`ubuntu-latest`) | Node tests, IPC contract, Python runtimes, voice tests; computer tests under `xvfb-run` with `continue-on-error` |
 
-Not available on Linux today, as the README and changelog already say: Face Lock, the push-to-talk global shortcut, the living wallpaper, the on-screen HUD during computer control, reminders while the app is closed, the voice brain's own screen tools, and an installer.
+Not available on Linux today, as the README and changelog already say: Face Lock, the push-to-talk global shortcut, the living wallpaper outside GNOME (see below), the on-screen HUD during computer control, reminders while the app is closed, the voice brain's own screen tools, and an installer.
+
+### One screen session on Wayland (21 December 2026, not manually verified)
+
+On a Wayland desktop every part of Jarvis that sees or drives the screen uses ONE portal session: the engine's screen helper, `jarvis-voice/jarvis_voice/linux_screen_helper.py`, run on the system Python. Before this, the computer sidecar opened its own RemoteDesktop session (`portal_input.py`, removed) with its own restore token, and so did the app's robot; that meant two or three consent dialogs, two sharing indicators, and two programs driving one pointer.
+
+- Every user starts the same command, `/usr/bin/python3 -I linux_screen_helper.py --serve`: the engine (`linux_hands.HelperLink`), the sidecar (`screen_link.ScreenLink`, which also takes its pictures and its private-window list from the session) and the app (`wayland-robot.js`). The helper decides by itself whether it opens the session or joins the one that is open.
+- The first helper takes the owner lock (`flock` on `owner.lock`) in `$XDG_RUNTIME_DIR/jarvis-screen-u<uid>/` (created 0700, refused when it is not the user's own folder or is a link), opens the session (the desktop asks the user once; the answer is the one restore token, `~/.local/state/jarvis/screen-hands.token`), and once it is ready listens on `screen.sock` (0600) beside a fresh random key in `screen.key` (0600).
+- A later helper finds the socket and sends the key as its first line; the owner accepts only a peer of the same user (`SO_PEERCRED`) with the right key (compared in constant time). The joining helper then relays its stdin and stdout to the socket, so its caller speaks the same line protocol and gets the same hello (with `"shared": true`). While the owner still waits for the user's answer, a joining helper waits up to 125 s instead of asking a second time; when the owner ends without a session (the user said no), the joining helper reports that and does not ask again.
+- Commands of all callers run one at a time. When a caller leaves or is killed (the emergency stop kills the computer sidecar's process tree), the buttons and keys it still held are let go. The emergency stop still reaches both users itself: the engine's hands through `POST /beta/stop-all` (the latch in `hands.py`), the sidecar through its own stop.
+- The owner ends with its own caller. Joined callers then read end of file; their next action starts the helper again, which opens the session with the restore token (no question). When the desktop ends the sharing, every caller gets `{"event": "closed"}`.
+- Frames are written to a private file in the owner's runtime folder and put in place in one step, so two callers never read half a picture. A session without frames (no `gstreamer1.0-pipewire`) still gives input; the sidecar then falls back to the Screenshot portal for its pictures.
+- Not changed: Windows, X11 and macOS paths of the sidecar (pyautogui, the Screenshot portal on X11, `linux_windows.py`); the Awareness focus watcher (`linux_windows.py --watch`); the read-only `--reads` helper (AT-SPI only, no portal); `--no-share` opens a private session.
+- Tests: `jarvis-voice/tests/test_screen_share.py` (real Unix sockets in a temporary folder, a recording session), `jarvis-computer/tests/test_screen_helper_portal.py` (the portal side with the fake `gi`), `jarvis-computer/tests/test_screen_link.py`, `tests/node/wayland-robot.test.js`, `tests/node/linux-desktop.test.js`. No test opens a real portal session.
+
+### Living wallpaper on GNOME (December 2026, not manually verified)
+
+On GNOME an app cannot place its own window behind the desktop icons, so Jarvis ships a small GNOME Shell extension, `extensions/gnome-wallpaper` (uuid `jarvis-wallpaper@nemesis.local`, GNOME 45 to 50). The app side is `electron/platform/gnome-wallpaper.js`; `electron/services/desktop-presence.js` uses it where the Windows helper is not available.
+
+- Offered on Linux when the desktop is GNOME, the session is Wayland or X11 and `gnome-extensions` is on PATH. Elsewhere the switch is off with the reason (not GNOME, tool missing, no graphical session).
+- Turning the wallpaper on copies the extension into `~/.local/share/gnome-shell/extensions/<uuid>/` (or under `XDG_DATA_HOME`) and runs `gnome-extensions enable`; a shell that has not loaded the extension yet refuses that, so the uuid is added to `org.gnome.shell enabled-extensions` with `gsettings`. All user level, no sudo.
+- GNOME loads a newly installed extension only at the next login. The switch stays on and its status line says "Log out and back in once to finish turning on the living wallpaper"; Jarvis never logs out or restarts the shell. At the next start it finds the extension active and opens the wallpaper.
+- The wallpaper window is titled "Jarvis Living Wallpaper" and sized to all screens. The extension shows a live copy of it on every monitor's desktop background (above the picture, under Desktop Icons NG and every window), keeps the real window invisible, below everything, on all workspaces and out of Alt+Tab, the dash and the overview, and writes `$XDG_RUNTIME_DIR/jarvis-wallpaper/state.json` so the app knows it took the window. Turning the extension off restores and minimises the window; the app then closes it.
+- On Linux there is no full-screen or covered-desktop pause (no occlusion watch); the page pauses on battery as on Windows.
+- Tests: `tests/node/gnome-wallpaper.test.js`, `tests/node/presence-gnome-wallpaper.test.js` (temporary HOME and fake programs only).
 
 ### What that one run does and does not prove
 

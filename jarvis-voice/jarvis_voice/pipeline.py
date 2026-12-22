@@ -345,6 +345,7 @@ def build_agent_llm(settings: Settings, channel: AppChannel, bridge: ToolBridge 
         voice_script=settings.voice.script,
         # Optional on-screen approval before irreversible actions (off by default).
         approve_irreversible=getattr(settings, "approve_irreversible", False),
+        approvals_mode=getattr(settings, "approvals_mode", "full-trust"),
         lean=plan,
         lean_rungs=lean_rungs,
         language=getattr(settings, "language", "auto"),

@@ -6,6 +6,8 @@
  *
  *   <userData>/voice-beta-agent/lessons/lessons.json   engine-owned: { version, lessons: [...] }
  *   <userData>/voice-beta-agent/lessons/settings.json  app-owned:    { enabled, cleared_at }
+ *   <userData>/voice-beta-agent/lessons/procedures.json engine-owned: ways that worked on this PC
+ *                                                       (jarvis_voice/procedures.py; same switch, cleared too)
  *
  * (The engine's home is <userData>/voice-beta-agent: voice-beta-manager.js JARVIS_VOICE_AGENT_HOME.)
  *
@@ -39,6 +41,7 @@ function createLessonsStore({ userDataDir, dir, now = () => Date.now() } = {}) {
   const folder = dir || path.join(String(userDataDir || ''), 'voice-beta-agent', 'lessons');
   const settingsFile = path.join(folder, 'settings.json');
   const lessonsFile = path.join(folder, 'lessons.json');
+  const proceduresFile = path.join(folder, 'procedures.json');
 
   function settings() {
     const raw = readJson(settingsFile);
@@ -80,6 +83,7 @@ function createLessonsStore({ userDataDir, dir, now = () => Date.now() } = {}) {
   function clear() {
     writeJsonAtomic(settingsFile, { ...settings(), cleared_at: now() });
     try { fs.unlinkSync(lessonsFile); } catch { /* nothing to delete */ }
+    try { fs.unlinkSync(proceduresFile); } catch { /* nothing to delete */ }
     return list();
   }
 

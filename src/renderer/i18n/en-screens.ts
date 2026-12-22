@@ -175,6 +175,7 @@ export const enScreens = {
   'task.done': 'done',
   'task.failed': 'failed',
   'task.cancelled': 'stopped',
+  'task.interrupted': 'interrupted',
   'task.noGoal': 'Background task',
   'task.steps': 'Steps',
   'task.round': 'round {n}/{max}',

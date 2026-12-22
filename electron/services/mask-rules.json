@@ -1,0 +1,109 @@
+{
+  "//": "Masking rules shared by the main process (electron/services/log-redact.js, problems.js) and the page (src/renderer/services/mask.ts). Each rule is a RegExp source, its flags and the replacement. secrets: keys, tokens, passwords (order matters: specific shapes before the generic key=value rule). personal: the user folder name and e-mail addresses. opaque (the page's Status > Logs only, src/renderer/services/mask.ts maskStrict): any long unbroken run of key-like characters, which main does not apply because Problems and the log file quote hashes and ids on purpose.",
+  "secrets": [
+    {
+      "pattern": "\\beyJ[\\w-]{5,}\\.eyJ[\\w-]{5,}\\.[\\w-]*",
+      "flags": "g",
+      "to": "<jwt>"
+    },
+    {
+      "pattern": "\\b(Bearer|Basic)\\s+[\\w.~+/=-]{8,}",
+      "flags": "gi",
+      "to": "$1 <token>"
+    },
+    {
+      "pattern": "\\bsb_(?:secret|publishable)_[\\w-]{8,}",
+      "flags": "g",
+      "to": "<supabase-key>"
+    },
+    {
+      "pattern": "\\bAIza[\\w-]{20,}",
+      "flags": "g",
+      "to": "<google-key>"
+    },
+    {
+      "pattern": "\\bya29\\.[\\w.-]{10,}",
+      "flags": "g",
+      "to": "<google-token>"
+    },
+    {
+      "pattern": "\\b1\\/\\/0[\\w-]{20,}",
+      "flags": "g",
+      "to": "<google-token>"
+    },
+    {
+      "pattern": "\\bsk-ant-[\\w-]{8,}",
+      "flags": "g",
+      "to": "<anthropic-key>"
+    },
+    {
+      "pattern": "\\bsk-or-[\\w-]{8,}",
+      "flags": "g",
+      "to": "<openrouter-key>"
+    },
+    {
+      "pattern": "\\bsk-[\\w-]{16,}",
+      "flags": "g",
+      "to": "<openai-key>"
+    },
+    {
+      "pattern": "\\bgsk_[\\w-]{16,}",
+      "flags": "g",
+      "to": "<groq-key>"
+    },
+    {
+      "pattern": "\\bxai-[\\w-]{20,}",
+      "flags": "g",
+      "to": "<xai-key>"
+    },
+    {
+      "pattern": "\\bgh[pousr]_[A-Za-z0-9]{20,}",
+      "flags": "g",
+      "to": "<github-token>"
+    },
+    {
+      "pattern": "\\bxox[abposr]-[\\w-]{10,}",
+      "flags": "g",
+      "to": "<slack-token>"
+    },
+    {
+      "pattern": "\\bhf_[A-Za-z0-9]{20,}",
+      "flags": "g",
+      "to": "<hf-token>"
+    },
+    {
+      "pattern": "\\b(?:sk|rk)_(?:live|test)_[\\w]{10,}",
+      "flags": "g",
+      "to": "<stripe-key>"
+    },
+    {
+      "pattern": "(\\b[\\w-]*(?:api[_-]?key|apikey|key|token|secret|password|passwd|pwd|signature|sig|auth|code_verifier|refresh_token|access_token|id_token|client_secret|cookie|session[_-]?id)[\"']?\\s*[=:]\\s*[\"']?)([^\\s\"'&,;}<>]{4,})",
+      "flags": "gi",
+      "to": "$1<redacted>"
+    }
+  ],
+  "personal": [
+    {
+      "pattern": "([A-Za-z]:[\\\\/]+Users[\\\\/]+)[^\\\\/\\s\"']+",
+      "flags": "gi",
+      "to": "$1<user>"
+    },
+    {
+      "pattern": "(\\/(?:Users|home)\\/)[^/\\s\"']+",
+      "flags": "g",
+      "to": "$1<user>"
+    },
+    {
+      "pattern": "[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}",
+      "flags": "g",
+      "to": "<email>"
+    }
+  ],
+  "opaque": [
+    {
+      "pattern": "[A-Za-z0-9_+/=-]{32,}",
+      "flags": "g",
+      "to": "<redacted>"
+    }
+  ]
+}

@@ -24,6 +24,8 @@ MAX_FIELDS = 24
 KINDS = frozenset({
     "ipc_refused", "nav_blocked", "command_blocked", "tool_denied", "approval",
     "sign_in", "sign_out", "skill_saved", "key_saved",
+    # Phase F workspace / Jarvis Browser / map tools (workspaces.py): one line per call with its status.
+    "workspace_tool",
 })
 
 # Same shapes as electron/services/log-redact.js (specific shapes first, generic pairs last).

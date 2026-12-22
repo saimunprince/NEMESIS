@@ -54,8 +54,11 @@ function appLocked() {
   try { return Boolean(require('../main/ipc/index').getFaceLockManager()?.isLocked?.()); } catch { return false; }
 }
 
-const isWindows = process.platform === 'win32';
-const isMac = process.platform === 'darwin';
+// Which OS this is comes from the platform layer (electron/platform), the one place that reads it.
+const OS = require('../platform').current().os;
+const isWindows = OS === 'windows';
+const isMac = OS === 'macos';
+const isLinux = OS === 'linux';
 
 const POLL_MS = 5 * 1000;
 // Renderer ki ghari. Chhupi hui window ke timers Chromium sust kar deta hai
@@ -364,7 +367,7 @@ class AwarenessManager {
     if (!this.running) return;
     if (isWindows) return this._startWindowsWatcher();
     if (isMac) return this._startMacWatcher();
-    if (process.platform === 'linux') return this._startLinuxWatcher();
+    if (isLinux) return this._startLinuxWatcher();
   }
 
   /**
@@ -480,7 +483,7 @@ class AwarenessManager {
   _startMacWatcher() {
     if (this._macTimer) return;
     let macGetActiveWindow;
-    try { ({ macGetActiveWindow } = require('./platform-utils')); } catch { return; }
+    try { ({ macGetActiveWindow } = require('../platform/adapters/macos/windows')); } catch { return; }
     if (typeof macGetActiveWindow !== 'function') return;
     const read = async () => {
       try {
@@ -592,7 +595,7 @@ class AwarenessManager {
     if (this._locked) return { ok: false, error: 'locked' };
     if (appLocked()) return { ok: false, error: 'app_locked' };
     const sign = getLookSign();
-    if (process.platform === 'linux') {
+    if (isLinux) {
       // Wayland: desktopCapturer opens a "share your screen" dialog on every call. The desktop
       // portal takes the picture quietly (linux-desktop.js).
       try {

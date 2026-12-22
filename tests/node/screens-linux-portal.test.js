@@ -60,7 +60,7 @@ sign.beforeCapture = async () => { order.push('clear'); };
 sign.flash = (ids) => { order.push(['flash', ids.map(String)]); return ids; };
 
 test('the platform switch took: the services see Linux', () => {
-  assert.equal(require(path.join(servicesDir, 'platform-utils')).isLinux, true);
+  assert.equal(require(path.join(__dirname, '..', '..', 'electron', 'platform')).current().os, 'linux');
 });
 
 test('desktop-screenshot on Linux: the portal picture, the sign on every screen, no share dialog', async () => {

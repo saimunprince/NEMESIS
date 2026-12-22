@@ -31,6 +31,7 @@ export function useMemory(ipc: IpcClient) {
   const [search, setSearch] = useState<SearchInfo | null>(null);
   const [searching, setSearching] = useState(false);
   const latest = useRef({ filter, search });
+  const seq = useRef(0);
   latest.current = { filter, search };
 
   const loadStatus = useCallback(async () => {
@@ -47,7 +48,10 @@ export function useMemory(ipc: IpcClient) {
 
   const loadList = useCallback(
     async (which: Filter) => {
+      const mine = ++seq.current;
       const res = await ipc.invoke('memory:list', listArgs(which));
+      // A newer list or search was asked for meanwhile: its answer is the one to show.
+      if (mine !== seq.current) return;
       if (res && res.ok === true) {
         setItems(applyFilter(res.items.map(fromRow), which));
         setListError('');
@@ -67,11 +71,13 @@ export function useMemory(ipc: IpcClient) {
         await loadList(latest.current.filter);
         return;
       }
+      const mine = ++seq.current;
       setSearching(true);
       try {
         if (paused) {
           // The service does not search while paused; look through what is listed instead.
           const res = await ipc.invoke('memory:list', listArgs('current'));
+          if (mine !== seq.current) return;
           const words = q.toLowerCase().split(/\s+/).filter(Boolean);
           const all = res && res.ok === true ? res.items.map(fromRow) : [];
           setItems(all.filter((m) => words.every((w) => m.text.toLowerCase().includes(w))));
@@ -80,6 +86,7 @@ export function useMemory(ipc: IpcClient) {
           return;
         }
         const res = await ipc.invoke('memory:recall', { query: q, kinds: ['memory'], k: 20, mind: 'voice' });
+        if (mine !== seq.current) return;
         if (res && res.ok !== false && Array.isArray((res as { items?: unknown }).items)) {
           const found = ((res as { items: Parameters<typeof fromRecall>[0][] }).items).map(fromRecall).filter((m): m is MemoryView => m !== null);
           setItems(found);
@@ -91,7 +98,7 @@ export function useMemory(ipc: IpcClient) {
           setListError(errorOf(res, t('memory.searchError')));
         }
       } finally {
-        setSearching(false);
+        if (mine === seq.current) setSearching(false);
       }
     },
     [ipc, loadList],

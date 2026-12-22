@@ -1,0 +1,26 @@
+/* Geographic map panel (features/geomap). */
+.nx-geo { display: flex; flex-direction: column; gap: 8px; height: 100%; min-height: 320px; color: var(--nx-text); font-family: var(--nx-font); }
+.nx-geo-empty { align-items: flex-start; justify-content: center; padding: 24px; color: var(--nx-dim); }
+.nx-geo-title { margin: 0 0 4px; color: var(--nx-text); font-size: 1rem; }
+.nx-geo-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.nx-geo-search { display: flex; gap: 6px; flex: 1 1 240px; }
+.nx-geo-search input { flex: 1; min-width: 0; padding: 6px 8px; border: 1px solid var(--nx-line); border-radius: var(--nx-radius, 6px); background: transparent; color: inherit; }
+.nx-geo-style { display: flex; gap: 6px; align-items: center; }
+.nx-geo-style select { background: transparent; color: inherit; border: 1px solid var(--nx-line); border-radius: var(--nx-radius, 6px); padding: 4px; }
+.nx-geo-tools { display: flex; flex-wrap: wrap; gap: 4px; }
+.nx-geo-tools [aria-pressed='true'] { border-color: var(--nx-accent); color: var(--nx-accent); }
+.nx-geo-hint, .nx-geo-ask { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 6px 8px; border: 1px solid var(--nx-line); border-radius: var(--nx-radius, 6px); }
+.nx-geo-ask { border-color: var(--nx-warn); }
+.nx-geo-ask p { margin: 0; flex: 1 1 100%; }
+.nx-geo-results ul, .nx-geo-side ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.nx-geo-results { max-height: 180px; overflow: auto; border: 1px solid var(--nx-line); border-radius: var(--nx-radius, 6px); padding: 6px 8px; }
+.nx-geo-link { background: none; border: 0; padding: 0; color: var(--nx-accent); cursor: pointer; text-align: left; font: inherit; }
+.nx-geo-note { margin: 0; color: var(--nx-dim); }
+.nx-geo-body { display: flex; gap: 8px; flex: 1; min-height: 260px; }
+.nx-geo-map { flex: 1; min-height: 260px; border-radius: var(--nx-radius, 6px); overflow: hidden; border: 1px solid var(--nx-line); }
+.nx-geo-side { width: 240px; flex: 0 0 auto; overflow: auto; display: flex; flex-direction: column; gap: 12px; }
+.nx-geo-side li { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.nx-geo-sub { color: var(--nx-dim); font-size: 0.85em; }
+.nx-geo-none { color: var(--nx-faint); margin: 0; }
+.nx-geo-attribution { margin: 0; font-size: 0.75rem; color: var(--nx-dim); }
+@media (max-width: 720px) { .nx-geo-body { flex-direction: column; } .nx-geo-side { width: auto; } }

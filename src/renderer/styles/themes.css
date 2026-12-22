@@ -170,10 +170,6 @@
   color: var(--nx-ice);
 }
 
-:root:is([data-theme], [data-accent]) .nx-pres-switch::after {
-  background: var(--nx-text);
-}
-
 :root:is([data-theme], [data-accent]) .nx-gauge-bar {
   background: rgba(var(--nx-line-rgb), 0.2);
 }

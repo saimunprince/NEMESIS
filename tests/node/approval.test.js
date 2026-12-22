@@ -54,10 +54,39 @@ test('the setting is off by default and saved as a boolean', () => {
   assert.equal(mgr.getConfig().askBeforeIrreversible, false);
   assert.equal(mgr._enginePayload(mgr._read(), {}).approve_irreversible, false);
   assert.equal(mgr.saveConfig({ askBeforeIrreversible: 'yes' }).code, 'bad_ask_before_irreversible');
+  assert.equal(mgr.saveConfig({ approvals: 'ask' }).approvals, 'ask');
   assert.equal(mgr.saveConfig({ askBeforeIrreversible: true }).askBeforeIrreversible, true);
   assert.equal(mgr._enginePayload(mgr._read(), {}).approve_irreversible, true);
   assert.equal(mgr._enginePayload(mgr._read(), {}, { brain_provider: 'anthropic' }).approve_irreversible, true);
   assert.equal(mgr.saveConfig({ askBeforeIrreversible: false }).askBeforeIrreversible, false);
+});
+
+test('approvals are full trust by default; "ask" is kept and sent to the engine', () => {
+  const mgr = manager();
+  assert.equal(mgr.getConfig().approvals, 'full-trust');
+  let payload = mgr._enginePayload(mgr._read(), {});
+  assert.equal(payload.approvals_mode, 'full-trust');
+  assert.equal(mgr._enginePayload(mgr._read(), {}, { brain_provider: 'anthropic' }).approvals_mode, 'full-trust');
+  assert.equal(mgr.saveConfig({ approvals: 'never-ask' }).code, 'bad_approvals');
+  assert.equal(mgr.saveConfig({ approvals: true }).code, 'bad_approvals');
+  // The irreversible switch left on does nothing in full trust.
+  mgr.saveConfig({ askBeforeIrreversible: true });
+  payload = mgr._enginePayload(mgr._read(), {});
+  assert.equal(payload.approvals_mode, 'full-trust');
+  assert.equal(payload.approve_irreversible, false);
+  assert.equal(mgr.saveConfig({ approvals: 'ask' }).approvals, 'ask');
+  payload = mgr._enginePayload(mgr._read(), {});
+  assert.equal(payload.approvals_mode, 'ask');
+  assert.equal(payload.approve_irreversible, true);
+  assert.equal(mgr.saveConfig({ approvals: 'full-trust' }).approvals, 'full-trust');
+});
+
+test('a config saved before approvals existed keeps asking when the irreversible switch was on', () => {
+  const mgr = manager();
+  const keyStore = require('../../electron/services/key-store');
+  keyStore.writeObject(mgr.configPath, { version: 1, askBeforeIrreversible: true });
+  assert.equal(mgr.getConfig().approvals, 'ask');
+  assert.equal(mgr._enginePayload(mgr._read(), {}).approve_irreversible, true);
 });
 
 test('the engine question reaches the window; only known ids are forwarded to the engine', async () => {

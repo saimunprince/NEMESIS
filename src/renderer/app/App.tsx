@@ -1,4 +1,5 @@
 import { Tour } from '../features/tour/Tour';
+import { CharacterSwitchFx } from '../features/character/CharacterSwitchFx';
 import { useDoubleClap } from '../hooks/useDoubleClap';
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { t } from '../i18n';
@@ -34,6 +35,8 @@ import { cameraInUse, useGesture } from '../features/visual/gesture';
 import { HistoryRail } from '../features/history/HistoryRail';
 import { ChatPanel } from '../features/chat/ChatPanel';
 import { Stage } from '../features/stage/Stage';
+import { panelTypes } from '../features/workspaces/registry';
+import { requestPanel } from '../features/workspaces/panelRequests';
 import { Panel, TasksPanel, TodoPanel } from '../features/panels/Panels';
 import { SessionDepsContext, useJarvis } from '../hooks/useJarvis';
 import { useDashboard } from '../hooks/useDashboard';
@@ -49,6 +52,7 @@ import { PrivacyStrip } from '../features/command/PrivacyStrip';
 import { processingPlace } from '../features/command/logic';
 import { StatusPage } from '../features/status/StatusPage';
 import { ApprovalBanner } from '../features/approval/ApprovalBanner';
+import { useBrowserOverlay } from '../services/browser/overlay';
 import { SafeModeBanner } from '../features/status/SafeModeBanner';
 import { ClipboardOffer } from '../features/clipboard/ClipboardOffer';
 import { LockScreen } from '../features/facelock/LockScreen';
@@ -65,6 +69,7 @@ import { useSystemMetrics } from '../hooks/useSystemMetrics';
 import { SystemAwareness } from '../features/command/SystemAwareness';
 import { IntelligenceAwareness } from '../features/command/IntelligenceAwareness';
 import { ActionTrail } from '../features/command/ActionTrail';
+import { ConsolePanel } from '../features/console/ConsolePanel';
 import { Icon } from '../components/Icon';
 import { ErrorBoundary } from '../components/ErrorBoundary';
 import { Launcher, type LauncherCommand } from '../features/launcher/Launcher';
@@ -89,9 +94,9 @@ const pageStorage = (): Storage | null => {
 /** How long the home stays hidden on opening before it fades in (the orb has drawn its first frames by then). */
 const OPEN_DELAY_MS = 350;
 const DRAWER_KEY = 'jarvis-next:drawer';
-const DRAWER_TABS = ['chat', 'system', 'work'] as const;
+const DRAWER_TABS = ['chat', 'system', 'work', 'console'] as const;
 type DrawerTab = (typeof DRAWER_TABS)[number];
-const TAB_LABEL = { chat: 'drawer.chat', system: 'drawer.system', work: 'drawer.work' } as const;
+const TAB_LABEL = { chat: 'drawer.chat', system: 'drawer.system', work: 'drawer.work', console: 'drawer.console' } as const;
 
 /**
  * The app shell:
@@ -99,7 +104,7 @@ const TAB_LABEL = { chat: 'drawer.chat', system: 'drawer.system', work: 'drawer.
  *   home    the orb with this PC's and Jarvis's readings round it, the words of the turn, and
  *           one bar for speech and typing — or the Visual Hub over the orb
  *   drawer  on the right, closed until asked for: the conversation, the system readouts, and
- *           the work lists (to-dos, background work, chats)
+ *           the work lists (to-dos, background work, chats), and the Console (what Jarvis is doing, live)
  */
 export function App() {
   const deps = useContext(SessionDepsContext);
@@ -321,6 +326,9 @@ function Shell({ account }: { account: GateAccount }) {
   const [explore, setExplore] = useState(false);
   // Opened from the profile panel; lives here because that panel closes on a click outside it.
   const [billingOpen, setBillingOpen] = useState(false);
+  // Anything the shell draws over the Visual Hub (a page, Settings, the drawer, the launcher, a tour)
+  // takes the Jarvis Browser page off screen while it is there: the page is a native view on top.
+  useBrowserOverlay(settingsOpen || page !== null || pastOpen !== null || drawer !== null || launcher || tour || explore || billingOpen, 'app-cover');
   // Awareness: while it looks at the screen the privacy strip shows the screen flag.
   const aware = useAwarenessView();
   // Gesture control holds the camera while it is on: the privacy strip says so.
@@ -375,6 +383,10 @@ function Shell({ account }: { account: GateAccount }) {
         { id: 'home', label: t('launch.home'), group: t('launch.gView'), run: () => runCommand({ screen: 'home' }) },
         ...(['visual', 'world', 'notes', 'todos', 'routines', 'memory', 'skills', 'character', 'status'] as const).map((id) => ({ id, label: t('launch.open', { name: t(`nav.${id}`) }), group: t('launch.gPage'), run: () => openPage(id) })),
         { id: 'settings', label: t('launch.open', { name: t('header.settings') }), group: t('launch.gPage'), run: () => openSettings('keys') },
+        // Visual Hub panels (Map, Browser, Tasks…): the hub opens, and focuses or adds that panel.
+        ...panelTypes()
+          .filter((def) => !def.placeholder)
+          .map((def) => ({ id: `panel-${def.type}`, label: t('launch.panel', { name: t(def.title) }), group: t('launch.gPanel'), run: () => { openPage('visual'); requestPanel(def.type); } })),
         ...DRAWER_TABS.map((id) => ({ id: `drawer-${id}`, label: t('launch.drawer', { name: t(TAB_LABEL[id]) }), group: t('launch.gDrawer'), run: () => setDrawer(id) })),
         ...(drawer ? [{ id: 'drawer-close', label: t('drawer.close'), group: t('launch.gDrawer'), run: () => setDrawer(null) }] : []),
         { id: 'voice', label: voiceOn ? t('voice.stop') : t('voice.start'), group: t('launch.gVoice'), run: () => (voiceOn ? jarvis.stopVoice() : jarvis.startVoice()) },
@@ -417,6 +429,7 @@ function Shell({ account }: { account: GateAccount }) {
 
   return (
     <>
+    <CharacterSwitchFx />
     {lock.status?.locked && <LockScreen ipc={ipc} status={lock.status} onStatus={lock.apply} />}
     <div className="nx-app" hidden={locked} aria-hidden={locked || undefined} data-booting={booting && !locked ? 'true' : undefined}>
       <div className="nx-backdrop" aria-hidden="true" />
@@ -510,6 +523,9 @@ function Shell({ account }: { account: GateAccount }) {
                 }}
               />
             </Panel>
+          </div>
+          <div id="nx-drawer-console" className="nx-drawer-pane nx-left" role="tabpanel" aria-labelledby="nx-drawer-tab-console" data-active={drawer === 'console' ? 'true' : undefined}>
+            <ConsolePanel ipc={ipc} active={drawer === 'console'} />
           </div>
         </aside>
       </div>

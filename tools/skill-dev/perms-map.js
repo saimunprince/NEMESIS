@@ -88,6 +88,10 @@ const MCP_SERVERS = {
   memory: 'memory',
   whatsapp: 'messages',
   tasks: 'shell',
+  // Phase F: the Hub's workspaces are on screen; the Jarvis Browser and the map reach the web.
+  workspace: 'screen',
+  jarvis_browser: 'web',
+  geomap: 'web',
 };
 
 // The app's own tools (bridged under mcp__jarvis__), by bare name.

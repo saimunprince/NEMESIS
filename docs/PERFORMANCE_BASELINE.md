@@ -323,3 +323,119 @@ Not changed: the frame rate at rest. The owner's rule is that the orb is always 
 
 - In two runs the voice engine started in the test profile (`[VoiceBeta] engine starting`, then `engine ready`); no voice session, no WebRTC connection and no media request were logged, so no microphone was opened. This is not caused by the probe that releases the orb's WebGL context. The more likely cause is someone else using the shared test window: in both runs the window was restored or focused, maximised to 1872x1080 and its DOM grew (full-2: 529 -> 611-687 elements before the probe ran; idle10b: hidden at 1280x820 during the probe, then 1872x1080, focused, 672-719 elements), which means a panel was opened. Typing into the home box starts the engine process on the first key, without a microphone (`features/stage/Stage.tsx`, `onTyping` -> `voice-beta:start`), and a Ctrl+R in a focused window would explain the reload. The independent check reproduced it without any context loss: a `--plan quick` run (no GPU probe) had its hidden window restored, focused and maximised by someone else, the DOM went from 528 to 686 elements and 3 s later the engine started; there was no reload. In full-2 Chromium's video capture service also appeared after that (about 117 MB working set), as when a settings part that lists devices is opened. The `jarvis-smoke` profile and its log are shared by every worktree on this PC (another worktree's run started the engine in the same log during the check). `measure.js` flags such runs ("the voice engine or wake word started", and now also "the window got the focus back"), and their later samples are left out above. No action is needed on the voice start path.
 - Not measured: the first voice response time (needs a microphone session; not allowed in these runs), a true cold start after a reboot, Linux and macOS.
+
+## The screen step (look, check, act, verify), 20 December 2026
+
+First measurement of the engine's screen hands (`jarvis-voice/jarvis_voice/screen.py`, `hands.py`, `action_checks.py`, `vision/`). Until now the step had never been timed.
+
+**What is and is not in these numbers.** Only this PC's own work and waits. **The model's time is not measured and is out of scope here**: there is no model in the benchmark (a fixed list of tool calls stands in for the brain), and no network. In real use the model's answer between two steps is expected to be the larger part of a step; that expectation is not a measurement. Nothing here was tried by hand on a real desktop: the whole-call figures use stand-in input (clicks and typing are only written to a list) and a generated desktop picture; only the "real screen" rows read this PC's screen, and they only read it.
+
+### Machine and method
+
+- PC: the Test PC above (AMD Ryzen 7 5700G, 16 threads, Windows 11 Pro 10.0.26300), two 1920x1080 screens side by side (desktop 3840x1128). Python 3.11.16 (the voice runtime), Pillow 13.0.0. Worktree `NEMESIS-gaps`, branch `skydive-gaps` from `4f9eda2`, uncommitted.
+- Tool: `node tools/perf/screen-loop.js` (it runs `tools/perf/screen_loop.py` with the voice runtime's Python). Wall-clock `time.perf_counter()`. Each figure is the median of the runs, with the lowest and highest in brackets. One untimed run first.
+- Three parts:
+  1. **Picture stages** on generated desktops (1920x1080 and 3840x2160, windows with real text), 21 runs.
+  2. **This PC's real screen, read only**, 21 runs (7 for the UI Automation read and OCR): the grab, the whole `Hands.capture`, the readers the checks use, one UI Automation read of the window in front, Windows OCR of the grab. No input, nothing saved, and only sizes, counts and times printed.
+  3. **Whole tool calls** of `ScreenTools.call`, 7 runs each (5 in the 12:07 run): stand-in brain, stand-in input, a generated desktop in place of the grab; the real picture code, checks and waits run. The stand-in app changes the picture 80 ms after an input (a first value, `--effect-ms`). The UI Automation read and the focused-password read cost what the real ones cost in the same run.
+- The PC was shared with other work during the runs (other test suites ran at the same time), so the spread is wider than on an idle PC. Compare rows inside one run, not across runs.
+- Runs: 12:07 (before any code change of this section), 12:20 (after it, every variant in one run), 12:24 (whole calls again with 63 ms added to each stand-in grab, this PC's measured grab cost: `--grab-ms 63 --uia-ms 133 --no-real --no-ocr`).
+
+### Picture stages, generated desktops (12:20 run)
+
+| Stage | 1920x1080 | 3840x2160 |
+|---|---|---|
+| Fingerprint for the action checks (160x90 cells) | 3.0 ms (1.7-4.5) | 21.8 ms (9.9-39.2) |
+| Fingerprint for live frames (192x108) | 4.8 ms (3.5-6.8) | 19.2 ms (15.6-32.9) |
+| Downscale to 1366x768 (LANCZOS) | 34.1 ms (31.1-37.8) | 100.6 ms (84.6-128.1) |
+| JPEG encode of the downscaled picture, quality 85 | 4.3 ms (3.4-6.0) | 4.2 ms (3.4-6.1) |
+| base64 of the JPEG | 0.26 ms | 0.26 ms |
+| The checks' compare of two fingerprints | 0.06 ms | 0.06 ms |
+| Live frames' compare (grid and boxes) | 0.13 ms | 0.15 ms |
+| Live frames' compare with tightened boxes | 0.72 ms | 2.9 ms |
+| Windows OCR of the whole picture | 134 ms (119-217), 272 words | 303 ms (286-327), 273 words |
+| Size of the whole picture as sent | 109,392 bytes | 108,950 bytes |
+
+The 12:07 run gave the same picture with less load: fingerprint 1.3 / 8.8 ms, downscale 32.4 / 93.2 ms, JPEG 4.0 / 4.1 ms, OCR 124 / 263 ms.
+
+### This PC's real screen, read only (12:20 run; 12:07 in brackets where it differs)
+
+| Stage | Time | Note |
+|---|---|---|
+| Screen list | 0.09 ms | |
+| Grab of the whole desktop (3840x1128) | 76.9 ms (62.1-92.7); 12:07: 63.2 ms | Pillow grabs the whole desktop, also when one screen is asked for |
+| Private-window list | 1.1 ms | |
+| `Hands.capture`: grab, fingerprint, downscale, JPEG | 123.4 ms (107.5-142.0); 12:07: 113.4 ms | picture 1366x401, 63,928 bytes; 0 private windows |
+| `Hands.fingerprint`: grab and fingerprint (one read of a check) | 67.1 ms (60.6-84.6) | |
+| Window in front | 0.11 ms | |
+| The app's own visible windows | 0.23 ms | |
+| Did the user move the mouse (cursor read) | 0.03 ms | |
+| Is the focused box a password box (UI Automation) | 2.5 ms (1.9-4.9) | |
+| UI Automation read of the window in front | 132.8 ms (123.1-144.9) with 83 controls; 12:07: 30.2 ms with 3 controls | depends on the window; not measured on a large app |
+| Windows OCR of the grab | 168.7 ms, 198 words; 12:07: 349 ms, 426 words | depends on how much text is on the screen |
+
+### Whole tool calls as shipped, generated 1920x1080 desktop (12:07 run, before any change)
+
+| Call (stand-in brain) | Total | Of which |
+|---|---|---|
+| `screenshot` | 42.0 ms (39.2-48.9) | capture 40.0 |
+| click, then the picture | 666.5 ms (655.2-668.7) | fixed wait before the picture 612.3; capture 39.8; checks before the click 6.1; effect check 0.3 |
+| type, then the picture | 667.2 ms (658.6-689.3) | fixed wait 612.5; capture 38.9; checks before 7.8 (password read 2.6) |
+| click + type + Enter in one reply | 1,101.0 ms (1,065.5-1,115.8) | fixed wait 612.6; settling between the actions 395.6 (two waits); checks before 22.7; capture 41.7 |
+| click a control by name | 690.1 ms (684.1-698.7) | fixed wait 609.9; UI Automation read 31.2 (the 3-control window); capture 34.1 |
+
+On the 3840x2160 desktop: 114.0, 740.0, 758.3, 1,270.9 and 792.8 ms; the capture is 100-118 ms there (the downscale).
+
+**Where the time goes.** Of one "act, then look" call, about 610 ms of 667 (92 %) is the fixed wait `settle_ms = 600` before the picture. The work itself is about 55 ms on a 1080p picture: the capture about 40 ms (of which the downscale about 32 ms and the JPEG 4 ms), the checks before the action 5-8 ms, the effect check under 1 ms. On this PC's real two-screen desktop the grab adds 63-77 ms to every capture and to every fingerprint read. The checks' own arithmetic (compare, fingerprint) is 0.06-3 ms: the checks are not what makes a step slow.
+
+### Changes, each behind a `[screen]` setting that is off by default
+
+Both are in `jarvis-voice/settings.toml` (`[screen]`) and `config.ScreenLimits`. No check was changed, removed or relaxed: the same checks read the same things in the same order, and the fingerprint kept for the next "did the screen change since you looked" check is still made from the very grab the brain's picture is made from. Tests: `jarvis-voice/tests/test_screen_speed.py` (stops, the mouse halt, the password refusal and the fresh check with the settings on), `test_vision_frames.py` (`ChangedPartTests`).
+
+1. **`quick_settle`** (with `quick_quiet_ms = 150`, a first value). After the hands' own action the picture is taken as soon as the screen has changed, compared with the fingerprint the checks took right before the action, and has then stayed still for 150 ms. The grab that was found still is itself made into the picture, so the screen is not grabbed a second time. If no change is seen, or the screen never goes still, or a read fails, or there is no fingerprint from before the action (`strict_checks = false`, `mouse_move`), the wait is `settle_ms` exactly as before. It never waits less than `between_ms`.
+2. **`changed_part`**. After the hands' own action, when the brain already got a picture of the same view in this turn and only one part of the new picture differs from it, the brain gets that part and a 480-pixel overview in place of the whole picture, with the part's place in words. The two pictures are compared as the brain gets them (after the downscale), so what is outside the part is what the brain already has. Whole picture always: the `screenshot` tool, every refusal, the first picture of a turn, no change, a part over 35 % of the picture, the grid aim, and after three parts in a row. "No change" is the effect check's word, not only the pixel comparison's: when the effect check finds no visible change (it counts cells; the part is found by pixels, so a few changed pixels can be a part and still "no change"), or stops with "the last 3 screen actions changed nothing", the whole picture of the same grab goes with that message (`Hands.whole_of`; found in review, fixed 20 Dec 2026). All of these values are first values.
+   A Gemini brain goes through the engine's relay (`gemini_relay.py`), which sends only the newest 3 pictures of a conversation (`KEEP_IMAGES`). It used to count a part and its overview as two, so after the second part the whole picture the parts refer to was replaced by a line of text while the tool text still said "everything outside the rectangle is as in the last picture you got" (found in review, fixed 20 Dec 2026). Now a screen tool result with two pictures counts as one, and while such a part is among the pictures sent, every part before it back to and including the last whole picture is sent too: at most 3 results more than before. With no part in the request the count is exactly the old one. Tests: `test_gemini_relay.py` (`KeptPicturesTests`), `test_screen_speed.py` (`RelayKeepsWhatAPartRestsOnTests`, the screen tools' own results through the relay). Not covered: what the Claude Code process itself does to old pictures when it compacts a long conversation.
+
+### Before and after, whole calls (12:20 run, all variants in the same run)
+
+Generated 1920x1080 desktop, stand-in grab (about 3 ms):
+
+| Call | As shipped | `quick_settle` | `changed_part` | Both |
+|---|---|---|---|---|
+| click, then the picture | 661.5 ms (660.6-671.2) | 367.4 ms (351.7-373.8) | 697.6 ms (692.7-716.5) | 371.7 ms (366.4-383.9) |
+| type, then the picture | 659.2 ms (652.6-672.6) | 360.5 ms (350.6-372.5) | 696.7 ms (674.3-728.4) | 380.9 ms (376.9-395.0) |
+| click + type + Enter in one reply | 1,088.5 ms (1,049.2-1,102.2) | 854.3 ms (756.6-874.4) | 1,078.3 ms (1,060.1-1,111.2) | 786.3 ms (778.6-840.7) |
+| click a control by name (UI Automation read 133 ms) | 788.4 ms (785.8-810.9) | 524.7 ms (501.7-562.0) | 796.3 ms (791.3-811.0) | 501.8 ms (491.8-520.9) |
+| `screenshot` (not changed by either) | 50.9 ms (38.6-53.0) | 47.3 ms (37.5-52.6) | 63.9 ms (58.9-108.2) | 45.2 ms (42.6-47.2) |
+| Picture bytes after a click | 112,002 | 112,002 | 22,881 | 22,881 |
+
+Generated 3840x2160 desktop: click 789.1 -> 432.5 ms with `quick_settle`, 831.1 ms with `changed_part`, 447.8 ms with both; type 769.3 -> 425.9 / 854.0 / 435.3 ms; click + type + Enter 1,317.1 -> 1,023.7 / 1,374.9 / 1,037.2 ms; by name 908.5 -> 613.3 / 911.1 / 560.0 ms; picture bytes 111,582 -> 23,001 with `changed_part`.
+
+With this PC's real grab cost added to every stand-in grab (12:24 run, 1920x1080 picture, 63 ms a grab):
+
+| Call | As shipped | `quick_settle` | `changed_part` | Both |
+|---|---|---|---|---|
+| click, then the picture | 786.9 ms (771.3-800.2) | 550.3 ms (537.1-558.6) | 796.3 ms (790.1-807.3) | 581.9 ms (569.3-603.8) |
+| type, then the picture | 787.6 ms (775.1-800.7) | 565.0 ms (553.8-567.2) | 796.2 ms (787.1-853.1) | 577.2 ms (574.1-587.6) |
+| click + type + Enter in one reply | 1,566.5 ms (1,552.1-1,582.0) | 1,340.8 ms (1,332.3-1,357.4) | 1,571.8 ms (1,560.8-1,598.1) | 1,366.7 ms (1,320.2-1,398.4) |
+| click a control by name | 922.1 ms (911.2-928.4) | 695.2 ms (683.3-702.0) | 929.4 ms (925.5-941.8) | 715.7 ms (690.8-797.6) |
+
+**What helped.** `quick_settle`: an "act, then look" call is 225 to 300 ms shorter (661.5 -> 367.4 ms on the generated 1080p desktop, 786.9 -> 550.3 ms with this PC's grab cost). The gain depends on how soon the app reacts: here 80 ms, the only value measured. By the rule itself (not measured), an app whose change comes later than about 450 ms after the input gains nothing, and one that shows no change waits the full 600 ms as before (tested in `test_screen_speed.py`). With the settings off the figures match the 12:07 run from before the change (666.5 and 661.5 ms, 667.2 and 659.2 ms).
+
+**What did not help this PC's own time.** `changed_part` makes the call slower, not faster: finding the changed box costs 6.6-9.2 ms and cutting and encoding the part and the overview 5.7-7.1 ms, against 4.3 ms for encoding the whole picture, so about 10 ms more a step by the stage figures (9 ms more in the 12:24 run; 36-42 ms more in the 12:20 run, where the PC was busier). What it does change is what is sent: 112,002 -> 22,881 bytes after a click (about 20 %). Whether that makes the model answer sooner, and whether a model still clicks in the right place when it gets a part and an overview, is not measured: it needs a real model and a real desktop (hand test 12 in `DESKTOP_HAND_TESTS.md`). It is kept, off, because fewer bytes was the point of it; if the hand test shows no gain it should be removed.
+
+**Tried and not built, with the reason.**
+
+- *A cheaper downscale.* Measured in a scratch script on the same generated desktops (not in the tree): BICUBIC in place of LANCZOS saves 13-22 ms on a 1080p-1440p picture (44-45 dB PSNR against the LANCZOS picture), HAMMING or BILINEAR 24-43 ms (36-39 dB), a two-step reduce on 3840x2160 about 43 ms (43 dB). Not built: it changes the picture the model reads, and whether small text is still read as well cannot be judged without a model. Pillow's `reducing_gap` gives nothing at 1920x1080 (the ratio to 1366 is under 2).
+- *Reading in parallel.* Not built: the reads that could run side by side cost 0.03 to 2.5 ms each (window in front 0.11 ms, own windows 0.23 ms, password box 2.5 ms). The UI Automation read (30-133 ms) and the grab must come one after the other for the check they feed.
+- *Using the fingerprint from the last look for the check right before an action, in place of a new grab.* Not built: that grab is the check. Without it the "screen changed since you looked" check would compare the look with itself.
+- *A faster grab.* Not built: the grab is Pillow's `ImageGrab` (63-77 ms for 3840x1128 here). A grab of one screen only, or of a smaller area, would need new Windows code in the capture path; left for a later pass, with its own measurement.
+- *Acting from UI Automation without a picture.* Not built: after `click_element` the brain still gets the screen, because it has no other way to see what the click did. With `changed_part` that picture is smaller; the picture itself was not removed.
+
+### Not measured
+
+- The model's time, the network and speech (out of scope here).
+- Any real app: how soon real apps react after a click, how often `quick_settle` takes the picture too early (a second change after the 150 ms quiet time), and whether `changed_part` confuses a real model. See `DESKTOP_HAND_TESTS.md`.
+- What a too-early picture costs was tried with stand-in hands only (`test_screen_speed.py`, `QuickSettleEarlyPictureTests`): a button highlight at once, the real dialog 1 s later. The picture is taken before the dialog and the effect check still says "changed" (the highlight). A next click where the dialog appeared is refused by the existing check ("what is at the place you aimed at changed since your last look") and a new picture goes back, which costs a round trip. A next click far from the dialog is carried out, and the brain first sees the dialog in the picture after that click. The same happens with the setting off when an app reacts later than `settle_ms`; `quick_settle` makes it more likely, because the picture is taken after 150 ms of stillness in place of 600 ms. That is the reason it stays off until hand test 12 is done.
+- A single-screen PC, a 4K screen's real grab, Linux and macOS (the screen hands are Windows only today).
+- UI Automation on a large window (a browser page, an IDE).

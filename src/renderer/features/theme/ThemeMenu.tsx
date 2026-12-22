@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { t, type MessageKey } from '../../i18n';
 import { Icon } from '../../components/Icon';
 import { THEMES, THEME_EVENT, setTheme, shownTheme, type ThemeId } from '../../services/theme';
+import { useBrowserOverlay } from '../../services/browser/overlay';
 
 // The theme strings are added to the tables by their keeper; until then the key type is cast here.
 const tt = (key: string) => t(key as MessageKey);
@@ -13,6 +14,7 @@ const tt = (key: string) => t(key as MessageKey);
  */
 export function ThemeMenu() {
   const [open, setOpen] = useState(false);
+  useBrowserOverlay(open, 'theme-menu');
   const [shown, setShown] = useState<ThemeId>(shownTheme);
   const wrap = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);

@@ -111,7 +111,8 @@ function _setSafeStorageForTest(fake, options = {}) {
 }
 
 function encryptionAvailable() {
-  if (asyncReady) return Boolean(asyncAvailable);
+  // The async answer, once init has it (also while init is still reading the files): the sync call is deprecated.
+  if (asyncReady || asyncAvailable !== null) return Boolean(asyncAvailable);
   try {
     return Boolean(safeStorage?.isEncryptionAvailable?.());
   } catch {

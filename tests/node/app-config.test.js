@@ -155,3 +155,14 @@ test('feedback_voice: on only when the owner set exactly true', async (t) => {
     assert.equal(config.forPage().feedbackVoice, false);
   }
 });
+
+test('refresh: Local-only mode does not contact the server and keeps the cached values', async (t) => {
+  const localOnly = require('../../electron/services/local-only');
+  const calls = fakeFetch(t, [{ key: 'channel_url', value: 'https://t.me/new' }]);
+  localOnly.load('');
+  localOnly.set(true);
+  t.after(() => localOnly.set(false));
+  const config = createAppConfig({ cacheFile: tempFile(t), getProject: () => project, log: quietLog });
+  assert.equal(await config.refresh(), false);
+  assert.equal(calls.length, 0);
+});

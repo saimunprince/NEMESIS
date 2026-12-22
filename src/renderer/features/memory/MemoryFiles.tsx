@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { t } from '../../i18n';
 import type { IpcClient } from '../../services/ipc';
 import type { MemoryFile } from '../../types/ipc';
@@ -18,6 +18,7 @@ export function fileSize(bytes: number): string {
 export function MemoryFiles({ ipc }: { ipc: IpcClient }) {
   const [list, setList] = useState<List>({ kind: 'loading' });
   const [open, setOpen] = useState<string | null>(null);
+  const wanted = useRef<string | null>(null);
   const [text, setText] = useState('');
   const [saved, setSaved] = useState('');
   const [readError, setReadError] = useState('');
@@ -35,12 +36,15 @@ export function MemoryFiles({ ipc }: { ipc: IpcClient }) {
   }, [load]);
 
   const show = async (path: string) => {
+    wanted.current = path;
     act.reset();
     setReadError('');
     setOpen(path);
     setText('');
     setSaved('');
     const res = await ipc.invoke('file-memory:read', { path });
+    // Another file was opened while this one was being read: its answer must not land in that one.
+    if (wanted.current !== path) return;
     if (res && res.ok === true && typeof res.text === 'string') {
       setText(res.text);
       setSaved(res.text);

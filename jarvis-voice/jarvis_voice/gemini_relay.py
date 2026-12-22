@@ -52,7 +52,7 @@ from fastapi import Request
 from fastapi.responses import JSONResponse, StreamingResponse
 from loguru import logger
 
-from jarvis_voice import pseudo_calls
+from jarvis_voice import pseudo_calls, tool_picker
 
 # Pul ka raasta engine ke server par: CLI isay ANTHROPIC_BASE_URL samajhta hai aur
 # aage khud "/v1/messages" lagata hai.
@@ -68,6 +68,15 @@ OLD_IMAGE = "[An earlier screenshot was here.]"
 # User ki apni lagayi tasveerein (aakhri paigham ki): ye KEEP_IMAGES mein nahi ginti aur kabhi
 # nahi hat-tin — note kehta hai "included in this message". Sirf andar ka nishan, Google ko nahi jata.
 _PINNED = "_jarvis_attached"
+# `[screen] changed_part` (screen.py, off by default): after an action the screen tools can send the
+# changed part of the picture plus a small overview, and say "everything outside is as in the last
+# picture you got". Such a result (a screen tool's result with exactly two pictures) counts as ONE
+# picture here, and the pictures it rests on are never dropped while it is kept: every part before
+# it, back to and including the last whole picture. At most vision/frames.PART_MAX_IN_A_ROW parts
+# follow one whole picture, so this keeps at most that many results more. No such result in the
+# request (the setting off, or the grid aim) = exactly the old count.
+SCREEN_PREFIX = "mcp__computer__"       # screen.PREFIX (a test holds the two together)
+_NOT_WHOLE = ("zoom",)                  # a screen tool whose one picture is not the whole view
 MAX_OUTPUT_TOKENS = 65_536
 DEFAULT_OUTPUT_TOKENS = 8_192
 # Fi-minute hadd par itni der tak khud intezar (Google ka `retryDelay`), phir CLI ko 429.
@@ -77,6 +86,8 @@ WAIT_STEP_CAP_SECS = 30.0
 SERVER_RETRIES = (2.0, 5.0)
 # Model ne toti phooti function call di (MALFORMED_FUNCTION_CALL) ya khali jawab: itni dafa dobara.
 BAD_REPLY_RETRIES = 2
+# `load_tools` steps answered inside one request (tool_picker.py).
+MAX_LOADS = 2
 # Har call ki yaad (tool_use id -> Gemini ki call id + thought signature). Ek kaam ~40 qadam.
 MAX_CALLS = 4096
 REQUEST_TIMEOUT = httpx.Timeout(connect=15.0, read=180.0, write=60.0, pool=15.0)
@@ -310,12 +321,72 @@ def _image_count(messages: list[Any]) -> int:
 _EXT = {"image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/gif": "gif"}
 
 
+def _picture_units(messages: list[Any]) -> list[tuple[str, int]]:
+    """Every counted picture group of the request, oldest first, as (kind, pictures in it), in the
+    order build_contents meets them. kind: "part" = a screen tool's changed part with its overview
+    (two pictures, one group), "whole" = a screen tool's one picture of the whole view, "other"."""
+    tools: dict[str, str] = {}
+    for message in messages:
+        if isinstance(message, dict) and message.get("role") == "assistant" and isinstance(message.get("content"), list):
+            for block in message["content"]:
+                if isinstance(block, dict) and block.get("type") == "tool_use":
+                    tools[str(block.get("id") or "")] = str(block.get("name") or "")
+    units: list[tuple[str, int]] = []
+    for message in messages:
+        content = message.get("content") if isinstance(message, dict) else None
+        if not isinstance(content, list):
+            continue
+        for block in content:
+            if not isinstance(block, dict):
+                continue
+            if block.get("type") == "image":
+                if not block.get(_PINNED):
+                    units.append(("other", 1))
+            elif block.get("type") == "tool_result" and isinstance(block.get("content"), list):
+                count = sum(1 for inner in block["content"] if isinstance(inner, dict) and inner.get("type") == "image")
+                name = tools.get(str(block.get("tool_use_id") or ""), "")
+                screen = name.startswith(SCREEN_PREFIX)
+                if screen and count == 2:
+                    units.append(("part", 2))
+                elif screen and count == 1 and name[len(SCREEN_PREFIX):] not in _NOT_WHOLE:
+                    units.append(("whole", 1))
+                else:
+                    units.extend(("other", 1) for _ in range(count))
+    return units
+
+
+def dropped_images(messages: list[Any], keep: int) -> set[int]:
+    """Which counted pictures (1 = the oldest) give way to OLD_IMAGE: all but the newest `keep`
+    groups, and never a picture that a kept changed part rests on (see SCREEN_PREFIX above)."""
+    units = _picture_units(messages)
+    kept = [False] * len(units)
+    left = max(0, keep)
+    rests = False   # a kept part is waiting for the pictures before it
+    for index in range(len(units) - 1, -1, -1):
+        kind = units[index][0]
+        if left > 0:
+            left -= 1
+            kept[index] = True
+            rests = kind == "part" or (rests and kind != "whole")
+        elif rests and kind in ("part", "whole"):
+            kept[index] = True
+            rests = kind == "part"
+    dropped: set[int] = set()
+    number = 0
+    for (_kind, count), stays in zip(units, kept):
+        for _ in range(count):
+            number += 1
+            if not stays:
+                dropped.add(number)
+    return dropped
+
+
 class _Images:
     """Sirf aakhri KEEP_IMAGES tasveerein; purani ki jagah ek line. Har tasveer ka apna naam
     (`displayName`) — function ke jawab mein tasveer isi naam se `$ref` hoti hai (Google docs)."""
 
-    def __init__(self, total: int, keep: int) -> None:
-        self._skip = max(0, total - keep)
+    def __init__(self, dropped: set[int]) -> None:
+        self._dropped = dropped
         self._seen = 0
         self._counted = 0
 
@@ -323,7 +394,7 @@ class _Images:
         self._seen += 1
         if not block.get(_PINNED):
             self._counted += 1
-            if self._counted <= self._skip:
+            if self._counted in self._dropped:
                 return {"text": OLD_IMAGE}
         source = block.get("source") if isinstance(block.get("source"), dict) else {}
         if source.get("type") == "base64" and source.get("data"):
@@ -501,6 +572,54 @@ def _with_attachments(messages: list[Any]) -> list[Any]:
     return out
 
 
+# ── What the CLI adds for a coding session, trimmed for the voice brain (prompt size) ──
+# Measured 21 Dec 2026 on a "hello" with no app tools: ~13,500 tokens went to Gemini, and on the free
+# tier its per-minute input allowance ran out (429). Each piece below is the CLI's, says nothing a voice
+# assistant on this PC uses, and is sent again with every request of a conversation.
+
+# The git commit / pull request attribution reminder: Jarvis does not write commits for itself.
+_ATTRIBUTION = re.compile(r"^\s*<system-reminder>\s*Attribution for git commits\b.*?</system-reminder>\s*$", re.DOTALL)
+# The sandbox note's allow / deny path lists (thousands of characters of the CLI's own folders). The
+# sandbox itself is enforced by the OS whatever the note says; the rest of the note is kept word for word.
+_SANDBOX_LISTS = re.compile(r"^(Filesystem|Network): \{.*$", re.MULTILINE)
+_SANDBOX_SUMMARY = {
+    "Filesystem": "Filesystem: commands may write inside the working folder and $TMPDIR; the CLI's own settings and data folders are off limits (the sandbox enforces the full lists).",
+    "Network": "Network: only the hosts the sandbox allows (it enforces the full list).",
+}
+# Tool description sections about things this setup does not have (the Monitor tool, a fleet of users).
+_DROPPED_SECTIONS = {
+    "CronCreate": ("## Avoid the :00 and :30 minute marks", "## Not for live watching"),
+}
+# Single bullet lines of a coding session (GitHub mentions, the commit attribution removed above). The
+# rule "commit or push only when the user asks" stays.
+_DROPPED_LINES = {
+    "Bash": ("- GitHub notifies the owner of any `@name`", "- End git commit messages and PR bodies with the attribution lines"),
+}
+
+
+def trim_cli_text(text: str) -> str:
+    """A user-side text block with the CLI's coding-session notes trimmed ('' = drop the block)."""
+    if _ATTRIBUTION.match(text):
+        return ""
+    if "## Bash command sandbox" in text:
+        text = _SANDBOX_LISTS.sub(lambda m: _SANDBOX_SUMMARY[m.group(1)], text)
+    return text
+
+
+def trim_description(name: str, description: str) -> str:
+    """A built-in tool's description without the sections that do not apply here."""
+    for heading in _DROPPED_SECTIONS.get(name, ()):
+        start = description.find(heading)
+        if start < 0:
+            continue
+        end = description.find("\n## ", start + len(heading))
+        description = description[:start] + (description[end + 1:] if end >= 0 else "")
+    starts = _DROPPED_LINES.get(name, ())
+    if starts:
+        description = "\n".join(line for line in description.split("\n") if not line.startswith(starts))
+    return description.rstrip()
+
+
 def build_contents(messages: list[Any], *, keep_images: int = KEEP_IMAGES) -> list[dict[str, Any]]:
     """Anthropic `messages` -> Gemini `contents` (user / model, baari baari).
 
@@ -515,7 +634,7 @@ def build_contents(messages: list[Any], *, keep_images: int = KEEP_IMAGES) -> li
             for block in message["content"]:
                 if isinstance(block, dict) and block.get("type") == "tool_use":
                     names[str(block.get("id") or "")] = gemini_name(str(block.get("name") or ""))
-    images = _Images(_image_count(messages), keep_images)
+    images = _Images(dropped_images(messages, keep_images))
     # Pehle har paigham -> (role, jawab, baqi parts); phir ek hi role wale saath.
     turns: list[dict[str, Any]] = []
     for message in messages:
@@ -526,7 +645,7 @@ def build_contents(messages: list[Any], *, keep_images: int = KEEP_IMAGES) -> li
         answers: list[dict[str, Any]] = []
         parts: list[dict[str, Any]] = []
         if isinstance(content, str):
-            text = _clean_model_text(content) if role == "model" else content
+            text = _clean_model_text(content) if role == "model" else trim_cli_text(content)
             if text:
                 parts.append({"text": text})
         else:
@@ -537,7 +656,7 @@ def build_contents(messages: list[Any], *, keep_images: int = KEEP_IMAGES) -> li
                 kind = block.get("type")
                 if kind == "text":
                     text = str(block.get("text") or "")
-                    text = _clean_model_text(text) if role == "model" else text
+                    text = _clean_model_text(text) if role == "model" else trim_cli_text(text)
                     if text:
                         parts.append({"text": text})
                 elif kind == "image":
@@ -599,10 +718,8 @@ def build_contents(messages: list[Any], *, keep_images: int = KEEP_IMAGES) -> li
     return contents
 
 
-def build_request(body: dict[str, Any], route: Route) -> dict[str, Any]:
-    """Poori Anthropic request -> Gemini `generateContent` ki body."""
-    payload: dict[str, Any] = {"contents": build_contents(list(body.get("messages") or []))}
-    system = _system_text(body.get("system"))
+def all_declarations(body: dict[str, Any]) -> list[dict[str, Any]]:
+    """Every tool of the request, Gemini-shaped (tool_picker chooses which are sent)."""
     declarations = []
     for tool in body.get("tools") or []:
         if not isinstance(tool, dict) or not tool.get("name"):
@@ -611,15 +728,36 @@ def build_request(body: dict[str, Any], route: Route) -> dict[str, Any]:
             continue  # Anthropic ke server tools (web search waghera) Gemini par nahi
         declarations.append({
             "name": gemini_name(str(tool["name"])),
-            "description": str(tool.get("description") or "")[:8000],
+            "description": trim_description(str(tool["name"]), str(tool.get("description") or ""))[:8000],
             "parametersJsonSchema": _tool_schema(tool.get("input_schema")),
         })
+    return declarations
+
+
+def make_picker(body: dict[str, Any]) -> tool_picker.Picker:
+    return tool_picker.Picker(body, all_declarations(body), name_map(body))
+
+
+def set_tools(payload: dict[str, Any], picker: tool_picker.Picker) -> None:
+    """The picker's declarations into the payload (again after `load_tools`)."""
+    declarations = picker.declarations()
+    if declarations:
+        payload["tools"] = [{"functionDeclarations": declarations}]
+
+
+def build_request(body: dict[str, Any], route: Route, *, picker: tool_picker.Picker | None = None) -> dict[str, Any]:
+    """Poori Anthropic request -> Gemini `generateContent` ki body."""
+    payload: dict[str, Any] = {"contents": build_contents(list(body.get("messages") or []))}
+    system = _system_text(body.get("system"))
+    if picker is None:
+        picker = make_picker(body)
+    declarations = picker.all
     if declarations:
         system = f"{system}\n\n{TOOL_RULE}" if system else TOOL_RULE
     if system:
         payload["systemInstruction"] = {"parts": [{"text": system}]}
     if declarations:
-        payload["tools"] = [{"functionDeclarations": declarations}]
+        set_tools(payload, picker)
         choice = body.get("tool_choice") if isinstance(body.get("tool_choice"), dict) else {}
         mode = {"any": "ANY", "tool": "ANY", "none": "NONE"}.get(str(choice.get("type") or ""), "AUTO")
         calling: dict[str, Any] = {"mode": mode}
@@ -1031,7 +1169,31 @@ def _nudged(payload: dict[str, Any], said: str) -> dict[str, Any]:
     return {**payload, "contents": contents}
 
 
-async def events(route: Route, payload: dict[str, Any], names: dict[str, str]) -> AsyncIterator[Event]:
+def _load_args(part: dict[str, Any]) -> list[str]:
+    args = part["functionCall"].get("args") if isinstance(part["functionCall"].get("args"), dict) else {}
+    groups = args.get("groups")
+    if isinstance(groups, str):
+        return [groups]
+    return [str(g) for g in groups] if isinstance(groups, list) else []
+
+
+def _after_load(payload: dict[str, Any], picker: tool_picker.Picker, load_parts: list[dict[str, Any]], said: str, added: list[str]) -> dict[str, Any]:
+    """The request again with the loaded tools, the `load_tools` call and its answer."""
+    model_parts: list[dict[str, Any]] = [{"text": said}] if said.strip() else []
+    answers = []
+    for part in load_parts:
+        call = part["functionCall"]
+        model_parts.append({key: value for key, value in part.items() if key in ("functionCall", "thoughtSignature")})
+        response: dict[str, Any] = {"name": tool_picker.LOAD_TOOL, "response": {"output": picker.loaded_note(added)}}
+        if call.get("id"):
+            response["id"] = call["id"]
+        answers.append({"functionResponse": response})
+    out = {**payload, "contents": [*payload.get("contents", []), {"role": "model", "parts": model_parts}, {"role": "user", "parts": answers}]}
+    set_tools(out, picker)
+    return out
+
+
+async def events(route: Route, payload: dict[str, Any], names: dict[str, str], picker: tool_picker.Picker | None = None) -> AsyncIterator[Event]:
     """Gemini ka jawab, Anthropic ke tukron mein: text, tool calls, aakhir.
 
     Toti function call ya khali jawab par dobara (BAD_REPLY_RETRIES). Agar pehli
@@ -1041,11 +1203,21 @@ async def events(route: Route, payload: dict[str, Any], names: dict[str, str]) -
     Text mein likhi hui call ("<default_api:Read …/>", pseudo_calls.py) na dikhai jati
     hai na boli: declared tool ki poori call asli call ban jati hai; warna ek dafa
     dobara, PSEUDO_NUDGE ke saath.
+
+    Tools on demand (tool_picker.py): a `load_tools` call is answered here — the groups are
+    added and Gemini is asked again in the same request (MAX_LOADS times; not a retry).
     """
     said_text = False
     said = ""
-    declarations = [decl for tool in payload.get("tools") or [] for decl in (tool.get("functionDeclarations") or [])]
-    for attempt in range(BAD_REPLY_RETRIES + 1):
+    if picker is not None:
+        declarations = picker.all  # a call written as text may name a tool that was not sent
+    else:
+        declarations = [decl for tool in payload.get("tools") or [] for decl in (tool.get("functionDeclarations") or [])]
+    loads = 0
+    just_loaded = False
+    attempt = -1
+    while attempt < BAD_REPLY_RETRIES:
+        attempt += 1
         response = await _open(route, payload)
         finish = ""
         usage: dict[str, int] = {}
@@ -1053,7 +1225,10 @@ async def events(route: Route, payload: dict[str, Any], names: dict[str, str]) -
         produced = False
         blocked = ""
         filt = pseudo_calls.PseudoCalls()
-        quiet = said_text and attempt > 0
+        quiet = said_text and attempt > 0 and not just_loaded
+        just_loaded = False
+        load_parts: list[dict[str, Any]] = []
+        text_now = ""
         async for chunk in _chunks(response):
             usage = _usage(chunk.get("usageMetadata")) or usage
             feedback = chunk.get("promptFeedback") if isinstance(chunk.get("promptFeedback"), dict) else {}
@@ -1068,6 +1243,9 @@ async def events(route: Route, payload: dict[str, Any], names: dict[str, str]) -
                     if not isinstance(part, dict) or part.get("thought"):
                         continue
                     call = part.get("functionCall")
+                    if isinstance(call, dict) and call.get("name") == tool_picker.LOAD_TOOL and picker is not None and picker.active:
+                        load_parts.append(part)
+                        continue
                     if isinstance(call, dict) and call.get("name"):
                         calls += 1
                         produced = True
@@ -1083,6 +1261,7 @@ async def events(route: Route, payload: dict[str, Any], names: dict[str, str]) -
                             produced = True
                             said_text = True
                             said += clean
+                            text_now += clean
                             yield Event("text", text=clean)
         tail, fake = filt.finish()
         if tail and not quiet:
@@ -1090,6 +1269,20 @@ async def events(route: Route, payload: dict[str, Any], names: dict[str, str]) -
             said_text = True
             said += tail
             yield Event("text", text=tail)
+        if load_parts and picker is not None:
+            wanted = [g for part in load_parts for g in _load_args(part)]
+            added = picker.load(wanted)
+            logger.info(f"Gemini relay: load_tools {wanted} -> added {added}")
+            if not calls and not fake and loads < MAX_LOADS:
+                loads += 1
+                payload = _after_load(payload, picker, load_parts, text_now, added)
+                attempt -= 1  # not a retry
+                just_loaded = True
+                continue
+            if not calls and not fake:
+                yield Event("text", text=notice("bad_call", payload, said_text))
+                yield Event("end", stop="end_turn", usage=usage)
+                return
         if fake:
             logger.info(f"Gemini relay: extracted {len(fake)} call(s) written as text — {', '.join(c.name or '?' for c in fake)[:120]}")
         is_blocked = bool(blocked or finish in _BLOCKED)
@@ -1116,6 +1309,11 @@ async def events(route: Route, payload: dict[str, Any], names: dict[str, str]) -
             yield Event("end", stop="tool_use" if calls else "end_turn", usage=usage)
             return
         if finish in _BAD_CALL and not calls and attempt < BAD_REPLY_RETRIES:
+            if finish == "UNEXPECTED_TOOL_CALL" and picker is not None and picker.active and picker.closed():
+                # It called a tool that was not sent: send them all for the retry.
+                picker.load_all()
+                payload = {**payload}
+                set_tools(payload, picker)
             logger.info(f"Gemini relay: {finish} — retrying ({attempt + 1})")
             continue
         if not produced and finish not in _BAD_CALL and attempt == 0:
@@ -1251,8 +1449,9 @@ async def handle_messages(route: Route, body: dict[str, Any]) -> tuple[str, Any]
     """
     started = time.monotonic()
     # In a thread: an attached picture is read from disk and resized here (`_attached_image`).
-    payload = await asyncio.to_thread(build_request, body, route)
-    stream = events(route, payload, name_map(body))
+    picker = make_picker(body)
+    payload = await asyncio.to_thread(lambda: build_request(body, route, picker=picker))
+    stream = events(route, payload, name_map(body), picker)
     try:
         first: Event | None = await stream.__anext__()
     except StopAsyncIteration:

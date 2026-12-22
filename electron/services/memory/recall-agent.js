@@ -52,7 +52,8 @@ const { absoluteDate, clockText, dueText, WEEKDAY_NAMES } = require('./timefmt')
 
 const oneLine = (text) => String(text == null ? '' : text).replace(/\s+/g, ' ').trim();
 const clip = (text, max) => (text.length > max ? `${text.slice(0, Math.max(0, max - 1)).trimEnd()}…` : text);
-const speakerName = (speaker) => (speaker === 'user' ? 'USER' : 'JARVIS');
+const { characterName } = require('./character-names');
+const speakerName = (speaker, who = '') => (speaker === 'user' ? 'USER' : who ? `JARVIS AS ${who.toUpperCase()}` : 'JARVIS');
 const dateTime = (ts) => `${absoluteDate(ts)}, ${clockText(ts)}`;
 
 const INSTRUCTIONS = `You are the Recall Agent: the long-term memory of Jarvis, a voice companion.
@@ -131,9 +132,9 @@ class RecallAgent {
     this.seq = 0;
   }
 
-  /** Voice ka har character sirf apni baat-cheet yaad karta hai (bina character wali sab ki hai). */
-  _mine(rowCharacterId, characterId) {
-    return !rowCharacterId || !characterId || rowCharacterId === characterId;
+  /** All the characters share one memory (character-names.js): every conversation is everyone's. */
+  _mine() {
+    return true;
   }
 
   // ── MEMORY ke hisse ───────────────────────────────────────────────────────
@@ -189,7 +190,8 @@ class RecallAgent {
 
   _summaryLine(e) {
     const summary = oneLine(e.summary_en);
-    return clip(`[e${e.id}] (${absoluteDate(e.end_ts)}) ${oneLine(e.title)}${summary ? `: ${summary}` : ''}`, 700);
+    const who = e.character_id ? characterName(e.character_id) : '';
+    return clip(`[e${e.id}] (${absoluteDate(e.end_ts)}${who ? `, with ${who}` : ''}) ${oneLine(e.title)}${summary ? `: ${summary}` : ''}`, 700);
   }
 
   /** Purani baat-cheet ke khulase (nichor ke banaye hue). */
@@ -234,7 +236,9 @@ class RecallAgent {
       const turns = this.store.q('select id, ts, speaker, text from turns where session_id = ? and (flags & ?) = 0 order by id')
         .all(s.id, hidden);
       if (!turns.length) continue;
-      let lines = turns.map((t) => `${speakerName(t.speaker)}: ${clip(oneLine(t.text), AGENT.turnMaxChars)}`);
+      // Which character was talking, when it was another one than the one asking.
+      const who = s.character_id && s.character_id !== characterId ? characterName(s.character_id) : '';
+      let lines = turns.map((t) => `${speakerName(t.speaker, who)}: ${clip(oneLine(t.text), AGENT.turnMaxChars)}`);
       let first = turns[0];
       let size = lines.reduce((n, l) => n + l.length + 1, HEADER);
       if (used + size > AGENT.turnsMaxChars) {

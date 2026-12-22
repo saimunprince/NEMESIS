@@ -496,3 +496,29 @@ No new channel. Two existing ones carry more:
 | `voice-beta:usage` (answer) | invoke | `usage` also has `cache_read_tokens`, `est_cost_usd`, `unpriced_calls`, `by_model`, `by_kind`, `last_turn` (`{ ts, provider, model, kind, ok, rung }`) and `prices_as_of` | built by the engine (`jarvis_voice/usage.py` `totals`) from whitelisted numbers and two short ids | reads the usage log (counts, cost, model ids; never text). `est_cost_usd` is an estimate from the dated list prices in `jarvis_voice/usage_prices.py`, kept apart from `cost_usd`; both are null, never 0, while unknown |
 
 The memory digest's own model calls (main process, `services/memory/llm-direct.js`) are appended to the same usage log by `services/usage-log.js` `record` (kind `memory_digest`): numbers and the model id only.
+
+### Workspaces (21 Dec 2026, docs/JARVIS_WORKSPACE_PLAN.md Phase B)
+
+The handlers are in `main/ipc/workspaces-handlers.js`. Every channel goes to the Workspace
+Controller (`services/workspaces/controller.js`), which is the only writer of
+`<userData>/workspaces/workspaces.db`.
+
+Checks that apply to every channel:
+- The argument is a plain object with no prototype keys (at most 6 levels deep).
+- Ids must match `^w_[0-9a-f]{16}$` (workspaces) or `^p_[0-9a-f]{16}$` (panels).
+- The controller checks everything again, then checks the domain: the item exists, it is open,
+  and the limits are respected.
+- Every channel is refused with `locked` under Face Lock or while signed out.
+- Each committed change sends one `workspaces:event` (main → window) carrying a `revision`.
+  Nothing else does.
+
+| Channel | Kind | Argument | Validation | Data |
+|---|---|---|---|---|
+| `workspaces:list`, `workspaces:restore` | invoke | none | none needed. `restore` also repairs a dangling active id, makes "General" when no workspace is open, and reports `recovered` after an unclean end | workspace titles, panel state |
+| `workspaces:get` | invoke | `{ id }` | id pattern | as above |
+| `workspaces:create` | invoke | `{ title?, template?, pinned?, activate? }` | title up to 120 characters with no control characters; template is one of general, research, coding, map or monitoring; booleans; at most 50 open | settings-like |
+| `workspaces:rename`, `workspaces:close`, `workspaces:reopen`, `workspaces:duplicate`, `workspaces:switch`, `workspaces:pin` | invoke | `{ id, title? / pinned? }` | id pattern; title as above; `pinned` must be a boolean | settings-like |
+| `workspaces:reorder` | invoke | `{ ids: string[] }` | at most 50 ids; must name every open workspace exactly once | settings-like |
+| `workspaces:open-panel` | invoke | `{ workspaceId, type, title?, state?, position? }` | type matches `^[a-z][a-z0-9-]{0,31}$`; state is JSON of at most 200,000 characters; position is an integer from 0; at most 24 panels | panel state (may hold model-written HTML, which is shown only in the sandboxed frame) |
+| `workspaces:close-panel`, `workspaces:move-panel` | invoke | `{ panelId, workspaceId?, position? }` | id patterns; integer position | as above |
+| `workspaces:save` | invoke | `{ workspaceId, layout?, activePanelId?, panels?: [{ id, title?, state? }] }` | layout is JSON of at most 100,000 characters; at most 24 panels; each panel must belong to that workspace | as above |
