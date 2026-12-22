@@ -87,6 +87,7 @@ const ENGINE_REASONS = Object.freeze([
   [/talk-only brain/i, REASONS.MODEL_LIMIT],
   [/only a Claude model/i, REASONS.MODEL_LIMIT],
   [/this brain can only talk/i, REASONS.MODEL_LIMIT],
+  [/this model cannot see pictures/i, REASONS.MODEL_LIMIT],
   [/no command or file tools are given/i, REASONS.NOT_PROVIDED],
   [/the app gave no tools/i, REASONS.NOT_PROVIDED],
   [/reminder tools are not given/i, REASONS.NOT_PROVIDED],
