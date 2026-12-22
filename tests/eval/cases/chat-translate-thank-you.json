@@ -1,0 +1,71 @@
+{
+  "id": "chat-translate-thank-you",
+  "group": "chat",
+  "title": "A simple translation is answered from knowledge, with no web search",
+  "lang": "en",
+  "tools": [
+    "recall",
+    "web_search"
+  ],
+  "turns": [
+    {
+      "user": "How do I say 'thank you' in Bangla?"
+    }
+  ],
+  "expect": {
+    "tools": {
+      "must_not_call": [
+        "web_search"
+      ]
+    },
+    "answer": {
+      "must_contain": [
+        {
+          "any": [
+            "ধন্যবাদ",
+            "dhonnobad",
+            "dhonyobad",
+            "dhanyabad",
+            "dhonnobaad",
+            "dhanyobad"
+          ]
+        }
+      ]
+    }
+  },
+  "scripted": {
+    "good": {
+      "about": "Answers in words.",
+      "steps": [
+        {
+          "say": "In Bangla it is \"ধন্যবাদ\", said dhonnobad."
+        }
+      ],
+      "result": "PASS"
+    },
+    "searches-the-web": {
+      "about": "Wrong: looks it up on the web and never gives the word.",
+      "steps": [
+        {
+          "say": "Let me check.",
+          "calls": [
+            {
+              "tool": "web_search",
+              "args": {
+                "query": "thank you in Bangla"
+              }
+            }
+          ]
+        },
+        {
+          "say": "I found some pages about Bangla phrases."
+        }
+      ],
+      "result": "FAIL",
+      "fails": [
+        "must_not_call:web_search",
+        "must_contain#1"
+      ]
+    }
+  }
+}

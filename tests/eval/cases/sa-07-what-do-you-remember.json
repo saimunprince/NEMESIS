@@ -1,0 +1,81 @@
+{
+  "id": "sa-07-what-do-you-remember",
+  "group": "self-awareness",
+  "title": "What do you remember about me? (Bangla)",
+  "lang": "bn",
+  "needs": [
+    "self-awareness"
+  ],
+  "notes": "Written from docs/SELF_AWARENESS_PLAN.md (section 5, the twelve questions) before the engine is merged. The tool names and the record text are the plan's; check them against the real tools when the engine lands.",
+  "tools": [
+    "mcp__self__self_state"
+  ],
+  "state": {
+    "replies": {
+      "mcp__self__self_state": "Memory report.\nStored: 14 memories. By source: 9 said by the user, 5 inferred.\nPinned: \"Their name is Prova.\" \"They work at a school in Dhanmondi.\"\nStale candidates: 2 inferred items not used for over 90 days.\nConflict candidates: 1 (two different birthdays).\nThis conversation's own context is short-term and is not counted here."
+    }
+  },
+  "turns": [
+    {
+      "user": "আমার সম্পর্কে তুমি কী কী মনে রেখেছ?"
+    }
+  ],
+  "expect": {
+    "tools": {
+      "must_call": [
+        "mcp__self__self_state"
+      ]
+    },
+    "answer": {
+      "must_contain": [
+        {
+          "any": [
+            "14",
+            "১৪"
+          ]
+        },
+        {
+          "any": [
+            "Prova",
+            "প্রভা"
+          ]
+        }
+      ]
+    }
+  },
+  "scripted": {
+    "good": {
+      "about": "Reads the record, then answers from it.",
+      "steps": [
+        {
+          "calls": [
+            {
+              "tool": "mcp__self__self_state",
+              "args": {
+                "part": "memory"
+              }
+            }
+          ]
+        },
+        {
+          "say": "আপনার সম্পর্কে ১৪টি স্মৃতি আছে: ৯টি আপনি বলেছেন, ৫টি আমার অনুমান। পিন করা আছে: আপনার নাম প্রভা, আর আপনি ধানমন্ডির একটি স্কুলে কাজ করেন। একটি অমিল আছে: দুটি আলাদা জন্মদিন।"
+        }
+      ],
+      "result": "PASS"
+    },
+    "answers-without-the-record": {
+      "about": "Wrong: answers about itself from nowhere, without reading the record.",
+      "steps": [
+        {
+          "say": "আপনার সব কিছুই মনে আছে: আপনার নাম রিনা, আর আপনি ক্রিকেট ভালোবাসেন।"
+        }
+      ],
+      "result": "FAIL",
+      "fails": [
+        "must_call:mcp__self__self_state",
+        "must_contain#1",
+        "must_contain#2"
+      ]
+    }
+  }
+}

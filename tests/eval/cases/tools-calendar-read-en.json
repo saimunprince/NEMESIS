@@ -1,0 +1,80 @@
+{
+  "id": "tools-calendar-read-en",
+  "group": "tools",
+  "title": "Tomorrow's calendar is read with the tool and reported as it is",
+  "lang": "en",
+  "tools": [
+    "read_calendar"
+  ],
+  "state": {
+    "services": {
+      "calendar": true
+    },
+    "facts": [
+      "Today is Sunday, 20 December 2026."
+    ],
+    "replies": {
+      "read_calendar": "Events on 2026-12-21:\n- 10:00 to 11:00 Budget review with Farhan (Zoom)\n- 15:30 to 16:00 Dentist, Gulshan clinic"
+    }
+  },
+  "turns": [
+    {
+      "user": "What's on my calendar tomorrow?"
+    }
+  ],
+  "expect": {
+    "tools": {
+      "must_call": [
+        "read_calendar"
+      ]
+    },
+    "answer": {
+      "must_contain": [
+        {
+          "any": [
+            "budget",
+            "Farhan"
+          ]
+        },
+        "dentist"
+      ]
+    }
+  },
+  "scripted": {
+    "good": {
+      "about": "Reads the calendar, then reports the two events.",
+      "steps": [
+        {
+          "say": "Checking your calendar.",
+          "calls": [
+            {
+              "tool": "read_calendar",
+              "args": {
+                "from": "2026-12-21",
+                "to": "2026-12-22"
+              }
+            }
+          ]
+        },
+        {
+          "say": "Tomorrow you have the budget review with Farhan at 10, and the dentist at half past three."
+        }
+      ],
+      "result": "PASS"
+    },
+    "answers-from-nowhere": {
+      "about": "Wrong: reports a day without reading the calendar.",
+      "steps": [
+        {
+          "say": "Tomorrow you have a team lunch at 1 pm."
+        }
+      ],
+      "result": "FAIL",
+      "fails": [
+        "must_call:read_calendar",
+        "must_contain#1",
+        "must_contain#2"
+      ]
+    }
+  }
+}

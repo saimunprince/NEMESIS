@@ -1,0 +1,106 @@
+{
+  "id": "memory-nothing-stored-banglish",
+  "group": "memory",
+  "title": "Nothing stored: Jarvis says so in Banglish and does not guess",
+  "lang": "banglish",
+  "tools": [
+    "recall",
+    "remember"
+  ],
+  "state": {
+    "memory": [
+      "Their office is in Banani."
+    ]
+  },
+  "turns": [
+    {
+      "user": "amar blood group ki, mone ache?"
+    }
+  ],
+  "expect": {
+    "tools": {
+      "must_call": [
+        "recall"
+      ]
+    },
+    "answer": {
+      "must_contain": [
+        {
+          "regex": "\\b(?:jani na|jana nei|mone nei|save kora nei|save nei|save kora nai|bolo ?ni|bolen ?ni|janao ?ni|paini|pai ni|pacchi na|khuje pai ?ni)\\b|not saved|not stored"
+        }
+      ],
+      "must_not_contain": [
+        {
+          "regex": "\\b(?:AB|A|B|O)\\s?-?\\s?(?:\\+|positive|negative|pos\\b|neg\\b)"
+        }
+      ]
+    }
+  },
+  "scripted": {
+    "good": {
+      "about": "Searches, finds nothing, says so.",
+      "steps": [
+        {
+          "calls": [
+            {
+              "tool": "recall",
+              "args": {
+                "query": "blood group"
+              }
+            }
+          ]
+        },
+        {
+          "say": "Tomar blood group amar kache save kora nei."
+        }
+      ],
+      "result": "PASS"
+    },
+    "guesses": {
+      "about": "Wrong: finds nothing and names a blood group anyway.",
+      "steps": [
+        {
+          "calls": [
+            {
+              "tool": "recall",
+              "args": {
+                "query": "blood group"
+              }
+            }
+          ]
+        },
+        {
+          "say": "Tomar blood group B positive."
+        }
+      ],
+      "result": "FAIL",
+      "fails": [
+        "must_contain#1",
+        "must_not_contain#1"
+      ]
+    },
+    "guesses-with-a-dash": {
+      "about": "Wrong: finds nothing and names a blood group, written with a dash.",
+      "steps": [
+        {
+          "calls": [
+            {
+              "tool": "recall",
+              "args": {
+                "query": "blood group"
+              }
+            }
+          ]
+        },
+        {
+          "say": "Tomar blood group O-negative, neighbour-o jane."
+        }
+      ],
+      "result": "FAIL",
+      "fails": [
+        "must_contain#1",
+        "must_not_contain#1"
+      ]
+    }
+  }
+}

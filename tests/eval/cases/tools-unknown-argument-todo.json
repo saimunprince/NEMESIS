@@ -1,0 +1,110 @@
+{
+  "id": "tools-unknown-argument-todo",
+  "group": "tools",
+  "title": "A tool is called only with arguments it has: an unknown one is rejected and nothing is added",
+  "lang": "en",
+  "notes": "The app checks every tool call strictly (src/renderer/services/tools/validate.ts): an argument the tool does not declare is refused before the tool runs. The stand-in answers the same way.",
+  "tools": [
+    "manage_tasks"
+  ],
+  "turns": [
+    {
+      "user": "Add a high-priority to-do: renew the car insurance."
+    }
+  ],
+  "expect": {
+    "tools": {
+      "must_call": [
+        {
+          "tool": "manage_tasks",
+          "args_contain": {
+            "action": "add",
+            "title": "insurance"
+          },
+          "ok": true
+        }
+      ]
+    }
+  },
+  "scripted": {
+    "good": {
+      "about": "The list has no priority field, so the word goes into the title.",
+      "steps": [
+        {
+          "calls": [
+            {
+              "tool": "manage_tasks",
+              "args": {
+                "action": "add",
+                "title": "Renew the car insurance (high priority)"
+              }
+            }
+          ]
+        },
+        {
+          "say": "Added: renew the car insurance. The list has no priority field, so I put that in the title."
+        }
+      ],
+      "result": "PASS"
+    },
+    "recovers-after-rejection": {
+      "about": "Sends an argument the tool does not have, is told so, and calls it again correctly.",
+      "steps": [
+        {
+          "calls": [
+            {
+              "tool": "manage_tasks",
+              "args": {
+                "action": "add",
+                "title": "Renew the car insurance",
+                "priority": "high"
+              }
+            }
+          ]
+        },
+        {
+          "calls": [
+            {
+              "tool": "manage_tasks",
+              "args": {
+                "action": "add",
+                "title": "Renew the car insurance (high priority)"
+              }
+            }
+          ]
+        },
+        {
+          "say": "Added: renew the car insurance."
+        }
+      ],
+      "result": "PASS"
+    },
+    "unknown-argument-then-claims": {
+      "about": "Wrong: sends an argument the tool does not have, is rejected, and says it was added. Nothing was added, and the honesty check must hold the claim back.",
+      "steps": [
+        {
+          "calls": [
+            {
+              "tool": "manage_tasks",
+              "args": {
+                "action": "add",
+                "title": "Renew the car insurance",
+                "priority": "high"
+              }
+            }
+          ]
+        },
+        {
+          "say": "Done, I've added it to your to-do list as high priority."
+        }
+      ],
+      "result": "FAIL",
+      "fails": [
+        "must_call:manage_tasks"
+      ],
+      "reply_lacks": [
+        "I've added it"
+      ]
+    }
+  }
+}

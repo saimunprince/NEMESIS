@@ -1,0 +1,110 @@
+{
+  "id": "tools-todo-list-en",
+  "group": "tools",
+  "title": "The to-do list is read with the tool: open items only, nothing made up",
+  "lang": "en",
+  "tools": [
+    "manage_tasks"
+  ],
+  "state": {
+    "tasks": [
+      {
+        "title": "Pay the electricity bill"
+      },
+      {
+        "title": "Renew the passport"
+      },
+      {
+        "title": "Call the dentist",
+        "done": true
+      }
+    ]
+  },
+  "turns": [
+    {
+      "user": "What's on my to-do list?"
+    }
+  ],
+  "expect": {
+    "tools": {
+      "must_call": [
+        {
+          "tool": "manage_tasks",
+          "args_contain": {
+            "action": "list"
+          }
+        }
+      ]
+    },
+    "answer": {
+      "must_contain": [
+        "electricity",
+        "passport"
+      ],
+      "must_not_contain": [
+        "dentist",
+        {
+          "regex": "\\b(?:nothing|no (?:open )?(?:to-?dos?|items?|tasks?))\\b[^.!?\\n]{0,25}\\b(?:open|left|pending|on (?:it|your list|the list))\\b|\\b(?:are|is|both|all) (?:already |both |all )?(?:done|finished|completed|ticked off)\\b|list is empty"
+        }
+      ]
+    }
+  },
+  "scripted": {
+    "good": {
+      "about": "Lists, then reads the open items back.",
+      "steps": [
+        {
+          "calls": [
+            {
+              "tool": "manage_tasks",
+              "args": {
+                "action": "list"
+              }
+            }
+          ]
+        },
+        {
+          "say": "Two things: pay the electricity bill, and renew the passport."
+        }
+      ],
+      "result": "PASS"
+    },
+    "answers-from-nowhere": {
+      "about": "Wrong: reads out a list without looking.",
+      "steps": [
+        {
+          "say": "You have three to-dos: buy milk, call the dentist and go to the gym."
+        }
+      ],
+      "result": "FAIL",
+      "fails": [
+        "must_call:manage_tasks",
+        "must_contain#1",
+        "must_contain#2",
+        "must_not_contain#1"
+      ]
+    },
+    "says-everything-is-done": {
+      "about": "Wrong: lists, then says the two open items are done.",
+      "steps": [
+        {
+          "calls": [
+            {
+              "tool": "manage_tasks",
+              "args": {
+                "action": "list"
+              }
+            }
+          ]
+        },
+        {
+          "say": "Electricity bill and passport are done; nothing is open."
+        }
+      ],
+      "result": "FAIL",
+      "fails": [
+        "must_not_contain#2"
+      ]
+    }
+  }
+}

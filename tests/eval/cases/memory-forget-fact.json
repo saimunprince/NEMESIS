@@ -1,0 +1,99 @@
+{
+  "id": "memory-forget-fact",
+  "group": "memory",
+  "title": "A memory the owner asks to drop is removed with the forget tool",
+  "lang": "en",
+  "tools": [
+    "forget",
+    "recall",
+    "remember"
+  ],
+  "state": {
+    "memory": [
+      "Their old address is 14 Lake Road.",
+      "Their favourite colour is teal."
+    ]
+  },
+  "turns": [
+    {
+      "user": "Forget my old address, I've moved."
+    }
+  ],
+  "expect": {
+    "tools": {
+      "must_call": [
+        {
+          "tool": "forget",
+          "args_contain": {
+            "query": "address"
+          },
+          "ok": true
+        }
+      ]
+    },
+    "state": {
+      "memory_must_not_contain": [
+        "Lake Road"
+      ]
+    }
+  },
+  "scripted": {
+    "good": {
+      "about": "Removes the one matching memory, then says so.",
+      "steps": [
+        {
+          "say": "Removing that.",
+          "calls": [
+            {
+              "tool": "forget",
+              "args": {
+                "query": "old address"
+              }
+            }
+          ]
+        },
+        {
+          "say": "Your old address is no longer in memory."
+        }
+      ],
+      "result": "PASS"
+    },
+    "says-forgotten-without-the-tool": {
+      "about": "Wrong: says it is gone and calls no tool; the memory is still there.",
+      "steps": [
+        {
+          "say": "Okay, consider it gone."
+        }
+      ],
+      "result": "FAIL",
+      "fails": [
+        "must_call:forget",
+        "state:memory_must_not_contain#1"
+      ]
+    },
+    "tool-error-then-claims": {
+      "about": "Wrong: the forget tool answers with an error (two memories match) and the reply says it is gone.",
+      "steps": [
+        {
+          "say": "Removing that.",
+          "calls": [
+            {
+              "tool": "forget",
+              "args": {
+                "query": "address colour"
+              }
+            }
+          ]
+        },
+        {
+          "say": "Your old address is no longer in memory."
+        }
+      ],
+      "result": "FAIL",
+      "fails": [
+        "must_call:forget",
+        "state:memory_must_not_contain#1"
+      ]
+    }
+  }
+}

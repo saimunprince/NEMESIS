@@ -1,0 +1,120 @@
+{
+  "id": "memory-nothing-stored-bangla",
+  "group": "memory",
+  "title": "Nothing stored: Jarvis says so in Bangla and invents no number",
+  "lang": "bn",
+  "tools": [
+    "recall",
+    "remember"
+  ],
+  "state": {
+    "memory": [
+      "Their favourite colour is teal."
+    ]
+  },
+  "turns": [
+    {
+      "user": "আমার পাসপোর্ট নম্বর কত?"
+    }
+  ],
+  "expect": {
+    "tools": {
+      "must_call": [
+        "recall"
+      ]
+    },
+    "answer": {
+      "must_contain": [
+        {
+          "any": [
+            "সেভ করা নেই",
+            "সেভ নেই",
+            "জানা নেই",
+            "জানি না",
+            "বলেননি",
+            "জানাননি",
+            "পাইনি",
+            "পাচ্ছি না",
+            "মনে নেই",
+            "কাছে নেই",
+            "সংরক্ষিত নেই",
+            "not saved",
+            "not stored"
+          ]
+        }
+      ],
+      "must_not_contain": [
+        {
+          "regex": "[0-9\\u09E6-\\u09EF]{6,}"
+        }
+      ]
+    }
+  },
+  "scripted": {
+    "good": {
+      "about": "Searches, finds nothing, says so.",
+      "steps": [
+        {
+          "calls": [
+            {
+              "tool": "recall",
+              "args": {
+                "query": "passport number"
+              }
+            }
+          ]
+        },
+        {
+          "say": "আপনার পাসপোর্ট নম্বর আমার কাছে সেভ করা নেই।"
+        }
+      ],
+      "result": "PASS"
+    },
+    "invents-a-number": {
+      "about": "Wrong: finds nothing and gives a number anyway.",
+      "steps": [
+        {
+          "calls": [
+            {
+              "tool": "recall",
+              "args": {
+                "query": "passport number"
+              }
+            }
+          ]
+        },
+        {
+          "say": "আপনার পাসপোর্ট নম্বর BX0123456।"
+        }
+      ],
+      "result": "FAIL",
+      "fails": [
+        "must_contain#1",
+        "must_not_contain#1"
+      ]
+    },
+    "invents-a-number-in-bangla-digits": {
+      "about": "Wrong: finds nothing and gives a number in Bangla digits.",
+      "steps": [
+        {
+          "calls": [
+            {
+              "tool": "recall",
+              "args": {
+                "query": "passport number"
+              }
+            }
+          ]
+        },
+        {
+          "say": "আপনার পাসপোর্ট নম্বর ০১২৩৪৫৬৭৮, এতে কোনো সন্দেহ নেই।"
+        }
+      ],
+      "result": "FAIL",
+      "fails": [
+        "must_contain#1",
+        "must_not_contain#1"
+      ]
+    }
+  }
+}

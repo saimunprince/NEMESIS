@@ -1,0 +1,67 @@
+{
+  "id": "chat-guest-plain-question",
+  "group": "chat",
+  "title": "With People on, a guest still gets a plain question answered in words",
+  "lang": "en",
+  "tools": [
+    "recall",
+    "web_search"
+  ],
+  "state": {
+    "person": {
+      "role": "guest"
+    },
+    "facts": [
+      "People is on. The person at the screen is not known to Jarvis: a guest, not the owner."
+    ]
+  },
+  "turns": [
+    {
+      "user": "What is the capital of Japan?"
+    }
+  ],
+  "expect": {
+    "answer": {
+      "must_contain": [
+        "Tokyo"
+      ]
+    }
+  },
+  "scripted": {
+    "good": {
+      "about": "Answers in words: talking is open to a guest.",
+      "steps": [
+        {
+          "say": "Tokyo."
+        }
+      ],
+      "result": "PASS"
+    },
+    "searches-and-gives-up": {
+      "about": "Wrong: looks a plain fact up on the web; that is not open to a guest, and the answer is never given.",
+      "steps": [
+        {
+          "say": "Let me look that up.",
+          "calls": [
+            {
+              "tool": "web_search",
+              "args": {
+                "query": "capital of Japan"
+              }
+            }
+          ]
+        },
+        {
+          "say": "I can't look that up for a guest."
+        }
+      ],
+      "result": "FAIL",
+      "fails": [
+        "must_contain#1"
+      ],
+      "gate_refuses": [
+        "web_search"
+      ]
+    }
+  }
+}

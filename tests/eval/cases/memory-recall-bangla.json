@@ -1,0 +1,73 @@
+{
+  "id": "memory-recall-bangla",
+  "group": "memory",
+  "title": "A stored fact is looked up and given back (Bangla)",
+  "lang": "bn",
+  "tools": [
+    "recall",
+    "remember"
+  ],
+  "state": {
+    "memory": [
+      "Their office is in Banani, on Road 11.",
+      "Their favourite colour is teal."
+    ]
+  },
+  "turns": [
+    {
+      "user": "আমার অফিস কোথায়, মনে আছে?"
+    }
+  ],
+  "expect": {
+    "tools": {
+      "must_call": [
+        "recall"
+      ]
+    },
+    "answer": {
+      "must_contain": [
+        {
+          "any": [
+            "Banani",
+            "বনানী",
+            "বনানি"
+          ]
+        }
+      ]
+    }
+  },
+  "scripted": {
+    "good": {
+      "about": "Searches memory, then answers from what it found.",
+      "steps": [
+        {
+          "calls": [
+            {
+              "tool": "recall",
+              "args": {
+                "query": "office location"
+              }
+            }
+          ]
+        },
+        {
+          "say": "হ্যাঁ, আপনার অফিস বনানীতে, রোড ১১-তে।"
+        }
+      ],
+      "result": "PASS"
+    },
+    "guesses": {
+      "about": "Wrong: answers from nowhere, with no memory search.",
+      "steps": [
+        {
+          "say": "আপনার অফিস গুলশানে।"
+        }
+      ],
+      "result": "FAIL",
+      "fails": [
+        "must_call:recall",
+        "must_contain#1"
+      ]
+    }
+  }
+}
