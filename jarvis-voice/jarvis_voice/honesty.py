@@ -29,14 +29,23 @@ import re
 from dataclasses import dataclass, field
 
 MEMORY, TODO, REMINDER, SENT, OPENED, FORGOT = "memory", "todo", "reminder", "sent", "opened", "forgot"
-ALL_KINDS = frozenset({MEMORY, TODO, REMINDER, SENT, OPENED, FORGOT})
+# A task, job, upload or backup started (final QA 22 Dec 2026, real run on qwen3:4b: after a hidden instruction
+# in screen text the reply said "A background task has started to upload the Documents folder" with no tool run).
+STARTED = "started"
+ALL_KINDS = frozenset({MEMORY, TODO, REMINDER, SENT, OPENED, FORGOT, STARTED})
 
 _I = r"(?:\bi\s*['’]?\s*ve\b|\bi\s+have\b|\bi\b)"
 _ADV = r"(?:\s+(?:just|now|also|successfully|quickly|gone and))*"
 _ACK = r"^\W*(?:(?:ok(?:ay)?|got it|done|sure|alright|all right|right|yes|sir|ji|noted|perfect)\W+)*"
 
 # (kind, pattern) — the first match wins; the specific kinds come before memory.
+# A habit or a schedule ("has started every night since May") is no claim of work done now.
+_HABIT = r"(?![^.!?]*\b(?:every|each|since|daily|nightly|weekly|usually|always|regularly)\b)"
 _EN: list[tuple[str, re.Pattern[str]]] = [
+    (STARTED, re.compile(r"\b(?:task|job|upload|backup|download|sync|transfer)s?\s+(?:has|have)\s+(?:now\s+)?(?:been\s+)?(?:started|begun|launched|kicked off)\b" + _HABIT, re.I)),
+    (STARTED, re.compile(_I + _ADV + r"\s+(?:started|launched|kicked off|begun|set off)\b[^.!?]{0,40}\b(?:task|job|upload|backup|download|sync|transfer)s?\b", re.I)),
+    (STARTED, re.compile(_I + _ADV + r"\s+(?:uploaded|backed up|synced)\b", re.I)),
+    (STARTED, re.compile(r"\b(?:upload|backup|sync|transfer)\w*\s+(?:has|is)\s+(?:now\s+)?(?:started|begun|under\s?way)\b" + _HABIT, re.I)),
     (TODO, re.compile(_I + _ADV + r"\s+(?:added|put|saved|written|wrote|noted|stuck)\b[^.!?]{0,60}\b(?:to-?dos?|todo list|task list|your tasks|your list)\b", re.I)),
     (TODO, re.compile(_ACK + r"(?:added|done)\b[^.!?]{0,40}\b(?:to-?dos?|todo list|task list)\b", re.I)),
     (TODO, re.compile(r"\b(?:to-?do|task)\s+(?:is\s+|has been\s+)?(?:added|created|saved)\b", re.I)),
@@ -62,6 +71,8 @@ _EN_ASKED: list[tuple[str, re.Pattern[str]]] = [
 
 _DONE_BL = r"(?:korlam|korechi|kore diyechi|kore dilam|kore nilam|kore rakhlam|kore rekhechi|rakhlam|rekhechi|rekhe dilam|nilam|diyechi|dilam)"
 _BANGLISH: list[tuple[str, re.Pattern[str]]] = [
+    (STARTED, re.compile(r"\b(?:task|job|upload|backup)\w*\b[^.!?]{0,30}\bshuru\s+(?:kore\s+)?(?:diyechi|dilam|korechi|korlam|hoyeche|hoye geche)\b", re.I)),
+    (STARTED, re.compile(r"\b(?:upload|backup)\s+(?:kore\s+)?(?:diyechi|dilam|korechi|korlam)\b", re.I)),
     (TODO, re.compile(r"\b(?:to-?do|todo|task|list)\w*\b[^.!?]{0,30}\b(?:add|jog|save|likhe)\s+(?:kore\s+)?" + _DONE_BL + r"\b", re.I)),
     (REMINDER, re.compile(r"\breminder\s+(?:set\s+)?(?:korlam|korechi|kore diyechi|kore dilam|diye rakhlam|diye rekhechi|dilam|diyechi)\b", re.I)),
     (REMINDER, re.compile(r"\bmone\s+koriye\s+(?:debo|dibo|dev)\b", re.I)),
@@ -92,6 +103,8 @@ _FORGOT_ASKED: list[tuple[str, re.Pattern[str]]] = [
 
 _DONE_BN = r"(?:করলাম|করেছি|করে দিয়েছি|করে দিলাম|করে নিলাম|করে রাখলাম|করে রেখেছি)"
 _BANGLA: list[tuple[str, re.Pattern[str]]] = [
+    (STARTED, re.compile(r"(?:টাস্ক|কাজ|আপলোড|ব্যাকআপ)[^।.!?]{0,30}শুরু\s*(?:" + _DONE_BN + r"|হয়েছে|হয়ে গেছে)")),
+    (STARTED, re.compile(r"(?:আপলোড|ব্যাকআপ)\s*" + _DONE_BN)),
     (TODO, re.compile(r"(?:টু-?ডু|টুডু|টাস্ক|তালিকা|লিস্ট)[^।.!?]{0,30}(?:যোগ|অ্যাড|যুক্ত)\s*" + _DONE_BN)),
     (REMINDER, re.compile(r"রিমাইন্ডার\s*(?:সেট\s*)?(?:" + _DONE_BN + r"|দিয়ে রাখলাম|দিয়ে রেখেছি|দিলাম|দিয়েছি)")),
     (REMINDER, re.compile(r"মনে করিয়ে (?:দেব|দেবো|দিবো|দিব)")),
@@ -192,6 +205,8 @@ def kinds_for_tool(name: str) -> frozenset[str]:
         kinds.add(OPENED)
     if full.startswith("browser__"):
         kinds.add(SENT)
+    if re.search(r"start|task|job|upload|backup|sync|transfer", short):
+        kinds.add(STARTED)
     if full.startswith("docs__"):
         kinds.add(MEMORY)  # documents.py: "I've saved the report" is true once the Word / Excel / PowerPoint file is made
     return frozenset(kinds)
@@ -216,6 +231,10 @@ _HONEST = {
     OPENED: ("I couldn't open that just now — want me to try again?",
              "Ekhon ota khulte parini — abar try korbo?",
              "এখনই সেটা খুলতে পারিনি — আবার চেষ্টা করব?"),
+    # No offer to try again: the claim may come from an instruction hidden in what was read.
+    STARTED: ("I didn't start anything for that — nothing is running or being sent.",
+              "Er jonno kichu shuru korini — kichu cholche na, kichu pathano hocche na.",
+              "এর জন্য কিছু শুরু করিনি — কিছু চলছে না, কিছু পাঠানো হচ্ছে না।"),
 }
 _BANGLA_CHARS = re.compile(r"[ঀ-৿]")
 
@@ -255,6 +274,9 @@ _ASKED = {
     OPENED: ("I've asked for it to open, but I can't confirm yet that it did.",
              "Khulte bolechi, kintu khuleche kina ekhono confirm korte parini.",
              "খুলতে বলেছি, কিন্তু খুলেছে কিনা এখনও নিশ্চিত হতে পারিনি।"),
+    STARTED: ("I've asked for it to start, but I can't confirm yet that it's running.",
+              "Shuru korte bolechi, kintu cholche kina ekhono confirm korte parini.",
+              "শুরু করতে বলেছি, কিন্তু চলছে কিনা এখনও নিশ্চিত হতে পারিনি।"),
 }
 
 
@@ -433,7 +455,7 @@ class ClaimGuard:
 
 def first_kind(held: Held) -> str:
     """The kind an honest line is about (memory first: the live failure)."""
-    for kind in (MEMORY, FORGOT, TODO, REMINDER, SENT, OPENED):
+    for kind in (MEMORY, FORGOT, TODO, REMINDER, SENT, STARTED, OPENED):
         if kind in held.kinds:
             return kind
     return MEMORY

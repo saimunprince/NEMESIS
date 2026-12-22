@@ -125,12 +125,13 @@ class Checks(Folder):
         def kinds(command):
             return verify_done.check("Bash", {"command": command, "run_in_background": True}).kinds
 
-        self.assertEqual(kinds("npm run build"), frozenset())
-        self.assertEqual(kinds("Start-Sleep 5; Start-Process notepad"), frozenset({honesty.OPENED}))
-        self.assertEqual(kinds("Send-MailMessage -To a@b.c"), frozenset({honesty.SENT}))
+        # Any command in the background is itself something started (honesty.STARTED, final QA 22 Dec 2026).
+        self.assertEqual(kinds("npm run build"), frozenset({honesty.STARTED}))
+        self.assertEqual(kinds("Start-Sleep 5; Start-Process notepad"), frozenset({honesty.OPENED, honesty.STARTED}))
+        self.assertEqual(kinds("Send-MailMessage -To a@b.c"), frozenset({honesty.SENT, honesty.STARTED}))
         self.assertIn(honesty.MEMORY, kinds("python make.py > out.md"))
         self.assertNotIn(honesty.MEMORY, kinds("npm run build 2>&1 > /dev/null"))
-        self.assertEqual(kinds("schtasks /create /tn x"), frozenset({honesty.REMINDER}))
+        self.assertEqual(kinds("schtasks /create /tn x"), frozenset({honesty.REMINDER, honesty.STARTED}))
 
     def test_a_git_bash_drive_path_is_read_on_its_drive_and_a_driveless_path_keeps_the_tools_word(self):
         self.assertEqual(verify_done.native_path("/c/Users/me/x.md", windows=True), "C:/Users/me/x.md")

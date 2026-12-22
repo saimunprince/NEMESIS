@@ -101,6 +101,8 @@ _SHELL_KINDS: tuple[tuple[frozenset[str], re.Pattern[str]], ...] = (
         r"(?<![\d<>=-])>>?(?![>=&])(?!\s*(?:\$null|/dev/null|nul\b))|\bOut-File\b|\bSet-Content\b|\bAdd-Content\b|"
         r"\btee\b|\bNew-Item\b|\bCopy-Item\b|\bMove-Item\b|(?:^|[;&|\s])(?:cp|mv|copy|move)\s", re.I | re.M)),
     (frozenset({honesty.FORGOT}), re.compile(r"\bRemove-Item\b|(?:^|[;&|\s])(?:rm|del|erase)\s", re.I | re.M)),
+    # A command in the background is itself something started: "the task has started" is said as asked.
+    (frozenset({honesty.STARTED}), re.compile(r"\S")),
 )
 # A Git Bash drive path (/c/Users/...): on Windows os.path.isabs says yes, but it means C:\Users\...
 _GIT_BASH_DRIVE = re.compile(r"^/([a-zA-Z])(?=/)")
