@@ -48,6 +48,28 @@ pnpm dist:mac           # macOS dmg and zip, built on a Mac of the same CPU; not
 
 What each package was checked on is in `docs/CROSS_PLATFORM_TESTING.md` and `docs/PLATFORM_COMPATIBILITY_MATRIX.md`.
 
+## Uninstall
+
+**Windows.** Settings > Apps > Jarvis > Uninstall. The uninstaller also removes the reminder tasks Jarvis put in Task Scheduler (folder `\Jarvis`, tasks `reminder-*`) and the "start with Windows" entry (`build/installer.nsh`, INS-03). An update does not remove them. Your data stays: `%APPDATA%\jarvis` (settings, encrypted keys, memory, chats) and `Documents\Jarvis Data`. Delete those two folders by hand if you want them gone. Not checked on a real uninstall yet (INS-01).
+
+**Linux.** Removing the `.deb` (`sudo apt remove jarvis`) or the unpacked `.tar.gz` folder cannot reach your home folder, so run these as your own user first, while Jarvis is closed:
+
+```
+# reminders that fire while Jarvis is closed (systemd user timers)
+systemctl --user stop 'jarvis-reminder-*.timer'
+rm -f ~/.config/systemd/user/timers.target.wants/jarvis-reminder-*.timer
+rm -f ~/.config/systemd/user/jarvis-reminder-*.timer ~/.config/systemd/user/jarvis-reminder-*.service
+systemctl --user daemon-reload
+# start at sign-in
+rm -f ~/.config/autostart/jarvis.desktop
+# living wallpaper extension (GNOME only)
+gnome-extensions disable jarvis-wallpaper@nemesis.local; rm -rf ~/.local/share/gnome-shell/extensions/jarvis-wallpaper@nemesis.local
+# the app's helper environments
+rm -rf ~/.local/state/jarvis/venvs
+```
+
+If `XDG_CONFIG_HOME` or `XDG_STATE_HOME` is set, use those folders in place of `~/.config` and `~/.local/state`. Your data stays in `~/.config/jarvis` and `~/.config/Jarvis/Memory`; delete them by hand if you want them gone. `pnpm linux:desktop --remove` takes away the launcher entry of a source checkout.
+
 ## Layout
 
 | Path | What |

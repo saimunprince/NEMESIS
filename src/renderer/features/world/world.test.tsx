@@ -6,6 +6,7 @@ import { fakeBridge } from '../../test/fakes';
 import { BRIEF_SYSTEM, briefPrompt, briefStep, loadBrief, parseBrief, saveBrief, type BriefRun } from '../../services/world/brief';
 import { feedView, profileIsEmpty, relativeTime } from './logic';
 import { WorldPage } from './WorldPage';
+import { loadPicks } from './picks';
 
 const SOURCES = [
   { uri: 'https://news.example/a', title: 'Example News' },
@@ -130,6 +131,22 @@ describe('the Your world page', () => {
     expect(fake.invoke).not.toHaveBeenCalledWith('voice-beta:world-stop', expect.anything());
     page.unmount();
     expect(fake.invoke).toHaveBeenCalledWith('voice-beta:world-stop', { run });
+  });
+
+  it('UI-03: a brief closed before main started it is neither a try nor a failure', async () => {
+    let started: (v: unknown) => void = () => {};
+    const fake = fakeBridge({ 'world-feed:get': FEED, 'voice-beta:world-run': () => new Promise((resolve) => (started = resolve)), 'voice-beta:world-stop': { ok: true, stopped: true } });
+    const page = render(<WorldPage ipc={createIpcClient(fake.bridge)} onClose={() => {}} onTalk={() => {}} />);
+    await userEvent.click(screen.getByRole('button', { name: /Write my brief/ }));
+    const run = (fake.invoke.mock.calls.find(([c]) => c === 'voice-beta:world-run')![1] as { run: string }).run;
+    page.unmount();
+    expect(fake.invoke).toHaveBeenCalledWith('voice-beta:world-stop', { run });
+    // Main remembered the stop and did not start the run (voice-beta/world.js).
+    await act(async () => started({ ok: false, code: 'stopped' }));
+    const count = loadPicks(new Date());
+    expect(count.manual).toBe(0);
+    expect(count.auto).toBe(0);
+    expect(count.failedAt).toBeUndefined();
   });
 
   it('closing the page with no brief running stops nothing', async () => {

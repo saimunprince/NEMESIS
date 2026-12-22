@@ -4,9 +4,9 @@ Jarvis (NEMESIS) includes or depends on the third-party software, models and dat
 
 This list covers third-party components only. Code and media ported from the commercial reference app are not third-party open-source material and are not covered by any licence listed here; see [SOURCE_PROVENANCE.md](SOURCE_PROVENANCE.md) and [LICENSING_AND_ATTRIBUTION.md](LICENSING_AND_ATTRIBUTION.md).
 
-Full licence texts are not reproduced in this file. A distributable build must ship the texts themselves (see "What a release must include" in LICENSING_AND_ATTRIBUTION.md).
+Full licence texts are not reproduced in this file, except freefall's MIT notice (section 3a), which the installer also ships. A distributable build must ship the texts themselves (see "What a release must include" in LICENSING_AND_ATTRIBUTION.md).
 
-Contents: 1 npm production tree, 2 Electron runtime and renderer bundle, 3 voice engine, 4 computer-control engine, 5 wake-word listener, 6 base interpreter, 7 native libraries inside Python wheels, 8 models and data, 9 fonts and media, 10 how this file is generated.
+Contents: 1 npm production tree, 2 Electron runtime and renderer bundle, 3 voice engine, 3a code adapted from freefall, 4 computer-control engine, 5 wake-word listener, 6 base interpreter, 7 native libraries inside Python wheels, 8 models and data, 9 fonts and media, 10 how this file is generated.
 
 
 ## 1. Electron main process (npm production dependency tree)
@@ -527,6 +527,36 @@ Source: `importlib.metadata` run with that environment's own interpreter (Licens
 | yarl | 1.25.1 | Apache-2.0 | https://github.com/aio-libs/yarl |
 
 Packages: 106 (100 on 2026-12-03; et_xmlfile, lxml, openpyxl, python-docx, python-pptx and xlsxwriter added 2026-12-09, versions read from that venv's metadata)
+
+## 3a. Code adapted from freefall (voice engine source, `jarvis-voice/`)
+
+Added 22 Dec 2026 (final QA item LIC-FREEFALL). Not a package: parts of the engine's own source are adapted from freefall, https://github.com/walidboulanouar/freefall, commit `67d3757`, MIT. The files are `jarvis_voice/action_checks.py`, `agent_service.py`, `hands.py`, `input_watch.py`, `key_gate.py`, `model_traits.py`, `vision/resolve.py` and the test data `tests/freefall_typed_cases.json`; each names freefall and the licence in its header (the test data in its `about` field). What was taken from where is in [SOURCE_PROVENANCE.md](SOURCE_PROVENANCE.md), the freefall update sections.
+
+The installer ships this notice as `resources/licenses/freefall-MIT.txt` (from `licenses/freefall-MIT.txt`, `electron-builder.yml` extraResources; `tests/node/licence-notices-shipped.test.js` keeps the three copies of the text equal). The full notice:
+
+```text
+MIT License
+
+Copyright (c) 2026 Freefall contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
 
 ## 4. Computer-control engine (computer-runtime/venv)
 

@@ -146,6 +146,36 @@ def is_stop_request(text: str) -> bool:
     return bool(_STOP_PHRASE.fullmatch(_plain(text)))
 
 
+# HS-08: forms the app's quick matcher (src/renderer/services/quickCommands.ts) misses, put in the
+# form it knows before the line is offered to it. Only two things are taken off, nothing is added:
+# the name and "please" around the command, in Latin and Bangla script ("জার্ভিস, প্লিজ ইউটিউব খোলো"
+# → "ইউটিউব খোলো"; the app's `\b` never matches after a Bangla word), and the "ta / টা" said after
+# the song word ("gaan ta thamao", "গানটা থামাও" → "gaan thamao", "গান থামাও"). The app still decides
+# whether the line is a quick command; the brain gets the line as it was said when it is not.
+_QUICK_SEP = r"[\s,!.।?]"
+_QUICK_LEAD = re.compile(
+    rf"^(?:(?:hey|ok|okay)\s+)?(?:jarvis|জার্ভিস)(?:{_QUICK_SEP}+|$)|^(?:please|plz|pls|প্লিজ)(?:{_QUICK_SEP}+|$)", re.IGNORECASE,
+)
+_QUICK_TAIL = re.compile(rf"(?:^|{_QUICK_SEP}+)(?:please|plz|pls|jarvis|প্লিজ|জার্ভিস){_QUICK_SEP}*$", re.IGNORECASE)
+_QUICK_SONG_TA = re.compile(
+    r"(?<![^\s,])(gaan|gan|song|music|track|video)\s+(?:ta|ti)(?=\s)|(?<![^\s,])(গান|মিউজিক|ভিডিও)\s*(?:টা|টি)(?=\s)", re.IGNORECASE,
+)
+
+
+def quick_line(text: Any) -> str:
+    """The line as it is offered to the app's quick-command matcher (HS-08); the line itself when
+    taking the name, "please" or the song's "ta / টা" off would leave nothing."""
+    line = _plain(text)
+    rest = line
+    for _ in range(4):
+        trimmed = _QUICK_TAIL.sub("", _QUICK_LEAD.sub("", rest, count=1)).strip()
+        if trimmed == rest:
+            break
+        rest = trimmed
+    rest = _QUICK_SONG_TA.sub(lambda m: m.group(1) or m.group(2), rest)
+    return rest if rest.strip() else line
+
+
 # Kaam ke dauran chhoti si "haan / theek / achha": ye hukm nahi, sirf sunne ka
 # ishara hai. Is par screen ka kaam nahi rukta.
 _NOD = (
@@ -501,7 +531,7 @@ class ClaudeAgentLLMService(LLMService):
         call = uuid.uuid4().hex[:16]
         host.emit("identity_quick", origin=origin, stretches=list(stretches) if stretches else None, call=call)
         try:
-            result = await asyncio.wait_for(self._bridge.call(QUICK_TOOL, {"line": line}), timeout=wait)
+            result = await asyncio.wait_for(self._bridge.call(QUICK_TOOL, {"line": quick_line(line)}), timeout=wait)
         except Exception as error:  # noqa: BLE001 — the brain answers instead
             logger.debug(f"Agent: quick command not checked — {type(error).__name__}: {error}")
             return False

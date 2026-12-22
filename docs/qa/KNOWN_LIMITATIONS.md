@@ -13,8 +13,10 @@ Each line says what the limit is and where the record is. "Not verified" means n
 5. **No automatic updates.** A customer stays on the version they installed until they run a newer installer by hand. The signed-update gate refuses every update until a release key exists.
 6. **Sign-in is required, with a Google account and internet**, before the main screen. While the Google sign-in app is in Testing mode only listed test users can sign in.
 7. **No built-in model.** The customer needs their own key (Gemini, Claude, OpenRouter, Groq) or a local Ollama.
-8. **Uninstall keeps the customer's data** (`%APPDATA%\jarvis`, `Documents\Jarvis Data`) and leaves scheduled reminders and the "start with Windows" entry behind (INS-03).
+8. **Uninstall keeps the customer's data** (`%APPDATA%\jarvis`, `Documents\Jarvis Data`). It used to leave the scheduled reminders and the "start with Windows" entry behind (INS-03). **Fixed (qa-followup):** the Windows uninstaller now removes the `\Jarvis\reminder-*` tasks and the start-with-Windows value on a real uninstall, not on an update (`build/installer.nsh`; test `tests/node/installer-uninstall.test.js`). On Linux a package removal cannot reach the user's folders; the cleanup commands are in `README.md`, "Uninstall". Not seen on a real uninstall (INS-01).
 9. **The Chrome extension is loaded by hand** in Chrome's developer mode; it is not in the Chrome Web Store.
+10. **The build could bundle a venv's Python** when a virtual environment was active on the build PC (INS-06). **Fixed (qa-followup):** the setup asks uv for its own CPython with venvs skipped, and the setup and `prepare-dist` refuse a folder that is part of a venv or has no standard library (test `tests/node/python-home.test.js`). No installer has been built with the fix yet (INS-01).
+11. **The computer-control runtime was installed from open version ranges** (INS-07), so a rebuild on another day could differ from what was tested. **Fixed (qa-followup):** `tools/setup-runtimes.js` installs the hashed lock `jarvis-computer/requirements.lock.txt` with `--require-hashes` and stops when the lock is out of date (test `tests/node/computer-runtime-lock.test.js`). The runtime was not rebuilt with it; the lock was checked against the installed runtime (same 46 packages and versions).
 
 ## 2. Operating systems
 
@@ -58,7 +60,7 @@ From [SECURITY_PRIVACY_AUDIT.md](SECURITY_PRIVACY_AUDIT.md), [HUMAN_SIMULATION_T
 7. **The default app menu is unchanged.** Its "Toggle Developer Tools" item does nothing in an installed build now, because DevTools are off there (QA-SEC-07).
 8. **Shutdown runs with no question in Full trust** (HS-09). **Typed PINs stay in the chat history file** in plain text (HS-11).
 9. **"Ways that worked"** (learned procedures) is off by default. The app has no switch for it yet (QA-INV-04).
-10. **The quick matcher misses some Bangla forms**, for example "gaan ta thamao" and "জার্ভিস, প্লিজ …" (HS-08). These lines go to the AI instead.
+10. **The quick matcher missed some Bangla forms**, for example "gaan ta thamao", "গানটা থামাও" and "জার্ভিস, প্লিজ ইউটিউব খোলো" (HS-08). **Fixed in the engine:** a spoken line, and a typed line that reaches the engine, now works as a quick command (tests `test_hs08_*` in `jarvis-voice/tests/test_quick_commands.py`). Still open: the app's own matcher does not know these forms, so with the engine not running a typed line goes to the AI.
 
 ## 4. Behaviour limits
 
@@ -69,13 +71,13 @@ From [SECURITY_PRIVACY_AUDIT.md](SECURITY_PRIVACY_AUDIT.md), [HUMAN_SIMULATION_T
 5. **The English offline voice (Piper Lessac) may not be sold** under its data terms; it must be replaced before a paid build (LIC-05).
 6. **Memory use at rest is 375-570 MB**, above the 350 MB goal. **CPU use is about 2.4-6.8 % of the PC while the orb is on screen**, by the owner's rule that the orb always moves (PERFORMANCE_REPORT PS-06).
 7. **Chat history has no size limit**, and every turn rewrites the whole file (PS-02). A damaged memory database switches memory off safely, but the app has no way to restore a backup (PS-03).
-8. **Leaving the World page early does not cancel that day's automatic brief** (UI-03).
+8. **Leaving the World page early did not cancel that day's automatic brief** (UI-03). **Fixed (qa-followup):** a stop that comes while the brief is still starting is remembered and the brief never starts; it is not counted as the day's try or as a failure (tests `tests/node/world-stop-early.test.js` and "UI-03: a brief closed before main started it is neither a try nor a failure" in `world.test.tsx`). Not re-checked in a live run.
 9. **Opening Settings > Phone starts the phone page server** on the local network (UI-04).
 
 ## 5. Release and legal
 
 1. The project is private; nothing may be released (owner decision, 19 Dec 2026).
 2. Reference-derived code and media are still in the product (LICENSE_AND_DISTRIBUTION_AUDIT P-2).
-3. No licence texts or notices are in the installer (LIC-03).
+3. No licence texts or notices are in the installer (LIC-03), except one: freefall's MIT notice now ships as `resources/licenses/freefall-MIT.txt` (LIC-FREEFALL, **fixed in qa-followup**; test `tests/node/licence-notices-shipped.test.js`).
 4. The name "Jarvis" needs a trademark lawyer's view before any sale (audit section 6).
 5. There is no privacy policy, terms of service or EULA yet (release checklist D1, D2, L4).

@@ -21,6 +21,11 @@ for (const need of ['voice-runtime/venv', 'computer-runtime/venv', 'wake-runtime
 }
 // Resolved only now: on a tree without the runtime this would throw before the message above.
 const src = fs.realpathSync(path.join(ROOT, 'python-runtime', 'python'));
+// INS-06: a link to a venv's Scripts folder passes the check above (it has a python.exe too) but is no Python
+// to ship: it has no standard library and its pyvenv.cfg points at this PC's interpreter.
+const { pythonHomeProblem } = require('./python-home');
+const linked = pythonHomeProblem(src, { win });
+if (linked) { console.error(`python-runtime/python: ${linked}. Run "node tools/setup-runtimes.js python" with no venv active.`); process.exit(1); }
 
 if (win) {
   fs.mkdirSync(dest, { recursive: true });
@@ -34,5 +39,6 @@ if (win) {
   fs.mkdirSync(path.dirname(dest), { recursive: true });
   fs.cpSync(src, dest, { recursive: true, verbatimSymlinks: true, filter: (from) => path.basename(from) !== '__pycache__' });
 }
-if (!fs.existsSync(path.join(dest, interpreter))) { console.error(`staged ${interpreter} missing`); process.exit(1); }
+const staged = pythonHomeProblem(dest, { win });
+if (staged) { console.error(`staged python: ${staged}`); process.exit(1); }
 console.log('staged', dest);

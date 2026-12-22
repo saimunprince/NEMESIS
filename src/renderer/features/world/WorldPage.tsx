@@ -97,6 +97,8 @@ function BriefColumn({ ipc, onTalk, onAsk }: { ipc: IpcClient; onTalk: () => voi
     starting.current = false;
     // Stopped while it was still starting: that stop came before main knew the run, so say it again.
     if (res.ok && wanted.current !== id) void ipc.invoke('voice-beta:world-stop', { run: id });
+    // Stopped before main started it (UI-03): neither a try nor a failure, so today's automatic brief is still due.
+    if (!res.ok && res.code === 'stopped') return;
     // A run that started is counted; one that could not start is only remembered as a failure.
     bump((c) => (res.ok ? { ...c, [by]: c[by] + 1, failedAt: undefined } : { ...c, failedAt: Date.now() }));
     if (!res.ok) {

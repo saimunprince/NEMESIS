@@ -45,6 +45,24 @@ class WorldPart {
     const promptText = typeof prompt === 'string' ? prompt.trim() : '';
     if (!WORK_ID.test(runId) || !systemText || !promptText) return { ok: false, code: 'bad_request' };
     if (systemText.length > MAX_WORLD_SYSTEM_CHARS) return { ok: false, code: 'bad_request', message: 'system prompt too long' };
+    // UI-03: a stop that comes while this run is still starting (the engine is waking up) is
+    // remembered here, and the run then never reaches the engine.
+    const starting = this._worldStartingRuns();
+    starting.set(runId, false);
+    try {
+      return await this._worldRunStart(runId, systemText, promptText, starting);
+    } finally {
+      starting.delete(runId);
+    }
+  }
+
+  /** Runs between worldRun's call and the engine's answer: run id -> stop asked (UI-03). */
+  _worldStartingRuns() {
+    if (!(this._worldStarting instanceof Map)) this._worldStarting = new Map();
+    return this._worldStarting;
+  }
+
+  async _worldRunStart(runId, systemText, promptText, starting) {
     const config = this._read();
     const route = this._workRoute(config);
     // Har nakaami log mein (jarvis_main.log): panel sirf "na ho saka" dikhata hai, wajah yahan.
@@ -53,6 +71,10 @@ class WorldPart {
       if (held) console.log(held);
       else console.warn(`[VoiceBeta] world brief could not start: ${code}${message ? ` — ${String(message).slice(0, 200)}` : ''}`);
       return { ok: false, code, ...(message ? { message } : null) };
+    };
+    const stoppedEarly = () => {
+      console.log('[VoiceBeta] world brief stopped before it started');
+      return { ok: false, code: 'stopped' };
     };
     if (!route.ok) return refuse(route.code);
     this._cancelIdleStop();
@@ -75,6 +97,8 @@ class WorldPart {
       // Yaadash ka folder renderer se nahi: seedha FileMemoryService ka is waqt ka account
       // folder (sign out / yaadash band = khali, aur dimagh ko file tools milte hi nahi).
       const memoryDir = this._worldMemoryDir();
+      // Stopped while the engine was waking up: nobody wants this brief any more.
+      if (starting.get(runId)) return stoppedEarly();
       // Jawab se pehle hi yaad: engine ki pehli khabar (stdout) is jawab se pehle bhi aa sakti hai.
       this._worldRuns.add(runId);
       const res = await this._request('POST', '/world/run', {
@@ -91,6 +115,8 @@ class WorldPart {
       }
       const via = route.mode === 'cloud' ? 'cloud' : route.provider;
       console.log(`[VoiceBeta] world brief started — route ${via}, memory folder ${res.data.memory ? 'found' : 'not found'}`);
+      // A stop that came while the engine was taking the run may have reached it first: say it again.
+      if (starting.get(runId)) await this._worldStopEngine(runId);
       return { ok: true, run: runId, route: via, memory: Boolean(res.data.memory) };
     } catch (err) {
       this._worldRuns.delete(runId);
@@ -135,6 +161,15 @@ class WorldPart {
   async worldStop({ run } = {}) {
     const runId = String(run || '');
     if (!WORK_ID.test(runId)) return { ok: false, code: 'bad_request' };
+    // Still starting (UI-03): remember the stop, so worldRun does not start it.
+    const starting = this._worldStartingRuns();
+    const early = starting.has(runId) && !this._worldRuns.has(runId);
+    if (starting.has(runId)) starting.set(runId, true);
+    if (early) return { ok: true, stopped: true };
+    return this._worldStopEngine(runId);
+  }
+
+  async _worldStopEngine(runId) {
     if (!this.child || this.state !== 'ready') return { ok: true, stopped: false };
     try {
       const res = await this._request('POST', '/world/stop', { run: runId });

@@ -95,6 +95,32 @@ class QuickCommandTests(ServiceCase):
         await self.spin()
         self.assertEqual(self.brain.said, ["volume up"])
 
+    async def test_hs08_bangla_forms_reach_the_app_in_the_form_its_matcher_knows(self) -> None:
+        # Human-simulation rows B05 and D14: the app's matcher knows "gaan thamao" and "ইউটিউব খোলো"
+        # but not these; the brain must not get them, and the reply is the app's.
+        cases = {
+            "gaan ta thamao": "gaan thamao",
+            "গানটা থামাও": "গান থামাও",
+            "জার্ভিস, প্লিজ ইউটিউব খোলো": "ইউটিউব খোলো",
+        }
+        for heard, offered in cases.items():
+            with self.subTest(heard=heard):
+                bridge = QuickBridge({offered: {"ok": True, "text": "Done."}})
+                await self.make(bridge=bridge)
+                await self.hear(heard)
+                await self.spin()
+                self.assertEqual(bridge.calls, [("quick_command", {"line": offered})])
+                self.assertEqual(self.brain.said, [])
+                self.assertEqual([f.text for f in self.pushed_of(LLMTextFrame)], ["Done."])
+
+    async def test_hs08_a_line_that_is_not_quick_reaches_the_brain_as_it_was_said(self) -> None:
+        bridge = QuickBridge()
+        await self.make(bridge=bridge)
+        await self.hear("জার্ভিস, প্লিজ গানটা কার?")
+        await self.spin()
+        self.assertEqual(bridge.calls, [("quick_command", {"line": "গান কার?"})])
+        self.assertEqual(self.brain.said, ["জার্ভিস, প্লিজ গানটা কার?"])
+
     async def test_during_screen_work_the_line_steers_that_work(self) -> None:
         bridge = QuickBridge({"stop": {"ok": True, "text": "x"}})
         await self.make(bridge=bridge)
@@ -102,6 +128,35 @@ class QuickCommandTests(ServiceCase):
         await self.hear("stop")
         await self.spin()
         self.assertEqual(bridge.calls, [])
+
+
+class QuickLineTests(unittest.TestCase):
+    """HS-08: what `quick_line` takes off, and what it leaves alone."""
+
+    def test_hs08_name_please_and_the_songs_ta_are_taken_off(self) -> None:
+        from jarvis_voice.agent_service import quick_line
+
+        cases = {
+            "gaan ta thamao": "gaan thamao",
+            "Gaan ta bondho koro": "Gaan bondho koro",
+            "গানটা থামাও": "গান থামাও",
+            "গান টা থামাও": "গান থামাও",
+            "জার্ভিস, প্লিজ ইউটিউব খোলো": "ইউটিউব খোলো",
+            "জার্ভিস ইউটিউব খোলো প্লিজ": "ইউটিউব খোলো",
+            "প্লিজ, গানটা থামাও জার্ভিস": "গান থামাও",
+            "Jarvis, please open youtube": "open youtube",
+            "hey jarvis volume up please": "volume up",
+        }
+        for heard, offered in cases.items():
+            with self.subTest(heard=heard):
+                self.assertEqual(quick_line(heard), offered)
+
+    def test_hs08_other_lines_are_left_as_they_were(self) -> None:
+        from jarvis_voice.agent_service import quick_line
+
+        for line in ("volume up", "please", "জার্ভিস", "Jarvis", "gaan ta", "tata gaan", "jarvisbot open", "ভিডিওটা", "next song", "agaan ta thamao"):
+            with self.subTest(line=line):
+                self.assertEqual(quick_line(line), line)
 
 
 if __name__ == "__main__":

@@ -69,6 +69,10 @@ extraResources:
     filter: ["**/*", "!venv/bin/python*"]
   - from: release/stage/python-runtime
     to: python-runtime
+  # Licence notices that must travel with the product (LIC-FREEFALL; the full collection step is
+  # LIC-03, still open): resources/licenses/. tests/node/licence-notices-shipped.test.js checks it.
+  - from: licenses
+    to: licenses
 win:
   target:
     - target: nsis
@@ -157,3 +161,6 @@ nsis:
   shortcutName: ${productName}
   uninstallDisplayName: ${productName}
   deleteAppDataOnUninstall: false
+  # INS-03: customUnInstall removes the \Jarvis\reminder-* scheduled tasks and the start-with-Windows
+  # value on a real uninstall (not on an update). tests/node/installer-uninstall.test.js.
+  include: build/installer.nsh

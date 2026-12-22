@@ -30,8 +30,9 @@
  *
  * Install from a lock (both): uv pip install --no-deps --require-hashes -r <lock>
  * (--no-deps because each lock is already the whole set; --require-hashes refuses any file whose
- * hash is not in the lock.) tools/setup-runtimes.js does not read the locks yet: that file belongs to
- * the cross-platform stream, see docs/PRODUCTION_READINESS.md "Remediation wave, 19 Dec 2026".
+ * hash is not in the lock.) tools/setup-runtimes.js installs the computer runtime from its lock this
+ * way, and stops when `staleLocks()` says the lock no longer matches its inputs (INS-07). The voice
+ * runtime is still installed from jarvis-voice/requirements.txt, which holds the same exact pins.
  */
 const { spawnSync } = require('child_process');
 const fs = require('fs');

@@ -467,3 +467,10 @@ No new dependency and nothing new in the installer. The new engine code uses onl
 - **Size:** about 2.7 MB on disk for all of it, of which about 2.1 MB is the prebuilds of every system (about 230 KB for Windows x64 alone). The SBOM records packages and licences, not sizes; this line is the size record the plan asks for.
 - **The board sketch** (`hardware/arduino/jarvis_board/jarvis_board.ino`) is written for this project. It uses only the Arduino core that the user's Arduino IDE compiles it with (the Arduino AVR core is LGPL-2.1; the sketch is not shipped inside the app, the user flashes it on their own board) and no third-party library: the DHT22 is read by the sketch's own code, not the Adafruit DHT library. Firmata is not used (plan A1).
 - **Release effect:** none; the project stays private (decision of 19 Dec 2026).
+
+## Update, 22 Dec 2026: freefall's MIT notice ships (final QA item LIC-FREEFALL)
+
+- **What:** parts of seven engine files and one test-data file are adapted from freefall (https://github.com/walidboulanouar/freefall, commit `67d3757`, MIT, Copyright (c) 2026 Freefall contributors); the list and what was taken are in `SOURCE_PROVENANCE.md`, the freefall update sections. The files carried the attribution line, but the full MIT text was only in `SOURCE_PROVENANCE.md`, which does not ship.
+- **Now:** the full notice is in `licenses/freefall-MIT.txt`, which `electron-builder.yml` copies into the installer as `resources/licenses/freefall-MIT.txt` (every target: NSIS, deb, tar.gz, pacman, dmg), and in `THIRD_PARTY_NOTICES.md` section 3a. `tests/node/licence-notices-shipped.test.js` checks that the folder is in `extraResources`, that the three copies of the text match, and that every engine file with the freefall attribution line is named in the shipped notice.
+- **This is the first file of the `licenses/` folder** asked for in section 6 ("What a release must include"). The collection step for every other licence (LIC-03) is still open.
+- **Release effect:** none; the project stays private (decision of 19 Dec 2026). No installer was built to see the file in place.

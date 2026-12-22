@@ -1216,6 +1216,8 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
+Shipped notice (final QA item LIC-FREEFALL, 22 Dec 2026): the same text is in `licenses/freefall-MIT.txt`, which the installer carries as `resources/licenses/freefall-MIT.txt`, and in `THIRD_PARTY_NOTICES.md` section 3a. Checked on 22 Dec 2026: the text above is the standard MIT text word for word apart from the copyright line (compared with the MIT `LICENSE` of `undici` in `node_modules`); it was not compared again with freefall's own `LICENSE` file, because that would need a download. The files with the attribution line are the seven Python files and the test data listed in the update sections here; `tests/node/licence-notices-shipped.test.js` keeps the shipped notice's file list equal to them.
+
 ## Update, 22 Dec 2026: freefall ports F1, F2, F3 and F5 (branch `freefall-f1`, not committed)
 
 Source and licence as in the section above (freefall, commit `67d3757`, MIT; the full notice is under "freefall licence notice (MIT)"). The repository was read only; nothing from it was run, imported or installed.
