@@ -131,7 +131,11 @@ test('I1: the card is off by default, and on it carries pins, facts, open promis
   assert.doesNotMatch(same.text, /Chattogram/);
 
   svc.setPaused(true);
-  assert.equal(svc.brainCard({}).ok, false, 'paused memory gives no card');
+  // Paused (main, a4c8e78): the card carries only the notice that memory is paused, so the brain
+  // does not try to save and then report a failure; nothing from memory is read.
+  const paused = svc.brainCard({});
+  assert.match(paused.text, /MEMORY IS PAUSED/, 'paused memory: the card says so');
+  assert.doesNotMatch(paused.text, /Chattogram|Bangla|invoice/, 'paused memory: nothing from memory is read');
 });
 
 test('I1: a card over the cap says so and never cuts a line; pins stay', (t) => {
