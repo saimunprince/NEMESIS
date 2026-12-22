@@ -46,6 +46,11 @@ MEMORY_SAVE_TOOLS = {
     "mcp__jarvis__follow_up": "what",  # an open promise is a line on the card too
     "mcp__memory__memory_remember": "text",  # the Classic work desk's save into the same store (app_memory.py)
 }
+# HS-02: lean mode's own tools (lean.py, server "lean"). `open` starts an app or opens a page in the user's own
+# browser (full mode's launch_app / Start-Process ask after outside content, so this does too); `remember` writes
+# a lasting line into MEMORY.md, which every later conversation reads (a gated prompt file in full mode).
+LEAN_OPEN_TOOL = "mcp__lean__open"
+LEAN_REMEMBER_TOOL = "mcp__lean__remember"
 # Tools that put file contents into the conversation.
 FILE_READ_TOOLS = frozenset({"Read", "Grep", "NotebookRead"})
 
@@ -166,7 +171,13 @@ _SHELL_FETCH = re.compile(
     r"|\b(?:downloadstring|downloaddata|openread)\s*\("
     r"|\burlopen\s*\(|\brequests\.(?:get|post|put|request)\s*\(|\bhttpx\.(?:get|post|stream)\s*\("
     r"|\bfetch\s*\(\s*['\"]https?:"
-    r"|\bgh(?:\.exe)?\s+(?:api|issue\s+view|pr\s+view|release\s+view|gist\s+view|search)\b",
+    r"|\bgh(?:\.exe)?\s+(?:api|issue\s+view|pr\s+view|release\s+view|gist\s+view|search|repo\s+(?:clone|view|sync))\b"
+    # QA-SEC-01: a repository from elsewhere. Its files, and what the remote prints ("remote: ..."), are
+    # someone else's words. Git's own options may come first (`git -C <folder> pull`, `git -c k=v fetch`).
+    r"|(?<![\w-])git(?:\.exe)?(?:\s+(?:-[cC]\s+(?:\"[^\"]*\"|'[^']*'|\S+)|--(?:git-dir|work-tree)(?:=|\s+)\S+|-\S+))*"
+    r"\s+(?:clone|pull|fetch|submodule\s+(?:update|add|sync)|remote\s+update)(?![\w-])"
+    r"|(?<![\w-])svn(?:\.exe)?\s+(?:checkout|co|export|update|up)(?![\w-])"
+    r"|(?<![\w-])hg(?:\.exe)?\s+(?:clone|pull)(?![\w-])",
     re.I,
 )
 _URL_HOST = re.compile(r"https?://(?:[^\s/@'\"]*@)?(\[[0-9a-f:]+\]|[^\s/:'\"`)]+)", re.I)
@@ -181,13 +192,16 @@ _SHELL_READER = re.compile(
 SUMMARY_LIMIT = 240
 
 
+# Windows takes both separators; elsewhere a backslash is an ordinary character in a name.
+_BOTH_SEPARATORS = os.name == "nt"
+
+
 def _norm(path: Any) -> str:
     text = str(path or "").strip().strip("\"'")
     if not text:
         return ""
     text = os.path.expandvars(os.path.expanduser(text))
-    # Windows takes both separators; elsewhere a backslash is an ordinary character in a name.
-    return text.replace("/", "\\") if os.name == "nt" else text
+    return text.replace("/", "\\") if _BOTH_SEPARATORS else text
 
 
 def from_outside(path: Any) -> bool:
@@ -214,17 +228,113 @@ def shell_source(command: Any) -> str:
     return ""
 
 
-def source(name: str, args: Mapping[str, Any] | None = None) -> str:
-    """What untrusted content this tool call brings into the turn, in plain words — "" when none."""
+# QA-SEC-01: the folder a repository from elsewhere was put in. Its files came from outside, like a file in
+# Downloads, in later turns too: agent_gate.py keeps these folders for the session (FETCHED_KEPT at most).
+FETCHED_KEPT = 50  # a first value, not measured
+_CLONE_VERB = re.compile(
+    r"(?<![\w-])(?P<tool>git|gh|svn|hg)(?:\.exe)?\b(?P<pre>[^\n;|&]*?)\s(?P<verb>clone|checkout|co|pull|fetch)(?![\w-])"
+    r"(?P<rest>[^\n;|&]*)",
+    re.I,
+)
+# Clone options that take the next word as their value (git and gh's `-- <git flags>`).
+_OPTION_WITH_VALUE = frozenset({
+    "-b", "--branch", "-o", "--origin", "--depth", "-c", "--config", "-j", "--jobs", "--reference",
+    "--reference-if-able", "--separate-git-dir", "-u", "--upload-pack", "--template", "--filter",
+    "--shallow-since", "--shallow-exclude", "--bundle-uri", "-r", "--revision", "--username", "--password",
+})
+
+
+def _words(text: str) -> list[str]:
+    return [w.strip("\"'") for w in re.findall(r"\"[^\"]*\"|'[^']*'|\S+", text)]
+
+
+def _repo_name(repo: str) -> str:
+    tail = re.split(r"[\\/:]", repo.rstrip("\\/"))[-1]
+    return tail[:-4] if tail.lower().endswith(".git") else tail
+
+
+def fetched_folders(command: Any, cwd: str = "") -> list[str]:
+    """The folders this shell command fills with files from elsewhere (a clone's target, `git -C <folder>
+    pull`), as absolute paths. Judged from the words: a folder named only by an earlier `cd` is not seen."""
+    text = str(command or "")
+    if not shell_source(text):
+        return []
+    out: list[str] = []
+    for match in _CLONE_VERB.finditer(text):
+        tool, verb = match["tool"].lower(), match["verb"].lower()
+        pre, rest = _words(match["pre"]), _words(match["rest"])
+        folder = ""
+        if verb in ("clone", "checkout", "co"):
+            if tool == "gh" and (not pre or pre[-1].lower() != "repo"):
+                continue
+            if tool == "git" and verb != "clone":
+                continue
+            plain: list[str] = []
+            skip = False
+            for word in rest:
+                if word == "--":
+                    if tool == "gh":
+                        break  # what follows are git's own flags
+                    continue
+                if skip:
+                    skip = False
+                    continue
+                if word.startswith("-"):
+                    skip = word.lower() in _OPTION_WITH_VALUE
+                    continue
+                plain.append(word)
+            if not plain:
+                continue
+            folder = plain[1] if len(plain) > 1 else _repo_name(plain[0])
+        elif tool == "git":
+            # `git -C <folder> pull`. A bare `git pull` runs in the shell's current folder, which the words
+            # do not name (the turn itself is still marked by shell_source).
+            for index, word in enumerate(pre[:-1]):
+                if word == "-C":
+                    folder = pre[index + 1]
+        if not folder:
+            continue
+        folder = _norm(folder)
+        if cwd and not os.path.isabs(folder):
+            folder = os.path.join(_norm(cwd), folder)
+        folder = os.path.normpath(folder)
+        if folder not in out:
+            out.append(folder)
+    return out
+
+
+def _in_fetched(target: Any, fetched: Iterable[str]) -> bool:
+    path = _norm(target)
+    return bool(path) and any(_reaches(path, folder) for folder in fetched if folder)
+
+
+def _names_fetched(command: str, fetched: Iterable[str]) -> bool:
+    """A shell command that reads a file and names one of the fetched folders."""
+    folders = [f for f in fetched if f]
+    if not folders or not _SHELL_READER.search(command):
+        return False
+    text = command.replace("/", "\\").lower() if _BOTH_SEPARATORS else command.lower()
+    return any(folder.lower().rstrip("\\/") in text for folder in folders)
+
+
+def source(name: str, args: Mapping[str, Any] | None = None, fetched: Iterable[str] = ()) -> str:
+    """What untrusted content this tool call brings into the turn, in plain words — "" when none.
+
+    `fetched`: folders a repository from elsewhere was put in this session (fetched_folders);
+    reading a file there is reading a downloaded file."""
     name = str(name or "")
     args = args or {}
+    fetched = list(fetched or ())
     if name in _BUILTIN:
         return _BUILTIN[name]
     if name in SHELL_TOOLS:
-        return shell_source(args.get("command"))
+        found = shell_source(args.get("command"))
+        if not found and _names_fetched(str(args.get("command") or ""), fetched):
+            return DOWNLOADED_FILE
+        return found
     if name in FILE_READ_TOOLS:
         target = args.get("file_path") or args.get("notebook_path") or args.get("path") or ""
-        return DOWNLOADED_FILE if from_outside(target) else ""
+        return DOWNLOADED_FILE if from_outside(target) or _in_fetched(target, fetched) else ""
     if name in _MCP_TOOLS:
         return _MCP_TOOLS[name]
     if name == SELF_STATE_TOOL:
@@ -329,6 +439,13 @@ def gated_action(
         value = args.get("value")
         shown = _clip("(no value given)" if value is None else str(value), 16)
         return f"set pin {_clip(args.get('pin'), 8) or '(no pin given)'} to {shown} on {board}"
+    if name == LEAN_OPEN_TOOL:
+        if names and names <= {SCREEN}:
+            return ""  # the same "screen alone" rule as launch_app (windows_tools.py)
+        return f"open {_clip(args.get('target') or '(nothing given)', SUMMARY_LIMIT)}"
+    if name == LEAN_REMEMBER_TOOL:
+        shown = _clip(args.get("fact") or "(nothing given)", SUMMARY_LIMIT)
+        return f"save this to memory, where every later conversation reads it: {shown}"
     if memory_card and name in MEMORY_SAVE_TOOLS:
         if name.endswith("follow_up") and args.get("done") is True:
             return ""

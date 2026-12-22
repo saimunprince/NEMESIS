@@ -1770,6 +1770,8 @@ export interface EventMap {
   'self:event': { type: 'changed'; what: import('../services/selfAwareness').SelfRecordKind };
   'routines:event': import('../services/routines').RoutineEvent;
   // The floating window (features/presence, electron/services/desktop-presence.js).
+  /** The whole-PC push-to-talk key (electron/services/push-to-talk.js `_emit`), sent to the main window only. */
+  'ptt:event': { type?: string; at?: number };
   'presence:host-config': { frames?: boolean };
   'presence:command': { type: string; state?: 'down' | 'up'; held?: number; mode?: string; lane?: string };
   'presence:snapshot': import('../features/presence/protocol').PresenceSnapshot;

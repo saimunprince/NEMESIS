@@ -429,7 +429,16 @@ class ToolGateMixin:
 
     def _note_taint(self, name: str, args: dict[str, Any]) -> None:
         """Taint gate: this allowed call brings untrusted content into the turn (its result comes back anyway)."""
-        found = taint.source(name, args)
+        # QA-SEC-01: folders a repository from elsewhere was put in this session; their files came from outside.
+        fetched = getattr(self, "_fetched_dirs", None)
+        if fetched is None:
+            fetched = self._fetched_dirs = []
+        found = taint.source(name, args, fetched)
+        if name in taint.SHELL_TOOLS and found:
+            for folder in taint.fetched_folders(args.get("command"), str(getattr(self._config, "cwd", "") or "")):
+                if folder not in fetched:
+                    fetched.append(folder)
+            del fetched[: max(0, len(fetched) - taint.FETCHED_KEPT)]
         if not found:
             # Plan R19: a note clipped from the web, read with the file tools, is web content (notes.py).
             from jarvis_voice import notes

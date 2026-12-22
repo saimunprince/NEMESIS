@@ -34,6 +34,9 @@ FETCHES = [
     "https example.com/status",
     "lynx -dump https://example.com",
     "curl http://localhost:8080/health; curl https://example.com/x",
+    # QA-SEC-01 (final QA, 22 Dec 2026): a repository from elsewhere is someone else's text too.
+    "git clone https://github.com/someone/project.git",
+    "git pull",
 ]
 
 DOWNLOADED = [
@@ -56,8 +59,7 @@ DOWNLOADED = [
 LOCAL = [
     "Get-ChildItem C:\\work",
     "git status",
-    "git clone https://github.com/someone/project.git",
-    "git pull",
+    "git clone http://localhost:3000/me/project.git",
     "npm install",
     "pip install requests",
     "Start-Process https://example.com",

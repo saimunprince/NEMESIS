@@ -117,6 +117,9 @@ _SOFT = r"(?:please|plz|bas|ok|okay|arey|are|ei|ektu|ekhon|ekhoni|now|jarvis|এ
 _STOP = (
     r"stop(?:\s+(?:it|that|now|everything))?|cancel(?:\s+(?:it|that|everything))?|never\s*mind|abort|halt"
     r"|(?:stop|cancel)\s+kor(?:o|un|en)"
+    # HS-04: "… kore dao / kore din" (do it, stop it) and "thamiye dao" (make it stop), Latin and Bangla script.
+    r"|(?:bondho?|bondo|bandh|stop|cancel)\s+kore\s+d(?:ao|aw|in|en|e)|tham(?:iy|i)e\s+d(?:ao|aw|in|en|e)"
+    r"|(?:বন্ধ|স্টপ|ক্যানসেল|ক্যান্সেল)\s*করে\s*দ(?:াও|িন|েন|ে)|থামিয়ে\s*দ(?:াও|িন|েন|ে)"
     r"|tham(?:o|un|en)?(?:\s+to)?|theme\s+ja(?:o|n)?|bondho?\s+kor(?:o|un|en)?|ba{1,2}d\s+d(?:ao|in|e)|thak(?:\s+thak)?"
     r"|ch{1,2}ere\s+d(?:ao|in|e)|dara(?:o|n)?"
     r"|ruk(?:o|\s+ja(?:o|iye)?)|bas\s+kar(?:o|iye)?"

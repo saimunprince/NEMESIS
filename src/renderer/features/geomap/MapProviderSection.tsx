@@ -3,6 +3,7 @@ import type { IpcClient } from '../../services/ipc';
 import { forgetGeo, geoStatus, onGeoEvent, setGeoProvider, setGeoRouting, testGeo, testGeoRouting, type GeoFail, type GeoStatus } from '../../services/geo';
 import { t, type MessageKey } from '../../i18n';
 import { LoadError, Loading, SaveStatus, Section, useSaveState } from '../settings/ui';
+import { Select } from '../../components/Select';
 
 const failText = (res: GeoFail): string => {
   if (res.code === 'not_configured' && res.reason) return t(`geo.reason.${res.reason}` as MessageKey);
@@ -124,10 +125,7 @@ export function MapProviderSection({ ipc }: { ipc: IpcClient }) {
           </p>
           <form className="nx-set-form" onSubmit={(e) => void save(e)} noValidate>
             <label className="nx-set-label" htmlFor="nx-geo-provider">{t('geo.set.provider')}</label>
-            <select id="nx-geo-provider" className="nx-input" value={provider} onChange={(e) => setProvider(e.target.value)}>
-              <option value="">{t('geo.set.none')}</option>
-              {state.providers.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-            </select>
+            <Select id="nx-geo-provider" value={provider} onChange={setProvider} options={[{ value: '', label: t('geo.set.none') }, ...state.providers.map((p) => ({ value: p.id, label: p.name }))]} />
             {chosen?.needsKey && (
               <>
                 <label className="nx-set-label" htmlFor="nx-geo-key">{t('geo.set.key')}</label>
@@ -165,10 +163,7 @@ export function MapProviderSection({ ipc }: { ipc: IpcClient }) {
           </p>
           <form className="nx-set-form" onSubmit={(e) => void saveRouting(e)} noValidate>
             <label className="nx-set-label" htmlFor="nx-geo-router">{t('geo.set.routingProvider')}</label>
-            <select id="nx-geo-router" className="nx-input" value={router} onChange={(e) => setRouter(e.target.value)}>
-              <option value="">{t('geo.set.routingNone')}</option>
-              {routing.providers.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-            </select>
+            <Select id="nx-geo-router" value={router} onChange={setRouter} options={[{ value: '', label: t('geo.set.routingNone') }, ...routing.providers.map((p) => ({ value: p.id, label: p.name }))]} />
             {chosenRouter?.needsKey && (
               <>
                 <label className="nx-set-label" htmlFor="nx-geo-route-key">{t('geo.set.routingKey')}</label>

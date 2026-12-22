@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useReducer, useRef, useState } from 'rea
 import type { IpcClient } from '../../services/ipc';
 import type { VoiceConfig } from '../../types/ipc';
 import { language, setLanguage, t, uiLanguageFor, type MessageKey, type UiLanguage } from '../../i18n';
+import { assistantName } from '../../i18n/name';
 import { Icon } from '../../components/Icon';
 import { keepTabInside, useFocusRescue } from '../../components/focusTrap';
 import { MicCheck } from './MicCheck';
@@ -181,7 +182,7 @@ export function Onboarding({ ipc, rerun, onDone, onOpenSettings, settingsRound =
           <i />
           <i />
         </span>
-        <span className="nx-onb-word">JARVIS</span>
+        <span className="nx-onb-word">{assistantName().toUpperCase()}</span>
         <span className="nx-micro nx-onb-count">
           {String(index + 1).padStart(2, '0')} / {String(STEPS.length).padStart(2, '0')}
         </span>

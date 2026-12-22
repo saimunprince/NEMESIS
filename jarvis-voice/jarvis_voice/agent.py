@@ -990,7 +990,7 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
             learned = await asyncio.to_thread(lessons.note_for, text, self._lessons_seen())
             if learned:
                 query = f"{query}\n\n{learned}"
-            # Ways that worked on this machine before (procedures.py; JARVIS_LEARN / the same switch).
+            # Ways that worked on this machine before (procedures.py; its own switch, off by default: QA-INV-04).
             log = procedures.TurnLog(line=text)
             ways = await asyncio.to_thread(procedures.note_for, text, log)
             self._proc_log = log if log.on else None

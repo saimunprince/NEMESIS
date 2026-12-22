@@ -1,12 +1,22 @@
-# Feature inventory (final QA mission, discovery)
+# Feature inventory (final QA mission, phases 1-2)
 
-Status: discovery only. **No application code was changed, nothing was deleted, nothing was committed.**
+Status: refreshed on 22 Dec 2026. **No application code was changed, nothing was deleted, nothing was committed.**
 
-- Branch / commit read: worktree `NEMESIS-remediation`, branch `qa`, at `origin/main` `6507845` (19 Dec 2026).
-- **Not on this branch yet:** desktop-agent wave 2 (worktree `NEMESIS-desktop`) and the Roamies work
-  (worktree `NEMESIS-roamies`). They are still being built and will merge later. Every row below describes
-  this branch only. See the last section.
-- Readers: engineers and the owner.
+- Read at: worktree `NEMESIS-qa`, branch `final-qa`, from `main` `123d69d` (22 Dec 2026).
+- The first version (19 Dec 2026) read `6507845`. Since then 128 commits merged (844 files): desktop agent
+  wave 2 and free drawing, Roamies R1-R19, Arduino boards, self-awareness waves A and B, intelligence I1-I10,
+  freefall F1, agent evaluation, the workspace plan (hub, Jarvis Browser, map, task coordination), and
+  smaller work (Console, Problems, Approvals mode, learned ways, Linux screen hands).
+- **What is new in this refresh:** section 0 (what changed in the 19 Dec rows), section 7 (every merged
+  feature, with where its UI is, the code, the tests, the default and the status), section 8 (all
+  default-off switches in one list) and section 9 (UI elements that lead nowhere or pretend, re-checked).
+- Sections 1 to 6 are the 19 Dec rows. They were **not** re-read line by line; the rows that the merges
+  changed are corrected in section 0, which wins where the two disagree.
+- Readers: the owner first (plain words), engineers second (file names).
+- Evidence for every scan: `docs/qa/TEST_EVIDENCE/inventory-scans-2026-12-22.md`.
+
+**Nothing in this document was run by hand.** "Works" always means "the code path was read and automated
+tests exist". No row is Verified. No OS is claimed as supported by this document.
 
 ## How to read this
 
@@ -40,7 +50,43 @@ each area looked at its own side (for example the wake word, emergency stop, loc
 are kept per area on purpose.
 
 <!-- SUMMARY:START -->
-## Summary
+## Summary (22 Dec 2026)
+
+**For the owner, in five lines.**
+
+1. Section 7 has 76 rows: 75 features added since 19 Dec, plus the old computer sidecar row listed again.
+   37 are behind a switch that is off (or log-only) by default, 34 are always on (2 of them only partly
+   work), 2 need an outside service, 2 are dead code (the sidecar, and R18 signed updates, which has no
+   updater to call it) and 1 is not started (R20). None was tried by hand.
+2. The page itself is clean: of 903 buttons, switches and menus scanned in `src/renderer`, one does
+   nothing when pressed (the "current chat" row in the chat history, section 9 item 8).
+3. Some settings **pretend**: they look like they work but the thing behind them is missing or wider than
+   the label says. The worst: the global push-to-talk key in Settings > Voice reaches nothing (section 9,
+   item 29). Full list: section 9.
+4. Two defaults go against the standing rules and need your word: **Full trust** is the default
+   approvals mode, so a command that uploads files off the PC in a clean request runs **without a
+   question** (SA-04 asks only after outside content); and **learned ways** (procedures) are on by
+   default under the "Learn from failed steps" switch. Section 7.9.
+5. Old gap still open: with the wake word on and no offline wake model, the microphone audio goes to
+   Google's online speech service **even in Local-only mode** (section 9, item 15).
+
+New rows (section 7) by status (each row counted once):
+
+| Status | Desktop agent | Roamies | Self-awareness | Intelligence | Freefall F1 | Eval | Arduino | Workspaces | Other | **Total** |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Works (automated tests only), always on | 4 | 2 | 0 | 5 | 5 | 1 | 0 | 3 | 12 | **32** |
+| Partial (always on, part missing) | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 1 | 0 | **2** |
+| Behind a flag (off or log-only) | 5 | 16 | 4 | 5 | 4 | 0 | 2 | 0 | 1 | **37** |
+| Needs an outside service | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 2 | 0 | **2** |
+| Dead code | 1 | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | **2** |
+| Not started | 0 | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | **1** |
+| **Rows** | 11 | 20 | 4 | 10 | 9 | 1 | 2 | 6 | 13 | **76** |
+
+The "Dead code" column counts the old sidecar row again (it is re-listed in 7.1 because wave 2 touched it).
+"Other" holds features merged outside the named waves (Console, Problems, Approvals mode, learned ways,
+character switch, Linux shell safety, ...).
+
+### Summary of the 19 Dec rows (sections 1-6, unchanged counts)
 
 Primary status per row, by area (secondary *also* tags in the last column; they are not added to the totals).
 
@@ -62,8 +108,38 @@ Notes on the counts:
 
 - No feature was found **Broken** or **Deprecated** by reading; nothing was run live in this discovery, so "Broken" could only be found by running the app.
 - "Fully implemented" means read end to end and unit tested, not checked by hand. Most rows that touch a camera, microphone, phone, OS prompt or outside service have no hand test on record (see "Missing tests").
-- Section 7 lists 28 confirmed orphan surfaces (1 dropped after re-verification).
+- On 19 Dec, 28 orphan surfaces were confirmed. They were re-checked on 22 Dec in section 9 (old section 7):
+  2 are fixed (19, 27), 3 are partly fixed (10, 13, 26), 23 still stand, and 12 new ones were found (29-40).
+- Where these 19 Dec rows say "section 7", read "section 9".
 <!-- SUMMARY:END -->
+
+## 0. What changed in the 19 Dec rows (re-checked 22 Dec on `123d69d`)
+
+Each line was checked in the code today (grep for callers, then the lines named). Where this table and
+sections 1-6 disagree, this table is right.
+
+| Row (section) | What the 19 Dec row said | Today | Proof |
+|---|---|---|---|
+| Preload bridge (1) | 307 allowlisted channels | **433** allowlisted, 433 handled, 0 owed, 0 unreachable | `node tools/check-ipc.js` (evidence file, scan A) |
+| Platform layer (1) | `platform-utils.js` beside `electron/platform/` | `platform-utils.js` **deleted** (`7852d20`); new `platform/apps.js`, `floating-windows.js`, `gnome-wallpaper.js`, `adapters/macos/windows.js` | `git diff --name-status 6507845..HEAD` |
+| Emergency stop shortcut, main side (1); Emergency stop feedback on the page (2, "Missing") | page shows nothing | **Partial.** Status page has a "stop key" row that re-reads on `emergency-stop:event` (`features/status/StatusPage.tsx:191-228`, `:307`). Home still shows no "stopped" notice | grep `emergency-stop:event` in `src/renderer` |
+| Screen check / emergency-stop events in the page (4, "Missing") | typed only | **Built**: the step view marks a refused screen step "Not done" with the reason (`features/command/screenRefusals.ts`, `ActionTrail.tsx`) | `src/renderer/features/command/ActionTrail.tsx:4,11` |
+| Computer control from the UI (2, "Missing") | not on this branch | Still no page route to the sidecar; screen work runs only in the engine's own turn (owner decision). Unchanged: **Missing** by design | `runTask(` has no caller in `electron/` |
+| Engine screen control (4) | Windows only; always on when the brain is agent-capable | Now also on **Linux Wayland** (`linux_hands.py`, `linux_screen_helper.py`; `0d50cba`). Still always on: `_aim()` returns `'claude'` (`electron/services/voice-beta/config.js:222-224`) although `DESKTOP_AGENT_PLAN.md` says screen control is "off by default" | read |
+| Window and app tools (4) | Windows only | Also Linux Wayland (`linux_windows.py`, `apps.py`; `b29904b`) | read |
+| Linux / Wayland helpers (4) | `portal_input.py` | `jarvis-computer/portal_input.py` **deleted**; one shared screen session in `jarvis-computer/screen_link.py` (`1108a10`, `e106544`) | diff |
+| Memory state card (5, "Dead code") | no caller | **Used** by intelligence I1, behind the Memory page's "state card" switch (off): `voice-beta/bridges.js:145` `_memoryCard` → `MemoryService.contextBlock` | grep |
+| Recall Agent; `characterEvent(s)`, `sessionEnded` (5, "Dead code") | no caller | Unchanged: 0 callers outside `services/memory/` | grep (scan C) |
+| Workflows (5, "Missing") | not built | **Built**, behind `[agent] workflows = false` in `jarvis-voice/settings.toml` (no app switch) | `jarvis_voice/config.py:256` |
+| R3 Commitments (5, "not built") | not built | **Built**, behind `commitments.json` `enabled` (off); Memory page > Commitments | `features/memory/MemoryCommitments.tsx` |
+| Task-aware routing (3, "only background_task") | `summary`, `voice_turn` unused | `research` and `summary` now used (I10: `tasks/runner.py:50,136`, `visual.py:115`); `voice_turn` and `work` still never passed to `route()` | grep `route(` |
+| Drawer (2) | Chat / System / Work | **Chat / System / Work / Console** (`app/App.tsx:99`) | read |
+| Top bar (2) | 9 pages | 10: **Self** is shown only while Self-awareness is on and to the Owner or an Admin (`components/TopBar.tsx:97`) | read |
+| Status page (2) | doctor, usage, processes, alerts, phones, security log, logs | adds **Problems** (`ProblemsView`), **Usage by model** (`UsageSection`, I4) and the stop key row | `features/status/StatusPage.tsx:12,68,307` |
+| Visual Hub (2) | one hub | now the **workspace hub**: tabs, split panels, templates; panels visual, tasks, files, research, monitoring, browser, map (`features/workspaces/*`) | `JARVIS_WORKSPACE_AUDIT.md` sections 12-16 |
+| Android companion (6, "Missing implementation", MainActivity empty) | empty Activity | **Built UI** (Jetpack Compose, `ComponentActivity`, tabs incl. approvals: `ui/Tabs.kt:191`), tests in `android/app/src/test/.../core` and `/protocol`. Not run on a phone; gradle not run by QA | `android/app/src/main/java/com/jarvis/companion/MainActivity.kt:52` |
+| 'Approve actions' device permission (6, "no client") | no client | Android app has a client; the **web phone page still has none** (`phone/app.js:32` `KIND_OF` has no `approve`) | read |
+| Blocked host names duplicate (cleanup DUP-03) | two copies | **one copy** (`electron/services/safe-fetch.js:107`; `4fba1f0`) | grep |
 
 ## 1. Electron main process and platform
 
@@ -323,7 +399,230 @@ The area run reported 534 engine screen tests OK (3 skipped), 616 `jarvis-comput
 | Chrome extension 'Jarvis: use my Chrome' (B9) | MV3 extension; pairs with a pasted code; acts only in handed-over tabs on allowlisted https sites | extensions/jarvis-chrome/*; electron/services/chrome-control.js; main/ipc/chrome-control-handlers.js; electron-builder.yml | none (plain JS) | Extension: storage, scripting, alarms, activeTab, 127.0.0.1; PC switch + allowlist | Chrome 116+ | pairing secret in chrome.storage.local | **Implemented but untested** (real Chrome) | chrome-control.test.js (19, real bridge.js, jsdom tabs); chrome-control-handlers.test.js (4) | page.js in real Chrome, popup.js, service-worker lifecycle | Off by default; manual Developer-mode install |
 | Sign-out / Face Lock teardown of phone features | Sign-out stops the LAN server, clears the feed, ends sessions; lock drops enrolment, refuses calls, releases Chrome tabs | main.js ~1253, ~1651; devices/index.js; remoteLink.ts | - | - | - | - | **Fully implemented** | devices-enrolment.test.js; phone-devices.test.js; remote.test.ts | main-process test of the whole sign-out chain | Local-only separately blocks sign-in, sync and phone notifications |
 
-## 7. UI elements and surfaces with no working handler
+## 7. Features merged since 19 Dec (new rows)
+
+How to read the columns:
+
+- **Where in the UI**: the page, Settings section or key the user meets. "none (brain)" means only the
+  assistant uses it, through a tool; "none (engine)" means it works inside the engine with no control.
+- **Default**: the switch and its value on a new install. "engine-only flag" means the switch exists only
+  in `jarvis-voice/settings.toml` inside the install; there is **no** switch in the app.
+- **Status**: Works = code read, automated tests found, always on. Partial = on, but a part is missing.
+  Behind a flag = off (or log-only) by default. Needs outside service. Dead code. Not started. Stub.
+- **Tests**: test files found by name; they were **not** run in this stage (the orchestrator runs the
+  suites). Renderer tests are under `src/renderer/`, Node tests under `tests/node/`, engine tests under
+  `jarvis-voice/tests/`, sidecar tests under `jarvis-computer/tests/`.
+- Nothing here was tried by hand; hand checklists are `docs/DESKTOP_HAND_TESTS.md`, the plans' "only a
+  hand test can show" lists and `docs/PEOPLE_HAND_TESTS.md`.
+
+### 7.1 Desktop agent: wave 1, wave 2, free drawing, Linux screen hands (`docs/DESKTOP_AGENT_PLAN.md`)
+
+| Feature | Where in the UI | Code | Tests | Default | Status |
+|---|---|---|---|---|---|
+| Checks around every screen action (fresh screen, focus, password box, no change, stuck) | none (engine); a refused step shows "Not done" in the drawer's step view | `jarvis_voice/action_checks.py`, `screen.py`; `src/renderer/features/command/screenRefusals.ts` | `test_action_checks.py`, `test_screen_checks.py`, `test_screen_marks.py` | on (only refuses more); `strict_checks` false (engine-only flag) | Works |
+| Window and app tools (list, focus, minimise, maximise, move, close, launch) on Windows and Linux Wayland | none (brain) | `windows_tools.py`, `linux_windows.py`, `apps.py`; `electron/platform/apps.js` | `test_windows_tools.py`, `test_linux_windows.py`, `test_apps.py`, `platform-apps.test.js` | `[screen] window_tools` true, only while screen hands are on | Works |
+| Screen hands on Linux Wayland (portal screen session, input, AT-SPI controls) | desktop's own "share screen" dialog, once | `linux_hands.py`, `linux_screen_helper.py`, `jarvis-computer/screen_link.py` | `test_linux_hands.py`, `test_screen_link.py`, `test_portal_fit.py` | on whenever the brain can use tools (same rule as Windows: `voice-beta/config.js:222`) | Works. Commit `0d50cba` says it was tried on the dev Ubuntu GNOME; not by QA, so **not verified** |
+| Live vision: `read_screen_text`, `wait_for_screen_change`, `find_on_screen`, `click_text` (UIA then local OCR) | none (brain) | `jarvis_voice/vision/*.py` (`resolve.py`) | `test_vision_frames.py`, `test_vision_ocr.py`, `test_vision_regions.py`, `test_vision_tools.py`, `test_vision_resolve.py`, `test_resolve_ordinals.py` | `[screen] live_vision` false (engine-only flag) | Behind a flag |
+| One emergency stop (`stopAll`): Ctrl+Alt+Esc, HUD Stop, floating Stop, engine stop | key; HUD; floating widget; Status > stop key row | `electron/services/emergency-stop.js`, `jarvis_voice/stop_all.py`, `features/status/StatusPage.tsx:191-228` | `emergency-stop.test.js`, `test_stop_all.py`, `test_esc_guard.py`, `features/status/stopKey.test.tsx` | always on | **Partial**: no "stopped" notice on Home; a spoken stop does not go through `stopAll` |
+| Rule table (action kind → low/medium/high), log only | none; Settings > Safety export (security log) | `electron/services/safety/{rules,audit,index}.js`, `jarvis_voice/rules_table.py` | `safety-rules.test.js`, `safety-audit.test.js`, `safety-export.test.js`, `safety-screen-check.test.js`, `test_rules_table.py` | `rules_mode` = `log` (`<userData>/safety-rules.json`) | Behind a flag (log only) |
+| Workflows with dry-run, checkpoints, evidence per step | approval banner (plan); Tasks panel (steps) | `jarvis_voice/tasks/{workflow,plan}.py` | `test_workflow_engine.py`, `test_workflow_review_fixes.py`, `test_workflow_evidence.py` | `[agent] workflows = false` (engine-only flag) | Behind a flag |
+| Overlay marks (target box, click ripple, refusal marker) and action timeline | HUD overlay during screen work; step view | `electron/services/overlay-marks.js`, `computer-overlay.js`; `jarvis-computer/overlay_hud.py`, `overlay_marks.py` | `overlay-marks.test.js`, `test_overlay_marks.py`, `test_screen_marks.py` | on (only while the engine acts) | Works |
+| Free drawing on the screen (`draw_on_screen`) | Settings > Interface > "Drawing on the screen" | `jarvis_voice/draw.py`, `electron/services/voice-beta/draw.js`, `features/settings/DrawGroup.tsx` | `test_draw.py`, `test_overlay_draw.py`, `overlay-draw.test.js`, `features/settings/draw.test.tsx` | `drawOnScreen` off | Behind a flag |
+| Faster screen step (`quick_settle`, `changed_part`, `resolve_wait`) | none | `jarvis_voice/screen.py`; `tools/perf/screen_loop.py` | `test_screen_speed.py` | all false (engine-only flags) | Behind a flag |
+| Computer-use sidecar (Agent S3) | Status > processes shows a row for it | `electron/services/computer-manager.js`, `jarvis-computer/runner.py` | `jarvis-computer/tests/*` | built with `prewarm:false` (`electron/main.js:1417`), `runTask()` has no caller | Dead code (unchanged since 19 Dec) |
+
+### 7.2 Roamies ideas R1-R20 (`docs/ROAMIES_IDEAS_PLAN.md`, clean-room; no AGPL code used)
+
+| Feature | Where in the UI | Code | Tests | Default | Status |
+|---|---|---|---|---|---|
+| R1 keep the floating window out of screen pictures | floating widget menu: "Keep out of screen pictures" | `electron/services/presence-*`; `features/presence/DesktopMenu.tsx:168` | `roamies-capture-exclusion.test.js`, `roamies-presence-prefs.test.js`, `presence/roamies.test.tsx` | `hideFromCapture` off | Behind a flag. Answer cards and the ask box are not covered (plan, known gap) |
+| R2 ask about an area of the screen | Settings > Interface > Ask; Ctrl+Shift+A; button on the floating orb | `electron/services/area-select.js`, `features/area-select/*` | `ask-area-select.test.js`, `area-select/areaSelect.test.tsx` | `area-select.json` `on` false | Behind a flag |
+| R3 commitments ("I will..." noticed in chats, nudged when due) | Memory page > Commitments | `electron/services/memory/commitments.js`, `features/memory/MemoryCommitments.tsx` | `memory-commitments.test.js`, `memory-commitments-scope.test.js`, `memory/commitments.test.tsx` | `commitments.json` `enabled` false | Behind a flag |
+| R4 "show me how" guided walkthrough | Settings > Interface > Walkthrough | `jarvis_voice/walkthrough.py`, `electron/services/voice-beta/guide.js`, `features/settings/WalkthroughGroup.tsx` | `test_walkthrough.py`, `test_walkthrough_ring.py`, `walkthrough-ring.test.js`, `settings/walkthrough.test.tsx` | voice config `walkthrough` off | Behind a flag |
+| R5 answer cards (tables, lists beside the orb) | Settings > Interface > Answer cards; card windows | `electron/services/answer-cards*.js`, `features/cards/*`, `services/tools/cards.ts` | `answer-cards.test.js`, `cards/cards.test.tsx` | `answer-cards.json` `enabled` false | Behind a flag |
+| R6 teach by showing (record steps, replay) | Settings > Teach | `electron/services/teach/{recorder,draft}.js`, `jarvis_voice/teach/*`, `features/teach/TeachSection.tsx` | `teach-recorder.test.js`, `teach-draft.test.js`, `test_teach_steps.py`, `test_teach_plan.py`, `test_overlay_recording.py`, `teach/teach.test.tsx` | `teach.json` `enabled` false | Behind a flag |
+| R7 orb placement (top, side, corner) | floating widget menu | `electron/services/presence-placement.js` | `roamies-presence-placement.test.js`, `presence/roamies.test.tsx` | `placement` `top` (today's place) | Works (keeps old behaviour by default) |
+| R8 ask beside the mouse | Settings > Interface > Ask; Ctrl+Shift+Space | `electron/services/cursor-ask.js`, `features/cursor-ask/AskBubblePage.tsx` | `ask-cursor.test.js`, `area-select/areaSelect.test.tsx` (no test file of its own) | `cursor-ask.json` `on` false | Behind a flag |
+| R9 Lite mode for small local models | Settings > AI brain > Lite mode | `jarvis_voice/lite.py`, `features/settings/ModelExtras.tsx` | `roamies-models.test.js`, `test_roamies_models.py`, `settings/modelExtras.test.tsx` | voice config `lite` off | Behind a flag |
+| R10 "can see images" and typed model ID | Settings > AI brain | `features/settings/ModelExtras.tsx`, `voice-beta/config.js` | as R9 | `localVision.ollama` unset (as before) | Behind a flag |
+| R11 replace a retired model | Settings > AI brain | `voice-beta/config.js`, `brain_ladder.py` | as R9 | `replaceRetired` off | Behind a flag |
+| R12 keep a reply on screen under the orb | floating widget menu | `features/presence/replies.ts`, `PresenceOverlay.tsx` | `presence/roamies.test.tsx` | `showReplies`, `keepReplies` off | Behind a flag |
+| R13 commands from a second start (`--ask`, `--stop`, ...) | Settings > Startup > Command line | `electron/services/cli-commands.js`, `features/settings/CommandLineGroup.tsx` | `cli-commands.test.js`, `settings/cliMotion.test.tsx` | `cli-commands.json` `enabled` false (`--stop` always works) | Behind a flag |
+| R14 install a skill from the web; "Learn skills" | Skills page > Install from web; Skills page > Learn skills | `electron/services/skills/install.js`, `features/skills/InstallFromWeb.tsx`, `LearnSkills.tsx` | `skill-install.test.js`, `test_web_skill_taint.py`, `skills/install.test.tsx` | `skills-install.json` `webInstall` false; "Learn skills" **is the Memory look-back switch** | Behind a flag (see section 9, item 33) |
+| R15 routine controls (why it rests, last error) | Routines page rows | `electron/services/routines.js`, `features/routines/*` | `routines-controls.test.js`, `routines/controls.test.tsx` | none (always shown) | Works |
+| R16 token use on Home | Settings > AI brain; Home | `features/home/useTokenUse.ts`, `ModelExtras.tsx` | `roamies-models.test.js`, `settings/modelExtras.test.tsx` | `tokensOnHome` off | Behind a flag |
+| R17 reduced motion and "follow the system" | Settings > Interface | `services/motion.ts`, `features/settings/cliMotionStrings.ts` | `settings/cliMotion.test.tsx`, orb tests | reduce-motion off; follow-system **on** (as before) | Behind a flag |
+| R18 signed updates gate | none | `electron/services/update-signature.js` | `update-signature.test.js` | `RELEASE_KEYS` empty: every update refused | Dead code by design: no updater calls it (scan B: not reached from `main.js`) |
+| R19 own notes folder as a second brain | Settings > Memory > Notes folder | `electron/services/notes-folder.js`, `jarvis_voice/notes.py`, `features/notesfolder/*` | `notes-folder.test.js`, `test_notes.py`, `notesfolder/notesFolder.test.tsx` | `notes.enabled` false | Behind a flag |
+| R20 one-line install | none | none | none | none | Not started (waits for a release) |
+
+### 7.3 Self-awareness, waves A and B (`docs/SELF_AWARENESS_PLAN.md` section 8)
+
+| Feature | Where in the UI | Code | Tests | Default | Status |
+|---|---|---|---|---|---|
+| Master switch and per-part switches | Settings > AI brain > Self-awareness | `electron/services/self/config.js`, `features/self/SelfAwarenessGroup.tsx` | `self-index.test.js`, `self/selfAwareness.test.tsx` | `self.enabled` off; `<userData>/self-awareness.json` | Behind a flag |
+| Self page (Overview, Abilities, Memory, Work, Thinking, Improvement) | top bar "Self" (only while on, Owner or Admin) | `features/self/SelfPage.tsx`, `electron/main/ipc/self-handlers.js` | `self/SelfPage.test.tsx`, `self-handlers.test.js` | off | Behind a flag. Not in the Ctrl+K launcher list (`app/App.tsx:405`) and not by voice (plan gap) |
+| Engine `self_state` tool (read-only parts, incl. decisions, reflections, proposals, snapshot) | none (brain) | `jarvis_voice/self_state.py`; `electron/services/self/*` | `self-questions.test.js`, `test_self_questions.py`, `test_self_state.py`, `test_self_facts.py` | off | Behind a flag |
+| Decision records, reflections, proposals, snapshot loop | Self page > Thinking, Improvement | `electron/services/self/{decisions,reflection,proposals,snapshot,store,tables,redact}.js` | `self-decisions.test.js`, `self-reflection.test.js`, `self-proposals.test.js`, `self-snapshot.test.js`, `self-store.test.js`, `self-redact.test.js`, `self-schema.test.js` | off | Behind a flag. "Accept" only records the choice; the page says so (`features/self/pageStrings.ts:190,196`) |
+
+### 7.4 Intelligence upgrade, wave 1: I1-I10 (`docs/INTELLIGENCE_UPGRADE_PLAN.md`)
+
+| Feature | Where in the UI | Code | Tests | Default | Status |
+|---|---|---|---|---|---|
+| I1 memory state card for the brain | Memory page > options: "state card" | `electron/services/memory/context.js`, `service.js:1105-1123`, `voice-beta/bridges.js:145` | `memory-intelligence.test.js`, `test_memory_card_gate.py`, `test_memory_note.py`, `memory/options.test.tsx` | off | Behind a flag |
+| I2 corrections and conflicts in memory | Memory page > options: "corrections" | `memory/service.js`, `jarvis_voice/app_memory.py` | `memory-intelligence.test.js`, `test_memory_card_gate.py` | off | Behind a flag |
+| I3 hard forget also clears the audit text | Memory page > Forget | `memory/store.js:982` | `memory-intelligence.test.js` | always on (fix) | Works |
+| I4 usage by model with a cost estimate | Status > Usage | `jarvis_voice/usage.py`, `usage_prices.py`, `electron/services/usage-log.js`, `features/status/UsageSection.tsx` | `test_usage_i4.py`, `test_usage_review.py`, `usage-routing.test.js`, `status/usage.test.tsx` | always on (display). Prices are first values | Works |
+| I5 risky screen clicks (Pay, Send, Delete, Uninstall) ask first | approval banner | `jarvis_voice/risky_click.py` | `test_risky_click.py` | `risky_clicks = "off"` (engine-only flag) | Behind a flag |
+| I6 evidence for workflow and screen steps | Tasks panel | `tasks/workflow.py` | `test_workflow_evidence.py`, `test_tool_receipts.py` | follows `workflows` (off) | Behind a flag |
+| I7 research reports mark what is checked | research report text | `jarvis_voice/research.py` | `test_research_claims.py` | always on | Works |
+| I8 destructive Git asks; undo history survives a restart | approval banner | `jarvis_voice/safety.py`, `undo.py`; `electron/services/undo-key.js` | `test_git_guard.py`, `test_undo_turns.py`, `undo-key.test.js` | always on (asks more) | Works |
+| I9 page error boundary; stop-key status | every page; Status | `components/ErrorBoundary.tsx`; `features/status/StatusPage.tsx` | `components/errorBoundary.test.tsx`, `status/stopKey.test.tsx` | always on | Works |
+| I10 routing: strong brain, meeting summaries on the local brain | Settings > AI brain > Routing | `features/settings/RoutingGroup.tsx`, `brain_ladder.py`, `voice-beta/config.js` | `settings/routing.test.tsx`, `usage-routing.test.js`, `test_route.py` | both off | Behind a flag |
+
+### 7.5 Freefall wave F1 (`docs/FREEFALL_AUDIT.md`; freefall is MIT, adapted code keeps its notice)
+
+| Feature | Where in the UI | Code | Tests | Default | Status |
+|---|---|---|---|---|---|
+| F1 one character per call; read the box back after typing | none (engine) | `jarvis_voice/hands.py`, `screen.py` | `test_freefall_f1.py`, `test_freefall_typed.py` | `type_char_by_char`, `type_read_back` false (engine-only flags) | Behind a flag |
+| F2 no input while a modifier is held; stop typing if the window changes | none (engine) | `hands.py` | `test_freefall_f1.py` | `modifier_guard`, `window_lock` **true** (safety, refuses more) | Works |
+| F3 the user's own key or click stops screen work | none (engine) | `jarvis_voice/input_watch.py` | `test_freefall_f1.py` | `input_watch` false (engine-only flag) | Behind a flag |
+| F4 key gate: closing, sending, deleting, system keys and Enter in chat/mail ask | approval banner | `jarvis_voice/key_gate.py`, `agent.py:1406-1415` | `test_freefall_f4.py` | always on, both approvals modes | Works |
+| F5 refuse typing when the password check cannot tell | none (engine) | `screen.py`, `action_checks.py` | `test_freefall_f1.py` | always on | Works |
+| F6 resolver ordinals ("second result"), wait for a control | none (brain) | `vision/resolve.py` | `test_resolve_ordinals.py` | ordinals with `live_vision`; `resolve_wait` false | Behind a flag |
+| F7 a click that changed nothing is not called done | none (engine) | `verify_done.py`, `honesty.py` | `test_screen_unchanged.py` | `unchanged_claims` false (engine-only flag) | Behind a flag |
+| F9 pixels or 0-1000 grid chosen by model name; "can this model see" | none (engine) | `jarvis_voice/model_traits.py`, `sight.py` | `test_freefall_f9.py` | `pointing = "auto"` | Works |
+| F10 spoken stop words (repeats, Unicode, more Bangla) | voice | `agent_service.py`, `agent_voice.py` | `test_cov2_agent_service.py` | always on | Works |
+
+### 7.6 Agent evaluation E1-E4 (`docs/AGENT_EVAL_PLAN.md`)
+
+| Feature | Where in the UI | Code | Tests | Default | Status |
+|---|---|---|---|---|---|
+| 66 eval cases, runner with stand-in tools, report, scripted run in the suite | none (developer tool: `node tools/eval/run.js`) | `tools/eval/*`, `tools/eval/engine/harness.py`, `tests/eval/cases/` (66 files) | `eval-runner.test.js`, `test_eval_harness.py` | scripted run only; a real model run is started by hand | Works for the scripted run (3 scripted reports in `docs/qa/TEST_EVIDENCE/`). The real-model run (local `hunter:latest`) was still running when this was written: no result is claimed |
+
+### 7.7 Arduino boards A1-A6 (`docs/ARDUINO_SENSORS_PLAN.md`)
+
+| Feature | Where in the UI | Code | Tests | Default | Status |
+|---|---|---|---|---|---|
+| Boards on USB: own sketch, serial service, read sensors, pin writes that always ask, sensor routines | Settings > Devices > Boards; approval banner | `hardware/arduino/jarvis_board/jarvis_board.ino`, `electron/services/boards/{protocol,service}.js`, `electron/main/ipc/boards-handlers.js`, `jarvis_voice/boards.py`, `features/boards/BoardsSection.tsx` | `boards-service.test.js`, `boards-protocol.test.js`, `boards-handlers.test.js`, `boards-cross-check.test.js`, `boards-skill-perms.test.js`, `routines-sensor.test.js`, `test_boards.py`, `boards/boards.test.tsx` | `boards.json` `enabled` false; engine tools only while on | Behind a flag. BLOCKED for a real run: no board. **The plan doc still says "plan only, nothing is built"** (stale) |
+| Home Assistant sensors as a board | Settings > Devices > Boards | `boards/service.js` (A6 path) | `boards-service.test.js` | its own switch, off | Behind a flag |
+
+### 7.8 Workspaces, Jarvis Browser, map, task coordination (`docs/JARVIS_WORKSPACE_PLAN.md`, audit sections 11-16)
+
+| Feature | Where in the UI | Code | Tests | Default | Status |
+|---|---|---|---|---|---|
+| Workspace hub: tabs, split panels, templates, shortcuts, move a panel, crash restore | Visual page (the hub) | `features/workspaces/*`, `electron/services/workspaces/{controller,store,schema,recovery,events}.js` | `workspaces.test.js`, `workspace-phase-h.test.js`, `workspaces/workspaces.test.tsx`, `workspaces/layout.test.ts`, `panels/wiring.test.tsx` | always on (no switch) | Works |
+| Jarvis Browser: visible tabs, bookmarks, history, downloads, per-site permissions | browser panel in a workspace; Settings > Safety > Site permissions | `electron/services/browser/*`, `electron/main/ipc/browser-handlers.js`, `features/browser/*` | `jarvis-browser.test.js`, `browser/BrowserPanel.test.tsx`, `browser/SitePermissionsGroup.test.tsx` | in-memory profile (`persistProfile` false); **history recorded** (`recordHistory` true); DuckDuckGo search | **Partial**: settings, downloads list and cancel, tab reorder and screenshot have handlers but no page control (section 9, item 31) |
+| Geographic map (MapTiler tiles, search, OpenRouteService routes) | map panel; Settings > Map provider | `electron/services/geo/*`, `electron/main/ipc/geo-handlers.js`, `features/geomap/*` | `geo.test.js`, `geo-routing.test.js`, `geomap/geomap.test.tsx` | nothing without the user's own provider key | Needs outside service |
+| Engine tools `workspace_*`, `browser_*`, `map_*` | none (brain) | `jarvis_voice/workspaces.py`, `browser_ui.py`, `geomap.py`; `electron/services/workspaces/engine-bridge.js` | `test_workspace_tools.py`, `test_workspace_e2e.py`, `workspace-engine-bridge.test.js` | offered when the app side runs; never in lean mode; dropped in Local-only | Works |
+| Task coordination: roles, locks, dependencies, "interrupted" | Tasks panel in the hub | `jarvis_voice/tasks/{coordinator,roles}.py`, `electron/services/workspaces/task-prune.js`, `panels/TasksPanel.tsx` | `test_task_coordination.py`, `workspace-tasks.test.js`, `panels/tasksPanel.test.tsx` | always on | Works |
+| Map road routes through the user's OpenRouteService key | map panel | `electron/services/geo/openrouteservice.js` | `geo-routing.test.js` | needs a key | Needs outside service |
+
+### 7.9 Other features merged in the same period
+
+| Feature | Where in the UI | Code | Tests | Default | Status |
+|---|---|---|---|---|---|
+| **Approvals mode: Full trust / Ask me first** | Settings > Safety > Approvals | `jarvis_voice/approval.py:3-24,49-71`, `agent.py:1416-1441`, `features/settings/SafetySection.tsx:20,64-76` | `test_approval.py`, `test_cov_agent_gate.py`, `test_sa_fixes.py`, `settings/settings.test.tsx` | **Full trust** | Works. Full trust skips SA-04's upload question in a clean request (`agent.py:1434-1437`): see finding and section 9 item 39 |
+| **Ways that worked** (learned procedures for this machine) | none of its own; the "Learn from failed steps" switch covers it | `jarvis_voice/procedures.py:28-30,248-251`, `agent.py:993-995` | `test_procedures.py`, `test_procedures_agent.py` | **on** (the lessons switch is on by default) | Works. New behaviour on by default; see section 9 item 34 |
+| Console tab: live tool calls, approvals, errors | right drawer > Console | `features/console/*`, `services/consoleLog.ts` | `console/ConsolePanel.test.tsx` | always on; last 500 lines in memory only | Works |
+| Problems: one list of what went wrong, with a report | Status > Problems | `electron/services/problems.js`, `problems-handlers.js`, `features/problems/*`, `services/problemWatch.ts` | `problems.test.js`, `problems/problems.test.tsx` | always on; up to 1000 entries on disk (`logs/problems.json`), "unmet" entries keep up to 400 characters of what the user asked (`problems.js:10-13,27`), masked | Works |
+| Switch character by asking; characters share one memory | Character page "Use"; chat | `services/tools/character.ts`, `services/characterSwitch.ts`, `electron/services/memory/character-names.js` | `memory-shared-characters.test.js`, `character/character.test.tsx` | always on | Works |
+| Engine self-healing (restart, screen-share storm guard) | Status > Problems | `electron/services/voice-beta-manager.js` | `voice-beta-self-heal.test.js`, `test_screen_share.py` | always on | Works |
+| A voice turn never ends in silence (hold line, progress line, plain message) | voice | `jarvis_voice/agent_voice.py`, `hold_line.py` | `test_turn_watch.py`, `test_hold_line.py` | always on | Works |
+| Lean mode reads web pages and opens a search in the PC's browser | none (brain, small models) | `jarvis_voice/lean.py` | `test_lean_browse.py` | on in lean mode | Works |
+| Gemini relay: tools on demand, shorter requests | none | `jarvis_voice/tool_picker.py`, `gemini_relay.py` | `test_tool_picker.py`, `test_relay_trim.py` | always on (`JARVIS_VOICE_ALL_TOOLS=1` turns it off) | Works |
+| Linux shell safety (core packages and services) and the machine card | none | `jarvis_voice/safety.py`, `machine.py` | `test_safety_bash_forms.py`, `test_machine.py` (1 known failure, not this stage's) | always on (refuses more) | Works |
+| Living wallpaper on GNOME (shell extension) | floating widget menu | `electron/platform/gnome-wallpaper.js` | `gnome-wallpaper.test.js`, `presence-gnome-wallpaper.test.js` (2 known failures, not this stage's) | off (the wallpaper is opt-in) | Behind a flag |
+| Key store notice (weak OS secret store warning) | Settings > AI keys | `features/settings/KeyStoreNotice.tsx`, `electron/main/ipc/key-store-status-handlers.js` | `settings/keyStore.test.tsx`, `key-store-callers.test.js` | always on | Works |
+| `operate_app` waits for Approve on sensitive pages (Skills, Character, Routines, Memory, Startup, Devices, Teach, AI brain) | approval banner | `src/renderer/services/tools/*` (`0fe559a`, `43ce9df`) | `services/tools/registry.test.ts` and page tests | always on (asks more) | Works |
+
+## 8. Every default-off switch in one place
+
+For the owner: these are the things that exist but do nothing until switched on. "App" means a switch
+in the app; "engine file" means only by editing `jarvis-voice/settings.toml` (no switch in the app).
+
+| Switch | Where | Off means | Plan |
+|---|---|---|---|
+| Self-awareness (`self.enabled`) | App: Settings > AI brain | no tables, no tool, no Self page | SW |
+| Memory state card (I1), corrections (I2) | App: Memory page options | brain sees memory only when it asks | I1, I2 |
+| Strong brain, local summaries (I10) | App: Settings > AI brain > Routing | usual brain order | I10 |
+| Commitments (R3) | App: Memory page | no commitment list, no nudge | R3 |
+| Ask about an area (R2), ask beside the mouse (R8) | App: Settings > Interface | the keys do nothing | R2, R8 |
+| Walkthrough (R4), answer cards (R5), drawing on the screen | App: Settings > Interface | not offered to the brain | R4, R5, draw |
+| Teach by showing (R6) | App: Settings > Teach | no recording | R6 |
+| Keep out of pictures (R1), replies under the orb (R12) | App: floating widget menu | as before | R1, R12 |
+| Lite mode (R9), retired model (R11), tokens on Home (R16) | App: Settings > AI brain | as before | R9, R11, R16 |
+| Command line (R13) | App: Settings > Startup | only `--stop` works | R13 |
+| Install a skill from the web (R14) | App: Skills page | no web install | R14 |
+| Notes folder (R19) | App: Settings > Memory | no second brain | R19 |
+| Boards (Arduino), Home Assistant sensors | App: Settings > Devices > Boards | no port opened, no board tools | A1-A6 |
+| Rule table enforcing (`rules_mode`) | file `<userData>/safety-rules.json` (log by default) | rules only written to the log | T-047 |
+| Live vision, workflows, risky clicks, input watch, one-by-one typing, read-back, unchanged claims, quick settle, changed part, resolve wait, strict checks | **engine file only** | as before | desktop agent, I5, I6, F1-F7 |
+| Save skills through the app (`JARVIS_SKILLS_VIA_APP=1`) | environment variable only | the brain writes SKILL.md itself | F5 (old) |
+
+On by default although new (not off-by-default): Full trust approvals, learned ways, Console, Problems,
+the workspace hub, Jarvis Browser history recording (when a browser panel is used), F2/F4/F5/F10 safety
+checks, I3/I7/I8/I9 fixes, R7/R17 (keep the old behaviour). The safety checks only ask or refuse more.
+
+## 9. UI elements and surfaces that lead nowhere or pretend (re-checked 22 Dec)
+
+Method: every allowlisted IPC channel searched for a non-test caller in `src/renderer` (scan A); every
+event that main sends searched for a listener (scan A); 903 buttons, switches, selects and inputs in
+`src/renderer/**/*.tsx` checked for a handler (scan D); each 19 Dec item re-read. Evidence:
+`docs/qa/TEST_EVIDENCE/inventory-scans-2026-12-22.md`.
+
+**Static result:** of 903 interactive elements, 1 has no handler (item 8). 30 more had no handler in the
+tag itself but are self-contained components with their own handlers inside (checked one by one:
+`CopyButton`, `CameraSelect`, `LaneSwitch`, `GestureSwitch`, `SavingToggle`, `MicCheck`, `ViewSwitch` with
+`onChange` further down, ...). Of 433 allowlisted channels, 12 have no caller in the page (items 3, 4, 5,
+31 and `app-config:sync`, which the preload itself uses).
+
+| # | Element | Where | 22 Dec | Kind |
+|---|---|---|---|---|
+| 1 | `electronAPI.onUpdateLog` / `onUpdateStatus` | `electron/preload.js:476,496` | Still: nothing sends `update-log` / `update-status`, nothing subscribes | Dead preload API |
+| 2 | `setZoomFactor` / `getZoomFactor` / `launch.quiet` | `electron/preload.js:478-482` | Still: no use in `src/renderer` | Dead preload API |
+| 3 | `open-neural-browser` and `BrowserWindowPage` | `electron/main.js`; `features/windows/BrowserWindowPage.tsx` | Still: no caller. The new Jarvis Browser (7.8) does this job inside the hub | Unreachable window |
+| 4 | `memory:entities` / `memory:entity` | `electron/main/ipc/memory-handlers.js` | Still no page caller | Handler with no UI |
+| 5 | `ptt:recording` | `electron/services/push-to-talk.js` | Still no sender | Handler with no UI |
+| 6 | `paths.js` getters | `electron/main/shared/paths.js:12-13` | `getWhatsAppSettingsPath`, `getGoogleAuthPath` still no caller; Groq/OpenAI legacy key files still read at `electron/main.js:343-344` | Dead code |
+| 7 | `electron-updater` | `package.json` | Still not required anywhere | Unused dependency |
+| 8 | "Current chat" row in the history rail | `features/history/HistoryRail.tsx:62` | Still a `<button>` with no `onClick` (scan D) | Dead control |
+| 9 | Mic button in the classic lane | `features/stage/Stage.tsx` | By design (not re-read line by line) | By design |
+| 10 | Emergency stop on the page | `features/status/StatusPage.tsx:191-228` | **Changed**: Status shows the stop key and re-reads on the event. Home still shows nothing when a stop happens | Partial |
+| 11 | `devices:enrol-asked` in the page | `src/renderer/types/ipc.ts` | Still typed only (main raises a desktop notification, `electron/main.js:1388`) | Typed event, no listener |
+| 12 | Engine `POST /beta/compact` | `jarvis-voice/server.py:701` | Still no caller | Endpoint with no caller |
+| 13 | `brain_ladder.route()` kinds | `brain_ladder.py:206` | **Changed**: `research`, `summary` now used (I10); `voice_turn`, `work` still never passed to `route()` | Unused branch |
+| 14 | Direct Anthropic / Gemini branches in `build_llm` | `jarvis_voice/pipeline.py` (~480-500) | Still unreachable with shipped settings | Dead code |
+| 15 | **Wake word online fallback ignores Local-only** | `electron/main.js:858-871` (`--mode online`), `wake_word_bg.py:607` (`recognize_google`) | Still: no Local-only check in the start path or the script | **Security gap** |
+| 16 | Linked devices: "computer" permission | `features/settings/DevicesGroup.tsx`; `electron/main.js:1171` | Still always `not_supported` | Control with no backend |
+| 17 | Status row for the computer sidecar | `features/status/logic.ts:118`; `electron/main.js:1208,1417` | Still reports a process that never starts | Misleading status row |
+| 18 | Recall Agent | `electron/services/memory/recall-agent.js` | Still 0 callers | Dead code |
+| 19 | Memory state card | `memory/context.js` | **Fixed**: used by I1 (behind its switch) | - |
+| 20 | `characterEvent(s)`, `sessionEnded` | `MemoryService` | Still 0 callers outside `services/memory/` | Dead code |
+| 21 | File-memory `card` / `command` / `grep` | `file-memory/service.js` | Still 0 callers | Dead code |
+| 22 | `skills-load-content` `forAssistant` branch | `electron/main/ipc/skills-handlers.js:337` | Still no caller passes it | Dead branch |
+| 23 | api-bridge `interview` route | `electron/services/api-bridge.js:191` | Still no caller | Route with no caller |
+| 24 | `save_skill` brain tool | `electron/services/voice-beta/config.js:630` | Still env var only | Reachable by env var only |
+| 25 | Untyped channels | `visual-memory:face-*` (`MemoryFace.tsx:122-172`), `memory:intentions` / `memory:intention-resolve` (`services/proactive.ts:46`) | Still 0 entries in `types/ipc.ts` | Type-map gap |
+| 26 | "Approve actions" device permission | `phone/app.js:32`; `android/.../ui/Tabs.kt:191` | **Changed**: the Android app has a client; the web phone page still cannot send it | Partial |
+| 27 | Android build declarations | `android/` | **Fixed**: the app has a real UI now (`MainActivity.kt:52`); not run on a phone | - |
+| 28 | `_worker.js` in the phone pack | `tools/pack-phone.js:18` | Still listed, file absent | Stale list entry |
+| 29 | **Global push-to-talk key** (Settings > Voice > Push-to-talk shortcut) | `electron/services/push-to-talk.js:504-510` sends `ptt:event`; no listener in `src/renderer` (only `ptt:state` is heard, `VoiceSection.tsx:88`) | New in this list (cleanup BUG-01 since 19 Dec, still true): the user picks a key, the helper catches it, and the press goes nowhere. The on-screen hold button and the floating window still work | **Setting that pretends** |
+| 30 | `main-window-close` event | `electron/main.js:566` | No listener | Event with no listener |
+| 31 | Jarvis Browser settings, downloads, tab order, screenshot | `browser:settings-get/-set`, `browser:downloads`, `browser:download-cancel`, `browser:reorder-tabs`, `browser:screenshot`, `browser:automation-status` (`electron/main/ipc/browser-handlers.js:73-111`) | No page caller. So the user cannot turn off history recording (`recordHistory` true), keep logins, pick the search engine, see the download list or cancel a download from the app (the panel only counts downloads, `BrowserPanel.tsx:47,241`) | Handlers with no UI |
+| 32 | Default-off features with no switch in the app | `jarvis-voice/settings.toml` (live vision, workflows, risky clicks, input watch, typing modes, quick settle, ...) | 0 references in `src/renderer` or `electron/` for each name except `workflows` (read-only uses) | Reachable by editing the install only |
+| 33 | "Learn skills" switch | Skills page (`features/skills/LearnSkills.tsx:38` → `memory:set-review`) | It is the Memory look-back switch: turning it on or off also changes note suggestions on the Memory page (R14 known gap) | Switch wider than its label |
+| 34 | "Learn from failed steps" switch | Settings > AI brain > Lessons | Also turns learned **successful** procedures on or off (`procedures.py:28-30,248-251`); the label says only failures | Switch wider than its label |
+| 35 | Self page | top bar | Not in the Ctrl+K launcher (`app/App.tsx:405` lists 9 pages, not `self`), not by voice | Missing entry point (plan gap) |
+| 36 | `file-memory:changed`, `visual-memory:face-changed` | `electron/main/ipc/file-memory-handlers.js:30`, `visual-memory-handlers.js:85` | Broadcast, no page listener: the Memory page does not refresh when the brain writes a memory file | Event with no listener |
+| 37 | `electron/services/geo/index.js` | barrel file | Required by nothing, not even tests (scan B) | Dead file |
+| 38 | `browserSlot` placeholder | `features/workspaces/panels/PendingPanel.tsx:24` | Exported, used by nothing (the real browser panel registered) | Dead export |
+| 39 | **Upload question in Full trust** | Settings > Safety > Approvals (default Full trust) | A command that sends files off the PC asks only after outside content (`jarvis_voice/agent.py:1434-1441`); the 9 Dec SA-04 rule was "asks first" in every turn | Default that weakens a listed gate (owner decision needed) |
+| 40 | Screen control "off by default" in the docs | `docs/DESKTOP_AGENT_PLAN.md` wave 1 table | The app always sends aim `claude` (`electron/services/voice-beta/config.js:222-224`): screen hands are on whenever the brain can use tools, on Windows and now Linux | Doc says off, code is on |
+
+## Appendix A (19 Dec text, kept as history): UI elements and surfaces with no working handler
+
+**Superseded by section 9.** The 19 Dec list follows unchanged; its line numbers refer to `6507845`.
 
 Each item from the area lists was re-checked in the code on this branch (grep for every caller, sender or
 listener, then reading the lines named). Items that appear in more than one area list are merged.
@@ -368,7 +667,10 @@ so the doc is right. The matching row in section 6 was corrected.
 
 **Not counted (scope notes, not orphans):** the "Branch note" (area 6) and "Scope note" (area 5) entries.
 
-## 8. Not yet inventoried: wave 2 and Roamies work, pending merge
+## Appendix B (19 Dec text, kept as history): work that was pending merge then
+
+**Superseded.** All of the work named below merged into `main` before `123d69d` and is inventoried in
+section 7. The 19 Dec text follows unchanged.
 
 This inventory covers branch `qa` at `6507845` only. Not included:
 

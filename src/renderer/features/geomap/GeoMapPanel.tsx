@@ -8,6 +8,7 @@ import { dateLocale, t, type MessageKey } from '../../i18n';
 import { formatArea, formatDistance, formatDuration, pathLength, ringArea, type LatLng } from './distance';
 import { createMapView, type MapView } from './mapView';
 import { emptyGeoMapState, MAX_AREAS, MAX_MARKERS, MAX_POINTS, MAX_ROUTES, mergeGeoMap, pushHistory, restoreGeoMap, serializeGeoMap, stateFromRow, type GeoMapState } from './state';
+import { Select } from '../../components/Select';
 import './geomap.css';
 
 export type GeoTool = 'pan' | 'marker' | 'area' | 'route';
@@ -348,9 +349,7 @@ export function GeoMapPanel({ ipc, workspaceId = null, initialState, onStateChan
         </form>
         <label className="nx-geo-style">
           <span className="nx-micro">{t('geo.style')}</span>
-          <select value={state.style || status.styles[0]?.id || ''} onChange={(e) => update((s) => ({ ...s, style: e.target.value, provider: status.provider }))}>
-            {status.styles.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
-          </select>
+          <Select value={state.style || status.styles[0]?.id || ''} onChange={(v) => update((s) => ({ ...s, style: v, provider: status.provider }))} options={status.styles.map((s) => ({ value: s.id, label: s.label }))} />
         </label>
         <div className="nx-geo-tools" role="toolbar" aria-label={t('geo.tools')}>
           {(['pan', 'marker', 'area', 'route'] as const).map((k) => (
@@ -374,9 +373,7 @@ export function GeoMapPanel({ ipc, workspaceId = null, initialState, onStateChan
           {tool === 'route' && status.features.route && (
             <label className="nx-geo-style">
               <span className="nx-micro">{t('geo.routeMode')}</span>
-              <select value={roadMode} onChange={(e) => { if (isRoadMode(e.target.value)) setRoadMode(e.target.value); }}>
-                {ROAD_MODES.map((m) => <option key={m} value={m}>{t(`geo.mode.${m}`)}</option>)}
-              </select>
+              <Select value={roadMode} onChange={(v) => { if (isRoadMode(v)) setRoadMode(v); }} options={ROAD_MODES.map((m) => ({ value: m, label: t(`geo.mode.${m}`) }))} />
             </label>
           )}
           {tool === 'route' && !status.features.route && <span className="nx-geo-sub"> {t('geo.noRoutingHint')}</span>}

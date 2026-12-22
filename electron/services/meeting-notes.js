@@ -475,10 +475,21 @@ function createMeetingNotes({
   }
 
   /** main.js session.setDisplayMediaRequestHandler: one loopback capture for the meeting just started. */
-  function displayMedia(request, callback, { isOwnUrl = () => false, desktopCapturer = null } = {}) {
+  // QA-SEC-10 (SA-10): `requireGesture` (default off, main.js: JARVIS_MEETING_REQUIRE_GESTURE=1)
+  // also asks for a user gesture on the request. It is off until a hand test shows the Start
+  // click's gesture survives the IPC round trip and the microphone prompt. Every grant and every
+  // refusal for want of a gesture goes to the security log, with whether a gesture was seen.
+  function displayMedia(request, callback, { isOwnUrl = () => false, desktopCapturer = null, requireGesture = false } = {}) {
     const url = request?.frame?.url || request?.securityOrigin || '';
     const ok = session && session.state === 'recording' && session.armedUntil > now() && !locked() && isOwnUrl(url);
     if (!ok || !desktopCapturer) { callback({}); return; }
+    const gesture = request?.userGesture === true;
+    if (requireGesture && !gesture) {
+      session.armedUntil = 0;
+      risk({ what: 'system_sound_refused', why: 'no_user_gesture' });
+      callback({});
+      return;
+    }
     // Linux has no loopback capture, and asking for sources on Wayland opens the screen picker: the page
     // takes the PC's sound from the named source instead.
     if (platform === 'linux') { session.armedUntil = 0; callback({}); return; }
@@ -486,6 +497,7 @@ function createMeetingNotes({
     desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 0, height: 0 } })
       .then((sources) => {
         if (!sources || !sources.length || !session || session.state !== 'recording') return callback({});
+        risk({ what: 'system_sound_granted', userGesture: gesture, requireGesture: Boolean(requireGesture) });
         // Video is required by the API; the page stops that track at once and keeps only the sound.
         return callback({ video: sources[0], audio: 'loopback' });
       })

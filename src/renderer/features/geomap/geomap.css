@@ -6,7 +6,7 @@
 .nx-geo-search { display: flex; gap: 6px; flex: 1 1 240px; }
 .nx-geo-search input { flex: 1; min-width: 0; padding: 6px 8px; border: 1px solid var(--nx-line); border-radius: var(--nx-radius, 6px); background: transparent; color: inherit; }
 .nx-geo-style { display: flex; gap: 6px; align-items: center; }
-.nx-geo-style select { background: transparent; color: inherit; border: 1px solid var(--nx-line); border-radius: var(--nx-radius, 6px); padding: 4px; }
+.nx-geo-style .nx-select { background: transparent; color: inherit; border: 1px solid var(--nx-line); border-radius: var(--nx-radius, 6px); padding: 4px; }
 .nx-geo-tools { display: flex; flex-wrap: wrap; gap: 4px; }
 .nx-geo-tools [aria-pressed='true'] { border-color: var(--nx-accent); color: var(--nx-accent); }
 .nx-geo-hint, .nx-geo-ask { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 6px 8px; border: 1px solid var(--nx-line); border-radius: var(--nx-radius, 6px); }

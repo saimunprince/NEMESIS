@@ -246,7 +246,7 @@ class AnswerCards {
         // Never takes the keyboard from the app the user is in (Windows: WS_EX_NOACTIVATE).
         focusable: false,
         title: 'Answer card',
-        webPreferences: { preload: PRELOAD, contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: false },
+        webPreferences: require('./app-window-prefs').appWebPreferences({ preload: PRELOAD, spellcheck: false }),
       });
     } catch (err) {
       console.warn('[AnswerCards] the card window was not created:', err?.message || err);

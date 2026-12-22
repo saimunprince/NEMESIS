@@ -46,6 +46,8 @@ class TypedMemoryMixin:
             return
         facts, self._typed.facts = list(self._typed.facts), []
         for fact in facts:
+            if not await self._typed_save_allowed(fact):
+                continue
             try:
                 ok, text = await asyncio.to_thread(lean.save_memory, self._config.memory_dir, self._their_fact(fact))
             except Exception as error:  # noqa: BLE001 — a failed save is logged; the retry may still save it
@@ -56,6 +58,21 @@ class TypedMemoryMixin:
             if ok:
                 self._memory_saved = True
                 await self._claims_made_true(honesty.kinds_for_tool(lean.LEAN_PREFIX + lean.REMEMBER_TOOL))
+
+    async def _typed_save_allowed(self, fact: Any) -> bool:
+        """HS-02: a `remember(...)` typed as text after outside content this turn asks first, like the
+        `remember` tool does (taint.gated_action): the line would be read by every later conversation."""
+        sources = list(getattr(self, "_taint", None) or [])
+        if not sources:
+            return True
+        from jarvis_voice import approval, taint
+
+        action = taint.gated_action(taint.LEAN_REMEMBER_TOOL, {"fact": fact}, sources=sources)
+        label = taint.audit_label(sources)
+        if await approval.APPROVALS.ask(taint.summary(sources, action), taint=label):
+            return True
+        logger.info(f"Agent: remember typed as text — not saved, not approved (turn tainted: {label})")
+        return False
 
     async def _forget_typed(self) -> None:
         """Run a `forget(...)` the model typed as text, at the end of its text block. Two or more in

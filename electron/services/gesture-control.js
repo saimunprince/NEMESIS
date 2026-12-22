@@ -208,14 +208,13 @@ class GestureControl {
         hasShadow: false,
         focusable: false,
         title: 'Jarvis Gesture',
-        webPreferences: {
+        // QA-SEC-07: the shared side-window settings (DevTools only in a development run).
+        webPreferences: require('./app-window-prefs').appWebPreferences({
           preload: PRELOAD,
-          contextIsolation: true,
-          nodeIntegration: false,
           // Window chhupi / dhaki ho tab bhi camera ke frame aate rahein.
           backgroundThrottling: false,
           spellcheck: false,
-        },
+        }),
       });
     } catch (err) {
       console.error('[Gesture] HUD window was not created:', err.message);

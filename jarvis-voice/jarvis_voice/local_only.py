@@ -511,6 +511,34 @@ def _command_bare_hosts(command: str) -> list[str]:
     return hosts
 
 
+# QA-SEC-05: an address written as a literal anywhere in the command (inside one-line code too:
+# `python -c "socket.create_connection(('93.184.215.14', 443))"`). Only a real IP address counts.
+_IPV4_LITERAL = re.compile(r"(?<![\w.])\d{1,3}(?:\.\d{1,3}){3}(?![\w.])")
+_IPV6_LITERAL = re.compile(r"(?<![\w:.])\[?((?:[0-9a-f]{0,4}:){2,7}[0-9a-f]{0,4})\]?(?![\w:.])", re.I)
+# Name lookups and raw connections from a script or .NET: they reach the network without a network program.
+_NETWORK_API = re.compile(
+    r"\[(?:system\.)?net\.(?:dns|sockets\.\w+|webclient|webrequest|httpwebrequest|http\.httpclient)\]"
+    r"|\bsystem\.net\.(?:dns|sockets|webclient|webrequest|http)\b"
+    r"|\bnet\.(?:sockets\.\w+|webclient)\b"
+    r"|\bsocket\.(?!gethostname\b)\w+\s*\(|\bgetaddrinfo\b|\bgethostbyname(?:_ex)?\b|\bcreate_connection\b"
+    r"|\bdns\.(?:lookup|resolve\w*)\s*\(|\bnet\.(?:connect|createconnection)\s*\("
+    r"|\brequire\s*\(\s*['\"](?:node:)?(?:dns|net|tls|http|https|http2|dgram)['\"]\s*\)",
+    re.I,
+)
+# .NET type names look like dotted host names ("Net.Dns"); they are taken out before hosts are looked for.
+_DOTNET_NAME = re.compile(r"\[(?:system\.)?net\.[\w.]+\]|\bsystem\.net\.[\w.]+|\bnet\.(?:sockets\.[\w.]+|webclient)\b", re.I)
+
+
+def _outside_ip_literal(text: str) -> bool:
+    for found in _IPV4_LITERAL.findall(text):
+        if _is_ip(found) and not is_local_ip(found):
+            return True
+    for found in _IPV6_LITERAL.findall(text):
+        if found.count(":") >= 2 and _is_ip(found) and not is_local_ip(found):
+            return True
+    return False
+
+
 def _shell_refusal(command: Any) -> str:
     """A shell command that reaches a place outside the PC / network.
 
@@ -529,13 +557,13 @@ def _shell_refusal(command: Any) -> str:
     if not text.strip():
         return ""
     url_hosts = _command_hosts(text)
-    if any(not is_local_host(host, _names) for host in url_hosts):
+    if any(not is_local_host(host, _names) for host in url_hosts) or _outside_ip_literal(text):
         return "this command names an address outside this PC and its local network"
     fetches = taint.shell_source(text) == taint.WEB_PAGE
     sends = bool(safety.sends_off_pc("PowerShell", {"command": text}))
-    if not (fetches or sends or _NETWORK_PROGRAM.search(text)):
+    if not (fetches or sends or _NETWORK_PROGRAM.search(text) or _NETWORK_API.search(text)):
         return ""
-    hosts = [*url_hosts, *_command_bare_hosts(text)]
+    hosts = [*url_hosts, *_command_bare_hosts(_DOTNET_NAME.sub(" ", text))]
     if hosts and all(is_local_host(host, _names) for host in hosts):
         return ""
     return "this command reaches the internet"

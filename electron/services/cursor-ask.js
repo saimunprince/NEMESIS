@@ -347,7 +347,7 @@ class CursorAsk {
         frame: false, transparent: true, backgroundColor: '#00000000', hasShadow: false,
         resizable: false, movable: false, minimizable: false, maximizable: false, fullscreenable: false,
         skipTaskbar: true, alwaysOnTop: true, show: false, title: this._title,
-        webPreferences: { preload: this._preload, contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: true },
+        webPreferences: require('./app-window-prefs').appWebPreferences({ preload: this._preload, spellcheck: true }),
       });
     } catch (err) {
       this._log.warn?.('[Ask] the box could not be opened:', err?.message || err);

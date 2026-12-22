@@ -400,3 +400,34 @@ test('quit during a recording (dispose): the kept WAV gets its real header and t
   assert.equal(wav.readUInt32LE(40), 16000 * 2);
   notes.dispose(); // twice (quit after quit) is harmless
 });
+
+test('QA-SEC-10: each system-sound grant is in the security log, with whether a gesture was seen', async () => {
+  const risks = [];
+  const { notes } = make({ opts: { recordRisk: (area, fields) => risks.push({ area, ...fields }) } });
+  const capturer = { getSources: async () => [{ id: 'screen:0', name: 'Screen' }] };
+  notes.start({});
+  const granted = await new Promise((resolve) => notes.displayMedia({ frame: { url: 'app://jarvis/index.html' }, userGesture: false }, resolve, { isOwnUrl: () => true, desktopCapturer: capturer }));
+  assert.equal(granted.audio, 'loopback', 'flag off: behaviour as before');
+  assert.deepEqual(risks.filter((r) => r.what === 'system_sound_granted'), [{ area: 'meeting', what: 'system_sound_granted', userGesture: false, requireGesture: false }]);
+});
+
+test('QA-SEC-10: with requireGesture on, a request without a user gesture is refused and disarms', async () => {
+  const risks = [];
+  const { notes } = make({ opts: { recordRisk: (area, fields) => risks.push({ area, ...fields }) } });
+  const capturer = { getSources: async () => [{ id: 'screen:0', name: 'Screen' }] };
+  const ask = (req) => new Promise((resolve) => notes.displayMedia({ frame: { url: 'app://jarvis/index.html' }, ...req }, resolve, { isOwnUrl: () => true, desktopCapturer: capturer, requireGesture: true }));
+  notes.start({});
+  assert.deepEqual(await ask({ userGesture: false }), {});
+  assert.ok(risks.some((r) => r.what === 'system_sound_refused' && r.why === 'no_user_gesture'));
+  assert.deepEqual(await ask({ userGesture: true }), {}, 'disarmed: a script cannot retry with a gesture later');
+  // A fresh Start with the gesture present is granted.
+  const { notes: again } = make();
+  again.start({});
+  const ok = await new Promise((resolve) => again.displayMedia({ frame: { url: 'app://jarvis/index.html' }, userGesture: true }, resolve, { isOwnUrl: () => true, desktopCapturer: capturer, requireGesture: true }));
+  assert.equal(ok.audio, 'loopback');
+});
+
+test('QA-SEC-10: main.js passes the gesture switch from JARVIS_MEETING_REQUIRE_GESTURE (default off)', () => {
+  const main = fs.readFileSync(path.join(__dirname, '..', '..', 'electron', 'main.js'), 'utf8');
+  assert.match(main, /requireGesture: process\.env\.JARVIS_MEETING_REQUIRE_GESTURE === '1'/);
+});

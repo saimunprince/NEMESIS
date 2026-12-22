@@ -25,9 +25,16 @@ What is learned, and what never is (all checked in code here, not asked of a mod
   * Bounded: MAX_PROCEDURES entries, the least recently used one goes. A procedure that was
     shown and then failed when reused is marked; after FAILS_TO_DROP such failures it is dropped.
 
-The switch: JARVIS_LEARN=off (the tests set it, so prompts stay the same everywhere), and the
-app's "Learn from failed steps" switch (<agent home>/lessons/settings.json, lessons.py), which
-covers both kinds of learning. Clearing lessons in the app deletes this file too (cleared_at).
+The switch (QA-INV-04): OFF by default. New behaviour, so it has its own switch and is not turned on by
+the "Learn from failed steps" one. It runs only when ALL of these hold:
+  * JARVIS_LEARN is not "off" (the tests set "off", so prompts stay the same everywhere);
+  * the app's "Learn from failed steps" switch is on (<agent home>/lessons/settings.json, lessons.py):
+    turning lessons off turns this off too;
+  * its own switch is on: <agent home>/lessons/procedures-settings.json {"enabled": true}, or the
+    environment says JARVIS_PROCEDURES=on (or JARVIS_LEARN=on, which the tests of this file use).
+    The app has no line for it yet; the file is kept apart from settings.json because the app
+    rewrites that file with only its own keys.
+Clearing lessons in the app deletes this file too (cleared_at).
 
 File: <agent home>/lessons/procedures.json (written atomically by this module).
 """
@@ -245,10 +252,25 @@ class Procedure:
                 "first": int(self.first * 1000), "last": int(self.last * 1000)}
 
 
+SETTINGS_FILE = "procedures-settings.json"
+_ON = ("on", "1", "true", "yes")
+_OFF = ("off", "0", "false", "no")
+
+
+def switched_on(where: str | None = None) -> bool:
+    """Its own switch (QA-INV-04), off by default: <lessons folder>/procedures-settings.json {"enabled": true}."""
+    raw = lessons._read_json(os.path.join(where or lessons.folder(), SETTINGS_FILE))
+    return isinstance(raw, dict) and raw.get("enabled") is True
+
+
 def enabled(where: str | None = None) -> bool:
-    if os.environ.get("JARVIS_LEARN", "").strip().lower() in ("off", "0", "false", "no"):
+    learn = os.environ.get("JARVIS_LEARN", "").strip().lower()
+    if learn in _OFF or not lessons.enabled(where):
         return False
-    return lessons.enabled(where)
+    own = os.environ.get("JARVIS_PROCEDURES", "").strip().lower()
+    if own in _OFF:
+        return False
+    return learn in _ON or own in _ON or switched_on(where)
 
 
 def machine_id() -> str:

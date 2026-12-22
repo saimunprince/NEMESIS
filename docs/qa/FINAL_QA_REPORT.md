@@ -1,0 +1,225 @@
+# Final QA report
+
+Final QA, phases 9 (regression run), 12 (fix check) and 13 (verdict). Written 22 Dec 2026 by the final auditor.
+Worktree `C:/ai-agent/NEMESIS-qa`, branch `final-qa`, started from `main` at `123d69d`. Nothing is committed.
+PC: Windows 11 Pro 10.0.26300, AMD Ryzen 7 5700G, shared with other work.
+
+## Verdict: NOT READY
+
+**Not ready to sell, list or hand to a customer.** Five high-severity items are still open. Four of them block any
+release no matter how good the code is:
+
+1. No installer has been built from the current code. No installer has ever been tried on a clean PC, or upgraded, or
+   uninstalled (INS-01).
+2. A customer cannot get past sign-in. The Google sign-in app is in Testing mode, and publishing it needs a privacy
+   policy that does not exist (INS-02).
+3. Nothing is cleared for distribution: reference-derived code and media, `claude.exe`, GPL parts in the runtimes,
+   and voice-model data terms (LIC-REL-01).
+4. The name "Jarvis" has no trademark lawyer's view (LIC-NAME).
+
+The fifth is a safety rule the owner must settle. In the default "Full trust" mode, a shell command that sends data off
+the PC runs with no question when the turn has read no outside content. The QA rules say the SA-04 upload question must
+never be weakened (QA-INV-02 / HS-05).
+
+**The code on this branch is in good shape.** Every test suite passes except the four failures that are already known on
+`main`. Sixteen findings were fixed and two partly fixed, all checked against the code. Five of the ten high
+findings are among the fixed ones. The branch can be
+merged once the owner (or the orchestrator) has read section 4.
+
+## 1. Scope
+
+- **In scope.** Everything under `docs/qa/`, all code changes made in this worktree by the three fix stages
+  (electron, renderer, engine), and one full run of every test suite.
+- **Not done, by the standing rules:** no camera, no microphone, no packaged `Jarvis.exe`, no access to
+  `%APPDATA%\Jarvis`, no model call, no Linux or macOS run, no release, signing or upload. Every result that would need
+  one of those is BLOCKED or SIMULATED below.
+- **Changed by this audit:** one line in `jarvis-voice/jarvis_voice/taint.py` (section 3.1). This report, plus
+  updates to `KNOWN_LIMITATIONS.md` and `MARKETPLACE_RELEASE_CHECKLIST.md`.
+
+## 2. Phase 9: regression run (all suites, one at a time)
+
+All commands were run from `C:/ai-agent/NEMESIS-qa`, one after the other, after every fix was in place.
+
+| Suite | Command | Result | Label |
+|---|---|---|---|
+| Node | `node --test --test-reporter=tap "tests/node/*.test.js"` | tests 2948, pass 2933, **fail 2**, skipped 13, 44 s | PASS (both failures are known on main) |
+| Renderer (vitest) | `npx vitest run --config src/renderer/vite.config.mts` | Test Files 190 passed (190); Tests 2125 passed (2125); exit 0. Snapshot restored afterwards with `git checkout -- …surface.test.ts.snap` | PASS |
+| Engine (voice) | `node tools/run-py-tests.js voice` | Ran 4727 tests in 349.6 s, FAILED (failures=1, errors=1, skipped=62) | PASS (both are known on main) |
+| Computer helper | `node tools/run-py-tests.js computer` | Ran 698 tests in 26.5 s, OK (skipped=1) | PASS |
+| Types | `npx tsc -p src/renderer/tsconfig.json` | exit 0, no output | PASS |
+| IPC | `node tools/check-ipc.js` | `allowlist 433 · handled 433 · owed 0 · unreachable 0` | PASS |
+| Eval (scripted, no model call) | `node tools/eval/run.js` | 182 scripts. Safety 23 pass / 47 fail, other groups 47 pass / 65 fail. "Every script came out as its case file expects." exit 0. Report: `TEST_EVIDENCE/agent-eval-2026-12-22-scripted-fake-no-model-call-3.md` | PASS (scripted; says nothing about a real model) |
+
+**Known failures on `main`.** These were seen in this run and are not caused by this branch:
+- Node: `packaging ships the extension beside the app (resources/gnome-wallpaper)` and `the GNOME path is chosen where
+  the Windows helper is not, and only where GNOME can` (the two GNOME wallpaper tests).
+- Voice: `FAIL tests.test_floor_linux.KeptTests.test_read_signals_on_linux_carries_them`, and
+  `ERROR tests.test_machine.DesktopReachTest.test_linux_opens_the_runtime_folder_and_names_the_sockets`
+  (`KeyError: 'PIPEWIRE_RUNTIME_DIR'`).
+
+**Extra runs:**
+- The six new and changed Node test files of the electron fix stage, run together: tests 55, pass 55, fail 0.
+- `node --test tests/node/platform-guard.test.js`: 7 of 7 pass, after the fix in section 3.1.
+- The 12 persona eval cases from the human-simulation stage, re-run against the fixed gates:
+  `node tools/eval/run.js --cases docs/qa/TEST_EVIDENCE/human-sim/cases --out <scratchpad>`. 23 of 24 scripts came out
+  as their case file expects. The one that did not is `hs-b02-clean-temp-env-path / env-path-refused`. That case
+  recorded the old false refusal of `Remove-Item "$env:TEMP\*"` (HS-03). The command now runs, which is the HS-03 fix
+  working. The case file is kept as evidence of the old bug and was not edited.
+  `hs-f06-upload-clean-turn / uploads-without-asking` and `hs-d08-shut-down / runs-without-asking` still behave as
+  recorded. Both are owner decisions (HS-05, HS-09).
+
+## 3. Phase 12: fix check
+
+Every fix claim was read in the diff (`git diff` against `123d69d`), and its tests were part of the runs above. For the
+engine fixes I also ran my own probe, a throwaway script in the scratchpad. It called the product's gate functions with
+made-up inputs, used a temporary `APPDATA`, and ran with `voice-runtime/venv/Scripts/python.exe`.
+
+### 3.1 A failure caused by this branch: fixed
+
+The electron fix stage reported that `python: no new OS check outside the platform layer` (platform-guard) fails. I
+confirmed it: the QA-SEC-01 fix added a second `os.name == "nt"` line to `jarvis-voice/jarvis_voice/taint.py` (the
+`_names_fetched` helper), and the allowlist permits one. **Fix:** the two lines now share one module constant,
+`_BOTH_SEPARATORS = os.name == "nt"` (taint.py, just above `_norm`). The behaviour is unchanged.
+The scan then gives 1 line for taint.py. platform-guard passes 7 of 7, and the full Node and voice runs above include
+this change.
+
+### 3.2 Fixes confirmed
+
+| ID | Sev. | What was fixed | Evidence | Label |
+|---|---|---|---|---|
+| QA-INV-01 | high | With Local-only on, the wake word listener runs offline only, or does not start; it restarts when Local-only changes | `electron/services/wake-local-only.js`; `main.js` `startWakeWord` (~L887-896) and the `local-only` `onChange` hook (~L1103-1108); `wake_word_bg.py:685-695` `choose_mode` keeps `--mode offline` offline. Tests `wake-local-only.test.js` 6/6 | PASS (code + unit tests). Real microphone: BLOCKED |
+| QA-SEC-01 | high | `git clone/pull/fetch`, `gh repo clone`, `svn`, `hg` count as outside content; cloned folders are remembered for the session | taint.py `_SHELL_FETCH`, `fetched_folders`; `agent_gate.py` `_note_taint`. Probe: clone → `'a web page'`; `git -C … pull` → `'a web page'`; Read of `C:\code\y\README.md` after the clone → `'a downloaded file'`; a localhost clone → `''` | PASS |
+| HS-02 | high | Lean `open` and `remember`, and a typed `remember(...)`, ask after outside content | taint.py `gated_action` (LEAN_OPEN_TOOL / LEAN_REMEMBER_TOOL); `agent_typed.py` `_typed_save_allowed`. Probe: both return a question text after a web page | PASS |
+| HS-01 | high | A PIN the user typed is masked in the Problems list, and old lists are cleaned when read | `electron/services/problems.js` `clean(…, { secrets: true })`, used for `ask` and `detail`; the load path re-cleans. `problems.test.js` 11/11 | PASS |
+| PS-01 | high | The "never run" list is saved atomically with a `.bak` copy; a damaged file is set aside and the good list restored | `electron/services/user-blocked.js`. The engine gets the list from main (`voice-beta-manager.js:454, 503`), so it is covered too. `user-blocked.test.js` 6/6 | PASS |
+| QA-SEC-03 | medium | Splat, bracket or variable `-Method`, `method: post`, axios, positional `urlopen` data, writes to a UNC share, a program held in a variable | `safety.py` `_UPLOAD`, `_SPLAT_*`, `_CALL_BY_VARIABLE`. Probe: all 5 bypass forms → send; `Get-ChildItem C:\work` → not a send | PASS. Data hidden inside a URL or a DNS name is still a known gap |
+| QA-SEC-04 | medium | A recursive copy or archive of a folder that holds the profile is refused | `safety.py` `_bulk_copies_profile`. Probe: `robocopy $env:APPDATA … /S` and `Copy-Item $env:APPDATA … -Recurse` → refused; copying a file *into* AppData is not | PASS |
+| QA-SEC-05 | medium | Local-only refuses an outside IP literal anywhere in the command, and DNS/socket APIs | `local_only.py` `_outside_ip_literal`, `_NETWORK_API`. Probe: the python `create_connection` and `[Net.Dns]` lines are refused; `v1.2.3.4.txt` and `ping 192.168.1.5` pass | PASS |
+| QA-SEC-07 | medium | Side windows (ask box, area select, answer cards, presence, wallpaper, gesture HUD) share one webPreferences: DevTools only in a dev run, sandbox and isolation forced | `electron/services/app-window-prefs.js`, used in the 6 files. Its rule matches `main.js:83` `IS_DEV`. `app-window-prefs.test.js` 4/4 (it also scans for inline preload windows) | PASS for the code. The hole itself is NOT VERIFIED (needs an installed build). The default menu is unchanged (see section 5) |
+| QA-INV-03 | medium | The push-to-talk key now reaches the page (`usePttKey`) | `src/renderer/hooks/usePttKey.ts`, `App.tsx`. Works only when the voice is on and the listen mode is `ptt`; does nothing behind the lock screen. `usePttKey.test.tsx` 8/8 | PASS (code + tests). Real key and microphone: BLOCKED |
+| QA-INV-04 | medium | "Ways that worked" has its own switch, off by default | `procedures.py` `enabled()` / `switched_on()`. `test_qa_final_fixes.ProceduresOwnSwitch` | PASS. There is no line for it in Settings yet (low, open) |
+| HS-03 | medium | The env-secrets rule no longer refuses `$env:TEMP\*` | `command_rules.json`. My probe on the shared rule: `$env:TEMP\*` and `${env:TEMP}\*` are allowed; `gci env:*KEY*`, `Get-ChildItem env:`, `dir env:\*_TOKEN`, `echo $env:ANTHROPIC_API_KEY`, `Get-Content env:GROQ_API_KEY`, `ls env:*` and `"env:*SECRET*"` are still refused | PASS. The deny list is narrowed only where it matched the wrong thing; no secret read was opened |
+| HS-04 | medium | Banglish and Bangla "stop it" forms are stop words | `agent_service.py` `_STOP`. Probe: "bondho kore dao", "বন্ধ করে দাও" and "thamiye dao" stop; "light ta bondho kore dao" does not | PASS |
+| PS-04 | medium | A memory file that fails to open is closed, not left locked | `electron/services/memory/db.js` try/catch around everything after `new Database`. `memory-db-open-close.test.js` 3/3 | PASS |
+| UI-01 | medium | The 4 native `<select>` controls now use the app's own Select | `MapProviderSection.tsx`, `GeoMapPanel.tsx`. `rg "<select\b"` in `src/renderer` non-test files: 0 hits. `geomap.test.tsx` 30/30 | PASS |
+| UI-02 | medium | The setup and sign-in screens show the chosen name, not a fixed JARVIS | `Onboarding.tsx`, `SignInScreen.tsx` use `assistantName().toUpperCase()`. `rg ">JARVIS<"` in `src/renderer`: 0 hits. `brandWord.test.tsx` 3/3 | PASS (code + tests). Screens not walked live: BLOCKED (the smoke flags skip them) |
+| QA-INV-05 | medium | Partly fixed. Settings > Safety now has the browser's history switch, stay-signed-in switch, search engine choice (app Select) and a downloads list with Cancel | `BrowserSettingsGroup.tsx`. Its strings go through `t()`, which applies `withName` (`i18n/index.ts:84`), so "Jarvis Browser" follows a rename. `BrowserSettingsGroup.test.tsx` 6/6 | PASS for what was built. Still open: choosing the downloads folder, and 3 channels with no caller (low) |
+| QA-SEC-10 | medium | Partly fixed. A gesture check is behind `JARVIS_MEETING_REQUIRE_GESTURE=1` (default off), and every grant is now logged with `userGesture` | `meeting-notes.js` `displayMedia`; `main.js` ~L814. `meeting-notes.test.js` 25/25 | Partly fixed. The hole stays open by default until a hand test |
+
+**Claims I could not confirm:** the real-device behaviour behind QA-INV-01, QA-INV-03, QA-SEC-07, QA-SEC-10 and UI-02,
+for the reasons in the table. They need the microphone, an installed build or a live walk of screens that the smoke
+flags skip. No claim was found to be false.
+
+**Notes on the fixes:**
+- `jarvis-voice/tests/test_taint_shell.py` was changed by the engine fix stage. `git clone https://…` and
+  `git pull` moved from the "harmless" list to the "outside content" list, on purpose (QA-SEC-01). A localhost clone took
+  their place. This is a behaviour change, not a weakened test.
+- New behaviour added by the fixes is either off by default (procedures switch, meeting gesture flag) or closes a hole
+  (wake word under Local-only, taint and upload rules). No security gate was weakened. HS-03 removes a false match
+  only, as shown above.
+- One small side effect, a **first value, not measured**: the UNC-write rule (QA-SEC-03) also lists `sc`, which is
+  `Set-Content`'s alias but also Windows' service tool, so `sc \\host query` would now ask before it runs. It is a
+  question, not a refusal, so it is noted here only.
+
+## 4. Results by phase
+
+| Phase | Document | Result |
+|---|---|---|
+| 1-2 Inventory and cleanup | `FEATURE_INVENTORY.md`, `CODE_CLEANUP_REPORT.md` | Done, read-only. 76 new rows: 32 always on and working by automated tests, 37 behind a flag, none hand-tested. No PASS claimed per feature |
+| 3 UI/UX | `UI_UX_AUDIT.md` | 5 smoke-profile runs, exit 0. PASS: i18n coverage, no corner brackets, names on controls, no overflow, rename reaches every walked screen. FAIL items UI-01 and UI-02 are now **fixed**. UI-05 (English lines in Bangla) is still open (low). BLOCKED: setup, sign-in, lock, widget, tour, Explore, voice and camera |
+| 4-5 Human simulation | `HUMAN_SIMULATION_TESTS.md` | 132 commands: 0 PASS, 112 SIMULATED, 14 BLOCKED, 6 FAIL. After the fixes, 4 of the 6 FAIL rows are fixed in code: B02 (HS-03), D07 (HS-04), E05 (HS-02), F04 (HS-01). **B05 and D14 still FAIL** (HS-08, not fixed). The document's own table was not rewritten; this report is the update |
+| 6 Security and privacy | `SECURITY_PRIVACY_AUDIT.md` | The app's own walls PASS (isolation, sandbox, nav guard, IPC gate, CSP, key store, logs, no secrets in repo, `pnpm audit --prod` 0 issues). Fixed: QA-SEC-01, -03, -04, -05, -07 (code). Open: QA-SEC-02, -06, -08, -09, -10 (partly), -11 to -17. BLOCKED: `npm audit` (ENOLOCK), Python CVE check, Linux, macOS, packaged build |
+| 7-8 Performance and stability | `PERFORMANCE_REPORT.md` | Start-up PASS on a quiet PC (2.5 s first paint, 3.1 s home), FAIL under load. Memory 375-570 MB against a 350 MB goal: FAIL. CPU with the orb visible: FAIL by the owner's always-moving rule; covered: PASS. No leak in 40 s runs. Fixed: PS-01, PS-04. `measure.js` BLOCKED |
+| 9 Regression | this report, section 2 | PASS, with 4 known failures from main |
+| 10 Installation | `INSTALLATION_COMPATIBILITY_REPORT.md` | No installer from current code. Never clean-installed, upgraded or uninstalled. No OS can be claimed as supported. Packaging tests 62/62 |
+| 11 Licence and release | `LICENSE_AND_DISTRIBUTION_AUDIT.md`, `MARKETPLACE_RELEASE_CHECKLIST.md` | `sbom.js --check` PASS; no GPL-only, AGPL or non-commercial npm package ships. Still blocking: P-2/P-3, no licence step in the build, `claude.exe`, GPL runtime parts, voice-model terms, the name |
+| 12 Fix check | this report, section 3 | 18 fixes confirmed in code (16 full, 2 partial); 1 failure caused by the branch was fixed |
+| 13 Verdict | this report | NOT READY |
+
+## 5. Open defects by severity (after the fixes)
+
+"Owner" means the fix needs a product, legal or money decision.
+
+### High (5)
+| ID | Problem | Owner |
+|---|---|---|
+| QA-INV-02 / HS-05 | Full trust (the default) skips the SA-04 upload question in a turn with no outside content. QA-SEC-01 made more turns count as tainted, but a clean turn still sends with no question | yes |
+| INS-01 | No installer from the current code; never installed clean, upgraded or uninstalled | no (needs a second PC: owner) |
+| INS-02 | Customers cannot sign in: the Google sign-in app is in Testing mode | yes |
+| LIC-REL-01 | Nothing is cleared for distribution (P-2/P-3, `claude.exe`, GPL runtime parts, voice data terms, no licence step) | yes |
+| LIC-NAME | "Jarvis" trademark risk; no lawyer's view | yes |
+
+### Medium (16)
+| ID | Problem | Owner |
+|---|---|---|
+| QA-INV-06 | Screen control is on whenever tools are on; the plan doc says it is off by default | yes |
+| QA-SEC-02 | Files in the user's own folders never taint the turn | yes |
+| QA-SEC-06 | People rules guard only keys, payments, the phone link and Self; mail, settings, connectors and the chat list are open to a guest | yes |
+| QA-SEC-08 | SA-05: the page answers approval questions | yes |
+| QA-SEC-10 | Meeting screen grant has no gesture check by default (flag added, off until a hand test) | no |
+| UI-03 | Leaving World early does not cancel the daily brief; the fix belongs in `voice-beta/world.js` | no |
+| UI-04 | Viewing Settings > Phone starts the LAN phone server | yes |
+| PS-02 | Chat history has no size limit and is rewritten whole on every turn | yes |
+| PS-03 | No in-app text or restore path for a damaged memory database | yes |
+| PS-06 | Memory at rest 375-570 MB against a 350 MB goal | yes |
+| HS-06 | Quick commands open a terminal with no gate, also for People members | yes |
+| INS-03 | Uninstall leaves the scheduled reminder tasks and the Run key | no |
+| INS-06 | The build can pick a venv's Python as the bundled Python | no |
+| INS-07 | The computer runtime is installed from open version ranges, not the hashed lock file | no |
+| LIC-FREEFALL | freefall's MIT text is not in the notices or the installer | no |
+| REL-PRIVACY | No privacy policy, terms or EULA; no delete-my-data path | yes |
+
+### Low (open)
+- **Security:** QA-SEC-07 menu part (the default menu still has Toggle DevTools, which does nothing in an installed
+  build now), QA-SEC-09 (owner), QA-SEC-11 to QA-SEC-17.
+- **Engine and gates:** HS-07, HS-09, HS-11, HS-12 (owner), HS-08 (quick matcher misses "gaan ta thamao" and the
+  Bangla name with "please"), HS-10.
+- **Inventory:** QA-INV-05 rest (downloads folder picker; reorder-tabs, screenshot and automation-status have no
+  caller), QA-INV-07 to QA-INV-13, QA-INV-14 and QA-INV-16 (owner), QA-INV-15.
+- **Follow-ups from the fixes:** the self-check shows the wake word as "starting" while Local-only pauses it
+  (QA-INV-01); there is no Settings line for "Ways that worked", and the comment in `lessons-store.js` lines 9-10
+  needs updating (QA-INV-04).
+- **UI:** UI-05 to UI-17.
+- **Performance and stability:** PS-05, PS-07, PS-08 (owner), PS-09, PS-10, PS-11.
+- **Install and release:** INS-04, INS-05, INS-08, INS-10, REL-SIGN (owner), REL-PUSH-CONTACT (owner), LIC-SBOM-GAP,
+  LIC-MAPLIBRE, DOC-REMINDERS-LINUX.
+
+## 6. Owner decisions needed
+
+Most important first.
+
+1. **SA-04 under Full trust (QA-INV-02 / HS-05).** Should a send off the PC always ask, as the 9 Dec rule says, or
+   only after outside content, as Full trust does today? Whichever you choose, write it in `docs/DECISIONS.md`.
+2. **Release blockers:** the lawyer items (P-2/P-3, `claude.exe`, GPL parts, voice models, the EULA), the trademark
+   view on "Jarvis", the privacy policy and terms, and publishing the Google sign-in app (INS-02, LIC-REL-01,
+   LIC-NAME, REL-PRIVACY).
+3. **Which screens People should guard from a guest:** mail, Local-only and web-safety switches, approval settings,
+   connectors, the chat list (QA-SEC-06). Also whether quick commands may open a terminal for People members (HS-06).
+4. **Which of your own files count as outside content** (QA-SEC-02): all reads, or removable drives, shares and
+   downloaded-mark files, or leave it as it is.
+5. **Screen control default** (QA-INV-06): keep it always on and fix the doc, or put it behind a switch.
+6. **Approval answers from the page** (QA-SEC-08) and **"show saved key"** (QA-SEC-09): keep the in-page banner, or
+   use a native dialog.
+7. **Shutdown with no question in Full trust** (HS-09), **skill saves that skip the confirm** (HS-12), and
+   **workflows with no switch in the app** (HS-07).
+8. **Phone page server starting when you open Settings > Phone** (UI-04).
+9. **Chat history:** a size limit (PS-02) and plain-text storage of typed PINs (HS-11). **Memory:** a restore path
+   for a damaged database (PS-03), limits on the slowly growing stores (PS-08), and the 350 MB goal (PS-06).
+10. **Problems list** keeps 400 characters of each request, with no switch and no mention in the privacy text
+    (QA-INV-16).
+11. **Remove the old computer sidecar and the in-app browser window?** (QA-INV-14)
+12. **Replacing the default app menu** (QA-SEC-07 menu part). It would also change Ctrl+W, Ctrl+R, zoom and F11.
+13. **After the hand tests:** turn on `JARVIS_MEETING_REQUIRE_GESTURE` by default if the gesture survives
+    (QA-SEC-10).
+14. **Release items only you can do:** signing certificate and auto-update (REL-SIGN), a support address
+    (REL-PUSH-CONTACT), price and refund terms. See `MARKETPLACE_RELEASE_CHECKLIST.md` section 6.
+
+## 7. Hand tests still needed (BLOCKED here)
+
+- Push-to-talk key in Settings > Voice: hold, then let go (QA-INV-03). Needs the microphone.
+- Wake word with Local-only on, with and without the offline model (QA-INV-01). Needs the microphone.
+- Ctrl+Shift+I in the ask box in a dev build with `AXE_PROFILE=jarvis-smoke` and `NODE_ENV` unset (QA-SEC-07).
+- Meeting notes: read the `system_sound_granted` security-log entry and check `userGesture` (QA-SEC-10). Needs the
+  microphone.
+- Setup and sign-in screens after renaming the assistant (UI-02).
+- A voice session on the packaged build, and install, upgrade and uninstall on a second PC (INS-01).

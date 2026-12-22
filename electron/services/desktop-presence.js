@@ -710,11 +710,8 @@ class DesktopPresence {
         // Click se kisi aur app ka focus na chheene (Windows: WS_EX_NOACTIVATE).
         focusable: false,
         title: 'Jarvis',
-        webPreferences: {
-          nodeIntegration: false,
-          contextIsolation: true,
-          preload: PRELOAD,
-        },
+        // QA-SEC-07: the shared side-window settings (DevTools only in a development run).
+        webPreferences: require('./app-window-prefs').appWebPreferences({ preload: PRELOAD }),
       });
     } catch (err) {
       console.warn('[Presence] overlay window was not created:', err.message);
@@ -1245,14 +1242,13 @@ class DesktopPresence {
         hasShadow: false,
         backgroundColor: '#04060a',
         title,
-        webPreferences: {
-          nodeIntegration: false,
-          contextIsolation: true,
+        // QA-SEC-07: the shared side-window settings (DevTools only in a development run).
+        webPreferences: require('./app-window-prefs').appWebPreferences({
           preload: PRELOAD,
           // Wallpaper ki satah par Chromium ise "chhupi" samajh kar rok deta
           // hai. Rokna hum khud karte hain (desktop dhaka ho to) — helper se.
           backgroundThrottling: false,
-        },
+        }),
       });
     } catch (err) {
       console.warn('[Presence] wallpaper window was not created:', err.message);

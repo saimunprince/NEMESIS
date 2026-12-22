@@ -9,7 +9,8 @@
  *
  * Kept on disk (logs/problems.json) across starts, at most MAX entries. The same problem again soon
  * after is one entry with a count, not a new line. Every text passes log-redact.js (keys, tokens) and
- * the user folder name is masked. The report (`report()`) is Markdown written for a coding agent:
+ * the user folder name is masked; what the user asked and the details also pass the memory's secret
+ * rules (memory/secrets.js: PINs, OTPs, passwords, card numbers). The report (`report()`) is Markdown written for a coding agent:
  * what happened, where, how often, when, the details, and for "unmet" what the user asked.
  *
  * Nothing here ever writes to the console (the console feeds this): a failure to save is silent.
@@ -42,9 +43,24 @@ const RENDERER_LINE = /^\[Renderer\]\s*(?:\(([^)]*)\)\s*)?/;
 /** The same page problem from the page and from main's copy of its console within this time is one. */
 const ECHO_MS = 5000;
 
-function clean(text, max) {
+/**
+ * HS-01: PINs, OTPs, passwords and card numbers by the memory's own rules (memory/secrets.js), for
+ * the texts that can carry what the user typed ('ask', 'detail'). Never throws: on any error the
+ * text is dropped rather than kept unmasked.
+ */
+function withoutSecrets(text) {
+  if (!text) return text;
+  try {
+    return require('./memory/secrets').redactSecrets(text).text;
+  } catch {
+    return '';
+  }
+}
+
+function clean(text, max, { secrets = false } = {}) {
   // Keys, tokens, the user folder name and e-mail addresses (log-redact.js, rules shared with the page).
   let out = mask(String(text ?? ''));
+  if (secrets) out = withoutSecrets(out);
   out = out.replace(/\r\n?/g, '\n').trim();
   return out.length > max ? `${out.slice(0, max - 1)}…` : out;
 }
@@ -137,7 +153,14 @@ function createProblems({ dir, now = () => Date.now(), appInfo = () => ({}) } = 
   try {
     const raw = file ? JSON.parse(fs.readFileSync(file, 'utf8')) : null;
     if (raw && Array.isArray(raw.items)) {
-      list = raw.items.filter((p) => p && KINDS.includes(p.kind) && typeof p.title === 'string').slice(-MAX);
+      list = raw.items.filter((p) => p && KINDS.includes(p.kind) && typeof p.title === 'string').slice(-MAX)
+        // HS-01: a list saved by an older build may hold a PIN the user typed: the user's lines
+        // ('asks', and the details of 'unmet' entries, which carry the reply) are cleaned again.
+        .map((p) => ({
+          ...p,
+          asks: Array.isArray(p.asks) ? p.asks.map((a) => clean(a, MAX_ASK, { secrets: true })).filter(Boolean) : [],
+          ...(p.kind === 'unmet' && typeof p.detail === 'string' ? { detail: clean(p.detail, MAX_DETAIL, { secrets: true }) } : {}),
+        }));
       nextId = list.reduce((n, p) => Math.max(n, Number(p.id) || 0), 0) + 1;
     }
   } catch { /* none yet, or unreadable: start empty */ }
@@ -177,8 +200,8 @@ function createProblems({ dir, now = () => Date.now(), appInfo = () => ({}) } = 
         echoWhere = page[1] || '';
         title = title.slice(page[0].length).trim() || title;
       }
-      const detail = clean(input?.detail, MAX_DETAIL);
-      const ask = clean(input?.ask, MAX_ASK);
+      const detail = clean(input?.detail, MAX_DETAIL, { secrets: true });
+      const ask = clean(input?.ask, MAX_ASK, { secrets: true });
       const where = clean(input?.where, 120) || echoWhere || clean(whereFrom(input?.title, input?.detail), 120);
       const at = now();
       const key = keyOf(kind, source, title);

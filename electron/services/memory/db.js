@@ -98,39 +98,47 @@ function openMemoryDb(baseDir, opts = {}) {
   const existed = fs.existsSync(file);
 
   const db = new Database(file);
-  // Naye version ki file: kuch bhi likhne (WAL pragma samet) se PEHLE rukna.
-  const current = Number(db.pragma('user_version', { simple: true })) || 0;
-  if (current > migrations.length) {
-    try { db.close(); } catch { /* pehle hi band */ }
-    throw new SchemaTooNewError(current, migrations.length);
-  }
-  // WAL: parhne wale likhne wale ko nahi rokte, aur crash par file salamat.
-  db.pragma('journal_mode = WAL');
-  // NORMAL: WAL ke saath crash-safe (bijli jaye to aakhri chand likhaiyan ja
-  // sakti hain, file kharab nahi hoti) aur FULL se kai guna tez.
-  db.pragma('synchronous = NORMAL');
-  db.pragma('foreign_keys = ON');
-  db.pragma('busy_timeout = 5000');
-
-  // Dhaancha badalne se PEHLE maujooda file ki copy: `<db>.bak-v<purana>`.
-  // Migration transaction mein hai, magar ye copy us surat ke liye hai jab
-  // naya version khud ghalat ho. `VACUUM INTO` WAL samet mukammal copy banata
-  // hai (sirf .db file copy karne se -wal mein pari likhayi reh jati).
-  let preMigrationBackup = null;
-  if (existed && current > 0 && current < migrations.length) {
-    preMigrationBackup = `${file}.bak-v${current}`;
-    if (fs.existsSync(preMigrationBackup)) preMigrationBackup = `${file}.bak-v${current}-${stamp(now)}`;
-    try {
-      db.exec(`vacuum into '${preMigrationBackup.replace(/'/g, "''")}'`);
-    } catch (err) {
-      // Copy ke baghair dhaancha nahi badalta.
+  // PS-04: a file that is not a database, or a step below that fails, must not leave the handle open:
+  // on Windows an open handle keeps the broken file locked until the app quits, so a backup cannot be
+  // put in its place. Every failure closes it before it is thrown on (closing twice is harmless).
+  try {
+    // Naye version ki file: kuch bhi likhne (WAL pragma samet) se PEHLE rukna.
+    const current = Number(db.pragma('user_version', { simple: true })) || 0;
+    if (current > migrations.length) {
       try { db.close(); } catch { /* pehle hi band */ }
-      throw new Error(`Memory backup before upgrade failed, upgrade skipped: ${err.message}`);
+      throw new SchemaTooNewError(current, migrations.length);
     }
-  }
+    // WAL: parhne wale likhne wale ko nahi rokte, aur crash par file salamat.
+    db.pragma('journal_mode = WAL');
+    // NORMAL: WAL ke saath crash-safe (bijli jaye to aakhri chand likhaiyan ja
+    // sakti hain, file kharab nahi hoti) aur FULL se kai guna tez.
+    db.pragma('synchronous = NORMAL');
+    db.pragma('foreign_keys = ON');
+    db.pragma('busy_timeout = 5000');
 
-  const migrated = migrate(db, migrations);
-  return { db, file, migrated, preMigrationBackup };
+    // Dhaancha badalne se PEHLE maujooda file ki copy: `<db>.bak-v<purana>`.
+    // Migration transaction mein hai, magar ye copy us surat ke liye hai jab
+    // naya version khud ghalat ho. `VACUUM INTO` WAL samet mukammal copy banata
+    // hai (sirf .db file copy karne se -wal mein pari likhayi reh jati).
+    let preMigrationBackup = null;
+    if (existed && current > 0 && current < migrations.length) {
+      preMigrationBackup = `${file}.bak-v${current}`;
+      if (fs.existsSync(preMigrationBackup)) preMigrationBackup = `${file}.bak-v${current}-${stamp(now)}`;
+      try {
+        db.exec(`vacuum into '${preMigrationBackup.replace(/'/g, "''")}'`);
+      } catch (err) {
+        // Copy ke baghair dhaancha nahi badalta.
+        try { db.close(); } catch { /* pehle hi band */ }
+        throw new Error(`Memory backup before upgrade failed, upgrade skipped: ${err.message}`);
+      }
+    }
+
+    const migrated = migrate(db, migrations);
+    return { db, file, migrated, preMigrationBackup };
+  } catch (err) {
+    try { db.close(); } catch { /* pehle hi band */ }
+    throw err;
+  }
 }
 
 /** Tez sehat ki jaanch. `true` = theek. */

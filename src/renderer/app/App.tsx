@@ -79,6 +79,7 @@ import { VoiceDiagnostics } from '../features/status/VoiceDiagnostics';
 import { SFX_EVENT, installUiSounds, setSfxEnabled, sfx, sfxEnabled, sfxForState } from '../services/sfx';
 import { QUALITIES, setQualityChoice } from '../services/quality';
 import { usePresenceHost } from '../features/presence/usePresenceHost';
+import { usePttKey } from '../hooks/usePttKey';
 import { useRemoteLink } from '../features/remote/useRemoteLink';
 import { useAskRelay } from '../features/area-select/useAskRelay';
 import { activityLine } from '../features/stage/Stage';
@@ -311,6 +312,8 @@ function Shell({ account }: { account: GateAccount }) {
   };
   // The floating window shows what the home shows while this window is minimised.
   usePresenceHost(ipc, jarvis, core, activityLine(jarvis.state, core, sub, wakeHeard), approvals, () => openSettings('voice'), isLocked);
+  // The whole-PC push-to-talk key (Settings > Voice, push-to-talk only): hold to talk, let go to answer.
+  usePttKey(ipc, jarvis, isLocked);
   // Jarvis Remote: while signed in, the phone page can find this PC and call it.
   useRemoteLink(ipc, jarvis, core, activityLine(jarvis.state, core, sub, wakeHeard), isLocked);
   // Plans R2 / R8: questions from the box beside the mouse or beside a selected area go through this chat.

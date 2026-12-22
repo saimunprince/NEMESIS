@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import type { IpcClient } from '../../services/ipc';
 import { language, setLanguage, type UiLanguage } from '../../i18n';
+import { assistantName } from '../../i18n/name';
 import { Icon } from '../../components/Icon';
 import { formProblem, resultMessage } from './logic';
 import { sx } from './strings';
@@ -114,7 +115,7 @@ export function SignInScreen({ ipc, mode, onSignedIn, onLocalOnly }: SignInScree
           <i />
           <i />
         </span>
-        <span className="nx-onb-word">JARVIS</span>
+        <span className="nx-onb-word">{assistantName().toUpperCase()}</span>
       </div>
       <div className="nx-onb-card nx-signin-card">
         <header className="nx-onb-head nx-signin-head">

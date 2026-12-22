@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { createIpcClient } from '../../services/ipc';
 import { fakeBridge } from '../../test/fakes';
+import { pick } from '../../test/select';
 import type { GeoRouting, GeoStatus, RouteMode } from '../../services/geo';
 import { EARTH_RADIUS_M, formatArea, formatDistance, formatDuration, haversine, pathLength, ringArea } from './distance';
 import { emptyGeoMapState, MAX_HISTORY, mergeGeoMap, pushHistory, restoreGeoMap, serializeGeoMap, stateFromRow } from './state';
@@ -214,7 +215,8 @@ describe('GeoMapPanel', () => {
     expect(opts.attributionControl.compact).toBe(false);
     expect(opts.attributionControl.customAttribution).toMatch(/MapTiler/);
     expect(screen.getByTestId('geomap-attribution').textContent).toMatch(/OpenStreetMap contributors/);
-    fireEvent.change(screen.getByLabelText(enGeo['geo.style']), { target: { value: 'hybrid' } });
+    expect(document.querySelector('select')).toBeNull(); // UI-01: the app's own drop-down, never a native one
+    pick(screen.getByLabelText(enGeo['geo.style']), 'hybrid');
     await waitFor(() => expect(fake.maps[0].styles).toContain('jarvis-tiles://maptiler/maps/hybrid/style.json'));
   });
 
@@ -298,7 +300,8 @@ describe('GeoMapPanel', () => {
     }, { onStateChange });
     await waitFor(() => expect(fake.maps).toHaveLength(1));
     fireEvent.click(screen.getByRole('button', { name: enGeo['geo.tool.route'] }));
-    fireEvent.change(screen.getByLabelText(enGeo['geo.routeMode']), { target: { value: 'walking' } });
+    expect(document.querySelector('select')).toBeNull();
+    pick(screen.getByLabelText(enGeo['geo.routeMode']), 'walking');
     act(() => {
       fake.maps[0].emit('click', { lngLat: { lat: 0, lng: 0 } });
       fake.maps[0].emit('click', { lngLat: { lat: 0, lng: 1 } });
@@ -479,7 +482,8 @@ describe('MapProviderSection', () => {
       'geo:test': { ok: true, provider: 'maptiler' },
     });
     render(<MapProviderSection ipc={createIpcClient(b.bridge)} />);
-    fireEvent.change(await screen.findByLabelText(enGeo['geo.set.provider']), { target: { value: 'maptiler' } });
+    pick(await screen.findByLabelText(enGeo['geo.set.provider']), 'maptiler');
+    expect(document.querySelector('select')).toBeNull();
     const keyBox = screen.getByLabelText(enGeo['geo.set.key']) as HTMLInputElement;
     expect(keyBox.type).toBe('password');
     fireEvent.change(keyBox, { target: { value: 'ABCDEFGH12345678' } });
@@ -504,7 +508,8 @@ describe('MapProviderSection', () => {
     });
     render(<MapProviderSection ipc={createIpcClient(b.bridge)} />);
     expect(await screen.findByText(enGeo['geo.set.routingOff'])).toBeTruthy();
-    fireEvent.change(screen.getByLabelText(enGeo['geo.set.routingProvider']), { target: { value: 'openrouteservice' } });
+    expect(document.querySelector('select')).toBeNull();
+    pick(screen.getByLabelText(enGeo['geo.set.routingProvider']), 'openrouteservice');
     const keyBox = screen.getByLabelText(enGeo['geo.set.routingKey']) as HTMLInputElement;
     expect(keyBox.type).toBe('password');
     fireEvent.change(keyBox, { target: { value: 'PLACEHOLDER-ROUTING-KEY-0001' } });

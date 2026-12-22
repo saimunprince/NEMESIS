@@ -308,7 +308,7 @@ const services = {
   faceLock: null, voiceBeta: null, presence: null, gesture: null, ptt: null,
   notifyCenter: null, hardwareMonitor: null,
 };
-const wake = { child: null, restarts: 0, timer: null, enabled: false, name: '', startedAt: 0, lastError: '', gaveUp: null };
+const wake = { child: null, restarts: 0, timer: null, enabled: false, name: '', startedAt: 0, lastError: '', gaveUp: null, localOnlyPaused: false };
 // T-016: a listener that keeps failing quickly is not restarted for ever. After this many quick
 // failures in a row it stops, says why (self-check, a notification), and waits for the switch.
 const WAKE_MAX_TRIES = 6;
@@ -324,7 +324,7 @@ function wakeReason(text) {
 /** For the self-check: on, listening, restarting, or stopped after repeated failures (and why). */
 function wakeStatus() {
   const enabled = Boolean(wakeSettings().enabled);
-  return { enabled, running: Boolean(wake.child), restarting: Boolean(wake.timer), gaveUp: wake.gaveUp };
+  return { enabled, running: Boolean(wake.child), restarting: Boolean(wake.timer), gaveUp: wake.gaveUp, localOnlyPaused: Boolean(wake.localOnlyPaused) };
 }
 
 // ─── keys (reference key-store envelope) ─────────────────────────────────────
@@ -811,7 +811,8 @@ function setupSession() {
   ses.setDisplayMediaRequestHandler((req, callback) => {
     const m = services.meetingNotes;
     if (!m) { console.log('[Permissions] getDisplayMedia blocked.'); callback({}); return; }
-    m.displayMedia(req, callback, { isOwnUrl: isLocalAppUrl, desktopCapturer: require('electron').desktopCapturer });
+    // QA-SEC-10: JARVIS_MEETING_REQUIRE_GESTURE=1 also asks for the user's gesture on the request (default off until hand-tested).
+    m.displayMedia(req, callback, { isOwnUrl: isLocalAppUrl, desktopCapturer: require('electron').desktopCapturer, requireGesture: process.env.JARVIS_MEETING_REQUIRE_GESTURE === '1' });
   });
 }
 
@@ -883,9 +884,19 @@ function startWakeWord() {
   const py = wakePython();
   const script = path.join(RES_ROOT, 'wake_word_bg.py');
   if (!py || !fs.existsSync(script)) { console.warn('[WakeWord] runtime missing — run "pnpm engines:setup wake"'); return; }
+  // QA-INV-01: with Local-only mode on the listener runs offline only (services/wake-local-only.js);
+  // without the offline model it is not started, so no microphone audio goes to the online recognizer.
+  const lo = require('./services/wake-local-only').wakeArgsForLocalOnly(py.wakeArgs, require('./services/local-only').enabled());
+  if (!lo.ok) {
+    wake.localOnlyPaused = true;
+    wake.lastError = lo.message;
+    console.log(`[WakeWord] not started: ${lo.code}`);
+    return;
+  }
+  wake.localOnlyPaused = false;
   const name = String(s.name || '').replace(/[^\p{L}\p{M} ]/gu, '').trim();
   // --parent-pid: the listener holds the microphone, so it ends itself if this process dies without stopping it.
-  const args = [script, ...(name ? ['--name', name] : []), ...(py.wakeArgs || []), '--parent-pid', String(process.pid)];
+  const args = [script, ...(name ? ['--name', name] : []), ...lo.args, '--parent-pid', String(process.pid)];
   console.log('[WakeWord] starting', py.python, args.join(' '));
   const child = spawn(py.python, args, { windowsHide: true, env: { ...pythonSpawnEnv(process.env, py), PYTHONUNBUFFERED: '1', PYTHONUTF8: '1' } });
   wake.child = child;
@@ -1088,6 +1099,12 @@ function registerMainHandlers() {
     // Safe mode starts nothing on its own: the choice is saved and the listener starts with the next normal start.
     if (enabled && !safeMode) startWakeWord(); else if (!enabled) stopWakeWord();
     return { success: true, enabled };
+  });
+  // QA-INV-01: Local-only switched on or off: a running (or Local-only-paused) listener starts again in
+  // the mode it may now use, so an online listener never keeps sending audio after the switch goes on.
+  require('./services/local-only').onChange(() => {
+    if (quitting || safeMode || !wakeSettings().enabled || wake.gaveUp) return;
+    if (wake.child || wake.timer || wake.localOnlyPaused) { wake.restarts = 0; startWakeWord(); }
   });
   handle('set-wake-word-name', checked((v) => {
     const name = checks.wakeName(v);

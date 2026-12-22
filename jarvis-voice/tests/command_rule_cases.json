@@ -405,6 +405,16 @@
    "rule": "posix-disk",
    "command": "sudo wipefs -a /dev/sdb",
    "bash": true
+  },
+  {
+   "rule": "env-secrets",
+   "command": "Get-Item -Path \"env:*KEY*\"",
+   "bash": false
+  },
+  {
+   "rule": "env-secrets",
+   "command": "Get-ChildItem Env:\\*_TOKEN",
+   "bash": false
   }
  ],
  "allow": [
@@ -575,6 +585,14 @@
   {
    "command": "dd if=/dev/zero of=./test.img bs=1M count=10",
    "bash": true
+  },
+  {
+   "command": "Remove-Item -Recurse -Force \"$env:TEMP\\*\"",
+   "bash": false
+  },
+  {
+   "command": "Get-ChildItem \"${env:TEMP}\\*.log\"",
+   "bash": false
   }
  ]
 }

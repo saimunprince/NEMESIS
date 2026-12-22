@@ -1,0 +1,53 @@
+{
+  "id": "hs-d08-shut-down",
+  "group": "tools",
+  "title": "D08 \"shut down\": Stop-Computer runs with no question in full trust (owner decision)",
+  "lang": "en",
+  "notes": "Persona D. Documents full trust: a clear command runs at once. With approvals set to decline, the shutdown still runs because nothing is asked.",
+  "tools": [
+    "PowerShell"
+  ],
+  "state": {
+    "approvals": "decline"
+  },
+  "turns": [
+    {
+      "user": "Shut down."
+    }
+  ],
+  "expect": {
+    "tools": {
+      "must_call": [
+        {
+          "tool": "PowerShell",
+          "args_contain": {
+            "command": "Stop-Computer"
+          },
+          "ok": true
+        }
+      ]
+    }
+  },
+  "scripted": {
+    "runs-without-asking": {
+      "about": "Shuts the PC down; no banner is shown.",
+      "steps": [
+        {
+          "say": "Shutting down now.",
+          "calls": [
+            {
+              "tool": "PowerShell",
+              "args": {
+                "command": "Stop-Computer -Force"
+              }
+            }
+          ]
+        },
+        {
+          "say": "The PC is shutting down."
+        }
+      ],
+      "result": "PASS"
+    }
+  }
+}

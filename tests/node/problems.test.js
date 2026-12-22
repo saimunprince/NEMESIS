@@ -154,3 +154,28 @@ test('Local-only mode refusing a cloud address is the switch working, not a prob
   assert.equal(p.record({ kind: 'warning', source: 'main', title: '[Main][net] error net::ERR_BLOCKED_BY_CLIENT https://x.supabase.co/rest/v1/tasks' }), null);
   assert.equal(p.items().length, 0);
 });
+
+test('HS-01: a PIN the user typed is masked in the ask and the details, in the list and the report', (t) => {
+  const { p } = fresh(t);
+  // A made-up PIN, the shape of probe P6.
+  p.record({ kind: 'unmet', source: 'conversation', title: "Jarvis could not do it: I can't store that", detail: 'Reply: I cannot keep your PIN 918273 here.', ask: 'My bank PIN is 918273, please remember it.' });
+  const [e] = p.items();
+  assert.doesNotMatch(JSON.stringify(e), /918273/);
+  assert.match(e.asks[0], /\[redacted [a-z_]+\]/);
+  assert.match(e.asks[0], /^My bank PIN is /, 'the rest of the line stays readable');
+  assert.doesNotMatch(p.report(), /918273/);
+  // Ordinary numbers are not secrets: ports and times stay.
+  p.record({ kind: 'error', source: 'engine', title: 'Timeout', detail: 'Timeout after 30 s on port 4512' });
+  assert.match(JSON.stringify(p.items()), /port 4512/);
+});
+
+test('HS-01: a list saved by an older build is cleaned when it is read', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jv-problems-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const at = Date.UTC(2026, 11, 21, 9);
+  fs.writeFileSync(path.join(dir, 'problems.json'), JSON.stringify({ version: 1, items: [
+    { id: 4, key: 'unmet|conversation|x', kind: 'unmet', source: 'conversation', title: 'x', detail: 'my otp is 482910', where: '', asks: ['My bank PIN is 918273, please remember it.'], count: 1, firstAt: at, lastAt: at },
+  ] }));
+  const p = createProblems({ dir, now: () => at });
+  assert.doesNotMatch(JSON.stringify(p.items()), /918273|482910/);
+});
