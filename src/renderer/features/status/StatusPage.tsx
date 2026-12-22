@@ -11,7 +11,7 @@ import { latestBrainHealth, onBrainHealth } from '../../services/brainHealth';
 import { LogsView } from '../logs/LogsView';
 import { ProblemsView } from '../problems/ProblemsView';
 import { px } from '../problems/strings';
-import { ago, clip, clock, count, kindBadge, money, newestFirst, providerRows, securityDetails, sidecarName, sidecarState, STOP_KEY_REFRESH_MS, stopKeyView, type Tone } from './logic';
+import { ago, clip, clock, kindBadge, newestFirst, providerRows, securityDetails, sidecarName, sidecarState, STOP_KEY_REFRESH_MS, stopKeyView, type Tone } from './logic';
 import '../../styles/polish-design-pages2.css';
 import { LogCheckLine } from '../websafety/LogCheckLine';
 import { doctorLine, doctorSummary, doctorTone, mergeChecks, micCheck } from './doctor';
