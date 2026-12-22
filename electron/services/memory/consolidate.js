@@ -41,6 +41,9 @@ function runMaintenance(store, jobs, baseDir, now = store.now()) {
     out.promoted += 1;
   }
 
+  // Plan I3: words left in the audit by a hard forget made before the fix (store.scrubForgottenAudit).
+  try { out.scrubbed = store.scrubForgottenAudit(); } catch { out.scrubbed = 0; }
+
   out.healthy = quickCheck(store.db);
 
   // Kharab file ka backup nahi banta — warna rotation achhe backup ko kharab se

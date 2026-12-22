@@ -16,19 +16,38 @@ not snapshotted; the snapshot never blocks a tool.
 After the tool runs, `finish` (PostToolUse) records each path's new hash, so an
 undo can refuse when the file changed since (unless `force`).
 
-Storage: <root>/<n>/meta.json + blob files; last MAX_CHANGES kept, FILE_CAP per
-file and TOTAL_CAP in all.
+Storage: <root>/<n>/meta.json + blob files; FILE_CAP per file and TOTAL_CAP in all.
+
+One request, one group (intelligence plan I8): every change made between two `end_turn` calls
+(agent.py calls it when the brain's turn ends) carries the same `turn` id. `undo_turn` puts back
+everything the last request changed, newest first. The store keeps at least the last MAX_CHANGES
+changes and drops old ones a whole request at a time, so a request is never left half kept: the
+oldest request goes only when at least MAX_CHANGES changes are left without it (a request of 50
+changes followed by one small edit is still there to undo; before, it went whole and one change
+was left). So the store can hold more than MAX_CHANGES for a while, always fewer than MAX_CHANGES
+plus the oldest request's size. Only TOTAL_CAP bytes can make it keep fewer. A single request that
+makes more than TURN_CAP changes, or more bytes than TOTAL_CAP, loses its oldest ones, and its
+oldest kept record then carries how many went (`cut`), which `undo_turn` says.
+MAX_CHANGES and TURN_CAP are first values, not measured.
 
 Integrity (security review E-11): the store is under AppData, where the brain's
 own Write tool could forge a record ("blob": "C:\\Users\\me\\.ssh\\id_rsa") and
 use undo to copy any file somewhere readable. So every meta.json is signed with
-an HMAC whose key lives only in this process's memory (meta.sig next to it); a
-record without a valid signature, with a blob name other than `blob<n>`, a blob
-outside its own record folder, a blob whose content no longer matches the
-recorded hash, or a record folder that leads outside the store, is never used.
-A record written by an earlier engine process cannot be verified and is ignored. A change above the caps is recorded as "skipped" with
-a note (it cannot be undone). The memory folder, the store itself and anything
-safety.py treats as secret are never copied.
+an HMAC (meta.sig next to it); a record without a valid signature, with a blob
+name other than `blob<n>`, a blob outside its own record folder, a blob whose
+content no longer matches the recorded hash, or a record folder that leads
+outside the store, is never used.
+
+The signing key (I8): the app makes it once, keeps it in its own key store (encrypted by the
+operating system's secret store, electron/services/undo-key.js) and hands it to the engine in
+JARVIS_VOICE_UNDO_KEY at start. It is taken out of the environment as this module loads, so the
+brain's own commands never inherit it, and it is never written by the engine. With it, the
+history survives an engine restart. Without it (no secret store on this PC, or the engine run by
+hand) the key is random for this process, as before, and a record written by an earlier engine
+process cannot be verified and is ignored.
+
+A change above the caps is recorded as "skipped" with a note (it cannot be undone). The memory
+folder, the store itself and anything safety.py treats as secret are never copied.
 """
 
 from __future__ import annotations
@@ -47,14 +66,30 @@ from typing import Any
 
 from jarvis_voice import safety
 
-MAX_CHANGES = 10
+# How many changes are kept (first value; it was 10, too few for one request that edits many files).
+MAX_CHANGES = 50
+# One request alone may keep up to this many before its own oldest changes go (first value).
+TURN_CAP = 200
 FILE_CAP = 20 * 1024 * 1024
 TOTAL_CAP = 200 * 1024 * 1024
 
 FILE_TOOLS = frozenset({"Write", "Edit", "MultiEdit", "NotebookEdit"})
 
-# Signing key for meta.json: random per process, never written anywhere.
-_SIGN_KEY = secrets.token_bytes(32)
+KEY_ENV = "JARVIS_VOICE_UNDO_KEY"
+_KEY_HEX = re.compile(r"[0-9a-fA-F]{64}")
+
+
+def _take_key() -> tuple[bytes, bool]:
+    """(key, kept across restarts). The app's key comes in the environment and is removed from it
+    here; anything else (absent, malformed) = a random key for this process only."""
+    given = os.environ.pop(KEY_ENV, "").strip()
+    if _KEY_HEX.fullmatch(given):
+        return bytes.fromhex(given), True
+    return secrets.token_bytes(32), False
+
+
+# Signing key for meta.json: the app's (kept in its key store, never written by the engine), or random per process.
+_SIGN_KEY, KEY_KEPT = _take_key()
 SIG_FILE = "meta.sig"
 _BLOB_NAME = re.compile(r"blob\d+")
 _HASH = re.compile(r"[0-9a-f]{64}")
@@ -231,13 +266,27 @@ def _inside(path: str, folder: str) -> bool:
 
 class UndoStore:
     def __init__(self, root: str, memory_dir: str = "", *, max_changes: int = MAX_CHANGES,
-                 file_cap: int = FILE_CAP, total_cap: int = TOTAL_CAP) -> None:
+                 file_cap: int = FILE_CAP, total_cap: int = TOTAL_CAP, turn_cap: int = TURN_CAP) -> None:
         self.root = os.path.abspath(root)
         self.memory_dir = memory_dir or ""
         self.max_changes = max_changes
         self.file_cap = file_cap
         self.total_cap = total_cap
+        self.turn_cap = max(turn_cap, max_changes)
         self._lock = threading.RLock()
+        self._turn = ""      # the id of the request now running ("" until its first change)
+
+    # ── one request, one group ──
+
+    def end_turn(self) -> None:
+        """The brain's turn is over: the next change starts a new group."""
+        with self._lock:
+            self._turn = ""
+
+    def _turn_id(self) -> str:
+        if not self._turn:
+            self._turn = secrets.token_hex(8)
+        return self._turn
 
     # ── what is excluded ──
 
@@ -336,12 +385,56 @@ class UndoStore:
         except OSError:
             return 0
 
+    def _groups(self, ids: list[int]) -> list[list[int]]:
+        """The record ids, oldest first, as runs that belong to one request (a record with no turn id,
+        or one that cannot be read, is a group of its own)."""
+        groups: list[list[int]] = []
+        last = None
+        for rid in ids:
+            meta = self._load(rid)
+            turn = str(meta.get("turn") or "") if meta else ""
+            if turn and turn == last:
+                groups[-1].append(rid)
+            else:
+                groups.append([rid])
+            last = turn
+        return groups
+
     def _prune(self, keep: int) -> None:
+        """Old changes go a whole request at a time, and only while at least `max_changes` are left without
+        the oldest request. Only the newest request can lose part of itself: past `turn_cap` changes, or
+        when it alone is over `total_cap` bytes (never the record `keep`). The bytes cap always wins."""
         ids = self._ids()
+        groups = self._groups(ids)
+        cut = 0   # changes of the newest request that went (with what its dropped records already carried)
+
+        def drop_oldest() -> None:
+            nonlocal cut
+            if len(groups) > 1:
+                for rid in groups.pop(0):
+                    self._drop(rid)
+                    ids.remove(rid)
+                return
+            gone = self._load(ids[0]) or {}
+            carried = gone.get("cut")
+            cut += 1 + (carried if isinstance(carried, int) and not isinstance(carried, bool) and carried > 0 else 0)
+            self._drop(ids.pop(0))
+            groups[0].pop(0)
+
         while len(ids) > self.max_changes:
-            self._drop(ids.pop(0))
-        while ids and sum(self._size(rid) for rid in ids) > self.total_cap and ids[0] != keep:
-            self._drop(ids.pop(0))
+            if len(groups) == 1:
+                if len(ids) <= self.turn_cap:
+                    break
+            elif len(ids) - len(groups[0]) < self.max_changes:
+                break   # without the oldest request fewer than `max_changes` would be left: it stays whole
+            drop_oldest()
+        while ids and ids[0] != keep and sum(self._size(rid) for rid in ids) > self.total_cap:
+            drop_oldest()
+        if cut and ids:
+            oldest = self._load(ids[0])
+            if oldest is not None:
+                oldest["cut"] = cut
+                self._save(oldest)
 
     # ── snapshot ──
 
@@ -362,6 +455,7 @@ class UndoStore:
             meta: dict[str, Any] = {
                 "id": rid, "time": time.time(), "tool": tool_name, "kind": kind, "summary": summary,
                 "tool_id": tool_id or "", "status": "pending", "note": "", "entries": [],
+                "turn": self._turn_id(),
             }
             try:
                 return self._fill(meta, folder, entries)
@@ -469,31 +563,70 @@ class UndoStore:
             when = time.strftime("%H:%M", time.localtime(meta.get("time", 0)))
             tail = f" (cannot be undone: {meta['note']})" if meta.get("status") == "skipped" else ""
             lines.append(f"{number}. {when} {meta.get('summary', '')}{tail}")
+        last = self._last_turn(records)
+        if len(last) > 1:
+            lines.append(f"Changes 1 to {len(last)} were made for the same request (whole_request undoes them together).")
         return "\n".join(lines)
 
+    @staticmethod
+    def _last_turn(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """The newest record and every record before it made for the same request (records are newest first)."""
+        if not records:
+            return []
+        turn = str(records[0].get("turn") or "")
+        if not turn:
+            return records[:1]
+        group = []
+        for meta in records:
+            if str(meta.get("turn") or "") != turn:
+                break
+            group.append(meta)
+        return group
+
     def undo(self, count: int = 1, force: bool = False) -> str:
-        count = max(1, min(int(count or 1), self.max_changes))
+        count = max(1, min(int(count or 1), max(self.max_changes, self.turn_cap)))
         with self._lock:
             records = self._records()
             if not records:
                 return "There is no recent file change to undo."
-            done: list[str] = []
-            for meta in records[:count]:
-                if meta.get("status") == "skipped":
-                    self._drop(meta["id"])
-                    done.append(f"Could not undo: {meta.get('summary')} — {meta.get('note')}.")
-                    continue
-                problem = self._check(meta, force)
-                if problem:
-                    done.append(f"Not undone: {problem}")
-                    break
-                try:
-                    done.append(self._restore(meta))
-                except OSError as error:
-                    done.append(f"Not undone: {meta.get('summary')} — {error}")
-                    break
-                self._drop(meta["id"])
+            return "\n".join(self._undo_records(records[:count], force)[0])
+
+    def undo_turn(self, force: bool = False) -> str:
+        """Put back every file change made for the last request that changed files, newest first."""
+        with self._lock:
+            records = self._records()
+            if not records:
+                return "There is no recent file change to undo."
+            group = self._last_turn(records)
+            done, left = self._undo_records(group, force)
+            if left:
+                done.append(f"{left} earlier change{'s' if left != 1 else ''} of that request {'were' if left != 1 else 'was'} left as "
+                            f"{'they are' if left != 1 else 'it is'}.")
+            gone = group[-1].get("cut")
+            if isinstance(gone, int) and not isinstance(gone, bool) and gone > 0:
+                done.append(f"That request made {gone} earlier change{'s' if gone != 1 else ''} that {'were' if gone != 1 else 'was'} "
+                            "over the limit of what is kept, so they cannot be undone. Say so.")
             return "\n".join(done)
+
+    def _undo_records(self, records: list[dict[str, Any]], force: bool) -> tuple[list[str], int]:
+        """Undo these (newest first), stopping at the first that cannot be. Returns (lines, how many were not reached)."""
+        done: list[str] = []
+        for index, meta in enumerate(records):
+            if meta.get("status") == "skipped":
+                self._drop(meta["id"])
+                done.append(f"Could not undo: {meta.get('summary')} — {meta.get('note')}.")
+                continue
+            problem = self._check(meta, force)
+            if problem:
+                done.append(f"Not undone: {problem}")
+                return done, len(records) - index - 1
+            try:
+                done.append(self._restore(meta))
+            except OSError as error:
+                done.append(f"Not undone: {meta.get('summary')} — {error}")
+                return done, len(records) - index - 1
+            self._drop(meta["id"])
+        return done, 0
 
     def _check(self, meta: dict[str, Any], force: bool) -> str:
         for entry in meta["entries"]:

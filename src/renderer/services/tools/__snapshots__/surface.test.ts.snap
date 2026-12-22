@@ -88,6 +88,29 @@ exports[`tool surface > matches the approved tool list 1`] = `
   }
  },
  {
+  "name": "correct_memory",
+  "description": "Replace one saved memory with a corrected fact, when the user says something you remembered is wrong or has changed (\\"actually it is blue, not teal\\"). Describe the old memory in a few English words and give the new fact as one clear sentence in English, in the third person. Only a clear match is replaced, and the old one is kept as history; with no clear match nothing changes, so ask them which memory they mean.",
+  "parameters": {
+   "type": "object",
+   "properties": {
+    "old": {
+     "type": "string",
+     "description": "Which saved memory is wrong, in a few English words.",
+     "maxLength": 300
+    },
+    "text": {
+     "type": "string",
+     "description": "The corrected fact, as one clear sentence.",
+     "maxLength": 1000
+    }
+   },
+   "required": [
+    "old",
+    "text"
+   ]
+  }
+ },
+ {
   "name": "follow_up",
   "description": "Note something to bring up with the user later (\\"remind me in 10 minutes\\", \\"ask me tomorrow how it went\\"), or close one that is done. Times: \\"+10m\\", \\"+2h\\", \\"today 17:00\\", \\"tomorrow 09:00\\", \\"fri 15:00\\" or \\"2026-10-12 10:00\\". For an event the user mentioned (an interview, exam, appointment) set event:true and give the time of the event as \\"when\\": you will ask once, about 45 minutes after it, how it went.",
   "parameters": {

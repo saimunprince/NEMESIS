@@ -54,6 +54,10 @@ from jarvis_voice.host import emit  # noqa: E402
 # inherits os.environ, and with this token a brain command could call every engine
 # route (security review E-03).
 TOKEN = os.environ.pop("JARVIS_VOICE_TOKEN", "").strip()
+# The undo store's signing key (undo.py, intelligence plan I8) comes from the app the same way and
+# leaves os.environ the same way: undo.py takes JARVIS_VOICE_UNDO_KEY as it loads, here, before any
+# child process exists. With it a brain command could forge an undo record (security review E-11).
+from jarvis_voice import undo as _undo  # noqa: E402,F401
 LOG_LEVEL = os.environ.get("JARVIS_VOICE_LOG_LEVEL", "INFO").upper()
 PORT = 0  # asli port neeche, socket khulne par
 # Awareness ka ishara (/beta/cue) — app ka banaya, chand jumle.
@@ -628,6 +632,25 @@ async def cue(request: Request):
         return refuse(400, "bad_request", "text is required")
     # False = koi baat-cheet nahi, ya dimagh is waqt kaam mein (app dobara koshish karti hai).
     return {"ok": True, "delivered": await pipeline.awareness_cue(text[:MAX_CUE_CHARS])}
+
+
+@app.post("/beta/memory-note")
+async def memory_note(request: Request):
+    """Intelligence plan I1 (off by default in the app): what changed on the memory card this talk began with.
+
+    The text is the user's own memory, as data: the brain reads it with their next line (app_memory.card_note).
+    """
+    from jarvis_voice import app_memory
+
+    try:
+        body = await request.json()
+    except ValueError:
+        return refuse(400, "bad_request", "the JSON could not be read")
+    text = str(body.get("text") or "").strip() if isinstance(body, dict) else ""
+    if not text:
+        return refuse(400, "bad_request", "text is required")
+    # False = no conversation is running, or its brain takes no such note.
+    return {"ok": True, "delivered": pipeline.memory_note(text[: app_memory.MAX_NOTE_CHARS])}
 
 
 @app.post("/beta/interrupt")

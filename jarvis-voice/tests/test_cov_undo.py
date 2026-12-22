@@ -352,6 +352,7 @@ class Lifecycle(Case):
             store.snapshot("Write", {"file_path": path}, f"t{index}")
             write(path, f"v{index}")
             store.finish(f"t{index}")
+            store.end_turn()   # plan I8: each change is its own request (one request is kept whole)
         self.assertEqual(len(store.list_recent().splitlines()), 1 + 3)  # only the last three are kept
         store.undo(count=0)       # at least one
         self.assertEqual(read(path), "v4")

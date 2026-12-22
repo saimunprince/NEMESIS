@@ -128,7 +128,8 @@ def brain_tools(route: Route | None, runner: TaskRunner | None = None, brain: An
     menu = "; ".join(f"{name}: {agent.description}" for name, agent in sorted(agents.items())) or "general"
     calls = handlers(runner)
     flows = workflow.sdk_tools(workflow.manager_for(runner), lambda: workflow.turn_origin(brain),
-                               **workflow.taint_hooks(brain)) if workflow.enabled(getattr(runner, "settings", None)) else []
+                               **workflow.taint_hooks(brain), **workflow.evidence_hooks(brain),
+                               ) if workflow.enabled(getattr(runner, "settings", None)) else []
     return flows + [
         tool(
             "start_task",

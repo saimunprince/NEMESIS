@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { IpcClient } from '../../services/ipc';
-import type { DoctorCheck, HeardSummary, ToolStatsSummary, NotifySettings, PhoneDevice, RecentNotification, SecurityEntry, SidecarStatus, UsageTotals } from '../../types/ipc';
+import type { DoctorCheck, EmergencyStopStatus, HeardSummary, ToolStatsSummary, NotifySettings, PhoneDevice, RecentNotification, SecurityEntry, SidecarStatus, UsageTotals } from '../../types/ipc';
 import { t, type MessageKey } from '../../i18n';
 import { cx } from '../chat/strings';
 import { ConfirmButton, PageShell } from '../../components/PageShell';
@@ -9,11 +9,12 @@ import { Icon } from '../../components/Icon';
 import { ViewSwitch } from '../../components/ViewSwitch';
 import { latestBrainHealth, onBrainHealth } from '../../services/brainHealth';
 import { LogsView } from '../logs/LogsView';
-import { ago, clip, clock, count, kindBadge, money, newestFirst, providerRows, securityDetails, sidecarName, sidecarState, type Tone } from './logic';
+import { ago, clip, clock, kindBadge, newestFirst, providerRows, securityDetails, sidecarName, sidecarState, STOP_KEY_REFRESH_MS, stopKeyView, type Tone } from './logic';
 import '../../styles/polish-design-pages2.css';
 import { LogCheckLine } from '../websafety/LogCheckLine';
 import { doctorLine, doctorSummary, doctorTone, mergeChecks, micCheck } from './doctor';
 import { speedSummary } from '../../services/speedLog';
+import { UsageSection } from './UsageSection';
 
 type Tab = 'brain' | 'doctor' | 'notify' | 'security' | 'logs';
 const TABS: readonly { id: Tab; label: () => string }[] = [
@@ -182,23 +183,44 @@ function DoctorTab({ ipc }: { ipc: IpcClient }) {
 function BrainTab({ ipc }: { ipc: IpcClient }) {
   const [usage, setUsage] = useState<Load<{ totals: UsageTotals | null; health: unknown }>>({ kind: 'loading' });
   const [procs, setProcs] = useState<Load<SidecarStatus[]>>({ kind: 'loading' });
+  // The emergency stop key, from the same sidecars:status answer (plan I9).
+  const [stopKey, setStopKey] = useState<Load<EmergencyStopStatus | null>>({ kind: 'loading' });
+  const [stopKeyReadAt, setStopKeyReadAt] = useState(0);
   const [, redraw] = useState(0);
 
   useEffect(() => onBrainHealth(() => redraw((n) => n + 1)), []);
 
   useEffect(() => {
     let live = true;
-    void Promise.all([ipc.invoke('voice-beta:usage', { days: 30 }), ipc.invoke('sidecars:status')]).then(([u, s]) => {
+    const showSidecars = (s: Awaited<ReturnType<typeof readSidecars>>) => {
+      if (s && s.ok && Array.isArray(s.sidecars)) setProcs({ kind: 'ready', value: s.sidecars.filter((x) => x && typeof x === 'object') });
+      else setProcs({ kind: 'none', why: '' });
+      setStopKey(s && s.ok ? { kind: 'ready', value: s.emergencyStop ?? null } : { kind: 'none', why: '' });
+      setStopKeyReadAt(Date.now());
+    };
+    const readSidecars = () => ipc.invoke('sidecars:status');
+    void Promise.all([ipc.invoke('voice-beta:usage', { days: 30 }), readSidecars()]).then(([u, s]) => {
       if (!live) return;
       if (u && u.ok) {
         const totals = u.usage && typeof u.usage === 'object' ? u.usage : null;
         setUsage({ kind: 'ready', value: { totals, health: u.health ?? null } });
       } else setUsage({ kind: 'none', why: (u as { code?: string }).code === 'engine_off' ? t('status.engineOff') : '' });
-      if (s && s.ok && Array.isArray(s.sidecars)) setProcs({ kind: 'ready', value: s.sidecars.filter((x) => x && typeof x === 'object') });
-      else setProcs({ kind: 'none', why: '' });
+      showSidecars(s);
     });
+    // A kill-switch indicator must not go stale while the page is open: the key is taken and
+    // released as screen control starts and ends, so the row is read again on every emergency
+    // stop and every STOP_KEY_REFRESH_MS, and says when it was read.
+    const reread = () => {
+      void readSidecars().then((s) => {
+        if (live) showSidecars(s);
+      });
+    };
+    const off = ipc.on('emergency-stop:event', reread);
+    const timer = setInterval(reread, STOP_KEY_REFRESH_MS);
     return () => {
       live = false;
+      off();
+      clearInterval(timer);
     };
   }, [ipc]);
 
@@ -245,32 +267,8 @@ function BrainTab({ ipc }: { ipc: IpcClient }) {
       ) : !totals || totals.calls === undefined || totals.calls === null ? (
         <Empty>{notAvailable(usage.kind === 'none' ? usage.why : '')}</Empty>
       ) : (
-        <>
-          <dl className="nx-status-totals">
-            {(
-              [
-                [t('status.totalCalls'), count(totals.calls)],
-                [t('status.succeeded'), count(totals.ok)],
-                [t('status.tokensIn'), count(totals.input_tokens)],
-                [t('status.tokensOut'), count(totals.output_tokens)],
-                [t('status.cost'), money(totals.cost_usd)],
-              ] as const
-            ).map(([label, value]) => (
-              <div key={label}>
-                <dt className="nx-micro">{label}</dt>
-                <dd>{value}</dd>
-              </div>
-            ))}
-          </dl>
-          {Object.entries(totals.by_provider ?? {})
-            .sort((a, b) => (Number(b[1]?.calls) || 0) - (Number(a[1]?.calls) || 0))
-            .slice(0, 8)
-            .map(([name, b]) => (
-              <p key={name} className="nx-status-line">
-                {t('status.byProvider', { name: clip(name, 40), calls: count(b?.calls), tin: count(b?.input_tokens), tout: count(b?.output_tokens), cost: money(b?.cost_usd) })}
-              </p>
-            ))}
-        </>
+        // Plan I4 / I10: totals, per provider, per model and per kind of work; estimates marked; the last turn's brain.
+        <UsageSection totals={totals} />
       )}
 
       <SpeedSection />
@@ -301,9 +299,30 @@ function BrainTab({ ipc }: { ipc: IpcClient }) {
         </ul>
       )}
 
+      <Heading>{t('status.sidecar.computer')}</Heading>
+      <StopKeyRow load={stopKey} readAt={stopKeyReadAt} />
+
       <ToolsSection ipc={ipc} />
       <UnderstandingSection ipc={ipc} />
     </div>
+  );
+}
+
+// ── Computer control: is the emergency stop key registered (electron/services/emergency-stop.js) ──
+
+function StopKeyRow({ load, readAt }: { load: Load<EmergencyStopStatus | null>; readAt: number }) {
+  if (load.kind === 'loading') return <Loading />;
+  const view = load.kind === 'ready' ? stopKeyView(load.value) : null;
+  if (!view) return <Empty>{notAvailable()}</Empty>;
+  return (
+    <ul className="nx-status-list">
+      <li className="nx-status-row" data-stop-key={view.state}>
+        <span className="nx-status-name">{t('stopKey.name')}</span>
+        <Badge tone={view.tone}>{view.label}</Badge>
+        <span className="nx-status-meta">{[view.detail, view.heldFor, view.last, readAt ? t('stopKey.readAt', { time: clock(readAt) }) : ''].filter(Boolean).join(' · ')}</span>
+        {view.failed > 0 && <span className="nx-status-error">{t('stopKey.lastFailed', { n: view.failed })}</span>}
+      </li>
+    </ul>
   );
 }
 

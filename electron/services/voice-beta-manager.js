@@ -82,6 +82,7 @@ const path = require('path');
 const { pathKey } = require('../platform/paths');
 const readline = require('readline');
 const keyStore = require('./key-store');
+const undoKeys = require('./undo-key');   // intelligence plan I8: the undo history outlives an engine restart
 const voiceRuntime = require('./voice-runtime');
 const { killProcessTree } = require('./computer-runtime');
 const engineAuth = require('./engine-auth');
@@ -178,6 +179,8 @@ class VoiceBetaManager {
     this._chrome = chromeControl && typeof chromeControl.run === 'function' ? chromeControl : null;
     // The app's memory store (memory/service.js) for the Classic work desk's memory_* tools.
     this._memory = memory && typeof memory.remember === 'function' ? memory : null;
+    // Intelligence plan I1 (off by default): a change in memory during a conversation reaches the brain (bridges.js).
+    if (this._memory && typeof this._memory.on === 'function') this._memory.on('changed', (info) => this._memoryCardChanged(info));
     this.userDataDir = userDataDir;
     this.configPath = path.join(userDataDir, 'voice_beta.json');
     this.logPath = path.join(userDataDir, 'logs', 'voice-beta.log');
@@ -665,6 +668,10 @@ class VoiceBetaManager {
       // People: the rules stage the engine starts in (off | log | enforce), so it never runs open
       // while they are on here; the stage is pushed again once it is ready (voice-07).
       env.JARVIS_IDENTITY_GATE = this.identityStartStage();
+      // Plan I8: the undo store's signing key, from the key store (undo-key.js). The engine takes it out
+      // of its environment as it starts; without one it uses a random key for this run, as before.
+      const undoKey = undoKeys.undoKey(this.userDataDir);
+      if (undoKey) env[undoKeys.ENV] = undoKey;
       // People: a new engine run numbers its stretches of speech from 1 again; main drops the old
       // run's evidence before anything of this one is read (D1, voice-beta/identity.js).
       this._identityEngineStarts();

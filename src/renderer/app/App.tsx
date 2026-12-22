@@ -66,6 +66,7 @@ import { SystemAwareness } from '../features/command/SystemAwareness';
 import { IntelligenceAwareness } from '../features/command/IntelligenceAwareness';
 import { ActionTrail } from '../features/command/ActionTrail';
 import { Icon } from '../components/Icon';
+import { ErrorBoundary } from '../components/ErrorBoundary';
 import { Launcher, type LauncherCommand } from '../features/launcher/Launcher';
 import { VoiceDiagnostics } from '../features/status/VoiceDiagnostics';
 import { SFX_EVENT, installUiSounds, setSfxEnabled, sfx, sfxEnabled, sfxForState } from '../services/sfx';
@@ -512,48 +513,57 @@ function Shell({ account }: { account: GateAccount }) {
           </div>
         </aside>
       </div>
-      <SettingsView
-        ipc={ipc}
-        open={settingsOpen}
-        conversationLive={jarvis.state.connection === 'online'}
-        onListenMode={(mode) => {
-          // An open conversation keeps the way it listens; the next one reads it again.
-          if (jarvis.state.connection !== 'online') jarvis.setListenMode(mode);
-        }}
-        onClose={closeSettings}
-        initialSection={settingsSection}
-        sectionAsk={settingsAsk}
-        onRerunSetup={() => {
-          setSettingsOpen(false);
-          setSetup('rerun');
-        }}
-        onTour={startTour}
-        speakReplies={jarvis.speakReplies}
-        onSpeakReplies={jarvis.setSpeakReplies}
-      />
+      {/* Plan I9: a throw while a page draws shows a small "this page failed" panel, not a blank window. */}
+      <ErrorBoundary scope="page:settings" onClose={closeSettings} hidden={!settingsOpen}>
+        <SettingsView
+          ipc={ipc}
+          open={settingsOpen}
+          conversationLive={jarvis.state.connection === 'online'}
+          onListenMode={(mode) => {
+            // An open conversation keeps the way it listens; the next one reads it again.
+            if (jarvis.state.connection !== 'online') jarvis.setListenMode(mode);
+          }}
+          onClose={closeSettings}
+          initialSection={settingsSection}
+          sectionAsk={settingsAsk}
+          onRerunSetup={() => {
+            setSettingsOpen(false);
+            setSetup('rerun');
+          }}
+          onTour={startTour}
+          speakReplies={jarvis.speakReplies}
+          onSpeakReplies={jarvis.setSpeakReplies}
+        />
+      </ErrorBoundary>
       {tour && <Tour onClose={() => setTour(false)} />}
       {billingOpen && <BillingPanel ipc={ipc} onClose={() => setBillingOpen(false)} onAccount={() => { setBillingOpen(false); openSettings('account'); }} />}
       {explore && <Explore ipc={ipc} conversationLive={jarvis.state.connection === 'online'} onClose={() => setExplore(false)} />}
-      {page === 'world' && <WorldPage ipc={ipc} onClose={closePage} onTalk={talkToJarvis} onAsk={askJarvis} />}
-      {page === 'notes' && <NotesPage ipc={ipc} fetchImpl={deps.fetchImpl} onClose={closePage} />}
-      {page === 'todos' && <TodosPage ipc={ipc} fetchImpl={deps.fetchImpl} onClose={closePage} onChanged={() => void dashboard.refreshTodos()} />}
-      {page === 'routines' && <RoutinesPage ipc={ipc} onClose={closePage} />}
-      {page === 'memory' && <MemoryPage ipc={ipc} onClose={() => setPage(null)} />}
-      {page === 'skills' && <SkillsPage ipc={ipc} onClose={() => setPage(null)} />}
-      {page === 'status' && <StatusPage ipc={ipc} onClose={closePage} onOpenSettings={(section) => openSettings(section)} />}
-      {page === 'character' && <CharacterPage ipc={ipc} conversationLive={jarvis.state.connection === 'online'} onClose={() => setPage(null)} />}
+      {page && (
+        <ErrorBoundary key={page} scope={`page:${page}`} onClose={closePage}>
+          {page === 'world' && <WorldPage ipc={ipc} onClose={closePage} onTalk={talkToJarvis} onAsk={askJarvis} />}
+          {page === 'notes' && <NotesPage ipc={ipc} fetchImpl={deps.fetchImpl} onClose={closePage} />}
+          {page === 'todos' && <TodosPage ipc={ipc} fetchImpl={deps.fetchImpl} onClose={closePage} onChanged={() => void dashboard.refreshTodos()} />}
+          {page === 'routines' && <RoutinesPage ipc={ipc} onClose={closePage} />}
+          {page === 'memory' && <MemoryPage ipc={ipc} onClose={() => setPage(null)} />}
+          {page === 'skills' && <SkillsPage ipc={ipc} onClose={() => setPage(null)} />}
+          {page === 'status' && <StatusPage ipc={ipc} onClose={closePage} onOpenSettings={(section) => openSettings(section)} />}
+          {page === 'character' && <CharacterPage ipc={ipc} conversationLive={jarvis.state.connection === 'online'} onClose={() => setPage(null)} />}
+        </ErrorBoundary>
+      )}
       {pastOpen && (
-        <PastChatView
-          ipc={ipc}
-          chat={pastOpen}
-          onClose={() => setPastOpen(null)}
-          onDeleted={() => {
-            // Taken off the list here: the file is written in the background, so reading it back now could still show it.
-            const goneId = pastOpen.id;
-            setPast((list) => (Array.isArray(list) ? list.filter((c) => c.id !== goneId) : list));
-            setPastOpen(null);
-          }}
-        />
+        <ErrorBoundary key={pastOpen.id} scope="page:past-chat" onClose={() => setPastOpen(null)}>
+          <PastChatView
+            ipc={ipc}
+            chat={pastOpen}
+            onClose={() => setPastOpen(null)}
+            onDeleted={() => {
+              // Taken off the list here: the file is written in the background, so reading it back now could still show it.
+              const goneId = pastOpen.id;
+              setPast((list) => (Array.isArray(list) ? list.filter((c) => c.id !== goneId) : list));
+              setPastOpen(null);
+            }}
+          />
+        </ErrorBoundary>
       )}
       {setup && (
         <Onboarding hidden={settingsOpen} ipc={ipc} rerun={setup === 'rerun'} settingsRound={settingsRound} suggestedName={account.name} onDone={() => {

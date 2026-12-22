@@ -8,7 +8,7 @@ from typing import Any, TYPE_CHECKING
 
 from loguru import logger
 
-from jarvis_voice import honesty, host, hostos, lean, research
+from jarvis_voice import honesty, host, hostos, lean, research, undo
 from jarvis_voice.agent_sdk import tool
 from jarvis_voice.agent_words import _clip
 
@@ -92,6 +92,7 @@ class AppToolsMixin:
     def _undo_tools(self) -> list[Any]:
         """`undo_last_change` and `list_recent_changes` (undo.py)."""
         store = self._undo
+        limit = getattr(store, "max_changes", undo.MAX_CHANGES)   # the store's own limit (a first value)
         assert store is not None
 
         def reply(text: str) -> dict[str, Any]:
@@ -105,6 +106,9 @@ class AppToolsMixin:
                 count = 1
             force = args.get("force") is True or str(args.get("force")).lower() == "true"
             try:
+                if args.get("whole_request") is True:
+                    # Plan I8: everything the last request changed, together.
+                    return reply(await asyncio.to_thread(store.undo_turn, force))
                 return reply(await asyncio.to_thread(store.undo, count, force))
             except Exception as error:  # noqa: BLE001
                 return {"content": [{"type": "text", "text": f"Undo did not work: {error}"}], "is_error": True}
@@ -120,16 +124,18 @@ class AppToolsMixin:
                 "undo_last_change",
                 "Undo your own most recent file change(s) on this PC: a file you wrote or edited goes back to its previous content, "
                 "a file you created is deleted, a file you deleted / moved / renamed with one simple " + ("PowerShell " if hostos.IS_WINDOWS else "") + "command comes back. "
-                "Use it when they say \"undo that\" or \"put it back\". It refuses when the file was changed since; use force=true "
+                "Use it when they say \"undo that\" or \"put it back\". When they mean everything you just did for one request "
+                "(\"undo all of that\"), use whole_request=true. It refuses when the file was changed since; use force=true "
                 "only after they confirm. Your memory folder is not covered.",
                 {"type": "object", "properties": {
-                    "count": {"type": "integer", "description": "How many recent changes to undo, newest first (default 1, at most 10)."},
+                    "count": {"type": "integer", "description": f"How many recent changes to undo, newest first (default 1, at most {limit})."},
+                    "whole_request": {"type": "boolean", "description": "Undo every file change made for the last request that changed files, together (count is ignored). Default false."},
                     "force": {"type": "boolean", "description": "Undo even if the file changed since (loses the newer changes). Default false."},
                 }},
             )(undo_handler),
             tool(
                 "list_recent_changes",
-                "List your recent file changes that can be undone (newest first, at most 10).",
+                f"List your recent file changes that can be undone (newest first, at most {limit}; more when one request made more).",
                 {"type": "object", "properties": {}},
             )(list_handler),
         ]
@@ -212,6 +218,74 @@ class AppToolsMixin:
 
         return handler
 
+    def _research_route(self) -> tuple[str, dict[str, str], Any, str]:
+        """(model, env, thinking, provider) for deep_research's writing calls.
+
+        The conversation brain's own current route, as before. Plan I10: when the user marked a
+        strong brain in Settings, the first brain of `brain_ladder.route("research")` instead (the
+        task runner builds its environment, as it does for background tasks). Any problem there
+        falls back to the brain's own route; the provider name is only for the usage log.
+
+        The runner marks every route but its last "give up fast" (CLAUDE_CODE_MAX_RETRIES), for a
+        task that walks on to the next brain. Research uses this one route, so that mark is taken
+        off: the strong brain gets its normal retries. `_research_ask` hands over if it still fails.
+        """
+        from jarvis_voice import brain_ladder
+
+        config = self._config
+        label = config.ladder[config.rung].label if config.ladder else config.brain_label
+        usual = (config.model, dict(config.env), config.thinking, brain_ladder.provider_of(label))
+        try:
+            from jarvis_voice.tasks.runner import get_runner
+
+            runner = get_runner()
+            if not str(getattr(runner.settings, "strong_brain", "") or ""):
+                return usual
+            routes = runner.routes("research")
+        except Exception as error:  # noqa: BLE001 — routing must never stop the research
+            logger.debug(f"Agent: research route not used — {type(error).__name__}")
+            return usual
+        if not routes:
+            return usual
+        first = routes[0]
+        env = dict(first.env)
+        if env.get("CLAUDE_CODE_MAX_RETRIES") == brain_ladder.FAST_FAIL_RETRIES:
+            del env["CLAUDE_CODE_MAX_RETRIES"]
+        return first.model, env, first.thinking, brain_ladder.provider_of(first.label)
+
+    def _research_ask(self) -> Any:
+        """The writing call deep_research uses (research.Ask).
+
+        Nothing marked: the brain's own route, as before. A strong brain marked: that brain, and
+        when one of its calls fails (it raises before any text is returned) the same prompt goes
+        to the brain's own route, which then writes the rest of this research too. So "if the
+        strong brain cannot be reached, the usual order is used" holds here as it does for tasks.
+        """
+        from jarvis_voice import brain_ladder
+
+        config = self._config
+        model, env, thinking, provider = self._research_route()
+        first = research.sdk_ask(model, env, thinking=thinking, provider=provider)
+        label = config.ladder[config.rung].label if config.ladder else config.brain_label
+        own = (config.model, brain_ladder.provider_of(label))
+        if (model, provider) == own:
+            return first
+        usual = research.sdk_ask(config.model, dict(config.env), thinking=config.thinking, provider=own[1])
+        strong_ok = True
+
+        async def ask(prompt: str) -> str:
+            nonlocal strong_ok
+            if strong_ok:
+                try:
+                    return await first(prompt)
+                except Exception as error:  # noqa: BLE001 — a stop (CancelledError) is not caught here
+                    strong_ok = False
+                    logger.warning(f"Agent: deep_research — the strong brain {provider}:{model} failed "
+                                   f"({type(error).__name__}); the brain's own route writes the rest")
+            return await usual(prompt)
+
+        return ask
+
     def _research_tool(self) -> Any:
         """`deep_research`: plan → search → fetch → cited report, quotes checked in code (research.py)."""
         config = self._config
@@ -226,7 +300,7 @@ class AppToolsMixin:
             sources = (args or {}).get("sources")
             try:
                 outcome = await research.run(
-                    question, ask=research.sdk_ask(config.model, dict(config.env), thinking=config.thinking), search=search, depth=depth,
+                    question, ask=self._research_ask(), search=search, depth=depth,
                     sources=[str(item) for item in sources][:6] if isinstance(sources, list) else None,
                 )
             except Exception as error:  # noqa: BLE001

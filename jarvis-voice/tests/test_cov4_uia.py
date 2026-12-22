@@ -244,6 +244,24 @@ class Finder(_NoCom):
         self.user32.hit, self.user32.front = 7, 8  # another window came to the front
         self.assertFalse(finder.reachable(snap, button))
 
+    def test_the_window_at_a_point_is_read_the_same_way(self) -> None:
+        # Review of I5: a click on a window that is not in front is named from the window it lands on.
+        self.user32.front, self.user32.hit, self.user32.root, self.user32.title = 7, 31, 9, "Files"
+        snap = uia.WindowsFinder().snapshot_at(960, 540)
+        self.assertEqual(self.user32.points, [(960, 540)])
+        self.assertIsNone(snap.error)
+        self.assertEqual((snap.window, snap.window_title), (9, "Files"))      # the top-level window under the point
+        self.assertEqual([e.name for e in snap.elements], ["Save", "Name"])
+        self.user32.hit = 0
+        nothing = uia.WindowsFinder().snapshot_at(5, 5)
+        self.assertEqual((nothing.error, nothing.elements), ("No window is at that place.", []))
+
+    def test_a_private_window_at_a_point_is_never_read(self) -> None:
+        self.user32.hit, self.user32.root, self.user32.title = 31, 9, "Bank - InPrivate"
+        snap = uia.WindowsFinder().snapshot_at(960, 540)
+        self.assertEqual((snap.error, snap.elements), (uia.PRIVATE, []))
+        self.assertEqual(FakeUiaSession.entered, 0)
+
     def test_private_rects(self) -> None:
         with mock.patch.object(desktop, "private_windows", return_value=[(0, 0, 10, 10)]):
             self.assertEqual(uia.WindowsFinder().private_rects(), [(0, 0, 10, 10)])

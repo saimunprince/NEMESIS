@@ -311,6 +311,10 @@ class ScreenLimits:
     # control and waits for the user to do it; it never sends input. Set from the app's own switch
     # (AppConfig.screen_walkthrough, Settings > Interface), off by default; only where screen control is on.
     walkthrough: bool = False
+    # Intelligence plan I5 (risky_click.py): a screen click whose target looks like Pay, Send, Delete or
+    # Uninstall. "off" (default): nothing changes. "log": the click runs and the log says it would have
+    # asked. "ask": the user is asked on the approval banner first. Any other value counts as "off".
+    risky_clicks: str = "off"
 
 
 # ── app ka config ────────────────────────────────────────────────────────────
@@ -445,6 +449,9 @@ class Agent:
 
     tools: list[AgentTool] = field(default_factory=list)
     memory: str = ""  # yaadash ka card, jaisa app ne banaya
+    # Intelligence plan I1: the app's memory card is in use (also while it is still empty), so a save
+    # after outside content is asked about (taint.gated_action). False = as before.
+    memory_card: bool = False
     # Nayi yaadash: account ka folder. Ho to Claude Agent SDK ki APNI auto memory
     # isi par chalti hai (agent.py `autoMemoryDirectory`) aur `memory` mein Claude
     # Code ka "# Memory" matn hota hai — jaisa ka taisa prompt mein. Khali = purana card.
@@ -548,6 +555,12 @@ class AppConfig:
     # Cross-provider fallback ladder (agent brains only), tried in order when the main brain
     # fails before saying anything (quota, 5xx, unreachable). Empty = no ladder (as before).
     fallback: list["Brain"] = field(default_factory=list)
+    # Plan I10 (brain_ladder.route): the provider of the configured brain the user marked as the
+    # "strong brain" for planning and research work. "" (the default) = the usual order.
+    strong_brain: str = ""
+    # Plan I10: a meeting summary is written by the user's local brain first (route "summary").
+    # Only on an explicit `summary_local: true`; off = the usual brain, as before.
+    summary_local: bool = False
     # Where listening and speaking run (SPEECH_MODES). Missing (older app) = cloud, as before.
     speech: str = "cloud"
     # Offline ears model (OFFLINE_EARS): base (fast, default) or small (more accurate, slower).
@@ -601,6 +614,9 @@ class Settings:
     clip: bool = False
     # Cross-provider fallback ladder (AppConfig.fallback).
     fallback: list[Brain] = field(default_factory=list)
+    # Plan I10 (AppConfig.strong_brain / summary_local): both off by default.
+    strong_brain: str = ""
+    summary_local: bool = False
     # Offline speech (AppConfig.speech): cloud | offline | auto. The per-session choice is
     # offline_voice.choose_speech (auto probes the cloud at session start).
     speech: str = "cloud"
@@ -815,6 +831,7 @@ def _parse_agent(raw: Any) -> Agent:
     return Agent(
         tools=tools,
         memory=_text(raw.get("memory"), MAX_MEMORY_CHARS),
+        memory_card=raw.get("memory_card") is True,
         memory_dir=_parse_memory_dir(raw.get("memory_dir")),
         user_name=_text(raw.get("user_name"), MAX_NAME_CHARS),
         history=_parse_history(raw.get("history")),
@@ -1031,6 +1048,7 @@ def _parse_app_config(payload: Any) -> AppConfig:
         # UI-TARS user ki apni OpenRouter key par chalta hai; Jarvis Cloud par
         # koi key nahi hoti. Wahan nishana Claude khud lagata hai.
         screen_aim = "claude"
+    fallback = _parse_fallback(payload.get("fallback"), brain, keys) if mode == "custom" else []
     return AppConfig(
         mode=mode, voice_engine=voice_engine, brain=brain, character=character, keys=keys, cloud=cloud, agent=agent, screen_aim=screen_aim,
         screen_walkthrough=screen_aim != "off" and raw_screen.get("walkthrough") is True,
@@ -1046,7 +1064,10 @@ def _parse_app_config(payload: Any) -> AppConfig:
         phone=payload.get("phone") is True,
         # Only an explicit `true` turns it on — missing (older app) or anything else = off.
         approve_irreversible=payload.get("approve_irreversible") is True,
-        fallback=_parse_fallback(payload.get("fallback"), brain, keys) if mode == "custom" else [],
+        fallback=fallback,
+        strong_brain=_strong_brain(payload.get("strong_brain"), brain, fallback) if mode == "custom" else "",
+        # Only an explicit `true`, and only with the user's own brains (Jarvis Cloud has no ladder).
+        summary_local=mode == "custom" and payload.get("summary_local") is True,
         speech=speech,
         offline_ears=_text(payload.get("offline_ears"), 10).lower() if _text(payload.get("offline_ears"), 10).lower() in OFFLINE_EARS else "base",
         # Unknown codes are dropped quietly (an older engine list must never stop a session).
@@ -1107,6 +1128,13 @@ def _parse_fallback(raw: Any, main: Brain, keys: Keys) -> list[Brain]:
     return rungs
 
 
+def _strong_brain(raw: Any, main: Brain, fallback: list[Brain]) -> str:
+    """Plan I10: the provider the user marked as the strong brain, only when it is one of the
+    brains this config really has (the main one or a spare that can run). Anything else = ""."""
+    name = _text(raw, 20).lower() if isinstance(raw, str) else ""
+    return name if name and name in {main.provider, *(rung.provider for rung in fallback)} else ""
+
+
 _app_config: AppConfig | None = None
 
 
@@ -1128,6 +1156,8 @@ def _with_app_config(settings: Settings, app: AppConfig) -> Settings:
     settings.phone = app.phone
     settings.approve_irreversible = app.approve_irreversible
     settings.fallback = app.fallback
+    settings.strong_brain = app.strong_brain
+    settings.summary_local = app.summary_local
     _resolve_models(settings)
     settings.speech = app.speech
     settings.offline_ears = app.offline_ears
@@ -1846,6 +1876,10 @@ def work_settings(payload: Any) -> Settings:
     settings = _file_settings()
     settings.mode, settings.voice_engine = parsed.mode, parsed.voice_engine
     settings.brain, settings.keys, settings.cloud = parsed.brain, parsed.keys, parsed.cloud
+    # Plan I10: the spare brains come along only for the meeting summary's local-first route
+    # (visual.py). With the switch off this is the main brain alone, as before.
+    settings.summary_local = parsed.summary_local
+    settings.fallback = list(parsed.fallback) if parsed.summary_local else []
     _resolve_models(settings)
     settings.character = parsed.character
     settings.screen_aim = parsed.screen_aim

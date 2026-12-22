@@ -653,7 +653,13 @@ class VisionTools:
 
     # The target resolver: find_on_screen and click_text (vision/resolve.py).
 
-    async def _resolution(self, args: dict[str, Any], epoch: int, stops: int) -> rs.Resolution:
+    async def look_for(self, query: Any, *, ocr: bool = True) -> rs.Resolution:
+        """Is this control or text on the screen now? A look only (plan I6: a workflow's screen step is
+        checked against its expected result with it): the window in front's controls, then, with `ocr`,
+        the text on the screen. Nothing is clicked, typed or sent anywhere."""
+        return await self._resolution({"query": query}, self._link.epoch(), self._stops, ocr=ocr)
+
+    async def _resolution(self, args: dict[str, Any], epoch: int, stops: int, *, ocr: bool = True) -> rs.Resolution:
         """Every candidate for args["query"]: the window in front's controls (UI Automation), then the
         text read by OCR on this PC when they gave nothing good enough. Never the cloud pointing model."""
         try:
@@ -699,7 +705,7 @@ class VisionTools:
                 notes.append("Text in Jarvis's own windows was not read.")
             return result, area, " ".join(notes)
 
-        return await rs.resolve(query, read_uia=read_uia, read_ocr=read_ocr, role=args.get("role"),
+        return await rs.resolve(query, read_uia=read_uia, read_ocr=read_ocr if ocr else None, role=args.get("role"),
                                 check=lambda: self._check(epoch, stops))
 
     def _positions(self, candidates: tuple[rs.Candidate, ...]) -> _Positions:
@@ -816,7 +822,10 @@ class VisionTools:
             result = await self._link.click(_ELEMENT_TOOL, {"name": element.name, "role": element.role, "index": index, "action": action})
         else:
             point = self._click_point(now)
-            result = await self._link.click(action, {"coordinate": point, "target": _clip(args.get("query"), 60)})
+            # `found`: the words the resolver read at that place (plan I5: the risky-click check reads the
+            # target's own name, not only the words the brain asked for).
+            result = await self._link.click(action, {"coordinate": point, "target": _clip(args.get("query"), 60),
+                                                     "found": rs.clean(now.name)})
         return self._with_found(result, FOUND_UNTRUSTED + "\n" + found)
 
     @staticmethod

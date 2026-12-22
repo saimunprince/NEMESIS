@@ -28,6 +28,16 @@ turn cannot be tainted, no step is handed out.
     workflow_next(id)             waits for that answer, then hands out the next step
     workflow_report(id, step, ok) the brain says how the step went; the engine checks the
                                   effect where it can (verify_done.py) and hands out the next
+        ok without the tool call  (plan I6) "ok" counts only when the engine's own record of this
+                                  turn's tool calls (agent_gate.py receipts) holds a call to the
+                                  step's tool made after the step was handed out. Without one the
+                                  step is marked unverified, not done, and the brain is told to do
+                                  it; a second such report fails the step. A call that came back
+                                  as an error fails it whatever the brain said. The call's real
+                                  answer, not the brain's retelling, goes to the check.
+        a screen step's `expect`  (plan I6) the control or words that should be on the screen
+                                  afterwards are looked for with the resolver (vision/resolve.py):
+                                  check "seen", or "not_seen" (the step ran; its result was not found)
         a high risk step          is asked about once more, with the step shown, right before
                                   it is handed out (plan section 5: asked every time)
         a failed step             retried once when it is safe to repeat (plan.py retry_safe);
@@ -70,6 +80,18 @@ MAX_STEP_ATTEMPTS = 2
 # store.py wants a time budget; a workflow does not use it (each step is the brain's own turn).
 BUDGET_MINUTES = 60
 MAX_ERROR_CHARS = 300
+# Plan I6: "ok" reports for a step whose tool was never called. The first is sent back, the second
+# fails the step. First value.
+MAX_UNVERIFIED = 2
+# Plan I6: how often and how far apart a screen step's expected result is looked for (the screen may
+# still be drawing). First values, not measured on a real desktop.
+EXPECT_LOOKS = 2
+EXPECT_WAIT_SECS = 0.7
+SEEN, NOT_SEEN, UNVERIFIED = "seen", "not_seen", "unverified"
+# Review of I6. SAID: after an interruption the step was not run again; the assistant looked and said it had
+# happened, and no record of the call exists. OTHER_ARGS: the step's tool was called, with other arguments
+# than the plan's.
+SAID, OTHER_ARGS = "said", "other_args"
 MAX_OUTPUT_CHARS = 4000
 # approval.py sends at most 400 characters of a question to the banner; a longer plan is asked as pages.
 APPROVAL_CHARS = 400
@@ -133,19 +155,33 @@ def _names(steps: list[dict[str, Any]]) -> str:
 def checkpoint_text(task: dict[str, Any]) -> str:
     """Where a workflow is: what was checked, what ran unchecked, what failed, what never started."""
     steps = _steps(task)
-    checked = [s for s in steps if s.get("status") == "done" and s.get("check") == "seen"]
-    unchecked = [s for s in steps if s.get("status") == "done" and s.get("check") != "seen"]
+    checked = [s for s in steps if s.get("status") == "done" and s.get("check") == SEEN]
+    not_seen = [s for s in steps if s.get("status") == "done" and s.get("check") == NOT_SEEN]
+    said = [s for s in steps if s.get("status") == "done" and s.get("check") == SAID]
+    other = [s for s in steps if s.get("status") == "done" and s.get("check") == OTHER_ARGS]
+    unchecked = [s for s in steps if s.get("status") == "done" and s.get("check") not in (SEEN, NOT_SEEN, SAID, OTHER_ARGS)]
     failed = [s for s in steps if s.get("status") == "failed"]
-    open_ = [s for s in steps if s.get("status") in ("started", "needs_verify")]
+    unverified = [s for s in steps if s.get("status") in ("started", "needs_verify") and s.get("check") == UNVERIFIED]
+    open_ = [s for s in steps if s.get("status") in ("started", "needs_verify") and s.get("check") != UNVERIFIED]
     waiting = [s for s in steps if s.get("status") == "pending"]
     parts: list[str] = []
     if checked:
         parts.append("Done and checked: " + "; ".join(
             f"{s['id']} ({_clip(s.get('text'), 60)}: {s.get('seen') or 'seen'})" for s in checked))
+    if not_seen:
+        parts.append("Ran, but the expected result was not seen on the screen: " + "; ".join(
+            f"{s['id']} ({_clip(s.get('text'), 60)}: {s.get('seen') or 'not seen'})" for s in not_seen))
     if unchecked:
         parts.append("Ran, not checked (only the tool's own word): " + _names(unchecked))
+    if other:
+        parts.append("Ran, but with other arguments than the plan's: " + "; ".join(
+            f"{s['id']} ({_clip(s.get('text'), 60)}: {s.get('seen') or 'other arguments'})" for s in other))
+    if said:
+        parts.append("Marked done on the assistant's own word after an interruption (no record of the call): " + _names(said))
     if failed:
         parts.append("Failed: " + "; ".join(f"{s['id']} ({_clip(s.get('text'), 60)}: {_clip(s.get('error'), 160)})" for s in failed))
+    if unverified:
+        parts.append("Reported as done but not verified (its tool was not called), so not done: " + _names(unverified))
     if open_:
         parts.append("In progress, may or may not have happened: " + _names(open_))
     if waiting:
@@ -160,11 +196,24 @@ def stopped_text(task: dict[str, Any], why: str) -> str:
 
 def completion_text(task: dict[str, Any]) -> str:
     steps = _steps(task)
-    checked = [s for s in steps if s.get("check") == "seen"]
+    checked = [s for s in steps if s.get("check") == SEEN]
     lines = [f"Workflow {task.get('id')} finished: all {len(steps)} steps ran."]
     if checked:
         lines.append("Checked after running: " + "; ".join(f"step {s['id']} ({_clip(s.get('text'), 60)}): {s.get('seen')}" for s in checked) + ".")
-    rest = [s for s in steps if s.get("check") != "seen"]
+    not_seen = [s for s in steps if s.get("check") == NOT_SEEN]
+    if not_seen:
+        lines.append("Ran, but the expected result was NOT seen on the screen afterwards: " + "; ".join(
+            f"step {s['id']} ({_clip(s.get('text'), 60)}): {s.get('seen')}" for s in not_seen) + ". Say so; do not call these done.")
+    other = [s for s in steps if s.get("check") == OTHER_ARGS]
+    if other:
+        lines.append("Ran, but with other arguments than the plan's: " + "; ".join(
+            f"{s['id']} ({_clip(s.get('text'), 60)}: {s.get('seen') or 'other arguments'})" for s in other)
+            + ". Say what was really done; do not say these went as planned.")
+    said = [s for s in steps if s.get("check") == SAID]
+    if said:
+        lines.append("Marked done on the assistant's own word after an interruption, with no record of the call: " + _names(said)
+                     + ". Say that you checked these yourself and how; they are not confirmed by the app.")
+    rest = [s for s in steps if s.get("check") not in (SEEN, NOT_SEEN, SAID, OTHER_ARGS)]
     if rest:
         lines.append("Not checked (only the tool's own word, or nothing that can be checked): " + _names(rest) + ".")
         lines.append("Say that only the checked steps are confirmed; for the others say they were done as asked.")
@@ -264,6 +313,68 @@ def _verify_default(step: dict[str, Any], output: str) -> Any:
     from jarvis_voice import verify_done
 
     return verify_done.check(str(step.get("tool") or ""), dict(step.get("args") or {}), output or None)
+
+
+def _plain(value: Any) -> Any:
+    """An argument's value for comparing: text without its extra spaces, numbers as numbers (never as booleans)."""
+    if isinstance(value, bool):
+        return ("bool", value)
+    if isinstance(value, (int, float)):
+        return ("number", float(value))
+    if isinstance(value, str):
+        return " ".join(value.split())
+    if isinstance(value, dict):
+        return {str(key): _plain(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_plain(item) for item in value]
+    return value
+
+
+def changed_args(wanted: Any, used: Any) -> list[str]:
+    """The names of the plan's arguments the call left out or gave another value (sorted). Arguments the
+    call added are not counted: a tool's own defaults are not a different step."""
+    wanted = wanted if isinstance(wanted, dict) else {}
+    used = used if isinstance(used, dict) else {}
+    return sorted(str(key) for key, value in wanted.items() if key not in used or _plain(used[key]) != _plain(value))
+
+
+def same_args(wanted: Any, used: Any) -> bool:
+    return not changed_args(wanted, used)
+
+
+def step_receipt(step: dict[str, Any], calls: Any) -> dict[str, Any] | None:
+    """Plan I6: the engine's record of the call that did this step, or None.
+
+    `calls` = this turn's tool receipts (agent_gate.turn_receipts: name, args, at, ok, output). The
+    newest call to the step's own tool made since the step was handed out counts; a call made before
+    the hand-out, or to another tool, does not. For a step that is not a screen step, a call with the
+    plan's own arguments is taken before a newer one with others (a screen step's position is the
+    brain's to find, so its arguments are not compared)."""
+    if step.get("screen") is not True and step.get("args"):
+        exact = [call for call in calls or () if isinstance(call, dict) and same_args(step.get("args"), call.get("args"))]
+        found = _newest_call(step, exact)
+        if found is not None:
+            return found
+    return _newest_call(step, calls)
+
+
+def _newest_call(step: dict[str, Any], calls: Any) -> dict[str, Any] | None:
+    tool = str(step.get("tool") or "")
+    try:
+        since = float(step.get("started_at") or 0.0)
+    except (TypeError, ValueError):
+        since = 0.0
+    found = None
+    for call in calls or ():
+        if not isinstance(call, dict) or str(call.get("name") or "") != tool:
+            continue
+        try:
+            at = float(call.get("at") or 0.0)
+        except (TypeError, ValueError):
+            continue
+        if at >= since and (found is None or at >= float(found.get("at") or 0.0)):
+            found = call
+    return found
 
 
 class Workflows:
@@ -524,12 +635,35 @@ class Workflows:
 
     # ── a step's report ────────────────────────────────────────────────────
 
-    async def report(self, task_id: Any, step_id: Any, ok: bool, *, error: str = "", output: str = "", origin: str) -> str:
+    async def report(self, task_id: Any, step_id: Any, ok: bool, *, error: str = "", output: str = "", origin: str,
+                     calls: Any = None, look: Callable[[str], Any] | None = None) -> str:
+        """`calls`: this turn's tool receipts (plan I6), or None when the caller has no record of them
+        (then "ok" is taken as before, and the step is at most "receipt"). `look`: looks for a screen
+        step's expected result (async; returns (SEEN / NOT_SEEN / "", words))."""
         task = self._load(task_id)
         async with self._lock(task["id"]):
-            return await self._report(task["id"], step_id, ok, error, output, origin)
+            return await self._report(task["id"], step_id, ok, error, output, origin, calls, look)
 
-    async def _report(self, task_id: str, step_id: Any, ok: bool, error: str, output: str, origin: str) -> str:
+    async def _expected(self, step: dict[str, Any], look: Callable[[str], Any] | None) -> tuple[str, str]:
+        """Plan I6: a screen step's expected result, looked for after it ran. ("", "") = nothing to look for, or no way to look."""
+        expect = str(step.get("expect") or "").strip()
+        if not expect or step.get("screen") is not True or look is None:
+            return "", ""
+        state, words = "", ""
+        for attempt in range(EXPECT_LOOKS):
+            if attempt:
+                await asyncio.sleep(EXPECT_WAIT_SECS)
+            try:
+                state, words = await look(expect)
+            except Exception as error:  # noqa: BLE001: a look that cannot run proves nothing either way
+                logger.debug(f"Workflows: the expected result could not be looked for ({type(error).__name__})")
+                return "", ""
+            if state != NOT_SEEN:
+                break
+        return (state, _clip(words, 200)) if state in (SEEN, NOT_SEEN) else ("", "")
+
+    async def _report(self, task_id: str, step_id: Any, ok: bool, error: str, output: str, origin: str,
+                      calls: Any = None, look: Callable[[str], Any] | None = None) -> str:
         task = self._load(task_id)
         try:
             number = int(step_id)
@@ -544,6 +678,47 @@ class Workflows:
                     "for the step to do now.")
         verifying = step.get("status") == "needs_verify"
         found: Any = None
+        changed: list[str] = []
+        if ok and not verifying and calls is not None:
+            # Plan I6: the brain's "ok" counts only with the engine's own record of the call.
+            receipt = step_receipt(step, calls)
+            if receipt is None:
+                count = int(step.get("unverified") or 0) + 1
+                step.update(check=UNVERIFIED, unverified=count)
+                if count < MAX_UNVERIFIED:
+                    task["plan"] = steps
+                    task["workflow"]["checkpoint"] = {"step": number, "outcome": UNVERIFIED, "at": self._wall()}
+                    self._save_steps(task)
+                    logger.info(f"Workflows: {task_id} step {number} reported ok with no call to its tool — not accepted")
+                    return (f"NOT ACCEPTED: step {number} is not marked done. No call to {step.get('tool')} was recorded since the "
+                            "step was handed out, so there is nothing to show it happened. Call that tool now with the "
+                            f"arguments given ({plan_mod.args_text(step.get('args'), 300)}), then call workflow_report again. "
+                            "If you cannot do it, report ok false with the reason. Do not tell them this step is done.")
+                ok, error = False, (f"reported as done {count} times, but no call to {step.get('tool')} was recorded, "
+                                    "so it did not happen")
+            elif receipt.get("ok") is False:
+                ok, error = False, f"the tool call failed: {_clip(receipt.get('output'), 200) or 'it came back as an error'}"
+            elif receipt.get("ok") is not True:
+                # Review of I6: the call passed the gate and has not come back (reported in the same message as
+                # the call, or a result that never arrived). A call still running is not evidence.
+                count = int(step.get("unverified") or 0) + 1
+                step["unverified"] = count
+                if count < MAX_UNVERIFIED:
+                    task["plan"] = steps
+                    task["workflow"]["checkpoint"] = {"step": number, "outcome": "no_result_yet", "at": self._wall()}
+                    self._save_steps(task)
+                    logger.info(f"Workflows: {task_id} step {number} reported ok before its call came back — not accepted")
+                    return (f"NOT ACCEPTED: step {number} is not marked done yet. The call to {step.get('tool')} has not come back, "
+                            "so what it did is not known. Do not call it again. Wait for its result, then call workflow_report "
+                            "again with what it answered. Do not tell them this step is done.")
+                ok, error = False, (f"reported as done {count} times, but the result of the call to {step.get('tool')} never came "
+                                    "back, so it is not known whether it happened")
+            else:
+                output = str(receipt.get("output") or "") or output   # the call's real answer, not the brain's retelling
+                step.pop("unverified", None)
+                if step.get("screen") is not True:
+                    changed = changed_args(step.get("args"), receipt.get("args"))
+        expected = ("", "")
         if ok and not verifying:
             try:
                 found = await asyncio.to_thread(self._verify, step, _clip(output, MAX_OUTPUT_CHARS))
@@ -552,11 +727,20 @@ class Workflows:
                 found = None
             if getattr(found, "status", "") == "missing":
                 ok, error = False, f"checked after it ran: {getattr(found, 'seen', '') or 'the effect is not there'}"
+        if ok and not verifying:
+            expected = await self._expected(step, look)
         retry = False
         now = self._wall()
         if ok:
-            status = getattr(found, "status", "") if found is not None else ("receipt" if verifying else "none")
-            step.update(status="done", ended_at=now, check=status, seen=_clip(getattr(found, "seen", ""), 200), error="")
+            # After an interruption nothing ran in this turn: it is the brain's word (SAID), never a receipt.
+            status = getattr(found, "status", "") if found is not None else (SAID if verifying else "none")
+            seen = _clip(getattr(found, "seen", ""), 200)
+            if expected[0]:
+                status, seen = expected   # looked at the screen: seen, or not seen (never a bare receipt)
+            elif changed and status != SEEN:
+                # Only the arguments' names are kept: the values the brain used may come from a page.
+                status, seen = OTHER_ARGS, _clip("the call differed from the plan in: " + ", ".join(changed), 200)
+            step.update(status="done", ended_at=now, check=status, seen=seen, error="")
         else:
             step["error"] = _clip(error or "no reason was given", MAX_ERROR_CHARS)
             if (not verifying and step.get("retry_safe") is True and int(step.get("attempts") or 0) < MAX_STEP_ATTEMPTS):
@@ -644,13 +828,80 @@ def taint_hooks(brain: Any) -> dict[str, Callable[..., Any]]:
     return {"taint": lambda: turn_taint(brain), "mark": lambda sources: mark_turn_taint(brain, sources)}
 
 
+def turn_calls(brain: Any) -> list[dict[str, Any]] | None:
+    """Plan I6: the tool receipts of the brain's current turn (agent_gate.turn_receipts). None when
+    this brain keeps none (then a step's "ok" is taken as before)."""
+    read = getattr(brain, "turn_receipts", None) if brain is not None else None
+    if not callable(read) or not isinstance(getattr(brain, "_receipts", None), dict):
+        return None
+    try:
+        return list(read())
+    except Exception:  # noqa: BLE001: unreadable = no call is on record (a step then stays unverified)
+        return []
+
+
+async def look_on_screen(brain: Any, expect: str) -> tuple[str, str]:
+    """Plan I6: is `expect` (a control's name, a window title, or words) on the screen now?
+
+    (SEEN, what was found) / (NOT_SEEN, what was looked at) / ("", "") when there is no way to look
+    (screen control off, not Windows, a private window, a stop). A look only: the window in front's
+    title and controls through UI Automation, and the text on the screen through local OCR only when
+    `[screen] live_vision` is on. What is found is screen text: recorded, never acted on."""
+    screen = getattr(brain, "_screen", None) if brain is not None else None
+    if screen is None:
+        return "", ""
+    from jarvis_voice import vision
+    from jarvis_voice.vision import resolve as rs
+
+    found = await vision.tools_for(screen).look_for(expect, ocr=vision.enabled(screen))
+    if not found.sources:
+        return "", ""   # neither UI Automation nor OCR could be read
+    title = str(getattr(found.snapshot, "window_title", "") or "")
+    if title and rs.score(expect, title) >= rs.CLICK_MIN:
+        return SEEN, f'the window in front is titled "{rs.clean(title)}"'
+    best = found.best
+    if best is not None and best.confidence >= rs.CLICK_MIN:
+        if best.source != rs.UIA:
+            # Words read by OCR are anyone's text (taint.SCREEN_TEXT), as for find_on_screen and click_text:
+            # the turn is marked before they are handed back, and they are not handed back if it cannot be.
+            from jarvis_voice import taint
+
+            try:
+                mark_turn_taint(brain, [taint.SCREEN_TEXT])
+            except RuntimeError:
+                return "", ""
+        how = "UI Automation" if best.source == rs.UIA else "OCR"
+        return SEEN, f"the screen shows the {best.describe()} ({how}, in {best.window})"
+    looked = " and ".join({rs.UIA: "the controls of the window in front", rs.OCR: "the text on the screen"}[s] for s in found.sources)
+    return NOT_SEEN, f'"{rs.clean(expect)}" was not found (looked at {looked})'
+
+
+def evidence_hooks(brain: Any) -> dict[str, Callable[..., Any]]:
+    """`handlers` / `sdk_tools` keyword arguments for plan I6: the turn's tool receipts and the look at the screen."""
+    return {"calls": lambda: turn_calls(brain), "look": lambda expect: look_on_screen(brain, expect)}
+
+
 def handlers(manager: Workflows, origin: Callable[[], str] | None = None, *,
              taint: Callable[[], list[str]] | None = None,
-             mark: Callable[[list[str]], None] | None = None) -> dict[str, Any]:
+             mark: Callable[[list[str]], None] | None = None,
+             calls: Callable[[], Any] | None = None,
+             look: Callable[[str], Any] | None = None) -> dict[str, Any]:
     """Plain async handlers (tested directly, wrapped as SDK tools by `sdk_tools`).
 
     `taint` reads the current turn's untrusted sources (SA-02) when a workflow is planned; `mark`
-    adds a tainted workflow's sources to the current turn before one of its steps is handed out."""
+    adds a tainted workflow's sources to the current turn before one of its steps is handed out.
+    `calls` reads the current turn's tool receipts and `look` looks for a screen step's expected
+    result (plan I6, `evidence_hooks`)."""
+
+    receipts = calls   # (the name `calls` is the handler table further down)
+
+    def read_calls() -> Any:
+        if receipts is None:
+            return None
+        try:
+            return receipts()
+        except Exception:  # noqa: BLE001: unreadable = no call is on record
+            return []
 
     def where() -> str:
         try:
@@ -727,7 +978,7 @@ def handlers(manager: Workflows, origin: Callable[[], str] | None = None, *,
         try:
             return _text(await manager.report(
                 task_id, args.get("step"), args.get("ok") is True, error=str(args.get("error") or ""),
-                output=str(args.get("output") or ""), origin=where(),
+                output=str(args.get("output") or ""), origin=where(), calls=read_calls(), look=look,
             ))
         except WorkflowError as error:
             return _text(str(error), error=True)
@@ -753,15 +1004,19 @@ STEP_SCHEMA = {"type": "object", "properties": {
     "tool": {"type": "string", "description": "The exact name of the tool that does it, e.g. mcp__computer__launch_app or Write."},
     "args": {"type": "object", "description": "The exact arguments for that tool."},
     "risk": {"type": "string", "enum": list(plan_mod.RISKS), "description": "Optional: raise the risk (it is never lowered)."},
+    "expect": {"type": "string", "description": "Optional, for a step that acts on the screen: the name of a control, the window "
+               "title or the words that should be on the screen once it has worked. It is looked for after the step."},
 }, "required": ["say", "kind", "tool"]}
 
 
 def sdk_tools(manager: Workflows, origin: Callable[[], str] | None = None, *,
               taint: Callable[[], list[str]] | None = None,
-              mark: Callable[[list[str]], None] | None = None) -> list[Any]:
+              mark: Callable[[list[str]], None] | None = None,
+              calls: Callable[[], Any] | None = None,
+              look: Callable[[str], Any] | None = None) -> list[Any]:
     from claude_agent_sdk import tool
 
-    calls = handlers(manager, origin, taint=taint, mark=mark)
+    calls = handlers(manager, origin, taint=taint, mark=mark, calls=calls, look=look)
     return [
         tool(
             "start_workflow",
@@ -784,8 +1039,9 @@ def sdk_tools(manager: Workflows, origin: Callable[[], str] | None = None, *,
         )(calls["workflow_next"]),
         tool(
             "workflow_report",
-            "Report how the workflow step you just did went (ok true or false, the error, the tool's answer). The effect is "
-            "checked where it can be, then you get the next step or the result.",
+            "Report how the workflow step you just did went (ok true or false, the error, the tool's answer). Report ok true "
+            "only after you really called the step's tool: the engine checks its own record of your tool calls, and the "
+            "effect where it can, then you get the next step or the result.",
             {"type": "object", "properties": {
                 "id": {"type": "string"}, "step": {"type": "integer"}, "ok": {"type": "boolean"},
                 "error": {"type": "string", "description": "Why it failed (when ok is false)."},

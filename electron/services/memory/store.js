@@ -82,6 +82,14 @@ function sourceFor(input, origin) {
 /** Ye yaad pakki baat nahi, andaza hai — prompt mein "maybe" ke saath jati hai. */
 const isTentative = (m) => !!m && (m.status === 'candidate' || m.source === 'inferred' || m.origin === 'inferred');
 
+/**
+ * Plan I2: the brain saved this itself and no recent line of theirs matched it (service.remember
+ * keeps such a fact below confidence 1). Shown as "(unconfirmed)", never as a certain fact. It
+ * becomes confirmed when their line is stored and matches (service._confirmNoted), when they say
+ * it again (addMemory "confirm") or when they edit it on the Memory page.
+ */
+const isUnconfirmed = (m) => !!m && m.origin === 'assistant_tool' && m.status === 'active' && Number(m.confidence) < 1;
+
 /** "Favourite colour" -> "favourite_colour". Khali ho to null. */
 function subjectKeyOf(raw) {
   const f = foldText(clean(raw)).replace(/\s+/g, '_');
@@ -961,10 +969,26 @@ class MemoryStore {
         this._redactInTurn(ev.turn_id, ev.quote);
       }
       this.q('delete from memories where id = ?').run(id);
+      // Plan I3: the memory's words also leave its earlier audit rows (add, update, supersede,
+      // forget: their before / after held the text). The rows stay: when, who and what was done.
+      this.q(`update memory_events set before = null, after = null where target_kind = 'memory' and target_id = ?`).run(String(id));
       // Hard forget ka hisaab bhi rehta hai — magar us mein mita hua text NAHI.
       this.audit(actor, 'hard_forget', 'memory', id, null, null, cause);
     })();
     return { ok: true, hard };
+  }
+
+  /**
+   * Plan I3: audit rows of memories that were hard-forgotten BEFORE the fix above still hold their
+   * words. A row is cleared only when a later 'hard_forget' row names the same memory id, so a
+   * newer memory that got the same row id keeps its history. Safe to run again. Returns rows cleared.
+   */
+  scrubForgottenAudit() {
+    const info = this.q(`update memory_events set before = null, after = null
+      where target_kind = 'memory' and op != 'hard_forget' and (before is not null or after is not null)
+        and exists (select 1 from memory_events h where h.target_kind = 'memory' and h.op = 'hard_forget'
+          and h.target_id = memory_events.target_id and h.id > memory_events.id)`).run();
+    return Number(info.changes) || 0;
   }
 
   /** "Bhool jao" wale jumle: record mein rehte hain, magar koi unhein dhoondh ya dikha nahi sakta. */
@@ -1300,6 +1324,6 @@ class MemoryStore {
 
 module.exports = {
   MemoryStore, sessionKey, scopesFor, parseJson, wordOverlap,
-  isTentative, sourceFor, subjectKeyOf, EXPORT_FORMAT, EXPORT_VERSION,
+  isTentative, isUnconfirmed, sourceFor, subjectKeyOf, EXPORT_FORMAT, EXPORT_VERSION,
   ENTITY_KINDS, ENTITY_ROLES, entityKindOf, validity,
 };

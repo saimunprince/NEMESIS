@@ -58,6 +58,9 @@ class AgentConfig:
     # parhta hai, aur CLI note par `modified` ki mohar khud lagata hai. Khali =
     # auto memory band (pehle jaisa).
     memory_dir: str = ""
+    # Intelligence plan I1: the conversation started from the app's memory card (off by default in the
+    # app). A save into that memory after outside content then asks first (taint.gated_action).
+    memory_card: bool = False
     # Saanjha waqt (life.Life): baat-cheet ka hisaab (code likhta hai) aur naam
     # khud chunne wale kirdar ka tool. Yaadash ki likhai yahan nahi — wo dimagh
     # baat ke dauran khud karta hai (chat mein nazar aati hai). None = yaadash band.

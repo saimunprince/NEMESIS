@@ -89,6 +89,12 @@ function registerMemoryHandlers({ getMemoryService }) {
   // Plan D4: suggestions after a multi-step task (off by default) and the drafts waiting for the user.
   // Approve saves a memory note; a skill draft goes to the Skills editor, whose Save asks as always.
   ipcMain.handle('memory:set-review', call((s, p) => s.setReviewEnabled(p.enabled === true)));
+  // Plans I1 and I2 (both off by default): the state card for the brain, and corrections / conflicts.
+  ipcMain.handle('memory:set-option', call((s, p) => {
+    if (p.name === 'stateCard') return s.setStateCardEnabled(p.enabled === true);
+    if (p.name === 'corrections') return s.setCorrectionsEnabled(p.enabled === true);
+    return { ok: false, reason: 'bad_option' };
+  }));
   ipcMain.handle('memory:review-drafts', call((s) => s.listDrafts()));
   ipcMain.handle('memory:review-approve', call((s, p) => s.approveDraft(String(p.id || '').slice(0, 40), {
     text: typeof p.text === 'string' ? p.text.slice(0, 1200) : undefined,

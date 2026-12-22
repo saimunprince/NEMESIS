@@ -26,7 +26,7 @@ import asyncio
 import hashlib
 import os
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 from loguru import logger
@@ -106,6 +106,44 @@ def route_missing(settings: Settings) -> str:
     if not agent_capable(settings.brain):
         return "brain_not_claude"
     return "" if brain_access(settings.brain, settings.keys) else f"{provider}_key_missing"
+
+
+def summary_brain(settings: Settings) -> Any:
+    """Plan I10: the local brain that writes a meeting summary, or None for the usual brain.
+
+    Only while the user's switch is on (`settings.summary_local`, off by default) and only when
+    `brain_ladder.route("summary")` puts one of the user's own local (Ollama) brains before the
+    main one. The transcript then stays on this PC or its network. Never on Jarvis Cloud.
+    """
+    if getattr(settings, "summary_local", False) is not True or settings.is_cloud:
+        return None
+    from jarvis_voice import brain_ladder
+
+    brains = brain_ladder.route("summary", settings)
+    first = brains[0] if brains else None
+    if first is None or first is settings.brain or not brain_ladder.is_local(first):
+        return None
+    return replace(first, thinking="low")
+
+
+def _may_follow(settings: Settings, main: Any) -> bool:
+    """May the main brain write the summary when the local one fails? Not in local-only mode,
+    unless the main brain is itself local: the switch never sends a transcript where the mode forbids."""
+    from jarvis_voice import brain_ladder
+
+    return getattr(settings, "local_only", False) is not True or brain_ladder.is_local(main)
+
+
+def _note_local(brain: Any, ok: bool, text: str = "", latency_ms: Any = None) -> None:
+    """Provider health hears how the local summary brain did, so `route("summary")` stops choosing
+    a local brain that is down (and takes it back when it answers again)."""
+    try:
+        from jarvis_voice import brain_ladder
+
+        kind = "" if ok else (brain_ladder.classify(None, None, text) or "other")
+        brain_ladder.observe(brain_ladder.rung_label(brain.provider, brain.model), ok, kind=kind, latency_ms=latency_ms)
+    except Exception as error:  # noqa: BLE001 — bookkeeping never breaks a summary
+        logger.debug(f"Visual: health not recorded — {error}")
 
 
 def visual_workspace() -> str:
@@ -307,6 +345,17 @@ async def run(payload: Any) -> dict[str, Any]:
     if not prompt:
         raise ConfigError("bad_request", "prompt is required")
     prompt = _clip(prompt, MAX_PROMPT_CHARS)
+    usual, local_first = None, False  # the user's main brain, when a local one is tried first (plan I10)
+    if kind == "meeting":
+        local = summary_brain(settings)
+        if local is not None:
+            main, settings.brain = settings.brain, local
+            if bg_gate.refuse("visual", settings, asked=True):
+                # The local brain is busy with the user's own turn: the usual brain writes it.
+                settings.brain = main
+            else:
+                local_first, usual = True, (main if _may_follow(settings, main) else None)
+                logger.info(f"Visual[{run_id}]: meeting summary on the local brain {local.provider}:{local.model}")
     # Dimagh ka raasta wohi jo Classic ke kaam ka hai (Claude, ya muft Gemini key ka pul).
     missing = route_missing(settings)
     if missing:
@@ -324,20 +373,24 @@ async def run(payload: Any) -> dict[str, Any]:
         await stop(oldest.id)
     current = _Run(id=run_id, kind=kind)
     _runs[run_id] = current
-    current.task = asyncio.create_task(_drive(current, settings, system, prompt), name=f"jarvis-visual-{run_id}")
+    current.task = asyncio.create_task(_drive(current, settings, system, prompt, usual, local_first), name=f"jarvis-visual-{run_id}")
     bg_gate.job_started("visual", run_id, settings, lambda: stop(run_id))
     return {"ok": True, "run": run_id}
 
 
-async def _drive(current: _Run, settings: Settings, system: str, prompt: str) -> None:
+async def _drive(current: _Run, settings: Settings, system: str, prompt: str, usual: Any = None, local: bool = False) -> None:
+    """One visual. `local` = a meeting summary on the local brain (plan I10); `usual` = the main
+    brain that writes it when that local brain fails before any text (None = nobody follows)."""
     from claude_agent_sdk import AssistantMessage, ResultMessage, StreamEvent
 
     client = None
     status, error, detail = "done", "", ""
     output_tokens = 0
+    result: Any = None  # the SDK's ResultMessage, for the usage log (plan I4)
     stop_reason = ""
     chars = 0
     warm = False
+    told = False  # "started" goes to the app once, also when a second brain takes over
     pending: list[str] = []
     last_flush = time.monotonic()
     first_at = 0.0
@@ -350,65 +403,98 @@ async def _drive(current: _Run, settings: Settings, system: str, prompt: str) ->
         last_flush = time.monotonic()
 
     try:
-        client, warm = await _take_client(settings, current.kind, system)
-        current.client = client
-        if current.stopped:
-            raise asyncio.CancelledError
-        _emit(current, "started", warm=warm)
-        await client.query(prompt)
-        saw_delta = False
-        async with asyncio.timeout(RUN_TIMEOUT_SECS):
-            async for message in client.receive_response():
+        while True:
+            try:
+                client, warm = await _take_client(settings, current.kind, system)
+                current.client = client
                 if current.stopped:
                     raise asyncio.CancelledError
-                if isinstance(message, StreamEvent):
-                    event = message.event or {}
-                    kind = event.get("type")
-                    if kind == "content_block_delta":
-                        delta = event.get("delta") or {}
-                        if delta.get("type") == "text_delta" and delta.get("text"):
-                            if not first_at:
-                                first_at = time.monotonic()
-                            saw_delta = True
-                            chars += len(delta["text"])
-                            pending.append(delta["text"])
-                            if time.monotonic() - last_flush >= DELTA_FLUSH_SECS:
+                if not told:
+                    told = True
+                    _emit(current, "started", warm=warm)
+                await client.query(prompt)
+                saw_delta = False
+                async with asyncio.timeout(RUN_TIMEOUT_SECS):
+                    async for message in client.receive_response():
+                        if current.stopped:
+                            raise asyncio.CancelledError
+                        if isinstance(message, StreamEvent):
+                            event = message.event or {}
+                            kind = event.get("type")
+                            if kind == "content_block_delta":
+                                delta = event.get("delta") or {}
+                                if delta.get("type") == "text_delta" and delta.get("text"):
+                                    if not first_at:
+                                        first_at = time.monotonic()
+                                    saw_delta = True
+                                    chars += len(delta["text"])
+                                    pending.append(delta["text"])
+                                    if time.monotonic() - last_flush >= DELTA_FLUSH_SECS:
+                                        flush()
+                            elif kind == "message_delta":
+                                stop_reason = str((event.get("delta") or {}).get("stop_reason") or stop_reason)
+                                usage = event.get("usage") or {}
+                                output_tokens = int(usage.get("output_tokens") or output_tokens)
+                        elif isinstance(message, AssistantMessage):
+                            text = "".join(str(getattr(block, "text", "") or "") for block in message.content)
+                            if message.error:
+                                status, error, detail = "failed", classify(text, str(message.error)), _clip(text, 300)
+                            elif text and not saw_delta:
+                                # Stream ke tukre na aaye (kisi raaste par): poora jawab ek saath.
+                                chars += len(text)
+                                pending.append(text)
                                 flush()
-                    elif kind == "message_delta":
-                        stop_reason = str((event.get("delta") or {}).get("stop_reason") or stop_reason)
-                        usage = event.get("usage") or {}
-                        output_tokens = int(usage.get("output_tokens") or output_tokens)
-                elif isinstance(message, AssistantMessage):
-                    text = "".join(str(getattr(block, "text", "") or "") for block in message.content)
-                    if message.error:
-                        status, error, detail = "failed", classify(text, str(message.error)), _clip(text, 300)
-                    elif text and not saw_delta:
-                        # Stream ke tukre na aaye (kisi raaste par): poora jawab ek saath.
-                        chars += len(text)
-                        pending.append(text)
-                        flush()
-                elif isinstance(message, ResultMessage):
-                    if message.is_error and status != "failed":
-                        reason = "; ".join(getattr(message, "errors", None) or []) or str(message.result or "")
-                        status, error, detail = "failed", classify(reason), _clip(reason, 300)
-                    usage = message.usage or {}
-                    output_tokens = int(usage.get("output_tokens") or output_tokens)
-        flush()
-        if status == "done" and not chars:
-            status, error = "failed", "empty"
-    except asyncio.CancelledError:
-        status = "stopped"
-    except TimeoutError:
-        status, error = "failed", "timeout"
-    except Exception as exc:  # noqa: BLE001 — har ghalti app tak saaf code ban kar
-        text = f"{type(exc).__name__}: {exc}"
-        status, error, detail = "failed", ("engine_failed" if client is None else classify(text)), _clip(text, 300)
-        logger.error(f"Visual[{current.id}]: {text}")
+                        elif isinstance(message, ResultMessage):
+                            if message.is_error and status != "failed":
+                                reason = "; ".join(getattr(message, "errors", None) or []) or str(message.result or "")
+                                status, error, detail = "failed", classify(reason), _clip(reason, 300)
+                            usage = message.usage or {}
+                            output_tokens = int(usage.get("output_tokens") or output_tokens)
+                            result = message
+                flush()
+                if status == "done" and not chars:
+                    status, error = "failed", "empty"
+            except asyncio.CancelledError:
+                status = "stopped"
+            except TimeoutError:
+                status, error = "failed", "timeout"
+            except Exception as exc:  # noqa: BLE001 — har ghalti app tak saaf code ban kar
+                text = f"{type(exc).__name__}: {exc}"
+                status, error, detail = "failed", ("engine_failed" if client is None else classify(text)), _clip(text, 300)
+                logger.error(f"Visual[{current.id}]: {text}")
+            if usual is None or status != "failed" or chars or current.stopped:
+                break
+            # Plan I10: the local brain failed before it wrote a word (not running, an error, no
+            # answer). "Local first" is not "local only": the user's main brain writes the summary.
+            failed, settings.brain, usual, local = settings.brain, usual, None, False
+            logger.warning(f"Visual[{current.id}]: the local brain {failed.provider}:{failed.model} failed ({error}) — the main brain writes the summary")
+            _note_local(failed, False, detail or error)
+            if result is not None:
+                from jarvis_voice import usage as usage_log
+
+                await asyncio.to_thread(usage_log.record_result, failed.provider, failed.model, result, kind="summary", ok=False)
+            bg_gate.job_ended("visual", current.id)
+            await _disconnect(client)
+            client = current.client = None
+            status, error, detail, result, stop_reason, output_tokens, warm, first_at = "done", "", "", None, "", 0, False, 0.0
+            missing = route_missing(settings)
+            if missing:
+                status, error = "failed", missing
+                break
     finally:
         if status != "stopped":
             flush()
         _runs.pop(current.id, None)
         bg_gate.job_ended("visual", current.id)
+        if local and status != "stopped":
+            _note_local(settings.brain, status == "done", detail or error)
+        if result is not None:
+            # Plan I4: the drawer's model call is in the usage log too (numbers only). A meeting
+            # summary is kind "summary"; a Visual Hub page is kind "visual".
+            from jarvis_voice import usage as usage_log
+
+            await asyncio.to_thread(usage_log.record_result, settings.brain.provider, settings.brain.model, result,
+                                    kind="summary" if current.kind == "meeting" else "visual", ok=status == "done")
         ms = round((time.monotonic() - current.started) * 1000)
         first_ms = round((first_at - current.started) * 1000) if first_at else 0
         _emit(

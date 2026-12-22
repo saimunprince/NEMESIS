@@ -192,6 +192,7 @@ Still `partial`: the `memory:*` channels (checked inside the memory service), `c
 | `memory:pin` | invoke | main/ipc/memory-handlers.js:76 | Pin / unpin a memory | yes (number + boolean) | writes user data |
 | `memory:recall` | invoke | main/ipc/memory-handlers.js:61 | Hybrid recall (FTS5 + optional embeddings) | partial (in service) | reads user data; query text goes to the user's Ollama |
 | `memory:remember` | invoke | main/ipc/memory-handlers.js:57 | Save one memory with provenance | partial (in service) | writes user data |
+| `memory:set-option` | invoke | main/ipc/memory-handlers.js | Intelligence plan I1 / I2: turn one of two memory options on or off, `{name: 'stateCard' \| 'corrections', enabled}`; both are off by default | yes (name from a fixed pair, boolean) | settings |
 | `memory:set-paused` | invoke | main/ipc/memory-handlers.js:83 | Pause memory | yes (boolean) | settings |
 | `memory:status` | invoke | main/ipc/memory-handlers.js:48 | Memory store status | yes (no args) | UI only |
 | `memory:update` | invoke | main/ipc/memory-handlers.js:75 | Edit a memory | partial (id coerced; patch checked in service) | writes user data |
@@ -484,3 +485,14 @@ The six `self_*` tables are in the memory database but are not a memory migratio
 No channel here can write a record, run a command, or change a permission, a key, a rule or code.
 
 Engine side (not renderer channels): the engine event `self` (`{ id, action: 'state' | 'work', args }`, `jarvis_voice/self_state.py`) is answered by `voice-beta/bridges.js` `_onSelf` with `POST /self/result`; the switch is pushed to a running engine with `POST /self/config`.
+
+### Intelligence upgrade I4 and I10: usage figures and routing settings (20 Dec 2026, branch `intelligence`)
+
+No new channel. Two existing ones carry more:
+
+| Channel | Kind | Change | Validation | Sensitivity |
+| --- | --- | --- | --- | --- |
+| `voice-beta:save-config` (new fields) | invoke | `strongBrain` (string: one of the saved spare brains, or `''` for none); `summaryLocal` (boolean) | `voice-beta/config.js` `saveConfig`: a name that is not on the saved ladder answers `bad_strong_brain`; a non-boolean answers `bad_summaryLocal`. A strong brain that leaves the ladder is cleared | settings (`voice-beta` config file); both off by default. Sent to the engine as `strong_brain` / `summary_local` only while set |
+| `voice-beta:usage` (answer) | invoke | `usage` also has `cache_read_tokens`, `est_cost_usd`, `unpriced_calls`, `by_model`, `by_kind`, `last_turn` (`{ ts, provider, model, kind, ok, rung }`) and `prices_as_of` | built by the engine (`jarvis_voice/usage.py` `totals`) from whitelisted numbers and two short ids | reads the usage log (counts, cost, model ids; never text). `est_cost_usd` is an estimate from the dated list prices in `jarvis_voice/usage_prices.py`, kept apart from `cost_usd`; both are null, never 0, while unknown |
+
+The memory digest's own model calls (main process, `services/memory/llm-direct.js`) are appended to the same usage log by `services/usage-log.js` `record` (kind `memory_digest`): numbers and the model id only.

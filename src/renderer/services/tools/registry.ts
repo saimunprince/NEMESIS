@@ -7,7 +7,7 @@ import type { FetchLike } from '../engine';
 import type { ToolContext, ToolDefinition, ToolResult, ToolSpec } from './types';
 import { validateArgs } from './validate';
 import { withName } from '../../i18n/name';
-import { remember } from './remember';
+import { correctMemory, remember } from './remember';
 import { recall } from './recall';
 import { pastConversations } from './pastConversations';
 import { forget } from './forget';
@@ -43,6 +43,7 @@ export const ALL_TOOLS: readonly ToolSpec[] = [
   recall,
   pastConversations,
   forget,
+  correctMemory,
   followUp,
   manageNotes,
   manageTasks,

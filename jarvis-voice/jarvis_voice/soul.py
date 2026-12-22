@@ -440,6 +440,7 @@ async def _drive(current: _Run, settings: Settings, system: str, prompt: str, im
     final = ""
     cost: Any = None
     usage: dict[str, Any] = {}
+    result: Any = None  # the SDK's ResultMessage, for the usage log (plan I4)
     free = not settings.is_cloud and settings.brain.provider == "gemini"
     limits = MODES[current.mode]
     try:
@@ -481,6 +482,7 @@ async def _drive(current: _Run, settings: Settings, system: str, prompt: str, im
                     raw_usage = getattr(message, "usage", None)
                     if isinstance(raw_usage, dict):
                         usage = {key: raw_usage.get(key) for key in ("input_tokens", "output_tokens", "cache_read_input_tokens", "cache_creation_input_tokens") if isinstance(raw_usage.get(key), int)}
+                    result = message
         if status == "done" and not final.strip():
             status, error = "failed", "empty"
     except asyncio.CancelledError:
@@ -495,6 +497,12 @@ async def _drive(current: _Run, settings: Settings, system: str, prompt: str, im
         _runs.pop(current.id, None)
         bg_gate.job_ended(current.mode, current.id)
         current.writes = confirmed_writes(current)
+        if result is not None:
+            # Plan I4: the soul's model call is in the usage log too (numbers only, never its text).
+            from jarvis_voice import usage as usage_log
+
+            await asyncio.to_thread(usage_log.record_result, settings.brain.provider, settings.brain.model, result,
+                                    kind="reflection", ok=status == "done")
         ms = round((time.monotonic() - current.started) * 1000)
         fields: dict[str, Any] = dict(
             status=status, error=error, detail=detail,

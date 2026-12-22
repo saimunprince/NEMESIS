@@ -316,6 +316,7 @@ class Desk:
             persist=False,
             # The app's memory (app_memory.py): "remember that…" goes to Jarvis's memory, never a file.
             app_memory=True,
+            memory_card=settings.agent.memory_card,  # plan I1: memory_remember after outside content asks first
             # User ki skills — wohi jo New ke paas hain (Claude Code ka plugin + Skill tool).
             skills_plugin=settings.skills.plugin if skills_on else "",
             skills=settings.skills.qualified if plan is None else [],

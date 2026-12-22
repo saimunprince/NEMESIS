@@ -130,6 +130,11 @@ hold_after_ms = 1000
 aim_url = "https://openrouter.ai/api/v1"
 aim_model = "bytedance/ui-tars-1.5-7b"
 aim_timeout_secs = 20.0
+# Risky screen clicks (jarvis_voice/risky_click.py, intelligence plan I5): a click whose target looks
+# like Pay, Send, Delete or Uninstall. "off" = nothing changes. "log" = the click runs and the engine
+# log says a question would have been asked (count the false alarms first). "ask" = the user is asked
+# on the approval banner before the click. The word lists are first values, not measured.
+risky_clicks = "off"
 
 [floor]
 # Baat-cheet ka ehsaas (jarvis_voice/floor.py) — sirf jab dimagh Claude (agent) ho.

@@ -202,6 +202,9 @@ ROUTE_KINDS = ("voice_turn", "work", "background_task", "research", "summary")
 # (small local models do much worse on long multi-step work) and use Ollama as a fallback.
 LOCAL_FRIENDLY = ("summary",)
 LOCAL_PROVIDERS = ("ollama",)
+# Plan I10: kinds where the brain the user marked as "strong" in Settings goes first. Planning and
+# research are long, careful work; a conversation turn stays on the user's first choice (speed).
+STRONG_KINDS = ("research",)
 
 
 def _is_healthy(health: Any, provider: str) -> bool:
@@ -256,6 +259,8 @@ def route(kind: str, settings: Any, health: Any = provider_health.HEALTH, *, loc
         never a cloud provider the user did not set up;
       - the user's chosen brain first, then the fallback in the user's order;
       - for "summary", a local brain (Ollama) the user configured goes first;
+      - for "research", the brain the user marked as strong (`settings.strong_brain`, a provider
+        name; "" by default = no change) goes first, when it is one of the brains above;
       - privacy: in local-only mode only local brains (`is_local`) are returned, none when the
         user configured none — an empty list, never a cloud brain as a last resort (the
         caller says plainly what is missing);
@@ -283,6 +288,10 @@ def route(kind: str, settings: Any, health: Any = provider_health.HEALTH, *, loc
     if kind in LOCAL_FRIENDLY:
         local = [brain for brain in brains if brain.provider in LOCAL_PROVIDERS]
         brains = local + [brain for brain in brains if brain.provider not in LOCAL_PROVIDERS]
+    strong = str(getattr(settings, "strong_brain", "") or "").lower()
+    if strong and kind in STRONG_KINDS:
+        # After the privacy filter: the strong brain is only ever one that local-only mode allows.
+        brains = [brain for brain in brains if brain.provider == strong] + [brain for brain in brains if brain.provider != strong]
     ready = [
         brain for brain in brains
         if _is_healthy(health, brain.provider) and not _resting(rung_label(brain.provider, brain.model), now)
