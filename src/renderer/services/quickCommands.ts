@@ -119,11 +119,31 @@ export function withoutName(line: string): string {
     .trim();
 }
 
+const POLITE = '(?:please|plz|pls|প্লিজ)';
+const POLITE_FRONT = new RegExp(`^${POLITE}(?:\\s+|$)`);
+// Space, not `\b`: `\b` never matches next to a Bangla word (HS-08).
+const POLITE_END = new RegExp(`(?:^|\\s+)${POLITE}$`);
+
+/**
+ * The line without the name and "please" around the command, in any order: "জার্ভিস, প্লিজ ইউটিউব
+ * খোলো", "Nova, please volume up", "please mute, Nova" (HS-08, row D14). The name is withoutName's
+ * (the chosen one and the factory one), never a name written here.
+ */
+function withoutNameOrPlease(line: string): string {
+  let rest = line;
+  for (let i = 0; i < 4; i += 1) {
+    const next = withoutName(rest).replace(POLITE_FRONT, '').replace(POLITE_END, '').trim();
+    if (next === rest) break;
+    rest = next;
+  }
+  return rest;
+}
+
 /** The command a whole line asks for, or null when the line is for Jarvis. */
 export function parseQuickCommand(text: string): QuickCommand | null {
   const line = tidy(text);
   // The line as it is first, so a chosen name that is also a command word ("Google") still works.
-  return matchLine(line) ?? matchLine(withoutName(line));
+  return matchLine(line) ?? matchLine(withoutNameOrPlease(line));
 }
 
 function matchLine(line: string): QuickCommand | null {
@@ -145,7 +165,11 @@ function matchLine(line: string): QuickCommand | null {
 
   // ── playing ──
   const song = '(?:song|music|track|video|gaan|gan|গান|মিউজিক|ভিডিও)';
-  if (new RegExp(`^(?:pause|resume|play|play pause|stop the music|(?:pause|play|resume|stop) (?:the )?${song}|${song} (?:thamao|thamaw|bondho koro|chalao|chalu koro|pause koro|play koro|থামাও|চালাও|বন্ধ করো|চালু করো)|pause koro|play koro|থামাও)$`).test(line))
+  // "the" said after the song word: "gaan ta thamao", "গানটা থামাও", "গান টা থামাও" (HS-08, row B05).
+  const theSong = `${song}(?:\\s+(?:ta|ti)|\\s*(?:টা|টি))?`;
+  // থামিয়ে with য় as a letter and a dot, the spelling tidy() leaves.
+  const stopIt = 'thamao|thamaw|thamiye dao|bondho koro|bondho kore dao|থামাও|থামি\u09af\u09bcে দাও|বন্ধ করো|বন্ধ করে দাও';
+  if (new RegExp(`^(?:pause|resume|play|play pause|stop the music|(?:pause|play|resume|stop) (?:the )?${song}|${theSong} (?:${stopIt}|chalao|chalu koro|pause koro|play koro|চালাও|চালু করো)|pause koro|play koro|থামাও)$`).test(line))
     return { kind: 'key', id: 'play_pause' };
   if (new RegExp(`^(?:next|skip|next ${song}|skip (?:this )?${song}|(?:porer|porer ta|পরের) ${song}?\\s*(?:dao|chalao|দাও|চালাও)?|পরের গান(?: দাও)?)$`).test(line.trim()))
     return { kind: 'key', id: 'next' };

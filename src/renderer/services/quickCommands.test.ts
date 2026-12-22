@@ -96,6 +96,75 @@ describe('quick commands: what a whole line asks for', () => {
   });
 });
 
+// HS-08 (docs/qa/HUMAN_SIMULATION_TESTS.md rows B05 and D14): the forms the engine's quick_line
+// (jarvis-voice/jarvis_voice/agent_service.py) already brings to the matcher, now known to it as typed.
+describe('HS-08: Banglish and Bangla ways of stopping a song, and the name with "please"', () => {
+  it.each([
+    'gaan ta thamao',
+    'Gaan ta thamao.',
+    'gan ta thamao',
+    'gaan ti thamao',
+    'gan bondho koro',
+    'gaan ta bondho koro',
+    'Gaan ta bondho kore dao',
+    'gaan ta thamiye dao',
+    'song ta thamao',
+    'music ta bondho koro',
+    'গানটা থামাও',
+    'গান টা থামাও',
+    'গানটি থামাও',
+    'গানটা বন্ধ করো',
+    'গানটা বন্ধ করে দাও',
+    'গানটা থামি\u09dfে দাও', // য় as one letter
+    'গানটা থামি\u09af\u09bcে দাও', // য় as a letter and a dot
+    'মিউজিকটা থামাও',
+    'Jarvis, gaan ta thamao',
+    'জার্ভিস, গানটা থামাও',
+    'প্লিজ, গানটা থামাও জার্ভিস',
+    'gaan ta thamao please',
+  ])('"%s" → the play/pause key', (line) => {
+    expect(kind(line)).toBe('key:play_pause');
+  });
+
+  it.each([
+    ['জার্ভিস, প্লিজ ইউটিউব খোলো', 'site:youtube'],
+    ['জার্ভিস ইউটিউব খোলো প্লিজ', 'site:youtube'],
+    ['প্লিজ ইউটিউব খোলো', 'site:youtube'],
+    ['Jarvis, please open youtube', 'site:youtube'],
+    ['hey jarvis volume up please', 'key:volume_up:few'],
+  ])('"%s" → %s', (line, want) => {
+    expect(kind(line)).toBe(want);
+  });
+
+  it('leaves to Jarvis a line about a song that is not a command', () => {
+    for (const line of [
+      'gaan ta bhalo',
+      'gaan ta ke gaiche?',
+      'gaan ta thamao keno?',
+      'gaan ta kar?',
+      'ei gaan ta thamao na, porer ta chalao',
+      'gaan ta thamao ar volume barao',
+      'gaan ta',
+      'tata gaan',
+      'agaan ta thamao',
+      'gaanta bhalo',
+      'what song is this?',
+      'why did the song stop?',
+      'গানটা কার?',
+      'গানটা ভালো',
+      'এই গানটা থামাও কেন?',
+      'গানটা',
+      'গানটা থামাও আর পরের গান দাও',
+      'জার্ভিস, প্লিজ গানটা কার?',
+      'জার্ভিস, প্লিজ',
+      'প্লিজ',
+      'please',
+      'জার্ভিস',
+    ])
+      expect(kind(line), line).toBeNull();
+  });
+});
+
 describe('the switch', () => {
   afterEach(() => localStorage.removeItem('jarvis-next:quick-commands'));
   it('is on until switched off, and the choice is kept', () => {

@@ -56,6 +56,14 @@ describe("the assistant's name in front of a typed quick command", () => {
     expect(withoutName('novak volume up')).toBe('novak volume up');
   });
 
+  it('drops a chosen name with "please" around it, in either order (HS-08)', () => {
+    setAssistantName('Nova');
+    expect(kind('Nova, please gaan ta thamao')).toBe('play_pause');
+    expect(kind('please mute, Nova')).toBe('mute');
+    expect(kind('Nova please')).toBeNull();
+    expect(kind('Nova, please tell me about this song')).toBeNull();
+  });
+
   it('keeps a command whose words are the chosen name', () => {
     setAssistantName('Google');
     expect(kind('open google')).toBe('site:google');

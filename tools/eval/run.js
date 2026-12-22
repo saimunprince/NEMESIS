@@ -210,6 +210,9 @@ function runEval(options = {}) {
   const job = (list) => ({
     mode: scripted ? SCRIPTED : 'real', model, provider: options.provider || 'anthropic', ollama_url: options.ollamaUrl || '',
     turn_secs: options.turnSecs || 0, catalogue: options.catalogueFile || CATALOGUE_FILE,
+    // The `remember` stand-in keeps what the app's memory keeps: the app's own secret masking
+    // (tools/eval/lib/memory-save.js) is run with this Node.
+    node: process.execPath,
     runs: list.map((row) => ({
       case: row.caseDef, script: row.script || '', steps: row.scriptDef ? row.scriptDef.steps : null,
       // A case with a person: what the app's People rules answer for that person, kind by kind.

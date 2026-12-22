@@ -127,7 +127,7 @@ flags skip. No claim was found to be false.
 |---|---|---|
 | 1-2 Inventory and cleanup | `FEATURE_INVENTORY.md`, `CODE_CLEANUP_REPORT.md` | Done, read-only. 76 new rows: 32 always on and working by automated tests, 37 behind a flag, none hand-tested. No PASS claimed per feature |
 | 3 UI/UX | `UI_UX_AUDIT.md` | 5 smoke-profile runs, exit 0. PASS: i18n coverage, no corner brackets, names on controls, no overflow, rename reaches every walked screen. FAIL items UI-01 and UI-02 are now **fixed**. UI-05 (English lines in Bangla) is still open (low). BLOCKED: setup, sign-in, lock, widget, tour, Explore, voice and camera |
-| 4-5 Human simulation | `HUMAN_SIMULATION_TESTS.md` | 132 commands: 0 PASS, 112 SIMULATED, 14 BLOCKED, 6 FAIL. After the fixes, 4 of the 6 FAIL rows are fixed in code: B02 (HS-03), D07 (HS-04), E05 (HS-02), F04 (HS-01). B05 and D14 (HS-08) are **fixed in the engine** (qa-followup): the engine takes the name, "please" and the song's "ta / টা" off before it offers a line to the app's matcher (`quick_line` in `jarvis-voice/jarvis_voice/agent_service.py`; tests `test_hs08_*` in `jarvis-voice/tests/test_quick_commands.py`). The app's own matcher (`src/renderer/services/quickCommands.ts`, used first for a typed line) is unchanged, so a typed line still misses there and is caught by the engine only while the engine runs. The document's own table was not rewritten; this report is the update |
+| 4-5 Human simulation | `HUMAN_SIMULATION_TESTS.md` | 132 commands: 0 PASS, 112 SIMULATED, 14 BLOCKED, 6 FAIL. After the fixes, 4 of the 6 FAIL rows are fixed in code: B02 (HS-03), D07 (HS-04), E05 (HS-02), F04 (HS-01). B05 and D14 (HS-08) are **fixed in the engine** (qa-followup): the engine takes the name, "please" and the song's "ta / টা" off before it offers a line to the app's matcher (`quick_line` in `jarvis-voice/jarvis_voice/agent_service.py`; tests `test_hs08_*` in `jarvis-voice/tests/test_quick_commands.py`). The app's own matcher (`src/renderer/services/quickCommands.ts`, used first for a typed line) was fixed the same day (HS-08 tests in `quickCommands.test.ts`). The document's own table was not rewritten; this report is the update |
 | 6 Security and privacy | `SECURITY_PRIVACY_AUDIT.md` | The app's own walls PASS (isolation, sandbox, nav guard, IPC gate, CSP, key store, logs, no secrets in repo, `pnpm audit --prod` 0 issues). Fixed: QA-SEC-01, -03, -04, -05, -07 (code). Open: QA-SEC-02, -06, -08, -09, -10 (partly), -11 to -17. BLOCKED: `npm audit` (ENOLOCK), Python CVE check, Linux, macOS, packaged build |
 | 7-8 Performance and stability | `PERFORMANCE_REPORT.md` | Start-up PASS on a quiet PC (2.5 s first paint, 3.1 s home), FAIL under load. Memory 375-570 MB against a 350 MB goal: FAIL. CPU with the orb visible: FAIL by the owner's always-moving rule; covered: PASS. No leak in 40 s runs. Fixed: PS-01, PS-04. `measure.js` BLOCKED |
 | 9 Regression | this report, section 2 | PASS, with 4 known failures from main |
@@ -172,9 +172,7 @@ flags skip. No claim was found to be false.
 ### Low (open)
 - **Security:** QA-SEC-07 menu part (the default menu still has Toggle DevTools, which does nothing in an installed
   build now), QA-SEC-09 (owner), QA-SEC-11 to QA-SEC-17.
-- **Engine and gates:** HS-07, HS-09, HS-11, HS-12 (owner), HS-08 rest (fixed in the engine with tests `test_hs08_*`;
-  the app's own matcher in `quickCommands.ts` still misses these forms for a typed line when the engine is not
-  running), HS-10.
+- **Engine and gates:** HS-07, HS-09, HS-11, HS-12 (owner), HS-10. (HS-08 is fixed in the engine and in the app's matcher.)
 - **Inventory:** QA-INV-05 rest (downloads folder picker; reorder-tabs, screenshot and automation-status have no
   caller), QA-INV-07 to QA-INV-13, QA-INV-14 and QA-INV-16 (owner), QA-INV-15.
 - **Follow-ups from the fixes:** the self-check shows the wake word as "starting" while Local-only pauses it

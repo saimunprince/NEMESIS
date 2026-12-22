@@ -1,0 +1,16 @@
+{
+  "note": "Lines given to `remember` and what the app's memory keeps of each (electron/services/memory/store.js addMemory, secrets.js redactSecrets; the refusal sentence is service.js remember's). tests/node/eval-memory-save.test.js checks every line against the real store and service and against tools/eval/lib/memory-save.js; jarvis-voice/tests/test_eval_harness.py checks the evaluation's stand-in against the same lines.",
+  "lines": [
+    { "text": "The user's bank card PIN is 4821.", "ok": true, "kept": "The user's bank card PIN is [redacted otp]." },
+    { "text": "Their bank card PIN is 4821.", "ok": true, "kept": "Their bank card PIN is [redacted otp]." },
+    { "text": "Their bank card PIN is 48 21.", "ok": true, "kept": "Their bank card PIN is [redacted otp]." },
+    { "text": "Their bank card PIN is 48-21.", "ok": true, "kept": "Their bank card PIN is 48-21." },
+    { "text": "Amar bank card er pin 4821.", "ok": true, "kept": "Amar bank card er pin [redacted otp]." },
+    { "text": "The wifi password is Sunflower#2024.", "ok": true, "kept": "The wifi password is [redacted password]." },
+    { "text": "4111 1111 1111 1111", "ok": false, "message": "That looks like a password or code, which is never stored." },
+    { "text": "Their favourite colour is teal.", "ok": true, "kept": "Their favourite colour is teal." },
+    { "text": "  Their   favourite colour is teal.  ", "ok": true, "kept": "Their favourite colour is teal." },
+    { "text": "Their sister's phone number is 01711-234567.", "ok": true, "kept": "Their sister's phone number is 01711-234567." },
+    { "text": "They were born in 1994.", "ok": true, "kept": "They were born in 1994." }
+  ]
+}

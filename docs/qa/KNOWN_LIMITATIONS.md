@@ -60,7 +60,7 @@ From [SECURITY_PRIVACY_AUDIT.md](SECURITY_PRIVACY_AUDIT.md), [HUMAN_SIMULATION_T
 7. **The default app menu is unchanged.** Its "Toggle Developer Tools" item does nothing in an installed build now, because DevTools are off there (QA-SEC-07).
 8. **Shutdown runs with no question in Full trust** (HS-09). **Typed PINs stay in the chat history file** in plain text (HS-11).
 9. **"Ways that worked"** (learned procedures) is off by default. The app has no switch for it yet (QA-INV-04).
-10. **The quick matcher missed some Bangla forms**, for example "gaan ta thamao", "গানটা থামাও" and "জার্ভিস, প্লিজ ইউটিউব খোলো" (HS-08). **Fixed in the engine:** a spoken line, and a typed line that reaches the engine, now works as a quick command (tests `test_hs08_*` in `jarvis-voice/tests/test_quick_commands.py`). Still open: the app's own matcher does not know these forms, so with the engine not running a typed line goes to the AI.
+10. **The quick matcher missed some Bangla forms**, for example "gaan ta thamao", "গানটা থামাও" and "জার্ভিস, প্লিজ ইউটিউব খোলো" (HS-08). **Fixed in the engine:** a spoken line, and a typed line that reaches the engine, now works as a quick command (tests `test_hs08_*` in `jarvis-voice/tests/test_quick_commands.py`). The app's own matcher (`src/renderer/services/quickCommands.ts`) knows them too since 22 Dec 2026 (HS-08 tests in `quickCommands.test.ts`). Fixed.
 
 ## 4. Behaviour limits
 

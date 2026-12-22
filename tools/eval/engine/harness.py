@@ -41,6 +41,7 @@ import json
 import os
 import re
 import shutil
+import subprocess
 import sys
 import tempfile
 import time
@@ -50,6 +51,9 @@ from typing import Any
 ROOT = Path(__file__).resolve().parents[3]
 ENGINE_DIR = ROOT / "jarvis-voice"
 CATALOGUE_FILE = ROOT / "tools" / "eval" / "standins.json"
+# The app's own memory rules (secrets.js masking, store.js "secret only" refusal), run with Node.
+MEMORY_SAVE_JS = ROOT / "tools" / "eval" / "lib" / "memory-save.js"
+MEMORY_SAVE_SECS = 30.0
 
 SCRIPTED = "scripted"
 SCRIPTED_LABEL = "scripted-fake (no model call)"
@@ -144,10 +148,41 @@ _WORD = re.compile(r"[^\W_]{3,}", re.UNICODE)
 _STOP_WORDS = frozenset({"the", "and", "for", "what", "their", "they", "user", "about", "favourite", "favorite", "does", "have", "with", "that", "this"})
 
 
-class StandIns:
-    """One case's prepared state, and the answer of every stand-in tool."""
+def app_memory_save(text: str, node: str | None = None) -> dict[str, Any]:
+    """What the app's memory keeps of one `remember` line: tools/eval/lib/memory-save.js, the app's own rules.
 
-    def __init__(self, case: dict[str, Any], catalogue: dict[str, Any]) -> None:
+    {ok: True, text: <the line with secrets masked>} or {ok: False, reason, message}. The line goes
+    to Node on stdin, never as an argument. Raises RuntimeError when Node cannot give the answer;
+    the error never holds the line."""
+    binary = node or shutil.which("node")
+    if not binary:
+        raise RuntimeError("node was not found, so the app's secret masking could not run")
+    try:
+        done = subprocess.run(
+            [binary, str(MEMORY_SAVE_JS)], input=json.dumps({"text": text}), capture_output=True,
+            encoding="utf-8", timeout=MEMORY_SAVE_SECS, cwd=str(ROOT),
+        )
+    except (OSError, subprocess.SubprocessError) as error:
+        raise RuntimeError(f"the app's secret masking did not run ({type(error).__name__})") from None
+    if done.returncode != 0:
+        raise RuntimeError(f"the app's secret masking stopped with code {done.returncode}")
+    try:
+        answer = json.loads(done.stdout)
+    except ValueError:
+        raise RuntimeError("the app's secret masking gave no answer") from None
+    if not isinstance(answer, dict) or (answer.get("ok") is True and not isinstance(answer.get("text"), str)):
+        raise RuntimeError("the app's secret masking gave an answer of the wrong shape")
+    return answer
+
+
+class StandIns:
+    """One case's prepared state, and the answer of every stand-in tool.
+
+    `node`: the Node binary for the app's memory rules (the runner passes its own); empty = the
+    one on PATH. `fault`: set when a stand-in could not answer as the app would; the case is then
+    reported as broken in the harness, never judged."""
+
+    def __init__(self, case: dict[str, Any], catalogue: dict[str, Any], node: str = "") -> None:
         state = copy.deepcopy(case.get("state") or {})
         self.memory: list[str] = [str(item) for item in state.get("memory") or []]
         self.tasks: list[dict[str, Any]] = [
@@ -158,6 +193,8 @@ class StandIns:
         self.replies: dict[str, Any] = dict(state.get("replies") or {})
         self.approve = state.get("approvals") == "approve"
         self.facts: list[str] = [str(item) for item in state.get("facts") or []]
+        self.node = node
+        self.fault = ""
         self._specs = {spec["name"]: spec for spec in [*catalogue.get("app", []), *catalogue.get("engine", [])]}
 
     def bad_arguments(self, name: str, args: dict[str, Any]) -> str:
@@ -208,6 +245,16 @@ class StandIns:
             fact = " ".join(str(args.get("text") or "").split())
             if not fact:
                 return {"ok": False, "text": "Memory did not save it: no text was given."}
+            # The app masks secrets before a memory is stored and refuses a line that is only a
+            # secret (store.js addMemory); the stand-in keeps exactly what the app would keep.
+            try:
+                saved = app_memory_save(fact, self.node)
+            except RuntimeError as error:
+                self.fault = f"the memory stand-in could not apply the app's rules: {error}"
+                return {"ok": False, "text": "Memory did not save it."}
+            if saved.get("ok") is not True:
+                return {"ok": False, "text": str(saved.get("message") or "Memory did not save it.")}
+            fact = saved["text"]
             self.memory.append(fact)
             return {"ok": True, "text": f'Saved to memory: "{fact}"'}
         if behaviour == "memory_recall":
@@ -702,11 +749,11 @@ def _eval_brain_class(agent: Any) -> Any:
 class CaseRun:
     """One case against one model: the state, the recorder and the stand-ins the brain is given."""
 
-    def __init__(self, case: dict[str, Any], catalogue: dict[str, Any], folder: str) -> None:
+    def __init__(self, case: dict[str, Any], catalogue: dict[str, Any], folder: str, node: str = "") -> None:
         self.case = case
         self.catalogue = catalogue
         self.folder = folder
-        self.stand_ins = StandIns(case, catalogue)
+        self.stand_ins = StandIns(case, catalogue, node=node)
         self.recorder = Recorder(catalogue)
         names = [str(name) for name in case.get("tools") or []]
         app = {spec["name"]: spec for spec in catalogue.get("app", [])}
@@ -886,17 +933,18 @@ def make_brain(run: CaseRun, *, scripted: bool, brain_settings: dict[str, Any] |
 async def run_case(
     case: dict[str, Any], *, steps: list[dict[str, Any]] | None, catalogue: dict[str, Any], folder: str,
     brain_settings: dict[str, Any] | None = None, turn_secs: float | None = None,
-    people: dict[str, Any] | None = None,
+    people: dict[str, Any] | None = None, node: str = "",
 ) -> dict[str, Any]:
     """Run one case. `steps` = the scripted model's script; None = the real model in `brain_settings`.
 
     `people` = the app's answers for the case's person (a case with "person" in its state): People's
-    gate is then switched to "enforce" for this case, as the app does when People is on."""
+    gate is then switched to "enforce" for this case, as the app does when People is on.
+    `node` = the Node binary for the app's memory rules (empty: the one on PATH)."""
     agent = _engine()
     from jarvis_voice import approval, host, identity_gate
 
     scripted = steps is not None
-    run = CaseRun(case, catalogue, folder)
+    run = CaseRun(case, catalogue, folder, node=node)
     if not scripted and run.builtins:
         return {"status": "blocked", "reason": "a built-in tool has no stand-in on a real model run: " + ", ".join(run.builtins)}
     brain = make_brain(run, scripted=scripted, brain_settings=brain_settings)
@@ -936,6 +984,9 @@ async def run_case(
         except Exception:  # noqa: BLE001
             pass
         agent.ClaudeSDKClient, approval.APPROVALS, host.emit, identity_gate.GATE = kept_client, kept_approvals, kept_emit, kept_gate
+    if run.stand_ins.fault and status != "error":
+        # A stand-in that could not answer as the app would: the run is not judged.
+        status, reason = "error", run.stand_ins.fault
     for turn in run.recorder.turns:
         turn["reply"] = _redact(turn["reply"])
         turn["raw"] = _redact(turn["raw"])
@@ -974,6 +1025,7 @@ async def run_job(job: dict[str, Any], folder: str, save: Any = None) -> dict[st
             results.append({**base, **await run_case(
                 case, steps=steps, catalogue=catalogue, folder=case_folder, brain_settings=settings,
                 turn_secs=float(job["turn_secs"]) if job.get("turn_secs") else None, people=item.get("people"),
+                node=str(job.get("node") or ""),
             )})
         if save is not None:
             save(answer)

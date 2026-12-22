@@ -76,7 +76,7 @@ const words = (list) => new Set(list.split(/\s+/).filter(Boolean));
 // space (NBSP) aur lambi dash ke saath aata hai — dekhne mein wohi card ya
 // CNIC, magar code alag, aur har qaida chup-chaap chook jata. Ye bhi ek ke
 // badle ek hi badalte hain.
-const LOOKALIKE = /[\u0660-\u0669\u06F0-\u06F9\u0966-\u096F\u00A0\u2007\u2009\u202F\u2010-\u2013\u2212]/g;
+const LOOKALIKE = /[\u0660-\u0669\u06F0-\u06F9\u0966-\u096F\u09E6-\u09EF\u00A0\u2007\u2009\u202F\u2010-\u2013\u2212]/g;
 
 function prepare(text) {
   let s = text;
@@ -85,7 +85,8 @@ function prepare(text) {
     const c = ch.charCodeAt(0);
     if (c === 0x00A0 || c === 0x2007 || c === 0x2009 || c === 0x202F) return ' ';
     if (c >= 0x2010) return '-';
-    const zero = c >= 0x0966 ? 0x0966 : c >= 0x06F0 ? 0x06F0 : 0x0660;
+    // Bangla digits too (final QA 22 Dec 2026: "আমার কার্ডের পিন ৪৮২১" was kept as written).
+    const zero = c >= 0x09E6 ? 0x09E6 : c >= 0x0966 ? 0x0966 : c >= 0x06F0 ? 0x06F0 : 0x0660;
     return String.fromCharCode(48 + c - zero);
   });
 }
@@ -565,8 +566,8 @@ function findCvvs(s, add) {
 const OTP_PREFIX = `verification|confirmation|security|login|auth|authentication|2fa|sms|activation|otp|atm|upi|debit|credit|card|sim|transaction|تصد${Y}ق${Y}|و${Y}ر${Y}ف${Y}${K}${Y}شن|س${Y}${K}${Y}ورٹ${Y}|सत्यापन|वेरिफिकेशन|सिक्योरिटी|एटीएम|यूपीआई`;
 const OTP_KEYWORD = new RegExp(
   `${WB}(?:`
-  + String.raw`(?<strong>o\.?[ ]?t\.?[ ]?p|one[ -]?time[ -]?(?:password|passcode|pin|code)|pass[ -]?code|[mt]-?pin|او\s?ٹ${Y}\s?پ${Y}|ون\s?ٹائم\s?(?:پاس\s?ورڈ|${K}وڈ|پن)|پاس\s?${K}وڈ|ओ\s?टी\s?पी|वन\s?टाइम\s?(?:पासवर्ड|कोड|पिन)|पासकोड)`
-  + String.raw`|(?:(?<pre>${OTP_PREFIX})[ -]+)?(?:(?<postal>pin[ -]?code|پن\s?${K}وڈ|पिन\s?कोड)|(?<weak>code|pin|${K}وڈ|پن|कोड|पिन))`
+  + String.raw`(?<strong>o\.?[ ]?t\.?[ ]?p|one[ -]?time[ -]?(?:password|passcode|pin|code)|pass[ -]?code|[mt]-?pin|او\s?ٹ${Y}\s?پ${Y}|ون\s?ٹائم\s?(?:پاس\s?ورڈ|${K}وڈ|پن)|پاس\s?${K}وڈ|ओ\s?टी\s?पी|वन\s?टाइम\s?(?:पासवर्ड|कोड|पिन)|पासकोड|ও\s?টি\s?পি|ওয়ান\s?টাইম\s?(?:পাসওয়ার্ড|কোড|পিন)|পাস\s?কোড)`
+  + String.raw`|(?:(?<pre>${OTP_PREFIX})[ -]+)?(?:(?<postal>pin[ -]?code|پن\s?${K}وڈ|पिन\s?कोड|পিন\s?কোড)|(?<weak>code|pin|${K}وڈ|پن|कोड|पिन|পিন|কোড))`
   + `)${WE}`, 'giu');
 
 const CODE_NOT_SECRET = words(`
@@ -575,7 +576,8 @@ const CODE_NOT_SECRET = words(`
   subject tracking booking error status exit response http source qr bar morse dress cheat machine
   binary html css python javascript js java vs studio visual
   پرومو کوپن ڈسکاؤنٹ ایریا زپ پوسٹل پوسٹ کنٹری ایرر سورس آر بار برانچ
-  प्रोमो कूपन डिस्काउंट एरिया ज़िप जिप पोस्टल कंट्री एरर सोर्स क्यूआर बार ब्रांच`);
+  प्रोमो कूपन डिस्काउंट एरिया ज़िप जिप पोस्टल कंट्री एरर सोर्स क्यूआर बार ब्रांच
+  প্রোমো কুপন ডিসকাউন্ট এরিয়া জিপ পোস্টাল পোস্ট এরর সোর্স কিউআর বার ব্রাঞ্চ`);
 
 const OTP_WINDOW = 48;
 const SENTENCE_END = /[!?۔\n\uFFFC]|(?<!\b(?:rs|no))\.(?=\s|$)/i;
@@ -588,7 +590,7 @@ const CODE_HERE = new RegExp(CODE_SHAPE, 'y');
 // "the pin for my card is 4821", "your code for Jarvis is 482913" — beech mein
 // "kis ka" aa jata hai; "is/hai" tak pohanchna lazmi, aur raste mein hindsa nahi.
 const WEAK_FOR = String.raw`(?:[ \t]+(?:for|of)(?:[ \t]+[^\s.!?:=\d]{1,24}){1,3}?(?=[ \t]+(?:is|hai|hay)${WEN}))?`;
-const WEAK_GAP = new RegExp(String.raw`${WEAK_FOR}(?:[ \t]*[:=#-]+)?(?:[ \t]+(?:${COPULA}|hain|tha|thi|number|nmbr|num|no|ye|yeh|yah|to|toh|tou|aya|aaya|ayi|aayi|mila|mili|received|${H}${Y}ں|${Y}${H}|نمبر|آ${Y}ا|ملا|यह|नंबर|आया|मिला)${WEN}){0,3}(?:[ \t]*[:=#-]+)?[ \t]*`, 'yiu');
+const WEAK_GAP = new RegExp(String.raw`${WEAK_FOR}(?:[ \t]*[:=#-]+)?(?:[ \t]+(?:${COPULA}|hain|tha|thi|number|nmbr|num|no|ye|yeh|yah|to|toh|tou|aya|aaya|ayi|aayi|mila|mili|received|${H}${Y}ں|${Y}${H}|نمبر|آ${Y}ا|ملا|यह|नंबर|आया|मिला|হলো|হল|হচ্ছে|নম্বর|এটা)${WEN}){0,3}(?:[ \t]*[:=#-]+)?[ \t]*`, 'yiu');
 // Keyword se PEHLE wala code: "482913 is your Google verification code",
 // "4821 mera pin hai". Kache keyword ke liye "is/hai" ya "my/mera" lazmi —
 // warna "2019 ka code" bhi pakra jata.
