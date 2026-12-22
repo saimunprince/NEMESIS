@@ -45,10 +45,10 @@ describe('the lane switch', () => {
     expect(group.getAttribute('data-lane')).toBe('new');
     expect(screen.getByRole('radio', { name: 'new' }).getAttribute('aria-checked')).toBe('true');
     expect(screen.getByRole('radio', { name: 'new' }).title).toMatch(/talks with you and does the work itself/);
-    expect(screen.getByRole('radio', { name: 'classic' }).title).toMatch(/bigger jobs on your PC in the background/);
-    act(() => screen.getByRole('radio', { name: 'classic' }).click());
+    expect(screen.getByRole('radio', { name: 'work desk' }).title).toMatch(/bigger job and it runs in the background on your PC/);
+    act(() => screen.getByRole('radio', { name: 'work desk' }).click());
     expect(localStorage.getItem(LANE_KEY)).toBe('standard');
-    expect(screen.getByRole('radio', { name: 'classic' }).getAttribute('aria-checked')).toBe('true');
+    expect(screen.getByRole('radio', { name: 'work desk' }).getAttribute('aria-checked')).toBe('true');
     act(() => screen.getByRole('radio', { name: 'new' }).click());
     expect(localStorage.getItem(LANE_KEY)).toBe('beta');
   });
@@ -56,14 +56,14 @@ describe('the lane switch', () => {
   it('starts on the lane saved earlier', () => {
     localStorage.setItem(LANE_KEY, 'standard');
     render(<LaneSwitch />);
-    expect(screen.getByRole('radio', { name: 'classic' }).getAttribute('aria-checked')).toBe('true');
+    expect(screen.getByRole('radio', { name: 'work desk' }).getAttribute('aria-checked')).toBe('true');
   });
 
   it('the text box says who gets the message', () => {
     render(<Composer state={initialChatState} onSend={() => {}} onStop={() => {}} />);
     expect(screen.getByRole('textbox').getAttribute('placeholder')).toBe('Type to Jarvis Voice…');
     act(() => void saveLane('classic'));
-    expect(screen.getByRole('textbox').getAttribute('placeholder')).toBe('Type a job for Classic voice…');
+    expect(screen.getByRole('textbox').getAttribute('placeholder')).toBe('Type a job for the work desk…');
   });
 });
 
@@ -188,7 +188,7 @@ describe('a work-desk job in the task list', () => {
     await act(async () => void (await w.desk.start('Clean the Desktop')));
     const tasks = result.current.tasks.status === 'ready' ? result.current.tasks.value : [];
     expect(tasks).toHaveLength(1);
-    expect(tasks[0]).toMatchObject({ goal: 'Clean the Desktop', status: 'running', agent: 'Classic work desk' });
+    expect(tasks[0]).toMatchObject({ goal: 'Clean the Desktop', status: 'running', agent: 'Work desk' });
     act(() => w.emit('voice-beta:work', { desk: w.desk.deskId, task: tasks[0].id, kind: 'step', step: 1, label: 'Reading the Desktop' }));
     const now = result.current.tasks.status === 'ready' ? result.current.tasks.value[0] : null;
     expect(now?.progress).toBe('Reading the Desktop');
@@ -258,9 +258,9 @@ describe('the lane in Settings', () => {
   it('says what each lane does here and where jobs run', () => {
     const w = world();
     render(<LaneSettings ipc={w.ipc} config={{ mode: 'custom', provider: 'anthropic', models: { anthropic: 'model-from-config' } }} />, { wrapper: w.wrapper });
-    expect(screen.getByText(/The classic lane is the work desk: type a job/)).toBeTruthy();
+    expect(screen.getByText(/The work desk: type a job/)).toBeTruthy();
     expect(screen.getByText('Claude · model-from-config')).toBeTruthy();
-    act(() => screen.getByRole('radio', { name: 'classic' }).click());
+    act(() => screen.getByRole('radio', { name: 'work desk' }).click());
     expect(localStorage.getItem(LANE_KEY)).toBe('standard');
   });
 
@@ -289,7 +289,7 @@ describe('the whole home screen in the classic lane', () => {
     render(<App />, { wrapper: w.wrapper });
     await waitFor(() => expect(screen.getAllByRole('radiogroup', { name: 'Voice assistant' }).length).toBeGreaterThan(0));
     // What the lane does here is on the screen.
-    expect(screen.getByText(/Classic work desk: type a job and it runs in the background/)).toBeTruthy();
+    expect(screen.getByText(/Work desk: type a job and it runs in the background/)).toBeTruthy();
     const mic = document.querySelector('.nx-rb-mic') as HTMLButtonElement;
     expect(mic.getAttribute('aria-disabled')).toBe('true');
     expect(mic.title).toMatch(/work desk takes typed jobs only/);
@@ -297,7 +297,7 @@ describe('the whole home screen in the classic lane', () => {
     expect(w.calls('voice-beta:start')).toHaveLength(0);
 
     const box = screen.getByLabelText('Message to Jarvis');
-    expect(box.getAttribute('placeholder')).toBe('Type a job for Classic voice…');
+    expect(box.getAttribute('placeholder')).toBe('Type a job for the work desk…');
     await user.type(box, 'Sort my Downloads folder{Enter}');
     await waitFor(() => expect(w.calls('voice-beta:work-task')).toHaveLength(1));
     expect(w.calls('voice-beta:start')).toHaveLength(0);
