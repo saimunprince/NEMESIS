@@ -179,3 +179,29 @@ test('HS-01: a list saved by an older build is cleaned when it is read', (t) => 
   const p = createProblems({ dir, now: () => at });
   assert.doesNotMatch(JSON.stringify(p.items()), /918273|482910/);
 });
+
+test('report: one warning seen in separate stretches is one entry with all its times (problem report 22 Dec)', (t) => {
+  const { p, clock } = fresh(t);
+  const title = '[KeyStore] a key file changed outside the app; read with the old sync call';
+  p.record({ kind: 'warning', source: 'main', title });
+  clock.t += 2 * 60 * 60 * 1000;
+  p.record({ kind: 'warning', source: 'main', title });
+  p.record({ kind: 'warning', source: 'main', title });
+  clock.t += 2 * 60 * 60 * 1000;
+  p.record({ kind: 'warning', source: 'main', title });
+  assert.equal(p.items().length, 3, 'the stored list still keeps stretches apart');
+  const md = p.report();
+  assert.equal(md.split(title).length - 1, 1, 'listed once');
+  assert.match(md, /## Warnings \(1\)/);
+  assert.match(md, /- Times: 4 \(in 3 separate stretches\); first 2026-12-21 09:00:00, last 2026-12-21 13:00:00 UTC/);
+});
+
+test('report: the news feed limit and a taken shortcut get their own causes, not the AI-key or "no way" ones', (t) => {
+  const { p } = fresh(t);
+  p.record({ kind: 'warning', source: 'main', title: '[WorldFeed] science query failed: GDELT rate limit (429)' });
+  p.record({ kind: 'warning', source: 'main', title: '[EmergencyStop] Ctrl+Alt+Esc could not be registered: another app may be using it' });
+  const [feed, key] = ['WorldFeed', 'EmergencyStop'].map((w) => p.items().find((i) => i.title.includes(w)));
+  assert.match(feed.why, /news source/);
+  assert.doesNotMatch(feed.fix, /backup key/);
+  assert.match(key.why, /holds this keyboard shortcut/);
+});
