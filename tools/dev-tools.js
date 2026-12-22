@@ -66,6 +66,17 @@ function setup() {
   must(run(py, ['-c', 'import pip_audit, coverage; print("dev venv ok", coverage.__version__)']), 'import check');
 }
 
+/** The venv's site-packages: Lib/site-packages on Windows, lib/pythonX.Y/site-packages elsewhere. */
+function sitePackages(venv) {
+  const winSite = path.join(venv, 'Lib', 'site-packages');
+  if (fs.existsSync(winSite)) return winSite;
+  const lib = path.join(venv, 'lib');
+  let names = [];
+  try { names = fs.readdirSync(lib).filter((n) => /^python3\.\d+$/.test(n)); } catch { return null; }
+  const site = names.map((n) => path.join(lib, n, 'site-packages')).find((d) => fs.existsSync(d));
+  return site || null;
+}
+
 function devPython() {
   const py = venvPython(DEV);
   if (!py || !fs.existsSync(path.join(COV_LIB, 'coverage'))) {
@@ -119,8 +130,7 @@ function audit() {
   // jarvis-computer/requirements.txt uses ranges (BL-04), and wake has no file; audit what the
   // installer really ships: the three runtime venvs.
   for (const v of ['voice-runtime', 'computer-runtime', 'wake-runtime']) {
-    const site = win ? path.join(ROOT, v, 'venv', 'Lib', 'site-packages') : null;
-    const dir = site && fs.existsSync(site) ? site : null;
+    const dir = sitePackages(path.join(ROOT, v, 'venv'));
     if (!dir) { results.push([`pip-audit ${v}`, 'not built']); continue; }
     pa(`pip-audit ${v}/venv`, ['--path', dir]);
   }

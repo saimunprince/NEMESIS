@@ -399,6 +399,63 @@ def png(size=(64, 32), colour=(10, 200, 30)):
     return buf.getvalue()
 
 
+class WaylandSharedSession(unittest.TestCase):
+    """Wayland: the picture and the window list come from the one shared screen session (screen_link.py)."""
+
+    class Link:
+        def __init__(self, picture=None, error=None, alive=True, frames=True, windows=None):
+            self.picture, self.error, self._alive, self.frames, self._windows = picture, error, alive, frames, windows
+
+        def grab(self):
+            if self.error:
+                raise RuntimeError(self.error)
+            return self.picture
+
+        def alive(self):
+            return self._alive
+
+        def windows(self):
+            if isinstance(self._windows, Exception):
+                raise self._windows
+            return self._windows
+
+    def use(self, link):
+        return mock.patch.object(runner, "_screen_link", link)
+
+    def no_portal(self):
+        fake = types.ModuleType("portal_screenshot")
+        fake.grab = mock.Mock(side_effect=AssertionError("the Screenshot portal must not be used"))
+        return mock.patch.dict(sys.modules, {"portal_screenshot": fake})
+
+    def test_the_sessions_live_frames_are_the_picture(self):
+        picture = Image.new("RGB", (30, 20), (4, 5, 6))
+        with self.use(self.Link(picture)), self.no_portal():
+            self.assertIs(runner._linux_screen(), picture)
+
+    def test_a_refused_session_is_an_error_not_a_second_way_in(self):
+        x11 = mock.Mock(side_effect=AssertionError("the X11 grab must not be used on Wayland"))
+        with self.use(self.Link(error="the user did not allow screen control", alive=False)), self.no_portal(), \
+                mock.patch.object(runner.pyautogui, "screenshot", x11):
+            with self.assertRaises(RuntimeError) as cm:
+                runner._linux_screen()
+        self.assertIn("could not be read on this Wayland session", str(cm.exception))
+        self.assertIn("did not allow", str(cm.exception))
+
+    def test_a_session_without_frames_falls_back_to_the_screenshot_portal(self):
+        fake = types.ModuleType("portal_screenshot")
+        fake.grab = lambda: png()
+        with self.use(self.Link(error="no live picture", frames=False)), mock.patch.dict(sys.modules, {"portal_screenshot": fake}):
+            self.assertEqual(runner._linux_screen().size, (64, 32))
+
+    def test_the_window_list_is_the_sessions(self):
+        windows = [{"title": "a", "processName": "x", "minimized": False}]
+        run = mock.Mock(side_effect=AssertionError("linux_windows.py must not run"))
+        with self.use(self.Link(windows=windows)), mock.patch("subprocess.run", run):
+            self.assertEqual(runner._linux_window_list(), windows)
+        with self.use(self.Link(windows=RuntimeError("AT-SPI is not available"))):
+            self.assertIsNone(runner._linux_window_list())   # unchecked: the grab fails closed
+
+
 class LinuxScreenRead(unittest.TestCase):
     """_linux_screen with a stand-in portal helper: no portal and no screenshot."""
 

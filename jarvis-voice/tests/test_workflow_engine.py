@@ -544,12 +544,19 @@ class RecoveryTests(Base):
 
         return self.run_async(go())
 
-    def test_a_running_workflow_waits_paused_after_a_restart(self) -> None:
+    def test_a_running_workflow_that_types_is_interrupted_after_a_restart(self) -> None:
+        # Owner decision (Phase H): a plan with a step left that writes, sends or clicks is offered for
+        # resume, never re-queued or resumed silently.
         task_id = self._interrupted([TYPE, LOOK])
         self.assertEqual(TaskRunner(self.store, agents=lambda: {}, notify=lambda *a, **k: None).recover(), [task_id])
         after = self.task(task_id)
-        self.assertEqual(after["status"], "paused")
+        self.assertEqual(after["status"], "interrupted")
         self.assertEqual(self.step(task_id, 1)["status"], "needs_verify", "typed text is not typed again blindly")
+
+    def test_a_running_read_only_workflow_waits_paused_after_a_restart(self) -> None:
+        task_id = self._interrupted([READ, LOOK])
+        TaskRunner(self.store, agents=lambda: {}, notify=lambda *a, **k: None).recover()
+        self.assertEqual(self.task(task_id)["status"], "paused")
 
     def test_the_step_that_may_have_happened_is_checked_not_repeated(self) -> None:
         task_id = self._interrupted([TYPE, LOOK])

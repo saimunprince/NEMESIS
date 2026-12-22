@@ -43,6 +43,7 @@ Protocol — NDJSON, ek line ek paigham:
         {"event":"ready"}   {"event":"layout","pill":[x,y,w,h],"panel":[x,y,w,h]|null}
         {"event":"stop","id":"t1","via":"esc"}    # user ne asli keyboard par Esc dabaya
         {"event":"guide_stop","via":"esc"}        # R4: Esc while only a walkthrough's ring shows (the key still reaches the app)
+        {"event":"draw_stop","via":"esc"}         # free drawing: Esc while a drawing shows and no task runs (the key still reaches the app)
         {"event":"pointer","action":"next"|"done"|"gone"}  # "show me how" card: Next / Done, ya jagah ab kisi screen par nahi
         {"event":"recording","seq":7,"shown":true|false}  # R6: answer to that "recording" command: is the sign on screen now
 
@@ -63,6 +64,11 @@ Protocol — NDJSON, ek line ek paigham:
               Esc is watched but NOT taken (the real Esc still reaches the user's
               app) and sends "guide_stop": the app ends the walkthrough alone, never
               its emergency stop. While a task runs, Esc stays the task's stop.
+              Free drawing adds the mark "draw" (the brain's draw_on_screen): arrows,
+              circles, boxes, underlines and short labels, drawn only from Electron's
+              "marks". It fades after its own seconds, is not touched by "hide", and
+              while it shows with no task Esc is watched, not taken, and sends
+              "draw_stop" (only the drawing goes).
 
 Akela chala kar dekhne ke liye:
     python overlay_hud.py --demo
@@ -401,6 +407,42 @@ def font(kind: str, size: float):
         f = ImageFont.load_default()
     _FONT_CACHE[key] = f
     return f
+
+
+_SHAPES_TEXT: Optional[bool] = None
+
+
+def shapes_text() -> bool:
+    """Does the imaging library shape complex scripts itself (its "raqm" part)? Checked once."""
+    global _SHAPES_TEXT
+    if _SHAPES_TEXT is None:
+        try:
+            from PIL import features
+
+            _SHAPES_TEXT = bool(features.check("raqm"))
+        except Exception:  # noqa: BLE001
+            _SHAPES_TEXT = False
+    return _SHAPES_TEXT
+
+
+def label_font(text: str, size: float):
+    """The font for a free-drawing label: the HUD's own for Latin text; for other scripts (Bangla) a
+    Windows font that has them, when installed. Without a shaping engine the caller puts Bangla's
+    front vowel signs in the order they are seen (overlay_marks.bangla_seen_order); joined consonants
+    are then still drawn apart."""
+    if all(ord(ch) < 0x250 or 0x2000 <= ord(ch) < 0x2100 for ch in text):
+        return font("sb", size)
+    key = ("wide", round(size, 1))
+    if key not in _FONT_CACHE:
+        found = None
+        for n in ("NirmalaS.ttf", "Nirmala.ttf", "Nirmala.ttc", "seguisb.ttf"):
+            try:
+                found = ImageFont.truetype(os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "Fonts", n), size)
+                break
+            except OSError:
+                continue
+        _FONT_CACHE[key] = found if found is not None else font("sb", size)
+    return _FONT_CACHE[key]
 
 
 def ellipsize(text: str, fnt, max_w: float) -> str:
@@ -1349,6 +1391,16 @@ class Marks:
         self.ring: Optional[Dict[str, Any]] = None
         self.ring_wins: List["LayeredWindow"] = []
         self.ring_t0 = 0.0
+        # Free drawing: the brain's shapes and their labels. `draw` stays after its time is up (the same
+        # id sent again is not drawn again); `draw_wins` is what is on screen now.
+        self.draw: Optional[Dict[str, Any]] = None
+        self.draw_wins: List["LayeredWindow"] = []
+        self.draw_t0 = 0.0
+
+    @property
+    def drawing(self) -> bool:
+        """Is a free drawing on screen right now?"""
+        return bool(self.draw_wins)
 
     @staticmethod
     def _screen(screens: List["desktop_layout.Screen"], x: int, y: int):
@@ -1397,6 +1449,67 @@ class Marks:
             self.ring = ring
             if ring is not None:
                 self._open_ring(ring, screens, now)
+        draw = m["draw"]
+        if not overlay_marks.same_draw(draw, self.draw):
+            self.close_draw()
+            self.draw = draw
+            if draw is not None:
+                self.draw_t0 = now
+                self._open_draw(draw, screens)
+
+    def redraw_draw(self, screens: List["desktop_layout.Screen"]) -> None:
+        """The screens changed: the same drawing again where its places are now; its clock goes on."""
+        if not self.draw_wins or self.draw is None:
+            return
+        draw = self.draw
+        self.close_draw()
+        self._open_draw(draw, screens)
+
+    def _open_draw(self, draw: Dict[str, Any], screens: List["desktop_layout.Screen"]) -> None:
+        """One window per shape and one per label, all click-through. A place on no screen gets nothing."""
+        wins: List["LayeredWindow"] = []
+        for shape in draw["shapes"]:
+            mx, my = overlay_marks.draw_middle(shape)
+            here = self._screen(screens, mx, my)
+            if here is None:
+                continue
+            S = here.scale or 1.0
+            screen = (here.left, here.top, here.width, here.height)
+            kind = shape["kind"]
+            ends = None
+            img = None
+            if kind == "arrow":
+                ends = overlay_marks.arrow_ends(shape, screen, S)
+                left, top, w, h = overlay_marks.draw_window((ends[0][0], ends[0][1], ends[1][0], ends[1][1]), S)
+                img = self._render_draw_arrow(w, h, (ends[0][0] - left, ends[0][1] - top), (ends[1][0] - left, ends[1][1] - top), shape["color"], S)
+            elif kind in ("circle", "box"):
+                box = overlay_marks.draw_outline(shape, S)
+                left, top, w, h = overlay_marks.draw_window(box, S)
+                img = self._render_draw_outline(kind, w, h, shape["color"], S)
+            elif kind == "underline":
+                a, b = overlay_marks.underline_ends(shape, S)
+                left, top, w, h = overlay_marks.draw_window((a[0], a[1], b[0], b[1]), S)
+                img = self._render_draw_arrow(w, h, (a[0] - left, a[1] - top), (b[0] - left, b[1] - top), shape["color"], S, head=False)
+            if img is not None:
+                win = LayeredWindow(w, h, left, top, click_through=True)
+                win.set_array(premul(img))
+                wins.append(win)
+            if shape["text"]:
+                pill = self._render_draw_label(shape["text"], shape["color"], S)
+                x, y = overlay_marks.label_place(shape, screen, pill.width, pill.height, S, ends)
+                label = LayeredWindow(pill.width, pill.height, x, y, click_through=True)
+                label.set_array(premul(pill))
+                wins.append(label)
+        self.draw_wins = wins
+        for win in wins:
+            win.show()
+            win.flush(alpha=0)
+
+    def close_draw(self) -> None:
+        """The drawing's windows go (its time is up, Esc, a new drawing, none any more). `draw` is kept by the caller."""
+        for win in self.draw_wins:
+            win.destroy()
+        self.draw_wins = []
 
     def redraw_ring(self, screens: List["desktop_layout.Screen"], now: float) -> None:
         """The screens changed: the same ring again where its control is now (or the card alone)."""
@@ -1484,8 +1597,13 @@ class Marks:
         self._close_ripple()
         self._close_refused()
         self._close_ring()   # Electron sends the ring again after a "hide" while a walkthrough is on
+        # Free drawing is not part of a task: "hide" (a task ended) leaves it; it goes by its own clock
+        # or when Electron's marks no longer carry it.
 
-    destroy = hide
+    def destroy(self) -> None:
+        self.hide()
+        self.close_draw()
+        self.draw = None
 
     # ── har frame ─────────────────────────────────────────────────────────
     def frame(self, now: float) -> None:
@@ -1512,6 +1630,13 @@ class Marks:
             # The ring breathes (its card stays still): first value, the pointer's own pace.
             wave = 0.5 + 0.5 * math.sin((now - self.ring_t0) * 2 * math.pi / 1.4)
             self.ring_wins[0].flush(alpha=int(150 + 105 * wave))
+        if self.draw_wins and self.draw is not None:
+            a = overlay_marks.draw_alpha(self.draw_t0, now, self.draw["seconds"])
+            if a is None:
+                self.close_draw()   # its time is up (Electron takes the mark down as well)
+            else:
+                for win in self.draw_wins:
+                    win.flush(alpha=int(255 * a))
 
     # ── drawing (no corner marks: whole rounded shapes only) ──────────────
     @staticmethod
@@ -1582,6 +1707,97 @@ class Marks:
         d.rounded_rectangle([(inner, inner), (w * ss - inner, h * ss - inner)], radius=7 * S * ss,
                             outline=accent + (255,), width=max(1, int(2.4 * S * ss)))
         return big.resize((w, h), Image.LANCZOS)
+
+    # ── free drawing ──────────────────────────────────────────────────────
+    @staticmethod
+    def _draw_ss(w: int, h: int) -> int:
+        """Smoothing by drawing larger: less of it for a large window (memory), none for a huge one."""
+        area = w * h
+        return 3 if area <= 400 * 400 else 2 if area <= 1400 * 1400 else 1
+
+    @staticmethod
+    def _draw_inks(color: str) -> Tuple[Tuple[int, int, int, int], Tuple[int, int, int, int]]:
+        """(the line's colour, the outline under it): a light outline, or a dark one under white, so the
+        line is seen on any background."""
+        name = color if color in overlay_marks.DRAW_COLORS else overlay_marks.DRAW_DEFAULT_COLOR
+        ink = hexrgb(overlay_marks.DRAW_COLORS[name]) + (255,)
+        under = (12, 18, 30, 220) if name == "white" else (255, 255, 255, 235)
+        return ink, under
+
+    def _render_draw_outline(self, kind: str, w: int, h: int, color: str, S: float) -> Image.Image:
+        """A circle (ellipse) or a rounded box just inside the window's edge room."""
+        ss = self._draw_ss(w, h)
+        big = Image.new("RGBA", (w * ss, h * ss), (0, 0, 0, 0))
+        d = ImageDraw.Draw(big)
+        ink, under = self._draw_inks(color)
+        edge = overlay_marks.DRAW_EDGE * S * ss
+        stroke = max(1, int(round(overlay_marks.DRAW_STROKE * S * ss)))
+        halo = max(1, int(round(1.5 * S * ss)))
+        box = [(edge, edge), (w * ss - 1 - edge, h * ss - 1 - edge)]
+        wide = [(edge - halo, edge - halo), (w * ss - 1 - edge + halo, h * ss - 1 - edge + halo)]
+        if kind == "circle":
+            d.ellipse(wide, outline=under, width=stroke + 2 * halo)
+            d.ellipse(box, outline=ink, width=stroke)
+        else:
+            d.rounded_rectangle(wide, radius=9 * S * ss, outline=under, width=stroke + 2 * halo)
+            d.rounded_rectangle(box, radius=8 * S * ss, outline=ink, width=stroke)
+        return big if ss == 1 else big.resize((w, h), Image.LANCZOS)
+
+    def _render_draw_arrow(self, w: int, h: int, tail: Tuple[int, int], tip: Tuple[int, int], color: str, S: float, head: bool = True) -> Image.Image:
+        """A line from `tail` to `tip` (window pixels) with a filled head at the tip; `head` False = an underline."""
+        ss = self._draw_ss(w, h)
+        big = Image.new("RGBA", (w * ss, h * ss), (0, 0, 0, 0))
+        d = ImageDraw.Draw(big)
+        ink, under = self._draw_inks(color)
+        stroke = max(1, int(round(overlay_marks.DRAW_STROKE * S * ss)))
+        halo = max(1, int(round(1.5 * S * ss)))
+        x0, y0, x1, y1 = tail[0] * ss, tail[1] * ss, tip[0] * ss, tip[1] * ss
+        length = math.hypot(x1 - x0, y1 - y0) or 1.0
+        ux, uy = (x1 - x0) / length, (y1 - y0) / length
+        if head:
+            long = min(overlay_marks.DRAW_ARROW_HEAD * S * ss, length)
+            half = long * 0.55
+            bx, by = x1 - ux * long, y1 - uy * long
+            wings = [(x1, y1), (bx - uy * half, by + ux * half), (bx + uy * half, by - ux * half)]
+            end = (bx + ux * stroke, by + uy * stroke)   # the shaft ends inside the head
+        else:
+            wings, end = [], (x1, y1)
+
+        def cap(width: int, fill) -> None:
+            r = width / 2
+            for cx, cy in ((x0, y0), end):
+                d.ellipse([(cx - r, cy - r), (cx + r, cy + r)], fill=fill)
+
+        d.line([(x0, y0), end], fill=under, width=stroke + 2 * halo)
+        cap(stroke + 2 * halo, under)
+        if wings:
+            d.polygon(wings, fill=under)
+            d.line(wings + [wings[0]], fill=under, width=2 * halo, joint="curve")
+        d.line([(x0, y0), end], fill=ink, width=stroke)
+        cap(stroke, ink)
+        if wings:
+            d.polygon(wings, fill=ink)
+        return big if ss == 1 else big.resize((w, h), Image.LANCZOS)
+
+    @staticmethod
+    def _render_draw_label(text: str, color: str, S: float) -> Image.Image:
+        """A short one-line label: dark pill, the shape's colour round it, light words."""
+        name = color if color in overlay_marks.DRAW_COLORS else overlay_marks.DRAW_DEFAULT_COLOR
+        tone = hexrgb(overlay_marks.DRAW_COLORS[name])
+        fnt = label_font(text, 13.5 * S)
+        pad_x, pad_y = int(11 * S), int(6 * S)
+        if not shapes_text():
+            text = overlay_marks.bangla_seen_order(text)
+        text = ellipsize(text, fnt, 360 * S)
+        W = int(math.ceil(fnt.getlength(text))) + 2 * pad_x
+        H = int(22 * S) + 2 * pad_y
+        img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+        img.paste(Image.new("RGBA", (W, H), (10, 18, 32, 240)), (0, 0), rr_mask(W, H, 10 * S))
+        border = Image.new("L", (W, H), 0)
+        ImageDraw.Draw(border).rounded_rectangle([(0, 0), (W - 1, H - 1)], radius=10 * S, outline=255, width=max(1, int(1.6 * S)))
+        img.paste(Image.new("RGBA", (W, H), tone + (230,)), (0, 0), border)
+        ImageDraw.Draw(img).text((pad_x, H / 2), text, font=fnt, fill=(240, 246, 252, 255), anchor="lm")
+        return img
 
     def _render_ring_card(self, ring: Dict[str, Any], found: bool, S: float) -> Image.Image:
         """The step card: kicker, the label, the step in words (when it says more), and how to end it."""
@@ -1758,6 +1974,9 @@ class OverlayApp:
         if getattr(self, "marks", None) is not None and self.marks.ring is not None:
             # R4: the walkthrough's ring again where its control is now (or the card alone).
             self.marks.redraw_ring(self._screens, now)
+        if getattr(self, "marks", None) is not None and self.marks.drawing:
+            # Free drawing: the same shapes again where their places are now; the drawing's clock goes on.
+            self.marks.redraw_draw(self._screens)
         rec = getattr(self, "recording", None)
         if rec is not None and rec.data is not None:
             # The screens changed while recording: the sign goes to the new main screen's corner, timer kept.
@@ -1806,7 +2025,11 @@ class OverlayApp:
     def _guard_now(self, now: float) -> None:
         """Esc as things stand: a task runs = taken (its stop); only a walkthrough's ring = watched, not taken."""
         task = self._task_live()
-        self._guard(task or self.marks.ring is not None, now, take=task)
+        self._guard(task or self._marks_watch_esc(), now, take=task)
+
+    def _marks_watch_esc(self) -> bool:
+        """A walkthrough's ring or a free drawing is up: Esc is watched (not taken) even with no task."""
+        return self.marks.ring is not None or self.marks.drawing
 
     def _guard(self, live: bool, now: float, take: bool = True) -> None:
         """Esc ka hook sirf tab jab agent screen par ho (R4: ya walkthrough ki ring dikh rahi ho, `take` False)."""
@@ -1846,16 +2069,22 @@ class OverlayApp:
             ph = s.get("phase", "idle")
             live = ph in ("starting", "running", "stopping")
             # Pehle hook, phir tasveer — ishara usi frame mein sach bole. R4: a walkthrough's ring keeps Esc watched too.
-            self._guard(live or self.marks.ring is not None, now, take=live)
+            self._guard(live or self._marks_watch_esc(), now, take=live)
             self.hud.set_state(s, now)
             self._aura_state(s, now)
         elif cmd == "esc_key":
             # Asli keyboard ka Esc (esc_guard). "stopping" mein dobara nahi bhejte.
             if self.state.get("phase") in ("starting", "running"):
                 self.emit("stop", id=self.state.get("id"), via="esc")
-            elif self.marks.ring is not None:
-                # R4: Esc ends the walkthrough alone (not the emergency stop); the key itself went on to their app.
-                self.emit("guide_stop", via="esc")
+            else:
+                if self.marks.ring is not None:
+                    # R4: Esc ends the walkthrough alone (not the emergency stop); the key itself went on to their app.
+                    self.emit("guide_stop", via="esc")
+                if self.marks.drawing:
+                    # Free drawing: Esc takes the drawing down at once, here, and tells the app (which forgets it).
+                    self.marks.close_draw()
+                    self.emit("draw_stop", via="esc")
+                    self._guard_now(now)
         elif cmd == "hide":
             self.state = {"phase": "idle"}
             self._guard(False, now)
@@ -1865,6 +2094,8 @@ class OverlayApp:
                 aura.win.hide()
             self.comet.win.hide()
             self.marks.hide()
+            if self.marks.drawing:
+                self._guard_now(now)   # free drawing outlives the task: Esc stays watched (not taken) for it
         elif cmd == "marks":
             self.marks.set(msg.get("marks"), self._screens, now)
             # R4: Esc is watched (not taken) while only a walkthrough's ring shows; a running task still takes it.
@@ -1961,7 +2192,10 @@ class OverlayApp:
                         aura.win.hide()
                 if n % 2 == 0:
                     self.pointer.frame(now)
+                drawing = self.marks.drawing
                 self.marks.frame(now)
+                if drawing and not self.marks.drawing:
+                    self._guard_now(now)   # free drawing: its time is up, so Esc is no longer watched for it
                 if n % 6 == 0:
                     self.recording.frame(now)
             except Exception:  # noqa: BLE001

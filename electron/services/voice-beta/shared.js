@@ -50,6 +50,9 @@ const MODES = ['cloud', 'custom'];
 const VOICES = ['live', 'tts'];
 // Speech path (engine offline_voice.py): cloud (default) / offline (sherpa-onnx on this PC) / auto.
 const SPEECH = ['cloud', 'offline', 'auto'];
+// Approvals (Settings > Safety, engine approval.py): 'full-trust' (default) = Jarvis's own on-screen questions
+// are off, the hard-deny list and the after-untrusted-content questions stay; 'ask' = the earlier questions.
+const APPROVALS = ['full-trust', 'ask'];
 const EARS = ['base', 'small']; // offline Whisper: base (fast) / small (more accurate, slower)
 // Pictures (engine images.py): the user's chosen picture model id; '' = the engine catalogue's default
 // (jarvis_voice/model_catalog.py IMAGE_MODELS). Only the id's shape is checked here: the list lives in the engine.
@@ -139,7 +142,12 @@ const TASK_ID = /^[A-Za-z0-9_-]{4,64}$/;
 // Correlation id of an engine turn / work task / background task (B5, engine logcid.py).
 const CID = /^[A-Za-z0-9_.-]{1,40}$/;
 const cidOf = (message) => (CID.test(String(message?.cid || '')) ? String(message.cid) : '');
-const TASK_STATES = new Set(['queued', 'running', 'paused', 'done', 'failed', 'cancelled', 'stopped', 'needs_input']);
+// 'interrupted' (Phase H): left mid-work by a restart, waits for the user's resume (jarvis_voice/tasks/store.py).
+const TASK_STATES = new Set(['queued', 'running', 'paused', 'done', 'failed', 'cancelled', 'stopped', 'needs_input', 'interrupted']);
+// Phase G coordination fields (jarvis_voice/tasks/coordinator.py): shapes the page may receive.
+const TASK_ROLES = new Set(['research', 'browser', 'map', 'coding', 'file', 'monitoring']);
+const WORKSPACE_ID = /^w_[0-9a-f]{16}$/;
+const LOCK_NAME = /^(workspace|tab):(active|[A-Za-z0-9_]{1,40})$/;
 // Not finished and not parked by the user: what stops being true when the engine goes away.
 const TASK_OPEN = new Set(['queued', 'running', 'needs_input']);
 /**
@@ -186,6 +194,7 @@ function taskSummary(raw, { self = false } = {}) {
     progress: text(raw.progress, 300),
     result: text(raw.result, 600),
     updated: num(raw.updated) ?? text(raw.updated, 40),
+    ...coordinationOf(raw, text, num),
   };
 }
 /**
@@ -230,6 +239,27 @@ function selfFact(raw) {
   const fact = { kind: 'fallback', where, failed, using, reason: typeof raw.reason === 'string' && SELF_CLASS.test(raw.reason) ? raw.reason : '' };
   if (where === 'task' && TASK_ID.test(String(raw.task || ''))) fact.task = String(raw.task);
   return fact;
+}
+
+/**
+ * Phase G: role, workspace link, dependencies, why it waits, the locks it holds and its status
+ * history — each only when the engine sent a non-empty value, so a task without them looks
+ * exactly as before.
+ */
+function coordinationOf(raw, text, num) {
+  const out = {};
+  if (TASK_ROLES.has(raw.role)) out.role = raw.role;
+  if (WORKSPACE_ID.test(String(raw.workspace_id || ''))) out.workspaceId = String(raw.workspace_id);
+  const deps = Array.isArray(raw.depends_on) ? raw.depends_on.filter((d) => TASK_ID.test(String(d || ''))).slice(0, 8).map(String) : [];
+  if (deps.length) out.dependsOn = deps;
+  if (raw.waiting) out.waiting = text(raw.waiting, 200);
+  const locks = Array.isArray(raw.locks) ? raw.locks.filter((l) => LOCK_NAME.test(String(l || ''))).slice(0, 8).map(String) : [];
+  if (locks.length) out.locks = locks;
+  const history = Array.isArray(raw.history) ? raw.history.slice(-12).filter((h) => h && typeof h === 'object' && TASK_STATES.has(h.to)).map((h) => ({
+    at: num(h.at), from: TASK_STATES.has(h.from) ? h.from : '', to: h.to, reason: text(h.reason, 120),
+  })) : [];
+  if (history.length) out.history = history;
+  return out;
 }
 const WORK_INTENTS = new Set(['task', 'update', 'resume']);
 // Visual Hub ka drawer (engine visual.py): wohi dimagh, bina tools ke, sirf likhai.
@@ -446,6 +476,7 @@ module.exports = {
   MODES,
   VOICES,
   SPEECH,
+  APPROVALS,
   EARS,
   IMAGE_MODEL_ID,
   GATEWAY_TIMEOUT_MS,

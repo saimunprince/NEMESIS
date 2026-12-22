@@ -20,6 +20,8 @@ export interface ActivityStepDone {
   id: string;
   ok: boolean;
   ms?: number;
+  /** The tool's output or failure reason, shortened by the engine (agent_service.py tool_end). */
+  output?: unknown;
 }
 
 export interface ActivityIdle {

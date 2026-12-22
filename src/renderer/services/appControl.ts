@@ -50,7 +50,13 @@ const CANDIDATES =
 const MODALS = '[role="dialog"][aria-modal="true"], [role="alertdialog"]';
 
 /** Settings sections where every change waits for the user's Approve. */
-const ASK_SECTIONS = new Set(['keys', 'memory', 'safety', 'facelock', 'people', 'account', 'billing', 'phone', 'connectors', 'mail', 'home']);
+const ASK_SECTIONS = new Set(['keys', 'memory', 'safety', 'facelock', 'people', 'account', 'billing', 'phone', 'connectors', 'mail', 'home', 'devices', 'teach', 'startup', 'brain']);
+/**
+ * Pages where a change gives Jarvis more power or rewrites who it is: a skill's permissions (run
+ * commands, read files) and skills from the internet, its own personality prompt, routines that
+ * run on their own, and its memory (approving its own drafts, un-pausing it, rewriting a memory file). Opening them and reading is free; every change there waits for the user.
+ */
+const ASK_PAGES = new Set(['nx-skills', 'nx-character', 'nx-routines', 'nx-memory']);
 
 const DANGER = /\b(delete|remove|erase|clear|reset|sign ?out|log ?out|disconnect|forget|wipe|revoke|uninstall|unpair|unlink|pay|buy|subscribe|upgrade|purchase|cancel plan|send)\b/i;
 const DANGER_BN = /(মুছ|মোছ|সরা(?:ও|ন)|রিসেট|সাইন ?আউট|লগ ?আউট|বিচ্ছিন্ন|ভুলে যা|কিনু?ন|আপগ্রেড|পাঠা)/u;
@@ -196,6 +202,7 @@ function guardOf(el: HTMLElement, kind: ControlKind, label: string, group: strin
   if (isSecret(el, label)) return 'never';
   if (kind === 'tab') return 'open';
   if (ASK_SECTIONS.has(settingsSection(el))) return 'ask';
+  if (ASK_PAGES.has(el.closest('[data-page]')?.getAttribute('data-page') ?? '') && !/^(close|back|cancel)$/i.test(label)) return 'ask';
   if (/danger/.test(el.className)) return 'ask';
   const words = `${label} ${group}`;
   if (DANGER.test(label) || DANGER_BN.test(label)) return 'ask';

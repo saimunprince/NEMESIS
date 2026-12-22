@@ -455,6 +455,12 @@ export function followConfig(configId: string | null | undefined, storage?: Stor
 }
 
 /** The character in use (Jarvis when nothing valid is stored). */
+/** The name the character in use answers to now (its shown name), for labelling who said a reply. */
+export function speakerName(storage?: Store | null): string {
+  const entry = activeCharacter(storage);
+  return shownName(entry, touchFor(entry.id, storage));
+}
+
 export function activeCharacter(storage?: Store | null): CharacterEntry {
   const store = pick(storage);
   return findCharacter(read(store, ACTIVE_KEY), store) ?? JARVIS;

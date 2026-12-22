@@ -497,7 +497,9 @@ class WindowsSignalsTests(unittest.TestCase):
 @unittest.skipIf(os.name == "nt", "the non-Windows fallback")
 class OtherSystemsSignalsTests(unittest.TestCase):
     def test_no_signals_outside_windows(self) -> None:
-        self.assertEqual(floor.read_signals(123), Signals())
+        # Linux's own microphone / screen readers are tested in test_floor_linux.py: here they find nothing.
+        with mock.patch.object(floor, "linux_signals", lambda pid: ([], False, False)):
+            self.assertEqual(floor.read_signals(123), Signals())
 
 
 if __name__ == "__main__":

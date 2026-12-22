@@ -159,3 +159,19 @@ test('re-enrolling a known device replaces its key and starts its permissions ag
   assert.deepEqual(listed[0].permissions, ['talk', 'progress']);
   assert.equal(ctx.store.data.devices[0].publicKey, again.publicKey);
 });
+
+test('a phone gets no new rights while Jarvis is locked or signed out (audit, 20 Dec 2026)', async () => {
+  const ctx = setup();
+  const phone = await makePhone();
+  ctx.trust.enrolBegin({ request: phone.enrolMessage(PC), target: PC });
+  await ctx.trust.enrolConfirm(phone.deviceId);
+  const before = ctx.trust.list().devices[0].permissions;
+  ctx.env.locked = true;
+  assert.equal((await ctx.trust.setPermissions({ deviceId: phone.deviceId, permissions: ['talk', 'approve', 'settings', 'computer'] })).code, 'locked');
+  ctx.env.locked = false;
+  ctx.env.signedIn = false;
+  assert.equal((await ctx.trust.setPermissions({ deviceId: phone.deviceId, permissions: ['talk', 'approve'] })).code, 'locked');
+  ctx.env.signedIn = true;
+  assert.deepEqual(ctx.trust.list().devices[0].permissions, before);
+  assert.equal((await ctx.trust.setPermissions({ deviceId: phone.deviceId, permissions: ['talk', 'progress', 'approve'] })).ok, true);
+});

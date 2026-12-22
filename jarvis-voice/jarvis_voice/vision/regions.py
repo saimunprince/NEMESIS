@@ -11,6 +11,10 @@ black before anything else sees the picture (desktop.private_windows).
 A window's picture is the screen inside its rectangle: anything lying on top of the window is in
 it too. A private window is never pictured: asking for one by name is refused.
 
+The window list and the window in front come from the hands' desk (desk.py): Windows' own readers
+below, or a Linux desktop's AT-SPI. Wayland does not say where a window is: such a window has no
+rectangle, and asking for it is answered with a plain reason (look at the whole screen instead).
+
 The Windows readers here run on the hands' thread (`Capturer` sends them there). The rest is pure
 and tested alone. All of this file is original code written for this project.
 """
@@ -44,7 +48,7 @@ class WindowInfo:
     handle: int
     title: str
     exe: str
-    rect: Rect
+    rect: Rect | None   # None: the desktop does not say where it is (Wayland)
     dpi: int = 96
 
     @property
@@ -180,7 +184,7 @@ class Capturer:
     """Pictures of one window or one rectangle, on the hands' thread, private windows blacked out.
 
     `grab(region) -> (PIL image, private windows hidden)`, `windows()`, `front()` and `screens()`
-    default to the real Windows readers; tests give stand-ins.
+    default to the hands' desk (desk.py: Windows' readers, or AT-SPI on Linux); tests give stand-ins.
     """
 
     def __init__(
@@ -193,11 +197,31 @@ class Capturer:
     ) -> None:
         self._hands = hands
         self._grab_fn = grab if grab is not None else self._hands_grab
-        self._windows_fn = windows if windows is not None else read_windows
-        self._front_fn = front if front is not None else front_window
+        self._windows_fn = windows
+        self._front_fn = front
+
+    def _desk(self) -> Any:
+        from jarvis_voice import desk
+
+        reads = getattr(self._hands, "reads", None)
+        return reads if reads is not None else desk.current()
+
+    def _desk_read(self) -> tuple[list[WindowInfo], int]:
+        """The desk's open windows that are not minimised, in its order (topmost first on Windows), and
+        the handle of the one in front (from the same list when the desk marks it)."""
+        d = self._desk()
+        opened = d.open_windows()
+        windows = [WindowInfo(w.handle, w.title, w.app, w.rect, w.dpi) for w in opened
+                   if not w.minimised and w.shown is not False and w.title.strip()]
+        front = next((w.handle for w in opened if w.front), 0)
+        if not front:
+            info = d.front_window()
+            front = int(info.hwnd) if info is not None else 0
+        return windows, front
 
     def _hands_grab(self, region: Region) -> tuple[Any, int]:
-        grab = getattr(type(self._hands), "_grab", None) or getattr(self._hands, "_grab", None)
+        # Bound to these hands (a stand-in may give a plain function: an instance attribute or a staticmethod).
+        grab = getattr(self._hands, "_grab", None)
         if grab is None:
             raise VisionError("These screen hands cannot take a picture.")
         return grab(region)
@@ -231,6 +255,10 @@ class Capturer:
             raise VisionError(f"No open, shown window has {what}. It may be minimised or on another virtual desktop.")
         if found.private:
             raise VisionError(PRIVATE)
+        if found.rect is None:
+            from jarvis_voice import desk
+
+            raise VisionError(f'The window "{clean_title(found.title, 60)}" is open. {desk.NO_POSITIONS}')
         left, top, right, bottom = found.rect
         inside = clip((left, top, right - left, bottom - top), await self.screens())
         if inside is None:
@@ -238,6 +266,10 @@ class Capturer:
         return Area(inside, f'the window "{clean_title(found.title, 60)}"', found.handle, found.dpi)
 
     def _read(self) -> tuple[list[WindowInfo], int]:
+        if self._windows_fn is None or self._front_fn is None:
+            windows, front = self._desk_read()
+            return (self._windows_fn() if self._windows_fn is not None else windows,
+                    self._front_fn() if self._front_fn is not None else front)
         return self._windows_fn(), self._front_fn()
 
     async def grab(self, area: Area) -> tuple[Any, int]:

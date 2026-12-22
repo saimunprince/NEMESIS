@@ -51,6 +51,10 @@ class OpenOnPosix(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.mkdtemp()
         desktop(self.dir, "calc.desktop", Name="Calculator", Exec="gnome-calculator")
+        desktop(self.dir, "org.gnome.Ptyxis.desktop", Name="Ptyxis", Exec="ptyxis", Categories="System;TerminalEmulator;")
+        desktop(self.dir, "htop.desktop", Name="Htop", Exec="htop", Terminal="true")
+        desktop(self.dir, "python3.desktop", Name="Python Prompt", Exec="python3")
+        desktop(self.dir, "remove-foo.desktop", Name="Uninstall Foo", Exec="foo-uninstaller")
         self.ran: list[list[str]] = []
 
     def open(self, target):
@@ -72,6 +76,20 @@ class OpenOnPosix(unittest.TestCase):
             with self.subTest(target=target):
                 ok, _text = self.open(target)
                 self.assertFalse(ok)
+        self.assertEqual(self.ran, [])
+
+    @unittest.skipIf(os.name == "nt" or os.uname().sysname == "Darwin", "Linux launcher")
+    def test_terminals_shells_and_uninstallers_are_refused_like_launch_app(self):
+        from jarvis_voice import apps
+
+        catalog = apps.LinuxApps([self.dir])
+        for target in ("ptyxis", "htop", "python prompt", "uninstall foo"):
+            with self.subTest(target=target):
+                ok, text = self.open(target)
+                self.assertFalse(ok)
+                self.assertIn("Nothing ran", text)
+                found = apps.best_app(catalog.apps(), target)
+                self.assertIn(apps.app_refusal(found, catalog), text)  # the same words launch_app gives
         self.assertEqual(self.ran, [])
 
     @unittest.skipIf(os.name == "nt" or os.uname().sysname == "Darwin", "Linux launcher")

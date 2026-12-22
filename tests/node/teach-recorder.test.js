@@ -3,6 +3,10 @@
 // No real helper, hooks or HUD: a stand-in child plays the helper's JSON lines.
 
 const test = require('node:test');
+// Several tests here wait on helpers and a HUD that never answer, behind unref'd timers: one interval
+// for the whole file keeps the event loop alive, or node:test cancels the tests after the first.
+const fileKeepAlive = setInterval(() => {}, 1000);
+require('node:test').after(() => clearInterval(fileKeepAlive));
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const os = require('os');
@@ -216,7 +220,11 @@ test('emergency stop, the switch going off, a lost sign and the time limit all e
   assert.ok(s.events.some(([k, p]) => k === 'notify' && p.phase === 'stopped' && p.reason === 'time'));
 });
 
-test('a helper that never stops is killed; a helper that fails keeps nothing', async () => {
+test('a helper that never stops is killed; a helper that fails keeps nothing', async (t) => {
+  // Something here never answers and the code's wait timers are unref'd: keep the event loop alive, or
+  // node:test cancels the rest of the file.
+  const keepAlive = setInterval(() => {}, 1000);
+  t.after(() => clearInterval(keepAlive));
   const s = setup({ helper: { exitOnStop: false } });
   enable(s.recorder);
   await s.recorder.start();

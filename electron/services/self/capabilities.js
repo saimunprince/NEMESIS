@@ -90,12 +90,15 @@ const ENGINE_REASONS = Object.freeze([
   [/no command or file tools are given/i, REASONS.NOT_PROVIDED],
   [/the app gave no tools/i, REASONS.NOT_PROVIDED],
   [/reminder tools are not given/i, REASONS.NOT_PROVIDED],
-  [/works only on Windows/i, REASONS.NOT_ON_THIS_OS],
+  [/works only on Windows|gives no way in for/i, REASONS.NOT_ON_THIS_OS],
   [/account sign-in/i, REASONS.NEEDS_SIGN_IN],
   [/turned off in Settings/i, REASONS.SWITCHED_OFF],
   [/is off in Settings/i, REASONS.SWITCHED_OFF],
   [/is off in this session/i, REASONS.SWITCHED_OFF],
   [/no skills are turned on/i, REASONS.SWITCHED_OFF],
+  // Phase F (capabilities.py _workspace_caps): the workspace / Jarvis Browser / map side of the app.
+  [/Local-only mode is on/i, REASONS.LOCAL_ONLY],
+  [/the app's .* is not running/i, REASONS.NOT_PROVIDED],
 ]);
 
 // The platform layer's statuses (electron/platform/platform-contract.json capabilityStatuses; the

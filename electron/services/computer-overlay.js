@@ -49,6 +49,14 @@
 //  agent task, or RING_MAX_MS without a new step. While only a ring shows, the HUD watches Esc without
 //  taking it (the real Esc still reaches their app) and sends `guide_stop`: `onGuideStop` ends the
 //  walkthrough alone (voice-beta guide.js stopWalkthrough), never the app's emergency stop.
+//
+//  Free drawing (engine draw.py -> voice-beta `draw`): the mark "draw" (overlay-marks.js), the brain's
+//  arrows, circles, boxes, underlines and labels. Draw-only, no action mark. Its seconds count from
+//  when the HUD process can show it ("ready"); a drawing still waiting for that after DRAW_READY_WAIT_MS
+//  is dropped unseen, never shown late. It goes after its own
+//  seconds, on `draw_clear`, when a screen input is about to run, on `pointer_clear` (the emergency
+//  stop, the engine leaving), the lock (clearDrawing from main.js), a new task of the other agent,
+//  Esc (the HUD's `draw_stop`: watched, not taken, while only a drawing shows) and the HUD process ending.
 // ═══════════════════════════════════════════════════════════════
 
 const path = require('path');
@@ -66,6 +74,8 @@ const HISTORY_MAX = 40;          // itne steps HUD ke details panel ke liye yaad
 const POINTER_MAX_MS = 5 * 60 * 1000;   // "show me how" ki ring itni der baghair Next ke rahe, phir khud hat jaye
 const POINTER_MAX_STEPS = 8;
 const RING_MAX_MS = 5 * 60 * 1000;      // R4: a walkthrough's ring with no new step for this long goes by itself (first value)
+const DRAW_GRACE_MS = 400;              // free drawing: this long after its seconds, so the HUD's own fade-out ends first (first value)
+const DRAW_READY_WAIT_MS = 10000;       // free drawing: a drawing waits this long for the HUD process to start, then is dropped (first value, not measured)
 const SIGN_WAIT_MS = 10000;             // R6: the HUD must say the recording sign is on screen within this (first value, not measured)
 
 class ComputerOverlay {
@@ -81,6 +91,7 @@ class ComputerOverlay {
     this.pointer = null;            // "show me how": { steps: [{ x, y, label }], index } — warna null
     this._pointerTimer = null;
     this._ringTimer = null;         // R4: takes a walkthrough's ring down after RING_MAX_MS
+    this._drawTimer = null;         // free drawing: takes the drawing down after its own seconds
     this._spawn = spawnProcess || require('child_process').spawn;
     this._runtime = runtime || require('./computer-runtime');
     this._lookSign = lookSign || null;
@@ -196,6 +207,14 @@ class ComputerOverlay {
       case 'pointer_clear':
         this.clearPointer();
         this.clearRing();   // R4: the same stops end a walkthrough's ring
+        this.clearDrawing();   // free drawing: and the brain's drawing
+        return;
+      case 'draw':
+        // Free drawing: the brain's shapes (overlay-marks.js cleanDrawing output, from voice-beta's `draw`).
+        this.showDrawing(ev.drawing);
+        return;
+      case 'draw_clear':
+        this.clearDrawing();
         return;
       case 'ring':
         // R4: one walkthrough step (overlay-marks.js cleanRing output, from voice-beta's `guide`).
@@ -208,14 +227,18 @@ class ComputerOverlay {
         // Agent ab khud chalayega: "show me how" ki ring us screen par nahi rehni jo badalne wali hai.
         this.clearPointer();
         this.clearRing();   // R4: the engine draws its walkthrough ring again when it watches the next time
+        // Free drawing: the other agent's task sends no marks for its inputs, so the drawing goes now. The
+        // engine's own run (`engine: true`, voice-beta/screen.js) may only look; its inputs clear it themselves.
+        if (ev.engine !== true) this.clearDrawing();
         this._clearTimers();
         this.state = {
           phase: 'starting', id: ev.id, task: ev.task, source: ev.source || 'unknown',
           maxSteps: ev.max_steps, step: 0, startedAt: Date.now(), history: [],
         };
         this._ensureProcess();
-        // A new run: no marks yet (ids go on counting, so an old ripple never replays).
-        this._setMarks(emptyMarks(this.marks.seq + 1));
+        // A new run: no marks yet (ids go on counting, so an old ripple never replays). A free drawing
+        // that outlived the lines above (the engine's own run) is no action mark and stays as it is.
+        this._setMarks(this.marks.draw ? { ...emptyMarks(this.marks.seq + 1), draw: this.marks.draw } : emptyMarks(this.marks.seq + 1));
         break;
       case 'task_starting':
         // Sidecar ki dhadkan: "zinda hoon, agent load kar raha hoon". Pehle
@@ -251,6 +274,7 @@ class ComputerOverlay {
         // no "running" row). Acted / check still land, so the timeline says what really happened.
         if (s.phase === 'stopping' && ev.phase === 'target') return;
         this._setMarks(reduceMarks(this.marks, ev, Date.now()));
+        if (!this.marks.draw) this._disarmDrawing();   // free drawing: an input took it down (overlay-marks.js isInputMark)
         const history = withResult(s.history, ev.step, resultOf(ev, resultFor(s.history, ev.step)));
         if (history === s.history) return;
         this.state = { ...s, history };
@@ -383,6 +407,53 @@ class ComputerOverlay {
     this._ringTimer.unref?.();
   }
 
+  // ── Free drawing: the mark "draw" ────────────────────────────────────────
+
+  /**
+   * The brain's drawing (overlay-marks.js cleanDrawing output). False when nothing is shown: nothing to
+   * draw, the lock, or no HUD process on this system (then nothing is kept either: no drawing is "up").
+   */
+  showDrawing(drawing) {
+    if (this._destroyed) return false;
+    if (!drawing || this.isLocked()) { this.clearDrawing(); return false; }
+    const next = reduceMarks(this.marks, { event: 'draw', drawing }, Date.now());
+    if (next === this.marks) return false;
+    if (this._idle) { clearTimeout(this._idle); this._idle = null; }
+    this._ensureProcess();
+    if (!this.child) { this.clearDrawing(); return false; }
+    this._setMarks(next);
+    this._armDrawing();
+    return true;
+  }
+
+  /** Take the drawing down (its time is up, a stop, Esc, the lock, a clear from the brain). */
+  clearDrawing() {
+    this._disarmDrawing();
+    if (!this.marks.draw) return;
+    this._setMarks(reduceMarks(this.marks, { event: 'draw_clear' }));
+    if (this.state.phase === 'idle' && !this.pointer) this._armIdle();
+  }
+
+  getDrawing() { return this.marks.draw ? marksForHud(this.marks).draw : null; }
+
+  /**
+   * The drawing's clock. Its seconds start only when the HUD process can show it: until "ready" nothing
+   * is on the screen, so the clock that runs is the wait for the process (DRAW_READY_WAIT_MS), and
+   * "ready" starts the seconds (_onLine). A drawing is never taken down before it was shown for want of time.
+   */
+  _armDrawing() {
+    this._disarmDrawing();
+    const d = this.marks.draw;
+    if (!d) return;
+    const ms = this.ready ? Math.round(d.seconds * 1000) + DRAW_GRACE_MS : DRAW_READY_WAIT_MS;
+    this._drawTimer = setTimeout(() => { this._drawTimer = null; this.clearDrawing(); }, ms);
+    this._drawTimer.unref?.();
+  }
+
+  _disarmDrawing() {
+    if (this._drawTimer) { clearTimeout(this._drawTimer); this._drawTimer = null; }
+  }
+
   /** Is this glow on every screen right now (a task is live and the HUD process is up)? */
   isSteady() {
     return ['starting', 'running', 'stopping'].includes(this.state.phase) && Boolean(this.child);
@@ -440,6 +511,8 @@ class ComputerOverlay {
         this.ready = true;
         this._push();
         this._pushMarks();
+        // Free drawing: a drawing that waited for the process to start gets its whole time on screen.
+        if (this.marks.draw) this._armDrawing();
         if (this.pointer) this._pushPointer();
         if (this.recording) this._pushRecording();
         break;
@@ -466,6 +539,10 @@ class ComputerOverlay {
         this.clearRing();
         try { this.onGuideStop(String(ev.via || 'hud')); } catch (err) { console.warn('[Overlay] guide stop fail:', err.message); }
         break;
+      case 'draw_stop':
+        // Free drawing: Esc while a drawing shows and no task runs. Only the drawing goes; nothing was running.
+        this.clearDrawing();
+        break;
       case 'error':
         console.warn('[Overlay/py] error:', ev.message);
         break;
@@ -486,6 +563,9 @@ class ComputerOverlay {
     // R4: nor the walkthrough's ring.
     if (this._ringTimer) { clearTimeout(this._ringTimer); this._ringTimer = null; }
     if (this.marks.ring) this.marks = reduceMarks(this.marks, { event: 'ring_clear' });
+    // Free drawing: nor the drawing.
+    this._disarmDrawing();
+    if (this.marks.draw) this.marks = reduceMarks(this.marks, { event: 'draw_clear' });
     this._syncSign();
     // R6: the recording sign went with the process; a recording nobody can see must not go on.
     const starting = this._settleRecordingWaiters(false);
@@ -542,7 +622,7 @@ class ComputerOverlay {
     if (this._idle) clearTimeout(this._idle);
     this._idle = setTimeout(() => {
       this._idle = null;
-      if (this.state.phase === 'idle' && !this.pointer && !this.recording && !this.marks.ring) this._kill('idle');
+      if (this.state.phase === 'idle' && !this.pointer && !this.recording && !this.marks.ring && !this.marks.draw) this._kill('idle');
     }, IDLE_MS);
     this._idle.unref?.();
   }
@@ -573,6 +653,7 @@ class ComputerOverlay {
     this._clearTimers();
     if (this._pointerTimer) { clearTimeout(this._pointerTimer); this._pointerTimer = null; }
     if (this._ringTimer) { clearTimeout(this._ringTimer); this._ringTimer = null; }
+    this._disarmDrawing();
     this.pointer = null;
     this.state = { phase: 'idle' };
     this.marks = emptyMarks();
@@ -590,4 +671,4 @@ class ComputerOverlay {
   }
 }
 
-module.exports = { ComputerOverlay, LINGER_MS, POINTER_MAX_MS, RING_MAX_MS, SIGN_WAIT_MS };
+module.exports = { ComputerOverlay, LINGER_MS, POINTER_MAX_MS, RING_MAX_MS, SIGN_WAIT_MS, DRAW_GRACE_MS, DRAW_READY_WAIT_MS };

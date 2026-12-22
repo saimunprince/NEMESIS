@@ -1,13 +1,37 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { t } from '../../i18n';
+import { t, type MessageKey } from '../../i18n';
 import type { IpcClient } from '../../services/ipc';
 import { Icon } from '../../components/Icon';
 import { Select } from '../../components/Select';
 import type { PresencePlacement, PresenceState } from './protocol';
+import { useBrowserOverlay } from '../../services/browser/overlay';
 
 type Patch = { enabled?: boolean; wallpaper?: boolean; placement?: PresencePlacement; hideFromCapture?: boolean; showReplies?: boolean; keepReplies?: boolean };
 const PLACE_LABELS: Record<PresencePlacement, 'desk.placeTop' | 'desk.placeCorner' | 'desk.placeMouse'> = { top: 'desk.placeTop', corner: 'desk.placeCorner', mouse: 'desk.placeMouse' };
 const isPlacement = (v: string): v is PresencePlacement => v === 'top' || v === 'corner' || v === 'mouse';
+
+const NO_WALL: Record<string, MessageKey> = { 'not-gnome': 'desk.wallNoGnome', 'no-tool': 'desk.wallNoTool', 'no-session': 'desk.wallNoSession' };
+
+/** Why the wallpaper cannot be had here (unsupported): the main process's reason, or the plain line. */
+export function wallUnsupportedText(reason: string | undefined): string {
+  return t((reason && NO_WALL[reason]) || 'desk.wallNo');
+}
+
+/**
+ * GNOME: the status of the shell extension behind the wallpaper, while the switch is on; null
+ * where there is nothing to add (Windows, or switched off).
+ */
+export function wallStatusText(state: PresenceState): string | null {
+  const w = state.wallpaper;
+  if (w.host === undefined || w.host === null) return null;
+  if (w.host === 'error') return t('desk.wallExtError');
+  if (!state.prefs.wallpaper) return null;
+  if (w.status === 'starting') return t('desk.wallStarting');
+  if (w.host === 'needs-logout' || w.host === 'not-installed') return t('desk.wallLogout');
+  if (w.host === 'disabled') return t('desk.wallExtOff');
+  if (w.host === 'active' && w.status === 'on') return t('desk.wallActive');
+  return null;
+}
 
 /**
  * Jarvis on the desktop, from the top bar: the small floating Jarvis while the window is
@@ -16,6 +40,7 @@ const isPlacement = (v: string): v is PresencePlacement => v === 'top' || v === 
  */
 export function DesktopMenu({ ipc }: { ipc: IpcClient }) {
   const [open, setOpen] = useState(false);
+  useBrowserOverlay(open, 'desktop-menu');
   // null until the main process has answered; 'none' when it cannot.
   const [state, setState] = useState<PresenceState | 'none' | null>(null);
   const [busy, setBusy] = useState(false);
@@ -63,6 +88,7 @@ export function DesktopMenu({ ipc }: { ipc: IpcClient }) {
 
   const ready = state !== null && state !== 'none' ? state : null;
   const wallOk = Boolean(ready?.supported.wallpaper);
+  const wallStatus = ready && wallOk ? wallStatusText(ready) : null;
   // Roamies R7 / R1 / R12: shown only when the main process reports them (an older one does not).
   const placements = ready?.supported.placements ?? [];
   const captureOk = ready?.supported.captureExclusion === true;
@@ -106,8 +132,9 @@ export function DesktopMenu({ ipc }: { ipc: IpcClient }) {
               <label className="nx-desk-row" data-off={wallOk ? undefined : 'true'}>
                 <span>
                   <strong>{t('desk.wall')}</strong>
-                  <small>{wallOk ? t('desk.wallHint') : t('desk.wallNo')}</small>
-                  {wallOk && ready.wallpaper.error && <small className="nx-desk-err">{ready.wallpaper.error}</small>}
+                  <small>{wallOk ? t('desk.wallHint') : wallUnsupportedText(ready.wallpaper.reason)}</small>
+                  {wallOk && wallStatus && <small role="status">{wallStatus}</small>}
+                  {wallOk && ready.wallpaper.error && ready.wallpaper.host !== 'error' && <small className="nx-desk-err">{ready.wallpaper.error}</small>}
                 </span>
                 <span className="nx-switch">
                   <input type="checkbox" checked={wallOk && ready.prefs.wallpaper} disabled={busy || !wallOk} onChange={(e) => void set({ wallpaper: e.target.checked })} />

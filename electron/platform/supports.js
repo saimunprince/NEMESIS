@@ -7,7 +7,7 @@
 const { current, describe } = require('./index');
 const { RULES } = require('./capabilities');
 
-const BY_DESCRIPTION = new Set(['computer.hud', 'notifications.readMissed']);
+const BY_DESCRIPTION = new Set(['computer.hud', 'screen.hands', 'notifications.readMissed']);
 
 /**
  * `platform` is for tests (a Node platform name); the running app leaves it out.

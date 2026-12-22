@@ -106,6 +106,7 @@ const {
   MODES,
   VOICES,
   SPEECH,
+  APPROVALS,
   EARS,
   IMAGE_MODEL_ID,
   GATEWAY_TIMEOUT_MS,
@@ -139,6 +140,7 @@ const { BridgesPart } = require('./voice-beta/bridges');
 const { ProvidersPart } = require('./voice-beta/providers');
 const { RunsPart } = require('./voice-beta/runs');
 const { GuidePart } = require('./voice-beta/guide');   // Roamies plan R4: the walkthrough's ring and switch
+const { DrawPart } = require('./voice-beta/draw');     // free drawing on the screen: the brain's shapes and the switch
 const { FilesPart } = require('./voice-beta/files');
 
 const REQUEST_TIMEOUT_MS = 20 * 1000;
@@ -218,7 +220,60 @@ class VoiceBetaManager {
       name: 'voice-engine',
       start: () => this._restartEngine(),
       log: (msg) => console.warn(msg),
+      // It stopped trying (a crash loop, or a start that can never work): Status → Problems says so.
+      onChange: (status) => {
+        if (status.state !== 'failed') return;
+        this._problem({
+          kind: 'failed', source: 'engine',
+          title: 'The engine kept stopping, so it was not restarted again',
+          detail: `Last exit: ${status.lastError || `code ${status.lastExitCode}`}. Restarts tried: ${status.restarts}. ${this._tail()}`.trim(),
+          where: 'voice-beta-manager.js (engine supervisor)',
+        });
+      },
     });
+    // The app's one notice for something the user must do (main.js wires it to the notify center).
+    this.onNotice = null;
+  }
+
+  /**
+   * A running engine exited on its own: the supervisor brings it back (backoff 1 s, 2 s, 4 s … 30 s;
+   * gives up on a crash loop), and Status → Problems records it.
+   */
+  _engineDied(code) {
+    const decision = this._supervisor.exited({ code });
+    if (decision?.action !== 'restart') return decision;
+    this._problem({
+      kind: 'failed', source: 'engine',
+      title: 'The engine stopped unexpectedly and is being restarted',
+      detail: `Exit code ${code}; restart in ${Math.round((decision.delayMs || 0) / 1000)} s. ${this._tail()}`.trim(),
+      where: 'voice-beta-manager.js (engine process)',
+    });
+    return decision;
+  }
+
+  /** One entry in Status → Problems (services/problems.js). Never throws. */
+  _problem(entry) {
+    try { require('./problems').current()?.record(entry); } catch { /* the list never breaks the engine */ }
+  }
+
+  /**
+   * The engine's screen hands lost the desktop's screen sharing (engine linux_hands.py, event "screen_share"):
+   * it was stopped or not allowed again. The engine already rate-limits this to one notice per stop; here it
+   * becomes a Problems entry and one notification. Nothing ever answers the desktop's question for the user.
+   */
+  _onScreenShare(message) {
+    const text = clean(message.message, 300) || 'Screen sharing was stopped. Ask again and allow it when the desktop asks.';
+    const reason = clean(message.reason, 40);
+    console.warn(`[VoiceBeta] screen sharing ${clean(message.state, 20) || 'stopped'} (${reason || 'unknown'})`);
+    this._problem({
+      kind: 'failed', source: 'tool',
+      title: `Screen sharing stopped: ${text}`,
+      detail: `reason: ${reason || 'unknown'}${message.detail ? `; the desktop said: ${clean(message.detail, 200)}` : ''}`,
+      where: 'linux_hands.py (screen sharing portal)',
+    });
+    if (typeof this.onNotice === 'function') {
+      try { this.onNotice({ key: 'screen-share-stopped', title: 'Screen sharing stopped', body: text }); } catch { /* the Problems entry is enough */ }
+    }
   }
 
   /** Supervisor status of the engine process (for `sidecars:status`). */
@@ -270,6 +325,15 @@ class VoiceBetaManager {
   lastCharacter() { return this._lastCharacter || null; }
   /** Boards on USB (electron/services/boards/service.js, Arduino plan A2/A3): main.js hands the service in. */
   setBoards(service) { this._boards = service && typeof service.run === 'function' ? service : null; }
+  /**
+   * Phase F (docs/JARVIS_WORKSPACE_PLAN.md): the engine's workspace_* / browser_* / map_* tools
+   * (services/workspaces/engine-bridge.js). `sides()` says which of workspaces / browser / geo are running;
+   * the engine offers only those tools (read at its next start).
+   */
+  setWorkspaceBridge(bridge, sides) {
+    this._workspaceBridge = bridge && typeof bridge.run === 'function' ? bridge : null;
+    this._workspaceSides = typeof sides === 'function' ? sides : null;
+  }
 
   /** Push-to-talk (services/push-to-talk.js): 'ptt' par engine baari khud nahi kaat-ta, app batati hai. */
   setListenMode(getMode) { this.listenMode = typeof getMode === 'function' ? getMode : null; }
@@ -325,6 +389,8 @@ class VoiceBetaManager {
       stayQuiet: stored.stayQuiet === true,
       // "Ask before irreversible actions" (W9): OFF unless the user turned it on.
       askBeforeIrreversible: stored.askBeforeIrreversible === true,
+      // Approvals mode: full trust unless the user chose "ask" (or turned the irreversible question on before it existed).
+      approvals: APPROVALS.includes(stored.approvals) ? stored.approvals : (stored.askBeforeIrreversible === true ? 'ask' : 'full-trust'),
       speech: SPEECH.includes(stored.speech) ? stored.speech : 'cloud',
       offlineEars: EARS.includes(stored.offlineEars) ? stored.offlineEars : 'base',
       imageModel: IMAGE_MODEL_ID.test(String(stored.imageModel || '')) ? stored.imageModel : '',
@@ -338,6 +404,8 @@ class VoiceBetaManager {
       ...this._modelExtras(stored),
       // Roamies plan R4 "Show me how" walkthrough (voice-beta/guide.js): off by default.
       walkthrough: stored.walkthrough === true,
+      // Free drawing on the screen (voice-beta/draw.js): off by default.
+      drawOnScreen: stored.drawOnScreen === true,
     };
   }
 
@@ -361,7 +429,8 @@ class VoiceBetaManager {
     try { this._lastCharacter = payload.character && typeof payload.character === 'object' ? { id: clean(payload.character.id, 80), name: clean(payload.character.name, 60), description: clean(payload.character.prompt, 600) } : null; } catch { /* identity then says the character was not read */ }
     // Roamies plan R9 / R10: Lite mode and "can see images" (voice-beta/config.js); nothing added while off.
     // Roamies plan R4: the walkthrough switch (voice-beta/guide.js), after Lite mode (which turns the screen off).
-    return this._walkthroughPayload(this._modelExtrasPayload(payload, config), config);
+    // Free drawing on the screen: its switch (voice-beta/draw.js), the same way.
+    return this._drawPayload(this._walkthroughPayload(this._modelExtrasPayload(payload, config), config), config);
   }
 
   _enginePayloadFields(config, character, cloud = null, agent = null) {
@@ -382,8 +451,9 @@ class VoiceBetaManager {
         blocked_commands: this._blockedPhrases(),
         language: this._language(),
         phone: this._phoneOn(),
-        // Optional on-screen approval before irreversible actions (engine approval.py) — only on `true`.
-        approve_irreversible: config.askBeforeIrreversible === true,
+        // Approvals mode (engine approval.py) and the optional irreversible question, which only counts while asking.
+        approvals_mode: config.approvals,
+        approve_irreversible: config.approvals === 'ask' && config.askBeforeIrreversible === true,
         speech: config.speech || 'cloud',
         offline_ears: config.offlineEars || 'base',
         // More speech languages (engine speech_languages.py): hearing hints, unheard guard, the prompt.
@@ -430,7 +500,8 @@ class VoiceBetaManager {
       blocked_commands: this._blockedPhrases(),
       language: this._language(),
       phone: this._phoneOn(),
-      approve_irreversible: config.askBeforeIrreversible === true,
+      approvals_mode: config.approvals,
+      approve_irreversible: config.approvals === 'ask' && config.askBeforeIrreversible === true,
       speech: config.speech || 'cloud',
       offline_ears: config.offlineEars || 'base',
       // More speech languages (engine speech_languages.py): hearing hints, unheard guard, the prompt.
@@ -654,12 +725,24 @@ class VoiceBetaManager {
         logPath: this.logPath,
       });
       const { env } = launch;
+      // Where the account memory folders really are. The engine used to derive it from its own home
+      // (<userData>/Memory), but the shipped profile keeps memory in <appData>/Jarvis/Memory: the same
+      // folder on Windows, a different one on Linux ("Jarvis" vs "jarvis"), so the world brief refused it.
+      const memoryRoot = this.fileMemory && typeof this.fileMemory.rootDir === 'string' ? this.fileMemory.rootDir : '';
+      if (memoryRoot && path.isAbsolute(memoryRoot)) env.JARVIS_VOICE_MEMORY_ROOT = memoryRoot;
       // The engine offers the brain `browse_*` tools only when the app has a browser to run them.
       if (this._webAgent) env.JARVIS_VOICE_BROWSER = '1';
       if (this._chrome) env.JARVIS_VOICE_CHROME = '1';
       // Boards on USB (Arduino plan A3): the board_* tools only while the user has Boards switched on
       // (Settings > Devices, off by default). A change reaches the engine at its next start.
       try { if (this._boards?.isEnabled?.()) env.JARVIS_VOICE_BOARDS = '1'; } catch { /* off */ }
+      // Phase F: workspace_* / browser_* (the visible Jarvis Browser) / map_* only for the sides that are running.
+      try {
+        const sides = this._workspaceBridge && this._workspaceSides ? this._workspaceSides() || {} : {};
+        if (sides.workspaces) env.JARVIS_VOICE_WORKSPACES = '1';
+        if (sides.workspaces && sides.browser) env.JARVIS_VOICE_JBROWSER = '1';
+        if (sides.workspaces && sides.geo) env.JARVIS_VOICE_GEOMAP = '1';
+      } catch { /* off */ }
       // The work desk gets memory_remember / memory_recall / memory_forget only when there is a memory store.
       if (this._memory) env.JARVIS_VOICE_MEMORY = '1';
       // People: the rules stage the engine starts in (off | log | enforce), so it never runs open
@@ -755,6 +838,9 @@ class VoiceBetaManager {
         } else if (message.event === 'guide') {
           // Roamies plan R4: a walkthrough step's ring (engine walkthrough.py; voice-beta/guide.js).
           if (this.child === child) this._onGuide(message);
+        } else if (message.event === 'draw') {
+          // Free drawing: the brain's shapes for the overlay (engine draw.py; voice-beta/draw.js). Draw-only.
+          if (this.child === child) this._onDraw(message);
         } else if (message.event === 'work') {
           if (this.child === child) this._onWork(message);
         } else if (message.event === 'visual') {
@@ -773,6 +859,8 @@ class VoiceBetaManager {
           if (this.child === child) this._onTask(message);
         } else if (message.event === 'browser') {
           if (this.child === child) void this._onBrowser(message);
+        } else if (message.event === 'workspace') {
+          if (this.child === child) void this._onWorkspace(message);
         } else if (message.event === 'chrome') {
           if (this.child === child) void this._onChrome(message);
         } else if (message.event === 'connector') {
@@ -800,12 +888,14 @@ class VoiceBetaManager {
         } else if (message.event === 'model_missing') {
           // Roamies plan R11: the provider said "model not found" (engine brain_ladder.note_missing).
           if (this.child === child) { try { this._onModelMissing(message); } catch (err) { console.warn('[VoiceBeta] retired model:', err?.message || err); } }
+        } else if (message.event === 'screen_share') {
+          if (this.child === child) this._onScreenShare(message);
         } else if (message.event === 'brain_health') {
           if (this.child === child) this._brainHealth = { at: Date.now(), providers: message.providers && typeof message.providers === 'object' ? message.providers : {} };
           if (this.child === child) this._sendToWindow('voice-beta:brain-health', { changed: clean(message.changed, 80), state: clean(message.state, 20), providers: message.providers && typeof message.providers === 'object' ? message.providers : {} });
         } else if (message.event === 'security') {
           // Only the kinds the engine may report; it cannot write sign_in and the like.
-          if (this.child === child && this._onSecurity && ['tool_denied', 'command_blocked', 'approval'].includes(message.kind)) {
+          if (this.child === child && this._onSecurity && ['tool_denied', 'command_blocked', 'approval', 'workspace_tool'].includes(message.kind)) {
             const { event: _event, kind, ...fields } = message;
             const cid = cidOf(message);
             if (fields.cid !== undefined) delete fields.cid;
@@ -815,7 +905,10 @@ class VoiceBetaManager {
           }
         }
       });
+      // ERROR lines and tracebacks of the engine also go to Status → Problems (services/problems.js).
+      const toProblems = require('./problems').createEngineLineReader((entry) => require('./problems').current()?.record(entry));
       readline.createInterface({ input: child.stderr }).on('line', (line) => {
+        try { toProblems(line); } catch { /* the list never breaks the reader */ }
         if (!line.trim()) return;
         this._stderrTail.push(line);
         if (this._stderrTail.length > STDERR_TAIL_LINES) this._stderrTail.shift();
@@ -850,8 +943,7 @@ class VoiceBetaManager {
         if (this.state === 'ready') {
           console.warn(`[VoiceBeta] engine stopped unexpectedly (code ${code ?? signal}). ${this._tail()}`);
           this._setState('error', { code: 'engine_exited', message: `Engine stopped (code ${code ?? signal}). ${this._tail()}`.trim() });
-          // Unexpected exit of a running engine: the supervisor brings it back (backoff, gives up on a crash loop).
-          this._supervisor.exited({ code: code ?? signal });
+          this._engineDied(code ?? signal);
         }
       });
     });
@@ -1042,7 +1134,7 @@ class VoiceBetaManager {
 
 // The manager's methods by area live in voice-beta/*.js. They are copied onto the class here, as if
 // written in it (same `this`, not enumerable). A name defined twice is a mistake: fail at load.
-for (const Part of [ConfigPart, ScreenPart, WorkPart, VisualPart, WorldPart, MeetingPart, IdentityPart, BridgesPart, ProvidersPart, RunsPart, FilesPart, GuidePart]) {
+for (const Part of [ConfigPart, ScreenPart, WorkPart, VisualPart, WorldPart, MeetingPart, IdentityPart, BridgesPart, ProvidersPart, RunsPart, FilesPart, GuidePart, DrawPart]) {
   for (const name of Object.getOwnPropertyNames(Part.prototype)) {
     if (name === 'constructor') continue;
     if (Object.prototype.hasOwnProperty.call(VoiceBetaManager.prototype, name)) throw new Error(`VoiceBetaManager.${name} is defined twice`);

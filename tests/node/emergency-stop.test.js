@@ -125,7 +125,11 @@ test('several sources at the same moment are one stop: every target still once',
   assert.equal(r.calls.engine.length, 2, 'a later stop is a new stop');
 });
 
-test('a target that fails or never answers does not keep the others from stopping', async () => {
+test('a target that fails or never answers does not keep the others from stopping', async (t) => {
+  // The stop's own wait timer is unref'd (it must not hold the app open). With a target that never
+  // answers, nothing else would keep this test's event loop alive and node:test cancels the rest.
+  const keepAlive = setInterval(() => {}, 1000);
+  t.after(() => clearInterval(keepAlive));
   const r = rig({
     targets: {
       engine: () => { throw new Error('engine unreachable'); },
@@ -193,9 +197,10 @@ test('open approval questions on the banner are answered no and the banner close
   assert.ok(sent.some(([ch, p]) => ch === 'voice-beta:approve-closed' && p.id === null));
 });
 
-test('screen hands are on only where the engine has them (the HUD platforms, screen setting on)', (t) => {
+test('screen hands are on only where the engine has them (Windows, a Wayland portal desktop; screen setting on)', (t) => {
   const { mgr } = engineManager(t);
-  assert.equal(mgr.screenHandsOn(), supports('computer.hud'));
+  assert.equal(mgr.screenHandsOn(), supports('screen.hands'));
+  assert.equal(supports('screen.hands', { platform: 'win32' }), true);
   mgr._aim = () => 'off';
   assert.equal(mgr.screenHandsOn(), false);
 });

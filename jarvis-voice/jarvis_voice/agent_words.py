@@ -146,6 +146,9 @@ UNREACHABLE_MESSAGE = "Your local model server at {host} isn't answering. Check 
 
 NO_ANSWER_MESSAGE = "The brain gave no answer in {secs} seconds, so I stopped waiting. Try again, or switch the brain in Settings."
 
+# The brain went quiet in the middle of a turn (agent.STALL_SECS): `brain_no_answer` too.
+STALLED_MESSAGE = "The brain stopped answering for {secs} seconds, so I stopped waiting. Try again, or switch the brain in Settings."
+
 
 # No brain process could be started (every fallback rung failed to start): `brain_start_failed`.
 START_FAILED_MESSAGE = "The brain couldn't start, so I can't answer right now. Try again, or switch the brain in Settings."
@@ -228,6 +231,8 @@ QUICK_APP_TOOLS = frozenset({
     "clipboard_read", "clipboard_write",
     # Recolouring the interface (change_look): done in a moment, and they see it happen.
     "change_look",
+    # Another saved character: done in a moment, and the new one greets them right after.
+    "switch_character",
 })
 
 

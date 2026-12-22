@@ -43,6 +43,10 @@ extraResources:
   # Chrome control (B9): the unpacked extension the user loads once in chrome://extensions.
   - from: extensions/jarvis-chrome
     to: jarvis-chrome
+  # Living wallpaper on GNOME: the shell extension the app copies into the user's
+  # ~/.local/share/gnome-shell/extensions (electron/platform/gnome-wallpaper.js).
+  - from: extensions/gnome-wallpaper
+    to: gnome-wallpaper
   - from: wake_word_bg.py
     to: wake_word_bg.py
   - from: videos
@@ -83,13 +87,16 @@ linux:
   icon: build/icon.png
   category: Utility
   synopsis: Voice-first desktop assistant
+  # The .desktop file is named after package.json desktopName (jarvis.desktop) and StartupWMClass is
+  # "jarvis", the app_id Electron takes from desktopName, so GNOME links the running window to it.
+  syncDesktopName: true
   maintainer: Jarvis  # not macro-expanded by electron-builder: change it with productName (plan R9)
   artifactName: ${productName}-${version}-linux-${arch}.${ext}
 deb:
   # python3-gi: the screenshot, input and shortcut portal helpers run on the system Python.
   # bubblewrap, socat: the work desk's commands run in a sandbox on Linux, and it will not start
   # without them: every command failed with "socat not installed" (Ubuntu 26.04, 14 Dec 2026).
-  depends: ["libgtk-3-0", "libnotify4", "libnss3", "libxss1", "libxtst6", "xdg-utils", "libatspi2.0-0", "libuuid1", "libsecret-1-0", "python3", "python3-gi", "bubblewrap", "socat"]
+  depends: ["libgtk-3-0", "libnotify4", "libnss3", "libxss1", "libxtst6", "xdg-utils", "libatspi2.0-0", "libuuid1", "libsecret-1-0", "python3", "python3-gi", "gir1.2-atspi-2.0", "libgbm1", "libasound2t64 | libasound2", "bubblewrap", "socat"]
   compression: xz
 # Arch Linux (pnpm dist:arch, on Arch: electron-builder's pacman target, needs bsdtar). Not in the
 # default linux targets above, so `pnpm dist:linux` on Ubuntu is unchanged. The same list is in

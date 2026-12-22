@@ -30,9 +30,10 @@ function bashVar(name) {
 
 test('Ubuntu targets are unchanged: tar.gz and deb, x64, the same deb dependencies', () => {
   assert.deepEqual(builder.linux.target, [{ target: 'tar.gz', arch: ['x64'] }, { target: 'deb', arch: ['x64'] }]);
-  assert.deepEqual(builder.deb.depends, ['libgtk-3-0', 'libnotify4', 'libnss3', 'libxss1', 'libxtst6', 'xdg-utils', 'libatspi2.0-0', 'libuuid1', 'libsecret-1-0', 'python3', 'python3-gi', 'bubblewrap', 'socat']);
+  assert.deepEqual(builder.deb.depends, ['libgtk-3-0', 'libnotify4', 'libnss3', 'libxss1', 'libxtst6', 'xdg-utils', 'libatspi2.0-0', 'libuuid1', 'libsecret-1-0', 'python3', 'python3-gi', 'gir1.2-atspi-2.0', 'libgbm1', 'libasound2t64 | libasound2', 'bubblewrap', 'socat']);
   const known = new Set(NEEDS.flatMap((n) => n.debian));
-  for (const name of builder.deb.depends) assert.ok(known.has(name), `${name} is in linux-packages.js`);
+  // "a | b": either package is enough (Ubuntu 24.04 renamed some libraries with a t64 suffix).
+  for (const name of builder.deb.depends.flatMap((d) => d.split('|').map((x) => x.trim()))) assert.ok(known.has(name), `${name} is in linux-packages.js`);
   assert.deepEqual(builder.win.target, [{ target: 'nsis', arch: ['x64'] }]);
 });
 
@@ -157,4 +158,21 @@ test('electron-builder 26.18.0 itself: named targets build one CPU, a bare --arm
   assert.deepEqual(archsFor({ mac: arm.slice(1, 3) }), ['arm64']);
   const intel = builderArgs(describePc({ platform: 'darwin', arch: 'x64', env: {} })).args;
   assert.deepEqual(archsFor({ mac: intel.slice(1, 3) }), ['x64']);
+});
+
+// electron-builder warned "desktopName is not set": without it GNOME may not link the running window
+// to the installed .desktop entry. One name everywhere: package.json desktopName, the file name
+// electron-builder installs (linux.syncDesktopName), app.setDesktopName in main.js, and the dev
+// launcher; the wallpaper extension still finds the window by the "jarvis" app id.
+test('Linux: desktopName, the installed .desktop name and the window app id agree', () => {
+  assert.equal(pkgJson.desktopName, 'jarvis.desktop');
+  assert.equal(builder.linux.syncDesktopName, true);
+  const main = fs.readFileSync(path.join(ROOT, 'electron', 'main.js'), 'utf8');
+  assert.match(main, /app\.setDesktopName\('jarvis\.desktop'\)/);
+  const launcher = fs.readFileSync(path.join(ROOT, 'tools', 'install-linux-desktop.js'), 'utf8');
+  assert.match(launcher, /'StartupWMClass=jarvis'/);
+  const appId = pkgJson.desktopName.replace(/\.desktop$/, '');
+  const ext = fs.readFileSync(path.join(ROOT, 'extensions', 'gnome-wallpaper', 'extension.js'), 'utf8');
+  const hints = JSON.parse(/const APP_HINTS = (\[[^\]]*\]);/.exec(ext)[1].replace(/'/g, '"'));
+  assert.ok(hints.some((h) => appId.toLowerCase().includes(h)), `wallpaper extension matches app id "${appId}"`);
 });

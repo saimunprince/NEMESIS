@@ -295,7 +295,7 @@ function createDeviceRegistry({ store, now = () => Date.now(), log = console, ti
     async setPermissions(deviceId, permissions) {
       if (!ready()) return { ok: false, code: 'registry_unreadable' };
       const d = devices.get(deviceId);
-      if (!d || d.revoked) return { ok: false, code: 'not_found' };
+      if (!d || d.revoked || !mine(d)) return { ok: false, code: 'not_found' };
       const perms = P.cleanPermissions(permissions);
       const current = () => devices.get(deviceId) === d && !d.revoked;
       try {

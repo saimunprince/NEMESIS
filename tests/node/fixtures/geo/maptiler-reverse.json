@@ -1,0 +1,16 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "id": "street.98765",
+      "text": "Mirpur Road",
+      "place_name": "Mirpur Road, Dhanmondi, Dhaka, Bangladesh",
+      "place_type": ["street"],
+      "center": [90.3786, 23.7461],
+      "geometry": { "type": "Point", "coordinates": [90.3786, 23.7461] },
+      "properties": {}
+    }
+  ],
+  "query": [90.3786, 23.7461]
+}

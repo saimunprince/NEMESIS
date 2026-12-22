@@ -315,3 +315,83 @@ class Pacer:
         else:
             self.interval = min(self.slowest, max(self.fastest, self.interval * self.slowdown))
         return self.interval
+
+
+# ── The changed part of a picture (speed: `[screen] changed_part`, off by default) ──────────────
+#
+# After the hands' own action the brain gets the screen again. When it already holds a recent
+# picture of the same view, most of the new one repeats it. `changed_part` compares the two
+# pictures exactly as the brain gets them (after the downscale, before the JPEG) and gives the one
+# box that holds every pixel that differs, so the caller can send that part and a small overview
+# in place of the whole. Whatever is outside the box is, pixel for pixel within PART_PIXEL_DELTA,
+# what the brain already has. Measured in tools/perf/screen_loop.py; every value is a first value.
+
+# A pixel differs when any colour channel moved more than this (0..255). The two pictures come
+# from the same resampling of the same kind of grab, so unchanged pixels are equal; this only
+# leaves out the last bit of dithering. First value.
+PART_PIXEL_DELTA = 6
+# The box is widened by this many picture pixels on every side (what is next to the change). First value.
+PART_MARGIN_PX = 24
+# ... and to at least this size, so a one-letter change still comes with the control around it. First value.
+PART_MIN_PX = 200
+# A box bigger than this share of the picture is not worth cutting: the whole picture goes. First value.
+PART_MAX_SHARE = 0.35
+# Long side of the overview that goes with the part. First value.
+OVERVIEW_DIM = 480
+# After this many parts in a row the next picture is whole again, so the brain's idea of the
+# screen never rests on a long chain of patches. First value.
+PART_MAX_IN_A_ROW = 3
+
+
+def changed_box(before: Any, after: Any, delta: int = PART_PIXEL_DELTA) -> Box | None:
+    """The box (left, top, right, bottom, in the pictures' own pixels) holding every pixel that differs
+    between two pictures of the same size and mode. None when nothing differs. Raises ValueError when
+    the pictures cannot be compared (sizes or modes differ): the caller then sends the whole picture."""
+    from PIL import ImageChops
+
+    if before is None or after is None or before.size != after.size or before.mode != after.mode:
+        raise ValueError("the two pictures cannot be compared")
+    diff = ImageChops.difference(before, after)
+    bands = diff.split()
+    most = bands[0]
+    for band in bands[1:]:
+        most = ImageChops.lighter(most, band)   # the largest move of any colour channel
+    return _mask(most, max(0, min(254, int(delta)))).getbbox()
+
+
+def changed_part(before: Any, after: Any, *, delta: int = PART_PIXEL_DELTA, margin: int = PART_MARGIN_PX,
+                 min_px: int = PART_MIN_PX, max_share: float = PART_MAX_SHARE) -> Box | None:
+    """The part of `after` to send in place of the whole picture, or None to send the whole.
+
+    None when: the pictures cannot be compared, nothing changed (the caller decides what to say),
+    or the part would be more than `max_share` of the picture."""
+    try:
+        box = changed_box(before, after, delta)
+    except ValueError:
+        return None
+    if box is None:
+        return None
+    width, height = after.size
+    left, top, right, bottom = box[0] - margin, box[1] - margin, box[2] + margin, box[3] + margin
+    # At least min_px each way, grown evenly, then moved back inside the picture.
+    grow_x, grow_y = max(0, min_px - (right - left)), max(0, min_px - (bottom - top))
+    left, right = left - grow_x // 2, right + (grow_x + 1) // 2
+    top, bottom = top - grow_y // 2, bottom + (grow_y + 1) // 2
+    if left < 0:
+        left, right = 0, right - left
+    if top < 0:
+        top, bottom = 0, bottom - top
+    if right > width:
+        left, right = left - (right - width), width
+    if bottom > height:
+        top, bottom = top - (bottom - height), height
+    left, top = max(0, left), max(0, top)
+    if (right - left) * (bottom - top) > max_share * width * height:
+        return None
+    return (left, top, right, bottom)
+
+
+def overview_size(width: int, height: int, long_side: int = OVERVIEW_DIM) -> tuple[int, int]:
+    """The overview's size: the picture's shape, its long side at most `long_side`."""
+    scale = min(1.0, long_side / max(width, height, 1))
+    return max(1, round(width * scale)), max(1, round(height * scale))

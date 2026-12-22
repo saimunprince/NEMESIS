@@ -197,7 +197,11 @@ test('nothing readable at all is "unknown", not healthy', async () => {
   assert.equal(r.summary.unread.length, PARTS.length);
 });
 
-test('a source that never answers is "timeout"', async () => {
+test('a source that never answers is "timeout"', async (t) => {
+  // The read's wait timers are unref'd: with sources that never answer, nothing else keeps this
+  // test's event loop alive and node:test would cancel the rest of the file.
+  const keepAlive = setInterval(() => {}, 1000);
+  t.after(() => clearInterval(keepAlive));
   const never = () => new Promise(() => {});
   const { deps } = world({ metrics: never, doctor: never, providerHealth: never, fetch: never, services: { mail: never, home: () => ({ configured: false }) } });
   const r = await createEnvironment(deps, { sourceTimeoutMs: 20, doctorTimeoutMs: 20, internetTimeoutMs: 20 }).read();

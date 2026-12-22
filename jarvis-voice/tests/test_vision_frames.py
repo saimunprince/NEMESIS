@@ -201,5 +201,61 @@ class PacerTests(unittest.TestCase):
         self.assertGreaterEqual(frames.Pacer(start=0.0).interval, frames.FASTEST_SECS)
 
 
+class ChangedPartTests(unittest.TestCase):
+    """The changed part of a picture ([screen] changed_part): pictures as the brain gets them (1366 x 768)."""
+
+    SIZE = (1366, 768)
+
+    def test_the_box_holds_every_pixel_that_differs(self) -> None:
+        before = screen(size=self.SIZE)
+        after = with_box(with_box(before, (300, 200, 340, 230)), (500, 400, 520, 410))
+        self.assertEqual(frames.changed_box(before, after), (300, 200, 521, 411))
+
+    def test_nothing_changed_is_none_and_a_tiny_shade_is_left_out(self) -> None:
+        before = screen(size=self.SIZE)
+        self.assertIsNone(frames.changed_box(before, before.copy()))
+        shade = with_box(before, (10, 100, 60, 150), fill=(240 - frames.PART_PIXEL_DELTA, 240, 240))
+        self.assertIsNone(frames.changed_box(before, shade))
+        more = with_box(before, (10, 100, 60, 150), fill=(240 - frames.PART_PIXEL_DELTA - 1, 240, 240))
+        self.assertEqual(frames.changed_box(before, more), (10, 100, 61, 151))
+
+    def test_a_change_in_one_colour_channel_alone_counts(self) -> None:
+        before = screen(size=self.SIZE)
+        after = with_box(before, (700, 300, 720, 320), fill=(240, 240, 200))   # only blue moved
+        self.assertEqual(frames.changed_box(before, after), (700, 300, 721, 321))
+
+    def test_pictures_that_cannot_be_compared_send_the_whole(self) -> None:
+        before = screen(size=self.SIZE)
+        with self.assertRaises(ValueError):
+            frames.changed_box(before, screen(size=(1280, 720)))
+        with self.assertRaises(ValueError):
+            frames.changed_box(before, before.convert("L"))
+        self.assertIsNone(frames.changed_part(before, screen(size=(1280, 720))))
+        self.assertIsNone(frames.changed_part(None, before))
+
+    def test_the_part_has_a_margin_and_a_least_size_and_stays_inside(self) -> None:
+        before = screen(size=self.SIZE)
+        box = frames.changed_part(before, with_box(before, (600, 300, 609, 309)))
+        self.assertEqual((box[2] - box[0], box[3] - box[1]), (frames.PART_MIN_PX, frames.PART_MIN_PX))
+        self.assertTrue(box[0] <= 600 - frames.PART_MARGIN_PX and box[2] >= 610 + frames.PART_MARGIN_PX)
+        corner = frames.changed_part(before, with_box(before, (0, 760, 5, 767)))
+        self.assertEqual((corner[0], corner[3]), (0, 768))
+        self.assertEqual((corner[2] - corner[0], corner[3] - corner[1]), (frames.PART_MIN_PX, frames.PART_MIN_PX))
+        wide = frames.changed_part(before, with_box(before, (100, 300, 700, 340)))
+        self.assertEqual((wide[0], wide[2]), (100 - frames.PART_MARGIN_PX, 701 + frames.PART_MARGIN_PX))
+
+    def test_a_big_change_or_two_far_apart_send_the_whole(self) -> None:
+        before = screen(size=self.SIZE)
+        self.assertIsNone(frames.changed_part(before, with_box(before, (100, 100, 1200, 700))))
+        far = with_box(with_box(before, (10, 60, 30, 80)), (1300, 700, 1320, 720))
+        self.assertIsNone(frames.changed_part(before, far))
+        self.assertIsNone(frames.changed_part(before, before.copy()))   # nothing changed: the caller sends the whole
+
+    def test_overview_keeps_the_shape(self) -> None:
+        self.assertEqual(frames.overview_size(1366, 768), (480, 270))
+        self.assertEqual(frames.overview_size(768, 1366), (270, 480))
+        self.assertEqual(frames.overview_size(300, 200), (300, 200))
+
+
 if __name__ == "__main__":
     unittest.main()

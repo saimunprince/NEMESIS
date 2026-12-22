@@ -105,6 +105,9 @@ class AgentConfig:
     # "Ask before irreversible actions" (W9): OFF by default. On = shutdown, recursive /
     # many-file deletes, uninstalls… wait for the user's Approve on screen (approval.py).
     approve_irreversible: bool = False
+    # Approvals mode (approval.py): "full-trust" (default) asks only after untrusted content this turn
+    # (the taint gate) and never relaxes the hard-deny list; "ask" keeps the earlier questions.
+    approvals_mode: str = "full-trust"
     # Lean mode (lean.py): a small-context local model gets a short setup. None = the full one.
     lean: Any = None
     # Lean plans for fallback ladder rungs (index -> plan): falling back to a small-context

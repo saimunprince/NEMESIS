@@ -37,7 +37,9 @@ test('the stand-in has three entries, and follows the app when it moves', { skip
   for (const h of [home1, home2]) { fs.mkdirSync(h, { recursive: true }); fs.writeFileSync(path.join(h, 'python3'), ''); }
 
   const py = standInVenv(root, home1, { base });
-  const standin = path.join(base, 'voice-runtime');
+  const standin = path.dirname(path.dirname(py));
+  assert.equal(path.dirname(standin), base);
+  assert.match(path.basename(standin), /^voice-runtime-[0-9a-f]{8}$/);
   assert.equal(py, path.join(standin, 'bin', 'python'));
   assert.equal(fs.readlinkSync(py), path.join(home1, 'python3'));
   assert.equal(fs.readlinkSync(path.join(standin, 'lib')), path.join(root, 'venv', 'lib'));
@@ -50,6 +52,12 @@ test('the stand-in has three entries, and follows the app when it moves', { skip
   assert.match(fs.readFileSync(path.join(standin, 'pyvenv.cfg'), 'utf8'), /mount2/);
   // Nothing was written into the shipped venv.
   assert.deepEqual(fs.readdirSync(path.join(root, 'venv')), ['lib']);
+
+  // A second installed copy (another folder) gets its own stand-in, so the two never repoint each other.
+  const other = shippedVenv(path.join(dir, 'copy2'));
+  const py2 = standInVenv(other, home1, { base });
+  assert.notEqual(path.dirname(path.dirname(py2)), standin);
+  assert.equal(fs.readlinkSync(path.join(standin, 'lib')), path.join(root, 'venv', 'lib'));
 });
 
 test('missing pieces are refused with the reason', { skip: !posix }, () => {

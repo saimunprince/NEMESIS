@@ -577,8 +577,7 @@ class MemorySearch {
       const t = this.store.getTurn(f.id);
       if (!t) return null;
       if (t.flags & (TURN_FLAGS.automated | TURN_FLAGS.forgotten)) return null;
-      // Baat-cheet har character ki apni hai; `hermes` nazariya (bina character) sab dekhta hai.
-      if (mind !== 'hermes' && t.character_id && characterId && t.character_id !== characterId) return null;
+      // All the characters share one memory: another character's conversation is found too.
       if (input.since && t.ts < input.since) return null;
       if (input.until && t.ts > input.until) return null;
       // Bina pooche raw baat-cheet nahi uthai jati — sirf pakki yaadein.
@@ -597,7 +596,6 @@ class MemorySearch {
     if (f.kind === 'episode') {
       const e = this.store.getEpisode(f.id);
       if (!e) return null;
-      if (mind !== 'hermes' && e.character_id && characterId && e.character_id !== characterId) return null;
       if (input.since && e.end_ts < input.since) return null;
       if (input.until && e.start_ts > input.until) return null;
       if (purpose === 'proactive') return null;

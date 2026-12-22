@@ -1,0 +1,102 @@
+/* Status → Problems (features/problems/ProblemsView.tsx). */
+.nx-problems-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 10px 0;
+}
+.nx-problems-ask {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+.nx-problems-counts {
+  margin: 6px 0 10px;
+  color: var(--nx-text-dim, rgba(255, 255, 255, 0.7));
+}
+.nx-problems-counts[data-good='true'] {
+  color: rgb(var(--nx-accent-rgb, 0, 229, 255));
+}
+.nx-problems-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.nx-problems-row {
+  --nx-pr: 255, 196, 0;
+  border: 1px solid rgba(var(--nx-pr), 0.28);
+  border-left: 3px solid rgb(var(--nx-pr));
+  border-radius: 8px;
+  padding: 8px 10px;
+  background: rgba(var(--nx-pr), 0.05);
+}
+.nx-problems-row[data-kind='error'] { --nx-pr: 255, 77, 106; }
+.nx-problems-row[data-kind='failed'] { --nx-pr: 255, 140, 66; }
+.nx-problems-row[data-kind='unmet'] { --nx-pr: 176, 128, 255; }
+.nx-problems-row[data-kind='warning'] { --nx-pr: 255, 196, 0; }
+.nx-problems-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 13px;
+}
+.nx-problems-kind {
+  font-size: 10px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: rgb(var(--nx-pr));
+}
+.nx-problems-source {
+  font-size: 11px;
+  opacity: 0.65;
+}
+.nx-problems-title {
+  flex: 1 1 260px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.nx-problems-count {
+  font-variant-numeric: tabular-nums;
+  color: rgb(var(--nx-pr));
+}
+.nx-problems-time {
+  font-size: 11px;
+  opacity: 0.6;
+  white-space: nowrap;
+}
+.nx-problems-body {
+  margin-top: 8px;
+}
+.nx-problems-cause {
+  margin: 6px 0 0;
+  font-size: 12px;
+  opacity: 0.85;
+  overflow-wrap: anywhere;
+}
+.nx-problems-fix,
+.nx-problems-asked {
+  margin: 0 0 6px;
+  font-size: 13px;
+}
+.nx-problems-detail {
+  margin: 0;
+  max-height: 260px;
+  overflow: auto;
+  padding: 8px;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.35);
+  font-size: 11px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.nx-problems-private {
+  margin-top: 12px;
+  opacity: 0.7;
+}

@@ -73,6 +73,14 @@ def _stop_boards() -> int:
     return boards.cancel_all("stopped")
 
 
+def _stop_workspace_calls() -> int:
+    """Every workspace_* / browser_* (Jarvis Browser) / map_* call still waiting for the app ends as stopped.
+    The app's own emergency stop ends the browser action itself (emergency-stop.js target 'browser')."""
+    from jarvis_voice import workspaces
+
+    return workspaces.cancel_all("stopped")
+
+
 async def _interrupt_live() -> bool:
     from jarvis_voice import pipeline
 
@@ -99,7 +107,7 @@ async def stop_all(reason: Any = "app", *, tell_app: bool = False) -> dict[str, 
     Each part is guarded: one that fails never keeps the others from stopping.
     """
     why = _reason(reason)
-    result: dict[str, Any] = {"reason": why, "latched": True, "hands": False, "watches": 0, "approvals": 0, "tasks": [], "live": False, "desks": 0, "boards": 0}
+    result: dict[str, Any] = {"reason": why, "latched": True, "hands": False, "watches": 0, "approvals": 0, "tasks": [], "live": False, "desks": 0, "boards": 0, "workspace": 0}
     try:
         result["hands"] = _stop_hands()
     except Exception as error:  # noqa: BLE001
@@ -119,6 +127,10 @@ async def stop_all(reason: Any = "app", *, tell_app: bool = False) -> dict[str, 
         result["boards"] = _stop_boards()
     except Exception as error:  # noqa: BLE001
         logger.warning(f"Stop all: board calls were not ended ({type(error).__name__}: {error})")
+    try:
+        result["workspace"] = _stop_workspace_calls()
+    except Exception as error:  # noqa: BLE001
+        logger.warning(f"Stop all: workspace calls were not ended ({type(error).__name__}: {error})")
     try:
         result["tasks"] = _stop_tasks()
     except Exception as error:  # noqa: BLE001

@@ -30,8 +30,6 @@ export function readTelemetry(v: unknown): HandTelemetry | null {
 /** With no reading for this long the last hand is not shown as if it were still there. */
 export const TELEMETRY_STALE_MS = 2000;
 
-/** `gesture:telemetry` is not in types/ipc.ts yet (request to its keeper is in the report). */
-type TelemetryIpc = { on(channel: 'gesture:telemetry', cb: (payload: unknown) => void): () => void };
 
 /** The newest reading while gesture control is on; null when off, or when readings stop. */
 export function useHandTelemetry(ipc: IpcClient, on: boolean): HandTelemetry | null {
@@ -42,7 +40,7 @@ export function useHandTelemetry(ipc: IpcClient, on: boolean): HandTelemetry | n
       return undefined;
     }
     let stale: ReturnType<typeof setTimeout> | null = null;
-    const off = (ipc as unknown as TelemetryIpc).on('gesture:telemetry', (payload) => {
+    const off = ipc.on('gesture:telemetry', (payload) => {
       setReading(readTelemetry(payload));
       if (stale) clearTimeout(stale);
       stale = setTimeout(() => setReading(null), TELEMETRY_STALE_MS);

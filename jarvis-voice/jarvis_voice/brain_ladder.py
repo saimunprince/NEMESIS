@@ -136,11 +136,18 @@ def first_ready(rungs: list[Rung], now: float | None = None) -> int:
     return 0
 
 
-def next_rung(rungs: list[Rung], tried: set[int], now: float | None = None) -> int | None:
-    """The next rung to try in this turn: not tried yet and not resting. None = ladder exhausted."""
+def next_rung(rungs: list[Rung], tried: set[int], now: float | None = None, health: Any = None) -> int | None:
+    """The next rung to try in this turn: not tried yet, not resting, and its provider's circuit not
+    open (provider_health: three failures in a row — the rung's own rest may be over, the provider is
+    still failing). `health`: as route() takes it; default the engine's provider health.
+    None = ladder exhausted."""
+    known = provider_health.HEALTH if health is None else health
     for index, rung in enumerate(rungs):
-        if index not in tried and not cooling(rung.label, now):
-            return index
+        if index in tried or cooling(rung.label, now):
+            continue
+        if not _is_healthy(known, provider_of(rung.label)):
+            continue
+        return index
     return None
 
 

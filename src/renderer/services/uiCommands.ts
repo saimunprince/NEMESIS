@@ -20,8 +20,11 @@ export const SETTINGS_PARTS: readonly SettingsPart[] = ['keys', 'brain', 'voice'
 
 export interface UiCommand {
   screen: ScreenId;
-  /** Only with screen "settings". */
-  part?: SettingsPart;
+  /**
+   * Only with screen "settings". `map` (the map provider) is opened by the map panel's "Open
+   * Settings"; it is not one of SETTINGS_PARTS, so the show_screen tool's schema stays as it was.
+   */
+  part?: SettingsPart | 'map';
 }
 
 const EVENT = 'nx:ui-command';

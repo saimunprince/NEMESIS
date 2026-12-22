@@ -98,7 +98,7 @@ const RULES = {
     if (desc.environment === 'linux-wayland-portal') {
       if (!exists('/usr/bin/python3')) return entry(DEPENDENCY, 'Wayland input runs a helper on /usr/bin/python3, which is missing.', 'Install python3 and python3-gi.');
       if (probe && !probe.success) return lowered(probe, 'The input probe found no RemoteDesktop portal route on this machine.');
-      return entry(PERMISSION, 'The RemoteDesktop portal (wayland-robot.js); the desktop asks once for consent.', 'Allow remote control when the desktop asks.');
+      return entry(PERMISSION, 'The RemoteDesktop portal, one session shared by the app, the engine and the computer sidecar (linux_screen_helper.py); the desktop asks once for consent.', 'Allow remote control when the desktop asks.');
     }
     if (desc.environment === 'linux-wayland-wlroots') return entry(PENDING, 'No input backend for wlroots compositors yet (virtual pointer or ydotool).');
     return entry(PENDING, 'No input backend for this session.');
@@ -151,6 +151,17 @@ const RULES = {
     if (desc.os === 'windows') return entry(IMPLEMENTED, 'Windows Task Scheduler (os-reminders.js).');
     if (!which('systemctl')) return entry(DEPENDENCY, 'Reminders while closed use systemd user timers; systemctl is not on PATH.', 'Run Jarvis on a desktop that uses systemd.');
     return entry(IMPLEMENTED, 'systemd user timers (os-reminders.js).');
+  },
+
+  // The voice engine's screen hands (jarvis-voice hands.py): Win32 on Windows; on a Linux Wayland
+  // desktop the screen-sharing portal (linux_hands.py + linux_screen_helper.py: live PipeWire frames,
+  // RemoteDesktop input, AT-SPI controls). The desktop asks the user once before the first action.
+  'screen.hands'({ desc }) {
+    if (desc.os === 'windows') return entry(IMPLEMENTED, 'SendInput, ImageGrab and UI Automation (hands.py, uia.py).');
+    if (desc.environment === 'linux-wayland-portal') return entry(IMPLEMENTED, 'The RemoteDesktop + ScreenCast portal: live frames over PipeWire, input, and controls by name through AT-SPI (linux_hands.py); the desktop asks once before the first action.');
+    if (desc.environment === 'linux-wayland-wlroots') return entry(PENDING, 'wlroots desktops have no RemoteDesktop portal; the screen hands have no input route there yet.');
+    if (desc.environment === 'linux-x11') return entry(PENDING, 'The screen hands use the Wayland portal; an X11 session has no route for them yet.');
+    return entry(PENDING, 'No screen hands on this system.');
   },
 
   // computer-overlay.js: the on-screen HUD is a Windows layered window (jarvis-computer/overlay_hud.py).

@@ -19,7 +19,7 @@ describe('words for a computer that is not Windows', () => {
     const keys = Object.keys(OTHER_SYSTEM.en);
     expect(Object.keys(OTHER_SYSTEM.bn).sort()).toEqual([...keys].sort());
     for (const key of keys) {
-      expect(english[key as MessageKey], key).toMatch(/Windows|Word, Excel/);
+      expect(english[key as MessageKey], key).toMatch(/Windows|Word, Excel|Remove-Item|PowerShell/);
       expect(OTHER_SYSTEM.en[key], key).not.toMatch(/Windows|Task Manager/);
       expect(OTHER_SYSTEM.bn[key], key).not.toMatch(/Windows|উইন্ডোজ/);
       expect(/[ঀ-৿]/.test(OTHER_SYSTEM.bn[key]), key).toBe(true);

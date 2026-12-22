@@ -8,7 +8,7 @@ import os
 import re
 import unittest
 
-from jarvis_voice import safety
+from jarvis_voice import hostos, safety
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 with open(os.path.join(HERE, "command_rule_cases.json"), encoding="utf-8") as _fh:
@@ -54,6 +54,23 @@ class SharedCasesTest(unittest.TestCase):
     def test_a_missing_rules_file_fails_loudly(self):
         with self.assertRaises(OSError):
             safety._load_rules(os.path.join(HERE, "no-such-rules.json"))
+
+
+@unittest.skipUnless(hostos.on_linux(), "the home and system folders checked here are Linux ones")
+class LinuxDangerousFormsTest(unittest.TestCase):
+    """Dangerous Linux forms are refused as text (never run): the shared rules and the core-folder check."""
+
+    def test_whole_home_and_root_deletes_are_refused(self):
+        for command in ("rm -rf ~", "rm -rf ~/", "rm -rf ~/*", 'rm -rf "$HOME"', "rm -rf $HOME/", "sudo rm -rf --no-preserve-root /",
+                        "rm -rf /*", "pkexec rm -rf /usr"):
+            with self.subTest(command=command):
+                self.assertEqual(safety.review_powershell(command, bash=True).action, "deny")
+
+    def test_everyday_linux_commands_still_run(self):
+        for command in ("rm -rf ~/Downloads/old-build", "apt install vlc", "systemctl --user restart pipewire",
+                        "wpctl set-volume @DEFAULT_AUDIO_SINK@ 50%", "flatpak install flathub org.gimp.GIMP"):
+            with self.subTest(command=command):
+                self.assertEqual(safety.review_powershell(command, bash=True).action, "allow")
 
 
 if __name__ == "__main__":
