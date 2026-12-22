@@ -70,9 +70,24 @@ export async function stagePictures(ipc: IpcClient, pictures: { name: string; da
   return { ok: false, code: (res && 'code' in res && typeof res.code === 'string' && res.code) || 'stage_failed' };
 }
 
+/**
+ * Plan I11: with the voice setting "attachedFiles" on, the chooser also offers tables (.csv, .tsv),
+ * workbooks (.xlsx), slide decks (.pptx) and two more sound kinds; the engine reads them
+ * (jarvis_voice/attached.py). Off, or the setting cannot be read: the list stays as it was.
+ */
+async function readsMore(ipc: IpcClient): Promise<boolean> {
+  try {
+    const config = await ipc.invoke('voice-beta:get-config');
+    return Boolean(config && typeof config === 'object' && 'attachedFiles' in config && config.attachedFiles === true);
+  } catch {
+    return false;
+  }
+}
+
 /** The system's file chooser. Pictures are staged; other files keep their own path. */
 export async function pickAttachments(ipc: IpcClient, room: number): Promise<Result> {
-  const picked = await ipc.invoke('pick-and-read-files', { anyType: false });
+  const more = await readsMore(ipc);
+  const picked = await ipc.invoke('pick-and-read-files', more ? { anyType: false, more: true } : { anyType: false });
   if (!Array.isArray(picked)) return { ok: false, code: 'pick_failed' };
   const chosen = picked.filter((f) => f && typeof f.path === 'string' && typeof f.name === 'string').slice(0, Math.max(0, room));
   const pictures = chosen.filter((f) => isPicture(String(f.mimeType)));

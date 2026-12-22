@@ -78,6 +78,7 @@ from jarvis_voice import hostos, logcid
 from jarvis_voice import clock_note, promises, script_guard, unheard
 from jarvis_voice import lessons
 from jarvis_voice import procedures
+from jarvis_voice import attached  # plan I11: files from the chat box that Read cannot open
 from jarvis_voice import images
 from jarvis_voice import connectors
 from jarvis_voice import hold_line
@@ -247,6 +248,7 @@ from jarvis_voice.agent_stream import StreamMixin  # noqa: E402
 from jarvis_voice.agent_typed import TypedMemoryMixin  # noqa: E402
 from jarvis_voice.agent_voice import VoiceMixin  # noqa: E402
 from jarvis_voice.agent_runs import RunsMixin  # noqa: E402
+from jarvis_voice.agent_effort import EffortMixin  # noqa: E402
 
 # These timings stay in this file: tests shorten them with mock.patch.object(agent, ...), and only
 # code in this file reads them.
@@ -300,7 +302,7 @@ STALL_SECS = 120.0
 TURN_TICK_SECS = 1.0
 
 
-class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, VoiceMixin, RunsMixin):
+class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, VoiceMixin, RunsMixin, EffortMixin):
     """Ek baat-cheet ka dimagh. `start()` → `say()` jitni dafa chaho → `stop()`."""
 
     # Inert class defaults (a brain built without __init__ in tests); __init__ sets the real ones.
@@ -431,6 +433,8 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
         self._active_skills: dict[str, list[str]] = {}
         # Taint gate (taint.py, E-06): untrusted content read this turn, in plain words; cleared at turn end.
         self._taint: list[str] = []
+        # Plan I11: a line with attached files sent while a turn runs; its taint outlives that turn's end once.
+        self._attached_held = False
         # SA-03: text typed on the screen since the last Enter this turn (a command split over several
         # `type` calls is checked whole); cleared at turn end.
         self._typed_line = ""
@@ -718,6 +722,10 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
             from jarvis_voice.tasks import tools as task_tools
 
             servers[TASKS_SERVER] = create_sdk_mcp_server(name=TASKS_SERVER, version="1.0.0", tools=task_tools.brain_tools(task_tools.route_of(config), brain=self))
+        if attached.active():
+            # Plan I11 (attached.py, the app's switch, off by default): sound files, tables, workbooks and slides
+            # attached in the chat box. Also in lean mode, which has no Read tool. Local: kept in local-only mode.
+            servers[attached.SERVER] = create_sdk_mcp_server(name=attached.SERVER, version="1.0.0", tools=attached.sdk_tools())
         from jarvis_voice import local_only
 
         if local_only.active():
@@ -996,7 +1004,24 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
             self._proc_log = log if log.on else None
             if ways:
                 query = f"{query}\n\n{ways}"
+        if attached.note_message(text):
+            # Plan I11 (attached.py): files from the chat box are outside content (SA-02), switch on or off. With the
+            # switch on, the ones Read cannot open (sound, tables, workbooks, slides) are named for read_attached_file.
+            if taint.ATTACHED_FILE not in self._taint:
+                self._taint.append(taint.ATTACHED_FILE)
+                logger.info(f"Agent: turn tainted — {taint.ATTACHED_FILE}")
+            if mid_job:
+                # Sent while a turn runs: the CLI may end that turn (a result, which clears the taint) before it
+                # answers this line. The taint is put back at that end (`_on_result`), so this line's turn is never
+                # untainted. When the CLI took the line into the same turn, the next turn starts tainted: stricter.
+                self._attached_held = True
+            told = attached.note_for(text)
+            if told:
+                query = f"{query}\n\n{told}"
         self._identity_line_begins(mid_job)  # People: this line's origin and stretches (agent_gate.py)
+        if client is not None:
+            # Plan I15 (agent_effort.py): a raised turn is over, or this line retries a failed one.
+            client = await self._effort_before_line(client, text, mid_job=mid_job or is_opening_cue(text))
         await self._send_turn(client, query, line=text, mid_job=mid_job)
 
     def _lessons_seen(self) -> set[str]:
@@ -1067,6 +1092,9 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
             # retry would send the stopped job's line again and end the stop without them.
             logger.info("Agent: no retry of the unheard answer while the emergency stop holds")
             return False
+        client = await self._effort_restore(client)  # plan I15: a raised turn is over (agent_effort.py)
+        if client is None:
+            return False
         self._unheard = False  # note khud batata hai ke jawab nahi pohncha
         self._nothing_heard.heard(line)  # the same line: a content-free one still acts on nothing
         await self._send_turn(client, UNHEARD_RETRY, line=line, mid_job=False)
@@ -1112,6 +1140,7 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
             self._memory_saved = False
             self._tool_tried = False
             self._typed_recall = None
+            self._recall_retried = False  # plan I14: one search in other words a turn (recall_retry.py)
             self._lean_claimed = False
             self._lean_forget_ran = False
             self._claims = honesty.ClaimGuard(asked_to_remember=asked, asked_to_forget=forget)
@@ -1169,6 +1198,9 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
             return False
         if self._lean_switched and not is_opening_cue(text):
             return False  # the lean prompt has no floor rules: the floor's own moments stay off
+        client = await self._effort_restore(client)  # plan I15: a raised turn is over (agent_effort.py)
+        if client is None:
+            return False
         who = self._speaker_note()  # People: who is there now, and whether memory is closed
         if who:
             text = f"{text}\n\n{who}"
@@ -1700,6 +1732,9 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
         self._cue_turn = False
         self._active_skills.clear()
         self._taint.clear()
+        if self._attached_held:
+            self._attached_held = False
+            self._taint.append(taint.ATTACHED_FILE)  # plan I11: a line with files sent mid-job (`say`)
         self._typed_line = ""
         self._receipts.clear()  # plan I6: tool receipts belong to one turn
         if self._undo is not None:

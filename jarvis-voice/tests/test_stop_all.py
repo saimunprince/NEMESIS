@@ -238,6 +238,8 @@ class RetryTests(_Clean):
         brain._unheard = False
         brain._nothing_heard = mock.Mock()
         brain._send_turn = send_turn
+        brain._ready = asyncio.Event()  # plan I15: retry() waits for a put-back in progress; none here
+        brain._ready.set()
         return brain, sent
 
     def test_no_retry_while_the_stop_holds(self) -> None:

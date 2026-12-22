@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createIpcClient } from '../../services/ipc';
+import { setLanguage } from '../../i18n';
 import { fakeBridge } from '../../test/fakes';
 import { TasksPanel } from '../panels/Panels';
 import type { TaskSummary } from '../../types/ipc';
@@ -22,6 +23,19 @@ describe('task logic', () => {
     expect(taskLine(task({ status: 'done', result: 'Found 3' }))).toBe('Found 3');
     expect(stepMark('started')).toBe('now');
     expect(stepMark('whatever')).toBe('todo');
+  });
+
+  it('says why a task paused at its own token or cost limit, in English and Bangla (plan I13)', () => {
+    expect(taskLine(task({ status: 'paused', reason: 'budget_tokens' }))).toBe('Paused at its token limit. Its progress is kept; Resume gives it the same amount again.');
+    expect(taskLine(task({ status: 'paused', reason: 'budget_cost' }))).toMatch(/^Paused at its cost limit\./);
+    // A pause the user asked for keeps showing the progress.
+    expect(taskLine(task({ status: 'paused', reason: '' }))).toBe('step 2 of 5');
+    setLanguage('bn');
+    try {
+      expect(taskLine(task({ status: 'paused', reason: 'budget_tokens' }))).toMatch(/^টোকেনের সীমায় পৌঁছে থেমেছে/);
+    } finally {
+      setLanguage('en');
+    }
   });
 
   it('sends commands and reports failures; an empty reply is not sent', async () => {

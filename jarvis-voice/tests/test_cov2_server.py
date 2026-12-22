@@ -732,6 +732,13 @@ class UsageAndTasksTests(ServerCase):
         self.assertEqual(self.get("/usage?days=100000").json()["usage"]["days"], 366.0)
         self.assertEqual(self.get("/usage").json()["usage"]["days"], 30.0)
 
+    def test_usage_also_counts_retries_after_a_failed_turn(self) -> None:
+        from jarvis_voice import retry_effort
+
+        retry_effort.record(("tool_error",), acted=False, skipped="off")
+        report = self.get("/usage?days=7").json()
+        self.assertEqual((report["retry_effort"]["attempts"], report["retry_effort"]["by_reason"]), (1, {"tool_error": 1}))
+
     def test_task_panel_commands(self) -> None:
         self.assertEqual(self.post("/tasks/command", {"action": "list"}).json(), {"ok": True, "tasks": []})
         self.assertFalse(self.post("/tasks/command", {"action": "explode"}).json()["ok"])

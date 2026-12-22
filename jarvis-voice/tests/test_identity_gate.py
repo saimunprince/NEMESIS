@@ -538,7 +538,7 @@ class EveryShippedTool(unittest.TestCase):
         "DOCS_SERVER", "IMAGES_SERVER", "RESEARCH_SERVER", "BROWSER_SERVER", "CHROME_SERVER", "APP_MEMORY_SERVER",
         "TASKS_SERVER", "NOTES_SERVER", "BOARDS_SERVER",
         # Phase F: workspaces.py, browser_ui.py, geomap.py.
-        "workspaces.SERVER", "browser_ui.SERVER", "geomap.SERVER",
+        "workspaces.SERVER", "browser_ui.SERVER", "geomap.SERVER", "attached.SERVER",
     }
 
     def test_the_engine_builds_no_server_this_test_does_not_read(self) -> None:

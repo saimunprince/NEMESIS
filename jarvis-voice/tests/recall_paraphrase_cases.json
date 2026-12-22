@@ -1,0 +1,34 @@
+{
+  "about": "Intelligence plan I14 measurement (recall_retry.py). A fixed set of paraphrase cases on a fake store. 'model_reply' is a hand-written stand-in for the rephrase model's answer, not a real model's output; 'expect' is a word only the right memory holds ('' = the store has no answer). Used by jarvis-voice/tests/test_recall_retry.py (lean notes) and tests/node/recall-retry-measure.test.js (Memory Core search).",
+  "memories": [
+    "Their sister Nadia lives in Toronto.",
+    "Their car is a blue Toyota Axio.",
+    "They are allergic to peanuts.",
+    "Their daughter goes to Sunbeams school.",
+    "Their doctor is Dr. Rahman at Square Hospital.",
+    "Their wedding anniversary is on 14 March.",
+    "They work as a backend engineer at Pathao.",
+    "Their favourite fruit is mango.",
+    "Their flight to Dubai is on 3 January.",
+    "Their landlord is Mr. Karim.",
+    "Their dog is named Bruno.",
+    "They take metformin every morning."
+  ],
+  "cases": [
+    {"query": "where does my sibling stay", "expect": "toronto", "model_reply": "sister brother sibling lives home city"},
+    {"query": "what vehicle do I drive", "expect": "axio", "model_reply": "car vehicle automobile drive"},
+    {"query": "food I cannot eat", "expect": "peanuts", "model_reply": "allergy allergic food avoid"},
+    {"query": "kid's school name", "expect": "sunbeams", "model_reply": "child daughter son kid school"},
+    {"query": "my physician", "expect": "rahman", "model_reply": "doctor physician hospital clinic"},
+    {"query": "when did I get married", "expect": "march", "model_reply": "wedding marriage anniversary married"},
+    {"query": "my occupation", "expect": "pathao", "model_reply": "job work occupation profession employer"},
+    {"query": "amar priyo phol", "expect": "mango", "model_reply": "favourite fruit"},
+    {"query": "my upcoming trip", "expect": "dubai", "model_reply": "trip travel flight journey"},
+    {"query": "who owns my flat", "expect": "karim", "model_reply": "landlord owner flat apartment rent"},
+    {"query": "pet's name", "expect": "bruno", "model_reply": "pet dog cat named"},
+    {"query": "my medicine", "expect": "metformin", "model_reply": "medicine medication pill tablet take"},
+    {"query": "my blood group", "expect": "", "model_reply": "blood group bloodtype"},
+    {"query": "passport number", "expect": "", "model_reply": "passport travel document id"},
+    {"query": "gym schedule", "expect": "", "model_reply": "NONE"}
+  ]
+}

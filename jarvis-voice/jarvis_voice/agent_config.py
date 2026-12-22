@@ -131,6 +131,13 @@ class AgentConfig:
     blind: bool = False
     # Roamies plan R10: the ladder rungs (index into `ladder`) whose brain cannot see; switching to one goes blind.
     blind_rungs: tuple[int, ...] = ()
+    # Plan I15 (retry_effort.py): measure / raise the effort after a failed turn. None = neither.
+    retry_effort: Any = None
+    # Plan I15: the ladder rung of the brain the user marked as strong (plan I10). None = none.
+    strong_rung: int | None = None
+    # Intelligence plan I14 (recall_retry.py, settings.toml [agent] recall_retry): a typed turn's `recall`
+    # that finds nothing is searched once more in other words. False = as before.
+    recall_retry: bool = False
 
 
 # ── SDK ke process ka mahaul ─────────────────────────────────────────────────

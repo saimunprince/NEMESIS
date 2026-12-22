@@ -33,6 +33,7 @@ const KIND_KEYS: Record<string, MessageKey> = {
   visual: 'status.kind.visual',
   translation: 'status.kind.translation',
   memory_digest: 'status.kind.memory_digest',
+  recall_rephrase: 'status.kind.recall_rephrase',
 };
 
 /** The name of a kind of work; an unknown one is shown under "Other". */

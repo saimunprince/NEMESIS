@@ -109,9 +109,13 @@ function registerSystemHandlers() {
   // tasveer ke liye hamesha (chat box ka preview / stage-files); baqi qisam ke liye sirf
   // jab `anyType` na ho — classic Gemini Live un ka `data` seedha model ko bhejta hai.
   // `anyType` mein baqi files sirf apne raaste se jati hain, is liye parhi nahi jatin.
+  //
+  // `more` (plan I11, the chat box while the voice setting "attachedFiles" is on): tables, workbooks and
+  // slide decks too, and two more sound kinds — the engine reads them (jarvis_voice/attached.py).
   ipcMain.handle('pick-and-read-files', async (event, opts) => {
     const anyType = Boolean(opts && opts.anyType);
-    const multimodal = { name: 'Multimodal Files', extensions: ['jpg', 'png', 'jpeg', 'webp', 'pdf', 'doc', 'docx', 'txt', 'mp3', 'wav', 'mpeg'] };
+    const more = Boolean(opts && opts.more === true);
+    const multimodal = { name: 'Multimodal Files', extensions: ['jpg', 'png', 'jpeg', 'webp', 'pdf', 'doc', 'docx', 'txt', 'mp3', 'wav', 'mpeg', ...(more ? ['csv', 'tsv', 'xlsx', 'pptx', 'm4a', 'ogg'] : [])] };
     const options = {
       properties: ['openFile', 'multiSelections'],
       filters: anyType ? [{ name: 'All Files', extensions: ['*'] }] : [multimodal],
@@ -130,7 +134,8 @@ function registerSystemHandlers() {
         if (!stats.isFile() || stats.size > 50 * 1024 * 1024) continue;
 
         const mimeType = mime.lookup(filePath) || 'application/octet-stream';
-        const wantData = /^image\//i.test(mimeType) || !anyType;
+        // With `more` the engine opens every file by its path (a workbook or a recording is never read here).
+        const wantData = /^image\//i.test(mimeType) || (!anyType && !more);
         results.push({
           name: path.basename(filePath),
           data: wantData ? (await fs.promises.readFile(filePath)).toString('base64') : '',

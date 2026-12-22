@@ -158,6 +158,8 @@ class StreamMixin:
         self._notice_due = status in ("completed", "failed")
         logger.info(f"Agent: background job {status} ({len(self._jobs)} left)")
         await self._emit("job_end", {"id": message.task_id, "label": label, "status": status, "running": len(self._jobs)})
+        if getattr(self, "_effort_held", False):
+            self._effort_settle()  # plan I15: the usual brain back once no background work runs (agent_effort.py)
 
     # ── Baat-cheet ki lambai (app ka ring) aur compact ──────────────────────
 

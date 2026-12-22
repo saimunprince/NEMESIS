@@ -267,7 +267,7 @@ def build_agent_llm(settings: Settings, channel: AppChannel, bridge: ToolBridge 
     resume = bool(session) and saved_session(home, session)
     # Fallback ladder: a new session starts on the first brain that is not resting
     # (brain_ladder cooldowns from earlier failures in this engine).
-    from jarvis_voice import brain_ladder
+    from jarvis_voice import brain_ladder, retry_effort
 
     ladder = agent_ladder(settings, home)
     rung = brain_ladder.first_ready(ladder) if ladder else 0
@@ -355,6 +355,14 @@ def build_agent_llm(settings: Settings, channel: AppChannel, bridge: ToolBridge 
         images=_images(settings) if plan is None else None,
         # User-added MCP connectors (connectors.py): not in lean mode (the small window).
         connectors=list(getattr(settings, "connectors", []) or []) if plan is None else [],
+        # Plan I14 (recall_retry.py): a typed turn's empty memory search, once more in other words (off by default).
+        recall_retry=getattr(settings.agent_limits, "recall_retry", False) is True,
+        # Plan I15 (retry_effort.py): counts after a failed turn (on); raising the next attempt (off by default).
+        retry_effort=retry_effort.EffortSettings(
+            measure=getattr(settings.agent_limits, "retry_effort_measure", True) is True,
+            raise_on=getattr(settings.agent_limits, "retry_effort_raise", False) is True,
+        ),
+        strong_rung=retry_effort.strong_rung(settings, ladder),
     )
     # Background tasks route between the same brains (brain_ladder.route("background_task")).
     from jarvis_voice.tasks.runner import get_runner

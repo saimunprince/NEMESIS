@@ -14,6 +14,7 @@ import { SelfAwarenessGroup } from '../self/SelfAwarenessGroup';
 import { PicturesGroup } from '../images/PicturesGroup';
 import { CustomModelId, LiteModeGroup, LocalVisionControl, ModelUseGroups, suggestLite } from './ModelExtras';
 import { RoutingGroup } from './RoutingGroup';
+import { AttachedFilesGroup } from './AttachedFilesGroup';
 
 interface Props {
   ipc: IpcClient;
@@ -276,6 +277,8 @@ export function BrainSection({ ipc, voice, conversationLive }: Props) {
 
       {/* Plan I10: the strong brain and local meeting summaries, both off by default; each saves on its own. */}
       <RoutingGroup voice={voice} conversationLive={conversationLive} />
+      {/* Plan I11: sound files, tables, workbooks and slides from the chat box; off by default. */}
+      <AttachedFilesGroup voice={voice} conversationLive={conversationLive} />
       <ModelUseGroups ipc={ipc} voice={voice} conversationLive={conversationLive} />
 
       {/* Each saves on its own: meaning search over chosen folders, and lessons from failed steps. */}

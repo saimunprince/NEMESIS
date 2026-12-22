@@ -85,6 +85,9 @@ class RunsMixin:
         run, self._run = self._run, None
         if run is None:
             return
+        effort = getattr(self, "_effort_turn_over", None)
+        if effort is not None:
+            effort(run, status)  # plan I15: did this turn fail? (agent_effort.py)
         if status != "failed" and not (run.tool_calls or run.refused or run.held):
             return
         kind = (run.error_kind or run_kind(error_kind) or "unknown") if status == "failed" else ""

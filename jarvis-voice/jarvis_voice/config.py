@@ -254,6 +254,20 @@ class AgentLimits:
     # Workflows (tasks/workflow.py, desktop plan Phase 5): the brain's start_workflow / workflow_next /
     # workflow_report tools. Off by default; background tasks are unchanged either way.
     workflows: bool = False
+    # Plan I13 (tasks/runner.py): a token and a cost limit per background task, besides its rounds,
+    # minutes and tool calls. 0 = no limit (the default for both). First values, not measured.
+    task_token_limit: int = 0
+    task_cost_limit_usd: float = 0.0
+    # Plan I12 (tasks/research_check.py): the background researcher's result is checked against the
+    # pages the task opened, with deep research's quote check. Off by default.
+    research_check: bool = False
+    # Plan I14 (recall_retry.py): a typed turn's memory search that finds nothing is tried once more with
+    # other words from one small model call on the brain's own route. Off by default (measure first).
+    recall_retry: bool = False
+    # Plan I15 (retry_effort.py): count (no content) when a line retries a failed turn; and, off by
+    # default, run that one turn on the strong brain or one effort step higher (measure first).
+    retry_effort_measure: bool = True
+    retry_effort_raise: bool = False
 
 
 @dataclass
@@ -636,6 +650,9 @@ class AppConfig:
     # Plan I10: a meeting summary is written by the user's local brain first (route "summary").
     # Only on an explicit `summary_local: true`; off = the usual brain, as before.
     summary_local: bool = False
+    # Plan I11 (attached.py): sound files, tables, workbooks and slides attached in the chat box are read
+    # (read_attached_file) and an attached PDF goes to a Gemini brain itself. Only on `attached_files: true`.
+    attached_files: bool = False
     # Where listening and speaking run (SPEECH_MODES). Missing (older app) = cloud, as before.
     speech: str = "cloud"
     # Offline ears model (OFFLINE_EARS): base (fast, default) or small (more accurate, slower).
@@ -1160,6 +1177,7 @@ def _parse_app_config(payload: Any) -> AppConfig:
         strong_brain=_strong_brain(payload.get("strong_brain"), brain, fallback) if mode == "custom" else "",
         # Only an explicit `true`, and only with the user's own brains (Jarvis Cloud has no ladder).
         summary_local=mode == "custom" and payload.get("summary_local") is True,
+        attached_files=payload.get("attached_files") is True,  # plan I11: only an explicit `true`
         speech=speech,
         offline_ears=_text(payload.get("offline_ears"), 10).lower() if _text(payload.get("offline_ears"), 10).lower() in OFFLINE_EARS else "base",
         # Unknown codes are dropped quietly (an older engine list must never stop a session).
@@ -1275,6 +1293,10 @@ def _with_app_config(settings: Settings, app: AppConfig) -> Settings:
     settings.notes = app.notes if app.notes is not None else notes.OFF
     # The notes guard (read-only folders, the write folder) follows the last config the app sent.
     notes.configure(settings.notes, settings.brain)
+    from jarvis_voice import attached
+
+    # Plan I11: the chat box's sound files, tables, workbooks and slides follow the last config the app sent.
+    attached.set_active(app.attached_files)
     return _with_life(settings)
 
 
