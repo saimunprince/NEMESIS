@@ -447,7 +447,10 @@ function loadPage(win, query, label) {
   win.loadURL(pageUrl(query || '')).catch((err) => console.warn(`[Main] ${label || 'page'} load failed:`, err?.message || err));
 }
 
-const HIDE_TITLE_BAR = process.platform === 'win32' || process.platform === 'linux';
+// The frame per system (platform/window-chrome.js, UI-10): Windows and Linux hide the title bar
+// and the overlay puts the window buttons on the right; macOS uses hiddenInset with the traffic
+// lights on the left.
+const WINDOW_CHROME = require('./platform/window-chrome').windowChrome();
 
 function createMainWindow() {
   // Smoke runs can ask for a window size (AXE_SMOKE_SIZE=1872x1080) to check a layout at that size.
@@ -465,8 +468,7 @@ function createMainWindow() {
     autoHideMenuBar: true,
     title: APP_NAME,
     // Windows and Linux: no system title bar, the page draws the top strip and the overlay gives the window buttons.
-    titleBarStyle: HIDE_TITLE_BAR ? 'hidden' : 'default',
-    titleBarOverlay: HIDE_TITLE_BAR ? { color: '#00000000', symbolColor: '#8c8c8c', height: 32 } : undefined,
+    ...WINDOW_CHROME.windowOptions,
     webPreferences: baseWebPreferences(),
   });
   win.once('ready-to-show', () => { if (!quiet.launch) win.show(); });
@@ -1287,7 +1289,8 @@ function registerMainHandlers() {
   handle('app-config:get', () => services.appConfig.forPage());
   // The page's code reads a few of these values while it loads, before any invoke can answer.
   ipcMain.on('app-config:sync', (event) => {
-    try { const language = readLanguage(); event.returnValue = { ...services.appConfig.forPage(), language, languageRule: LANGUAGE_RULES[language], assistantName: assistantName().get() }; } catch { event.returnValue = {}; }
+    // os and windowControls: which system's words the page uses and which side the window buttons take (i18n/system.ts).
+    try { const language = readLanguage(); event.returnValue = { ...services.appConfig.forPage(), language, languageRule: LANGUAGE_RULES[language], assistantName: assistantName().get(), os: require('./platform').current().os, windowControls: WINDOW_CHROME.controls }; } catch { event.returnValue = {}; }
   });
   handle('language:get', () => ({ mode: readLanguage() }));
   // Plan R9: the assistant's name (services/assistant-name.js). A new name reloads the page, like a new language.
@@ -2244,9 +2247,10 @@ function startReminderWatch(userDataDir, { isHeld = () => false } = {}) {
   } catch (err) {
     console.warn('[ReminderWatch] could not start:', err?.message || err);
   }
-  // Reminders that fire while Jarvis is closed: Windows scheduled tasks under \Jarvis\.
-  // Only the installed app registers them (dev and smoke runs never touch Task Scheduler).
-  if ((process.platform === 'win32' || process.platform === 'linux') && app.isPackaged && !SMOKE) {
+  // Reminders that fire while Jarvis is closed: Windows scheduled tasks under \Jarvis\, systemd user
+  // timers on Linux, launchd user agents on macOS (platform/reminders.js).
+  // Only the installed app registers them (dev and smoke runs never touch the system scheduler).
+  if (require('./platform/reminders').schedulerKind() && app.isPackaged && !SMOKE) {
     try {
       services.osReminders = createOsReminders({
         readReminders: () => readVoiceReminders(),
@@ -2340,24 +2344,30 @@ async function shutdownServices() {
 // ─── lifecycle ────────────────────────────────────────────────────────────────
 
 /**
- * Linux: a tray icon with Show / Quit. A Wayland app cannot pin the floating bar above other
- * windows or place it, so the bar may be hidden behind them; the tray is the way back to Jarvis
- * that is always there (GNOME needs the AppIndicator extension, which Ubuntu ships turned on).
+ * A tray (menu-bar) icon with Show / Quit where the platform layer says so (platform/tray.js).
+ * Linux: a Wayland app cannot pin the floating bar above other windows or place it, so the bar may
+ * be hidden behind them; the tray is the way back to Jarvis that is always there (GNOME needs the
+ * AppIndicator extension, which Ubuntu ships turned on). macOS: a menu-bar icon from a template
+ * image. Windows: none.
  */
-let linuxTray = null;
-function createLinuxTray() {
-  if (process.platform !== 'linux' || linuxTray) return;
+let appTray = null;
+function createTray() {
+  const plan = require('./platform/tray').trayPlan();
+  if (!plan || appTray) return;
   try {
     const { Tray, Menu, nativeImage } = require('electron');
-    const icon = nativeImage.createFromPath(APP_ICON).resize({ width: 22, height: 22 });
-    linuxTray = new Tray(icon);
-    linuxTray.setToolTip(named('Jarvis'));
-    linuxTray.setContextMenu(Menu.buildFromTemplate([
+    let icon = nativeImage.createFromPath(plan.file || APP_ICON);
+    if (plan.size) icon = icon.resize({ width: plan.size, height: plan.size });
+    if (plan.template) icon.setTemplateImage(true);
+    appTray = new Tray(icon);
+    appTray.setToolTip(named('Jarvis'));
+    appTray.setContextMenu(Menu.buildFromTemplate([
       { label: named('Show Jarvis'), click: () => revealMain() },
       { type: 'separator' },
       { label: 'Quit', click: () => app.quit() },
     ]));
-    linuxTray.on('click', () => revealMain());
+    appTray.on('click', () => revealMain());
+    if (!plan.probeHost) return;
     // Electron's tray shows only where a StatusNotifier host answers (GNOME: the AppIndicator
     // extension). Asked once; the answer reaches the capability list and the log.
     require('./platform/live').checkTrayHost().then((host) => {
@@ -2457,7 +2467,7 @@ app.whenReady().then(async () => {
     const ks = await keyStore.init(USER_DATA, { log: console, subdirs: ['identity'] });
     console.log(`[Main] key store: ${ks.ok ? `async, ${ks.loaded} file(s), encryption ${ks.available ? 'on' : 'OFF'}` : ks.reason}`);
   } catch (err) { console.warn('[Main] key store init:', err?.message || err); }
-  quiet.launch = !SMOKE && (isQuietLaunch(process.argv, { simulate: process.env.JARVIS_SIMULATE_STARTUP }) || Boolean(LAUNCH_REMINDER_ID));
+  quiet.launch = !SMOKE && (isQuietLaunch(process.argv, { simulate: process.env.JARVIS_SIMULATE_STARTUP, openedAtLogin: app.isPackaged && require('./platform/login-item').openedAtLogin({ app }) }) || Boolean(LAUNCH_REMINDER_ID));
 
   // Not awaited: the hardware lookup can take seconds and the window does not need it.
   getMachineId({ userDataDir: USER_DATA, si: () => require('systeminformation') }).then((id) => { machineId = id; }).catch((err) => console.warn('[Main] machine id:', err?.message));
@@ -2498,7 +2508,7 @@ app.whenReady().then(async () => {
 
   await startStaticServer();
   mainWindow = createMainWindow();
-  if (!SMOKE) createLinuxTray();
+  if (!SMOKE) createTray();
   attachWindowToServices(mainWindow);
   // Quiet start (Start with Windows / a reminder): the main window stays hidden and the floating
   // Jarvis is its face (services/desktop-presence.js, "Background"); closing the floating does not quit.

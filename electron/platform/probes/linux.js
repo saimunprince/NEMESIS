@@ -254,7 +254,7 @@ async function probeSecretService(f) {
 const TRAY_WATCHER = 'org.kde.StatusNotifierWatcher';
 
 /**
- * Whether a StatusNotifier host is there to show the tray icon (main.js createLinuxTray): Electron's
+ * Whether a StatusNotifier host is there to show the tray icon (main.js createTray): Electron's
  * Linux tray is a StatusNotifierItem, and it shows only where org.kde.StatusNotifierWatcher owns its
  * name on the session bus (KDE, most wlroots bars with a tray module, GNOME only with the AppIndicator
  * extension switched on). Read-only: NameHasOwner.

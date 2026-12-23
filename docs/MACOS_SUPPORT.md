@@ -8,6 +8,8 @@ The honest state of JARVIS on macOS, what blocks it, the native APIs proposed fo
 
 Linux on Arch comes first in the owner's plan. macOS work starts after it, except for the items in section 7 that cost nothing to do alongside.
 
+> **Update, 23 December 2026 (macOS port, steps 8 and 9).** Target: Apple Silicon only, macOS 13+ for the app, macOS 14+ for the voice engine. Desktop integration and packaging code was written and unit-tested on Windows with fakes; **nothing was run, built or signed on a Mac**. What changed is marked "23 Dec" in sections 2, 3, 6 and 7.
+
 ## 1. What exists today
 
 | Area | Where | State |
@@ -25,7 +27,7 @@ Linux on Arch comes first in the owner's plan. macOS work starts after it, excep
 | Wheel check | `tools/mac-resolve-check.js` | `uv pip compile --only-binary :all: --python-platform aarch64-apple-darwin` (and x86_64) per pinned list; run on Windows 23 Dec 2026 (section 5) |
 | Chromium path for the browser manager | `platform-utils.js` | `chrome-mac-arm64`, `chrome-mac-x64` candidates |
 
-Features that are honest stubs on macOS (they report "unsupported"): Start at sign-in, Face Lock, push-to-talk shortcut, media control, notification reader, closed-app reminders, living wallpaper.
+Features that are honest stubs on macOS (they report "unsupported"): Face Lock, push-to-talk shortcut, media control, notification reader, living wallpaper. Start at sign-in and closed-app reminders have macOS code since 23 Dec (section 3), never run.
 
 Tests: no test exercises a `darwin` branch on a real Mac. On macOS the Linux-launcher tests and one POSIX safety test skip, so macOS has almost no platform test of its own (PY-26, CI-05). There is a macOS CI workflow since 23 Dec 2026, started by hand only and not yet run (CI-01).
 
@@ -40,12 +42,12 @@ In the order they are met.
 | 3 | The `onnxruntime` and `av` wheels for Apple Silicon are tagged for macOS 14, so the voice engine needs macOS 14 or newer (re-checked 23 Dec 2026 with `tools/mac-resolve-check.js`); setup stops below 14 with that sentence | Apple Silicon | PY-05 |
 | 4 | The wake word has no microphone path without compiling PyAudio against PortAudio (`brew install portaudio`); there is no fallback as on Linux | both | PY-17 |
 | 5 | Partly addressed in code (23 Dec 2026, not run on a Mac): the permissions are read, can be asked for from Settings, and a screenshot without Screen Recording or a quick key / gesture control without Accessibility answers `PERMISSION_DENIED` instead of a fake success. Still open: a packaged app without the microphone or camera usage strings is terminated by the system on first use (usage strings and entitlements are packaging work, PKG-12) | both | EL-13, EL-06, EL-11, PKG-12 |
-| 6 | No package can be built: no `mac:` target, `pnpm dist` is `--win nsis`, `tools/prepare-dist.js` needs `python.exe` and `robocopy`, the largest icon is 256 px and there is no `.icns` | both | PKG-01, PKG-02, PKG-05 |
-| 7 | A packaged app could not start its engines: the venvs point at the build machine by absolute symlink, the read-only fallback is Windows-only, and writing inside a signed `.app` breaks its signature | both | EL-02, PY-03, PKG-03 |
+| 6 | Code done, never built (23 Dec 2026). `pnpm dist:mac` builds a dmg for Apple Silicon (`tools/build-mac.js`, refuses Intel); `tools/prepare-dist.js` copies the interpreter with `fs.cpSync` (links kept) and checks `bin/python3`, no `python.exe` or `robocopy` off Windows; `build/icon.icns` 16 to 1024 px from the 1254 px source (`tools/make-logo.py --mac`) | both | PKG-01, PKG-02, PKG-05 |
+| 7 | Code done, never run (23 Dec 2026). The shipped venvs' `bin/python*` links are left out; a stand-in venv under `~/Library/Application Support/jarvis/runtimes` points at the bundled interpreter and the shipped site-packages; nothing in a `.app` is rewritten (`pyvenv.cfg` is not touched there); every Python the app starts writes `.pyc` to `~/Library/Caches/jarvis/pycache` (the voice engine its own prefix, or none with the shipped bytecode) | both | EL-02, PY-03, PKG-03 |
 | 8 | Signing and notarization: every Mach-O inside the bundle (the Python interpreter, every `.so` and `.dylib` in the runtimes, the Claude CLI binary) must be signed, or library validation disabled; notarization rejects unsigned binaries. An Apple Developer ID is needed | both | PKG-12 |
 | 9 | The runtimes and `node_modules` must be built on a Mac of the target CPU; they cannot be copied from Windows or between CPUs | both | PKG-04, NAT-05 |
 
-Minimum system: macOS 13 Ventura for the app itself (Electron 44 removed macOS 12); macOS 14 for the voice engine on Apple Silicon.
+Minimum system: macOS 13 Ventura for the app itself (Electron 44 removed macOS 12; `mac.minimumSystemVersion: "13.0"` since 23 Dec); macOS 14 for the voice engine on Apple Silicon. On macOS 13 the engine is refused with that sentence (`electron/platform/engine-support.js`, read by `voice-runtime.js`), never left to fail on import.
 
 ## 3. Proposed native APIs per capability
 
@@ -68,20 +70,20 @@ From the adapter contracts in the audits, merged in [PLATFORM_ARCHITECTURE.md](P
 | Pointer position | none in Python (pyautogui left with the sidecar) | `CGEventGetLocation` |
 | Mouse and keyboard | robotjs over Quartz (`CGEventPost`) | same, gated on the Accessibility check; Unicode text through `CGEventKeyboardSetUnicodeString` |
 | Clipboard | Electron clipboard | same |
-| System audio for meeting notes | not captured: microphone only, silently | undecided between a ScreenCaptureKit helper (macOS 13+), `desktopCapturer` audio on macOS 14.2+ with `NSAudioCaptureUsageDescription`, and a virtual device (BlackHole); the audits disagree on which Electron supports (audit section 2.2) |
+| System audio for meeting notes | 23 Dec: microphone only, **with the reason shown** on the meeting page; the app no longer asks `desktopCapturer` for sources on macOS (`electron/platform/system-sound.js` route `none`) | Electron 45's own API notes say loopback audio is "currently only supported on Windows" (`electron.d.ts`, `Streams.audio`), which settles audit section 2.2 for this Electron. Left: a ScreenCaptureKit helper (macOS 13+) or a virtual device (BlackHole) the user installs |
 | Microphone for the wake word | PyAudio only (needs a compiler) | `sounddevice`, whose macOS wheels bundle PortAudio |
 | Mic-in-call and busy signals | none | CoreAudio `kAudioDevicePropertyDeviceIsRunningSomewhere` (says "in use", not by which app; the app name needs a small Swift helper), `pmset -g assertions`, `NSWorkspace` |
 | Shell | `/bin/sh` through `child_process.exec` | `zsh -lc` or `bash -lc`, exit-based result, process-group kill (EL-15) |
 | Connector environment | PATH of a Finder-launched app: `/usr/bin:/bin:/usr/sbin:/sbin` | resolve the login-shell PATH once (EL-16) |
 | Python launch | venv symlink (breaks when packaged) | the bundled interpreter with the runtime's site-packages; nothing written inside the bundle; all binaries signed |
-| Start at sign-in | stub | `app.setLoginItemSettings` / `getLoginItemSettings` (macOS 13+; the status fields differ from Windows) |
-| Reminders while closed | stub | a `launchd` agent in `~/Library/LaunchAgents` |
+| Start at sign-in | 23 Dec: `app.setLoginItemSettings` / `getLoginItemSettings` (SMAppService main app) through `electron/platform/adapters/macos/login-item.js`; `requires-approval` is shown with the System Settings > General > Login Items step; `wasOpenedAtLogin` makes it a quiet start | same; to be seen on a Mac, also with an unsigned build |
+| Reminders while closed | 23 Dec: one launchd agent per reminder in `~/Library/LaunchAgents` (`com.jarvis.desktop.reminder-<id>.plist`, `StartCalendarInterval`, `launchctl bootstrap` / `bootout` in `gui/<uid>`), user level only (`electron/platform/adapters/macos/launchd-reminders.js`) | same |
 | Media control | stub | AppleScript per player, or stay unsupported |
 | Read other apps' notifications | stub | none: macOS has no public API. Stays "Unsupported by platform" |
-| Tray | none on any OS | Electron `Tray` |
+| Tray | 23 Dec: a menu-bar icon with Show / Quit from a template image (`electron/assets/trayTemplate.png`, `@2x`), `electron/platform/tray.js` | same |
 | Floating overlay | expected to work (`forward`, level, all workspaces) | same; check full-screen spaces |
 | Living wallpaper, full-screen detection | stub | needs a native desktop-level window; `CGWindowListCopyWindowInfo` helper for full-screen state. The audit suggests leaving the wallpaper Windows-only |
-| Window chrome | system title bar plus an empty 146 px gap in the page | `titleBarStyle: 'hiddenInset'`, padding on the left for the traffic lights (UI-10) |
+| Window chrome | 23 Dec: `titleBarStyle: 'hiddenInset'`, traffic lights at (14, 16) in the 46 px top strip, the page keeps 78 px on the left instead of 146 px on the right (`electron/platform/window-chrome.js`, `html[data-window-controls]`) | same (UI-10) |
 | Paths | `~/Library/Application Support/jarvis`, and `…/Jarvis` for memory and faces (the same folder on a case-insensitive volume) | one root from one `paths` module (EL-23) |
 
 ## 4. Permissions
@@ -151,7 +153,7 @@ A wheel for every pin is not an install: nothing was installed or run on a Mac. 
 - **File policy** has only `~/Library` as a deny root; the Linux list is longer (matrix row "File tools and file policy").
 - **Retina and second displays**: points against pixels on Retina and more than one display are unproven on macOS (PY-15). The sidecar's main-display-only pyautogui went with the sidecar (22 Dec 2026).
 - **`TESSDATA_PREFIX`**: the sidecar set it to the executable's folder, wrong for Homebrew (PY-16); moot since the sidecar was removed (22 Dec 2026). Checked again 23 Dec 2026: no file in the repository sets it; the engine's OCR runs `tesseract` from PATH and leaves the variable to Tesseract. Nothing to fix.
-- **Wording**: 302 strings say "PC"; shortcut labels say "Ctrl + K" although Cmd + K works (UI-01, UI-09).
+- **Wording**: 302 strings say "PC". Since 23 Dec the page knows the system from the main process (`window.jarvisConfig.os`, `src/renderer/i18n/system.ts`, the page's one platform helper) and macOS has its own lines (`MAC_SYSTEM` in `src/renderer/i18n/otherSystems.ts`, English and Bangla): "⌘ + K" for the launcher and "⌘ + Option + G" for the gesture stop key (both accept Command), "Control + Option + Esc" for the emergency stop (a Control binding), Finder and the Trash, System Settings > Privacy & Security, Login Items, and the meeting page's microphone-only reason. Shortcut labels built from an accelerator use the Mac key names (`keysLabel`). The "PC" lines are not changed (UI-01, UI-09, UI-11).
 - **Firewall prompt** for the phone remote's LAN server.
 - **Tests on hosted macOS runners**: the computer suite no longer imports pyautogui (removed 22 Dec 2026); its Win32 tests skip off Windows. Not yet run on a hosted macOS runner (CI-05).
 
@@ -164,8 +166,8 @@ A wheel for every pin is not an install: nothing was installed or run on a Mac. 
 5. **The permissions adapter and the capability service** for macOS: status, request, the state shown in Settings, and honest `PERMISSION_DENIED` results in place of the three fake-success cases (EL-13, EL-06, EL-11). *Built 23 Dec 2026 (section 4), tested with fakes only; the prompts themselves need a Mac (step 4).*
 6. **Core adapters**: screen capture, input, window list, the wake-word microphone through `sounddevice` (PY-17), the POSIX shell runner and login-shell PATH (EL-15, EL-16).
 7. **Screen control**: screen layout and Retina coordinates (PY-15), the AX element tree (PY-19), private windows (PY-13), the stop key (PY-14), the voice brain's screen tools (PY-06).
-8. **Desktop integration**: Start at sign-in (PKG-08, EL-22), tray, window chrome (UI-10), per-OS wording (UI-01, UI-09, UI-11), closed-app reminders through launchd (EL-21), meeting-notes system audio once the route is chosen (EL-07, UI-08).
-9. **Packaging**: icons (PKG-05), cross-platform `prepare-dist` and the Python launch that never writes into the bundle (PKG-02, PKG-03), the `mac:` target with usage strings and entitlements (PKG-01, PKG-12), signing every binary, notarization, a dmg per CPU.
+8. **Desktop integration** (code 23 Dec, never run on a Mac): Start at sign-in (PKG-08, EL-22), menu-bar icon, window chrome (UI-10), per-OS wording through `i18n/system.ts` (UI-01, UI-09, UI-11), closed-app reminders through launchd (EL-21), meeting-notes system audio: route chosen as "microphone only, with the reason", since Electron 45 records system sound on Windows only (EL-07, UI-08). Left: a ScreenCaptureKit helper if the others' voice is wanted on a Mac; the "PC" wording.
+9. **Packaging** (code 23 Dec, never built): `build/icon.icns` (PKG-05), `prepare-dist` without Windows tools (PKG-02), the Python launch that never writes into the bundle (PKG-03), the `mac:` target (dmg, arm64, macOS 13) with usage strings (microphone, camera, Apple Events, audio capture, local network), hardened runtime and entitlements (PKG-01, PKG-12), `pnpm dist:mac`. Signing and notarisation read only environment variables (`CSC_LINK` / `CSC_KEY_PASSWORD` or `CSC_NAME`; `APPLE_ID` + `APPLE_APP_SPECIFIC_PASSWORD` + `APPLE_TEAM_ID`, or the API key trio, or `APPLE_KEYCHAIN_PROFILE`); without a certificate `tools/build-mac.js` makes an ad-hoc signed build without hardened runtime or notarisation and prints "UNSIGNED build". Left: whether every Mach-O in the Python runtimes and the Claude CLI binary is signed by electron-builder and passes notarisation, and whether `allow-unsigned-executable-memory` is needed, can only be seen on a Mac with a Developer ID.
 10. **A packaged run on a clean Mac**, then the benchmark task list, before any cell in the matrix moves to "Verified".
 
 Steps 2 and 3 can run alongside the Linux work. The rest needs a real Mac.

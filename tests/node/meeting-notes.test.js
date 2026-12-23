@@ -221,6 +221,18 @@ test('Linux: the PC sound source runs for the length of the recording, and no sc
   assert.equal(sound.on, 0);
 });
 
+test('macOS: no system sound route, so nothing is asked (no Screen Recording prompt) and the page records the microphone only', async () => {
+  const sound = { on: 0, start() { this.on += 1; return false; }, stop() { this.on = 0; } };
+  const { notes } = make({ opts: { platform: 'darwin', systemSound: sound } });
+  let asked = 0;
+  const capturer = { getSources: async () => { asked += 1; return [{ id: 'screen:0' }]; } };
+  const id = notes.start({}).session.id;
+  const answer = await new Promise((resolve) => notes.displayMedia({ frame: { url: 'app://jarvis/index.html' } }, resolve, { isOwnUrl: () => true, desktopCapturer: capturer }));
+  assert.deepEqual(answer, {});
+  assert.equal(asked, 0);
+  await notes.stop({ id });
+});
+
 test('Linux system sound: one pw-loopback child, named for the page, killed on stop; nothing off Linux', () => {
   const { createSystemSound, SOURCE_LABEL } = require('../../electron/services/linux-system-sound');
   const made = [];

@@ -6,7 +6,8 @@ import { enGeo } from './en-geo';
 import { bnGeo } from './bn-geo';
 import { enBrowser } from './en-browser';
 import { bnBrowser } from './bn-browser';
-import { OTHER_SYSTEM, onWindows } from './otherSystems';
+import { LINUX_SYSTEM, MAC_SYSTEM, OTHER_SYSTEM } from './otherSystems';
+import { setSystemKind, systemKind } from './system';
 import { withName } from './name';
 
 export { assistantName } from './name';
@@ -43,11 +44,19 @@ declare global {
 let current: UiLanguage = uiLanguageFor(typeof window !== 'undefined' ? window.jarvisConfig?.language : undefined);
 if (typeof document !== 'undefined') document.documentElement.lang = current;
 
-// Linux and macOS: lines that name Windows have their own wording (otherSystems.ts).
-let windowsWords = onWindows();
-/** Tests: say which system's words to use. */
-export function setWindowsWords(on: boolean): void {
-  windowsWords = on;
+// Linux and macOS: lines that name Windows have their own wording (otherSystems.ts); which system
+// this is comes from i18n/system.ts, the page's one platform helper.
+/** Tests: Windows words, or another system's (Linux unless a system is named). */
+export function setWindowsWords(on: boolean, other: 'linux' | 'macos' = 'linux'): void {
+  setSystemKind(on ? 'windows' : other);
+}
+
+/** The line for this system, when it has its own: macOS, then Linux, then the shared non-Windows table. */
+function systemLine(key: MessageKey): string | undefined {
+  const sys = systemKind();
+  if (sys === 'windows') return undefined;
+  const own = sys === 'macos' ? MAC_SYSTEM[current]?.[key] : LINUX_SYSTEM[current]?.[key];
+  return own ?? OTHER_SYSTEM[current]?.[key];
 }
 
 export function language(): UiLanguage {
@@ -109,7 +118,7 @@ export function fillVars(text: string, vars: Record<string, string | number>): s
 
 /** Look up a string and fill `{name}` placeholders. Unknown placeholders stay as they are. */
 export function t(key: MessageKey, vars?: Record<string, string | number>): string {
-  const text = withName((windowsWords ? undefined : OTHER_SYSTEM[current]?.[key]) ?? TABLES[current][key] ?? english[key] ?? key);
+  const text = withName(systemLine(key) ?? TABLES[current][key] ?? english[key] ?? key);
   if (!vars) return text;
   return fillVars(text, vars);
 }

@@ -25,6 +25,8 @@
  */
 const fs = require('fs');
 const path = require('path');
+const { osName } = require('../platform');
+const { systemSoundRoute } = require('../platform/system-sound');
 
 const MAX_PIECE_B64 = Math.ceil((60 * 48000 * 2 * 4) / 3) + 16;
 const RATES = [16000, 24000, 48000];
@@ -490,9 +492,10 @@ function createMeetingNotes({
       callback({});
       return;
     }
-    // Linux has no loopback capture, and asking for sources on Wayland opens the screen picker: the page
-    // takes the PC's sound from the named source instead.
-    if (platform === 'linux') { session.armedUntil = 0; callback({}); return; }
+    // Only Windows has loopback capture (platform/system-sound.js). Linux: asking for sources on Wayland
+    // opens the screen picker, and the page takes the PC's sound from the named source instead. macOS:
+    // no route yet, and asking for sources would raise the Screen Recording prompt for no sound.
+    if (systemSoundRoute({ os: osName(platform) }).route !== 'loopback') { session.armedUntil = 0; callback({}); return; }
     session.armedUntil = 0; // one capture per click
     desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 0, height: 0 } })
       .then((sources) => {

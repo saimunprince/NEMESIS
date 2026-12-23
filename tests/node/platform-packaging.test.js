@@ -78,15 +78,26 @@ test('Arch desktop entry matches the packaged window class', () => {
   assert.match(entry, /^Icon=jarvis$/m);
 });
 
-test('macOS: dmg and zip for arm64 and x64, hardened runtime, usage strings for every prompt', () => {
+test('macOS: a dmg for Apple Silicon only, hardened runtime, the .icns icon, usage strings for every prompt', () => {
   const targets = builder.mac.target.map((t) => `${t.target}:${t.arch.join(',')}`);
-  assert.deepEqual(targets, ['dmg:arm64,x64', 'zip:arm64,x64']);
+  assert.deepEqual(targets, ['dmg:arm64']);
   assert.equal(builder.mac.hardenedRuntime, true);
-  // Repair R-03: the bundled voice runtime has only macOS 14 wheels on Apple Silicon (av, onnxruntime).
-  assert.equal(builder.mac.minimumSystemVersion, '14.0');
-  for (const k of ['NSMicrophoneUsageDescription', 'NSCameraUsageDescription', 'NSAppleEventsUsageDescription', 'NSAudioCaptureUsageDescription']) {
+  // The app runs on macOS 13 (Electron 45). Repair R-03 still holds for the voice engine (av and
+  // onnxruntime have only macOS 14 wheels): on 13 it is refused with the reason instead
+  // (electron/platform/engine-support.js; tests/node/macos-desktop.test.js).
+  assert.equal(builder.mac.minimumSystemVersion, '13.0');
+  assert.match(fs.readFileSync(path.join(ROOT, 'electron', 'services', 'voice-runtime.js'), 'utf8'), /voiceEngineBlock\(\)/);
+  for (const k of ['NSMicrophoneUsageDescription', 'NSCameraUsageDescription', 'NSAppleEventsUsageDescription', 'NSAudioCaptureUsageDescription', 'NSLocalNetworkUsageDescription']) {
     assert.ok(String(builder.mac.extendInfo[k] || '').length > 20, k);
   }
+  // PKG-05: an .icns with a 1024 px picture (ic10 or ic14), not the 256 px PNG.
+  assert.equal(builder.mac.icon, 'build/icon.icns');
+  const icns = fs.readFileSync(path.join(ROOT, builder.mac.icon));
+  assert.equal(icns.subarray(0, 4).toString('latin1'), 'icns');
+  assert.equal(icns.readUInt32BE(4), icns.length);
+  const types = [];
+  for (let at = 8; at + 8 <= icns.length; at += icns.readUInt32BE(at + 4)) types.push(icns.subarray(at, at + 4).toString('latin1'));
+  assert.ok(types.includes('ic10') || types.includes('ic14'), `1024 px entry in ${types.join(',')}`);
 });
 
 test('macOS signing and notarisation: settings only, every credential from the environment', () => {
@@ -123,24 +134,45 @@ test('the package scripts: dist:arch builds the pacman target, dist:mac the mac 
 
 // Repair R-01 (independent check, 19 Dec 2026): `electron-builder --mac` built both CPUs from one
 // Mac, putting this Mac's Python runtimes and native modules into the other CPU's package.
-const { builderArgs } = require('../../tools/build-mac');
+const { builderArgs, signingPlan } = require('../../tools/build-mac');
 const { describe: describePc } = require('../../electron/platform');
 
-test('dist:mac builds only this Mac\'s CPU, and refuses the other one', () => {
+test('dist:mac builds the Apple Silicon dmg only, and refuses an Intel Mac with the reason', () => {
   const arm = describePc({ platform: 'darwin', arch: 'arm64', env: {} });
   const intel = describePc({ platform: 'darwin', arch: 'x64', env: {} });
-  assert.deepEqual(builderArgs(arm).args, ['--mac', 'dmg:arm64', 'zip:arm64', '--config', 'electron-builder.yml']);
-  assert.deepEqual(builderArgs(intel).args, ['--mac', 'dmg:x64', 'zip:x64', '--config', 'electron-builder.yml']);
-  assert.deepEqual(builderArgs(arm, ['--arm64', '--publish', 'never']).args.slice(3), ['--config', 'electron-builder.yml', '--publish', 'never'], 'the same CPU flag is dropped, the rest passed on');
-  for (const flag of ['--x64', '--universal']) assert.match(builderArgs(arm, [flag]).error, /Mac of that CPU/, flag);
-  assert.match(builderArgs(intel, ['--arm64']).error, /Mac of that CPU/);
+  assert.deepEqual(builderArgs(arm).args, ['--mac', 'dmg:arm64', '--config', 'electron-builder.yml']);
+  assert.match(builderArgs(intel).error, /Apple Silicon only.*PY-05/);
+  assert.deepEqual(builderArgs(arm, ['--arm64', '--publish', 'never']).args.slice(2), ['--config', 'electron-builder.yml', '--publish', 'never'], 'the same CPU flag is dropped, the rest passed on');
+  for (const flag of ['--x64', '--universal']) assert.match(builderArgs(arm, [flag]).error, /Only Apple Silicon/, flag);
   assert.match(builderArgs(arm, ['dmg:x64']).error, /set by this script/);
+  assert.match(builderArgs(arm, ['zip:arm64']).error, /set by this script/);
   assert.match(builderArgs(describePc({ platform: 'linux', arch: 'x64', env: {} })).error, /on a Mac only/);
   assert.match(builderArgs(describePc({ platform: 'win32', arch: 'x64', env: {} })).error, /on a Mac only/);
-  assert.match(builderArgs(describePc({ platform: 'darwin', arch: 'ia32', env: {} })).error, /only arm64 and x64/);
+  assert.match(builderArgs(describePc({ platform: 'darwin', arch: 'ia32', env: {} })).error, /only arm64 is packaged/);
 });
 
-test('electron-builder 26.18.0 itself: named targets build one CPU, a bare --arm64 still builds both', () => {
+test('dist:mac signing: from environment variables only; without them an ad-hoc, unsigned build that says so', () => {
+  const none = signingPlan({});
+  assert.equal(none.signed, false);
+  assert.equal(none.notarized, false);
+  assert.deepEqual(none.args, ['-c.mac.identity=-', '-c.mac.hardenedRuntime=false', '-c.mac.notarize=false']);
+  assert.deepEqual(none.env, { CSC_IDENTITY_AUTO_DISCOVERY: 'false' }, 'a certificate in the keychain is not picked up silently');
+  assert.match(none.notes.join(' '), /UNSIGNED build/);
+  const blank = signingPlan({ CSC_LINK: '  ', CSC_NAME: '' });
+  assert.equal(blank.signed, false, 'an empty variable is not a certificate');
+  const signedOnly = signingPlan({ CSC_LINK: '/secure/cert.p12', CSC_KEY_PASSWORD: 'x' });
+  assert.deepEqual([signedOnly.signed, signedOnly.notarized, signedOnly.args], [true, false, ['-c.mac.notarize=false']]);
+  assert.match(signedOnly.notes.join(' '), /NOT notarised/);
+  assert.equal(signingPlan({ CSC_NAME: 'Developer ID Application: X', APPLE_ID: 'a', APPLE_APP_SPECIFIC_PASSWORD: 'b' }).notarized, false, 'the team id is needed too');
+  for (const creds of [{ APPLE_ID: 'a', APPLE_APP_SPECIFIC_PASSWORD: 'b', APPLE_TEAM_ID: 'c' }, { APPLE_API_KEY: 'k', APPLE_API_KEY_ID: 'i', APPLE_API_ISSUER: 's' }, { APPLE_KEYCHAIN_PROFILE: 'p' }]) {
+    const p = signingPlan({ CSC_NAME: 'Developer ID Application: X', ...creds });
+    assert.deepEqual([p.signed, p.notarized, p.args], [true, true, []]);
+  }
+  const src = fs.readFileSync(path.join(ROOT, 'tools', 'build-mac.js'), 'utf8');
+  assert.doesNotMatch(src, /CSC_KEY_PASSWORD\s*[:=]\s*['"]/, 'no secret in the script');
+});
+
+test('electron-builder 26.18.0 itself: the named target builds arm64 only', () => {
   // Runs electron-builder's own CLI parsing and target selection with this repository's mac.target;
   // nothing is built. If an upgrade changes this, the reason for tools/build-mac.js is to be checked again.
   const eb = path.dirname(require.resolve('electron-builder/package.json'));
@@ -153,11 +185,13 @@ test('electron-builder 26.18.0 itself: named targets build one CPU, a bare --arm
     const map = computeArchToTargetNamesMap(raw, { platformSpecificBuildOptions: { target: builder.mac.target } }, Platform.MAC);
     return [...map.keys()].map((a) => Arch[a]).sort();
   };
-  assert.deepEqual(archsFor({ mac: [], arm64: true }), ['arm64', 'x64'], 'why a bare arch flag is not enough');
+  // With both CPUs listed, a bare --arm64 built both (the reason tools/build-mac.js names its target).
+  const both = [{ target: 'dmg', arch: ['arm64', 'x64'] }];
+  const raw = normalizeOptions({ mac: [], arm64: true }).targets.get(Platform.MAC);
+  assert.deepEqual([...computeArchToTargetNamesMap(raw, { platformSpecificBuildOptions: { target: both } }, Platform.MAC).keys()].map((a) => Arch[a]).sort(), ['arm64', 'x64'], 'why a bare arch flag is not enough');
   const arm = builderArgs(describePc({ platform: 'darwin', arch: 'arm64', env: {} })).args;
-  assert.deepEqual(archsFor({ mac: arm.slice(1, 3) }), ['arm64']);
-  const intel = builderArgs(describePc({ platform: 'darwin', arch: 'x64', env: {} })).args;
-  assert.deepEqual(archsFor({ mac: intel.slice(1, 3) }), ['x64']);
+  assert.deepEqual(archsFor({ mac: arm.slice(1, 2) }), ['arm64']);
+  assert.deepEqual(archsFor({ mac: [] }), ['arm64'], 'the configuration itself lists Apple Silicon only');
 });
 
 // electron-builder warned "desktopName is not set": without it GNOME may not link the running window

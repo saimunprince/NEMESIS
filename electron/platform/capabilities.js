@@ -138,7 +138,7 @@ const RULES = {
     return entry(PENDING, 'No global shortcuts for this session.');
   },
 
-  // main.js createLinuxTray(). With the tray probe (probes/linux.js probeTray, also run once by
+  // main.js createTray() with platform/tray.js. With the tray probe (probes/linux.js probeTray, also run once by
   // main.js after the icon is made), the StatusNotifier host found or missing on the session bus
   // decides; without it the answer stays "Partially supported".
   tray({ desc, backends }) {
@@ -148,14 +148,17 @@ const RULES = {
       if (probe && !probe.success) return lowered(probe, 'No StatusNotifier host is on the session bus, so the tray icon is not shown.');
       return entry(PARTIAL, 'A tray icon with Show and Quit (main.js); it shows only where the desktop has a StatusNotifier host (GNOME: the AppIndicator extension, which Ubuntu ships switched on).');
     }
+    if (desc.os === 'macos') return entry(IMPLEMENTED, 'A menu-bar icon with Show and Quit from a template image (main.js createTray, platform/tray.js); never run on a Mac.');
     return entry(PENDING, 'No tray icon is made on this system.');
   },
 
-  // os-reminders.js: schtasks on Windows, systemd user timers on Linux; packaged builds only.
+  // os-reminders.js: schtasks on Windows, systemd user timers on Linux, launchd user agents on
+  // macOS (platform/reminders.js picks one); packaged builds only.
   'reminders.closed'({ desc, which, packaged }) {
-    if (desc.os !== 'windows' && desc.os !== 'linux') return entry(PENDING, 'No scheduler for reminders while Jarvis is closed on this system.');
+    if (desc.os !== 'windows' && desc.os !== 'linux' && desc.os !== 'macos') return entry(PENDING, 'No scheduler for reminders while Jarvis is closed on this system.');
     if (!packaged) return entry(PARTIAL, 'Only the installed app schedules reminders for while it is closed; this run from source does not.');
     if (desc.os === 'windows') return entry(IMPLEMENTED, 'Windows Task Scheduler (os-reminders.js).');
+    if (desc.os === 'macos') return entry(IMPLEMENTED, 'A launchd agent per reminder in ~/Library/LaunchAgents, user level only (adapters/macos/launchd-reminders.js); launchd starts a missed one when the Mac wakes from sleep, but not after the Mac was shut down at that time. Never run on a Mac.');
     if (!which('systemctl')) return entry(DEPENDENCY, 'Reminders while closed use systemd user timers; systemctl is not on PATH.', 'Run Jarvis on a desktop that uses systemd.');
     return entry(IMPLEMENTED, 'systemd user timers (os-reminders.js).');
   },

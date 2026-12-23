@@ -29,6 +29,8 @@
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
+const { osName } = require('../platform');
+const { loginItemAdapter } = require('../platform/login-item');
 
 /** Windows login par Jarvis isi nishan ke saath chalta hai — isi se pata chalta hai ke ye "quiet start" hai. */
 const QUIET_LAUNCH_ARG = '--jarvis-startup';
@@ -36,10 +38,13 @@ const QUIET_LAUNCH_ARG = '--jarvis-startup';
 /**
  * Ye process Windows login ne chalaya (ya dev mein us ki naqal)?
  * @param {string[]} argv
- * @param {{ simulate?: string }} [opts] dev ka JARVIS_SIMULATE_STARTUP
+ * @param {{ simulate?: string, openedAtLogin?: boolean }} [opts] dev ka JARVIS_SIMULATE_STARTUP;
+ *   openedAtLogin: macOS passes no argument to a login item, so the platform layer says it
+ *   (electron/platform/login-item.js openedAtLogin).
  */
-function isQuietLaunch(argv, { simulate } = {}) {
+function isQuietLaunch(argv, { simulate, openedAtLogin = false } = {}) {
   if (Array.isArray(argv) && argv.includes(QUIET_LAUNCH_ARG)) return true;
+  if (openedAtLogin === true) return true;
   return simulate === '1';
 }
 
@@ -68,10 +73,12 @@ class LaunchAtLogin {
     this.autostartFile = path.join(autostartDir || path.join(env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config'), 'autostart'), 'jarvis.desktop');
     // An AppImage runs from a temporary mount: the file to start at sign-in is the AppImage itself.
     this.linuxTarget = env.APPIMAGE || execPath;
+    // macOS: its own adapter (electron/platform/adapters/macos/login-item.js); null elsewhere.
+    this.loginItem = loginItemAdapter({ app, desc: { os: osName(platform) } });
   }
 
   supported() {
-    return this.platform === 'win32' || this.platform === 'linux';
+    return this.platform === 'win32' || this.platform === 'linux' || Boolean(this.loginItem);
   }
 
   /** The autostart entry for Linux. The path is quoted the way the Desktop Entry spec asks. */
@@ -132,6 +139,7 @@ class LaunchAtLogin {
       this.log.log(`[Startup] Start at sign-in ${on ? 'ON' : 'OFF'} (${this.autostartFile}).`);
       return { ok: true, state: this.getState() };
     }
+    if (this.loginItem) return this._setLoginItem(on);
     try {
       // ON: `enabled` (default true) Task Manager wala "band" bhi hata deta hai —
       // user ne yahan khud ON dabaya hai. OFF: Run value aur us ka "approved" dono mitte hain.
@@ -157,7 +165,28 @@ class LaunchAtLogin {
     ipcMain.handle('startup:set-enabled', (_event, on) => this.setEnabled(on));
   }
 
+  /**
+   * macOS: the login item. Switched on but waiting for the user's approval in System Settings is
+   * not a failure: the state says blockedBySystem and the page shows how to allow it.
+   */
+  _setLoginItem(on) {
+    try {
+      this.loginItem.write(on);
+    } catch (err) {
+      this.log.warn('[Startup] login item was not written:', err && err.message);
+      return { ok: false, code: 'system', state: this.getState() };
+    }
+    const state = this.getState();
+    if (state.enabled !== on && !(on && state.blockedBySystem)) {
+      this.log.warn(`[Startup] Login item is still ${state.enabled ? 'ON' : 'OFF'} after writing (asked for ${on ? 'ON' : 'OFF'}).`);
+      return { ok: false, code: 'system', state };
+    }
+    this.log.log(`[Startup] Start at sign-in ${on ? 'ON' : 'OFF'}${state.blockedBySystem ? ' (waiting for approval in System Settings > General > Login Items)' : ''}.`);
+    return { ok: true, state };
+  }
+
   _readSystem() {
+    if (this.loginItem) return this.loginItem.read();
     if (this.platform === 'linux') {
       // "Registered" = our file is there; "will launch" = the desktop's own off switch is not set
       // (GNOME Tweaks and similar write Hidden=true or X-GNOME-Autostart-enabled=false).

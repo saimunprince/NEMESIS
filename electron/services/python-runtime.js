@@ -22,6 +22,8 @@ const os = require('os');
 const path = require('path');
 
 const isWindows = process.platform === 'win32';
+const { current } = require('../platform');
+const { pythonStateDirs, insideAppBundle } = require('../platform/python-dirs');
 
 /** python-runtime/ ka root (jis mein python/ hai), ya null. */
 function findPythonRuntimeRoot() {
@@ -95,9 +97,13 @@ function relocateVenvStatus(venvRoot, label) {
 // status poll par dobara nakaam likhai aur log ki line nahi.
 const launcherFallbacks = new Map();
 
-/** Where the stand-in venvs live (Linux and macOS): the user's state folder, never the app's own. */
-function standInBase(env = process.env) {
-    return path.join(env.XDG_STATE_HOME || path.join(os.homedir(), '.local', 'state'), 'jarvis', 'venvs');
+/**
+ * Where the stand-in venvs live (Linux and macOS): the user's state folder, never the app's own
+ * (platform/python-dirs.js: ~/.local/state/jarvis/venvs on Linux, ~/Library/Application
+ * Support/jarvis/runtimes on macOS).
+ */
+function standInBase(env = process.env, desc = current()) {
+    return pythonStateDirs({ desc, env, home: os.homedir() }).venvs;
 }
 
 /** Make `link` point at `target` (a symlink), replacing whatever was there. */
@@ -197,7 +203,8 @@ function posixLaunch(venvRoot, label, venvPython, none) {
     const home = pythonHomeDir();
     if (!home) return none('bundled Python (python-runtime) not found');
     // existsSync follows the link: false when it points at the build machine's interpreter.
-    if (fs.existsSync(venvPython) && relocateVenvStatus(venvRoot, label) === 'ok') {
+    // Inside a macOS .app nothing is rewritten (it would break the bundle's signature): stand-in.
+    if (fs.existsSync(venvPython) && !insideAppBundle(venvRoot) && relocateVenvStatus(venvRoot, label) === 'ok') {
         return { python: venvPython, env: {}, mode: 'venv', venvPython, problem: null };
     }
     const key = path.resolve(venvRoot);
@@ -219,9 +226,13 @@ function posixLaunch(venvRoot, label, venvPython, none) {
  * ke baghair, upar se `launch.env`. Purana variable reh jaye to seedha chalaya gaya
  * interpreter khud ko kisi aur venv ka samajh leta.
  */
-function pythonSpawnEnv(baseEnv, launch) {
+function pythonSpawnEnv(baseEnv, launch, { desc = current() } = {}) {
     const env = { ...baseEnv };
     delete env.__PYVENV_LAUNCHER__;
+    // macOS: .pyc files go to ~/Library/Caches, never next to the modules inside the signed .app
+    // (platform/python-dirs.js). null on Windows and Linux: unchanged there.
+    const cache = pythonStateDirs({ desc, env: baseEnv || {}, home: os.homedir() }).pycache;
+    if (cache && !env.PYTHONPYCACHEPREFIX) env.PYTHONPYCACHEPREFIX = cache;
     return { ...env, ...((launch && launch.env) || {}) };
 }
 
