@@ -3,11 +3,12 @@ Source: https://github.com/walidboulanouar/freefall, commit 67d3757
 Licence: MIT
 
 Parts of this product's voice engine are adapted from freefall (in resources/jarvis-voice:
-jarvis_voice/action_checks.py, agent_service.py, hands.py, input_watch.py, key_gate.py,
-model_traits.py and vision/resolve.py). Each of those files names freefall and this licence
+jarvis_voice/action_checks.py, agent_service.py, hands.py, input_watch.py, key_gate.py, live_eye.py,
+model_traits.py, vision/resolve.py and vision/text_lane.py). Each of those files names freefall and this licence
 in its header. The source repository also holds adapted test data,
-jarvis-voice/tests/freefall_typed_cases.json (attribution in its "about" field); it is
-repository-only and is not in the installer.
+jarvis-voice/tests/freefall_typed_cases.json (attribution in its "about" field), and an
+evaluation tool, tools/eval/engine/sim_desktop.py (header in the file); both are
+repository-only and are not in the installer.
 
 The licence notice, as it stands in freefall's LICENSE file at that commit:
 

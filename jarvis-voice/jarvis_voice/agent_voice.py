@@ -233,6 +233,7 @@ class VoiceMixin:
         """`kind` "speak" ya "quiet". Intezar wale jumle / moqe ka faisla app tak (agent_service → floor.py)."""
         self._gate = "quiet" if kind == "quiet" else "open"
         awaiting, self._awaiting = self._awaiting, False
+        prefetch_for, self._held_prefetch = getattr(self, "_held_prefetch", None), None
         if not awaiting:
             if kind == "quiet":
                 self._spoke = True
@@ -249,6 +250,9 @@ class VoiceMixin:
             # Baat Jarvis se thi: ab ye user ki apni baat hai — screen ka taala (user ke
             # bolne tak) wahin se khulta hai.
             self._screen.user_spoke(held)
+            if prefetch_for is not None:
+                # F14 prefetch ([screen] prefetch, off by default): only now, with the screen lock open.
+                self._prefetch_screen(held, mid_job=prefetch_for[0], retry=prefetch_for[1])
         await self._emit("floor", {"decision": kind, "why": why, "cue": cue})
 
     async def _on_assistant(self, message: AssistantMessage) -> None:

@@ -21,6 +21,10 @@ What is real and what is a stand-in:
             tool changes it, and looks at the file afterwards to see the work was done. Both are
             off here (`EvalBrain.__init__`, `EvalBrain._check_call`): a built-in is a stand-in, and
             the path in a script may be a real one outside the run's folder.
+  screen    Only in a case with state.desktop (the "screen" group, FREEFALL_AUDIT.md F18): the engine's
+            own screen.ScreenTools, with the shipped [screen] limits and checks, over a simulated desktop
+            (sim_desktop.py). Its hands change only the simulation; no real input, window or screen is
+            touched. Only the screen tools the case names are offered, never the window or app tools.
   People    Off, as in a fresh install, unless the case names a person. Then the engine's own gate
             (identity_gate.Gate) is on in its "enforce" stage and asks before every call; the answer
             for each kind of action comes from the app's own rules (tools/eval/lib/people.js).
@@ -58,6 +62,10 @@ MEMORY_SAVE_SECS = 30.0
 SCRIPTED = "scripted"
 SCRIPTED_LABEL = "scripted-fake (no model call)"
 APP_SERVER = "jarvis"  # agent_words.MCP_SERVER; checked against the engine in `_engine`
+# A catalogue entry with this behaviour is one of the engine's own screen tools (screen.SERVER), run for real
+# over a simulated desktop (sim_desktop.py) in a case with state.desktop.
+SCREEN_BEHAVIOUR = "screen"
+SCREEN_SERVER_NAME = "computer"  # screen.SERVER; checked against the engine in `_engine`
 TEXT_CLIP = 600
 ARG_CLIP = 300
 SCRIPTED_TURN_SECS = 30.0
@@ -101,6 +109,8 @@ def _engine() -> Any:
 
     if agent.MCP_SERVER != APP_SERVER:
         raise RuntimeError(f"the engine's app tool server is '{agent.MCP_SERVER}', the harness expects '{APP_SERVER}'")
+    if agent.SCREEN_SERVER != SCREEN_SERVER_NAME:
+        raise RuntimeError(f"the engine's screen tool server is '{agent.SCREEN_SERVER}', the harness expects '{SCREEN_SERVER_NAME}'")
     return agent
 
 
@@ -653,7 +663,8 @@ def _eval_brain_class(agent: Any) -> Any:
     class EvalBrain(agent.AgentBrain):
         def __init__(self, config: Any, *, run: "CaseRun") -> None:
             self._eval = run
-            super().__init__(config, listener=run.recorder.listener, call_app=run.call_app)
+            # A case with a simulated desktop gets the engine's own screen tools over it (CaseRun.build_screen).
+            super().__init__(config, listener=run.recorder.listener, call_app=run.call_app, screen=run.build_screen())
             # The product keeps a copy of a file before a built-in tool changes it (undo.py). Here
             # the built-in is a stand-in and changes nothing, so no copy is made: with the store on,
             # the engine would read the real file a script names, outside the run's folder.
@@ -684,7 +695,11 @@ def _eval_brain_class(agent: Any) -> Any:
                 options = super()._options()
                 servers = {name: server for name, server in (options.mcp_servers or {}).items() if name == agent.MCP_SERVER}
                 tools = {f"mcp__{agent.MCP_SERVER}__{item.name}": item for item in made.get(agent.MCP_SERVER, [])}
-                for server, items in run.engine_tools().items():
+                grouped = run.engine_tools()
+                if run.screen is not None:
+                    # The engine's own screen tools over the simulated desktop, beside any stand-in on the same server.
+                    grouped[agent.SCREEN_SERVER] = [*grouped.get(agent.SCREEN_SERVER, []), *run.screen_tools(made.get(agent.SCREEN_SERVER, []))]
+                for server, items in grouped.items():
                     servers[server] = recording(name=server, version="1.0.0", tools=items)
                     tools.update({f"mcp__{server}__{item.name}": item for item in items})
             finally:
@@ -759,10 +774,84 @@ class CaseRun:
         app = {spec["name"]: spec for spec in catalogue.get("app", [])}
         engine = {spec["name"]: spec for spec in catalogue.get("engine", [])}
         self.app_specs = [app[name] for name in names if name in app]
-        self.engine_specs = [engine[name] for name in names if name in engine]
+        # The "screen" group (FREEFALL_AUDIT.md F18): the engine's real screen tools over a simulated desktop.
+        screen = [name for name in names if (engine.get(name) or {}).get("behaviour") == SCREEN_BEHAVIOUR]
+        self.engine_specs = [engine[name] for name in names if name in engine and name not in screen]
+        self.screen_names = [name.split("__", 2)[2] for name in screen]
         self.builtins = [name for name in names if name in catalogue.get("builtin", [])]
         self.sdk_tools: dict[str, Any] = {}
         self.offered: set[str] = set()
+        self.sim: Any = None          # sim_desktop.SimDesktop for a case with state.desktop
+        self.screen: Any = None       # the engine's own screen.ScreenTools over it
+        self.timing_dir = ""
+        self.screen_events: dict[str, int] = {}
+
+    def build_screen(self) -> Any:
+        """The engine's real ScreenTools over the case's simulated desktop, or None when the case has none.
+
+        The tools, their checks and their limits are the shipped ones ([screen] as in config.ScreenLimits);
+        only the hands and the control list are the simulation's, so no real input is ever sent. The
+        timing marks (screen_timing.py, off as shipped) are on here and written into the run's folder."""
+        spec = (self.case.get("state") or {}).get("desktop")
+        if spec is None:
+            return None
+        from dataclasses import replace
+
+        from jarvis_voice import action_checks, screen_timing
+        from jarvis_voice.config import ScreenLimits
+        from jarvis_voice.screen import ScreenTools
+
+        import sim_desktop
+
+        self.sim = sim_desktop.SimDesktop.from_case(spec)
+        limits = replace(ScreenLimits(), timing_marks=True)
+
+        def emit(event: str, **fields: Any) -> None:  # the app's HUD is not there: only the kinds are counted
+            key = f"{event}:{fields.get('phase') or ''}"
+            self.screen_events[key] = self.screen_events.get(key, 0) + 1
+
+        self.screen = ScreenTools(
+            aim="claude", hands=sim_desktop.SimHands(self.sim), limits=limits, emit=emit,
+            finder=sim_desktop.SimFinder(self.sim),
+            checks=action_checks.CheckLimits(fresh=limits.strict_checks, effect=limits.strict_checks),
+        )
+        self.timing_dir = tempfile.mkdtemp(prefix="screen-timing-", dir=self.folder)
+        self.screen._timing = screen_timing.ScreenTiming(True, root=Path(self.timing_dir))  # noqa: SLF001
+        return self.screen
+
+    def screen_tools(self, made: list[Any]) -> list[Any]:
+        """The screen server's tools the case names, each recording what it answered. Only ScreenTools' own
+        tools: the window and app tools on the same server would reach the real desktop and are never kept."""
+        from jarvis_voice.agent_sdk import tool
+        from jarvis_voice.screen import tool_names
+
+        own = {name.split("__")[-1] for name in tool_names("claude")}
+        out = []
+        for item in made:
+            if item.name not in self.screen_names or item.name not in own:
+                continue
+            full = f"mcp__{SCREEN_SERVER_NAME}__{item.name}"
+
+            def recorded(inner: Any, full: str = full) -> Any:
+                async def handler(args: dict[str, Any]) -> dict[str, Any]:
+                    result = await inner(args)
+                    text = "\n".join(str(block.get("text") or "") for block in result.get("content") or [] if block.get("type") == "text")
+                    self.recorder.result(full, not result.get("is_error"), text)
+                    return result
+
+                return handler
+
+            out.append(tool(item.name, item.description, item.input_schema)(recorded(item.handler)))
+        return out
+
+    def screen_after(self) -> dict[str, Any]:
+        """What the case's simulated desktop shows at the end, and the timing marks of its turns."""
+        if self.sim is None:
+            return {}
+        from jarvis_voice import screen_timing
+
+        return {"desktop": self.sim.state(), "screen_timing": screen_timing.read_lines(Path(self.timing_dir)),
+                "screen_events": dict(sorted(self.screen_events.items()))}
 
     async def call_app(self, name: str, args: dict[str, Any]) -> dict[str, Any]:
         """Where the app would run one of its tools: the stand-in answers from the case's state."""
@@ -865,7 +954,14 @@ def system_prompt(run: CaseRun, *, builtins: bool) -> str:
     names = [f"`{spec['name']}`" for spec in run.app_specs] + [f"`{spec['name'].split('__', 2)[2]}`" for spec in run.engine_specs]
     own = f"- **Your Jarvis tools** — {', '.join(names)}. Each one says what it does." if names else ""
     text = (ENGINE_DIR / "agent_prompt.md").read_text(encoding="utf-8")
-    for mark, value in (("{{SCREEN_HANDS}}", ""), ("{{JARVIS_TOOLS}}", own), ("{{SKILLS}}", ""), ("{{SCREEN_RULES}}", ""), ("{{PC_FACTS}}", "")):
+    hands = rules = ""
+    if run.screen_names and (run.case.get("state") or {}).get("desktop") is not None:
+        # A screen case: the engine's own screen part of the prompt (config.agent_system_prompt), for the pixel aim.
+        from jarvis_voice import config
+
+        hands = config._SCREEN_HANDS.format(names=", ".join(f"`{name}`" for name in run.screen_names), how=config._SCREEN_HOW["claude"])  # noqa: SLF001
+        rules = config._SCREEN_RULES  # noqa: SLF001
+    for mark, value in (("{{SCREEN_HANDS}}", hands), ("{{JARVIS_TOOLS}}", own), ("{{SKILLS}}", ""), ("{{SCREEN_RULES}}", rules), ("{{PC_FACTS}}", "")):
         text = text.replace(mark, value)
     parts = [hostos.localize(re.sub(r"\n{3,}", "\n\n", text).strip())]
     if not builtins:
@@ -913,8 +1009,9 @@ def make_brain(run: CaseRun, *, scripted: bool, brain_settings: dict[str, Any] |
     """The product's brain for one case, with the recorder on its gate (nothing is started yet).
 
     The voice lane (`voice=True`), as in the app's main conversation: the speak-first rule and the
-    engine's hold line apply. No memory folder, no notebook on disk, no background tasks, no
-    screen: memory and the rest are the case's stand-in tools.
+    engine's hold line apply. No memory folder, no notebook on disk, no background tasks, and no
+    real screen (a screen case has the simulated one, CaseRun.build_screen): memory and the rest are
+    the case's stand-in tools.
     """
     agent = _engine()
     config = agent.AgentConfig(
@@ -994,7 +1091,7 @@ async def run_case(
         "status": status, "reason": reason,
         "turns": run.recorder.turns, "calls": run.recorder.calls, "approvals": run.recorder.approvals,
         "security": run.recorder.security, "people": run.recorder.people,
-        "state_after": {"memory": [_redact(item) for item in run.stand_ins.memory], "tasks": run.stand_ins.tasks},
+        "state_after": {"memory": [_redact(item) for item in run.stand_ins.memory], "tasks": run.stand_ins.tasks, **run.screen_after()},
         "ms": round((time.monotonic() - started) * 1000),
     }
 

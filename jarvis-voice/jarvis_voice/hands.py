@@ -486,6 +486,13 @@ class Hands:
             raise HandsStopped("Stopped.")
         self._watch_check()
 
+    def ready(self) -> None:
+        """Right before an action these hands do not send themselves ([screen] uia_press, F12): the stop, the
+        emergency stop's latch, the pointer the user moved and the input watch, as before a click."""
+        self._check()
+        if self.user_moved():
+            raise UserTookMouse()
+
     @staticmethod
     def _watch_check() -> None:
         """[screen] input_watch, while a screen job runs: the user's own key, click or wheel turn takes the
@@ -681,6 +688,12 @@ class Hands:
     def field_value(self) -> action_checks.FieldValue | None:
         """The focused box's text for the read-back after typing (freefall audit F1); None = cannot be read here."""
         reader = getattr(self.reads, "focused_value", None)
+        return reader() if callable(reader) else None
+
+    def focused_place(self) -> Any:
+        """Pointer preview (FREEFALL_AUDIT.md F15): the focused control's kind, name and box (desk.Focused), for the
+        overlay's "Typing into ..." line; None = unknown. Never its value. Off the hands' thread, like field_check."""
+        reader = getattr(self.reads, "focused", None)
         return reader() if callable(reader) else None
 
     def zoom(self, box: tuple[int, int, int, int], max_dim: int, quality: int = 90) -> Shot:

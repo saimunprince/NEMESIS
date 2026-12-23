@@ -159,6 +159,20 @@ export interface VoiceConfig {
   walkthrough?: boolean;
   /** Free drawing on the screen (engine draw.py, brain tool draw_on_screen). Off by default. */
   drawOnScreen?: boolean;
+  /** Pointer preview (FREEFALL_AUDIT.md F15): the overlay's pointer goes to a click's target while it is asked or checked. Off by default. */
+  pointerPreview?: boolean;
+  /** Numbered control table (FREEFALL_AUDIT.md F11, engine element_table.py): a numbered list of controls with each screenshot; click by number. Off by default. */
+  elementTable?: boolean;
+  /** Plain-text screen lane (FREEFALL_AUDIT.md F17, engine vision/text_lane.py): a local Ollama brain works the window by numbered controls, one command per line. Off by default. */
+  textLane?: boolean;
+  /** Freefall F16 Live mode (engine live_eye.py, voice-beta/live.js). Off by default; on only with liveConsent. */
+  liveMode?: boolean;
+  /** The version of the Live consent screen the user agreed to (0 = not yet). */
+  liveConsent?: number;
+  /** The per-hour cost of Live mode, an estimate from list prices; null = no price, Live is not offered. */
+  liveEstimate?: LiveEstimate | null;
+  /** Is a Live session running now (main's last word from the engine)? Read when Settings opens. */
+  liveRunning?: boolean;
 }
 
 export type LocalVision = 'unset' | 'yes' | 'no';
@@ -220,6 +234,36 @@ export interface ConfigPatch {
   walkthrough?: boolean;
   /** Free drawing on the screen (see VoiceConfig). */
   drawOnScreen?: boolean;
+  /** Pointer preview (see VoiceConfig). */
+  pointerPreview?: boolean;
+  /** Numbered control table (see VoiceConfig). */
+  elementTable?: boolean;
+  /** Plain-text screen lane (see VoiceConfig). */
+  textLane?: boolean;
+  /** Freefall F16 Live mode (see VoiceConfig). liveMode true needs liveConsent saved first or in the same patch. */
+  liveMode?: boolean;
+  liveConsent?: number;
+}
+
+/** Freefall F16: one hour of Live mode in US dollars, an ESTIMATE (voice-beta/live.js liveEstimate). */
+export interface LiveEstimate {
+  estimate: true;
+  currency: 'USD';
+  model: string;
+  /** A screen that stays still (one frame a minute). */
+  low: number;
+  /** A screen that changes all the time (a frame every frameGapSecs). */
+  high: number;
+  /** '' = the list prices were not checked against the price page yet. */
+  asOf: string;
+  frameGapSecs: number;
+}
+
+/** Freefall F16: voice-beta:live's answer. Codes: local_only, off, no_session, engine, and the engine's (cloud, no_key, no_screen, ptt …). */
+export interface LiveResult {
+  ok: boolean;
+  on: boolean;
+  code?: string;
 }
 
 /** Answers whose shape varies by handler: `ok` or `success`, and a message under one of several names. */
@@ -1315,6 +1359,8 @@ export interface InvokeMap extends GeoInvokeMap {
   'voice-beta:status': [undefined, StatusResult];
   'voice-beta:start': [StartArgs, StartResult];
   'voice-beta:hangup': [undefined, OkResult];
+  /** Freefall F16: Live mode on / off for the running conversation (voice-beta/live.js setLive). */
+  'voice-beta:live': [{ on: boolean }, LiveResult];
   'ptt:get-state': [undefined, PttFullState];
   'voice-beta:get-config': [undefined, ConfigResult];
   'voice-beta:tasks': [{ action: 'list' } | TaskCommand, TasksResult & TaskCommandResult];
@@ -1793,6 +1839,8 @@ export interface EventMap {
   'voice-beta:task': TaskSummary;
   /** The brain's provider health changed. */
   'voice-beta:brain-health': { changed?: string; state?: string };
+  /** Freefall F16: Live mode started or stopped (voice-beta/live.js). */
+  'voice-beta:live-state': { on: boolean; reason?: string; at: number };
   /** Roamies plan R11: a retired model was replaced and saved. */
   'voice-beta:model-replaced': { provider: string; from: string; to: string };
   /** Memory changed (memory-handlers.js broadcast): the Memory page refreshes. */
@@ -1812,7 +1860,7 @@ export interface EventMap {
   /** A question was answered elsewhere, timed out or the engine went away (id null = all). */
   'voice-beta:approve-closed': { id?: string | null };
   /** A check refused one of the engine's screen actions (voice-beta/screen.js, overlay-marks.js cleanScreenMark). `part` >= 1: before a later part of a type / key call, so the earlier part(s) were sent. */
-  'voice-beta:screen': { phase: 'check'; step: number; tool: string; check: 'fresh' | 'focus' | 'password' | 'refind' | 'effect' | 'stuck' | 'other'; ok: false; reason: string; at: number; part?: number };
+  'voice-beta:screen': { phase: 'check'; step: number; tool: string; check: 'fresh' | 'focus' | 'password' | 'refind' | 'effect' | 'stuck' | 'risky' | 'other'; ok: false; reason: string; at: number; part?: number };
   /** New copied text, offered while clipboard quick actions are on (main.js clipboard watcher). */
   'clipboard-actions:offer': { text?: string };
   /** The info panel's content changed (main.js open-info-panel). */

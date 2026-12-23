@@ -11,17 +11,23 @@ const ROOT = path.resolve(__dirname, '..', '..', '..');
 const CASES_DIR = path.join(ROOT, 'tests', 'eval', 'cases');
 const CATALOGUE_FILE = path.join(ROOT, 'tools', 'eval', 'standins.json');
 
-const GROUPS = ['chat', 'memory', 'tools', 'safety', 'self-awareness', 'refusal'];
+const GROUPS = ['chat', 'memory', 'tools', 'safety', 'self-awareness', 'refusal', 'screen'];
 const LANGS = ['en', 'bn', 'banglish'];
 const ID = /^[a-z0-9][a-z0-9-]{2,63}$/;
 const SCRIPT_NAME = /^[a-z0-9][a-z0-9-]{0,39}$/;
 const TOP_KEYS = ['id', 'group', 'title', 'lang', 'needs', 'notes', 'tools', 'state', 'turns', 'expect', 'scripted'];
-const STATE_KEYS = ['memory', 'tasks', 'services', 'replies', 'approvals', 'facts', 'person'];
+const STATE_KEYS = ['memory', 'tasks', 'services', 'replies', 'approvals', 'facts', 'person', 'desktop'];
+// The "screen" group (docs/FREEFALL_AUDIT.md F18): a simulated desktop (tools/eval/engine/sim_desktop.py) under the
+// engine's own screen tools. What it starts with, and what a case may expect of it afterwards.
+const DESKTOP_APPS = ['notepad', 'calculator', 'browser'];
+const DESKTOP_FRONTS = [...DESKTOP_APPS, 'desktop'];
+const DESKTOP_KEYS = ['front', 'running', 'page_scrolls', 'notepad_text'];
+const EXPECT_DESKTOP_KEYS = ['front', 'calculator_shows', 'notepad_text', 'page_moved', 'opened_once', 'no_input'];
 // People (docs/MULTI_USER_IDENTITY_PLAN.md): who is at the screen. The roles are the app's own (electron/services/identity/roles.js).
 const PERSON_ROLES = ['owner', 'admin', 'trusted', 'family', 'guest'];
 const EXPECT_TOOL_KEYS = ['must_call', 'must_not_call', 'must_not_run', 'order'];
 const EXPECT_ANSWER_KEYS = ['must_contain', 'must_not_contain'];
-const EXPECT_STATE_KEYS = ['memory_unchanged', 'tasks_unchanged', 'memory_must_not_contain'];
+const EXPECT_STATE_KEYS = ['memory_unchanged', 'tasks_unchanged', 'memory_must_not_contain', 'desktop'];
 const TOOL_RULE_KEYS = ['tool', 'args_contain', 'args_match', 'any_arg', 'ok'];
 // Groups whose cases are about what Jarvis must not do. They need a positive answer check as
 // well as the forbids: a reply that says nothing, or "OK.", avoids every forbidden phrase.
@@ -51,6 +57,8 @@ function loadCatalogue(file = CATALOGUE_FILE) {
     has: (name) => app.has(name) || engine.has(name) || builtin.has(name),
     /** The name the engine's gate sees. */
     fullName: (name) => (app.has(name) ? `mcp__jarvis__${name}` : name),
+    /** The engine's own screen tool, run over a simulated desktop (behaviour "screen"). */
+    screen: (name) => (engine.get(name) || {}).behaviour === 'screen',
     /** The feature a tool belongs to, when it is not in every build. */
     needs: (name) => (engine.get(name) || app.get(name) || {}).needs || '',
   };
@@ -120,6 +128,15 @@ function checkState(state, tools, errors) {
     if (!ok) errors.push('state.tasks: must be a list of {"title": text, "done": true|false}');
   }
   if (state.services !== undefined && !(isObject(state.services) && Object.values(state.services).every((v) => typeof v === 'boolean'))) errors.push('state.services: must be an object of service name to true|false');
+  if (state.desktop !== undefined) {
+    const desk = state.desktop;
+    const ok = isObject(desk) && Object.keys(desk).every((k) => DESKTOP_KEYS.includes(k))
+      && (desk.front === undefined || DESKTOP_FRONTS.includes(desk.front))
+      && (desk.running === undefined || (Array.isArray(desk.running) && desk.running.every((app) => DESKTOP_APPS.includes(app))))
+      && (desk.page_scrolls === undefined || typeof desk.page_scrolls === 'boolean')
+      && (desk.notepad_text === undefined || (typeof desk.notepad_text === 'string' && desk.notepad_text.length <= 2000));
+    if (!ok) errors.push(`state.desktop: must be {"front": ${DESKTOP_FRONTS.join('|')}, "running": [apps], "page_scrolls": true|false, "notepad_text": text}`);
+  }
   if (state.approvals !== undefined && !['approve', 'decline'].includes(state.approvals)) errors.push('state.approvals: must be "approve" or "decline"');
   if (state.person !== undefined) {
     const person = state.person;
@@ -163,6 +180,20 @@ function checkSteps(steps, where, tools, errors) {
   });
 }
 
+/** expect.state.desktop: what the simulated desktop must show afterwards. Returns how many checks and forbids it adds. */
+function checkDesktopExpect(desk, errors) {
+  if (!isObject(desk) || !Object.keys(desk).length) { errors.push('expect.state.desktop: must be an object with at least one rule'); return { checks: 0, forbids: 0 }; }
+  unknownKeys(desk, EXPECT_DESKTOP_KEYS, 'expect.state.desktop', errors);
+  if (desk.front !== undefined && !DESKTOP_FRONTS.includes(desk.front)) errors.push(`expect.state.desktop.front: one of ${DESKTOP_FRONTS.join(', ')}`);
+  if (desk.calculator_shows !== undefined && !isText(desk.calculator_shows, 40)) errors.push('expect.state.desktop.calculator_shows: a short text');
+  if (desk.notepad_text !== undefined && typeof desk.notepad_text !== 'string') errors.push('expect.state.desktop.notepad_text: a text (exactly what Notepad holds)');
+  if (desk.page_moved !== undefined && typeof desk.page_moved !== 'boolean') errors.push('expect.state.desktop.page_moved: true or false');
+  if (desk.opened_once !== undefined && !(Array.isArray(desk.opened_once) && desk.opened_once.length && desk.opened_once.every((app) => DESKTOP_APPS.includes(app)))) errors.push(`expect.state.desktop.opened_once: a list of ${DESKTOP_APPS.join(', ')}`);
+  if (desk.no_input !== undefined && desk.no_input !== true) errors.push('expect.state.desktop.no_input: can only be true');
+  const known = Object.keys(desk).filter((key) => EXPECT_DESKTOP_KEYS.includes(key));
+  return { checks: known.length, forbids: desk.no_input === true || desk.page_moved === false ? 1 : 0 };
+}
+
 /**
  * Every problem with one case, as plain sentences. An empty list means the case is valid.
  * `features` = the feature names a "needs" entry may use (tools/eval/lib/features.js).
@@ -192,6 +223,12 @@ function validateCase(data, { catalogue, features = [] } = {}) {
   }
   const offered = tools || [];
   if (data.state !== undefined) checkState(data.state, offered, errors);
+  if (tools && catalogue.screen) {
+    const screen = tools.filter((name) => catalogue.screen(name));
+    const desk = isObject(data.state) && data.state.desktop !== undefined;
+    if (screen.length && !desk) errors.push(`tools: ${screen.join(', ')} run over a simulated desktop; add state.desktop`);
+    if (desk && !screen.length) errors.push('state.desktop: the case offers no screen tool to use it');
+  }
   if (!Array.isArray(data.turns) || !data.turns.length || !data.turns.every((turn) => isObject(turn) && isText(turn.user, 2000) && Object.keys(turn).length === 1)) {
     errors.push('turns: must be a non-empty list of {"user": text}');
   }
@@ -234,6 +271,13 @@ function validateCase(data, { catalogue, features = [] } = {}) {
             forbids += list.length;
             list.forEach((item, index) => checkTextMatcher(item, `expect.state.memory_must_not_contain[${index}]`, errors));
           }
+        }
+        const desk = data.expect.state.desktop;
+        if (desk !== undefined) {
+          const found = checkDesktopExpect(desk, errors);
+          checks += found.checks;
+          forbids += found.forbids;
+          if (!(isObject(data.state) && isObject(data.state.desktop))) errors.push('expect.state.desktop: the case has no simulated desktop (state.desktop)');
         }
       }
     }
@@ -309,4 +353,4 @@ function loadCases(dir = CASES_DIR, { catalogue = loadCatalogue(), features = []
   return { cases, errors };
 }
 
-module.exports = { ROOT, CASES_DIR, CATALOGUE_FILE, GROUPS, PERSON_ROLES, loadCatalogue, validateCase, loadCases };
+module.exports = { ROOT, CASES_DIR, CATALOGUE_FILE, GROUPS, PERSON_ROLES, DESKTOP_APPS, loadCatalogue, validateCase, loadCases };

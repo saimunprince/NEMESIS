@@ -119,15 +119,38 @@ Result: ____   Date: ____   Commit: ____   Notes: ____
 
 Result: ____   Date: ____   Commit: ____   Notes: ____
 
-## 12. The two speed settings
+## 12. The speed settings
 
-Both are off as shipped. Try each alone, then both.
+All are off as shipped. Try each alone, then both.
 
 - Setting (a): `[screen] quick_settle = true`. Do tests 1, 2, 4 and 6 again. Expect: the same results, and the pause after each action feels shorter. Watch for: a picture taken too early (the assistant acts on a menu that was still opening, or says "the screen changed" more often than in test 1). If so, try `quick_quiet_ms = 300`. Also try one app that reacts in two steps (a button that lights up at once and opens its window about a second later): note whether the assistant's next action was right, was refused with "the screen changed", or was done without it having seen the new window.
 - Setting (b): `[screen] changed_part = true`. Do test 1 again, then: **"In Notepad, open the Edit menu, then the View menu, then the File menu."**
 - Expect with (b): every click still lands on the right control. A click that lands near the top-left of the screen in place of its target means the model read a position off the small picture: write it down and switch the setting off.
 - With (b) and a Gemini brain (aim "UI-TARS", since the grid aim never gets parts): do the three-menu task again and ask afterwards **"What was on the screen before you opened the first menu?"** Expect: it can still say, because the whole picture the parts refer to is still sent.
 - To time it: note the seconds from the end of your sentence to the end of the task, three times with the setting off and three times with it on.
+- Setting (c): `[screen] prefetch = true` (FREEFALL_AUDIT.md F14: the screen is grabbed when your line goes in, for the first look). Say **"What is on my screen?"** and, separately, **"Click the File menu in Notepad."** Expect: the same answers and clicks as with it off, the first look a little sooner. Then say **"Click the File menu in Notepad"** and, right as you finish, click the browser so it comes to the front: expect the assistant to look at the browser (a stale grab is thrown away), never to click from the Notepad picture. With People or Local-only (cloud brain) on, the log must show "no screen prefetch".
+
+Result: ____   Date: ____   Commit: ____   Notes: ____
+
+## Numbered controls (FREEFALL_AUDIT.md F11) and the one-call control read (F13)
+
+Both are off as shipped. F11 is Settings > Interface > Numbered controls; F13 is `[screen] uia_cached = true`.
+
+- F11 on: say **"In Notepad, open the File menu and click Save As."** Expect: the engine log shows the screenshots with a numbered list, and the clicks land on the right controls (the assistant may click by number). Then open the Save As dialog yourself, say **"Click Save in this dialog"**, and while the assistant is about to click, close the dialog with Esc: expect a refusal that says the control moved, changed its name or is gone, and no click.
+- F11 on, privacy: open a private browser window in front and say **"What is on my screen?"**: expect no list for it. Open a login page with a password box, type a password yourself, and ask for a screenshot: the list shows the box as a password box with no value.
+- F11 on, a risky click: with `risky_clicks = "ask"`, ask it to click a Send or Delete button by number: expect the same question as by name, and no click on "no".
+- F13 on: do test 1 and the F11 tests again in Notepad, File Explorer, a browser and an Office app. Expect the same controls found as with it off (compare `find_elements` before and after). To time it: note how long `find_elements` takes in File Explorer on a large folder with the setting off and on (three times each). If any app crashes or the engine stops, switch it off and write down the app.
+
+Result: ____   Date: ____   Commit: ____   Notes: ____
+
+## Plain-text screen lane for a local model (FREEFALL_AUDIT.md F17)
+
+Off as shipped: Settings > Interface > Screen work for a local model. Only with the brain on your own Ollama (try `qwen3:4b-instruct` and `hunter:latest`).
+
+- Notepad in front, say **"Type hello in Notepad and save it."** Expect: the brain calls `screen_lane`; the log shows the lane's lines (`click N`, `type N hello`, `key ctrl+s`) each run as it arrives; a question before the typing and the key press (the lane reads control names off the screen, so the taint gate asks, as after read_screen_text); the F4 question for ctrl+s only where F4 asks.
+- Move the mouse or press a key while the lane works: expect it to stop at once and say you took over.
+- Say **"Click Send"** with a disabled Send button: expect "disabled" and no click. With a password box in front, ask it to type into it: expect a refusal and nothing typed.
+- Note how many lines each model writes that are refused (the log line "TextLane: ... lines refused") and how long a three-step task takes. The step limit (12) is a first value.
 
 Result: ____   Date: ____   Commit: ____   Notes: ____
 

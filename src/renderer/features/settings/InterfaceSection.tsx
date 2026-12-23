@@ -14,6 +14,10 @@ import { AskSettingsGroup } from '../area-select/AskSettingsGroup';
 import { AnswerCardsGroup } from '../cards/AnswerCardsGroup';
 import { WalkthroughGroup } from './WalkthroughGroup';
 import { DrawGroup } from './DrawGroup';
+import { PointerPreviewGroup } from './PointerPreviewGroup';
+import { ElementTableGroup } from './ElementTableGroup';
+import { TextLaneGroup } from './TextLaneGroup';
+import { LiveGroup } from './LiveGroup';
 import { cmt } from './cliMotionStrings';
 
 interface Props {
@@ -156,6 +160,10 @@ export function InterfaceSection({ ipc, onRerunSetup }: Props) {
       <AskSettingsGroup ipc={ipc} />
       <WalkthroughGroup ipc={ipc} />
       <DrawGroup ipc={ipc} />
+      <PointerPreviewGroup ipc={ipc} />
+      <ElementTableGroup ipc={ipc} />
+      <TextLaneGroup ipc={ipc} />
+      <LiveGroup ipc={ipc} />
       <Group title={t('iface.sounds')}>
         <Toggle
           label={t('iface.soundsOn')}

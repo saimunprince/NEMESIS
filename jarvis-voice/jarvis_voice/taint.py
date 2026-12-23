@@ -135,6 +135,9 @@ _MCP_TOOLS = {
     "mcp__computer__guide_walkthrough": SCREEN_TEXT,
     # Free drawing (draw.py): a shape placed by a control's name comes back with that name and its window.
     "mcp__computer__draw_on_screen": SCREEN_TEXT,
+    # Plain-text screen lane (FREEFALL_AUDIT.md F17, vision/text_lane.py): the local model acts on control names off the
+    # screen, so its own typing and key presses ask after it like after read_screen_text.
+    "mcp__computer__screen_lane": SCREEN_TEXT,
     # Phase F map (geomap.py): results that carry provider text or saved labels.
     "mcp__geomap__map_search_location": MAP_TEXT,
     "mcp__geomap__map_geocode": MAP_TEXT,

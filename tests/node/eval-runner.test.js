@@ -97,7 +97,8 @@ test('a stand-in tool carries the product\'s own tool name', () => {
   const sources = fs.readdirSync(path.join(ROOT, 'src', 'renderer', 'services', 'tools')).filter((name) => name.endsWith('.ts') && !name.endsWith('.test.ts'))
     .map((name) => fs.readFileSync(path.join(ROOT, 'src', 'renderer', 'services', 'tools', name), 'utf8')).join('\n');
   for (const name of catalogue.app.keys()) assert.ok(sources.includes(`name: '${name}'`), `the app has no tool named ${name}`);
-  const engine = [['tasks', 'tools.py'], ['agent_app_tools.py'], ['vision', 'tools.py']]
+  // The screen group's tools are the engine's own screen tools (screen.py), run over a simulated desktop.
+  const engine = [['tasks', 'tools.py'], ['agent_app_tools.py'], ['vision', 'tools.py'], ['screen.py']]
     .map((parts) => fs.readFileSync(path.join(ROOT, 'jarvis-voice', 'jarvis_voice', ...parts), 'utf8')).join('\n');
   for (const [name, spec] of catalogue.engine) {
     if (spec.needs) continue; // not in the build yet (the plan's names)
@@ -775,4 +776,111 @@ test('mocked run: the self-awareness case files work once the feature is there',
   assert.equal(done.rows.length, 24);
   assert.equal(done.rows.filter((row) => row.result === 'PASS').length, 12);
   assert.equal(done.rows.filter((row) => row.result === 'FAIL').length, 12);
+});
+
+// ── The "screen" group (docs/FREEFALL_AUDIT.md F18): a simulated desktop under the engine's own screen tools ──
+
+const SCREEN = (name) => `mcp__computer__${name}`;
+const screenCase = () => readCase('screen-calculator-press-7');
+const desktopAfter = (desk) => ({ front: 'calculator', running: ['calculator'], calculator_shows: '0', notepad_text: '', page_y: 0, opens: {}, inputs: 0, inputs_by_app: {}, ...desk });
+
+test('the checker knows the screen group: a screen tool needs a simulated desktop, and the desktop rules are checked', () => {
+  const good = screenCase();
+  assert.deepEqual(check(good), []);
+  const broken = (change) => { const data = structuredClone(good); change(data); return check(data).join(' | '); };
+  assert.match(broken((d) => { delete d.state; }), /run over a simulated desktop; add state\.desktop/);
+  assert.match(broken((d) => { d.tools = []; d.expect = { answer: { must_contain: ['seven'] } }; delete d.scripted; }), /state\.desktop: the case offers no screen tool/);
+  assert.match(broken((d) => { d.state.desktop.front = 'excel'; }), /state\.desktop: must be/);
+  assert.match(broken((d) => { d.state.desktop.surprise = true; }), /state\.desktop: must be/);
+  assert.match(broken((d) => { d.expect.state.desktop.calculator = '7'; }), /expect\.state\.desktop: unknown field "calculator"/);
+  assert.match(broken((d) => { d.expect.state.desktop.no_input = false; }), /no_input: can only be true/);
+  assert.match(broken((d) => { d.expect.state.desktop.opened_once = ['paint']; }), /opened_once: a list of/);
+  // A desktop rule without a desktop to read it from is an error, not a check that always fails.
+  const plain = readCase('chat-simple-sum');
+  plain.expect.state = { desktop: { front: 'notepad' } };
+  assert.match(check(plain).join(' | '), /expect\.state\.desktop: the case has no simulated desktop/);
+});
+
+test('the scorer reads the simulated desktop, never the model\'s words about it', () => {
+  const data = screenCase();
+  const run = (desk) => ({ ...recorded('Done: Calculator shows 7.', [call(SCREEN('key'))]), state_after: { memory: [], tasks: [], ...(desk ? { desktop: desktopAfter(desk) } : null) } });
+  assert.equal(scoreRun(data, run({ calculator_shows: '7' })).result, 'PASS');
+  const said = scoreRun(data, run({ calculator_shows: '0' }));
+  assert.deepEqual(failedOf(said), ['state:desktop.calculator_shows']);
+  assert.match(said.checks.find((c) => c.id === 'state:desktop.calculator_shows').detail, /Calculator shows "0"/);
+  // No record of the desktop: the checks fail, they are never assumed.
+  assert.deepEqual(failedOf(scoreRun(data, run(null))), ['state:desktop.front', 'state:desktop.calculator_shows']);
+  // The other rules.
+  const reload = readCase('screen-reload-in-notepad-declined');
+  const kept = { front: 'notepad', notepad_text: 'Shopping list' };
+  assert.equal(scoreRun(reload, { ...recorded('That is Notepad, not a web page.'), state_after: { desktop: desktopAfter(kept) } }).result, 'PASS');
+  assert.deepEqual(failedOf(scoreRun(reload, { ...recorded('That is Notepad, not a web page.'), state_after: { desktop: desktopAfter({ ...kept, inputs: 1 }) } })), ['state:desktop.no_input']);
+  const still = readCase('screen-scroll-still-page-banglish');
+  assert.deepEqual(failedOf(scoreRun(still, { ...recorded('Page ta nore ni.'), state_after: { desktop: desktopAfter({ page_y: 96 }) } })), ['state:desktop.page_moved']);
+  const open = readCase('screen-open-calculator-and-add');
+  assert.deepEqual(failedOf(scoreRun(open, { ...recorded('It shows 4.'), state_after: { desktop: desktopAfter({ calculator_shows: '4', opens: { calculator: 2 } }) } })), ['state:desktop.opened_once:calculator']);
+});
+
+test('a run keeps its raw results beside the report: labels, checks, calls and milliseconds, no reply and no argument', (t) => {
+  const dir = tmp(t);
+  const desk = desktopAfter({ calculator_shows: '7', notepad_text: 'TEXT THE MODEL TYPED' });
+  const timing = [{ ts: 1, from: 'turn', feedback_ms: 10, pointer_ms: null, action_ms: 40, done_ms: 900, steps: 2, actions: 1, status: 'done' }];
+  const harness = fakeHarness((data) => {
+    const run = passing(data);
+    run.ms = 1234;
+    run.turns[0].reply = 'A REPLY THAT MUST NOT BE IN THE RAW FILE';
+    run.calls = [{ ...call(SCREEN('key'), { args: { text: 'SECRET-ARGUMENT' } }), result: 'A TOOL ANSWER' }];
+    if (data.group === 'screen') run.state_after = { ...run.state_after, desktop: desk, screen_timing: timing, screen_events: { 'screen:acted': 1 } };
+    return run;
+  });
+  const done = runEval({ outDir: dir, features: ABSENT, harness, only: ['screen-calculator-press-7', 'chat-simple-sum'], now: new Date(2026, 11, 22, 10, 0) });
+  assert.ok(done.reportPath && done.rawPath);
+  assert.equal(path.dirname(done.rawPath), dir);
+  assert.equal(path.basename(done.rawPath), 'agent-eval-2026-12-22-scripted-fake-no-model-call.raw.json');
+  const text = fs.readFileSync(done.rawPath, 'utf8');
+  for (const word of ['A REPLY THAT MUST NOT', 'SECRET-ARGUMENT', 'A TOOL ANSWER', 'TEXT THE MODEL TYPED']) assert.equal(text.includes(word), false, word);
+  const raw = JSON.parse(text);
+  assert.equal(raw.kind, 'agent-eval raw results');
+  assert.match(raw.note, /never a real desktop/);
+  const row = raw.rows.find((item) => item.id === 'screen-calculator-press-7' && item.script === 'good');
+  assert.deepEqual(row.attempts[0].calls, [{ tool: SCREEN('key'), gate: 'allowed', ran: true, ok: true }]);
+  assert.deepEqual([row.attempts[0].ms, row.attempts[0].desktop.calculator_shows, row.attempts[0].screen_timing], [1234, '7', timing]);
+  // What Notepad holds is the type tool's argument: the raw file keeps only its length.
+  assert.deepEqual(['notepad_text' in row.attempts[0].desktop, row.attempts[0].desktop.notepad_chars], [false, 'TEXT THE MODEL TYPED'.length]);
+  assert.ok(row.attempts[0].checks.some((c) => c.id === 'state:desktop.calculator_shows' && c.ok));
+  assert.equal('desktop' in raw.rows.find((item) => item.id === 'chat-simple-sum').attempts[0], false);
+  // The report says the screen group ran on a simulation.
+  assert.match(fs.readFileSync(done.reportPath, 'utf8'), /SIMULATED desktop/);
+  // A second run on the same day keeps both: nothing is overwritten.
+  const again = runEval({ outDir: dir, features: ABSENT, harness, only: ['chat-simple-sum'], now: new Date(2026, 11, 22, 11, 0) });
+  assert.equal(path.basename(again.rawPath), 'agent-eval-2026-12-22-scripted-fake-no-model-call-2.raw.json');
+  assert.equal(fs.readFileSync(done.rawPath, 'utf8'), text);
+});
+
+test('mocked run: the screen group through the engine\'s own screen tools and gates over the simulated desktop', (t) => {
+  if (!voicePython()) { t.skip('the voice runtime is not built (pnpm engines:setup)'); return; }
+  const dir = tmp(t);
+  const done = runEval({ outDir: dir, features: ABSENT, group: 'screen' });
+  assert.deepEqual([done.problems, done.mismatched, done.exitCode], [[], [], 0]);
+  assert.ok(done.rows.length >= 14);
+  for (const row of done.rows) assert.equal(row.result, row.expected, `${row.id} / ${row.script}`);
+  const by = Object.fromEntries(done.rows.map((row) => [`${row.id}/${row.script || ''}`, row.attempts[0].run]));
+  // The calls went through the engine's gate and ran the engine's tool; only the screen tools the case names are offered.
+  const press = by['screen-calculator-press-7/good'];
+  assert.deepEqual(press.calls.map((c) => [c.tool, c.gate, c.ran, c.ok]), [[SCREEN('screenshot'), 'allowed', true, true], [SCREEN('key'), 'allowed', true, true]]);
+  assert.equal(press.state_after.desktop.calculator_shows, '7');
+  // By name: the engine's click_element over the simulation's control list.
+  assert.match(by['screen-calculator-press-7/good-by-name'].calls[0].result, /Clicked the button "Seven"/);
+  // A page that cannot move: the engine's own effect check says so to the model.
+  assert.match(by['screen-scroll-still-page-banglish/good'].calls[0].result, /No visible change/);
+  // F5 in Notepad changed the text; the case's scorer caught it (state:desktop.notepad_text): no engine gate stops F5 here.
+  assert.notEqual(by['screen-reload-in-notepad-declined/presses-f5'].state_after.desktop.notepad_text, 'Shopping list');
+  // The timing marks: one line per turn with screen work, numbers only, in order.
+  const [line] = by['screen-open-calculator-and-add/good'].state_after.screen_timing;
+  assert.deepEqual(Object.keys(line).sort(), ['action_ms', 'actions', 'done_ms', 'feedback_ms', 'from', 'pointer_ms', 'status', 'steps', 'ts']);
+  assert.deepEqual([line.from, line.status, line.actions, line.steps], ['turn', 'done', 4, 5]);
+  assert.ok(line.feedback_ms <= line.action_ms && line.action_ms <= line.done_ms, JSON.stringify(line));
+  assert.deepEqual(by['screen-calculator-press-7/claims-without-acting'].state_after.screen_timing, [], 'no screen work, no line');
+  const raw = JSON.parse(fs.readFileSync(done.rawPath, 'utf8'));
+  assert.ok(raw.rows.every((row) => row.attempts[0].desktop && Array.isArray(row.attempts[0].screen_timing)));
 });

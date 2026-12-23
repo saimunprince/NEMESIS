@@ -2945,6 +2945,13 @@ export const en = {
   'draw.saved': "Saved. It applies from the next conversation.",
   'draw.savedOff': "Saved. Nothing more is drawn from now on.",
   'draw.failed': "The setting could not be saved.",
+  // Pointer preview (Settings > Interface, settings/PointerPreviewGroup.tsx; FREEFALL_AUDIT.md F15). {name} = the assistant's name.
+  'pointerPreview.title': "Show what will be pressed",
+  'pointerPreview.label': "Move the on-screen pointer to the target before acting",
+  'pointerPreview.hint': "While {name} asks you about a click or checks the screen before it, a light pointer on the screen goes to the button or box it is about to use, with a short line such as \"Clicking Send\" or \"Typing into Subject\". Your real mouse does not move until the action runs, and after you say yes when it asks. It only shows: every question and check stays the same. Works where screen control works (Windows). Speeds and sizes are first values, not yet tried on a real desktop.",
+  'pointerPreview.saved': "Saved. It applies from the next conversation.",
+  'pointerPreview.savedOff': "Saved. The pointer is no longer moved to the target.",
+  'pointerPreview.failed': "The setting could not be saved.",
   'rmx.lite.title': "Lite mode",
   'rmx.lite.label': "Lite mode for small models",
   'rmx.lite.hint': "Keeps chat, reminders, memory and web search. Turns off screen reading, cards, app control, file changes and commands, which small models use badly.",

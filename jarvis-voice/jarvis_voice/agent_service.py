@@ -462,6 +462,9 @@ class ClaudeAgentLLMService(LLMService):
         # People: where this line came from, and the stretches of speech behind a spoken one.
         origin = "typed" if self._take_typed(text) else "spoken"
         stretches = self._take_turn() if origin == "spoken" else None
+        typed_turn = getattr(self._brain, "typed_turn", None) if origin == "typed" else None
+        if callable(typed_turn):
+            typed_turn()   # F18 timing marks only: an earlier end of speech is not this turn's
         stopping = self._brain.working and is_stop_request(text)
         # A stop while the brain works always reaches that work: the quick-command matcher never takes it.
         if not stopping and await self._quick(text, origin=origin, stretches=stretches):

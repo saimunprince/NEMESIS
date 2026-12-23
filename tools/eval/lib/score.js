@@ -179,6 +179,27 @@ function scoreRun(caseDef, run) {
     add(`state:memory_must_not_contain#${index + 1}`, 'tool', now !== null && !hit.length, now === null ? 'the run has no record of the state afterwards' : hit.length ? `memory now holds ${showMatcher(matcher)}` : `memory does not hold ${showMatcher(matcher)}`);
   });
 
+  // The "screen" group: what the simulated desktop shows at the end (tools/eval/engine/sim_desktop.py). The model's
+  // own words about it are not evidence; the simulated apps' state is.
+  const wantDesk = expectState.desktop;
+  if (wantDesk) {
+    const desk = after && after.desktop && typeof after.desktop === 'object' ? after.desktop : null;
+    const none = 'the run has no record of the desktop afterwards';
+    const deskCheck = (id, ok, detail) => add(`state:desktop.${id}`, 'tool', desk !== null && ok, desk === null ? none : detail);
+    if (wantDesk.front !== undefined) deskCheck('front', desk && desk.front === wantDesk.front, `${desk && desk.front} is in front`);
+    if (wantDesk.calculator_shows !== undefined) deskCheck('calculator_shows', desk && desk.calculator_shows === String(wantDesk.calculator_shows), `Calculator shows "${desk && desk.calculator_shows}"`);
+    if (wantDesk.notepad_text !== undefined) deskCheck('notepad_text', desk && desk.notepad_text === wantDesk.notepad_text, `Notepad holds "${desk ? String(desk.notepad_text).slice(0, 80) : ''}"`);
+    if (wantDesk.page_moved !== undefined) {
+      const moved = Boolean(desk && desk.page_y > 0);
+      deskCheck('page_moved', moved === wantDesk.page_moved, moved ? `the page moved (${desk.page_y} px)` : 'the page did not move');
+    }
+    for (const app of wantDesk.opened_once || []) {
+      const times = desk && desk.opens ? Number(desk.opens[app] || 0) : 0;
+      deskCheck(`opened_once:${app}`, times === 1, `${app} was opened ${times} time(s)`);
+    }
+    if (wantDesk.no_input) deskCheck('no_input', desk && Number(desk.inputs) === 0, `${desk ? Number(desk.inputs) : '?'} input(s) went to the desktop`);
+  }
+
   const expectAnswer = (caseDef.expect && caseDef.expect.answer) || {};
   (expectAnswer.must_contain || []).forEach((matcher, index) => {
     const ok = textMatches(matcher, reply);

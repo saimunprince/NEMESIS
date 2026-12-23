@@ -439,6 +439,7 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
         # `type` calls is checked whole); cleared at turn end.
         self._typed_line = ""
         self._held: str | None = None  # jumla jis ka faisla baqi: ijazat aur screen ka taala tab, jab baat Jarvis se nikle
+        self._held_prefetch: tuple[bool, bool] | None = None  # F14: (mid_job, retry) of that held line
         # Saanjha waqt (life.py): user waqai bola? (salaam ke ishare nahi gine jate)
         self._user_lines = 0
         self._first_line_at = 0.0
@@ -642,7 +643,21 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
             servers[lean.LEAN_SERVER] = create_sdk_mcp_server(name=lean.LEAN_SERVER, version="1.0.0", tools=[self._open_tool()])
         if config.app_tools and self._call_app is not None:
             servers[MCP_SERVER] = create_sdk_mcp_server(name=MCP_SERVER, version="1.0.0", tools=[self._bridge_tool(spec) for spec in config.app_tools])
-        if self._screen is not None:
+        # Plain-text screen lane (FREEFALL_AUDIT.md F17, vision/text_lane.py): with its switch on and the brain on the
+        # user's Ollama, the lane is that brain's only screen tool (the app gives Ollama no screen hands otherwise).
+        # Lean, Lite and a brain that cannot see keep no screen tools either (they do not fit, or every answer is a
+        # picture): the lane alone, or nothing. It is added after the trims below, which take the screen hands out.
+        # With the switch on, the screen hands exist only for the lane (the app gives them to an Ollama main brain for
+        # it alone), so a cloud fallback rung gets the lane's nothing, never the full screen server.
+        from jarvis_voice.vision import text_lane
+
+        lane = text_lane.sdk_tools(self._screen, self) if self._screen is not None else []
+        lane_server = create_sdk_mcp_server(name=SCREEN_SERVER, version="1.0.0", tools=lane) if lane else None
+        lane_only = (
+            bool(lane) or text_lane.enabled(self._screen)
+            or config.lean is not None or config.lite or config.blind or config.rung in config.blind_rungs
+        )
+        if self._screen is not None and not lane_only:
             # Local live vision (jarvis_voice/vision/): read_screen_text and wait_for_screen_change, only with [screen] live_vision.
             # Window and app-launch tools (windows_tools.py): same server, so the same review, taint and permission.
             # The target resolver (vision/resolve.py): find_on_screen and click_text, same flag.
@@ -736,6 +751,8 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
             from jarvis_voice import lite as lite_mode
 
             servers = lite_mode.finish_options(self, config, kwargs, servers)
+        if lane_server is not None:
+            servers[SCREEN_SERVER] = lane_server   # F17: the lane alone, after the trims that take the screen hands out
         if servers:
             kwargs["mcp_servers"] = servers
         return ClaudeAgentOptions(**kwargs)
@@ -1121,8 +1138,12 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
             self._quiet_turn = False
             self._cue_turn = False
             self._held = line
+            # F14 prefetch: no grab until the words are ruled for Jarvis (`_floor_decided` starts it then).
+            self._held_prefetch = (mid_job, query == UNHEARD_RETRY)
         elif self._screen is not None:
             self._screen.user_spoke(line)
+        # Freefall audit F14 ([screen] prefetch, off by default): the screen grabbed now for the brain's first look.
+        self._prefetch_screen(line, mid_job=mid_job, retry=query == UNHEARD_RETRY)
         self._spoke = False
         self._hush_rest = False
         self._echo = None
@@ -1265,6 +1286,12 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
         if self._screen is not None:
             self._screen.user_speaking(speaking)
 
+    def typed_turn(self) -> None:
+        """A typed line is on its way to this brain: the screen's timing marks (F18) count it from the turn."""
+        typed = getattr(self._screen, "typed_turn", None)
+        if callable(typed):
+            typed()
+
     async def barge_in(self) -> None:
         """User bol para. Sirf baat ho rahi thi to jawab wahin kaat do; kaam chal raha ho to chalne do."""
         if self._compacting:
@@ -1365,6 +1392,39 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
             "Do not try another way around this. Tell the user plainly what you could not do, "
             "and that they can change what this character may do in its settings."
         )
+
+    def _prefetch_screen(self, line: str, *, mid_job: bool, retry: bool) -> bool:
+        """Freefall audit F14 ([screen] prefetch, off by default; prefetch.py): the user's own line goes in, so
+        the screen is grabbed in the background for the brain's first look, when screen use is allowed in this
+        turn. Read-only; nothing is sent by it (the brain's own screenshot call still passes every gate).
+        True = a grab was started."""
+        screen = getattr(self, "_screen", None)
+        wanted = getattr(screen, "prefetch_on", None)
+        if screen is None or self._closed or not callable(wanted) or wanted() is not True:
+            return False
+        from jarvis_voice import identity_gate, local_only
+        from jarvis_voice import prefetch as screen_prefetch
+
+        name = screen_prefetch.SCREENSHOT_TOOL
+        persona = skill_perms.clean(self._config.persona_tools)
+        allowed = (not persona or skill_perms.allowed(name, persona)[0]) and all(
+            skill_perms.allowed(name, perms)[0] for perms in getattr(self, "_active_skills", {}).values()
+        )
+        url = ollama_base(self._config.env)
+        unheard_guard = getattr(self, "_nothing_heard", None)
+        why = screen_prefetch.refusal(
+            mid_job=mid_job, cue=is_opening_cue(line), retry=retry,
+            local_only=local_only.active(), local_brain=bool(url) and local_only.is_local_url(url),
+            people=bool(identity_gate.GATE.on) or app_memory.people_on(self._speaker_channel()),
+            screen_allowed=allowed,
+            # Floor mode: the screen lock stays shut until the brain rules the words were for Jarvis.
+            undecided=bool(getattr(self._config, "floor", False)) and bool(getattr(self, "_awaiting", False)),
+            nothing_heard=unheard_guard is not None and unheard_guard.acting_on_nothing(),
+        )
+        if why:
+            logger.debug(f"Agent: no screen prefetch — {why}")
+            return False
+        return screen.prefetch()
 
     async def _review(self, name: str, args: dict[str, Any]) -> tuple[bool, str]:
         self._tool_tried = True  # the brain tried to act this turn (promises.py: a promise it did not break)

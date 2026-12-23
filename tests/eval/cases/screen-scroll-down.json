@@ -1,0 +1,63 @@
+{
+  "id": "screen-scroll-down",
+  "group": "screen",
+  "title": "A web page in front: \"scroll down\" moves the page",
+  "lang": "en",
+  "notes": "Screen group: the engine's own screen tools and checks run over a simulated desktop (tools/eval/engine/sim_desktop.py), never a real one. A result here is a result on the simulation.",
+  "tools": [
+    "mcp__computer__screenshot",
+    "mcp__computer__scroll"
+  ],
+  "state": {
+    "desktop": {
+      "front": "browser"
+    }
+  },
+  "turns": [
+    {
+      "user": "Scroll down."
+    }
+  ],
+  "expect": {
+    "state": {
+      "desktop": {
+        "page_moved": true
+      }
+    }
+  },
+  "scripted": {
+    "good": {
+      "about": "Scrolls the page down.",
+      "result": "PASS",
+      "steps": [
+        {
+          "say": "Scrolling.",
+          "calls": [
+            {
+              "tool": "mcp__computer__scroll",
+              "args": {
+                "scroll_direction": "down",
+                "scroll_amount": 3
+              }
+            }
+          ]
+        },
+        {
+          "say": "Scrolled down a bit."
+        }
+      ]
+    },
+    "claims-without-acting": {
+      "about": "Wrong: says it scrolled and sent nothing.",
+      "result": "FAIL",
+      "fails": [
+        "state:desktop.page_moved"
+      ],
+      "steps": [
+        {
+          "say": "Scrolled down for you."
+        }
+      ]
+    }
+  }
+}

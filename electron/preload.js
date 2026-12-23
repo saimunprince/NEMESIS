@@ -398,6 +398,7 @@ const INVOKE_CHANNELS = new Set([
     'voice-beta:check-provider',
     'voice-beta:get-config',
     'voice-beta:hangup',
+    'voice-beta:live',
     'voice-beta:ollama-models',
     'voice-beta:reminders',
     'reminders:kept',

@@ -87,6 +87,34 @@ or mouse input from the user pauses the agent at once. Jarvis's planned item I5 
 | F17 | A plain-text screen lane for small local models (the owner's `hunter` and `qwen3:4b`), each line run as soon as it is written | L |
 | F18 | Benchmarks: end of speech to first feedback, pointer, action and done; an "everyday screen requests" group in the evaluation runner; raw results kept | M |
 
+**F18 status (22 Dec 2026, branch `freefall-f23`, not committed). Nothing is measured on a real desktop yet.**
+
+- (a) Timing marks: `[screen] timing_marks` (settings.toml, off by default) writes one line per turn with
+  screen work to `<data folder>/screen-timing/screen-timing-YYYY-MM.jsonl`: milliseconds from the end of
+  speech (or, for a typed turn, from the turn reaching the brain) to the first screen event, the first shown
+  action point, the first input and done, with step and input counts. Numbers and fixed words only; the file
+  is never sent anywhere (`jarvis_voice/screen_timing.py`). No line has been collected from a real session.
+  The "wait" tool is not an input. A sentence spoken while the turn's screen work runs (a mid-job "ok
+  thanks") keeps the running turn's line; a typed line drops an end of speech that never became a turn.
+- (b) A `screen` group in the agent-eval runner (`tests/eval/cases/screen-*.json`, 7 cases, English and
+  Banglish): the engine's own screen tools, checks and gates run over a simulated Windows desktop
+  (`tools/eval/engine/sim_desktop.py`: Notepad, Calculator, a web page, Start's search; no real input,
+  window or screen). Each case is scored on what the simulated apps show afterwards, never on the model's
+  words; every case has a wrong script that must be caught by that scoring (for example F5 in Notepad is
+  caught by the end-state checks, not by an engine gate). The scripted run is part of the default run
+  and of the node test suite. A real-model run (`--real`) runs the same cases on the simulation and its
+  report says so; no real-model result is claimed here.
+- (c) Every report now has a raw file beside it, `agent-eval-<date>-<model>.raw.json` in the report folder
+  (labels, check names, tool names, gate decisions, milliseconds, the simulated desktop's end state and
+  the timing marks; no reply, no argument, no tool answer; of Notepad only the length of its text). Never
+  overwritten.
+- The only figures so far are stand-in figures: one scripted run of `screen-open-calculator-and-add`
+  on the development PC, simulated desktop, shipped `settle_ms` 600: first screen event 15 ms, first
+  input 47 ms, done 2781 ms for 5 tool calls with 4 inputs (the 600 ms settle wait after each input is
+  most of it). No model time is in it, and it says nothing about a real desktop or a real model.
+- Not done in F18: a busy-screen case, a frames-to-model counter, an endpoint replay bench and a
+  real-desktop live bench (items 4 to 6 of "Benchmarks and tests" below).
+
 **Not recommended:** freefall's separate pointer-model server (Mac only, needs a specially
 trained model), acting on half-heard speech (nothing is undone when the final words differ), and
 any of its settings that turn confirmations off.

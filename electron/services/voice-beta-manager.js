@@ -140,8 +140,11 @@ const { BridgesPart } = require('./voice-beta/bridges');
 const { ProvidersPart } = require('./voice-beta/providers');
 const { RunsPart } = require('./voice-beta/runs');
 const { GuidePart } = require('./voice-beta/guide');   // Roamies plan R4: the walkthrough's ring and switch
+const { elementTablePayload } = require('./voice-beta/element-table');   // FREEFALL_AUDIT.md F11: numbered controls
+const { textLanePayload } = require('./voice-beta/text-lane');   // FREEFALL_AUDIT.md F17: plain-text lane for a local brain
 const { DrawPart } = require('./voice-beta/draw');     // free drawing on the screen: the brain's shapes and the switch
 const { FilesPart } = require('./voice-beta/files');
+const { LivePart } = require('./voice-beta/live');     // freefall F16: Live mode's switch, consent, cost estimate and sign
 
 const REQUEST_TIMEOUT_MS = 20 * 1000;
 
@@ -407,6 +410,14 @@ class VoiceBetaManager {
       walkthrough: stored.walkthrough === true,
       // Free drawing on the screen (voice-beta/draw.js): off by default.
       drawOnScreen: stored.drawOnScreen === true,
+      // Pointer preview (FREEFALL_AUDIT.md F15, voice-beta/screen.js): off by default.
+      pointerPreview: stored.pointerPreview === true,
+      // Freefall F16 Live mode (voice-beta/live.js): off by default; on only with the consent of this version.
+      ...this._liveStored(stored),
+      // Numbered control table (FREEFALL_AUDIT.md F11, voice-beta/element-table.js): off by default.
+      elementTable: stored.elementTable === true,
+      // Plain-text screen lane for a local brain (FREEFALL_AUDIT.md F17, voice-beta/text-lane.js): off by default.
+      textLane: stored.textLane === true,
     };
   }
 
@@ -431,7 +442,10 @@ class VoiceBetaManager {
     // Roamies plan R9 / R10: Lite mode and "can see images" (voice-beta/config.js); nothing added while off.
     // Roamies plan R4: the walkthrough switch (voice-beta/guide.js), after Lite mode (which turns the screen off).
     // Free drawing on the screen: its switch (voice-beta/draw.js), the same way.
-    return this._drawPayload(this._walkthroughPayload(this._modelExtrasPayload(payload, config), config), config);
+    // FREEFALL_AUDIT.md F11: the numbered control table's switch (voice-beta/element-table.js), the same way.
+    // Freefall F16 Live mode (voice-beta/live.js): only with the switch, its consent and Local-only off.
+    // FREEFALL_AUDIT.md F17: the plain-text lane's switch (voice-beta/text-lane.js), only for an Ollama brain.
+    return this._livePayload(textLanePayload(elementTablePayload(this._pointerPreviewPayload(this._drawPayload(this._walkthroughPayload(this._modelExtrasPayload(payload, config), config), config), config), config), config), config);
   }
 
   _enginePayloadFields(config, character, cloud = null, agent = null) {
@@ -469,8 +483,11 @@ class VoiceBetaManager {
     const provider = this._provider(config);
     const gemini = this._geminiKey(config).key;
     // Screen ke haath sirf us dimagh ko jo kaam karta hai (Claude, OpenRouter par bhi).
-    // Not on Ollama: local text models cannot see the screenshots the hands work from.
-    const aim = this._acts(config, provider) && provider !== 'ollama' ? this._aim() : 'off';
+    // Not on Ollama: local text models cannot see the screenshots the hands work from. The one exception is the
+    // plain-text screen lane's switch (FREEFALL_AUDIT.md F17, voice-beta/text-lane.js): the engine then gives that
+    // brain the lane alone, which works from the window's control names, never from pictures.
+    const laneOnly = provider === 'ollama' && config.textLane === true;
+    const aim = this._acts(config, provider) && (provider !== 'ollama' || laneOnly) ? this._aim() : 'off';
     const fallback = this._fallbackPayload(config, provider);
     // A key goes to the engine only for a brain this session may use (main or a fallback rung).
     const uses = new Set([provider, ...fallback.map((rung) => rung.provider)]);
@@ -840,6 +857,9 @@ class VoiceBetaManager {
           if (this.child === child) this._onScreen(message);
         } else if (message.event === 'pointer') {
           if (this.child === child) this._onPointer(message);
+        } else if (message.event === 'live') {
+          // Freefall F16: Live mode started or stopped (engine live_eye.py; voice-beta/live.js shows the sign).
+          if (this.child === child) this._onLive(message);
         } else if (message.event === 'guide') {
           // Roamies plan R4: a walkthrough step's ring (engine walkthrough.py; voice-beta/guide.js).
           if (this.child === child) this._onGuide(message);
@@ -926,6 +946,7 @@ class VoiceBetaManager {
           this.child = null;
           this.port = null;
           this.token = null;
+          this._liveEnded('engine_stopped');   // freefall F16: no engine, no Live session
           this._endScreen('stopped');
           this._overlayEvent({ event: 'pointer_clear' });
           this._failOpenWork('The engine stopped before the work finished.');
@@ -1137,7 +1158,7 @@ class VoiceBetaManager {
 
 // The manager's methods by area live in voice-beta/*.js. They are copied onto the class here, as if
 // written in it (same `this`, not enumerable). A name defined twice is a mistake: fail at load.
-for (const Part of [ConfigPart, ScreenPart, WorkPart, VisualPart, WorldPart, MeetingPart, IdentityPart, BridgesPart, ProvidersPart, RunsPart, FilesPart, GuidePart, DrawPart]) {
+for (const Part of [ConfigPart, ScreenPart, WorkPart, VisualPart, WorldPart, MeetingPart, IdentityPart, BridgesPart, ProvidersPart, RunsPart, FilesPart, GuidePart, DrawPart, LivePart]) {
   for (const name of Object.getOwnPropertyNames(Part.prototype)) {
     if (name === 'constructor') continue;
     if (Object.prototype.hasOwnProperty.call(VoiceBetaManager.prototype, name)) throw new Error(`VoiceBetaManager.${name} is defined twice`);

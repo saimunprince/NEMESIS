@@ -357,6 +357,14 @@ class ConfigPart {
       walkthrough: config.walkthrough === true,
       // Free drawing on the screen (voice-beta/draw.js): off by default.
       drawOnScreen: config.drawOnScreen === true,
+      // Pointer preview (FREEFALL_AUDIT.md F15, voice-beta/screen.js): off by default.
+      pointerPreview: config.pointerPreview === true,
+      // Numbered control table (FREEFALL_AUDIT.md F11, voice-beta/element-table.js): off by default.
+      elementTable: config.elementTable === true,
+      // Plain-text screen lane for a local brain (FREEFALL_AUDIT.md F17, voice-beta/text-lane.js): off by default.
+      textLane: config.textLane === true,
+      // Freefall F16 Live mode (voice-beta/live.js): the switch, the consent given, and the per-hour estimate.
+      ...this._livePublic(config),
       missing,
       // Cloud par "tayyar" = login hai. Plan na ho to screen khud batati hai
       // (cloud.active) aur gateway start() par pakka jawab deta hai.
@@ -463,7 +471,9 @@ class ConfigPart {
     }
     // Roamies plan R9 / R10 / R11 / R16, R4 (walkthrough), free drawing on the screen (drawOnScreen), I10 (summaryLocal)
     // and I11 (attachedFiles).
-    for (const name of ['lite', 'replaceRetired', 'tokensOnHome', 'walkthrough', 'drawOnScreen', 'summaryLocal', 'attachedFiles']) {
+    // Pointer preview (FREEFALL_AUDIT.md F15): pointerPreview. Numbered control table (F11): elementTable.
+    // Plain-text screen lane (F17): textLane.
+    for (const name of ['lite', 'replaceRetired', 'tokensOnHome', 'walkthrough', 'drawOnScreen', 'summaryLocal', 'attachedFiles', 'pointerPreview', 'elementTable', 'textLane']) {
       if (patch[name] === undefined) continue;
       if (typeof patch[name] !== 'boolean') return { ok: false, code: `bad_${name}` };
       config[name] = patch[name];
@@ -482,6 +492,9 @@ class ConfigPart {
       }
       config.localVision = vision;
     }
+    // Freefall F16 Live mode (voice-beta/live.js): on only with the consent screen's answer.
+    const liveCode = this._liveSave(patch, config);
+    if (liveCode) return { ok: false, code: liveCode };
     try {
       keyStore.writeObject(this.configPath, { version: 1, updatedAt: Date.now(), ...config });
     } catch (err) {

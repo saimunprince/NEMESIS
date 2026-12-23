@@ -444,9 +444,24 @@ class ToolGateMixin:
             from jarvis_voice import notes
 
             found = notes.taint_source(name, args, self._config.cwd)
+        if found == taint.SCREEN and self._screen_table(name):
+            found = taint.SCREEN_TEXT
         if found and found not in self._taint:
             self._taint.append(found)
             logger.info(f"Agent: turn tainted — {found} ({name})")
+
+    def _screen_table(self, name: str) -> bool:
+        """F11 review (SA-02): with [screen] element_table on, a screen tool's result carries the numbered list of
+        control names and box values: screen text, so the turn counts as after read_screen_text (typing and key
+        presses ask; the 9 Dec "screen alone" rule does not cover it). A session that cannot answer counts as text."""
+        check = getattr(getattr(self, "_screen", None), "table_in_result", None)
+        if not callable(check):
+            return False
+        try:
+            return check(name) is not False
+        except Exception as error:  # noqa: BLE001 — cannot tell: the stricter source
+            logger.debug(f"Agent: screen table check failed ({type(error).__name__}) — counted as screen text")
+            return True
 
     def _notes_web(self) -> None:
         """Plan R19: notes_search brought back a note clipped from the web: the turn read web content."""

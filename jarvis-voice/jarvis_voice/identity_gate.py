@@ -246,6 +246,8 @@ _ENGINE_KINDS: dict[str, str] = {
         "guide_walkthrough",
         # Free drawing (draw.py): it only draws, but a shape placed by a control's name reads the screen.
         "draw_on_screen",
+        # Plain-text screen lane (FREEFALL_AUDIT.md F17): it clicks and types; each of its actions is checked again.
+        "screen_lane",
     )},
     "mcp__computer__wait": EVERYDAY,
     # The engine's own browser (browser.py).

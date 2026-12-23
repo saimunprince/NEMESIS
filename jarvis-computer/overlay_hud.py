@@ -1396,6 +1396,11 @@ class Marks:
         self.draw: Optional[Dict[str, Any]] = None
         self.draw_wins: List["LayeredWindow"] = []
         self.draw_t0 = 0.0
+        # Pointer preview (FREEFALL_AUDIT.md F15): the status line beside a preview target, and the comet's
+        # flight there ({"start", "end", "t0", "scale"}; start None until the next frame gives the real cursor).
+        self.status_target: Optional[Dict[str, Any]] = None
+        self.status_win: Optional["LayeredWindow"] = None
+        self.fly: Optional[Dict[str, Any]] = None
 
     @property
     def drawing(self) -> bool:
@@ -1425,6 +1430,7 @@ class Marks:
                 win.show()
                 win.flush(alpha=255)
                 self.boxes.append(win)
+        self._set_preview(target, screens, now)
         ripple = m["ripple"]
         if ripple is not None and ripple["id"] != self.ripple_id:
             self.ripple_id = ripple["id"]
@@ -1456,6 +1462,47 @@ class Marks:
             if draw is not None:
                 self.draw_t0 = now
                 self._open_draw(draw, screens)
+
+    def _set_preview(self, target: Optional[Dict[str, Any]], screens: List["desktop_layout.Screen"], now: float) -> None:
+        """Pointer preview (F15): the status line beside the target, and where the comet flies. Display only."""
+        end = overlay_marks.preview_point(target)
+        if not overlay_marks.same_status(target, self.status_target):
+            self._close_status()
+            here = self._screen(screens, end[0], end[1]) if end is not None and target and target.get("status") else None
+            if here is not None:
+                S = here.scale or 1.0
+                card = self._render_draw_label(target["status"], "blue", S)
+                x, y = overlay_marks.place_beside(end[0], end[1], (here.left, here.top, here.width, here.height),
+                                                  card.width, card.height, int(34 * S), int(10 * S))
+                win = LayeredWindow(card.width, card.height, x, y, click_through=True)
+                win.set_array(premul(card))
+                win.show()
+                win.flush(alpha=255)
+                self.status_win, self.status_target = win, target
+        if end is None or self._screen(screens, end[0], end[1]) is None:
+            self.fly = None
+        elif self.fly is None or self.fly["end"] != end:
+            here = self._screen(screens, end[0], end[1])
+            # From where the marker is now (mid-flight to an earlier target) or, on the next frame, the real cursor.
+            start = self.pointer_at(now, None) if self.fly is not None else None
+            self.fly = {"start": start, "end": end, "t0": now, "scale": here.scale or 1.0}
+
+    def pointer_at(self, now: float, cursor: Optional[Tuple[int, int]]) -> Optional[Tuple[int, int]]:
+        """Where the comet is drawn: on its flight to a preview target, else the real cursor (F15)."""
+        fly = self.fly
+        if fly is None:
+            return cursor
+        if fly["start"] is None:
+            if cursor is None:
+                return None
+            fly["start"], fly["t0"] = cursor, now
+        return overlay_marks.flight_point(fly["start"], fly["end"], fly["t0"], now, fly["scale"])
+
+    def _close_status(self) -> None:
+        if self.status_win is not None:
+            self.status_win.destroy()
+        self.status_win = None
+        self.status_target = None
 
     def redraw_draw(self, screens: List["desktop_layout.Screen"]) -> None:
         """The screens changed: the same drawing again where its places are now; its clock goes on."""
@@ -1594,6 +1641,8 @@ class Marks:
         """Everything goes ("hide", or the task ended). Ids are kept: an old ripple never replays."""
         self.active = False
         self._close_boxes()
+        self._close_status()
+        self.fly = None
         self._close_ripple()
         self._close_refused()
         self._close_ring()   # Electron sends the ring again after a "hide" while a walkthrough is on
@@ -2184,7 +2233,9 @@ class OverlayApp:
                         self.hud.frame(now)
                     # The comet's own ripple guesses a click from a cursor jump (the task state carries
                     # no click event). While the engine sends real marks, only their ripple is drawn.
-                    self.comet.frame(now, (pt.x, pt.y), live, ph == "running" and not self.marks.active)
+                    # Pointer preview (F15): the comet flies to a target whose question or checks are pending.
+                    cur = self.marks.pointer_at(now, (pt.x, pt.y)) or (pt.x, pt.y)
+                    self.comet.frame(now, cur, live, ph == "running" and not self.marks.active)
                 else:
                     self.comet.frame(now, (0, 0), False, False)
                     self.hud.frame(now)

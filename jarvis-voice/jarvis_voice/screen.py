@@ -56,6 +56,8 @@ from claude_agent_sdk import tool
 from loguru import logger
 
 from jarvis_voice import action_checks, approval, desktop, host, input_watch, risky_click, uia, verify_done
+from jarvis_voice import element_table
+from jarvis_voice import prefetch as screen_prefetch
 from jarvis_voice.aim import AimError, Aimer
 from jarvis_voice.config import ScreenLimits
 from jarvis_voice.hands import (
@@ -95,6 +97,12 @@ POINT_TOOL = "point_at"
 FIND_TOOL = "find_elements"
 ELEMENT_TOOL = "click_element"
 ELEMENT_ACTIONS = ("left_click", "double_click", "right_click")
+# Pointer preview (FREEFALL_AUDIT.md F15, [screen] pointer_preview): the verb of the overlay's status line per input
+# tool (the app words it in English or Bangla, overlay-marks.js previewStatus). Display only: never read back.
+PREVIEW_VERBS = {"left_click": "click", "right_click": "right_click", "double_click": "double_click",
+                 "triple_click": "triple_click", "left_click_drag": "drag", "scroll": "scroll", "mouse_move": "move",
+                 "type": "type"}
+PREVIEW_NAME_CHARS = 40
 MAX_POINT_STEPS = 8
 POINT_LABEL_CHARS = 160
 
@@ -461,7 +469,9 @@ class ScreenTools:
         if wanted not in risky_click.MODES:
             logger.warning("Screen: [screen] risky_clicks must be off, log or ask; it counts as off")
         # Controls by name (uia.py): the window in front, read through Windows UI Automation.
-        self._finder = finder if finder is not None else self._default_finder(hands)
+        self._finder = finder if finder is not None else self._default_finder(hands, limits)
+        # FREEFALL_AUDIT.md F11 ([screen] element_table): the numbered controls sent with the latest picture.
+        self._table: element_table.Table | None = None
         self._pointing = False        # a "show me how" ring is on the screen (point_at)
         self._turn: TurnView | None = None
         self._screens: list[desktop.Screen] = []
@@ -523,6 +533,14 @@ class ScreenTools:
                 window_lock=getattr(limits, "window_lock", True) is not False,
             ))
         self._watching = False        # this conversation's screen work has the input watch armed
+        # Freefall audit F14 ([screen] prefetch, off by default): a grab made when the user's turn began, for the
+        # brain's first whole-screen look (prefetch.py).
+        self._prefetch = screen_prefetch.Prefetch()
+        # Freefall audit F18 ([screen] timing_marks, off by default): end of speech -> feedback -> pointer -> input ->
+        # done, in milliseconds, to a local file only (screen_timing.py).
+        from jarvis_voice import screen_timing
+
+        self._timing = screen_timing.ScreenTiming(getattr(limits, "timing_marks", False) is True)
 
     # ── Dimagh ki taraf se ──────────────────────────────────────────────────
 
@@ -536,6 +554,8 @@ class ScreenTools:
         """tool_specs for this aim; with the "Show me how" walkthrough on (walkthrough.py), `point_at` leaves
         "show me how" to guide_walkthrough, so the two tools never claim the same request."""
         specs = tool_specs(self.aim)
+        if self._numbered():
+            specs = element_table.with_numbers(specs, element_tool=ELEMENT_TOOL)   # F11: act by number
         if getattr(self._limits, "walkthrough", False) is not True:
             return specs
         return [(name, description.replace(POINT_SHOW_HOW, POINT_WITH_GUIDE) if name == POINT_TOOL else description, schema)
@@ -561,6 +581,11 @@ class ScreenTools:
             logger.info("Screen: the user's new turn ended the emergency stop")
         if text.strip():
             self._task = _clip(text, 200)
+        self._timing.turn_start(continuing=self._active)   # a mid-job sentence keeps the running turn's marks
+
+    def typed_turn(self) -> None:
+        """A typed line was handed to the brain (agent_service.py): only the timing marks hear of it."""
+        self._timing.typed()
 
     def user_speaking(self, speaking: bool) -> None:
         """User bolna shuru kare to haath thehar jate hain, jaise insaan baat sunne ko rukta hai.
@@ -570,6 +595,7 @@ class ScreenTools:
         kaam ya to wahin kat jata hai, ya (sirf "hmm / theek" ho to) haath khud chal parte hain.
         """
         now = time.monotonic()
+        self._timing.speaking(speaking)
         if speaking:
             self._hold_until = now + HOLD_MAX_SECS
         else:
@@ -578,12 +604,14 @@ class ScreenTools:
     def stop(self) -> None:
         """Chalta kaam roko (Stop, "ruk jao", Esc)."""
         self._epoch += 1
+        self._prefetch.drop("stopped")
         self._hands.cancel()
 
     def turn_ended(self, aborted: bool) -> None:
         if self._active:
             status = "stopped" if aborted else ("interrupted" if self._halt else "done")
             self._notify("end", status=status, steps=self._step)
+        self._timing.turn_end(status if self._active else None)
         self._active = False
         self._step = 0
         self._view = None
@@ -605,6 +633,8 @@ class ScreenTools:
         self._sent_region = None
         self._parts = 0
         self._effects = {}
+        self._table = None            # F11: numbers from this turn's pictures mean nothing in the next one
+        self._prefetch.drop("turn ended")
         self._reset_progress()
         if self._watching:
             self._watching = False
@@ -633,6 +663,7 @@ class ScreenTools:
     # ── App ko khabar (HUD, glow, Jarvis ki window ka hatna) ────────────────
 
     def _notify(self, phase: str, **fields: Any) -> None:
+        self._timing.screen_event(phase, fields.get("tool"))
         try:
             self._emit("screen", phase=phase, **fields)
         except Exception as error:  # noqa: BLE001 — khabar na pohnche to bhi kaam chalta hai
@@ -640,6 +671,7 @@ class ScreenTools:
 
     def _pointer(self, phase: str, **fields: Any) -> None:
         """The "show me how" ring (electron computer-overlay.js -> jarvis-computer/overlay_hud.py)."""
+        self._timing.pointer_event(phase)
         try:
             self._emit("pointer", phase=phase, **fields)
         except Exception as error:  # noqa: BLE001
@@ -695,6 +727,15 @@ class ScreenTools:
     # ── Ek tool call ────────────────────────────────────────────────────────
 
     async def call(self, name: str, args: dict[str, Any]) -> dict[str, Any]:
+        # F11: decided and the epoch taken before the call, as the gate saw it (`table_in_result`); a Stop while
+        # the call runs then drops the list.
+        numbered, epoch = self.table_in_result(name), self._epoch
+        result = await self._call(name, args)
+        if numbered:
+            await self._add_table(result, epoch)
+        return result
+
+    async def _call(self, name: str, args: dict[str, Any]) -> dict[str, Any]:
         tool_id = self._turn.current_tool_id() if self._turn is not None else None
         seq = self._turn.message_seq() if self._turn is not None else 0
         epoch = self._epoch
@@ -865,6 +906,8 @@ class ScreenTools:
         if one is None:
             self._screen = None   # wo screen hat gayi: phir saari
         region = one.region if one else None
+        if ready is None and choose and not own:
+            ready = await self._take_prefetch(epoch, region)
         parts = self._parts_on()
         if ready is None and not parts:
             shot = await self._hands.run(self._hands.capture, self._limits.max_dim, self._limits.jpeg_quality, 1, region)
@@ -873,6 +916,54 @@ class ScreenTools:
         self._view = _View(shot.width, shot.height, shot.region, self._screen)
         await self._remember(getattr(shot, "fp", None), look=True)
         return shot
+
+    # ── The screen ready when a turn starts ([screen] prefetch, freefall audit F14; off by default) ──
+
+    def prefetch_on(self) -> bool:
+        return (getattr(self._limits, "prefetch", False) is True and self._sensor("grab") is not None
+                and self._sensor("shot_of") is not None and self._sensor("foreground") is not None)
+
+    def prefetch(self) -> bool:
+        """The user's own turn begins and the screen tools may be used in it (agent.py asks prefetch.refusal
+        first): grab the screen in the background for the brain's first look. Read-only, nothing is sent and
+        nothing is shown. False = not taken (the setting is off, no screen here, the emergency stop holds,
+        the user took the mouse, or screen work is already running)."""
+        if not self.prefetch_on() or not self._hands.available or self._halt or self._active:
+            return False
+        from jarvis_voice.hands import stop_latched
+
+        if stop_latched():
+            return False
+        epoch = self._epoch
+
+        async def work() -> screen_prefetch.Ready | None:
+            before = await self._read("foreground")
+            taken_at = time.monotonic()
+            grab = await self._hands.run(self._hands.grab, None)
+            after = await self._read("foreground")
+            if not screen_prefetch.same_window(before, after):
+                return None   # the window in front changed during the grab, or cannot be read
+            return screen_prefetch.Ready(grab=grab, window=after, taken_at=taken_at, epoch=epoch)
+
+        return self._prefetch.start(work)
+
+    async def _take_prefetch(self, epoch: int, region: tuple[int, int, int, int] | None) -> Any:
+        """The prefetched grab for this look, or None. Only for a whole-desktop look (the brain asked for no
+        one screen) whose area is still the desktop's; used once, then gone."""
+        if not self._prefetch.pending:
+            return None
+        if region is not None or not self.prefetch_on():
+            self._prefetch.drop("one screen asked" if region is not None else "setting off")
+            return None
+        max_age = max(0, int(getattr(self._limits, "prefetch_max_age_ms", screen_prefetch.DEFAULT_MAX_AGE_MS))) / 1000
+        grab = await self._prefetch.take(epoch=epoch, max_age_s=max_age, acted_at=self._acted_at,
+                                         window_now=lambda: self._read("foreground"))
+        self._check(epoch)
+        if grab is not None and tuple(getattr(grab, "area", ())) != tuple(desktop.bounds(self._screens)):
+            self._prefetch.stats.used -= 1
+            self._prefetch.stats.drop("the screens changed")
+            return None
+        return grab
 
     # ── Speed of one step ([screen] quick_settle, changed_part; both off by default) ──
     #
@@ -1192,16 +1283,87 @@ class ScreenTools:
         `click`: this is a click; what is known about its target, for the risky-click question (plan I5, `_risky_click`).
         The question comes before the freshness checks, so they still run right before the input."""
         await self._guard_basic(epoch, *points)
+        preview = self._preview_on()
+        shown = False
+
+        def show(names: list[str] | None = None) -> None:
+            # Pointer preview (F15): the box, the overlay's pointer and a status line go to the target BEFORE the
+            # risky-click question, so the user sees what will be pressed while deciding. Only events: the real
+            # mouse is not moved here; every question and check below still decides whether the input runs.
+            # `names`: the controls the risky check read under the point; they name the target (sent once).
+            nonlocal shown
+            if shown or not (preview and points):
+                return
+            shown = True
+            known = click if names is None else {**(click or {}), "names": names}
+            self._notify("target", step=self._step, tool=action or "mouse_move", points=[[int(x), int(y)] for x, y in points],
+                         **self._preview_fields(action or "mouse_move", known))
+
+        if click is None:
+            show()
+        if preview and not points and action == "type":
+            await self._preview_typing(epoch)
         if click is not None:
-            await self._risky_click(epoch, action or "", points, click)
-        if points:
+            await self._risky_click(epoch, action or "", points, click, show=show)
+            show()   # the risky check did not run (off) or read nothing first: the target as known
+        if points and not preview:
             # The overlay's target box (computer-overlay.js): where the input about to run aims, before its checks.
             self._notify("target", step=self._step, tool=action or "mouse_move", points=[[int(x), int(y)] for x, y in points])
         if action is not None:
             await self._verify_before(action, points, epoch, writes=writes)
             self._stale = 0   # the checks passed: the "never settles" count starts again
 
-    async def _risky_click(self, epoch: int, tool: str, points: tuple[tuple[int, int], ...], click: dict[str, Any]) -> None:
+    # ── Pointer preview (FREEFALL_AUDIT.md F15) ─────────────────────────────
+
+    def _preview_on(self) -> bool:
+        """[screen] pointer_preview: the app's switch (Settings > Interface), off by default."""
+        return getattr(self._limits, "pointer_preview", False) is True
+
+    @staticmethod
+    def _preview_fields(tool: str, click: dict[str, Any] | None) -> dict[str, Any]:
+        """The status line's parts for a `target` event: a verb (PREVIEW_VERBS) and the target's name, if one was read:
+        the control's own name (click_element's control, or the controls the risky check read under the point), else
+        the words the resolver read there, else no name ("Clicking"). Never the brain's own words (`said`): a wrong or
+        injected brain could label a Pay click as something harmless while the banner asks about it. Names are screen
+        text: shown on the overlay only (cut to one line), never logged, and they answer no question or check."""
+        click = click or {}
+        verb = PREVIEW_VERBS.get(str(click.get("verb") or tool), "click" if tool == ELEMENT_TOOL else "")
+        name = ""
+        for key in ("names", "read"):
+            name = next((uia.clean(v, PREVIEW_NAME_CHARS) for v in click.get(key) or () if str(v or "").strip()), "")
+            if name:
+                break
+        return {"preview": True, "verb": verb, "name": name}
+
+    async def _preview_typing(self, epoch: int) -> None:
+        """Typing has no target point: the focused control's box is the action point ("Typing into Subject"). Nothing
+        is shown for a private window, a password box or a control whose place cannot be read."""
+        front = await self._read("foreground")
+        self._check(epoch)
+        if front is None or desktop.is_private(getattr(front, "title", ""), getattr(front, "exe", "")):
+            return
+        place = await self._read("focused_place", own_thread=True)
+        self._check(epoch)
+        rect = getattr(place, "rect", None)
+        if place is None or getattr(place, "password", None) is True or not rect or len(rect) != 4:
+            return
+        left, top, right, bottom = (int(v) for v in rect)
+        if right <= left or bottom <= top:
+            return
+        name = uia.clean(getattr(place, "name", ""), PREVIEW_NAME_CHARS)
+        self._notify("target", step=self._step, tool="type", points=[[(left + right) // 2, (top + bottom) // 2]],
+                     preview=True, verb="type", name=name)
+
+    def _risky_no(self, tool: str, reason: str) -> None:
+        """A risky click that will not run. With the pointer preview on, the overlay hears it too (its box was already
+        shown at the target while asking): a `check` event, drawn as a refusal there."""
+        rec = action_checks.CheckRecord("risky", False, tool, reason)
+        self.last_checks.append(rec)
+        if self._preview_on():
+            self._notify("check", **rec.event(self._step))
+
+    async def _risky_click(self, epoch: int, tool: str, points: tuple[tuple[int, int], ...], click: dict[str, Any],
+                           show: Callable[..., None] | None = None) -> None:
         """Plan I5 (risky_click.py): a click whose target looks like Pay, Send, Delete or Uninstall asks first.
 
         `[screen] risky_clicks`: "off" (default) does nothing; "log" lets the click run and logs that it would
@@ -1210,7 +1372,9 @@ class ScreenTools:
         `click` holds what the caller knows: `names` (the control click_element found, with `title` its window),
         `read` (words the resolver read there), `said` (the brain's words). Without `names` the controls under the
         point are read from UI Automation here. Names and titles are screen text: matched and shown on the banner
-        only, never logged, and they can never answer the question."""
+        only, never logged, and they can never answer the question.
+        `show` (pointer preview, F15): called with the names read under the point before the question, so the
+        overlay names the control the banner asks about."""
         setting = risky_click.mode(getattr(self._limits, "risky_clicks", risky_click.OFF))
         if setting == risky_click.OFF:
             return
@@ -1244,6 +1408,8 @@ class ScreenTools:
 
         if known is None:
             names, title = await under_point()
+        if show is not None:
+            show(None if known is not None else names)   # before the question: click_element's control, or what was read
         risk = risky_click.assess(names=names, read=click.get("read") or (), said=click.get("said") or (), window_title=title)
         if risk is None:
             return
@@ -1257,7 +1423,7 @@ class ScreenTools:
         self._check(epoch)   # a Stop while they were deciding wins over the approval
         if not approved:
             logger.info(f"Screen: {tool} not approved (risky click, matched the {risk.why})")
-            self.last_checks.append(action_checks.CheckRecord("risky", False, tool, "not approved"))
+            self._risky_no(tool, "not approved")
             raise HandsError(risky_click.DECLINED)
         # They moved the mouse to answer the question: that was the answer, not "the user took the mouse".
         await self._hands.run(self._hands.forget_cursor)
@@ -1265,7 +1431,7 @@ class ScreenTools:
             # The same thing must still be under the click (click_element finds its control again by itself, `_refind`).
             again, _title = await under_point()
             if again != names:
-                self.last_checks.append(action_checks.CheckRecord("risky", False, tool, "the target changed while asking"))
+                self._risky_no(tool, "the target changed while asking")
                 raise HandsError(risky_click.CHANGED)
         self.last_checks.append(action_checks.CheckRecord("risky", True, tool, "approved"))
 
@@ -1672,14 +1838,18 @@ class ScreenTools:
     # ── Controls by name (uia.py) ───────────────────────────────────────────
 
     @staticmethod
-    def _default_finder(hands: Any) -> Any:
-        """UI Automation on Windows; AT-SPI when the hands work through a Linux desk."""
+    def _default_finder(hands: Any, limits: Any = None) -> Any:
+        """UI Automation on Windows; AT-SPI when the hands work through a Linux desk.
+
+        [screen] uia_cached (F13): the window read in one cached call; [screen] element_table (F11): short values
+        of the boxes the table may show (uia.value_allowed). Both off by default."""
         desk = getattr(hands, "_desk", None)
         if desk is not None:
             from jarvis_voice import linux_hands
 
             return linux_hands.LinuxFinder(desk)
-        return uia.WindowsFinder()
+        return uia.WindowsFinder(cached=getattr(limits, "uia_cached", False) is True,
+                                 values=getattr(limits, "element_table", False) is True)
 
     async def _snapshot(self, epoch: int) -> uia.Snapshot:
         await self._settled()
@@ -1699,7 +1869,8 @@ class ScreenTools:
         """Find the named control in the window in front and click its middle; else the fallback position."""
         hands = self._hands
         name = " ".join(str(args.get("name") or "").split())
-        if len(name) < 1:
+        number = args.get("number") if self._numbered() else None   # F11: a control from the picture's numbered list
+        if len(name) < 1 and number is None:
             raise HandsError("Give the control's name.")
         action = str(args.get("action") or "left_click")
         if action not in ELEMENT_ACTIONS:
@@ -1709,7 +1880,11 @@ class ScreenTools:
         found_at = time.monotonic()
         if snap.error == uia.PRIVATE:
             raise HandsError(snap.error)
-        found = uia.match(snap.elements, name, args.get("role"))
+        if number is not None:
+            found = self._numbered_found(number, snap)
+            name = found[0].name
+        else:
+            found = uia.match(snap.elements, name, args.get("role"))
         if not found:
             fallback = self._fallback(args)
             if fallback is None:
@@ -1718,7 +1893,7 @@ class ScreenTools:
                 raise HandsError(f'No control named "{uia.clean(name)}" was found{window}{why}. '
                                  "Take a screenshot and click it by position instead.")
             spot = await self._spot(fallback, epoch)
-            await self._guard(epoch, spot, action=ELEMENT_TOOL, click={"said": [name, args.get("target")]})
+            await self._guard(epoch, spot, action=ELEMENT_TOOL, click={"said": [name, args.get("target")], "verb": action})
             await hands.run(hands.click, spot[0], spot[1], button, count, held)
             return f'No control is named "{uia.clean(name)}", so the position you gave was clicked.'
         index = args.get("index")
@@ -1753,15 +1928,63 @@ class ScreenTools:
             raise HandsError(f"The {element.describe()} is covered by another window, or that window is no longer in front. "
                              "Take a screenshot to see what is in the way.")
         await self._guard(epoch, spot, action=ELEMENT_TOOL,
-                          click={"names": [element.name], "title": snap.window_title, "said": [name]})
-        await self._refind(snap, element, name, args.get("role"), found_at, epoch)
+                          click={"names": [element.name], "title": snap.window_title, "said": [name], "verb": action})
+        await self._refind(snap, element, name, args.get("role"), found_at, epoch, number=number)
+        pressed = await self._pattern_press(snap, element, action, held, epoch)
+        if pressed is not None:
+            return pressed
         await hands.run(hands.click, spot[0], spot[1], button, count, held)
         return f"Clicked the {element.describe()} at {self._where(spot)}."
 
-    async def _refind(self, snap: uia.Snapshot, element: uia.Element, name: str, role: Any, found_at: float, epoch: int) -> None:
+    async def _pattern_press(self, snap: uia.Snapshot, element: uia.Element, action: str, held: list[int],
+                             epoch: int) -> str | None:
+        """[screen] uia_press (FREEFALL_AUDIT.md F12): the control's own UI Automation pattern in place of the
+        pointer click. Runs where the click would: after the approval, the risky-click question, the action
+        checks and the re-find. The stop, the emergency stop's latch, the pointer and the input watch are
+        checked once more right before (hands.ready), and again by the finder right before the pattern call,
+        after its own walk to find the control (`gate`): a stop or the user's input during that walk sends
+        nothing. The effect check after it is the click's (the control's middle). None = not used (off, a held
+        modifier, no pattern fits, the call failed): click with the pointer."""
+        if getattr(self._limits, "uia_press", False) is not True or held or not uia.press_order(element.role, action):
+            return None
+        press = getattr(self._finder, "press_pattern", None)
+        if not callable(press):
+            return None
+        ready = getattr(self._hands, "ready", None)
+
+        def gate() -> None:
+            # On the finder's press thread, under its lock, right before node.do(): raises = nothing is sent.
+            self._check(epoch)
+            if callable(ready):
+                ready()
+
+        if callable(ready):
+            await self._hands.run(ready)
+        self._check(epoch)
+        try:
+            done = await asyncio.to_thread(press, snap, element, action, gate=gate)
+        except HandsError:
+            raise   # the gate refused (a stop, the user's input): nothing was sent, and no pointer click either
+        except Exception as error:  # noqa: BLE001 — a failed press falls back to the pointer click
+            logger.debug(f"Screen: the pattern press failed ({type(error).__name__}); clicking with the pointer")
+            done = None
+        if not done:
+            logger.info(f"Screen: no UI Automation pattern used for the {element.role}; clicking with the pointer")
+            return None
+        logger.info(f"Screen: {ELEMENT_TOOL} pressed a {element.role} through UI Automation ({done})")
+        if done == uia.PRESS_BUSY:
+            return (f"Pressed the {element.describe()} through the app's accessibility; the app has not answered yet "
+                    "(a dialog may be opening). The pointer did not move. Look before the next step.")
+        if done == "focus":
+            return f"The {element.describe()} has the keyboard focus now (through the app's accessibility); type into it with `type`."
+        return f"Pressed the {element.describe()} through the app's accessibility ({done}); the pointer did not move."
+
+    async def _refind(self, snap: uia.Snapshot, element: uia.Element, name: str, role: Any, found_at: float, epoch: int,
+                      number: Any = None) -> None:
         """Right before the click: the control is found again (same window, name, role, place, enabled).
 
-        A read made less than `refind_gap_s` ago is itself "right before" and is not repeated."""
+        A read made less than `refind_gap_s` ago is itself "right before" and is not repeated. `number` (F11): the
+        control came from the numbered list; it is found again by role, exact name and place (it may have no name)."""
         c = self._checks
         if not c.refind:
             return
@@ -1770,7 +1993,11 @@ class ScreenTools:
             self._record("refind", True, ELEMENT_TOOL, "", found_ms_ago=round(gap * 1000), again=False)
             return
         again = await self._snapshot(epoch)
-        problem = action_checks.refind_problem(snap, element, again, name, role, c.refind_move_px)
+        if number is not None:
+            problem, _now = element_table.stale_problem(element_table.Table(window=snap.window, title=""), number, element,
+                                                        again, c.refind_move_px)
+        else:
+            problem = action_checks.refind_problem(snap, element, again, name, role, c.refind_move_px)
         self._record("refind", problem is None, ELEMENT_TOOL, problem or "", found_ms_ago=round(gap * 1000), again=True)
         if problem:
             raise HandsError(f"{problem}; nothing was clicked. Call again to find it where it is now.")
@@ -1781,6 +2008,79 @@ class ScreenTools:
             return {"coordinate": args["coordinate"]} if args.get("coordinate") else None
         words = str(args.get("target") or "").strip()
         return {"target": words} if words else None
+
+    # ── The numbered control table (FREEFALL_AUDIT.md F11, [screen] element_table; off by default) ──
+
+    def _numbered(self) -> bool:
+        """[screen] element_table, with a finder that knows where controls are (not the Wayland finder)."""
+        return getattr(self._limits, "element_table", False) is True and getattr(self._finder, "positions", True) is not False
+
+    def _table_rows(self) -> int:
+        try:
+            return int(getattr(self._limits, "element_table_rows", element_table.DEFAULT_ROWS))
+        except (TypeError, ValueError):
+            return element_table.DEFAULT_ROWS
+
+    def _in_view(self, point: tuple[int, int]) -> bool:
+        """The point is in the picture the brain got last, and on a screen (not a black gap between screens)."""
+        if self._view is None:
+            return False
+        left, top, width, height = self._view.region
+        if not (left <= point[0] < left + width and top <= point[1] < top + height):
+            return False
+        return not self._screens or desktop.screen_at(self._screens, *point) is not None
+
+    def table_in_result(self, name: str) -> bool:
+        """F11 review (SA-02): may this tool's result carry the numbered list? Then it carries screen text (control
+        names and box values), and the brain's gate counts the turn as text read off the screen (agent_gate.py
+        `_note_taint`), as after read_screen_text: screen typing and key presses ask. A zoom never carries it."""
+        short = name[len(PREFIX):] if name.startswith(PREFIX) else name
+        return self._numbered() and short != "zoom"
+
+    async def _add_table(self, result: dict[str, Any], epoch: int) -> None:
+        """After a tool call whose result carries a whole picture: read the window in front and add the numbered
+        list to the result's text. The list replaces the last one; with no picture nothing changes. Never raises:
+        no list is no harm (the brain works by name or position). Names and values are screen content.
+        `epoch`: taken when the call started, so a call stopped while it ran gets no list (F11 review)."""
+        content = result.get("content") if isinstance(result, dict) else None
+        if not isinstance(content, list) or not any(isinstance(b, dict) and b.get("type") == "image" for b in content):
+            return
+        self._table = None
+        if self._view is None or self._halt or epoch != self._epoch:
+            return
+        try:
+            snap = await asyncio.to_thread(self._finder.snapshot)
+            if epoch != self._epoch:
+                return
+            table = element_table.build(snap, self._in_view, self._table_rows())
+            words = element_table.text(table, self._where)
+        except Exception as error:  # noqa: BLE001
+            logger.debug(f"Screen: the numbered control list was not made ({type(error).__name__})")
+            return
+        if not words:
+            return
+        self._table = table
+        first = next((b for b in content if isinstance(b, dict) and b.get("type") == "text"), None)
+        if first is None:
+            content.insert(0, {"type": "text", "text": words})
+        else:
+            first["text"] = f"{first.get('text') or ''}\n\n{words}"
+
+    def _numbered_found(self, number: Any, snap: uia.Snapshot) -> list[uia.Element]:
+        """click_element with `number`: the control from the latest list, checked against a fresh read of the window
+        (`snap`, made just now). Refused with the reason when it moved, changed its name, is disabled or gone, or
+        another window is in front. The click then goes the same way as a click by name, with every check."""
+        try:
+            element = element_table.row(self._table, number)
+        except ValueError as error:
+            raise HandsError(str(error)) from None
+        number = int(number)
+        problem, now = element_table.stale_problem(self._table, number, element, snap, self._checks.refind_move_px)
+        # The overlay knows this check as a re-find (overlay-marks.js CHECKS): the numbered control found again.
+        self._record("refind", problem is None, ELEMENT_TOOL, problem or "", number=number, stale_check=True)
+        if problem or now is None:
+            raise HandsError(f"{problem}; nothing was clicked. Take a screenshot for a new list.")
+        return [now]
 
     # ── "Show me how" (point_at) ────────────────────────────────────────────
 

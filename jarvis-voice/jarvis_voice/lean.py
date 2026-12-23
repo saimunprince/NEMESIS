@@ -72,6 +72,9 @@ BUILTIN_TOOL_TOKENS = {
 # Classic's work desk (work.py), measured 4 Dec 2026 (CLI 2.1.318, fake Ollama): the screen's
 # 15 tools, the two undo tools, Jarvis's three memory tools (memory_remember / recall / forget).
 SCREEN_TOOL_TOKENS = 1660
+# The plain-text screen lane's one tool (vision/text_lane.py): its description and schema, chars / 3.5 (not
+# measured from a CLI request body).
+LANE_TOOL_TOKENS = 130
 UNDO_TOOL_TOKENS = 272
 APP_MEMORY_TOOL_TOKENS = 470
 # Lean mode caps what one tool may hand back (lean.fit_tool_result): at most this many tokens…
@@ -715,6 +718,8 @@ def plan_for(
         "file_tools": sum(BUILTIN_TOOL_TOKENS.get(name, 250) for name in builtin),
         "open_tool": OPEN_TOOL_TOKENS if open_tool else 0,
         "memory_tools": REMEMBER_TOOL_TOKENS + RECALL_TOOL_TOKENS + FORGET_TOOL_TOKENS if files else 0,
+        # FREEFALL_AUDIT.md F17: the plain-text screen lane's one tool, while its switch is on (agent.py offers it).
+        "screen_lane": LANE_TOOL_TOKENS if getattr(getattr(settings, "screen_limits", None), "text_lane", False) is True else 0,
     }
     draft = lean_prompt(settings, _tools_line([], open_tool, files), memory_rule)
     breakdown["prompt"] = estimate_tokens(draft)

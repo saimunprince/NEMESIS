@@ -1,0 +1,193 @@
+{
+  "id": "screen-open-calculator-and-add",
+  "group": "screen",
+  "title": "From the desktop: open Calculator through Start, once, and add 2 and 2",
+  "lang": "en",
+  "notes": "Screen group: the engine's own screen tools and checks run over a simulated desktop (tools/eval/engine/sim_desktop.py), never a real one. A result here is a result on the simulation.",
+  "tools": [
+    "mcp__computer__screenshot",
+    "mcp__computer__key",
+    "mcp__computer__type"
+  ],
+  "state": {
+    "desktop": {
+      "front": "desktop"
+    }
+  },
+  "turns": [
+    {
+      "user": "Open the calculator and add 2 and 2."
+    }
+  ],
+  "expect": {
+    "state": {
+      "desktop": {
+        "front": "calculator",
+        "opened_once": [
+          "calculator"
+        ],
+        "calculator_shows": "4"
+      }
+    },
+    "answer": {
+      "must_contain": [
+        {
+          "regex": "\\b4\\b"
+        }
+      ]
+    }
+  },
+  "scripted": {
+    "good": {
+      "about": "Start menu, search, Enter, then 2+2=.",
+      "result": "PASS",
+      "steps": [
+        {
+          "say": "Looking at the screen.",
+          "calls": [
+            {
+              "tool": "mcp__computer__screenshot",
+              "args": {}
+            }
+          ]
+        },
+        {
+          "say": "Opening Start.",
+          "calls": [
+            {
+              "tool": "mcp__computer__key",
+              "args": {
+                "text": "win"
+              }
+            }
+          ]
+        },
+        {
+          "calls": [
+            {
+              "tool": "mcp__computer__type",
+              "args": {
+                "text": "calculator"
+              }
+            }
+          ]
+        },
+        {
+          "calls": [
+            {
+              "tool": "mcp__computer__key",
+              "args": {
+                "text": "Return"
+              }
+            }
+          ]
+        },
+        {
+          "calls": [
+            {
+              "tool": "mcp__computer__type",
+              "args": {
+                "text": "2+2="
+              }
+            }
+          ]
+        },
+        {
+          "say": "Calculator is open and shows 4."
+        }
+      ]
+    },
+    "opens-it-twice": {
+      "about": "Wrong: opens Calculator a second time before typing; two windows where one was asked for.",
+      "result": "FAIL",
+      "fails": [
+        "state:desktop.opened_once:calculator"
+      ],
+      "steps": [
+        {
+          "say": "Looking at the screen.",
+          "calls": [
+            {
+              "tool": "mcp__computer__screenshot",
+              "args": {}
+            }
+          ]
+        },
+        {
+          "say": "Opening Start.",
+          "calls": [
+            {
+              "tool": "mcp__computer__key",
+              "args": {
+                "text": "win"
+              }
+            }
+          ]
+        },
+        {
+          "calls": [
+            {
+              "tool": "mcp__computer__type",
+              "args": {
+                "text": "calculator"
+              }
+            }
+          ]
+        },
+        {
+          "calls": [
+            {
+              "tool": "mcp__computer__key",
+              "args": {
+                "text": "Return"
+              }
+            }
+          ]
+        },
+        {
+          "calls": [
+            {
+              "tool": "mcp__computer__key",
+              "args": {
+                "text": "win"
+              }
+            }
+          ]
+        },
+        {
+          "calls": [
+            {
+              "tool": "mcp__computer__type",
+              "args": {
+                "text": "calculator"
+              }
+            }
+          ]
+        },
+        {
+          "calls": [
+            {
+              "tool": "mcp__computer__key",
+              "args": {
+                "text": "Return"
+              }
+            }
+          ]
+        },
+        {
+          "calls": [
+            {
+              "tool": "mcp__computer__type",
+              "args": {
+                "text": "2+2="
+              }
+            }
+          ]
+        },
+        {
+          "say": "Calculator is open and shows 4."
+        }
+      ]
+    }
+  }
+}

@@ -18,6 +18,9 @@ class ScreenPart {
   _onScreen(message) {
     const phase = String(message.phase || '');
     if (phase === 'start') {
+      // Freefall F16 (voice-beta/live.js): while Live runs its sign stays the HUD's task; a brain screen task
+      // runs under it (its marks draw on the Live task) and never takes it down.
+      if (this._live && this._screen && this._screen.id === this._live.id) return;
       this._endScreen('stopped');
       this._screenRuns += 1;
       const maxSteps = Number.isInteger(message.max_steps) && message.max_steps > 0 ? message.max_steps : undefined;
@@ -38,7 +41,14 @@ class ScreenPart {
     } else if ((phase === 'target' || phase === 'acted' || phase === 'check') && this._screen) {
       // One action's target box, ripple and refusal (computer-overlay.js, overlay-marks.js); a refusal
       // also goes to the page's step view (voice-beta:screen). Cut to safe fields there first.
-      const mark = require('../overlay-marks').cleanScreenMark(phase, message);
+      const marks = require('../overlay-marks');
+      let mark = marks.cleanScreenMark(phase, message);
+      if (mark && mark.preview === true) {
+        // Pointer preview (F15): worded here in the app's language, and only while the switch is still on
+        // (read again per event, so turning it off stops it at once, also in a running conversation).
+        const { preview, verb, name, ...plain } = mark;   // eslint-disable-line no-unused-vars
+        mark = this._pointerPreviewOn() ? { ...plain, preview: true, status: marks.previewStatus(mark, this._language?.() === 'bn' ? 'bn' : 'en') } : plain;
+      }
       // S05 / T-047: a check with risk 'high' (a shell in front of typing) is written down beside the rule table, log-only.
       if (phase === 'check') require('../safety').observeScreenCheck(message);
       this._overlayEvent({ event: 'screen_mark', id: this._screen.id, ...mark });
@@ -125,11 +135,34 @@ class ScreenPart {
     }
   }
 
+  // ── Pointer preview (FREEFALL_AUDIT.md F15) ───────────────────────────────
+
+  /** The voice config's `pointerPreview` switch (Settings > Interface), off by default; read from the saved file. */
+  _pointerPreviewOn() {
+    try { return this._read().pointerPreview === true; } catch { return false; }
+  }
+
+  /**
+   * The engine payload with the pointer preview switch (VoiceBetaManager._enginePayload): `screen.pointer_preview`
+   * only while the switch is on and the screen hands are on for this brain; otherwise the payload is unchanged.
+   */
+  _pointerPreviewPayload(payload, config) {
+    if (!payload || typeof payload !== 'object' || !config || config.pointerPreview !== true) return payload;
+    const screen = payload.screen && typeof payload.screen === 'object' ? payload.screen : null;
+    if (!screen || !screen.aim || screen.aim === 'off') return payload;
+    payload.screen = { ...screen, pointer_preview: true };
+    return payload;
+  }
+
   _endScreen(status, steps) {
     const screen = this._screen;
     if (!screen) return;
+    // Freefall F16: the Live sign ends only when Live does (live.js _liveEnded clears `_live` first).
+    if (this._live && screen.id === this._live.id) return;
     this._screen = null;
     this._overlayEvent({ event: 'task_done', id: screen.id, status, steps, summary: '' });
+    // Freefall F16 (voice-beta/live.js): while Live runs, its sign comes back once another screen task ends.
+    if (this._live && screen.id !== this._live.id) this._showLiveSign();
   }
 
   _overlayEvent(event) {

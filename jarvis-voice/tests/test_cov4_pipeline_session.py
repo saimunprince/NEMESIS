@@ -14,7 +14,7 @@ from types import SimpleNamespace
 from unittest import mock
 
 try:
-    from jarvis_voice import errors, interpreter, lean, offline_voice, pipeline, speaker, speed
+    from jarvis_voice import errors, interpreter, lean, live_eye, offline_voice, pipeline, speaker, speed
     from jarvis_voice.config import ConfigError
 
     _MISSING = ""
@@ -155,6 +155,8 @@ class _Session(unittest.IsolatedAsyncioTestCase):
                     await test.script(worker)
 
         self.stt, self.tts, self.gate = object(), object(), object()
+        # The Live mode gate (F16) sits just before speech-to-text; it passes everything while Live is off.
+        self.live = object()
         # No models: the speaker tap is in the pipeline only when a test asks for one.
         speaker_tap = extra.pop("speaker_tap", None)
         self.user_params = object()
@@ -190,6 +192,7 @@ class _Session(unittest.IsolatedAsyncioTestCase):
             mock.patch.object(interpreter, "sdk_translator", mock.MagicMock(return_value="translator")),
             mock.patch.object(offline_voice, "set_ears", mock.MagicMock()),
             mock.patch.object(speaker, "build_tap", mock.MagicMock(return_value=speaker_tap)),
+            mock.patch.object(live_eye, "build_gate", mock.MagicMock(return_value=self.live)),
         ]
         for patcher in patches:
             patcher.start()
@@ -205,8 +208,9 @@ class Happy(_Session):
         processors = _Worker.made[0].pipeline.processors
         self.assertIs(processors[0], _Transport.made[0].input_side)
         self.assertIs(processors[1], tap)
-        self.assertIs(processors[2], self.stt)
-        self.assertEqual(len(processors), 9)
+        self.assertIs(processors[2], self.live)
+        self.assertIs(processors[3], self.stt)
+        self.assertEqual(len(processors), 10)
 
     async def test_a_full_session_wires_the_parts_and_answers_every_event(self) -> None:
         settings = _settings()
@@ -259,13 +263,14 @@ class Happy(_Session):
         self.assertIs(transport.kwargs["webrtc_connection"], connection)
         self.assertEqual(
             worker.pipeline.processors,
-            [transport.input_side, self.stt, self.gate, "user-aggregator", llm, self.tts, transport.output_side, "assistant-aggregator"],
+            [transport.input_side, self.live, self.stt, self.gate, "user-aggregator", llm, self.tts, transport.output_side, "assistant-aggregator"],
         )
         self.assertEqual(worker.kwargs["idle_timeout_secs"], 600)
         self.assertFalse(worker.kwargs["cancel_on_idle_timeout"])
         self.assertIs(state.worker, worker)
         self.assertIs(state.llm, llm)
         self.assertIs(state.interpreter, self.gate)
+        self.assertIs(state.live, self.live)
         self.assertEqual(settings.speech_now, "cloud")
         # The interpreter's translator is made lazily from the session's settings.
         make_translator = interpreter.build_gate.call_args.kwargs["make_translator"]

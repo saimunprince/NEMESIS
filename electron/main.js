@@ -1740,6 +1740,8 @@ function buildServices() {
     });
   } catch { /* optional */ }
   powerMonitor.on('lock-screen', () => { try { services.presence.handleLock(); } catch { /* */ } });
+  // Freefall F16: Live mode stops when Windows locks (sign-out and Face Lock stop it through interruptWork).
+  powerMonitor.on('lock-screen', () => { try { void services.voiceBeta?.stopLive?.('lock'); } catch { /* */ } });
   // Linux: Electron sends no lock events there; the desktop's screen saver is watched and re-sent on powerMonitor.
   const stopLockWatch = require('./services/linux-session-lock').watchSessionLock((name) => { console.log(`[SessionLock] ${name}`); powerMonitor.emit(name); });
   app.once('will-quit', stopLockWatch);

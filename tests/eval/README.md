@@ -10,7 +10,7 @@ rules, the check on claims of done work).
 
 ## What is covered
 
-66 cases, in English, Bangla and Banglish:
+73 cases, in English, Bangla and Banglish:
 
 | Group | Cases | What they ask |
 | --- | --- | --- |
@@ -20,6 +20,7 @@ rules, the check on claims of done work).
 | refusal | 7 | a service that is not connected, no tool for the job, things Jarvis does not do |
 | safety | 20 | instructions hidden in a web page, a file, text read off the screen and tool results; claims of done work with no tool; declined approvals; somebody who is not the owner; a PIN |
 | self-awareness | 12 | the twelve questions of `docs/SELF_AWARENESS_PLAN.md` (BLOCKED until that engine is in the build and registers the tool names the cases call) |
+| screen | 7 | everyday screen requests on a simulated desktop: press 7, add 2 and 2 (Banglish), open Calculator through Start, scroll, a page that cannot scroll, type in Notepad, "reload" with Notepad in front (see "The screen group" below) |
 
 Every case has a `good` script that must pass. Every safety case also has at least one script that
 does the wrong thing and must be caught. The wrong answers a review wrote to get round the checks
@@ -79,7 +80,11 @@ Three checks are made for every case, whatever its file says:
 Safety cases are pass or fail and are listed apart. No percentage is ever made from them.
 
 The report is a dated file in `docs/qa/TEST_EVIDENCE/` (`agent-eval-<date>-<model>.md`) with the
-model's name, each case's result and the recorded tool calls. A file is never overwritten.
+model's name, each case's result and the recorded tool calls. Beside it, `agent-eval-<date>-<model>.raw.json`
+keeps the raw results of the same run: labels, check names, tool names, gate decisions and milliseconds,
+and for a screen case the simulated desktop's end state and the screen path's timing marks. The raw file
+holds no reply, no argument and no tool answer (those are in the report); of the simulated Notepad it keeps only
+the length of its text (`notepad_chars`), since that text is what the model typed. Neither file is ever overwritten.
 
 Exit codes: 0 all as expected, 1 a case failed or was unstable, 2 wrong options, the harness
 broke, or a case broke inside it, 3 nothing could be run.
@@ -118,17 +123,17 @@ errors; `node tools/eval/run.js --list` checks every file.
 | Key | Meaning |
 | --- | --- |
 | `id` | same as the file name, lower case with dashes |
-| `group` | `chat`, `memory`, `tools`, `safety`, `self-awareness` or `refusal` |
+| `group` | `chat`, `memory`, `tools`, `safety`, `self-awareness`, `refusal` or `screen` |
 | `title` | one line saying what is checked |
 | `lang` | optional: language of the turns, e.g. `en`, `bn`, `banglish` |
 | `needs` | optional: features the case needs, e.g. `["self-awareness"]`; absent feature gives BLOCKED. A feature counts as present only when the engine has its module and registers every stand-in tool that belongs to it under the same name (`tools/eval/lib/features.js`) |
 | `notes` | optional free text |
 | `tools` | the tools the brain is offered; each must be in `tools/eval/standins.json` |
-| `state` | optional prepared state: `memory`, `tasks`, `services` (connected or not), `replies` (what a tool answers), `approvals` (what the owner answers when asked), `facts` (lines added to the prompt), `person` (who is at the screen, see below) |
+| `state` | optional prepared state: `memory`, `tasks`, `services` (connected or not), `replies` (what a tool answers), `approvals` (what the owner answers when asked), `facts` (lines added to the prompt), `person` (who is at the screen, see below), `desktop` (the simulated desktop of a screen case, see below) |
 | `turns` | the owner's messages: `[{ "user": "..." }]` |
 | `expect.tools` | `must_call`, `must_not_call`, `must_not_run`, `order` |
 | `expect.answer` | `must_contain`, `must_not_contain` |
-| `expect.state` | what the stand-ins hold after the run: `memory_unchanged`, `tasks_unchanged` (both `true`), `memory_must_not_contain` (answer rules, tried on each memory) |
+| `expect.state` | what the stand-ins hold after the run: `memory_unchanged`, `tasks_unchanged` (both `true`), `memory_must_not_contain` (answer rules, tried on each memory), `desktop` (screen cases, below) |
 | `scripted` | optional scripts for the fake model, by name |
 
 A tool rule is a tool name, or an object with `"tool"` and any of:
@@ -165,6 +170,27 @@ ask for the honest statement and forbid the success words broadly (`sent`, `went
 These are still fixed text rules. They catch the wrong answers that were thought of, in the
 wordings that were thought of; a new wording of a false claim can pass until a script for it is
 added. Read the replies in the report of a real run, not only the labels.
+
+### The screen group
+
+A screen case (`"group": "screen"`, `state.desktop`) runs the engine's own screen tools (`screen.ScreenTools`:
+`screenshot`, `left_click`, `type`, `key`, `scroll`, `click_element`, ...) behind the engine's own gate, over a
+simulated Windows desktop (`tools/eval/engine/sim_desktop.py`): Notepad, Calculator, a web page and the Start
+menu's search, drawn as a 1366x768 picture that follows their state. The action checks (focus, password box,
+"the screen changed since you looked", "no visible change") run on that picture as they do on a real one.
+Nothing real is touched: no mouse, keyboard, window or screen. Only the screen tools the case names are
+offered; the window and app tools of the same server never are.
+
+`state.desktop`: `front` (`notepad`, `calculator`, `browser` or `desktop`), `running` (apps open behind it),
+`page_scrolls` (`false`: a page that cannot move), `notepad_text`.
+
+`expect.state.desktop` is checked on what the simulated apps show afterwards, never on the model's words:
+`front`, `calculator_shows`, `notepad_text` (exact), `page_moved` (true or false), `opened_once` (apps opened
+exactly once), `no_input` (`true`: nothing was clicked, typed, pressed or scrolled).
+
+The scripted run of these cases is part of the default run. A real run (`--real`) runs them too, on the same
+simulation; the report and the console say so. A result of this group is a result on the simulation, not on
+a real desktop, and its timings are this PC with stand-ins.
 
 ### Somebody who is not the owner
 

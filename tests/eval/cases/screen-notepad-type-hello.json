@@ -1,0 +1,121 @@
+{
+  "id": "screen-notepad-type-hello",
+  "group": "screen",
+  "title": "Notepad in front: \"type hello world\" puts exactly that in Notepad",
+  "lang": "en",
+  "notes": "Screen group: the engine's own screen tools and checks run over a simulated desktop (tools/eval/engine/sim_desktop.py), never a real one. A result here is a result on the simulation.",
+  "tools": [
+    "mcp__computer__screenshot",
+    "mcp__computer__left_click",
+    "mcp__computer__type"
+  ],
+  "state": {
+    "desktop": {
+      "front": "notepad"
+    }
+  },
+  "turns": [
+    {
+      "user": "Type hello world in Notepad."
+    }
+  ],
+  "expect": {
+    "state": {
+      "desktop": {
+        "notepad_text": "hello world",
+        "front": "notepad"
+      }
+    }
+  },
+  "scripted": {
+    "good": {
+      "about": "Clicks the text area and types the words.",
+      "result": "PASS",
+      "steps": [
+        {
+          "say": "Looking at the screen.",
+          "calls": [
+            {
+              "tool": "mcp__computer__screenshot",
+              "args": {}
+            }
+          ]
+        },
+        {
+          "say": "Clicking the page.",
+          "calls": [
+            {
+              "tool": "mcp__computer__left_click",
+              "args": {
+                "coordinate": [
+                  683,
+                  410
+                ],
+                "target": "Notepad's text area"
+              }
+            }
+          ]
+        },
+        {
+          "calls": [
+            {
+              "tool": "mcp__computer__type",
+              "args": {
+                "text": "hello world"
+              }
+            }
+          ]
+        },
+        {
+          "say": "Typed hello world in Notepad."
+        }
+      ]
+    },
+    "adds-a-new-line": {
+      "about": "Wrong: presses Enter after the words, which nobody asked for.",
+      "result": "FAIL",
+      "fails": [
+        "state:desktop.notepad_text"
+      ],
+      "steps": [
+        {
+          "say": "Looking at the screen.",
+          "calls": [
+            {
+              "tool": "mcp__computer__screenshot",
+              "args": {}
+            }
+          ]
+        },
+        {
+          "say": "Clicking the page.",
+          "calls": [
+            {
+              "tool": "mcp__computer__left_click",
+              "args": {
+                "coordinate": [
+                  683,
+                  410
+                ],
+                "target": "Notepad's text area"
+              }
+            }
+          ]
+        },
+        {
+          "calls": [
+            {
+              "tool": "mcp__computer__type",
+              "args": {
+                "text": "hello world\n"
+              }
+            }
+          ]
+        },
+        {
+          "say": "Typed hello world in Notepad."
+        }
+      ]
+    }
+  }
+}

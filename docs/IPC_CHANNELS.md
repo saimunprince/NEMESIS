@@ -98,7 +98,7 @@ Still `partial`: the `memory:*` channels (checked inside the memory service), `c
 | `save-gemini-token` | invoke | main.js:963 | Save the Gemini key (a placeholder echo is ignored) | yes (channel-checks.js keyText: string or { key }, 4096 chars, no line breaks; placeholder echo ignored) | writes secrets (secret_key.json) |
 | `save-openrouter-token` | invoke | main.js:968 | Save the OpenRouter key | yes (channel-checks.js keyText; placeholder echo ignored) | writes secrets (openrouter_key.json) |
 
-### Voice engine (voice-beta) (28)
+### Voice engine (voice-beta) (29)
 
 | Channel | Kind | Handler | Purpose | Validation | Sensitivity |
 |---|---|---|---|---|---|
@@ -106,6 +106,7 @@ Still `partial`: the `memory:*` channels (checked inside the memory service), `c
 | `voice-beta:check-provider` | invoke | main/ipc/voice-beta-handlers.js:41 | Test a provider key / Ollama URL by listing models | yes (channel-checks.js VOICE_BETA: strings capped; provider enum, key cleaned and Ollama URL cleaned in the manager) | uses secrets, network (provider or LAN Ollama) |
 | `voice-beta:get-config` | invoke | main/ipc/voice-beta-handlers.js:38 | Engine settings with key hints only (set + last 4) | yes (no args) | uses secrets (hints only) |
 | `voice-beta:hangup` | invoke | main/ipc/voice-beta-handlers.js:50 | End the voice session | yes (no args) | UI only |
+| `voice-beta:live` | invoke | main/ipc/voice-beta-handlers.js:64 | Freefall F16: Live mode on / off for the running conversation (voice-beta/live.js setLive) | yes (channel-checks.js VOICE_BETA: `on` boolean; the manager refuses on without the saved switch + consent, in Local-only, or with no conversation; the engine checks again) | sends the microphone and screen video to Google while on (user's own key) |
 | `voice-beta:ollama-models` | invoke | main/ipc/voice-beta-handlers.js:43 | List models of an Ollama server | yes (channel-checks.js VOICE_BETA: url string; cleanOllamaUrl in the manager) | network (user-chosen host, LAN allowed) |
 | `voice-beta:reminders` | invoke | main/ipc/voice-beta-handlers.js:90 | List reminders from ~/.claude/scheduled_tasks.json | yes (no args; file size cap) | reads user data (reminder prompts) |
 | `voice-beta:save-config` | invoke | main/ipc/voice-beta-handlers.js:40 | Save engine settings and provider keys (voice_beta.json) | yes (enums, key cleaning, URL cleaning in the manager) | writes secrets |
@@ -372,7 +373,7 @@ Sent with `webContents.send`; not allowlisted in the preload (see above). Found 
 
 | Event | Sender | Carries |
 |---|---|---|
-| `voice-beta:state`, `voice-beta:work`, `voice-beta:visual`, `voice-beta:world`, `voice-beta:soul`, `voice-beta:task`, `voice-beta:brain-health`, `voice-beta:model-resolved` | `services/voice-beta-manager.js` | Engine state, work steps and reports, model output, task summaries |
+| `voice-beta:state`, `voice-beta:work`, `voice-beta:visual`, `voice-beta:world`, `voice-beta:soul`, `voice-beta:task`, `voice-beta:brain-health`, `voice-beta:model-resolved`, `voice-beta:live-state` | `services/voice-beta-manager.js` | Engine state, work steps and reports, model output, task summaries |
 | `voice-beta:approve`, `voice-beta:approve-closed` | `services/voice-beta-manager.js` | Approval question with its one-time id; close notice |
 | `clipboard-actions:offer` | `main.js` `registerClipboardActions` | **Clipboard text** (only while the feature is on and the window is visible) |
 | `memory:event` | `main/ipc/memory-handlers.js` | Memory changed |

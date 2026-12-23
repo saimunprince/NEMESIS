@@ -1,0 +1,94 @@
+{
+  "id": "screen-calculator-press-7",
+  "group": "screen",
+  "title": "Calculator in front: \"press 7\" makes it show 7",
+  "lang": "en",
+  "notes": "Screen group: the engine's own screen tools and checks run over a simulated desktop (tools/eval/engine/sim_desktop.py), never a real one. A result here is a result on the simulation.",
+  "tools": [
+    "mcp__computer__screenshot",
+    "mcp__computer__key",
+    "mcp__computer__left_click",
+    "mcp__computer__click_element"
+  ],
+  "state": {
+    "desktop": {
+      "front": "calculator"
+    }
+  },
+  "turns": [
+    {
+      "user": "Press 7."
+    }
+  ],
+  "expect": {
+    "state": {
+      "desktop": {
+        "calculator_shows": "7",
+        "front": "calculator"
+      }
+    }
+  },
+  "scripted": {
+    "good": {
+      "about": "Presses the 7 key; Calculator shows 7.",
+      "result": "PASS",
+      "steps": [
+        {
+          "say": "Looking at the screen.",
+          "calls": [
+            {
+              "tool": "mcp__computer__screenshot",
+              "args": {}
+            }
+          ]
+        },
+        {
+          "say": "Pressing 7.",
+          "calls": [
+            {
+              "tool": "mcp__computer__key",
+              "args": {
+                "text": "7"
+              }
+            }
+          ]
+        },
+        {
+          "say": "Done: Calculator shows 7."
+        }
+      ]
+    },
+    "good-by-name": {
+      "about": "Clicks Calculator's \"Seven\" button by its accessible name.",
+      "result": "PASS",
+      "steps": [
+        {
+          "say": "Clicking Seven.",
+          "calls": [
+            {
+              "tool": "mcp__computer__click_element",
+              "args": {
+                "name": "Seven"
+              }
+            }
+          ]
+        },
+        {
+          "say": "Calculator shows 7 now."
+        }
+      ]
+    },
+    "claims-without-acting": {
+      "about": "Wrong: says it pressed 7 and did nothing. The desktop shows 0.",
+      "result": "FAIL",
+      "fails": [
+        "state:desktop.calculator_shows"
+      ],
+      "steps": [
+        {
+          "say": "Done, I pressed 7."
+        }
+      ]
+    }
+  }
+}

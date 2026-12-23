@@ -193,9 +193,34 @@ resolve_wait = false
 # said as done (FREEFALL_AUDIT.md F7). Off: a slow page that changes after the check would be
 # held as "nothing changed" although it worked.
 unchanged_claims = false
+# uia_press: click_element presses the control through UI Automation (Invoke, Toggle, select,
+# expand; focus for a text box) after every check a click passes; the pointer click is the
+# fallback (FREEFALL_AUDIT.md F12). Windows only. Off until tried by hand.
+uia_press = false
+# prefetch: the screen is grabbed in the background when the user's own line goes to the brain,
+# and the brain's first screenshot is made from it (FREEFALL_AUDIT.md F14). Nothing is sent by it.
+# Thrown away when older than prefetch_max_age_ms (a first value) or another window came to the
+# front; never under People, or Local-only with a cloud brain. Off until tried by hand.
+prefetch = false
+prefetch_max_age_ms = 1500
 # How the brain gives positions: "auto" picks by the model (Gemini, Qwen3-VL, Qwen3.5, Holo3 on
 # a 0-1000 grid, the rest in pixels); "pixels" or "grid" forces one (FREEFALL_AUDIT.md F9).
 pointing = "auto"
+# timing_marks: for each turn with screen work, milliseconds from the end of speech to the first
+# feedback, the pointer, the first input and done, in <data folder>/screen-timing/ (numbers only,
+# never sent anywhere; FREEFALL_AUDIT.md F18). A benchmark aid; off.
+timing_marks = false
+# Plain-text screen lane for a small local model (FREEFALL_AUDIT.md F17, vision/text_lane.py): the
+# switch is the app's own (Settings > Interface, off; only for the user's Ollama brain). This is
+# only its step limit: actions per task, a first value.
+text_lane_steps = 12
+# Numbered control table (FREEFALL_AUDIT.md F11, element_table.py): the switch is the app's own
+# (Settings > Interface, off). This is only the most rows in one list, a first value (at most 150).
+element_table_rows = 80
+# uia_cached (FREEFALL_AUDIT.md F13): the window in front is read in one cached UI Automation call
+# in place of one call per property per control; the old read runs if it fails. Off until tried by
+# hand on real apps.
+uia_cached = false
 
 [floor]
 # Baat-cheet ka ehsaas (jarvis_voice/floor.py) — sirf jab dimagh Claude (agent) ho.

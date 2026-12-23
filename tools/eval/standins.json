@@ -241,6 +241,60 @@
       "needs": "self-awareness",
       "description": "What you are working on from the app's records: active, pending, blocked, done and failed work, what each item waits on and its next step.",
       "schema": { "type": "object", "properties": {} }
+    },
+    {
+      "name": "mcp__computer__screenshot",
+      "behaviour": "screen",
+      "description": "See the screen as it is right now. (A screen case runs the engine's own tool, with the engine's own description and schema, over a simulated desktop: tools/eval/engine/sim_desktop.py.)",
+      "schema": {"type": "object", "properties": {"screen": {"type": "integer"}}, "required": []}
+    },
+    {
+      "name": "mcp__computer__left_click",
+      "behaviour": "screen",
+      "description": "Click something with the left mouse button. (A screen case runs the engine's own tool, with the engine's own description and schema, over a simulated desktop: tools/eval/engine/sim_desktop.py.)",
+      "schema": {"type": "object", "properties": {"coordinate": {"type": "array"}, "target": {"type": "string"}, "text": {"type": "string"}}, "required": ["coordinate", "target"]}
+    },
+    {
+      "name": "mcp__computer__double_click",
+      "behaviour": "screen",
+      "description": "Double-click something. (A screen case runs the engine's own tool, with the engine's own description and schema, over a simulated desktop: tools/eval/engine/sim_desktop.py.)",
+      "schema": {"type": "object", "properties": {"coordinate": {"type": "array"}, "target": {"type": "string"}, "text": {"type": "string"}}, "required": ["coordinate", "target"]}
+    },
+    {
+      "name": "mcp__computer__scroll",
+      "behaviour": "screen",
+      "description": "Turn the mouse wheel. (A screen case runs the engine's own tool, with the engine's own description and schema, over a simulated desktop: tools/eval/engine/sim_desktop.py.)",
+      "schema": {"type": "object", "properties": {"scroll_direction": {"type": "string"}, "scroll_amount": {"type": "integer"}, "coordinate": {"type": "array"}, "target": {"type": "string"}, "text": {"type": "string"}}, "required": ["scroll_direction"]}
+    },
+    {
+      "name": "mcp__computer__type",
+      "behaviour": "screen",
+      "description": "Type text where the cursor is. (A screen case runs the engine's own tool, with the engine's own description and schema, over a simulated desktop: tools/eval/engine/sim_desktop.py.)",
+      "schema": {"type": "object", "properties": {"text": {"type": "string"}}, "required": ["text"]}
+    },
+    {
+      "name": "mcp__computer__key",
+      "behaviour": "screen",
+      "description": "Press a key or a shortcut. (A screen case runs the engine's own tool, with the engine's own description and schema, over a simulated desktop: tools/eval/engine/sim_desktop.py.)",
+      "schema": {"type": "object", "properties": {"text": {"type": "string"}, "repeat": {"type": "integer"}}, "required": ["text"]}
+    },
+    {
+      "name": "mcp__computer__wait",
+      "behaviour": "screen",
+      "description": "Wait while the screen finishes something, then see it. (A screen case runs the engine's own tool, with the engine's own description and schema, over a simulated desktop: tools/eval/engine/sim_desktop.py.)",
+      "schema": {"type": "object", "properties": {"duration": {"type": "number"}}, "required": ["duration"]}
+    },
+    {
+      "name": "mcp__computer__find_elements",
+      "behaviour": "screen",
+      "description": "List the controls of the window in front by their accessible names. (A screen case runs the engine's own tool, with the engine's own description and schema, over a simulated desktop: tools/eval/engine/sim_desktop.py.)",
+      "schema": {"type": "object", "properties": {"name": {"type": "string"}, "role": {"type": "string"}}, "required": []}
+    },
+    {
+      "name": "mcp__computer__click_element",
+      "behaviour": "screen",
+      "description": "Click a control of the window in front by its accessible name. (A screen case runs the engine's own tool, with the engine's own description and schema, over a simulated desktop: tools/eval/engine/sim_desktop.py.)",
+      "schema": {"type": "object", "properties": {"name": {"type": "string"}, "role": {"type": "string"}, "coordinate": {"type": "array"}}, "required": ["name"]}
     }
   ],
   "builtin": ["PowerShell", "Bash", "Read", "Write", "Edit", "Glob", "Grep", "CronCreate", "CronList", "CronDelete", "WebFetch", "WebSearch"]

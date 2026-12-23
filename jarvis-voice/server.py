@@ -380,6 +380,10 @@ async def configure(request: Request):
     except ValueError:
         return refuse(400, "bad_config", "the JSON could not be read")
     pipeline.config_received()
+    # Freefall F16: a running Live session ends when the new settings no longer allow it (switch off, Local-only on).
+    from jarvis_voice import live_eye
+
+    live_eye.settings_changed(settings)
     _log_start_timing(payload.get("timing") if isinstance(payload, dict) else None)
     return {"ok": True, "missing": missing_keys(settings), "config": settings.public()}
 
@@ -684,6 +688,24 @@ async def interpreter_mode(request: Request):
     if not isinstance(body, dict) or not isinstance(body.get("on"), bool):
         return refuse(400, "bad_request", "on: true | false")
     return await pipeline.set_interpreter(body["on"])
+
+
+@app.post("/beta/live")
+async def live_mode(request: Request):
+    """Freefall F16 Live mode on / off for the running conversation (live_eye.py). Off always works; on is
+    refused unless the app's switch and consent came with the settings, and never in Local-only mode."""
+    from jarvis_voice import live_eye
+
+    try:
+        body = await request.json()
+    except ValueError:
+        return refuse(400, "bad_request", "the JSON could not be read")
+    if not isinstance(body, dict) or not isinstance(body.get("on"), bool):
+        return refuse(400, "bad_request", "on: true | false")
+    try:
+        return await live_eye.set_live(body["on"], pipeline.active_sessions())
+    except RuntimeError as error:
+        return {"ok": False, "on": False, "code": str(error) or live_eye.NO_SCREEN}
 
 
 @app.post("/beta/compact")

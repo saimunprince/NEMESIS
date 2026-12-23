@@ -59,6 +59,9 @@ function registerVoiceBetaHandlers({ getVoiceBetaManager }) {
   ipcMain.handle('voice-beta:stage-files', withManager((mgr, args) => mgr.stageFiles(args), { needsAccess: true }));
   // Band karne wale hamesha khule: access jate hi chalti baat-cheet rukni chahiye.
   ipcMain.handle('voice-beta:hangup', withManager((mgr) => mgr.hangup()));
+  // Freefall F16 Live mode (voice-beta/live.js): `{ on }`. Open like hangup, so it can always be stopped; starting
+  // needs a running conversation (which needed access), the saved switch with its consent, and Local-only off.
+  ipcMain.handle('voice-beta:live', withManager((mgr, args) => mgr.setLive(args)));
   // "Ask before irreversible actions" banner (preload.js): the user's Approve / Deny. Only ids the
   // engine itself asked about are forwarded (VoiceBetaManager.answerApproval).
   ipcMain.handle('voice-beta:approve-answer', withManager((mgr, args) => mgr.answerApproval(args)));

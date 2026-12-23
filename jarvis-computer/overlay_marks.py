@@ -5,6 +5,7 @@ engine's own events (jarvis-voice screen.py "target" / "acted" / "check"):
 
     {"cmd":"marks","marks":{"seq":7,
         "target":{"tool":"left_click","points":[[x,y]]}|null,       # the input about to run
+                 (+ "preview":true,"status":"Clicking Send" with the pointer preview on, F15)
         "ripple":{"id":5,"x":..,"y":..}|null,                       # a click that ran
         "refused":{"id":6,"check":"fresh","reason":"..","x":..,"y":..}|null}}   # a check said no
      (+ "ring":{"id":8,"index":0,"total":3,"rect":[l,t,r,b]|null,"label":"..","say":".."}, only while
@@ -41,6 +42,19 @@ REFUSED_FADE_S = 0.35   # its fade in and fade out; first value
 # The timeline row's second line, from the step's result (computer-overlay.js `history[].result`).
 # "partly": a check stopped a type / key call after its first part(s) were sent (screen.py _PartDone).
 # "stopped": the run was stopped while the step was still running.
+# Pointer preview (FREEFALL_AUDIT.md F15): while an action's question or checks are pending, the comet (the
+# overlay's pointer marker, never the real mouse) flies from the real cursor to the target along a small arc, and
+# a status line shows beside the target. The flight's shape (a quadratic curve lifted up the screen, eased in and
+# out, a time that grows with the distance within bounds) follows freefall's companion pointer (app/Sources/
+# FreefallClient/UI/Flight.swift, Swift: design only, no code taken). Faster here than there, so the marker is at the
+# target before a short check ends. All first values, not measured on a real desktop.
+STATUS_CHARS = 60
+FLY_PX_PER_S = 1400.0   # the flight's time is the distance over this...
+FLY_MIN_S = 0.18        # ...within these bounds
+FLY_MAX_S = 0.45
+FLY_LIFT = 0.18         # the arc's lift, a part of the distance...
+FLY_LIFT_MAX = 80       # ...at most this many design units
+
 RESULT_TEXT = {"running": ("Running", "live"), "ran": ("Done", "ok"), "refused": ("Not done", "bad"),
                "partly": ("Partly done", "warn"), "no_change": ("No visible change", "warn"), "stopped": ("Stopped", "warn")}
 
@@ -86,6 +100,9 @@ def clean_marks(raw: Any) -> Dict[str, Any]:
         pts = [p for p in (_point(item) for item in items) if p is not None]
         if pts:
             out["target"] = {"tool": _text(target.get("tool"), TOOL_CHARS), "points": pts}
+            if target.get("preview") is True:
+                # Pointer preview (F15): an explicit true only; the line is one short line (may be empty).
+                out["target"].update(preview=True, status=draw_text(target.get("status"), STATUS_CHARS))
     ripple = raw.get("ripple")
     if isinstance(ripple, dict):
         p, i = _point(ripple), _id(ripple.get("id"))
@@ -182,6 +199,50 @@ def same_points(a: Optional[Dict[str, Any]], b: Optional[Dict[str, Any]]) -> boo
 
 def points_of(target: Optional[Dict[str, Any]]) -> List[Tuple[int, int]]:
     return list(target.get("points") or []) if target else []
+
+
+# ── Pointer preview (F15) ────────────────────────────────────────────────
+
+
+def preview_point(target: Optional[Dict[str, Any]]) -> Optional[Tuple[int, int]]:
+    """Where the pointer marker goes for this target: its first point, only for a preview target."""
+    if not target or target.get("preview") is not True:
+        return None
+    pts = points_of(target)
+    return pts[0] if pts else None
+
+
+def flight_secs(start: Tuple[int, int], end: Tuple[int, int]) -> float:
+    """How long the marker flies from `start` to `end` (seconds)."""
+    d = ((end[0] - start[0]) ** 2 + (end[1] - start[1]) ** 2) ** 0.5
+    return min(max(d / FLY_PX_PER_S, FLY_MIN_S), FLY_MAX_S)
+
+
+def _ease_in_out(t: float) -> float:
+    return 4 * t * t * t if t < 0.5 else 1 - (-2 * t + 2) ** 3 / 2
+
+
+def flight_point(start: Tuple[int, int], end: Tuple[int, int], t0: float, now: float, scale: float = 1.0) -> Tuple[int, int]:
+    """The marker's place at `now` on its flight from `start` (at t0) to `end`: a curve lifted up the screen,
+    eased in and out; exactly `end` once the flight's time is over (and before t0, exactly `start`)."""
+    length = flight_secs(start, end)
+    t = 1.0 if now - t0 >= length else max(0.0, (now - t0) / length)
+    if t >= 1.0:
+        return end
+    e = _ease_in_out(t)
+    d = ((end[0] - start[0]) ** 2 + (end[1] - start[1]) ** 2) ** 0.5
+    lift = min(FLY_LIFT * d, FLY_LIFT_MAX * scale)
+    cx, cy = (start[0] + end[0]) / 2, min(start[1], end[1]) - lift   # the control point, above the higher end
+    x = (1 - e) ** 2 * start[0] + 2 * (1 - e) * e * cx + e ** 2 * end[0]
+    y = (1 - e) ** 2 * start[1] + 2 * (1 - e) * e * cy + e ** 2 * end[1]
+    return int(round(x)), int(round(y))
+
+
+def same_status(a: Optional[Dict[str, Any]], b: Optional[Dict[str, Any]]) -> bool:
+    """Is this the same status line at the same place (no new window needed)?"""
+    def key(t: Optional[Dict[str, Any]]):
+        return (preview_point(t), t.get("status")) if t and t.get("status") and preview_point(t) else None
+    return key(a) == key(b)
 
 
 # ── Ring (Roamies plan R4, "Show me how" walkthrough) ───────────────────────

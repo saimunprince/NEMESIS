@@ -169,4 +169,50 @@ function writeReport(info, rows, dir = EVIDENCE_DIR) {
   throw new Error(`too many reports named ${base}`);
 }
 
-module.exports = { EVIDENCE_DIR, renderReport, writeReport, slug, dayOf };
+/**
+ * The raw results of a run (docs/FREEFALL_AUDIT.md F18): one JSON file beside the report, named like it
+ * with ".raw.json", so later runs can be compared from the files and not only from the page. It holds
+ * labels, check names, tool names, gate decisions, counts and milliseconds: no reply, no argument and
+ * no tool answer (those are in the report). For a screen case it also holds what the simulated desktop
+ * showed at the end and the screen path's timing marks (screen_timing.py) measured on the stand-ins.
+ * Never overwritten. Returns the path.
+ */
+// What Notepad holds is the type tool's argument (model output in a real run): the raw file keeps its length only.
+function rawDesktop(desk) {
+  const { notepad_text: text, ...rest } = desk;
+  return text === undefined ? rest : { ...rest, notepad_chars: String(text).length };
+}
+
+function rawResults(info, rows) {
+  const date = info.date || new Date();
+  return {
+    kind: 'agent-eval raw results',
+    date: date.toISOString(),
+    model: String(info.model || ''),
+    scripted: Boolean(info.scripted),
+    build: String(info.build || ''),
+    note: 'Counts, labels and milliseconds of this run only. Every tool is a stand-in; the screen group runs the engine\'s own screen tools over a simulated desktop, so its timings are this PC with stand-ins, never a real desktop or a real model unless "scripted" is false, and even then not a real desktop.',
+    rows: rows.map((row) => ({
+      id: row.id, script: row.script || '', group: row.group, result: row.result, expected: row.expected || '',
+      reason: row.reason ? cell(row.reason, 300) : '', mismatches: row.mismatches || [],
+      attempts: (row.attempts || []).map(({ scored, run }) => {
+        const after = (run && run.state_after) || {};
+        return {
+          result: scored.result,
+          checks: scored.checks.map((check) => ({ id: check.id, ok: check.ok })),
+          calls: ((run && run.calls) || []).map((call) => ({ tool: call.tool, gate: call.gate, ran: Boolean(call.ran), ok: call.ok === null || call.ok === undefined ? null : Boolean(call.ok) })),
+          ms: run && Number.isFinite(run.ms) ? run.ms : null,
+          ...(after.desktop ? { desktop: rawDesktop(after.desktop), screen_timing: after.screen_timing || [], screen_events: after.screen_events || {} } : null),
+        };
+      }),
+    })),
+  };
+}
+
+function writeRaw(info, rows, reportPath) {
+  const file = reportPath.replace(/\.md$/, '.raw.json');
+  fs.writeFileSync(file, `${JSON.stringify(rawResults(info, rows), null, 2)}\n`, { encoding: 'utf8', flag: 'wx' });
+  return file;
+}
+
+module.exports = { EVIDENCE_DIR, renderReport, writeReport, rawResults, writeRaw, slug, dayOf };

@@ -59,6 +59,8 @@ CHARACTERS_DIR = ROOT / "characters"
 # 24k = Gemini TTS ka apna rate (koi resample nahi).
 AUDIO_IN_SAMPLE_RATE = 16000
 AUDIO_OUT_SAMPLE_RATE = 24000
+# Freefall F16 (live_eye.CONSENT_VERSION): the version of the app's Live consent screen the engine accepts.
+LIVE_CONSENT_VERSION = 1
 
 PROVIDERS = ("anthropic", "gemini", "groq", "openrouter", "ollama")
 # Providers the Claude Agent SDK can drive (they speak the Anthropic Messages API).
@@ -371,6 +373,19 @@ class ScreenLimits:
     # on the network) would be held as "nothing changed" although it worked. The "No visible change" note in
     # the tool result stays either way.
     unchanged_claims: bool = False
+    # uia_press (FREEFALL_AUDIT.md F12, uia.press_in): click_element's plain left click on Windows presses the
+    # control through its UI Automation pattern (Invoke, Toggle, SelectionItem, ExpandCollapse; focus for a
+    # text box) after every check a pointer click passes; the pointer click stays the fallback when no pattern
+    # fits or the pattern call fails. Off by default until tried by hand.
+    uia_press: bool = False
+    # prefetch (FREEFALL_AUDIT.md F14, prefetch.py): when the user's own line goes to the brain and the screen
+    # tools may be used in that turn, the screen is grabbed in the background; the brain's first whole-screen
+    # screenshot is made from that grab in place of a new one. Nothing is sent by it: the grab reaches a model only
+    # as the answer to the brain's own screenshot call. Thrown away when older than prefetch_max_age_ms (a first
+    # value) or another window came to the front. Not taken under People, under Local-only with a cloud brain,
+    # or when the character or a skill may not use the screen. Off until it is tried by hand.
+    prefetch: bool = False
+    prefetch_max_age_ms: int = 1500
     # Roamies plan R4, "Show me how" (walkthrough.py): the brain tool guide_walkthrough rings each step's
     # control and waits for the user to do it; it never sends input. Set from the app's own switch
     # (AppConfig.screen_walkthrough, Settings > Interface), off by default; only where screen control is on.
@@ -383,10 +398,40 @@ class ScreenLimits:
     # underlines and short labels on the overlay; it never sends input. Set from the app's own switch
     # (AppConfig.screen_draw, Settings > Interface), off by default; only where screen control is on.
     draw: bool = False
+    # Pointer preview (FREEFALL_AUDIT.md F15): while a click's approval question or its action checks are
+    # pending, the overlay's pointer marker (not the real mouse) flies to the target and a short status line
+    # ("Clicking Send", "Typing into Subject") shows at the action point. Display only: it changes no check,
+    # question or input, and the real mouse moves only after the yes. Set from the app's own switch
+    # (AppConfig.screen_pointer_preview, Settings > Interface), off by default; only where screen control is on.
+    pointer_preview: bool = False
     # How the brain gives positions (FREEFALL_AUDIT.md F9, `screen_pointing`): "auto" picks by the model
     # (Gemini, Qwen3-VL, Qwen3.5 and Holo3 on a 0-1000 grid, the rest in pixels, model_traits.py);
     # "pixels" or "grid" forces one, for a model the name rule gets wrong.
     pointing: str = "auto"
+    # timing_marks (FREEFALL_AUDIT.md F18, screen_timing.py): for each turn with screen work, one line of
+    # milliseconds from the end of their speech to the first feedback, the pointer, the first input and done,
+    # with step counts, in a local file under the data folder (never sent anywhere; no words, no pictures).
+    # Off by default: a benchmark aid, not a feature.
+    timing_marks: bool = False
+    # Plain-text screen lane (FREEFALL_AUDIT.md F17, vision/text_lane.py): the brain tool screen_lane lets a small
+    # local model with no sight work the window in front by its numbered controls, one command per line, each
+    # through every gate. Set from the app's own switch (AppConfig.screen_text_lane, Settings > Interface), off by
+    # default; only while the brain is the user's Ollama and screen control is on. text_lane_steps: actions per
+    # task, a first value.
+    text_lane: bool = False
+    text_lane_steps: int = 12
+    # Numbered control table (FREEFALL_AUDIT.md F11, element_table.py): every whole screenshot the brain gets comes
+    # with a numbered list of the actionable controls of the window in front (role, name, a short value of text
+    # boxes, place; never a password box's value), and click_element takes `number`; the control is read again
+    # right before the click and refused when it moved, changed its name or is gone, then every check runs as for a
+    # click by name. Set from the app's own switch (AppConfig.screen_element_table, Settings > Interface), off by
+    # default; only where screen control is on. element_table_rows: the most rows, a first value (at most 150).
+    element_table: bool = False
+    element_table_rows: int = 80
+    # uia_cached (FREEFALL_AUDIT.md F13, uia.py): the window in front is read in one cached UI Automation call (the
+    # whole control subtree) in place of one call per property per control; the same walk, limits and privacy
+    # rules. If that call fails, the old read runs. Off by default until it is tried by hand on real apps.
+    uia_cached: bool = False
 
 
 # ── app ka config ────────────────────────────────────────────────────────────
@@ -621,6 +666,13 @@ class AppConfig:
     screen_walkthrough: bool = False
     # Free drawing on the screen: the app's switch (payload `screen.draw`); only an explicit true.
     screen_draw: bool = False
+    # Pointer preview (FREEFALL_AUDIT.md F15): the app's switch (payload `screen.pointer_preview`); only an explicit true.
+    screen_pointer_preview: bool = False
+    # Numbered control table (FREEFALL_AUDIT.md F11): the app's switch (payload `screen.element_table`); only an explicit true.
+    screen_element_table: bool = False
+    # Plain-text screen lane (FREEFALL_AUDIT.md F17): the app's switch (payload `screen.text_lane`); only an explicit
+    # true, and only for a brain on the user's own Ollama (never a cloud brain).
+    screen_text_lane: bool = False
     # User ki "Stay quiet" setting (app ki Jarvis Voice Settings). Default band.
     stay_quiet: bool = False
     # Plan A4: the user's own "never run" phrases (the app's Settings > Safety); safety.py refuses them.
@@ -665,6 +717,8 @@ class AppConfig:
     connectors: list[Any] = field(default_factory=list)
     # Local-only mode (local_only.py, L01): only on an explicit `local_only: true` from the app.
     local_only: bool = False
+    # Freefall F16 Live mode (live_eye.py): only on `live_mode: true` with this consent version, never in Local-only.
+    live_mode: bool = False
     # Plan R19: the user's own notes folder (notes.py). Off unless the app sends `notes.enabled: true`.
     notes: Any = None
 
@@ -725,6 +779,8 @@ class Settings:
     connectors: list[Any] = field(default_factory=list)
     # Local-only mode (AppConfig.local_only, local_only.py).
     local_only: bool = False
+    # Freefall F16 Live mode (AppConfig.live_mode, live_eye.py). Off by default.
+    live_mode: bool = False
     # Plan R19: the user's own notes folder (notes.NotesConfig). None = off.
     notes: Any = None
 
@@ -1159,6 +1215,9 @@ def _parse_app_config(payload: Any) -> AppConfig:
         mode=mode, voice_engine=voice_engine, brain=brain, character=character, keys=keys, cloud=cloud, agent=agent, screen_aim=screen_aim,
         screen_walkthrough=screen_aim != "off" and raw_screen.get("walkthrough") is True,
         screen_draw=screen_aim != "off" and raw_screen.get("draw") is True,
+        screen_pointer_preview=screen_aim != "off" and raw_screen.get("pointer_preview") is True,
+        screen_element_table=screen_aim != "off" and raw_screen.get("element_table") is True,
+        screen_text_lane=screen_aim != "off" and raw_screen.get("text_lane") is True and mode != "cloud" and brain.provider == "ollama",
         # Sirf saaf `true` par chalu — field na aaye (purani app) ya kuch aur ho to band.
         stay_quiet=payload.get("stay_quiet") is True,
         blocked_commands=_blocked_commands(payload.get("blocked_commands")),
@@ -1178,6 +1237,8 @@ def _parse_app_config(payload: Any) -> AppConfig:
         # Only an explicit `true`, and only with the user's own brains (Jarvis Cloud has no ladder).
         summary_local=mode == "custom" and payload.get("summary_local") is True,
         attached_files=payload.get("attached_files") is True,  # plan I11: only an explicit `true`
+        # Freefall F16: only an explicit `true` sent with the consent version the user agreed to, never in Local-only.
+        live_mode=payload.get("live_mode") is True and payload.get("live_consent") == LIVE_CONSENT_VERSION and payload.get("local_only") is not True,
         speech=speech,
         offline_ears=_text(payload.get("offline_ears"), 10).lower() if _text(payload.get("offline_ears"), 10).lower() in OFFLINE_EARS else "base",
         # Unknown codes are dropped quietly (an older engine list must never stop a session).
@@ -1264,6 +1325,12 @@ def _with_app_config(settings: Settings, app: AppConfig) -> Settings:
     settings.screen_limits = replace(settings.screen_limits, walkthrough=app.screen_walkthrough is True)
     # Free drawing on the screen (draw.py): the same rule, the app's switch is the one source.
     settings.screen_limits = replace(settings.screen_limits, draw=app.screen_draw is True)
+    # Pointer preview (F15): the app's switch is the one source too.
+    settings.screen_limits = replace(settings.screen_limits, pointer_preview=app.screen_pointer_preview is True)
+    # The numbered control table (F11, element_table.py): the app's switch is the one source, the same way.
+    settings.screen_limits = replace(settings.screen_limits, element_table=app.screen_element_table is True)
+    # Plain-text screen lane (F17): the app's switch is the one source, and only for the user's Ollama brain.
+    settings.screen_limits = replace(settings.screen_limits, text_lane=app.screen_text_lane is True)
     settings.stay_quiet = app.stay_quiet
     from jarvis_voice import safety
 
@@ -1288,6 +1355,7 @@ def _with_app_config(settings: Settings, app: AppConfig) -> Settings:
     settings.image_model = app.image_model
     settings.connectors = list(app.connectors)
     settings.local_only = app.local_only
+    settings.live_mode = app.live_mode
     from jarvis_voice import notes
 
     settings.notes = app.notes if app.notes is not None else notes.OFF

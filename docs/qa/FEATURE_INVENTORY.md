@@ -489,6 +489,7 @@ How to read the columns:
 | F5 refuse typing when the password check cannot tell | none (engine) | `screen.py`, `action_checks.py` | `test_freefall_f1.py` | always on | Works |
 | F6 resolver ordinals ("second result"), wait for a control | none (brain) | `vision/resolve.py` | `test_resolve_ordinals.py` | ordinals with `live_vision`; `resolve_wait` false | Behind a flag |
 | F7 a click that changed nothing is not called done | none (engine) | `verify_done.py`, `honesty.py` | `test_screen_unchanged.py` | `unchanged_claims` false (engine-only flag) | Behind a flag |
+| F12 press controls through UI Automation patterns, pointer click as the fallback | none (engine) | `jarvis_voice/uia.py`, `screen.py`, `hands.py` | `test_uia_press.py` | `uia_press` false (engine-only flag) | Behind a flag |
 | F9 pixels or 0-1000 grid chosen by model name; "can this model see" | none (engine) | `jarvis_voice/model_traits.py`, `sight.py` | `test_freefall_f9.py` | `pointing = "auto"` | Works |
 | F10 spoken stop words (repeats, Unicode, more Bangla) | voice | `agent_service.py`, `agent_voice.py` | `test_cov2_agent_service.py` | always on | Works |
 

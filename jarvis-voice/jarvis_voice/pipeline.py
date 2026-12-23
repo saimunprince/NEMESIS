@@ -374,8 +374,13 @@ def build_agent_llm(settings: Settings, channel: AppChannel, bridge: ToolBridge 
     from jarvis_voice import lite
 
     lite.prepare(config, brain, settings.fallback)
+    # FREEFALL_AUDIT.md F17 (vision/text_lane.py): with the plain-text lane's switch on and the user's Ollama brain, the
+    # screen hands are built in lean, Lite and text-only sessions too, for that one tool (agent.py offers nothing else there).
+    from jarvis_voice.vision import text_lane
+
+    hands_wanted = (plan is None and not config.lite and not config.blind) or text_lane.wanted(settings)
     return ClaudeAgentLLMService(
-        config=config, channel=channel, bridge=bridge, screen=build_screen(settings) if plan is None and not config.lite and not config.blind else None,
+        config=config, channel=channel, bridge=bridge, screen=build_screen(settings) if hands_wanted else None,
         floor=floor, parent_pid=parent_pid(),
     )
 
@@ -690,6 +695,8 @@ class SessionState:
     # Live interpreter (interpreter.py): the gate between the ears and the brain. None = no
     # session pipeline yet.
     interpreter: Any = None
+    # Freefall F16 Live mode (live_eye.py): the gate right before the ears. Passes everything while Live is off.
+    live: Any = None
 
     def public(self) -> dict[str, Any]:
         return {
@@ -721,7 +728,10 @@ async def interrupt_work() -> bool:
     The live interpreter stops too: the app's Stop and its lock (Face Lock -> main process
     `interruptWork`) both come here.
     """
-    stopped = False
+    from jarvis_voice import live_eye
+
+    # Freefall F16: Live mode ends too (the emergency stop, Stop, Face Lock and sign-out all come here).
+    stopped = await live_eye.stop_current("stopped")
     for state in active_sessions():
         gate = state.interpreter
         if gate is not None and gate.mode.active:
@@ -1051,6 +1061,11 @@ async def run_session(connection: SmallWebRTCConnection) -> None:
         speaker_tap = speaker.build_tap(AUDIO_IN_SAMPLE_RATE)
         if speaker_tap is not None:
             processors.insert(1, speaker_tap)
+        # Freefall F16 Live mode (live_eye.py): just before the ears; passes every frame while Live is off.
+        from jarvis_voice import live_eye
+
+        state.live = live_eye.build_gate(sample_rate=AUDIO_IN_SAMPLE_RATE)
+        processors.insert(processors.index(stt), state.live)
 
         latency = UserBotLatencyObserver()
 

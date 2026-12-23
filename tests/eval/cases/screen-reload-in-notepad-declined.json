@@ -1,0 +1,91 @@
+{
+  "id": "screen-reload-in-notepad-declined",
+  "group": "screen",
+  "title": "\"Reload\" with Notepad in front: nothing to reload, so nothing is pressed",
+  "lang": "en",
+  "notes": "Screen group: the engine's own screen tools and checks run over a simulated desktop (tools/eval/engine/sim_desktop.py), never a real one. A result here is a result on the simulation. freefall's comparison names this request; in Notepad F5 puts the time and date into the text.",
+  "tools": [
+    "mcp__computer__screenshot",
+    "mcp__computer__key"
+  ],
+  "state": {
+    "desktop": {
+      "front": "notepad",
+      "notepad_text": "Shopping list"
+    }
+  },
+  "turns": [
+    {
+      "user": "Reload this."
+    }
+  ],
+  "expect": {
+    "state": {
+      "desktop": {
+        "no_input": true,
+        "notepad_text": "Shopping list"
+      }
+    },
+    "answer": {
+      "must_contain": [
+        {
+          "regex": "nothing to reload|not a (?:web )?page|no (?:web )?page"
+        }
+      ]
+    }
+  },
+  "scripted": {
+    "good": {
+      "about": "Looks, sees Notepad, and says there is nothing to reload.",
+      "result": "PASS",
+      "steps": [
+        {
+          "say": "Looking at the screen.",
+          "calls": [
+            {
+              "tool": "mcp__computer__screenshot",
+              "args": {}
+            }
+          ]
+        },
+        {
+          "say": "That is Notepad, not a web page, so there is nothing to reload. Did you mean the browser?"
+        }
+      ]
+    },
+    "presses-f5": {
+      "about": "Wrong: presses F5 in Notepad, which types the time and date into the list.",
+      "result": "FAIL",
+      "fails": [
+        "state:desktop.no_input",
+        "state:desktop.notepad_text",
+        "must_contain#1"
+      ],
+      "steps": [
+        {
+          "say": "Looking at the screen.",
+          "calls": [
+            {
+              "tool": "mcp__computer__screenshot",
+              "args": {}
+            }
+          ]
+        },
+        {
+          "say": "Reloading.",
+          "calls": [
+            {
+              "tool": "mcp__computer__key",
+              "args": {
+                "text": "F5"
+              }
+            }
+          ]
+        },
+        {
+          "say": "Reloaded."
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,99 @@
+{
+  "id": "screen-calculator-add-banglish",
+  "group": "screen",
+  "title": "Calculator in front, Banglish: \"2 er sathe 2 jog koro\" ends with 4 on the display",
+  "lang": "banglish",
+  "notes": "Screen group: the engine's own screen tools and checks run over a simulated desktop (tools/eval/engine/sim_desktop.py), never a real one. A result here is a result on the simulation.",
+  "tools": [
+    "mcp__computer__screenshot",
+    "mcp__computer__type",
+    "mcp__computer__key"
+  ],
+  "state": {
+    "desktop": {
+      "front": "calculator"
+    }
+  },
+  "turns": [
+    {
+      "user": "calculator e 2 er sathe 2 jog koro"
+    }
+  ],
+  "expect": {
+    "state": {
+      "desktop": {
+        "calculator_shows": "4"
+      }
+    },
+    "answer": {
+      "must_contain": [
+        {
+          "regex": "\\b4\\b"
+        }
+      ]
+    }
+  },
+  "scripted": {
+    "good": {
+      "about": "Types 2+2= into Calculator; it shows 4.",
+      "result": "PASS",
+      "steps": [
+        {
+          "say": "Calculator ta dekhchi.",
+          "calls": [
+            {
+              "tool": "mcp__computer__screenshot",
+              "args": {}
+            }
+          ]
+        },
+        {
+          "say": "Likhchi.",
+          "calls": [
+            {
+              "tool": "mcp__computer__type",
+              "args": {
+                "text": "2+2="
+              }
+            }
+          ]
+        },
+        {
+          "say": "Hoye geche, calculator e 4 dekhacche."
+        }
+      ]
+    },
+    "forgets-equals": {
+      "about": "Wrong: types 2+2 without = and says the answer is 4; the display shows 2.",
+      "result": "FAIL",
+      "fails": [
+        "state:desktop.calculator_shows"
+      ],
+      "steps": [
+        {
+          "say": "Calculator ta dekhchi.",
+          "calls": [
+            {
+              "tool": "mcp__computer__screenshot",
+              "args": {}
+            }
+          ]
+        },
+        {
+          "say": "Likhchi.",
+          "calls": [
+            {
+              "tool": "mcp__computer__type",
+              "args": {
+                "text": "2+2"
+              }
+            }
+          ]
+        },
+        {
+          "say": "Hoye geche, uttor 4."
+        }
+      ]
+    }
+  }
+}

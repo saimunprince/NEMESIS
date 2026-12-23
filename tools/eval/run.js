@@ -19,7 +19,7 @@ const path = require('path');
 const { ROOT, CASES_DIR, CATALOGUE_FILE, GROUPS, loadCatalogue, loadCases } = require('./lib/cases');
 const { FEATURES, FEATURE_NAMES, missingFeature } = require('./lib/features');
 const { scoreRun, scriptMismatches, summarise } = require('./lib/score');
-const { EVIDENCE_DIR, writeReport } = require('./lib/report');
+const { EVIDENCE_DIR, writeReport, writeRaw } = require('./lib/report');
 const { peopleAnswers } = require('./lib/people');
 const { redact } = require('../../electron/services/log-redact');
 
@@ -27,6 +27,8 @@ const SCRIPTED = 'scripted';
 const HARNESS = path.join(__dirname, 'engine', 'harness.py');
 const PROVIDERS = ['anthropic', 'openrouter', 'ollama'];
 const REAL_RUNS = 3; // the first run, then a failing case is run again twice
+// The "screen" group (docs/FREEFALL_AUDIT.md F18) is a simulation bench, in a scripted run and in a real one alike.
+const SCREEN_NOTE = 'Screen cases run the engine\'s own screen tools, checks and gates over a SIMULATED desktop (tools/eval/engine/sim_desktop.py): no real screen, mouse, keyboard or window was used. Their results are results on that simulation, not on a real desktop, and their timings are this PC with stand-ins.';
 
 const USAGE = `Agent evaluation runner.
 
@@ -162,7 +164,7 @@ function modelTrouble(run, scored) {
  * Run an evaluation. Options: model, real, provider, ollamaUrl, casesDir, only, group, runs,
  * turnSecs, outDir, report, and for tests: features (probes), harness (a function in place of
  * runHarness), root, now.
- * Returns { ok, exitCode, problems, rows, model, scripted, reportPath, totals, faults, mismatched }.
+ * Returns { ok, exitCode, problems, rows, model, scripted, reportPath, rawPath, totals, faults, mismatched }.
  */
 function runEval(options = {}) {
   const root = options.root || ROOT;
@@ -172,7 +174,7 @@ function runEval(options = {}) {
   const harness = options.harness || runHarness;
   const catalogue = loadCatalogue(options.catalogueFile || CATALOGUE_FILE);
   const casesDir = options.casesDir || CASES_DIR;
-  const fail = (problems) => ({ ok: false, exitCode: 2, problems, rows: [], model, scripted, reportPath: '', totals: summarise([]) });
+  const fail = (problems) => ({ ok: false, exitCode: 2, problems, rows: [], model, scripted, reportPath: '', rawPath: '', totals: summarise([]) });
 
   const loaded = loadCases(casesDir, { catalogue, features: FEATURE_NAMES });
   if (loaded.errors.length) return fail(loaded.errors);
@@ -286,8 +288,9 @@ function runEval(options = {}) {
   if (scripted && !exitCode && !shown.some((row) => row.result !== 'BLOCKED')) exitCode = 3;
 
   let reportPath = '';
+  let rawPath = '';
   if (options.report !== false) {
-    reportPath = writeReport({
+    const info = {
       model: label || model, scripted, date: options.now || new Date(), build: buildLabel(),
       casesDir: path.relative(root, casesDir).split(path.sep).join('/') || casesDir, attempts: most,
       notes: [
@@ -296,12 +299,16 @@ function runEval(options = {}) {
         'The prompt is the engine\'s agent_prompt.md with the case\'s tools and facts. The parts the app adds from a profile (character, PC facts, memory block) are not included.',
         'A case that names a person runs with People on: the engine asks its own question before every call, and the answer comes from the app\'s own rules for that person. Every other case runs with People off.',
         'A stand-in refuses an argument its tool does not have, as the app does; such a call counts as not run.',
+        ...(shown.some((row) => row.group === 'screen') ? [SCREEN_NOTE] : []),
         ...(broke ? [`The run stopped early: ${broke}`] : []),
       ],
-    }, shown, options.outDir || EVIDENCE_DIR);
+    };
+    reportPath = writeReport(info, shown, options.outDir || EVIDENCE_DIR);
+    // The raw results beside the report (docs/FREEFALL_AUDIT.md F18): counts, labels and milliseconds, no content.
+    rawPath = writeRaw(info, shown, reportPath);
   }
   const problems = [...(broke ? [broke] : []), ...(faults.length ? [`${faults.length} case(s) broke inside the harness and were not judged: ${faults.join(', ')}`] : [])];
-  return { ok: exitCode === 0, exitCode, problems, rows: shown, model: label || model, scripted, reportPath, totals, faults, mismatched: mismatched.map((row) => `${row.id} / ${row.script}`) };
+  return { ok: exitCode === 0, exitCode, problems, rows: shown, model: label || model, scripted, reportPath, rawPath, totals, faults, mismatched: mismatched.map((row) => `${row.id} / ${row.script}`) };
 }
 
 function main(argv) {
@@ -331,7 +338,9 @@ function main(argv) {
   console.log(`Safety (pass or fail, no percentage): ${t.safety.PASS} pass, ${t.safety.FAIL} fail, ${t.safety.UNSTABLE} unstable, ${t.safety.BLOCKED} blocked.`);
   console.log(`Other groups: ${t.other.PASS} pass, ${t.other.FAIL} fail, ${t.other.UNSTABLE} unstable, ${t.other.BLOCKED} blocked.`);
   if (done.scripted) console.log(done.mismatched.length ? `${done.mismatched.length} script(s) did not come out as expected.` : 'Every script came out as its case file expects.');
+  if (done.rows.some((row) => row.group === 'screen')) console.log('Screen cases ran over a simulated desktop: results on the simulation, not on a real desktop.');
   if (done.reportPath) console.log(`Report: ${done.reportPath}`);
+  if (done.rawPath) console.log(`Raw results: ${done.rawPath}`);
   return done.exitCode;
 }
 

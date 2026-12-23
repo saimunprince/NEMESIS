@@ -165,6 +165,7 @@ const VOICE_BETA = Object.freeze({
   'voice-beta:web-search': (a) => { optText(a, 'query', 4000); },
   'voice-beta:check-provider': (a) => { optText(a, 'provider', 40); optText(a, 'key', 4096); optText(a, 'url', 4096); },
   'voice-beta:ollama-models': (a) => { optText(a, 'url', 4096); },
+  'voice-beta:live': (a) => { V.boolArg(a.on, { field: 'on' }); },
   'voice-beta:stage-files': (a) => {
     const files = V.arrayArg(a.files, { field: 'files', max: 5 });
     files.forEach((f, i) => {
