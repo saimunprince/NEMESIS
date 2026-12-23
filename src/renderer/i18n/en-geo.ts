@@ -6,6 +6,9 @@ export const enGeo = {
   'geo.notConfiguredTitle': 'Map not set up',
   'geo.reason.no_provider': 'No map provider is set up. Choose one and enter its key in Settings → Map provider.',
   'geo.reason.no_key': 'The map provider needs your key. Enter it in Settings → Map provider.',
+  // Inside Settings → Map provider itself: no 'go to Settings' (geomap/MapProviderSection.tsx).
+  'geo.set.reason.no_provider': 'No map provider yet. Choose one below and enter its key.',
+  'geo.set.reason.no_key': 'This provider needs your key. Paste it below and press Save.',
   'geo.reason.local_only': 'Local-only mode is on. The map comes from the internet, so it stays off until Local-only mode is turned off.',
   'geo.openSettings': 'Open Settings',
   'geo.locked': 'Unlock Jarvis to use the map.',
@@ -61,7 +64,7 @@ export const enGeo = {
   'geo.err.locked': 'Unlock Jarvis to use the map.',
   'geo.err.bad_key': 'That does not look like a key for this provider.',
   'geo.err.bad_request': 'That value cannot be used.',
-  'geo.merged': 'Jarvis changed this map while you were editing it. Both changes were kept.',
+  'geo.merged': 'This map was changed somewhere else (by the assistant or another map panel) while you were editing it. Both changes were kept.',
   'geo.err.failed': 'It did not work. Try again.',
   'geo.set.nav': 'Map provider',
   'geo.set.navNote': 'Map tiles and place search',

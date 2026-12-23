@@ -38,6 +38,9 @@ describe('self-check (page side)', () => {
   it('turns codes into plain sentences, with an unknown code read as "could not check"', () => {
     expect(doctorLine({ id: 'disk', status: 'ok', code: 'disk_ok', data: { gb: 40 } })).toBe('40 GB free.');
     expect(doctorLine({ id: 'last_crash', status: 'warn', code: 'crash_recent', data: { kind: 'window', hours: 2 } })).toBe('The window stopped 2 h ago.');
+    expect(doctorLine({ id: 'last_crash', status: 'warn', code: 'crash_recent', data: { kind: 'app', hours: 0 } })).toBe('The app stopped less than an hour ago.');
+    expect(doctorLine({ id: 'licenses', status: 'ok', code: 'licenses_ok', data: { n: 1 } })).toBe('1 notice shipped.');
+    expect(doctorLine({ id: 'licenses', status: 'ok', code: 'licenses_ok', data: { n: 3 } })).toBe('3 notices shipped.');
     expect(doctorLine({ id: 'wake_word', status: 'fail', code: 'wake_gave_up', data: { reason: 'microphone' } })).toContain('the microphone could not be opened');
     expect(doctorLine({ id: 'clock', status: 'skip', code: 'nonsense' })).toBe('Could not check.');
   });

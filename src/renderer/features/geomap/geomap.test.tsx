@@ -217,6 +217,7 @@ describe('GeoMapPanel', () => {
     expect(opts.attributionControl.customAttribution).toMatch(/MapTiler/);
     expect(screen.getByTestId('geomap-attribution').textContent).toMatch(/OpenStreetMap contributors/);
     expect(document.querySelector('select')).toBeNull(); // UI-01: the app's own drop-down, never a native one
+    expect(fake.maps[0].styles).toEqual([]); // the style it opened with is not asked for a second time
     pick(screen.getByLabelText(enGeo['geo.style']), 'hybrid');
     await waitFor(() => expect(fake.maps[0].styles).toContain('jarvis-tiles://maptiler/maps/hybrid/style.json'));
   });
@@ -257,7 +258,7 @@ describe('GeoMapPanel', () => {
     expect(document.querySelector('b')).toBeNull(); // provider text is never HTML
     fireEvent.click(result);
     await waitFor(() => expect(fake.markers.some((m) => m.text === 'Dhaka')).toBe(true));
-    expect(calls(invoke, 'geo:search')[0]).toMatchObject({ query: 'dhaka' });
+    expect(calls(invoke, 'geo:search')[0]).toMatchObject({ query: 'dhaka', language: 'en' });
     await waitFor(() => {
       const saves = calls(invoke, 'geo:map-save') as { workspaceId: string; layers: { markers: { label: string }[]; history: { query: string }[] } }[];
       const last = saves.at(-1);
@@ -470,11 +471,22 @@ describe('Phase H: Jarvis never silently overwrites an unsaved user edit', () =>
     expect(await screen.findByRole('button', { name: 'From Jarvis' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Marker 1' })).toBeTruthy();
     expect(screen.getByText(enGeo['geo.merged'])).toBeTruthy();
+    // Two map panels share one map: the note must not blame the assistant by a fixed name.
+    expect(enGeo['geo.merged']).not.toMatch(/Jarvis/);
     expect(saves).toHaveLength(0); // still waiting; the merge is what will be saved, from the new row
   });
 });
 
 describe('MapProviderSection', () => {
+  it('its status line does not send the person to the section they are already in', async () => {
+    const b = fakeBridge({ 'geo:status': status({ configured: false, reason: 'no_provider', provider: '', hasKey: false, styles: [], attribution: '' }) });
+    render(<MapProviderSection ipc={createIpcClient(b.bridge)} />);
+    expect(await screen.findByText(enGeo['geo.set.reason.no_provider'])).toBeTruthy();
+    expect(document.body.textContent).not.toContain(enGeo['geo.reason.no_provider']);
+    expect(enGeo['geo.set.reason.no_provider']).not.toMatch(/Settings/);
+    expect(enGeo['geo.set.reason.no_key']).not.toMatch(/Settings/);
+  });
+
   it('chooses MapTiler, sends the key once, never shows it back', async () => {
     let st = status({ configured: false, reason: 'no_provider', provider: '', hasKey: false, styles: [], attribution: '' });
     const b = fakeBridge({

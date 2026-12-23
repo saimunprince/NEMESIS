@@ -40,7 +40,7 @@ export const KEY_SLOTS: readonly KeySlot[] = [
   },
   { name: 'anthropic', label: 'Anthropic (Claude)', get hint() { return t('settings.keys.anthropic.hint'); }, url: 'https://console.anthropic.com/settings/keys', starts: ['sk-ant-'] },
   { name: 'openrouter', label: 'OpenRouter', get hint() { return t('settings.keys.openrouter.hint'); }, url: 'https://openrouter.ai/keys', starts: ['sk-or-'] },
-  { name: 'groq', label: 'Groq', get hint() { return t('settings.keys.groq.hint'); } },
+  { name: 'groq', label: 'Groq', get hint() { return t('settings.keys.groq.hint'); }, url: 'https://console.groq.com/keys', free: true, starts: ['gsk_'] },
 ];
 
 /** "Gemini keys usually start with AIza": shown while a typed key does not look like this provider's. */

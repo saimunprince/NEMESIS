@@ -75,6 +75,9 @@ export function createMapView(container: HTMLElement, o: MapViewOptions): MapVie
 
   let shapes: MapShapes = { areas: [], routes: [], draft: [], draftKind: null };
   let markers: Marker[] = [];
+  // The panel asks for its style again right after it opens: the same style is a no-op (it used to log a
+  // 'style is not done loading' warning into Problems on every open). Our shapes come back on 'style.load'.
+  let styleNow = o.styleUrl;
 
   const applyShapes = () => {
     if (!map.isStyleLoaded()) return;
@@ -97,7 +100,7 @@ export function createMapView(container: HTMLElement, o: MapViewOptions): MapVie
   };
 
   return {
-    setStyle: (url) => map.setStyle(url),
+    setStyle: (url) => { if (url === styleNow) return; styleNow = url; map.setStyle(url, { diff: false }); },
     flyTo: (center, zoom) => map.flyTo({ center: [center.lng, center.lat], ...(zoom === undefined ? {} : { zoom }) }),
     fitBounds: (b) => map.fitBounds([[b[0], b[1]], [b[2], b[3]]], { padding: 40, maxZoom: 16 }),
     view,

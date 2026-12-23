@@ -123,7 +123,17 @@ describe('provider check (pure)', () => {
     expect(formatHint(gemini, 'AIzaSomething')).toBe('');
     expect(formatHint(gemini, 'AQ.Something')).toBe('');
     expect(formatHint(gemini, 'sk-or-123')).toBe(tx('keys.format', { name: 'Gemini', start: 'AIza' }));
-    expect(formatHint(groq, 'anything')).toBe('');
+    expect(formatHint(groq, 'gsk_Something')).toBe('');
+    expect(formatHint(groq, 'sk-or-123')).toBe(tx('keys.format', { name: 'Groq', start: 'gsk_' }));
+  });
+
+  it('Groq has a page to get a key and a hint that says what it is for', () => {
+    const groq = KEY_SLOTS.find((s) => s.name === 'groq')!;
+    expect(groq.url).toBe('https://console.groq.com/keys');
+    expect(groq.hint).not.toBe('Optional.');
+    expect(groq.hint).toMatch(/Groq/);
+    // "Get a Anthropic key" read wrong: the name goes after "for".
+    expect(tx('keys.getFor', { name: 'Anthropic (Claude)' })).toBe('Get a key for Anthropic (Claude) (opens your browser)');
   });
 });
 
@@ -192,15 +202,15 @@ describe('AI keys: live status, get a key, paste, show', () => {
     expect(withKey(checksOf(invoke))).toEqual([]);
   });
 
-  it('Get a key opens the provider page; Groq (no page listed) has no such button', async () => {
+  it('Get a key opens the provider page, Groq\'s too', async () => {
     const { invoke, user } = setup('keys', { 'open-external-link': { success: true } });
     await screen.findByLabelText('Gemini');
     await user.click(within(row('gemini')).getByRole('button', { name: tx('keys.getFreeFor', { name: 'Gemini' }) }));
     await waitFor(() => expect(invoke).toHaveBeenCalledWith('open-external-link', 'https://aistudio.google.com/apikey'));
     await user.click(within(row('openrouter')).getByRole('button', { name: tx('keys.getFor', { name: 'OpenRouter' }) }));
     await waitFor(() => expect(invoke).toHaveBeenCalledWith('open-external-link', 'https://openrouter.ai/keys'));
-    // Groq: Paste, Show and Save only.
-    expect(within(row('groq')).getAllByRole('button')).toHaveLength(3);
+    await user.click(within(row('groq')).getByRole('button', { name: tx('keys.getFreeFor', { name: 'Groq' }) }));
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith('open-external-link', 'https://console.groq.com/keys'));
   });
 
   it('a page that cannot be opened says so', async () => {

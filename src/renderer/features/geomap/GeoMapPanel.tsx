@@ -80,6 +80,8 @@ export function GeoMapPanel({ ipc, workspaceId = null, initialState, onStateChan
   current.current = state;
   toolRef.current = tool;
   const locale = dateLocale();
+  // Place names in the app's language: left out, the provider answers in local script (Bangla names under an English UI).
+  const placeLang = locale?.startsWith('bn') ? 'bn' : 'en';
 
   // ── status (provider, key, Local-only) ───────────────────────────────────
   const loadStatus = useCallback(async () => {
@@ -231,7 +233,7 @@ export function GeoMapPanel({ ipc, workspaceId = null, initialState, onStateChan
     if (!q || !state) return;
     setBusy(true);
     setNote('');
-    const res = await geoSearch(ipc, { query: q, near: state.center, language: locale?.startsWith('bn') ? 'bn' : undefined });
+    const res = await geoSearch(ipc, { query: q, near: state.center, language: placeLang });
     setBusy(false);
     if (!res.ok) { setResults(null); setNote(errText(res)); return; }
     setResults(res.results);
@@ -317,7 +319,7 @@ export function GeoMapPanel({ ipc, workspaceId = null, initialState, onStateChan
   const nameMarker = async (id: string) => {
     const m = state?.markers.find((x) => x.id === id);
     if (!m || !status?.features.reverse) return;
-    const res = await geoReverse(ipc, { lat: m.lat, lng: m.lng });
+    const res = await geoReverse(ipc, { lat: m.lat, lng: m.lng, language: placeLang });
     if (res.ok && res.results[0]) update((s) => ({ ...s, markers: s.markers.map((x) => (x.id === id ? { ...x, note: res.results[0].label } : x)) }));
     else if (!res.ok) setNote(errText(res));
   };

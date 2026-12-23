@@ -600,7 +600,7 @@ export const bn: Record<keyof typeof en, string> = {
   'settings.keys.geminiBackup.hint': "মূল Gemini key সীমায় পৌঁছালে এটা ব্যবহার হয়।",
   'settings.keys.anthropic.hint': "আপনার নিজের key-তে Claude ব্রেইন।",
   'settings.keys.openrouter.hint': "OpenRouter দিয়ে Claude মডেল।",
-  'settings.keys.groq.hint': "ঐচ্ছিক।",
+  'settings.keys.groq.hint': "নিজের key দিয়ে Groq brain (দ্রুত open model)। ফ্রি key-তেও চলে।",
   'settings.keys.notSet': "দেওয়া নেই",
   'settings.keys.savedTail': "সেভ করা · শেষে {tail}",
   'settings.keys.saved': "সেভ করা",

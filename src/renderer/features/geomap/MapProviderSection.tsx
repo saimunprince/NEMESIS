@@ -13,6 +13,13 @@ const failText = (res: GeoFail): string => {
   return res.message || t('geo.err.failed');
 };
 
+/** A reason said inside this section: its own words where "enter it in Settings → Map provider" would point at itself. */
+const reasonHere = (reason: string): string => {
+  const here = `geo.set.reason.${reason}` as MessageKey;
+  const s = t(here);
+  return s !== here ? s : t(`geo.reason.${reason}` as MessageKey);
+};
+
 /**
  * Settings → Map provider: choose the provider and enter its key. The key goes to the main
  * process (encrypted key store) and never comes back to this page; only "a key is saved" does.
@@ -105,11 +112,11 @@ export function MapProviderSection({ ipc }: { ipc: IpcClient }) {
   };
   const routingLine = !routing ? '' : routing.configured
     ? t('geo.set.routingReady', { provider: routing.providers.find((p) => p.id === routing.provider)?.name || routing.provider })
-    : routing.provider ? t(`geo.reason.${routing.reason || 'no_key'}` as MessageKey) : t('geo.set.routingOff');
+    : routing.provider ? reasonHere(routing.reason || 'no_key') : t('geo.set.routingOff');
 
   const statusLine = !state ? '' : state.configured
     ? t('geo.set.ready', { provider: state.providers.find((p) => p.id === state.provider)?.name || state.provider })
-    : t(`geo.reason.${state.reason || 'no_provider'}` as MessageKey);
+    : reasonHere(state.reason || 'no_provider');
 
   return (
     <Section id="nx-set-geomap" title={t('geo.set.title')} intro={t('geo.set.intro')}>

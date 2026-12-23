@@ -48,7 +48,14 @@ export function doctorLine(c: DoctorCheck): string {
   if (typeof data.reason === 'string') data.reason = t(`doctor.reason.${data.reason}` as MessageKey);
   if (typeof data.brain === 'string') data.brain = t(`doctor.brain.${data.brain}` as MessageKey);
   if (typeof data.part === 'string') data.part = t(`doctor.part.${data.part}` as MessageKey);
-  const key = `doctor.${c.code}`;
+  // "0 h ago" reads like a glitch: under an hour says so in words.
+  const code = (c.code === 'crash_recent' || c.code === 'crash_old') && data.hours === 0 ? 'crash_justNow' : c.code;
+  const key = `doctor.${code}`;
+  // A count of one reads "1 notice", not "1 notices", where a singular line exists.
+  if (data.n === 1) {
+    const one = t(`${key}One` as MessageKey, data);
+    if (one !== `${key}One`) return one;
+  }
   const line = t(key as MessageKey, data);
   return line === key ? t('doctor.check_error') : line;
 }
