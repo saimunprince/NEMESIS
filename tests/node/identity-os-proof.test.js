@@ -19,6 +19,7 @@ const { createOsProof, META_KEY, CHECK_FRESH_MS } = require('../../electron/serv
 const { createOsAuth, CAPABILITY, STATES, ADAPTERS } = require('../../electron/platform/os-auth');
 const win = require('../../electron/platform/adapters/windows/os-auth');
 const mac = require('../../electron/platform/adapters/macos/os-auth');
+const lin = require('../../electron/platform/adapters/linux/os-auth');
 const C = require('../../electron/platform/contract');
 const { describe: describePc } = require('../../electron/platform');
 const { resolveCapabilities, RULES } = require('../../electron/platform/capabilities');
@@ -421,32 +422,43 @@ test('macos: a prompt nobody answers times out, and its late yes does not count'
 
 // ── the platform API: one adapter per system, contract results, no fake success ──
 
-test('platform: offered on Windows and macOS, not on Linux, and the capability rule says the same', () => {
+test('platform: offered on Windows and macOS; on Linux only with the fprintd tools; the capability rule says the same', () => {
+  const NONE = () => '';
   for (const [name, desc] of Object.entries(DESC)) {
     const loaded = [];
-    const adapters = { windows: () => { loaded.push('windows'); return win; }, macos: () => { loaded.push('macos'); return mac; } };
-    const api = createOsAuth({ desc, adapters });
-    const rule = RULES[CAPABILITY]({ desc });
+    const adapters = { windows: () => { loaded.push('windows'); return win; }, macos: () => { loaded.push('macos'); return mac; }, linux: () => { loaded.push('linux'); return lin; } };
+    const api = createOsAuth({ desc, adapters, which: NONE });
+    const rule = RULES[CAPABILITY]({ desc, which: NONE });
     const wanted = name === 'windows' || name === 'macos';
     assert.equal(api.supported, wanted, name);
     assert.equal(rule.status === 'Implemented but not manually verified', wanted, name);
     assert.equal(api.reason, wanted ? '' : rule.reason, name);
     assert.deepEqual(loaded, [], 'no adapter is loaded before it is used');
-    assert.equal(Object.prototype.hasOwnProperty.call(ADAPTERS, desc.os), wanted, 'an adapter file exists exactly where the rule says implemented');
+    assert.equal(Object.prototype.hasOwnProperty.call(ADAPTERS, desc.os), name !== 'other', 'an adapter file exists for each system the rule can offer it on');
     // The capability is part of what the app reports about itself.
-    const reported = resolveCapabilities({ desc, secrets: { available: true, backend: '', protected: true } }).capabilities[CAPABILITY];
+    const reported = resolveCapabilities({ desc, secrets: { available: true, backend: '', protected: true }, which: NONE }).capabilities[CAPABILITY];
     assert.deepEqual(reported, rule);
     assert.notEqual(reported.status, 'Verified');
   }
   assert.ok(C.CAPABILITIES.includes(CAPABILITY));
-  assert.match(RULES[CAPABILITY]({ desc: DESC.x11 }).reason, /polkit.*administrator, not the person who is signed in/);
-  assert.equal(RULES[CAPABILITY]({ desc: DESC.wayland }).status, 'Pending');
+  // Linux without fprintd: a dependency, with polkit named as not used and why.
+  const without = RULES[CAPABILITY]({ desc: DESC.x11, which: NONE });
+  assert.equal(without.status, 'Requires dependency');
+  assert.match(without.reason, /polkit.*administrator, not the person signed in/);
+  assert.match(without.fix, /fprintd/);
+  // With both tools on PATH: offered, never "Verified".
+  const tools = (n) => (['fprintd-list', 'fprintd-verify'].includes(n) ? `/usr/bin/${n}` : '');
+  const withTools = RULES[CAPABILITY]({ desc: DESC.wayland, which: tools });
+  assert.equal(withTools.status, 'Implemented but not manually verified');
+  assert.equal(createOsAuth({ desc: DESC.wayland, which: tools, adapters: { linux: () => lin } }).supported, true);
+  // One tool alone is not enough.
+  assert.equal(RULES[CAPABILITY]({ desc: DESC.wayland, which: (n) => (n === 'fprintd-verify' ? '/usr/bin/fprintd-verify' : '') }).status, 'Requires dependency');
 });
 
-test('platform: Linux answers "not offered" with the reason, and no adapter is touched', async () => {
+test('platform: Linux without fprintd answers "not offered" with the reason, and no adapter is touched', async () => {
   for (const desc of [DESC.x11, DESC.wayland, DESC.other]) {
-    const adapters = { windows: () => { throw new Error('must not load'); }, macos: () => { throw new Error('must not load'); } };
-    const api = createOsAuth({ desc, adapters });
+    const adapters = { windows: () => { throw new Error('must not load'); }, macos: () => { throw new Error('must not load'); }, linux: () => { throw new Error('must not load'); } };
+    const api = createOsAuth({ desc, adapters, which: () => '' });
     for (const answer of [await api.availability(), await api.prompt()]) {
       assert.equal(answer.success, false);
       assert.equal(answer.errorCode, 'UNSUPPORTED_CAPABILITY');
@@ -456,6 +468,86 @@ test('platform: Linux answers "not offered" with the reason, and no adapter is t
   }
   // An OS name that every object has as a property is not an adapter.
   assert.equal(createOsAuth({ desc: { os: 'constructor', environment: 'unknown' } }).supported, false);
+});
+
+// ── Linux: fprintd ───────────────────────────────────────────────────────────
+
+const FP_TOOLS = (n) => (['fprintd-list', 'fprintd-verify'].includes(n) ? `/usr/bin/${n}` : '');
+const FP_LIST_OK = 'found 1 devices\nDevice at /net/reactivated/Fprint/Device/0\nUsing device /net/reactivated/Fprint/Device/0\nFingerprints for user someone on Synaptics Sensors (press):\n - #0: right-index-finger\n';
+const FP_VERIFY_OK = 'Using device /net/reactivated/Fprint/Device/0\nListing enrolled fingers:\n - #0: right-index-finger\nVerify started!\nVerifying: right-index-finger\nVerify result: verify-match (done)\n';
+const fpRun = (answers) => {
+  const jobs = [];
+  const run = async (job) => { jobs.push(job); const a = answers[job.kind]; return typeof a === 'function' ? a(job) : a; };
+  run.jobs = jobs;
+  return run;
+};
+const linuxAuth = (run) => createOsAuth({ desc: DESC.wayland, which: FP_TOOLS, options: { run, user: 'someone' } });
+
+test('linux fprintd: availability reads the enrolment of this account only, and shows nothing', async () => {
+  const run = fpRun({ list: { code: 0, stdout: FP_LIST_OK, timedOut: false, error: '' } });
+  const there = await linuxAuth(run).availability();
+  assert.deepEqual(C.problems(there), []);
+  assert.equal(there.success, true);
+  assert.deepEqual(there.result, { available: true, state: 'available' });
+  assert.equal(there.executionMethod, lin.METHOD);
+  assert.deepEqual(run.jobs.map((j) => [j.kind, j.user]), [['list', 'someone']], 'only the list question, with this account\'s name');
+  const cases = [
+    ['User someone has no fingers enrolled for Synaptics Sensors.\n', 0, 'not_set_up'],
+    ['No devices available\n', 1, 'no_device'],
+    ['something else\n', 1, 'not_ready'],
+  ];
+  for (const [stdout, code, state] of cases) {
+    const r = await linuxAuth(fpRun({ list: { code, stdout, timedOut: false, error: '' } })).availability();
+    assert.deepEqual(r.result, { available: false, state }, stdout);
+  }
+  const slow = await linuxAuth(fpRun({ list: { code: null, stdout: '', timedOut: true, error: '' } })).availability();
+  assert.equal(slow.success, false);
+  assert.equal(slow.errorCode, 'TIMED_OUT');
+  // A user name that is not a plain name is never passed on.
+  assert.equal(lin.safeUser('someone; rm -rf'), '');
+  assert.equal(lin.safeUser('-rf'), '');
+  assert.equal(lin.safeUser('some.one_2'), 'some.one_2');
+});
+
+test('linux fprintd: only exit 0 with "verify-match (done)" proves; everything else fails', async () => {
+  const yes = await linuxAuth(fpRun({ verify: { code: 0, stdout: FP_VERIFY_OK, timedOut: false, error: '' } })).prompt();
+  assert.deepEqual(C.problems(yes), []);
+  assert.equal(yes.success, true);
+  assert.equal(yes.verificationStatus, 'verified');
+  const noes = [
+    [{ code: 1, stdout: FP_VERIFY_OK.replace('verify-match', 'verify-no-match'), timedOut: false, error: '' }, 'PERMISSION_DENIED'],
+    [{ code: 1, stdout: FP_VERIFY_OK, timedOut: false, error: '' }, 'VERIFICATION_FAILED'],
+    [{ code: 0, stdout: 'Verify started!\n', timedOut: false, error: '' }, 'VERIFICATION_FAILED'],
+    [{ code: 0, stdout: 'Verify result: verify-match (done) and more\n', timedOut: false, error: '' }, 'VERIFICATION_FAILED'],
+    [{ code: 1, stdout: 'Verify result: verify-disconnected (done)\n', timedOut: false, error: '' }, 'DEVICE_UNAVAILABLE'],
+    [{ code: 1, stdout: 'No fingers enrolled for this device.\n', timedOut: false, error: '' }, 'DEPENDENCY_MISSING'],
+    [{ code: null, stdout: '', timedOut: true, error: '' }, 'TIMED_OUT'],
+    [{ code: null, stdout: '', timedOut: false, error: 'not_installed' }, 'DEPENDENCY_MISSING'],
+    [{ code: null, stdout: '', timedOut: false, error: 'too_much_output' }, 'VERIFICATION_FAILED'],
+  ];
+  for (const [answer, code] of noes) {
+    const no = await linuxAuth(fpRun({ verify: answer })).prompt();
+    assert.equal(no.success, false, JSON.stringify(answer));
+    assert.equal(no.errorCode, code, JSON.stringify(answer));
+    assert.deepEqual(C.problems(no), []);
+  }
+});
+
+test('linux fprintd: the real runner never starts the verify outside the app, nor an unknown command', async () => {
+  let spawned = 0;
+  const spawnImpl = () => { spawned += 1; throw new Error('must not spawn'); };
+  const notApp = await lin.runTool({ kind: 'verify', timeoutMs: 100 }, { spawnImpl, inApp: () => false, which: FP_TOOLS });
+  assert.equal(notApp.error, 'not_in_app');
+  const other = await lin.runTool({ kind: 'shell', timeoutMs: 100 }, { spawnImpl, inApp: () => true, which: FP_TOOLS });
+  assert.equal(other.error, 'not_a_fixed_command');
+  const badUser = await lin.runTool({ kind: 'list', user: '--help', timeoutMs: 100 }, { spawnImpl, inApp: () => true, which: FP_TOOLS });
+  assert.equal(badUser.error, 'bad_user');
+  const missing = await lin.runTool({ kind: 'list', user: 'someone', timeoutMs: 100 }, { spawnImpl, inApp: () => true, which: () => '' });
+  assert.equal(missing.error, 'not_installed');
+  assert.equal(spawned, 0);
+  // Under the test runner the default is "not the app".
+  const adapter = lin.createAdapter({ which: FP_TOOLS, user: 'someone' });
+  await assert.rejects(adapter.prompt(), (err) => err.code === 'PLATFORM_RESTRICTION');
 });
 
 test('platform: every answer keeps the contract; a yes is "verified" and nothing else is a success', async () => {
@@ -550,8 +642,8 @@ test('a service that was handed no prompt reports "not offered" and behaves as b
   assert.equal(proofState(ctx).proofMethod, 'pin', 'the PIN proof from switching on is untouched');
 });
 
-test('Linux: not offered, with the reason, and the switch cannot be put on', async () => {
-  const ctx = ready({ osAuth: createOsAuth({ desc: DESC.wayland }) });
+test('Linux without fprintd: not offered, with the reason, and the switch cannot be put on', async () => {
+  const ctx = ready({ osAuth: createOsAuth({ desc: DESC.wayland, which: () => '' }) });
   assert.deepEqual(ctx.service.status().osProof, { supported: false, available: false, on: false, reason: 'not_offered' });
   assert.deepEqual((await ctx.service.osProofStatus()).osProof.reason, 'not_offered');
   assert.deepEqual(ctx.service.setOsProof({ on: true }), { ok: false, reason: 'not_offered' });

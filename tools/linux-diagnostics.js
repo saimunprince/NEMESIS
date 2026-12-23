@@ -225,6 +225,7 @@ function summary(id, r) {
   if (id === 'input') return `route ${r.usable}; ${r.routes.map((x) => `${x.id}: ${x.detail}`).join('; ')}`;
   if (id === 'shortcuts') return `${r.via}${r.version ? ` v${r.version}` : ''}${r.consent ? ', the desktop asks once' : ''}`;
   if (id === 'capture') return `route ${r.route}; Screenshot ${r.screenshotPortal ?? 'none'}, ScreenCast ${r.screencastPortal ?? 'none'}`;
+  if (id === 'tray') return `tray host ${r.watcher}`;
   return JSON.stringify(r);
 }
 

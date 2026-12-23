@@ -87,6 +87,8 @@ const FOCUS_INTERVAL_MS = 2000;
 // ho jana ghalat hota (aur demo video banana na-mumkin).
 const CALL_APPS = /zoom|teams|webex|skype|slack|discord|whatsapp|telegram|signal|viber|facetime|chrome|msedge|firefox|brave|opera|vivaldi|comet/i;
 const MAC_FOCUS_INTERVAL_MS = 8000;
+// Linux call signals (busy-signals.js): two short tool runs each time, so not every focus tick.
+const BUSY_INTERVAL_MS = 4000;
 const WATCHER_MAX_RESTARTS = 4;
 const SCREENSHOT_MAX = { width: 1280, height: 800 };
 const LOG_MAX_BYTES = 1024 * 1024;
@@ -126,6 +128,8 @@ class AwarenessManager {
     this._watcherTimer = null;
     this._macTimer = null;
     this._macFailures = 0;
+    this._busyTimer = null;          // Linux: microphone users and the screen kept awake (busy-signals.js)
+    this._busyBusy = false;
     this._pollTimer = null;
     this._tickTimer = null;
     this._saveTimer = null;
@@ -202,7 +206,7 @@ class AwarenessManager {
       for (const [name, fn] of Object.entries(this._power)) powerMonitor.removeListener(name, fn);
       this._power = null;
     }
-    for (const key of ['_pollTimer', '_tickTimer', '_macTimer']) {
+    for (const key of ['_pollTimer', '_tickTimer', '_macTimer', '_busyTimer']) {
       if (this[key]) { clearInterval(this[key]); this[key] = null; }
     }
     for (const key of ['_watcherTimer', '_saveTimer']) {
@@ -365,9 +369,41 @@ class AwarenessManager {
 
   _startFocusWatcher() {
     if (!this.running) return;
+    this._startBusyWatch();
     if (isWindows) return this._startWindowsWatcher();
     if (isMac) return this._startMacWatcher();
     if (isLinux) return this._startLinuxWatcher();
+  }
+
+  /**
+   * The call and video signals where the focus watcher does not read them itself (Linux): the
+   * platform layer's busy-signals.js asks the sound server which apps use the microphone and the
+   * desktop whether an app keeps the screen awake, every BUSY_INTERVAL_MS. Where it has no adapter
+   * or no tool (Windows reads these in its watcher; a Linux PC without pactl), nothing starts and
+   * the reason is logged once.
+   */
+  _startBusyWatch() {
+    if (this._busyTimer) return;
+    let busy;
+    try { busy = require('../platform/busy-signals').createBusySignals(); } catch { return; }
+    if (!busy.supported) {
+      if (!isWindows && !this._busyReasonLogged) { this._busyReasonLogged = true; console.warn('[Awareness] call signals', busy.reason); }
+      return;
+    }
+    const read = async () => {
+      if (this._busyBusy || !this.running) return;
+      this._busyBusy = true;
+      try {
+        const r = await busy.read();
+        if (!this.running) return;
+        this._setMic(r.mic.join('|'));
+        this._screenAwake = r.display;
+      } finally {
+        this._busyBusy = false;
+      }
+    };
+    this._busyTimer = setInterval(() => { void read(); }, BUSY_INTERVAL_MS);
+    void read();
   }
 
   /**

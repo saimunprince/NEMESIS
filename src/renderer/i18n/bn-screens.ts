@@ -138,7 +138,7 @@ export const bnScreens: Record<keyof typeof enScreens, string> = {
   'facelock.state': 'অবস্থা',
   'facelock.off': 'বন্ধ',
   'facelock.on': 'চালু · {n}টি মুখের স্ক্যান রাখা আছে',
-  'facelock.unsupported': 'Face Lock-এর জন্য Windows-এর ডেটা সুরক্ষা দরকার। এই পিসিতে তা পাওয়া যায় না।',
+  'facelock.unsupported': 'Face Lock-এর রেকর্ড রাখতে একটি সুরক্ষিত জায়গা দরকার: Windows-এর ডেটা সুরক্ষা, অথবা Linux-এ একটি ডেস্কটপ কি-রিং (GNOME Keyring বা KWallet)। এই পিসিতে কোনোটিই পাওয়া যায় না।',
   'facelock.setupNoScan': 'চালু করতে মুখ স্ক্যান করতে হয়, আর ফেস রিডার এই মুহূর্তে পাওয়া যাচ্ছে না।',
   'facelock.pinOnlyHere': 'এই ইন্টারফেসে লক শুধু PIN দিয়ে খোলে।',
   'facelock.lockNow': 'এখনই লক করুন',

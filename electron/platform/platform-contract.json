@@ -29,7 +29,9 @@
     "notifications.readMissed",
     "auth.osPrompt",
     "shortcuts.global",
-    "capture.exclude"
+    "capture.exclude",
+    "session.busy",
+    "files.localDrives"
   ],
   "capabilityStatuses": [
     "Implemented but not manually verified",

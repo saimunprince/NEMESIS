@@ -9,12 +9,14 @@
 //                   verified; any other answer, a timeout or a broken adapter is a failure.
 // Neither takes an argument: there is nothing a caller could put into a prompt.
 //
-// Linux has no adapter in this version: the prompt a desktop has there (polkit) proves an
-// administrator, not the person who is signed in. The capability rule says so.
+// Linux: a fingerprint through fprintd (adapters/linux/os-auth.js), offered only where its tools
+// are installed. polkit is not used: its stock actions prove an administrator, not the person
+// signed in. The capability rule says so.
 
 const { ok, fail, act, PlatformError, ERROR_CODES } = require('./contract');
 const { current } = require('./index');
 const { RULES } = require('./capabilities');
+const { which: whichTool } = require('./probes/tools');
 
 const CAPABILITY = 'auth.osPrompt';
 const IMPLEMENTED = 'Implemented but not manually verified';
@@ -25,6 +27,7 @@ const STATES = Object.freeze(['available', 'not_set_up', 'no_device', 'policy', 
 const ADAPTERS = Object.freeze({
   windows: () => require('./adapters/windows/os-auth'),
   macos: () => require('./adapters/macos/os-auth'),
+  linux: () => require('./adapters/linux/os-auth'),
 });
 
 const NO_ANSWER = 'The system gave no answer that could be read, so nothing is proved.';
@@ -35,8 +38,8 @@ const NO_ANSWER = 'The system gave no answer that could be read, so nothing is p
  * @param {object} [o.adapters]  { os: () => module with createAdapter } (tests pass fakes)
  * @param {object} [o.options]   handed to the adapter's createAdapter (a fake runner in tests)
  */
-function createOsAuth({ desc = current(), adapters = ADAPTERS, options = {} } = {}) {
-  const rule = RULES[CAPABILITY]({ desc });
+function createOsAuth({ desc = current(), adapters = ADAPTERS, options = {}, which = null } = {}) {
+  const rule = RULES[CAPABILITY]({ desc, which: which || ((name) => whichTool(name, { os: desc.os })) });
   const load = Object.prototype.hasOwnProperty.call(adapters, desc.os) ? adapters[desc.os] : null;
   // Offered only where the capability rule and an adapter both say so: the two cannot disagree.
   const supported = rule.status === IMPLEMENTED && typeof load === 'function';

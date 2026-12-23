@@ -119,6 +119,7 @@ const GNOME_MACHINE = [
   [/org\.a11y\.Status IsEnabled/, OK('(<true>,)\n')],
   [/NameHasOwner org\.freedesktop\.secrets/, OK('(true,)\n')],
   [/NameHasOwner org\.kde\.kwalletd/, OK('(false,)\n')],
+  [/NameHasOwner org\.kde\.StatusNotifierWatcher/, OK('(true,)\n')],
   [/^\/usr\/bin\/python3 -I -c/, OK(`${GI_ALL}\n`)],
   [/^pactl info/, OK(PACTL_PIPEWIRE)],
   [/^pactl list short sources/, OK(PACTL_SOURCES)],
@@ -509,4 +510,35 @@ test('the runner: a missing program and a timeout are answers, not throws', asyn
   assert.equal(node.stdout.trim(), 'C', 'tool output in the C locale');
   const slow = await run(process.execPath, ['-e', 'setTimeout(() => {}, 5000)'], { timeoutMs: 200 });
   assert.equal(slow.timedOut, true);
+});
+
+// ── tray host ────────────────────────────────────────────────────────────────
+
+test('tray probe: a StatusNotifier host found, missing, or not asked, and what the tray rule makes of it', async () => {
+  const found = await linux.probeTray(facts());
+  assert.deepEqual(C.problems(found), []);
+  assert.equal(found.success, true);
+  assert.equal(found.verificationStatus, 'not-applicable');
+  assert.equal(resolveCapabilities({ desc: facts().desc, secrets: { available: true, backend: 'gnome_libsecret', protected: true }, backends: { tray: found } }).capabilities.tray.status, 'Implemented but not manually verified');
+
+  // GNOME without the AppIndicator extension: nobody owns the watcher name.
+  const bare = facts({ table: [[/NameHasOwner org\.kde\.StatusNotifierWatcher/, OK('(false,)\n')]] });
+  const missing = await linux.probeTray(bare);
+  assert.deepEqual(C.problems(missing), []);
+  assert.equal(missing.errorCode, 'DEPENDENCY_MISSING');
+  assert.match(missing.errorMessage, /AppIndicator/);
+  const rule = resolveCapabilities({ desc: bare.desc, secrets: { available: true, backend: 'gnome_libsecret', protected: true }, backends: { tray: missing } }).capabilities.tray;
+  assert.equal(rule.status, 'Requires dependency');
+  assert.match(rule.fix, /AppIndicator/);
+
+  // No bus tool, or a timeout: says nothing about the host, so the unprobed answer stays.
+  const noTool = await linux.probeTray(facts({ tools: [] }));
+  assert.equal(noTool.details.cause, 'no-tool');
+  const slow = await linux.probeTray(facts({ table: [[/StatusNotifierWatcher/, TIMEOUT]] }));
+  for (const r of [noTool, slow]) {
+    assert.equal(resolveCapabilities({ desc: facts().desc, secrets: { available: true, backend: 'gnome_libsecret', protected: true }, backends: { tray: r } }).capabilities.tray.status, 'Partially supported');
+  }
+  // Off Linux nothing is asked.
+  const win = await linux.probeTray({ ...facts(), desc: describePc({ platform: 'win32', arch: 'x64', env: {} }) });
+  assert.equal(win.errorCode, 'UNSUPPORTED_CAPABILITY');
 });

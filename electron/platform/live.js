@@ -27,8 +27,26 @@ function liveCapabilities() {
       packaged,
       which: (name) => which(name, { os: desc.os }),
       exists: (p) => fs.existsSync(p),
+      // The tray host, once main.js asked for it (checkTrayHost below); the other probes are not run here.
+      backends: trayHost ? { tray: trayHost } : null,
     }),
   };
+}
+
+let trayHost = null;
+
+/**
+ * Linux: is a StatusNotifier host on the session bus to show the tray icon (probes/linux.js probeTray)?
+ * One read-only bus question, asked by main.js after the icon is made; the answer is kept so the
+ * capability list (Self-check) says when the icon cannot be seen and what fixes it.
+ */
+async function checkTrayHost() {
+  const desc = current();
+  if (desc.os !== 'linux') return null;
+  const { makeRunner } = require('./probes/run');
+  const { probeTray } = require('./probes/linux');
+  trayHost = await probeTray({ desc, run: makeRunner(), which: (name) => which(name, { os: desc.os }) });
+  return trayHost;
 }
 
 function writable(p) {
@@ -70,4 +88,4 @@ function describeForUi(desc) {
   return { os: desc.os, arch: desc.arch, sessionType: desc.sessionType, desktop: desc.desktop, packageKind: desc.packageKind };
 }
 
-module.exports = { liveCapabilities, liveBackends };
+module.exports = { liveCapabilities, liveBackends, checkTrayHost };

@@ -11,6 +11,7 @@
 //   input           native input routes: RemoteDesktop portal, uinput (ydotool), X11 XTEST
 //   shortcuts       global shortcuts: X11 key grabs, or the GlobalShortcuts portal on Wayland
 //   capture         screen capture: Screenshot / ScreenCast portals, X11 fallback tools
+//   tray            a StatusNotifier host (org.kde.StatusNotifierWatcher) to show the tray icon
 //
 // A probe is a question, so a success carries verificationStatus 'not-applicable'. A probe result
 // is evidence for the capability rules; it never makes anything "Verified". A failure may carry an
@@ -33,9 +34,10 @@ const FIX = {
   a11y: 'Install at-spi2-core (Ubuntu and Arch), then sign out and in again so the accessibility bus starts.',
   audio: 'Install and start a sound server: PipeWire with its PulseAudio service (pipewire, pipewire-pulse; Ubuntu ships both), or PulseAudio.',
   keyring: 'Install and start a desktop keyring (GNOME Keyring or KWallet), then restart Jarvis.',
+  tray: 'On GNOME, install and switch on the AppIndicator extension (gnome-shell-extension-appindicator; Ubuntu has it on already); on a wlroots desktop, add a bar with a tray (waybar\'s tray module). Elsewhere the desktop\'s own panel shows it.',
 };
 
-const PROBE_IDS = Object.freeze(['portals', 'gi', 'a11y', 'audio', 'secretService', 'input', 'shortcuts', 'capture']);
+const PROBE_IDS = Object.freeze(['portals', 'gi', 'a11y', 'audio', 'secretService', 'input', 'shortcuts', 'capture', 'tray']);
 
 function who(id, desc, method) {
   return { capability: `probe.${id}`, platform: desc.environment, executionMethod: method };
@@ -247,6 +249,30 @@ async function probeSecretService(f) {
   return ok({ ...who('secretService', desc, method), result: { secretService, kwallet, safeStorage, hint }, verificationStatus: 'not-applicable' });
 }
 
+// ── tray host ────────────────────────────────────────────────────────────────
+
+const TRAY_WATCHER = 'org.kde.StatusNotifierWatcher';
+
+/**
+ * Whether a StatusNotifier host is there to show the tray icon (main.js createLinuxTray): Electron's
+ * Linux tray is a StatusNotifierItem, and it shows only where org.kde.StatusNotifierWatcher owns its
+ * name on the session bus (KDE, most wlroots bars with a tray module, GNOME only with the AppIndicator
+ * extension switched on). Read-only: NameHasOwner.
+ */
+async function probeTray(f) {
+  const { desc, run, which } = f;
+  if (desc.os !== 'linux') return notLinux('tray', desc);
+  const tool = busTool(which);
+  if (!tool) return { ...fail({ ...who('tray', desc, 'none'), errorCode: 'DEPENDENCY_MISSING', errorMessage: `Neither gdbus nor busctl is on PATH. ${FIX.gdbus}` }), details: { cause: 'no-tool' } };
+  const method = `${tool} NameHasOwner ${TRAY_WATCHER}`;
+  const r = await run(tool, ASK[tool].hasOwner(TRAY_WATCHER));
+  if (r.code !== 0) return busFailure('tray', desc, method, r, `The session bus could not be asked for a tray host. ${FIX.tray}`);
+  if (ASK[tool].parseBool(r.stdout) !== true) {
+    return { ...fail({ ...who('tray', desc, method), errorCode: 'DEPENDENCY_MISSING', errorMessage: `No tray host (${TRAY_WATCHER}) is on the session bus, so the tray icon is not shown. ${FIX.tray}` }), details: { cause: 'absent' } };
+  }
+  return ok({ ...who('tray', desc, method), result: { watcher: TRAY_WATCHER }, verificationStatus: 'not-applicable' });
+}
+
 // ── native input ─────────────────────────────────────────────────────────────
 
 /** The X socket for a local display such as ':0' or ':1.0'; '' for a remote or unreadable one. */
@@ -375,8 +401,8 @@ async function probeLinux(facts) {
     probePortals(facts), probeGi(facts), probeA11y(facts), probeAudio(facts), probeSecretService(facts),
   ]);
   const shared = { portals, gi };
-  const [input, shortcuts, capture] = await Promise.all([probeInput(facts, shared), probeShortcuts(facts, shared), probeCapture(facts, shared)]);
-  return { portals, gi, a11y, audio, secretService, input, shortcuts, capture };
+  const [input, shortcuts, capture, tray] = await Promise.all([probeInput(facts, shared), probeShortcuts(facts, shared), probeCapture(facts, shared), probeTray(facts)]);
+  return { portals, gi, a11y, audio, secretService, input, shortcuts, capture, tray };
 }
 
 module.exports = {
@@ -392,6 +418,7 @@ module.exports = {
   probeInput,
   probeShortcuts,
   probeCapture,
+  probeTray,
   unasked,
   parsePactlInfo,
   countMonitors,

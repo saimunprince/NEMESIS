@@ -143,7 +143,7 @@ export const enScreens = {
   'facelock.state': 'State',
   'facelock.off': 'Off',
   'facelock.on': 'On · {n} face scans saved',
-  'facelock.unsupported': 'Face Lock needs Windows with its data protection available. It is not available on this PC.',
+  'facelock.unsupported': 'Face Lock needs a protected place for its records: Windows data protection, or on Linux a desktop keyring (GNOME Keyring or KWallet). Neither is available on this PC.',
   'facelock.setupNoScan': 'Setting it up needs a face scan, and the face reader is not available right now.',
   'facelock.pinOnlyHere': 'In this interface the lock opens with your PIN only.',
   'facelock.lockNow': 'Lock now',

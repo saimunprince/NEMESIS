@@ -29,6 +29,9 @@ function buildFsPolicy(app, paths) {
     // Owner decision: Visual Hub may also READ from this PC's own local / removable drives
     // (D:\, E:\ ...). Network and CD drives, system folders, any AppData and secrets stay refused.
     localDrives: true,
+    // Linux names no drive letters: the same owner decision covers the drives the user mounted
+    // (/media/<user>, /run/media/<user>, /mnt), listed by the platform layer. null on Windows.
+    localMounts: (() => { try { return require('../../platform/drives').localMountSource(); } catch { return null; } })(),
     // The app's keys and settings, and every other app's data (browser cookies / passwords).
     denyRoots: [
       userDir('userData'), userDir('appData'), path.join(home, 'AppData'), path.join(home, 'Library'),

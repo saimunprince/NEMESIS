@@ -221,6 +221,30 @@ function createDriveTypeCache({ lookup = defaultDriveLookup, ttlMs = 60000, retr
   };
 }
 
+/**
+ * Linux mount points of the user's own drives (platform/drives.js localMountSource), looked up at
+ * most every `ttlMs`. `mounts()` never throws: a lookup that fails gives no mounts (nothing extra
+ * is readable), never a guess.
+ */
+function createMountCache({ lookup, ttlMs = 60000, now = Date.now }) {
+  let list = null;
+  let at = -Infinity;
+  return {
+    mounts() {
+      const t = now();
+      if (!list || t - at >= ttlMs) {
+        let found = [];
+        try { found = lookup(); } catch { found = []; }
+        list = (Array.isArray(found) ? found : [])
+          .map((m) => (m && typeof m.mount === 'string' && path.isAbsolute(m.mount) ? realRoot(m.mount) : null))
+          .filter((m) => m && path.dirname(m) !== m);
+        at = t;
+      }
+      return list;
+    },
+  };
+}
+
 function realRoot(p) {
   try {
     return resolveReal(p).real;
@@ -239,6 +263,9 @@ function realRoot(p) {
  *   is also allowed anywhere on a local fixed or removable drive (DriveType 3 / 2),
  *   except system folders, any AppData, deny roots and secret files. Object form:
  *   { lookup, ttlMs, retryMs, now, env, denySegments, enabled } — lookup/env are for tests.
+ * @param {object|null} [cfg.localMounts] Linux: platform/drives.js localMountSource(), whose
+ *   lookup() lists the user's mounted local drives ([{ mount }]). When given and supported,
+ *   'read' is also allowed inside those mounts, except deny roots and secret files.
  */
 function createFsPolicy(cfg) {
   const rootsOf = (list) => (list || []).map((p) => (typeof p === 'string' && p ? realRoot(p) : null)).filter(Boolean);
@@ -246,6 +273,30 @@ function createFsPolicy(cfg) {
   const driveOpts = cfg.localDrives && typeof cfg.localDrives === 'object' ? cfg.localDrives : {};
   const drivesOn = !!cfg.localDrives && (IS_WIN || driveOpts.enabled === true);
   const drives = drivesOn ? createDriveTypeCache(driveOpts) : null;
+  const mountOpts = cfg.localMounts && typeof cfg.localMounts === 'object' ? cfg.localMounts : null;
+  const mounts = mountOpts && typeof mountOpts.lookup === 'function' && mountOpts.supported !== false
+    ? createMountCache({ lookup: () => mountOpts.lookup(), ttlMs: mountOpts.ttlMs, now: mountOpts.now })
+    : null;
+  /**
+   * Linux mounted drives: '' when the path is in none, 'system' when it is in a system, program or
+   * AppData folder of that drive (a mounted Windows partition: the same folders as the drive rule
+   * above), 'ok' otherwise.
+   */
+  function mountKind(real) {
+    if (!mounts) return '';
+    const root = mounts.mounts().find((m) => isInside(m, real));
+    if (!root) return '';
+    const parts = path.relative(root, real).split(/[\\/]+/).filter(Boolean).map((s) => s.toLowerCase());
+    if (parts.length && (DRIVE_SYSTEM_TOP.has(parts[0]) || parts[0].startsWith('$'))) return 'system';
+    if (parts.some((s) => driveDenySegments.has(s))) return 'system';
+    return 'ok';
+  }
+  /** Read via a mounted drive (Linux). Returns false when the path is in none; throws when refused. */
+  function mountRead(real) {
+    const kind = mountKind(real);
+    if (kind === 'system') throw new PolicyError('system_refused', 'System and program folders (Windows, Program Files, ProgramData, AppData) cannot be read.');
+    return kind === 'ok';
+  }
   const driveDenySegments = new Set((driveOpts.denySegments || DRIVE_DENY_SEGMENTS).map((s) => s.toLowerCase()));
   const sysEnv = driveOpts.env || process.env;
   const systemRoots = () => rootsOf([sysEnv.SystemRoot, sysEnv.windir, sysEnv.ProgramFiles, sysEnv['ProgramFiles(x86)'],
@@ -299,7 +350,7 @@ function createFsPolicy(cfg) {
     const info = base(p);
     const { real, r } = info;
     if (mode === 'read') {
-      if (!r.read.some((root) => isInside(root, real)) && !localDriveRead(real)) {
+      if (!r.read.some((root) => isInside(root, real)) && !mountRead(real) && !localDriveRead(real)) {
         throw new PolicyError('outside_allowed', 'Only files in your user folders (Documents, Desktop, Downloads ...) or imported folders can be used.');
       }
     } else {
@@ -322,6 +373,8 @@ function createFsPolicy(cfg) {
       if (r.deny.some((d) => isInside(d, abs))) return false;
       if (isDeniedSecret(abs)) return false;
       if (r.read.some((root) => isInside(root, abs))) return true;
+      const kind = mountKind(abs);
+      if (kind) return kind === 'ok';
       return !!drives && !isSystemPath(abs, sys);
     };
   }
@@ -369,5 +422,6 @@ module.exports = {
   isDeniedSecret,
   filterImportedFolders,
   createDriveTypeCache,
+  createMountCache,
   parseDriveList,
 };

@@ -2356,6 +2356,11 @@ function createLinuxTray() {
       { label: 'Quit', click: () => app.quit() },
     ]));
     linuxTray.on('click', () => revealMain());
+    // Electron's tray shows only where a StatusNotifier host answers (GNOME: the AppIndicator
+    // extension). Asked once; the answer reaches the capability list and the log.
+    require('./platform/live').checkTrayHost().then((host) => {
+      if (host && !host.success) console.warn('[Tray] the icon may not be visible:', host.errorMessage);
+    }, () => { /* the question failed; the capability answer stays unprobed */ });
   } catch (err) {
     console.warn('[Tray] not available:', err?.message || err);
   }

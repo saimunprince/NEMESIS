@@ -32,7 +32,7 @@ What an engineer needs on top of that is where the Linux code lives:
 | Tests | `tests/node/linux-desktop.test.js`, `tests/node/command-policy-posix.test.js`, `jarvis-voice/tests/test_safety_posix.py`, `test_hostos.py`, `test_lean_open_linux.py` | the POSIX ones are skipped on Windows |
 | CI | `.github/workflows/ci.yml`, job `linux` (`ubuntu-latest`) | Node tests, IPC contract, Python runtimes, voice tests; computer tests under `xvfb-run` with `continue-on-error` |
 
-Not available on Linux today, as the README and changelog already say: Face Lock, the push-to-talk global shortcut, the living wallpaper outside GNOME (see below), the on-screen HUD during computer control, reminders while the app is closed, the voice brain's own screen tools, and an installer.
+Not available on Linux today, as the README and changelog already say: the push-to-talk global shortcut, the living wallpaper outside GNOME (see below), the on-screen HUD during computer control, the voice brain's own screen tools, and an installer. Face Lock and reminders while the app is closed have Linux code since; see "Linux catch-up" below.
 
 ### One screen session on Wayland (21 December 2026, not manually verified)
 
@@ -57,6 +57,26 @@ On GNOME an app cannot place its own window behind the desktop icons, so Jarvis 
 - The wallpaper window is titled "Jarvis Living Wallpaper" and sized to all screens. The extension shows a live copy of it on every monitor's desktop background (above the picture, under Desktop Icons NG and every window), keeps the real window invisible, below everything, on all workspaces and out of Alt+Tab, the dash and the overview, and writes `$XDG_RUNTIME_DIR/jarvis-wallpaper/state.json` so the app knows it took the window. Turning the extension off restores and minimises the window; the app then closes it.
 - On Linux there is no full-screen or covered-desktop pause (no occlusion watch); the page pauses on battery as on Windows.
 - Tests: `tests/node/gnome-wallpaper.test.js`, `tests/node/presence-gnome-wallpaper.test.js` (temporary HOME and fake programs only).
+
+### Linux catch-up for features that were "Pending" (23 December 2026, not manually verified)
+
+Each item below exists in the code; none was run on a Linux desktop. Where a backend is missing, the code answers "unavailable: <reason>" and the capability list (Self-check) shows the reason and the fix; nothing pretends to work. Nothing new is on by default: each item runs only under the switch it already had (Awareness, the notification reader, People and its system-prompt switch, Visual Hub's local-drive reads).
+
+| Feature | Where | How it works on Linux | Needs |
+|---|---|---|---|
+| Tray icon | `electron/main.js` `createLinuxTray()`; probe `tray` in `electron/platform/probes/linux.js` | a StatusNotifierItem (Show / Quit); after it is made, one read-only bus question (`NameHasOwner org.kde.StatusNotifierWatcher`) decides whether Self-check says it can be seen | a StatusNotifier host: KDE's panel; on GNOME the AppIndicator extension; on Hyprland or Sway a bar with a tray |
+| Living wallpaper | `electron/platform/gnome-wallpaper.js`, `extensions/gnome-wallpaper` | see "Living wallpaper on GNOME" above | GNOME only; KDE, Hyprland and Sway are not built |
+| Read missed notifications | `electron/services/linux-notification-watch.js` | `busctl --user monitor` while the reader is on; memory only, nothing from before | `busctl` (systemd) |
+| Reminders while the app is closed | `electron/services/os-reminders.js` | one systemd user timer and service per reminder in `~/.config/systemd/user`; installed build only; no root | a systemd user session (`systemctl --user`) |
+| Screen lock and unlock | `electron/services/linux-session-lock.js`; the engine: `floor.py` `linux_signals` | `gdbus monitor` on the GNOME and freedesktop ScreenSaver `ActiveChanged` signal, re-sent as Electron's lock events | `gdbus`; a locker that announces itself on that signal (not swaylock / hyprlock started by hand, not COSMIC) |
+| "In a call / busy" | `electron/platform/busy-signals.js`, `electron/platform/adapters/linux/busy-signals.js`, used by `awareness-manager.js`; the engine: `floor.py` | every 4 s while Awareness runs: apps recording from a microphone (`pactl -f json list source-outputs`, else `pw-dump`; paused streams, speaker recordings and the app's own processes left out); "screen kept awake" from GNOME's `IsInhibited` | `pactl` or `pw-dump`; the screen-awake signal only where `org.gnome.SessionManager` answers |
+| Meeting notes: the others' audio | `electron/services/linux-system-sound.js`, `src/renderer/services/meetingCapture.ts` | `pw-loopback` publishes the default output as a source while recording | PipeWire; without it only the microphone is recorded and the page says so |
+| Drive list for the file policy | `electron/platform/drives.js`, `electron/platform/adapters/linux/drives.js`, `fs-policy.js` `localMounts` | the user's mounts below `/media/<user>`, `/run/media/<user>` and `/mnt` from `/proc/mounts`, local disk file systems only; deny roots, secret files and a mounted Windows partition's system and AppData folders stay refused | a readable `/proc/mounts` |
+| Automatic updates | `electron/services/update-signature.js` (the gate only) | not built on any OS (`publish: null`); electron-updater would cover an AppImage only, which is not built; deb, rpm and pacman stay manual | owner decision and a release key |
+| Face Lock | `electron/services/facelock-manager.js` | offered only when Electron's safeStorage selected a real keyring; with `basic_text` it is refused; no plaintext fallback | a keyring (section 6) and a camera |
+| People: proof by the system's prompt | `electron/platform/os-auth.js`, `electron/platform/adapters/linux/os-auth.js` | a fingerprint through fprintd: `fprintd-list <user>` for enrolment, `fprintd-verify` for the check; only exit 0 with "verify-match (done)" proves; the check starts only from the running app. polkit is not used: its stock actions prove an administrator, not the person signed in | `fprintd`, a supported reader, a finger enrolled for the account |
+
+Tests: `tests/node/platform-linux-busy-drives.test.js`, `tests/node/identity-os-proof.test.js` (fprintd part), `tests/node/platform-probes.test.js` (tray probe), plus the earlier ones named in the matrix rows. All with fake tool output.
 
 ### What that one run does and does not prove
 
@@ -158,7 +178,13 @@ Package names are given where the audits give them. JARVIS does not install or c
 | X11 screenshot fallback | `scrot`, or `imagemagick` with `xorg-xrandr` | (PY-12, PKG-09) |
 | Wake word through PyAudio | `portaudio` | not needed when `pw-record`, `parecord` or `arecord` is present |
 | Switching apps in computer control | `wmctrl` | X11 only; sees no Wayland windows (PY-10) |
-| Mic-in-call detection (proposed) | `libpulse` (`pactl`) | (EL-10) |
+| Mic-in-call detection | `libpulse` (`pactl`), or `pipewire` (`pw-dump`) | main process and engine (EL-10, PY-18); "screen kept awake" is read on GNOME only |
+| Tray icon on GNOME | `gnome-shell-extension-appindicator` (Ubuntu: `gnome-shell-extension-appindicator`, on by default) | any StatusNotifier host works; Hyprland and Sway: `waybar` with its tray module |
+| Notification reader | `systemd` (`busctl`) | live only, while the reader is on |
+| Screen lock detection | `glib2` (`gdbus`; Ubuntu: `libglib2.0-bin`) | |
+| Reminders while the app is closed | `systemd` with a user session | installed build only |
+| Meeting notes: the PC's sound | `pipewire` (`pw-loopback`) | without it the microphone alone is recorded |
+| People: proof by fingerprint | `fprintd` (pulls in `libfprint`) | a supported reader and a finger enrolled for the account |
 | Input on Hyprland and Sway (proposed) | `ydotool`; the tools `wtype` and `wlrctl` | the audits name `wtype` and `wlrctl` as tools, not as packages; `ydotool` needs its daemon and access to `/dev/uinput` |
 | Temperature gauges | `lm_sensors` | |
 | Notifications on bare window managers | a daemon such as `mako` or `dunst` | |

@@ -128,7 +128,7 @@ describe('system prompt: the setting', () => {
   it('says honestly what it does, and that it is the owner’s alone', async () => {
     setup(withOs({ on: false }));
     const row = (await screen.findByLabelText(SWITCH)).closest('.nx-set-group')!;
-    expect(row.textContent).toContain('the system’s own prompt (Windows Hello, Touch ID) proves the owner');
+    expect(row.textContent).toContain('the system’s own prompt (Windows Hello, Touch ID, or on Linux a fingerprint through fprintd) proves the owner');
     expect(row.textContent).toContain('proves whoever can pass it on this computer account');
     expect(row.textContent).toContain('only where the sign-in is the owner’s alone');
     expect(row.textContent).toContain('Everyone else keeps their PIN.');
@@ -269,7 +269,7 @@ describe('system prompt: in "Prove it is you"', () => {
     await openProof(s.user);
     await s.user.type(screen.getByLabelText('Your PIN'), '482913');
     await s.user.click(screen.getByRole('button', { name: USE }));
-    await screen.findByText('Waiting for the system prompt: answer it there. If you cannot see it, look behind this window.');
+    await screen.findByText('Waiting for the system prompt: answer it there, or touch the fingerprint reader. If you cannot see it, look behind this window.');
     // Nobody is named and nothing is sent with it; a PIN typed before is dropped and none is sent meanwhile.
     expect(called(s, 'identity:prove-os')).toEqual([undefined]);
     expect((screen.getByLabelText('Your PIN') as HTMLInputElement).value).toBe('');

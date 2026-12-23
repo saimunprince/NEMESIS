@@ -138,9 +138,16 @@ const RULES = {
     return entry(PENDING, 'No global shortcuts for this session.');
   },
 
-  // main.js createLinuxTray().
-  tray({ desc }) {
-    if (desc.os === 'linux') return entry(PARTIAL, 'A tray icon with Show and Quit (main.js); it shows only where the desktop has a StatusNotifier host (Ubuntu ships the AppIndicator extension).');
+  // main.js createLinuxTray(). With the tray probe (probes/linux.js probeTray, also run once by
+  // main.js after the icon is made), the StatusNotifier host found or missing on the session bus
+  // decides; without it the answer stays "Partially supported".
+  tray({ desc, backends }) {
+    if (desc.os === 'linux') {
+      const probe = probed(backends, 'tray');
+      if (probe && probe.success) return entry(IMPLEMENTED, 'A tray icon with Show and Quit (main.js); a StatusNotifier host answers on the session bus.');
+      if (probe && !probe.success) return lowered(probe, 'No StatusNotifier host is on the session bus, so the tray icon is not shown.');
+      return entry(PARTIAL, 'A tray icon with Show and Quit (main.js); it shows only where the desktop has a StatusNotifier host (GNOME: the AppIndicator extension, which Ubuntu ships switched on).');
+    }
     return entry(PENDING, 'No tray icon is made on this system.');
   },
 
@@ -184,11 +191,41 @@ const RULES = {
 
   // os-auth.js: the system's own "is it you" prompt, one adapter per system (adapters/windows/os-auth.js,
   // adapters/macos/os-auth.js). Whether Hello or Touch ID is set up is asked when it is used, not here.
-  'auth.osPrompt'({ desc }) {
+  'auth.osPrompt'({ desc, which = () => '' }) {
     if (desc.os === 'windows') return entry(IMPLEMENTED, 'Windows Hello through UserConsentVerifier, started with Windows PowerShell (adapters/windows/os-auth.js); the prompt itself has not been tried by hand.');
     if (desc.os === 'macos') return entry(IMPLEMENTED, 'Touch ID through Electron systemPreferences (adapters/macos/os-auth.js); never run on a Mac.');
-    if (desc.os === 'linux') return entry(PENDING, 'Not offered on Linux in this version: the prompt a desktop has there (polkit) proves an administrator, not the person who is signed in.');
+    if (desc.os === 'linux') {
+      // polkit is not used: its stock actions ask for an administrator's password (auth_admin),
+      // which proves an administrator, not the person signed in. fprintd checks the signed-in
+      // user's own enrolled finger.
+      if (!which('fprintd-verify') || !which('fprintd-list')) return entry(DEPENDENCY, 'On Linux the system prompt is a fingerprint through fprintd, and its tools (fprintd-list, fprintd-verify) are not installed. polkit is not used: it proves an administrator, not the person signed in.', 'Install fprintd and enrol a finger in the system settings (Users > Fingerprint Login).');
+      return entry(IMPLEMENTED, 'A fingerprint through fprintd (adapters/linux/os-auth.js): only the signed-in user\'s own enrolled fingers count; whether a reader and a finger are there is asked when it is used. Never tried with a real reader.');
+    }
     return entry(PENDING, 'No system sign-in prompt for this system.');
+  },
+
+  // "In a call / busy" in the main process: the Windows focus watcher (awareness-focus-watch.js);
+  // on Linux busy-signals.js with adapters/linux/busy-signals.js (pactl or pw-dump; GNOME's idle
+  // inhibitor through gdbus). The engine has its own copy (jarvis_voice/floor.py).
+  'session.busy'({ desc, which = () => '' }) {
+    if (desc.os === 'windows') return entry(IMPLEMENTED, 'The microphone users and the screen kept awake, read by the focus watcher (awareness-focus-watch.js).');
+    if (desc.os === 'linux') {
+      if (!which('pactl') && !which('pw-dump')) return entry(DEPENDENCY, 'Apps using the microphone are read with pactl or pw-dump; neither is on PATH.', 'Install pulseaudio-utils (Ubuntu) or libpulse (Arch), or pipewire-bin, which has pw-dump.');
+      return entry(PARTIAL, 'Apps using the microphone are read from the sound server (pactl or pw-dump, busy-signals.js); "the screen is kept awake" is read only where GNOME\'s session manager answers on the session bus, and stays off elsewhere.');
+    }
+    if (desc.os === 'macos') return entry(PENDING, 'No call or busy signals are read on macOS yet.');
+    return entry(PENDING, 'No call or busy signals for this system.');
+  },
+
+  // fs-policy.js local drive reads (Visual Hub): drive letters from Win32_LogicalDisk on Windows;
+  // on Linux the user's mounted drives from /proc/mounts (drives.js, adapters/linux/drives.js).
+  'files.localDrives'({ desc, exists = () => false }) {
+    if (desc.os === 'windows') return entry(IMPLEMENTED, 'Local and removable drives from Win32_LogicalDisk (fs-policy.js); network and CD drives are refused.');
+    if (desc.os === 'linux') {
+      if (!exists('/proc/mounts')) return entry(DEPENDENCY, '/proc/mounts cannot be read, so mounted drives are not known; only the home folder can be read.', 'Run Jarvis on a system with /proc mounted.');
+      return entry(IMPLEMENTED, 'Local and removable drives the user mounted under /media/<user>, /run/media/<user> or /mnt, read from /proc/mounts (drives.js); network, optical and system mounts are refused.');
+    }
+    return entry(PENDING, 'Reading from other drives has no code for this system; only the home folder can be read.');
   },
 
   // floating-windows.js setCaptureExclusion(): Jarvis's own floating windows left out of screen
