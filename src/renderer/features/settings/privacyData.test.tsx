@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { PrivacyDataGroup, LegalLinks } from './PrivacyDataGroup';
+import { PrivacyDataGroup, LegalLinks, UsageSharingToggle } from './PrivacyDataGroup';
 import { MemoryRecoveryBanner } from '../memory/MemoryRecoveryBanner';
 import type { IpcClient } from '../../services/ipc';
 
@@ -27,6 +27,23 @@ describe('Settings > Account: your data', () => {
     fireEvent.click(container.querySelector('[data-legal="eula"]')!);
     await waitFor(() => expect(invoke).toHaveBeenCalledWith('legal:open', { doc: 'eula' }));
     expect(invoke).toHaveBeenCalledWith('legal:open', { doc: 'privacy' });
+  });
+
+  it('usage statistics: shows the saved state (off), turns on through usage-sharing:set', async () => {
+    const { ipc, invoke } = fakeIpc({ 'usage-sharing:get': { ok: true, on: false, chosen: false }, 'usage-sharing:set': { ok: true, on: true, chosen: true } });
+    render(<UsageSharingToggle ipc={ipc} />);
+    const box = (await screen.findByRole('checkbox', { name: /Share anonymous usage statistics/ })) as HTMLInputElement;
+    expect(box.checked).toBe(false);
+    fireEvent.click(box);
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith('usage-sharing:set', { on: true }));
+    await waitFor(() => expect(box.checked).toBe(true));
+  });
+
+  it('usage statistics: no switch when the app did not say where it stands', async () => {
+    const { ipc, invoke } = fakeIpc({ 'usage-sharing:get': { ok: false, code: 'no_access' } });
+    render(<UsageSharingToggle ipc={ipc} />);
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith('usage-sharing:get'));
+    expect(screen.queryByRole('checkbox')).toBeNull();
   });
 
   it('a document that cannot be opened says so', async () => {

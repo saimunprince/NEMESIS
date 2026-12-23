@@ -14,8 +14,8 @@ import '../../styles/face.css';
  * "Remember my face" in Memory → Photos.
  *
  * The main process (electron/services/visual-memory/faces.js) keeps one face: the user's own.
- * It stores a list of numbers made from one webcam photo, and that photo, as plain files in the
- * app's Faces folder on this PC. This card shows what is kept, lets the user rename it, and
+ * It stores a list of numbers made from one webcam photo (encrypted with the system's secret store;
+ * not saved at all where there is none) and that photo, in the app's Faces folder on this PC. This card shows what is kept, lets the user rename it, and
  * forgets it through the service's own "forget" (after a confirmation). Teaching the face needs
  * this interface to read a face (services/face/mesh.ts); where it cannot, the card says so.
  */
@@ -66,7 +66,7 @@ export type StillReader = (dataUrl: string) => Promise<StillFace[]>;
 export const readFacesIn: StillReader = async (dataUrl) => readStillFaces(await loadImage(dataUrl));
 
 const enrolProblem = (reason: string): string =>
-  reason === 'signed_out' ? ft('pface.signedOut') : reason === 'bad_photo' ? ft('pface.badPhoto') : reason === 'full' ? ft('pface.full') : ft('pface.saveFailed');
+  reason === 'signed_out' ? ft('pface.signedOut') : reason === 'bad_photo' ? ft('pface.badPhoto') : reason === 'full' ? ft('pface.full') : reason === 'not_protected' ? ft('pface.notProtected') : ft('pface.saveFailed');
 
 interface Props {
   ipc: IpcClient;

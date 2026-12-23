@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { dateFormat, t } from '../../i18n';
 import type { IpcClient } from '../../services/ipc';
 import type { DataEraseInfo, LegalDoc } from '../../types/ipc';
-import { Group, SaveStatus, useSaveState } from './ui';
+import { Group, SaveStatus, Toggle, useSaveState } from './ui';
 
 const DAY = dateFormat({ dateStyle: 'medium', timeStyle: 'short' });
 
@@ -29,11 +29,48 @@ export function LegalLinks({ ipc, docs = ['privacy', 'terms', 'eula'] }: { ipc: 
   );
 }
 
+/**
+ * "Share anonymous usage statistics" (electron/services/usage-sharing.js). Off unless the user
+ * turns it on; while off, nothing about finished tasks is sent.
+ */
+export function UsageSharingToggle({ ipc }: { ipc: IpcClient }) {
+  const [on, setOn] = useState<boolean | null>(null);
+  const act = useSaveState();
+  useEffect(() => {
+    let live = true;
+    void Promise.resolve(ipc.invoke('usage-sharing:get'))
+      .then((r) => {
+        if (live && r && r.ok === true) setOn(r.on === true);
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [ipc]);
+  const change = async (next: boolean) => {
+    act.saving();
+    const r = await ipc.invoke('usage-sharing:set', { on: next });
+    if (r && r.ok === true) {
+      setOn(r.on === true);
+      act.saved(r.on ? t('privacy.usageOn') : t('privacy.usageOff'));
+    } else if ((r as { code?: string } | null)?.code === 'locked') act.failed(t('erase.locked'));
+    else act.failed(t('privacy.usageFailed'));
+  };
+  // No switch until the app has said where it stands (a switch showing a guess would mislead).
+  if (on === null) return null;
+  return (
+    <div data-usage-sharing="">
+      <Toggle label={t('privacy.usageLabel')} hint={t('privacy.usageHint')} checked={on} disabled={act.busy} onChange={(v) => void change(v)} />
+      <SaveStatus state={act.state} />
+    </div>
+  );
+}
+
 const isInfo = (v: unknown): v is DataEraseInfo => Boolean(v && typeof v === 'object' && (v as DataEraseInfo).ok === true && Array.isArray((v as DataEraseInfo).targets));
 
 /**
- * Settings > Account, "Your data": the privacy documents, the memory export, and "Delete all my
- * data". Deleting asks twice here (the button, then the typed word) and once more in a window of
+ * Settings > Account, "Your data": the privacy documents, the usage-statistics switch, the memory
+ * export, and "Delete all my data". Deleting asks twice here (the button, then the typed word) and once more in a window of
  * the main process; then the app restarts and erases everything at its next start.
  */
 export function PrivacyDataGroup({ ipc }: { ipc: IpcClient }) {
@@ -93,6 +130,7 @@ export function PrivacyDataGroup({ ipc }: { ipc: IpcClient }) {
   return (
     <Group title={t('privacy.group')} hint={t('privacy.hint')}>
       <LegalLinks ipc={ipc} docs={['privacy', 'terms']} />
+      <UsageSharingToggle ipc={ipc} />
       <div className="nx-row-buttons">
         <button type="button" className="nx-btn" onClick={() => void exportMemory()} disabled={exp.busy}>
           {t('privacy.exportMemory')}

@@ -86,7 +86,7 @@ class VisualMemoryService {
 
   status() {
     const store = this._store();
-    const faces = this.faces.status();
+    const faces = this.faces.peekStatus(); // sync probe: what is already open, no decrypt
     return {
       ok: Boolean(store),
       reason: store ? undefined : (this.fileMemory && this.fileMemory.enabled === false ? 'disabled' : 'signed_out'),
@@ -171,8 +171,8 @@ class VisualMemoryService {
 
   // ── Chehra ────────────────────────────────────────────────────────────────
 
-  faceStatus() {
-    const s = this.faces.status();
+  async faceStatus() {
+    const s = await this.faces.status();
     return { ok: s.ok, reason: s.reason, self: s.self };
   }
 
@@ -194,12 +194,12 @@ class VisualMemoryService {
       if (!encoded.ok) return { ok: false, reason: 'bad_photo' };
       jpeg = encoded.jpeg;
     }
-    const previous = this.faces.memoryOf('self');
-    const res = this.faces.enroll({ templates, name, photo: jpeg });
+    const previous = await this.faces.memoryOf('self');
+    const res = await this.faces.enroll({ templates, name, photo: jpeg });
     if (!res.ok || !bytes) return res;
     const album = await this._faceToAlbum(bytes, String(res.status?.self?.name || name || ''), previous, memory);
-    if (album) this.faces.setMemory('self', album);
-    return { ...res, album: Boolean(album), status: this.faces.status() };
+    if (album) await this.faces.setMemory('self', album);
+    return { ...res, album: Boolean(album), status: await this.faces.status() };
   }
 
   /**
@@ -246,15 +246,15 @@ class VisualMemoryService {
     }
   }
 
-  identify(frames) {
+  async identify(frames) {
     return this.faces.identify(frames);
   }
 
-  forgetFace() {
+  async forgetFace() {
     return this.faces.forget();
   }
 
-  renameFace(name) {
+  async renameFace(name) {
     return this.faces.rename('self', name);
   }
 }
