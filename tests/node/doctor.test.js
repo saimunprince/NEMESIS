@@ -13,7 +13,9 @@ const NOW = Date.parse('2026-12-15T12:00:00Z');
 const GB = 1024 ** 3;
 
 test('every check has a fixed id, the microphone is left to the page', () => {
-  assert.deepEqual(d.IDS, ['key', 'microphone', 'wake_word', 'engine', 'database', 'disk', 'skills', 'tools', 'network', 'phone_cert', 'clock', 'last_crash']);
+  // The first twelve keep their order; the whole-app checks follow them (tests/node/doctor-whole.test.js).
+  assert.deepEqual(d.IDS.slice(0, 12), ['key', 'microphone', 'wake_word', 'engine', 'database', 'disk', 'skills', 'tools', 'network', 'phone_cert', 'clock', 'last_crash']);
+  assert.equal(new Set(d.IDS).size, d.IDS.length);
   assert.ok(!d.MAIN_IDS.includes('microphone'));
 });
 

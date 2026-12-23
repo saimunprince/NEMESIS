@@ -568,7 +568,10 @@ function createMainWindow() {
 async function dropStalePageCache() {
   try {
     const stat = (rel) => { try { const s = fs.statSync(path.join(DIST_DIR, rel)); return `${s.size}-${Math.floor(s.mtimeMs)}`; } catch { return '-'; } };
-    const stamp = [app.getVersion(), stat('next/index.html'), ...fs.readdirSync(path.join(DIST_DIR, 'next', 'assets')).sort().map((f) => `${f}:${stat(`next/assets/${f}`)}`)].join('|');
+    // The server's own file too: a new file type there (.mjs, 23 Dec 2026) must not meet an old cached answer.
+    let server = '-';
+    try { const s = fs.statSync(path.join(__dirname, 'services', 'static-server.js')); server = `${s.size}-${Math.floor(s.mtimeMs)}`; } catch { /* inside a package it may not stat */ }
+    const stamp = [app.getVersion(), `server:${server}`, stat('next/index.html'), ...fs.readdirSync(path.join(DIST_DIR, 'next', 'assets')).sort().map((f) => `${f}:${stat(`next/assets/${f}`)}`)].join('|');
     const file = path.join(USER_DATA, 'page-files.stamp');
     let last = '';
     try { last = fs.readFileSync(file, 'utf8'); } catch { /* first launch */ }
@@ -1159,6 +1162,40 @@ function registerMainHandlers() {
     lastCrash: () => crashRecords?.last() || null,
     wakeStatus,
     toolStats: () => services.toolStats?.summary({ days: 7, limit: 200 }) || null,
+    // The rest of the app, A to Z. Each source only reads: no setting is saved, no runtime is
+    // repaired, no model is called, nothing goes to a cloud service and no key value is read.
+    engineHealth: () => services.voiceBeta?.health?.() ?? null,
+    runtimes: () => {
+      const has = (...p) => { try { return fs.existsSync(path.join(RES_ROOT, ...p)); } catch { return false; } };
+      return { voice: has('voice-runtime', 'venv'), python: has('python-runtime', 'python'), computer: has('computer-runtime', 'venv'), wake: has('wake-runtime', 'venv') };
+    },
+    speechModels: () => require('./services/doctor').missingSpeechParts(wakeModelsDir()),
+    voiceConfig: () => services.voiceBeta?.getConfig?.() || null,
+    localOnly: () => require('./services/local-only').status(),
+    probeOllama: (url) => require('./services/doctor').probeOllama(url, { fetchImpl: fetch, isLocalUrl: require('./services/local-only').isLocalUrl }),
+    // Plain settings files only (the same list the diagnostics export reads). Never the key file.
+    settingsFiles: () => ['app-config.json', 'wake_word_settings.json', 'push-to-talk.json', 'desktop-presence.json']
+      .map((name) => ({ state: require('./services/doctor').readJsonState(settingsFile(name)).state })),
+    secretStore: () => keyStore.status(),
+    people: () => services.identity?.status?.() || null,
+    routines: () => ({ running: Boolean(services.routines), file: require('./services/doctor').readJsonState(settingsFile('routines.json')) }),
+    reminders: () => {
+      const { remindersFile, parseReminders } = require('./services/voice-reminders');
+      const file = require('./services/doctor').readJsonState(remindersFile());
+      return file.state === 'ok' ? { state: 'ok', count: parseReminders(JSON.stringify(file.data)).length } : { state: file.state };
+    },
+    connectors: () => ({ running: Boolean(services.connectors), file: require('./services/doctor').readJsonState(settingsFile('connectors.json')) }),
+    emergencyStop: () => services.emergencyStop?.status?.() || null,
+    account: () => services.account?.status?.() || null,
+    faceLock: () => services.faceLock?.status?.() || null,
+    releaseKeys: () => [...require('./services/update-signature').RELEASE_KEYS],
+    startup: () => services.launchAtLogin?.getState?.() || null,
+    notifications: () => ({ supported: Boolean(require('electron').Notification?.isSupported?.()) }),
+    logsSize: () => require('./services/doctor').folderSize(LOG_DIR),
+    problems: (since) => problems.summary({ since }),
+    licenses: async () => {
+      try { return { files: (await fs.promises.readdir(path.join(RES_ROOT, 'licenses'), { withFileTypes: true })).filter((e) => e.isFile()).length }; } catch { return null; }
+    },
   });
   handle('doctor:run', () => doctor.run());
   handle('safe-mode:status', () => ({ ok: true, on: safeMode, crashes: crashRecords?.recent() || 0 }));

@@ -96,6 +96,9 @@ export interface SettingsViewProps {
   feedbackFetch?: import('./FeedbackGroup').FeedbackFetch;
 }
 
+const MAX_TRAIL = 20;
+const sectionLabel = (id: SectionId): string => SECTIONS.find((s) => s.id === id)?.label() ?? '';
+
 /** Settings as a full-height page over the app: sections on the left, one section at a time on the right. */
 export function SettingsView(props: SettingsViewProps) {
   if (!props.open) return null;
@@ -104,9 +107,25 @@ export function SettingsView(props: SettingsViewProps) {
 
 function SettingsPage({ ipc, onClose, speakReplies, onSpeakReplies, onListenMode, conversationLive, initialSection = 'keys', sectionAsk = 0, onRerunSetup, onTour, feedbackFetch }: SettingsViewProps) {
   const [current, setCurrent] = useState<SectionId>(initialSection);
+  // The sections opened before this one, newest last: Back goes to the one before (owner, 23 Dec 2026).
+  const [trail, setTrail] = useState<SectionId[]>([]);
+  const currentRef = useRef(current);
+  currentRef.current = current;
+  const go = (id: SectionId) => {
+    const from = currentRef.current;
+    if (from === id) return;
+    setTrail((list) => [...list.filter((s) => s !== id), from].slice(-MAX_TRAIL));
+    setCurrent(id);
+  };
+  const back = () => {
+    const to = trail[trail.length - 1];
+    if (!to) return;
+    setTrail(trail.slice(0, -1));
+    setCurrent(to);
+  };
   // Asked for a section while Settings is open (openSettings('voice'), 'people'): go there, also
   // when the user moved to another section since the same one was asked for last time.
-  useEffect(() => setCurrent(initialSection), [initialSection, sectionAsk]);
+  useEffect(() => go(initialSection), [initialSection, sectionAsk]);
   const voice = useVoiceConfig(ipc);
   const page = useRef<HTMLDivElement>(null);
   const opener = useRef<Element | null>(null);
@@ -134,6 +153,11 @@ function SettingsPage({ ipc, onClose, speakReplies, onSpeakReplies, onListenMode
       onClose();
       return;
     }
+    if (e.key === 'ArrowLeft' && e.altKey && trail.length) {
+      e.preventDefault();
+      back();
+      return;
+    }
     keepTabInside(e, page.current);
   };
 
@@ -142,7 +166,7 @@ function SettingsPage({ ipc, onClose, speakReplies, onSpeakReplies, onListenMode
     if (!delta) return;
     e.preventDefault();
     const next = SECTIONS[(index + delta + SECTIONS.length) % SECTIONS.length];
-    setCurrent(next.id);
+    go(next.id);
     page.current?.querySelector<HTMLElement>(`[data-section="${next.id}"]`)?.focus();
   };
 
@@ -153,10 +177,18 @@ function SettingsPage({ ipc, onClose, speakReplies, onSpeakReplies, onListenMode
           <Icon name="gear" size={18} />
           {t('header.settings')}
         </h2>
-        <button type="button" className="nx-btn nx-btn-ghost" onClick={onClose}>
-          <Icon name="close" size={16} />
-          {t('common.close')}
-        </button>
+        <div className="nx-settings-head-actions">
+          {trail.length > 0 && (
+            <button type="button" className="nx-btn nx-btn-ghost" onClick={back} title={t('settings.backTo', { name: sectionLabel(trail[trail.length - 1]) })}>
+              <Icon name="back" size={16} />
+              {t('common.back')}
+            </button>
+          )}
+          <button type="button" className="nx-btn nx-btn-ghost" onClick={onClose}>
+            <Icon name="close" size={16} />
+            {t('common.close')}
+          </button>
+        </div>
       </div>
       <div className="nx-settings-body">
         <nav className="nx-settings-nav" aria-label={t('settings.nav.label')}>
@@ -175,7 +207,7 @@ function SettingsPage({ ipc, onClose, speakReplies, onSpeakReplies, onListenMode
                     aria-current={current === s.id ? 'page' : undefined}
                     className="nx-settings-tab"
                     title={s.note()}
-                    onClick={() => setCurrent(s.id)}
+                    onClick={() => go(s.id)}
                     onKeyDown={(e) => onNavKey(e, i)}
                   >
                     <Icon name={s.icon} size={16} />
@@ -211,8 +243,8 @@ function SettingsPage({ ipc, onClose, speakReplies, onSpeakReplies, onListenMode
           {current === 'connectors' && <ConnectorsSection ipc={ipc} />}
           {current === 'home' && <HomeSection ipc={ipc} />}
           {current === 'map' && <MapProviderSection ipc={ipc} />}
-          {current === 'billing' && <BillingSection ipc={ipc} onAccount={() => setCurrent('account')} />}
-          {current === 'phone' && <PhoneSection ipc={ipc} onAccount={() => setCurrent('account')} />}
+          {current === 'billing' && <BillingSection ipc={ipc} onAccount={() => go('account')} />}
+          {current === 'phone' && <PhoneSection ipc={ipc} onAccount={() => go('account')} />}
           {current === 'about' && <AboutSection ipc={ipc} feedbackFetch={feedbackFetch} onTour={onTour} />}
         </div>
       </div>

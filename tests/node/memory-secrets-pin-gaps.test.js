@@ -24,6 +24,13 @@ test('a PIN with a dash, or after Banglish "ta"/"ti", is masked', () => {
 test('ordinary numbers with a dash or after "ta" stay as written', () => {
   for (const line of [
     'meeting 10-12 tarikh',
+    'otp ta kal 10-12 er moddhe ashbe',
+    'code ti 10-12 tarikh e expire hobe',
+    'OTP for login came, I scored 12-10 in the match',
+    'My OTP was used for flight 2025-26',
+    'my code is 2024-25 season',
+    'code ta 2024 sale e likhechilam',
+    'pin ta 2026 e change korbo',
     'ami 5 ta boi kinechi',
     'score was 48-21 last night',
     'pin code 110001',

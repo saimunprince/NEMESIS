@@ -14,7 +14,7 @@ import { px } from '../problems/strings';
 import { ago, clip, clock, kindBadge, newestFirst, providerRows, securityDetails, sidecarName, sidecarState, STOP_KEY_REFRESH_MS, stopKeyView, type Tone } from './logic';
 import '../../styles/polish-design-pages2.css';
 import { LogCheckLine } from '../websafety/LogCheckLine';
-import { doctorLine, doctorSummary, doctorTone, mergeChecks, micCheck } from './doctor';
+import { DOCTOR_IDS, doctorLine, doctorSummary, doctorTone, groupChecks, mergeChecks, micCheck } from './doctor';
 import { speedSummary } from '../../services/speedLog';
 import { UsageSection } from './UsageSection';
 
@@ -137,7 +137,7 @@ function speedPart(key: string): string {
 
 // ── Self-check ──
 
-/** Ten checks (electron/services/doctor.js, the microphone here). Runs only when asked; changes nothing. */
+/** Every part of the app, A to Z, in groups (electron/services/doctor.js; the microphone here). Runs only when asked; changes nothing. */
 function DoctorTab({ ipc }: { ipc: IpcClient }) {
   const [state, setState] = useState<{ kind: 'idle' } | { kind: 'running' } | { kind: 'done'; at: number; checks: DoctorCheck[] } | { kind: 'none'; why: string }>({ kind: 'idle' });
   const run = useCallback(async () => {
@@ -154,7 +154,7 @@ function DoctorTab({ ipc }: { ipc: IpcClient }) {
   return (
     <div className="nx-status-tab nx-doctor">
       <Heading>{t('status.tab.doctor')}</Heading>
-      <p className="nx-status-line">{t('doctor.intro')}</p>
+      <p className="nx-status-line">{t('doctor.intro', { n: DOCTOR_IDS.length })}</p>
       <div className="nx-doctor-head">
         <button type="button" className="nx-btn" onClick={() => void run()} disabled={state.kind === 'running'}>
           <Icon name="pulse" size={15} />
@@ -166,15 +166,20 @@ function DoctorTab({ ipc }: { ipc: IpcClient }) {
       {state.kind === 'none' && <Empty>{notAvailable(state.why)}</Empty>}
       {state.kind === 'done' && (
         <>
-          <ul className="nx-status-list">
-            {state.checks.map((c) => (
-              <li key={c.id} className="nx-status-row" data-check={c.id} data-status={c.status}>
-                <span className="nx-status-name">{t(`doctor.id.${c.id}` as MessageKey)}</span>
-                <Badge tone={doctorTone(c.status)}>{t(`status.doctor.${c.status}` as MessageKey)}</Badge>
-                <span className="nx-status-meta">{doctorLine(c)}</span>
-              </li>
-            ))}
-          </ul>
+          {groupChecks(state.checks).map((g) => (
+            <section key={g.id} className="nx-doctor-group" data-group={g.id}>
+              <h4 className="nx-doctor-group-title">{t(`doctor.group.${g.id}` as MessageKey)}</h4>
+              <ul className="nx-status-list">
+                {g.checks.map((c) => (
+                  <li key={c.id} className="nx-status-row" data-check={c.id} data-status={c.status}>
+                    <span className="nx-status-name">{t(`doctor.id.${c.id}` as MessageKey)}</span>
+                    <Badge tone={doctorTone(c.status)}>{t(`status.doctor.${c.status}` as MessageKey)}</Badge>
+                    <span className="nx-status-meta">{doctorLine(c)}</span>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ))}
           <p className="nx-status-foot">{t('doctor.ran', { when: ago(state.at) })}</p>
         </>
       )}

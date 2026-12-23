@@ -865,7 +865,9 @@ export function createOrb(container: HTMLElement, options: OrbOptions): Orb {
     // The pictures circling the orb slow with the clock (dt) instead of stopping.
     shelf?.step(dt, false, whole);
     const v = speed * dt * 60;
-    outer.rotation.y += 0.0015 * v;
+    // The bright bands stay face-on, a cross over the core (owner, 23 Dec 2026): they sway a little instead
+    // of turning, so they never slide into ellipses. Everything else keeps turning: the orb is always moving.
+    outer.rotation.y = Math.sin(t * 0.1) * 0.06;
     outer.rotation.x = Math.sin(t * 0.08) * 0.05;
     panels.rotation.y += 0.0018 * v;
     shell2.rotation.y -= 0.001 * v;

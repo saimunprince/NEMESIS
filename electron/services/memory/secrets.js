@@ -120,6 +120,13 @@ const UNIT_WORDS = words(`
 // "mein" ka matlab "andar" bhi hai aur "main (khud)" bhi ("otp 482913 main ne
 // dala"), is liye ye lafz sirf saal jaise number (1900–2099) ke baad maane jate hain.
 const YEAR = /^(?:19|20)\d\d$/;
+// A dashed pair that is a span, not a PIN: "2024-25 season", "10-12 tarikh", "10-12 er moddhe" (review, 23 Dec 2026).
+const YEAR_RANGE = /^(?:19|20)\d\d-\d{2,4}$/;
+const DASH_DATE_NEXT = words(`
+  tarikh tarik tarikhe date dates er moddhe theke porjonto season sal saal sale between to
+  তারিখ তারিখে এর মধ্যে থেকে পর্যন্ত সাল সালে`);
+// "pin ta 2026 e change korbo", "code ta 2024 sale": a year with the Bangla "in" after it.
+const YEAR_SUFFIX = words(`e te sale saal sal এ তে সালে`);
 const AFTER_YEAR = words(`
   mein main me men se tak ka ki ke ko wala wali
   میں سے تک کا کی کے کو में से तक का की के को`);
@@ -129,7 +136,9 @@ function looksLikeQuantity(s, start, end) {
   const m = NEXT_WORD.exec(s.slice(end, end + 24));
   if (!m) return false;
   const next = m[1].toLowerCase();
-  return next === '%' || UNIT_WORDS.has(next) || (AFTER_YEAR.has(next) && YEAR.test(s.slice(start, end)));
+  const value = s.slice(start, end);
+  if (value.includes('-') && (YEAR_RANGE.test(value) || DASH_DATE_NEXT.has(next))) return true;
+  return next === '%' || UNIT_WORDS.has(next) || ((AFTER_YEAR.has(next) || YEAR_SUFFIX.has(next)) && YEAR.test(value));
 }
 
 // ════════════════════════════════════════════════════════════════════════════
@@ -606,6 +615,8 @@ const CODE_BEFORE_WEAK = new RegExp(String.raw`${CODE_BEFORE_HEAD}(?:(?:${COPULA
 const YEAR_WORD_BEFORE = new RegExp(String.raw`${WB}(?:in|since|from|until|till|by|during|year|saal|sal|san|سال|साल)[ \t]*$`, 'iu');
 const NUMBER_LABEL_BEFORE = new RegExp(String.raw`(?:${WB}(?:order|number|no|num|nmbr|room|ticket|invoice|ref|reference|tracking|flat|house|street|plot|gali|makan|model|version|ext|extension|total|roll|bill|page|line|port|آرڈر|نمبر|ऑर्डर|नंबर)|#)[ \t.:#-]*$`, 'iu');
 
+const DASH_RIGHT_AFTER = /^[\s:=#-]*(?:(?:is|was|ta|ti|টা|টি|holo|hocche|হলো|হল|হচ্ছে|number|no)[\s:=#-]*){0,2}$/iu;
+
 /** Pakke keyword ke baad, isi jumle mein, pehla code — "is/hai/:" wala ho to wohi. */
 function codeInWindow(s, from) {
   let win = s.slice(from, from + OTP_WINDOW + 20);
@@ -617,6 +628,9 @@ function codeInWindow(s, from) {
     const start = from + m.index;
     const end = start + m[0].length;
     if (looksLikeQuantity(s, start, end)) continue;
+    // A dashed pair other than the SMS shape (482-913) counts only right after the keyword
+    // ("pin 48-21", "pin is 48-21", "pin ta 48-21"), not further on ("otp ta kal 10-12 er moddhe").
+    if (/^\d{2,4}-\d{2,4}$/.test(m[1]) && !/^\d{3}-\d{3}$/.test(m[1]) && !DASH_RIGHT_AFTER.test(win.slice(0, m.index))) continue;
     if (COPULA_BEFORE.test(win.slice(0, m.index))) return [start, end];
     if (!first) first = [start, end];
   }

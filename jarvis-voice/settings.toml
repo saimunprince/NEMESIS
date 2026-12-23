@@ -132,7 +132,7 @@ recall_retry = false
 # raise = that one turn runs on the strong brain (Settings) or one effort step higher, then back to
 # the usual; never twice in a row, nothing is sent again, every approval asks again. Restarts the
 # brain's process (same conversation). raise false = off (default; measure first).
-retry_effort_measure = true
+retry_effort_measure = false
 retry_effort_raise = false
 
 [screen]

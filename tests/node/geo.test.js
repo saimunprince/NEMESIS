@@ -448,3 +448,10 @@ test('no process.platform in the geo code', () => {
     assert.ok(!fs.readFileSync(path.join(__dirname, '..', '..', 'electron', 'services', 'geo', f), 'utf8').includes('process.platform'), f);
   }
 });
+
+test('MapTiler: the style sprite (/sprites/...) is served through the tile scheme', () => {
+  const { upstreamUrl } = require('../../electron/services/geo/maptiler');
+  const url = upstreamUrl('/sprites/general/sprite.json', '', 'K123456789');
+  assert.ok(url && url.startsWith('https://api.maptiler.com/sprites/general/sprite.json?'), url);
+  assert.equal(upstreamUrl('/sprites/../maps/x', '', 'K123456789'), null);
+});

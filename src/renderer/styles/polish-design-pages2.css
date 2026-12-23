@@ -369,6 +369,7 @@
 /* Status › Self-check: the run button with the summary beside it. */
 .nx-doctor-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 4px 0 12px; }
 .nx-doctor .nx-status-row[data-status='skip'] .nx-status-meta { opacity: 0.7; }
+.nx-doctor-group-title { margin: 14px 0 4px; font-size: 12px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; opacity: 0.7; }
 
 /* Safe mode notice (features/status/SafeModeBanner.tsx): a calm strip near the top, above the pages. */
 .nx-safe-mode {

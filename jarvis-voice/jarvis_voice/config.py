@@ -268,7 +268,7 @@ class AgentLimits:
     recall_retry: bool = False
     # Plan I15 (retry_effort.py): count (no content) when a line retries a failed turn; and, off by
     # default, run that one turn on the strong brain or one effort step higher (measure first).
-    retry_effort_measure: bool = True
+    retry_effort_measure: bool = False
     retry_effort_raise: bool = False
 
 

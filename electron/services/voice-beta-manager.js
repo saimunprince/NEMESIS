@@ -237,6 +237,8 @@ class VoiceBetaManager {
     });
     // The app's one notice for something the user must do (main.js wires it to the notify center).
     this.onNotice = null;
+    // Freefall F16 (voice-beta/live.js): Local-only switched on mid-session hangs Live up at once.
+    this._liveWatchLocalOnly();
   }
 
   /**
@@ -1125,6 +1127,8 @@ class VoiceBetaManager {
   stop() {
     this._supervisor.stop();   // intentional: no restart
     this._cancelIdleStop();
+    // Freefall F16: the child is let go before it is killed, so its exit never reaches _liveEnded: clear Live here.
+    this._liveEnded('engine_stopped');
     this._endScreen('stopped');
     this._failOpenWork('The engine was stopped before the work finished.');
     this._failOpenVisuals();

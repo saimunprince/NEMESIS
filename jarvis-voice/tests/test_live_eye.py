@@ -436,7 +436,10 @@ class LifeTests(Base):
         await self.eye.stop("user")
         self.assertEqual(self.phases(), [("on", None), ("off", "user")])
         self.assertFalse(self.eye.active)
-        self.assertEqual(self.tools.stopped, 1)
+        # Nothing of Live's own was running: the shared hands are not cancelled (review of 27ebe46, finding 5),
+        # and the tools' turn ends (finding 3).
+        self.assertEqual(self.tools.stopped, 0)
+        self.assertEqual(self.tools.turns_ended, 1)
 
     async def test_local_only_refuses_the_start(self) -> None:
         local_only.set_active(True)
@@ -641,10 +644,104 @@ class ReviewFixTests(Base):
         self.assertEqual(self.tools.calls, [])
         self.assertFalse(self.eye.active)
 
-    async def test_starting_live_is_the_users_own_step_and_ends_an_old_latch(self) -> None:
+
+
+class Review27ebe46Tests(Base):
+    """The read-only review of 27ebe46 (Live mode): each finding's fix, fakes only."""
+
+    async def test_settings_with_local_only_stop_the_running_session(self) -> None:
+        await self.started()
+        live_eye._current = self.eye  # noqa: SLF001
+        try:
+            settings = SimpleNamespace(live_mode=True, local_only=True, is_cloud=False, keys=SimpleNamespace(gemini="g"), uses_screen=True)
+            live_eye.settings_changed(settings)
+            await settle()
+            self.assertFalse(self.eye.active)
+            self.assertEqual(self.phases()[-1], ("off", "settings"))
+        finally:
+            live_eye._current = None  # noqa: SLF001
+
+    async def test_a_refused_config_with_local_only_on_still_stops_it(self) -> None:
+        await self.started()
+        live_eye._current = self.eye  # noqa: SLF001
+        try:
+            live_eye.config_refused()   # Local-only off: nothing happens
+            await settle()
+            self.assertTrue(self.eye.active)
+            local_only.set_active(True)   # what parse_app_config does before it refuses the rest
+            live_eye.config_refused()
+            await settle()
+            self.assertFalse(self.eye.active)
+            self.assertEqual(self.phases()[-1], ("off", live_eye.LOCAL_ONLY))
+        finally:
+            live_eye._current = None  # noqa: SLF001
+
+    async def test_no_microphone_goes_out_once_local_only_is_on(self) -> None:
+        session = await self.started()
+        local_only.set_active(True)
+        self.eye.feed_audio(b"\x01\x02", 16000)
+        await settle()
+        self.assertEqual(session.audio, [])
+        self.assertFalse(self.eye.active)
+
+    async def test_a_denied_command_split_over_two_type_calls_meets_the_hard_deny(self) -> None:
+        from jarvis_voice import safety
+
+        first, second = "format", " c:"   # test_sa_fixes.test_sa03_command_split_over_calls_is_denied
+        self.eye.active = True
+        self.assertNotEqual(safety.review_tool(live_eye.SCREEN_PREFIX + "type", {"text": first + second}).action, "allow")
+        self.assertEqual(safety.review_tool(live_eye.SCREEN_PREFIX + "type", {"text": second}).action, "allow")
+        self.assertEqual(await self.eye.gate("type", {"text": first}, user_turn=True), "")
+        refused = await self.eye.gate("type", {"text": second}, user_turn=True)
+        self.assertTrue(refused.startswith("REFUSED"), refused)
+        # Enter starts a new line; so does the end of the turn.
+        self.eye._typed_line = "x"  # noqa: SLF001
+        await self.eye.gate("key", {"text": "Return"}, user_turn=True)
+        self.assertEqual(self.eye._typed_line, "")  # noqa: SLF001
+        self.eye.active = False
+
+    async def test_stop_ends_the_tools_turn_so_input_watch_is_disarmed(self) -> None:
+        await self.started()
+        await self.eye.stop("user")
+        self.assertEqual(self.tools.turns_ended, 1)
+
+    async def test_stop_with_a_live_action_running_still_stops_it(self) -> None:
+        session = await self.started()
+        gate = asyncio.Event()
+
+        async def slow(name, args):
+            await gate.wait()
+            return {"content": [], "is_error": False}
+
+        self.tools.call = slow
+        session.push(heard("click save"), call("click_element", {"name": "Save"}))
+        await settle()
+        await self.eye.stop("user")
+        self.assertEqual(self.tools.stopped, 1)
+
+    async def test_starting_live_does_not_end_the_emergency_latch(self) -> None:
         hands_mod.latch_stop()
         await self.started()
+        self.assertTrue(hands_mod.stop_latched())
+
+    async def test_an_old_latch_ends_with_the_users_first_words_in_live(self) -> None:
+        ReviewFixTests.real_user_spoke(self)  # type: ignore[arg-type]
+        hands_mod.latch_stop()
+        session = await self.started()
+        session.push(call("click_element", {"name": "Save"}, call_id="c0"))
+        await settle()
+        self.assertTrue(hands_mod.stop_latched())   # no words yet: nothing ends it
+        session.push(heard("click save"))
+        await settle()
         self.assertFalse(hands_mod.stop_latched())
+
+    async def test_a_latch_set_while_live_runs_is_not_ended_by_its_words(self) -> None:
+        ReviewFixTests.real_user_spoke(self)  # type: ignore[arg-type]
+        session = await self.started()
+        hands_mod.latch_stop()
+        session.push(heard("hello"))
+        await settle()
+        self.assertTrue(hands_mod.stop_latched())
 
 
 class RealScreenToolsTests(unittest.IsolatedAsyncioTestCase):

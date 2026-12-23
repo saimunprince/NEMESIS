@@ -2,8 +2,18 @@ import type { DoctorCheck } from '../../types/ipc';
 import { t, type MessageKey } from '../../i18n';
 import type { Tone } from './logic';
 
-/** The order the eleven checks are shown in (electron/services/doctor.js IDS). */
-export const DOCTOR_IDS: readonly DoctorCheck['id'][] = ['key', 'microphone', 'wake_word', 'engine', 'database', 'disk', 'skills', 'network', 'phone_cert', 'clock', 'last_crash'];
+/** The checks in groups, in the order they are shown (electron/services/doctor.js GROUPS). */
+export const DOCTOR_GROUPS: readonly { id: 'basics' | 'voice' | 'brain' | 'data' | 'safety' | 'system'; ids: readonly DoctorCheck['id'][] }[] = [
+  { id: 'basics', ids: ['key', 'microphone', 'wake_word', 'engine', 'database', 'disk', 'skills', 'tools', 'network', 'phone_cert', 'clock', 'last_crash'] },
+  { id: 'voice', ids: ['engine_answers', 'runtimes', 'speech_models'] },
+  { id: 'brain', ids: ['brain', 'brain_fallback'] },
+  { id: 'data', ids: ['settings_files', 'secret_store', 'people', 'routines', 'reminders', 'connectors'] },
+  { id: 'safety', ids: ['emergency_stop', 'sign_in', 'face_lock', 'local_only', 'update_key'] },
+  { id: 'system', ids: ['startup', 'notifications', 'logs', 'problems', 'licenses'] },
+];
+
+/** Every check, in order (electron/services/doctor.js IDS). */
+export const DOCTOR_IDS: readonly DoctorCheck['id'][] = DOCTOR_GROUPS.flatMap((g) => g.ids);
 
 /** The microphone check: only the page can see audio devices. Labels are not read. */
 export async function micCheck(devices: () => Promise<MediaDeviceInfo[]>): Promise<DoctorCheck> {
@@ -21,6 +31,12 @@ export function mergeChecks(main: DoctorCheck[], mic: DoctorCheck): DoctorCheck[
   return DOCTOR_IDS.map((id) => by.get(id) || { id, status: 'skip', code: 'check_error' });
 }
 
+/** The merged checks cut into their groups (a group with no check left is dropped). */
+export function groupChecks(checks: DoctorCheck[]): { id: (typeof DOCTOR_GROUPS)[number]['id']; checks: DoctorCheck[] }[] {
+  const by = new Map(checks.map((c) => [c.id, c]));
+  return DOCTOR_GROUPS.map((g) => ({ id: g.id, checks: g.ids.map((id) => by.get(id)).filter((c): c is DoctorCheck => Boolean(c)) })).filter((g) => g.checks.length > 0);
+}
+
 export function doctorTone(status: DoctorCheck['status']): Tone {
   return status === 'ok' ? 'good' : status === 'warn' ? 'warn' : status === 'fail' ? 'bad' : 'dim';
 }
@@ -30,6 +46,8 @@ export function doctorLine(c: DoctorCheck): string {
   const data: Record<string, string | number> = { ...(c.data || {}) };
   if (typeof data.kind === 'string') data.kind = t(`doctor.kind.${data.kind}` as MessageKey);
   if (typeof data.reason === 'string') data.reason = t(`doctor.reason.${data.reason}` as MessageKey);
+  if (typeof data.brain === 'string') data.brain = t(`doctor.brain.${data.brain}` as MessageKey);
+  if (typeof data.part === 'string') data.part = t(`doctor.part.${data.part}` as MessageKey);
   const key = `doctor.${c.code}`;
   const line = t(key as MessageKey, data);
   return line === key ? t('doctor.check_error') : line;

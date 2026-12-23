@@ -11,8 +11,20 @@
  */
 
 const crypto = require('crypto');
+const fs = require('fs');
+const path = require('path');
 
-const IDS = ['key', 'microphone', 'wake_word', 'engine', 'database', 'disk', 'skills', 'tools', 'network', 'phone_cert', 'clock', 'last_crash'];
+/** The first twelve checks (the original self-check), then the whole app, group by group. */
+const BASIC_IDS = ['key', 'microphone', 'wake_word', 'engine', 'database', 'disk', 'skills', 'tools', 'network', 'phone_cert', 'clock', 'last_crash'];
+const GROUPS = Object.freeze({
+  basics: BASIC_IDS,
+  voice: ['engine_answers', 'runtimes', 'speech_models'],
+  brain: ['brain', 'brain_fallback'],
+  data: ['settings_files', 'secret_store', 'people', 'routines', 'reminders', 'connectors'],
+  safety: ['emergency_stop', 'sign_in', 'face_lock', 'local_only', 'update_key'],
+  system: ['startup', 'notifications', 'logs', 'problems', 'licenses'],
+});
+const IDS = Object.values(GROUPS).flat();
 const MAIN_IDS = IDS.filter((id) => id !== 'microphone');
 
 const GB = 1024 ** 3;
@@ -26,6 +38,10 @@ const CHECK_TIMEOUT_MS = 6000;
 // TOOL_OK_RATE % of them (tool-stats.js; the Status page uses the same line).
 const TOOL_MIN_CALLS = 5;
 const TOOL_OK_RATE = 80;
+const MB = 1024 ** 2;
+const LOGS_WARN_BYTES = 500 * MB;
+const OLLAMA_TIMEOUT_MS = 3000;
+const MAX_JSON_BYTES = 5 * MB;
 
 const result = (id, status, code, data) => (data ? { id, status, code, data } : { id, status, code });
 
@@ -133,6 +149,300 @@ function checkWakeWord(s) {
   return result('wake_word', 'ok', s.running ? 'wake_listening' : 'wake_starting');
 }
 
+// ── The whole app (added after the first twelve). Every check only reads; none repairs or saves. ──
+
+/** Is the running voice engine answering its own health address (voice-beta-manager.js `health()`)? */
+function checkEngineAnswers(h) {
+  if (!h) return result('engine_answers', 'skip', 'check_error');
+  if (!h.running || h.state !== 'ready') return result('engine_answers', 'ok', 'answers_idle');
+  const code = Number(h.httpStatus);
+  if (code >= 200 && code < 300) return result('engine_answers', 'ok', 'answers_ok');
+  return result('engine_answers', 'fail', 'answers_no');
+}
+
+/** The bundled program folders. Without voice or python the engine cannot start; the other two are for screen work and the wake word. */
+const RUNTIME_PARTS = ['voice', 'python', 'computer', 'wake'];
+const CORE_RUNTIMES = new Set(['voice', 'python']);
+function checkRuntimes(present) {
+  if (!present) return result('runtimes', 'skip', 'check_error');
+  const missing = RUNTIME_PARTS.filter((p) => !present[p]);
+  if (!missing.length) return result('runtimes', 'ok', 'runtimes_ok', { total: RUNTIME_PARTS.length });
+  const core = missing.find((p) => CORE_RUNTIMES.has(p));
+  return result('runtimes', core ? 'fail' : 'warn', 'runtimes_missing', { part: core || missing[0], n: missing.length });
+}
+
+/**
+ * The offline speech models (jarvis-voice/jarvis_voice/config.py OFFLINE_FILES, and the wake word's
+ * keyword model in main.js WAKE_KWS_DIR). Only whether the files are there; nothing is loaded.
+ */
+const SPEECH_PARTS = Object.freeze({
+  ears: ['sherpa-onnx-whisper-base', ['base-encoder.int8.onnx', 'base-decoder.int8.onnx', 'base-tokens.txt']],
+  voice_en: ['vits-piper-en_US-lessac-medium-int8', ['en_US-lessac-medium.onnx', 'tokens.txt', 'espeak-ng-data']],
+  voice_bn: ['vits-mimic3-bn-multi_low', ['bn-multi_low.onnx', 'tokens.txt', 'espeak-ng-data']],
+  wake_model: ['sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01', []],
+});
+function missingSpeechParts(dir, exists = fs.existsSync) {
+  return Object.entries(SPEECH_PARTS).filter(([, [folder, files]]) => {
+    try {
+      if (!exists(path.join(dir, folder))) return true;
+      return files.some((f) => !exists(path.join(dir, folder, f)));
+    } catch { return true; }
+  }).map(([id]) => id);
+}
+/** @param {{ missing: string[], speech?: string, localOnly?: boolean } | null} s */
+function checkSpeechModels(s) {
+  if (!s || !Array.isArray(s.missing)) return result('speech_models', 'skip', 'check_error');
+  const total = Object.keys(SPEECH_PARTS).length;
+  if (!s.missing.length) return result('speech_models', 'ok', 'models_ok', { total });
+  const part = SPEECH_PARTS[s.missing[0]] ? s.missing[0] : 'ears';
+  const needed = s.speech === 'offline' || s.localOnly === true;
+  return needed
+    ? result('speech_models', 'fail', 'models_missing_needed', { part, n: s.missing.length })
+    : result('speech_models', 'warn', 'models_missing_cloud', { part, n: s.missing.length });
+}
+
+const BRAINS = ['anthropic', 'gemini', 'groq', 'openrouter', 'ollama', 'cloud'];
+const brainName = (p) => (BRAINS.includes(p) ? p : 'unknown');
+/** A cloud brain is "ready" when its key is saved (never which key); Ollama when its address answers. */
+function brainKeySet(cfg, provider) {
+  return Boolean(cfg?.keys?.[provider]?.set);
+}
+
+/**
+ * Ask a local Ollama for its model list: one GET of /api/tags, short timeout. Never a model call,
+ * and never an address outside this PC or its network (a remote address is not contacted: null).
+ * @returns {Promise<{ ok: boolean, models?: number } | null>}
+ */
+async function probeOllama(url, { fetchImpl = globalThis.fetch, isLocalUrl = () => false, timeoutMs = OLLAMA_TIMEOUT_MS } = {}) {
+  if (!url || typeof fetchImpl !== 'function') return null;
+  let local = false;
+  try { local = Boolean(isLocalUrl(url)); } catch { local = false; }
+  if (!local) return null;
+  const res = await fetchImpl(`${String(url).replace(/\/+$/, '')}/api/tags`, { method: 'GET', signal: AbortSignal.timeout(timeoutMs) }).catch(() => null);
+  if (!res || !res.ok) return { ok: false };
+  const body = await res.json().catch(() => null);
+  return { ok: true, models: Array.isArray(body?.models) ? body.models.length : 0 };
+}
+
+/**
+ * The chosen brain (voice-beta config `getConfig()`): reachable, or at least its key saved.
+ * @param {object | null} cfg  @param {{ localOnly?: boolean, ollama?: {ok: boolean, models?: number} | null }} env
+ */
+function checkBrain(cfg, { localOnly = false, ollama = null } = {}) {
+  if (!cfg || typeof cfg !== 'object') return result('brain', 'skip', 'check_error');
+  if (cfg.mode === 'cloud') {
+    return cfg.cloud?.signedIn ? result('brain', 'ok', 'brain_cloud', { brain: 'cloud' }) : result('brain', 'fail', 'brain_cloud_out', { brain: 'cloud' });
+  }
+  const brain = brainName(cfg.provider);
+  if (brain === 'ollama') {
+    if (!cfg.ollama?.url) return result('brain', 'fail', 'brain_no_address', { brain });
+    if (!ollama) return result('brain', 'ok', 'brain_remote', { brain });
+    if (!ollama.ok) return result('brain', 'fail', 'brain_local_down', { brain });
+    return ollama.models ? result('brain', 'ok', 'brain_local_ok', { brain, models: ollama.models }) : result('brain', 'warn', 'brain_local_empty', { brain });
+  }
+  if (localOnly) return result('brain', 'fail', 'brain_needs_local', { brain });
+  return brainKeySet(cfg, brain) ? result('brain', 'ok', 'brain_key', { brain }) : result('brain', 'fail', 'brain_no_key', { brain });
+}
+
+/** The spare brains, in order: each one's key saved (or, for Ollama, its address answering). */
+function checkFallback(cfg, { localOnly = false, ollama = null } = {}) {
+  if (!cfg || typeof cfg !== 'object' || !Array.isArray(cfg.fallback)) return result('brain_fallback', 'skip', 'check_error');
+  if (cfg.mode === 'cloud') return result('brain_fallback', 'ok', 'fallback_cloud');
+  const list = cfg.fallback.filter((p) => typeof p === 'string').slice(0, 8);
+  if (!list.length) return result('brain_fallback', 'ok', 'fallback_none');
+  const ready = (p) => {
+    if (p === 'ollama') return Boolean(cfg.ollama?.url) && (ollama === null || ollama.ok === true);
+    return !localOnly && brainKeySet(cfg, p);
+  };
+  const notReady = list.filter((p) => !ready(p));
+  const total = list.length;
+  if (!notReady.length) return result('brain_fallback', 'ok', 'fallback_ok', { total });
+  return result('brain_fallback', 'warn', 'fallback_some', { ready: total - notReady.length, total, brain: brainName(notReady[0]) });
+}
+
+/**
+ * Read a JSON file without changing it: { state: 'missing' } | { state: 'bad' } | { state: 'ok', data }.
+ * Too large a file counts as bad. Used for plain settings files only, never the key file.
+ */
+function readJsonState(file, { maxBytes = MAX_JSON_BYTES } = {}) {
+  let text;
+  try {
+    const st = fs.statSync(file);
+    if (!st.isFile()) return { state: 'bad' };
+    if (st.size > maxBytes) return { state: 'bad' };
+    text = fs.readFileSync(file, 'utf8');
+  } catch (err) {
+    return err?.code === 'ENOENT' ? { state: 'missing' } : { state: 'bad' };
+  }
+  if (!text.trim()) return { state: 'missing' };
+  try { return { state: 'ok', data: JSON.parse(text) }; } catch { return { state: 'bad' }; }
+}
+
+/** @param {{ state: string }[] | null} files  the plain settings files; a missing one means "defaults" */
+function checkSettingsFiles(files) {
+  if (!Array.isArray(files)) return result('settings_files', 'skip', 'check_error');
+  const bad = files.filter((f) => f?.state === 'bad').length;
+  if (bad) return result('settings_files', 'warn', 'settings_bad', { n: bad, total: files.length });
+  return result('settings_files', 'ok', 'settings_ok', { total: files.length });
+}
+
+/** key-store.js `status()`: names and yes/no only, never a value. */
+function checkSecretStore(s) {
+  if (!s) return result('secret_store', 'skip', 'check_error');
+  if (!s.available) return result('secret_store', 'fail', 'secrets_unavailable');
+  if (!s.protected) return result('secret_store', 'warn', 'secrets_weak');
+  const held = (Array.isArray(s.weakFiles) ? s.weakFiles.length : 0) + (Array.isArray(s.sessionOnlyFiles) ? s.sessionOnlyFiles.length : 0);
+  if (held) return result('secret_store', 'warn', 'secrets_session', { n: held });
+  return result('secret_store', 'ok', 'secrets_ok');
+}
+
+/** People and identity (identity/service.js `status()`). */
+function checkPeople(s) {
+  if (!s) return result('people', 'skip', 'check_error');
+  if (s.fault || s.keysLost) return result('people', 'fail', 'people_fault');
+  if (!s.enabled) return result('people', 'ok', 'people_off');
+  if (!s.available) return result('people', 'fail', 'people_unavailable');
+  if (!s.hasOwner) return result('people', 'warn', 'people_no_owner');
+  return result('people', 'ok', 'people_ok');
+}
+
+/** @param {{ running: boolean, file: { state: string, data?: object } } | null} s */
+function checkRoutines(s) {
+  if (!s || !s.file) return result('routines', 'skip', 'check_error');
+  if (!s.running) return result('routines', 'fail', 'routines_not_started');
+  if (s.file.state === 'bad') return result('routines', 'warn', 'routines_bad');
+  const n = s.file.state === 'ok' && Array.isArray(s.file.data?.routines) ? s.file.data.routines.length : 0;
+  return n ? result('routines', 'ok', 'routines_ok', { n }) : result('routines', 'ok', 'routines_none');
+}
+
+/** @param {{ state: string, count?: number } | null} s  the saved voice reminders, counted only */
+function checkReminders(s) {
+  if (!s) return result('reminders', 'skip', 'check_error');
+  if (s.state === 'bad') return result('reminders', 'warn', 'reminders_bad');
+  const n = Number(s.count) || 0;
+  return n ? result('reminders', 'ok', 'reminders_ok', { n }) : result('reminders', 'ok', 'reminders_none');
+}
+
+/** MCP connectors (mcp/connectors.js connectors.json; it holds no secret). */
+function checkConnectors(s) {
+  if (!s || !s.file) return result('connectors', 'skip', 'check_error');
+  if (s.file.state === 'bad') return result('connectors', 'warn', 'mcp_bad');
+  const raw = s.file.state === 'ok' && Array.isArray(s.file.data?.connectors) ? s.file.data.connectors : [];
+  const list = raw.filter((c) => c && typeof c.id === 'string');
+  if (!list.length) return result('connectors', 'ok', 'mcp_none');
+  if (!s.running) return result('connectors', 'warn', 'mcp_not_started', { total: list.length });
+  const on = list.filter((c) => c.enabled === true);
+  const errors = on.filter((c) => c.status?.state === 'error').length;
+  if (errors) return result('connectors', 'warn', 'mcp_error', { n: errors, total: list.length });
+  return result('connectors', 'ok', 'mcp_ok', { on: on.length, total: list.length });
+}
+
+/** emergency-stop.js `status()`: Ctrl+Alt+Esc is taken only while something works the screen. */
+function checkEmergencyStop(s) {
+  const sc = s?.shortcut;
+  if (!sc) return result('emergency_stop', 'skip', 'check_error');
+  if (!sc.wanted) return result('emergency_stop', 'ok', 'estop_idle');
+  if (sc.registered) return result('emergency_stop', 'ok', 'estop_ready');
+  return result('emergency_stop', 'fail', 'estop_conflict');
+}
+
+/** cloud-account.js `status()`: only whether someone is signed in, never who. */
+function checkSignIn(s) {
+  if (!s) return result('sign_in', 'skip', 'check_error');
+  if (!s.configured) return result('sign_in', 'ok', 'signin_none');
+  if (!s.signedIn) return result('sign_in', 'warn', 'signin_out');
+  if (s.sessionSaved === false) return result('sign_in', 'warn', 'signin_not_saved');
+  return result('sign_in', 'ok', 'signin_ok');
+}
+
+/** facelock-manager.js `status()`. */
+function checkFaceLock(s) {
+  if (!s) return result('face_lock', 'skip', 'check_error');
+  if (!s.enabled) return result('face_lock', 'ok', s.supported === false ? 'facelock_unsupported' : 'facelock_off');
+  const ms = Number(s.lockoutMs) || 0;
+  if (ms > 0) return result('face_lock', 'warn', 'facelock_lockout', { minutes: Math.max(1, Math.ceil(ms / 60000)) });
+  return result('face_lock', 'ok', s.locked ? 'facelock_locked' : 'facelock_on');
+}
+
+/** local-only.js `status()`. Reported only. */
+function checkLocalOnly(s) {
+  if (!s || typeof s.on !== 'boolean') return result('local_only', 'skip', 'check_error');
+  return result('local_only', 'ok', s.on ? 'local_only_on' : 'local_only_off');
+}
+
+/** update-signature.js RELEASE_KEYS: public keys only (Ed25519, SPKI DER, base64). */
+function checkUpdateKey(keys) {
+  if (!Array.isArray(keys)) return result('update_key', 'skip', 'check_error');
+  if (!keys.length) return result('update_key', 'skip', 'update_key_none');
+  const good = keys.filter((k) => {
+    try { return crypto.createPublicKey({ key: Buffer.from(String(k), 'base64'), format: 'der', type: 'spki' }).asymmetricKeyType === 'ed25519'; } catch { return false; }
+  }).length;
+  if (good !== keys.length) return result('update_key', 'fail', 'update_key_bad');
+  return result('update_key', 'ok', 'update_key_ok', { n: good });
+}
+
+/** launch-at-login.js `getState()`. Reported only. */
+function checkStartup(s) {
+  if (!s) return result('startup', 'skip', 'check_error');
+  if (!s.supported) return result('startup', 'skip', 'startup_unsupported');
+  if (s.error) return result('startup', 'skip', 'check_error');
+  if (s.blockedBySystem) return result('startup', 'warn', 'startup_blocked');
+  return result('startup', 'ok', s.enabled ? 'startup_on' : 'startup_off');
+}
+
+/** Electron's Notification.isSupported(). Reported only. */
+function checkNotifications(s) {
+  if (!s || typeof s.supported !== 'boolean') return result('notifications', 'skip', 'check_error');
+  return s.supported ? result('notifications', 'ok', 'notify_ok') : result('notifications', 'warn', 'notify_unsupported');
+}
+
+/** Size of a folder (two levels deep, at most `maxEntries` entries). Read-only. */
+async function folderSize(dir, { depth = 2, maxEntries = 5000 } = {}) {
+  let bytes = 0;
+  let files = 0;
+  let seen = 0;
+  async function walk(d, level) {
+    let entries;
+    try { entries = await fs.promises.readdir(d, { withFileTypes: true }); } catch { return; }
+    for (const e of entries) {
+      if (++seen > maxEntries) return;
+      const p = path.join(d, e.name);
+      if (e.isFile()) {
+        try { bytes += (await fs.promises.stat(p)).size; files += 1; } catch { /* gone */ }
+      } else if (e.isDirectory() && level < depth) {
+        await walk(p, level + 1);
+      }
+    }
+  }
+  try { await fs.promises.access(dir); } catch { return null; }
+  await walk(dir, 1);
+  return { bytes, files };
+}
+
+function checkLogs(s) {
+  if (!s || !Number.isFinite(s.bytes)) return result('logs', 'skip', 'check_error');
+  const mb = Math.round((s.bytes / MB) * 10) / 10;
+  if (s.bytes > LOGS_WARN_BYTES) return result('logs', 'warn', 'logs_big', { mb });
+  return result('logs', 'ok', 'logs_ok', { mb });
+}
+
+/** problems.js `summary({ since })` for the last 24 hours: counts only. */
+function checkProblems(c) {
+  if (!c || typeof c !== 'object') return result('problems', 'skip', 'check_error');
+  const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
+  const bad = num(c.error) + num(c.failed);
+  const minor = num(c.warning) + num(c.unmet);
+  if (bad) return result('problems', 'warn', 'problems_some', { n: bad });
+  if (minor) return result('problems', 'ok', 'problems_minor', { n: minor });
+  return result('problems', 'ok', 'problems_none');
+}
+
+/** @param {{ files: number } | null} s  the licences folder shipped with the app (resources/licenses) */
+function checkLicenses(s) {
+  if (!s || !Number(s.files)) return result('licenses', 'warn', 'licenses_missing');
+  return result('licenses', 'ok', 'licenses_ok', { n: Number(s.files) });
+}
+
 function withTimeout(promise, ms) {
   let timer;
   const timeout = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('timed out')), ms); });
@@ -150,6 +460,10 @@ function withTimeout(promise, ms) {
  * @param {() => string | null} src.phoneCert
  * @param {() => object | null} src.lastCrash
  * @param {() => number} [src.now]
+ * The checks added later take optional sources (a missing one reads "could not check"):
+ * engineHealth, runtimes, speechModels, voiceConfig, localOnly, probeOllama, settingsFiles,
+ * secretStore, people, routines, reminders, connectors, emergencyStop, account, faceLock,
+ * releaseKeys, startup, notifications, logsSize, problems, licenses.
  */
 function createDoctor(src, { timeoutMs = CHECK_TIMEOUT_MS } = {}) {
   const now = src.now || (() => Date.now());
@@ -163,6 +477,46 @@ function createDoctor(src, { timeoutMs = CHECK_TIMEOUT_MS } = {}) {
       return [result(id, 'skip', timedOut ? 'timed_out' : 'check_error')];
     }
   }
+  const ask = (name, ...args) => (typeof src[name] === 'function' ? src[name](...args) : null);
+  function moreChecks() {
+    const localOnly = () => Boolean(ask('localOnly')?.on);
+    const config = () => ask('voiceConfig');
+    // One Ollama question per run, shared by the brain and the spare brains.
+    let ollamaOnce = null;
+    const ollama = async (cfg) => {
+      if (!cfg?.ollama?.url || cfg.mode === 'cloud') return null;
+      const uses = cfg.provider === 'ollama' || (Array.isArray(cfg.fallback) && cfg.fallback.includes('ollama'));
+      if (!uses) return null;
+      if (!ollamaOnce) ollamaOnce = Promise.resolve(ask('probeOllama', cfg.ollama.url)).catch(() => ({ ok: false }));
+      return ollamaOnce;
+    };
+    return [
+      one('engine_answers', async () => checkEngineAnswers(await ask('engineHealth'))),
+      one('runtimes', () => checkRuntimes(ask('runtimes'))),
+      one('speech_models', () => {
+        const missing = ask('speechModels');
+        return checkSpeechModels(Array.isArray(missing) ? { missing, speech: config()?.speech, localOnly: localOnly() } : null);
+      }),
+      one('brain', async () => { const cfg = config(); return checkBrain(cfg, { localOnly: localOnly(), ollama: await ollama(cfg) }); }),
+      one('brain_fallback', async () => { const cfg = config(); return checkFallback(cfg, { localOnly: localOnly(), ollama: await ollama(cfg) }); }),
+      one('settings_files', () => checkSettingsFiles(ask('settingsFiles'))),
+      one('secret_store', () => checkSecretStore(ask('secretStore'))),
+      one('people', () => checkPeople(ask('people'))),
+      one('routines', () => checkRoutines(ask('routines'))),
+      one('reminders', async () => checkReminders(await ask('reminders'))),
+      one('connectors', () => checkConnectors(ask('connectors'))),
+      one('emergency_stop', () => checkEmergencyStop(ask('emergencyStop'))),
+      one('sign_in', () => checkSignIn(ask('account'))),
+      one('face_lock', () => checkFaceLock(ask('faceLock'))),
+      one('local_only', () => checkLocalOnly(ask('localOnly'))),
+      one('update_key', () => checkUpdateKey(ask('releaseKeys'))),
+      one('startup', () => checkStartup(ask('startup'))),
+      one('notifications', () => checkNotifications(ask('notifications'))),
+      one('logs', async () => checkLogs(await ask('logsSize'))),
+      one('problems', () => checkProblems(ask('problems', now() - CRASH_RECENT_MS))),
+      one('licenses', async () => (typeof src.licenses === 'function' ? checkLicenses(await src.licenses()) : result('licenses', 'skip', 'check_error'))),
+    ];
+  }
   async function run() {
     const parts = await Promise.all([
       one('key', () => checkKey({ hasKey: Boolean(src.hasKey()) })),
@@ -175,6 +529,7 @@ function createDoctor(src, { timeoutMs = CHECK_TIMEOUT_MS } = {}) {
       one('phone_cert', () => checkPhoneCert(src.phoneCert(), now())),
       one('last_crash', () => checkLastCrash(src.lastCrash(), now())),
       one('wake_word', () => checkWakeWord(src.wakeStatus ? src.wakeStatus() : null)),
+      ...moreChecks(),
     ]);
     const byId = new Map(parts.flat().map((r) => [r.id, r]));
     return { ok: true, at: now(), checks: MAIN_IDS.map((id) => byId.get(id) || result(id, 'skip', 'check_error')) };
@@ -183,6 +538,10 @@ function createDoctor(src, { timeoutMs = CHECK_TIMEOUT_MS } = {}) {
 }
 
 module.exports = {
-  IDS, MAIN_IDS, createDoctor,
+  IDS, MAIN_IDS, BASIC_IDS, GROUPS, SPEECH_PARTS, RUNTIME_PARTS, createDoctor,
   checkKey, checkEngine, checkDatabase, checkDisk, checkSkills, checkTools, checkNetworkAndClock, checkPhoneCert, checkLastCrash, checkWakeWord,
+  checkEngineAnswers, checkRuntimes, checkSpeechModels, missingSpeechParts, checkBrain, checkFallback, probeOllama,
+  readJsonState, checkSettingsFiles, checkSecretStore, checkPeople, checkRoutines, checkReminders, checkConnectors,
+  checkEmergencyStop, checkSignIn, checkFaceLock, checkLocalOnly, checkUpdateKey, checkStartup, checkNotifications,
+  folderSize, checkLogs, checkProblems, checkLicenses,
 };

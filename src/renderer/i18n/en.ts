@@ -135,6 +135,8 @@ export const en = {
   'chat.suggest4': 'Write a short, friendly reply to a meeting invite',
 
   'common.close': "Close",
+  'common.back': "Back",
+  'settings.backTo': "Back to {name}",
   'common.cancel': "Cancel",
   'common.saved': "Saved.",
   'common.saving': "Saving…",

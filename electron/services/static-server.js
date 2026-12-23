@@ -39,6 +39,9 @@ function createStaticHandler({ distPath }) {
   const mimeTypes = {
     '.html': 'text/html',
     '.js': 'application/javascript',
+    // MapLibre's worker is an ES module (.mjs): without a script type the browser refuses it and the
+    // vector map stays empty (Streets, Outdoor, Dark), while the satellite pictures still load (23 Dec 2026).
+    '.mjs': 'application/javascript',
     '.css': 'text/css',
     '.json': 'application/json',
     '.png': 'image/png',

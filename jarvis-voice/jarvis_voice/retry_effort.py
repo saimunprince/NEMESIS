@@ -14,7 +14,7 @@ Their next line is the NEXT ATTEMPT at the same request when it comes within WIN
 end and says it was wrong, asks again ("try again", "abar koro", "আবার"), or shares most of its words
 with the failed line (OVERLAP). A cue, a line mid-job and an opening cue are never an attempt.
 
-Measure (`[agent] retry_effort_measure`, on): every time that rule fires, one JSON line is appended to
+Measure (`[agent] retry_effort_measure`, off by default): every time that rule fires, one JSON line is appended to
 Jarvis Data/effort/effort-YYYY-MM.jsonl. Only these fields, words from fixed lists and counts:
 
     {"ts": 1764660000.0, "reasons": ["tool_error"], "acted": false, "how": "", "skipped": "off"}
@@ -63,7 +63,7 @@ _lock = threading.Lock()
 class EffortSettings:
     """settings.toml [agent] retry_effort_measure / retry_effort_raise."""
 
-    measure: bool = True
+    measure: bool = False
     raise_on: bool = False
 
     @property

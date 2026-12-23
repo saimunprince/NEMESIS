@@ -205,3 +205,19 @@ test('report: the news feed limit and a taken shortcut get their own causes, not
   assert.doesNotMatch(feed.fix, /backup key/);
   assert.match(key.why, /holds this keyboard shortcut/);
 });
+
+test('causes seen in the 21 Dec 2026 report are named, and the world-feed and shortcut rules stay narrow', () => {
+  const { explain } = require('../../electron/services/problems');
+  const why = (text) => explain('error', text, '').why;
+  assert.match(why("API Error: 400 Gemini's free daily limit is used up on this API key (Google: GenerateRequestsPerDay)."), /free daily limit/);
+  assert.match(why('API Error: 402 Insufficient credits. This account never purchased credits.'), /no paid credit/);
+  assert.match(why('error: jarvis:brain_no_answer: The brain stopped answering for 121 seconds'), /sent nothing for two minutes/);
+  assert.match(why('TTS context c1 completed with no audio'), /no sound for one line/);
+  assert.match(explain('failed', 'follow_up: Noting a follow-up', 'Memory is paused, so nothing was saved or changed.').why, /Memory is paused/);
+  assert.match(explain('failed', 'switch_character: Switching character', '"female" fits more than one character. Ask which one they mean').why, /asked which one/);
+  assert.match(why('[Crash] the last run did not close cleanly'), /closed by force/);
+  assert.match(why('[WorldFeed] world query failed: GDELT rate limit (429)'), /free news source/);
+  assert.doesNotMatch(why('[WorldFeed] get failed: fetch failed ENOTFOUND'), /free news source/);
+  assert.match(why('Ctrl+Alt+Esc could not be registered: another app may be using it'), /keyboard shortcut/);
+  assert.doesNotMatch(why('[Engine] KeyError: x could not be registered'), /keyboard shortcut/);
+});

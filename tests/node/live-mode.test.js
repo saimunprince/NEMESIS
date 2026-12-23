@@ -186,3 +186,58 @@ test('voice-beta:live is a registered channel with a boolean `on`', async () => 
   assert.match(preload, /'voice-beta:live',/);
   assert.equal(typeof invoke, 'function');
 });
+
+// ── Review of 27ebe46 (Live mode) ──────────────────────────────────────────────
+
+test('Local-only switched on while Live runs hangs Live up at once (review finding 1)', async (t) => {
+  const m = manager();
+  t.after(() => { localOnly.set(false); m.done(); });
+  m.mgr.saveConfig({ liveMode: true, liveConsent: 1 });
+  m.mgr.child = {};
+  m.mgr.state = 'ready';
+  const calls = [];
+  m.mgr._request = async (method, route, body) => { calls.push([method, route, body]); return { status: 200, data: { ok: true, on: true } }; };
+  assert.deepEqual(await m.mgr.setLive({ on: true }), { ok: true, on: true });
+  m.mgr._onLive({ phase: 'on' });
+  localOnly.set(true);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(calls.at(-1), ['POST', '/beta/live', { on: false }]);
+  // Without an engine, the app's own Live state is cleared at once.
+  m.mgr.child = null;
+  m.mgr.state = 'stopped';
+  localOnly.set(false);
+  localOnly.set(true);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(m.mgr.liveOn(), false);
+});
+
+test('starting Live needs the app\'s access; stopping never does (review finding 4)', async () => {
+  const m = manager();
+  try {
+    m.mgr.saveConfig({ liveMode: true, liveConsent: 1 });
+    m.mgr.child = {};
+    m.mgr.state = 'ready';
+    const calls = [];
+    m.mgr._request = async (method, route, body) => { calls.push(body); return { status: 200, data: { ok: true, on: true } }; };
+    m.mgr.isAllowed = () => false;
+    assert.deepEqual(await m.mgr.setLive({ on: true }), { ok: false, on: false, code: 'no_access' });
+    assert.deepEqual(calls, []);
+    assert.deepEqual(await m.mgr.setLive({ on: false }), { ok: true, on: false });
+    assert.deepEqual(calls, [{ on: false }]);
+    m.mgr.isAllowed = () => { throw new Error('no answer'); };
+    assert.deepEqual(await m.mgr.setLive({ on: true }), { ok: false, on: false, code: 'no_access' });
+  } finally { m.done(); }
+});
+
+test('stopping the engine takes the Live sign down (review finding 7)', () => {
+  const m = manager();
+  try {
+    m.mgr._onLive({ phase: 'on' });
+    assert.equal(m.mgr.liveOn(), true);
+    m.overlay.length = 0;
+    m.mgr.stop();
+    assert.equal(m.mgr.liveOn(), false);
+    assert.deepEqual(m.overlay.filter((e) => e.event === 'task_done').map((e) => e.id), ['live-1']);
+    assert.deepEqual([m.sent.at(-1)[0], m.sent.at(-1)[1].on, m.sent.at(-1)[1].reason], ['voice-beta:live-state', false, 'engine_stopped']);
+  } finally { m.done(); }
+});

@@ -1027,8 +1027,8 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
             if taint.ATTACHED_FILE not in self._taint:
                 self._taint.append(taint.ATTACHED_FILE)
                 logger.info(f"Agent: turn tainted — {taint.ATTACHED_FILE}")
-            if mid_job:
-                # Sent while a turn runs: the CLI may end that turn (a result, which clears the taint) before it
+            if mid_job or self._working:
+                # Sent while a turn runs (with or without tools so far): the CLI may end that turn (a result, which clears the taint) before it
                 # answers this line. The taint is put back at that end (`_on_result`), so this line's turn is never
                 # untainted. When the CLI took the line into the same turn, the next turn starts tainted: stricter.
                 self._attached_held = True

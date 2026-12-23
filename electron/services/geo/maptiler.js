@@ -26,7 +26,7 @@ const STYLES = Object.freeze([
 ]);
 const STYLE_IDS = new Set(STYLES.map((s) => s.id));
 // Paths the page may ask for: the first part names the kind, every part is plain characters.
-const TOP = new Set(['maps', 'tiles', 'fonts', 'resources', 'data']);
+const TOP = new Set(['maps', 'tiles', 'fonts', 'sprites', 'resources', 'data']);
 const SEGMENT = /^[A-Za-z0-9._,%@~+-]{1,160}$/;
 const MAX_QUERY = 200;
 

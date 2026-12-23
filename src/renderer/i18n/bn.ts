@@ -123,6 +123,8 @@ export const bn: Record<keyof typeof en, string> = {
   'chat.suggest3': "Wi-Fi কীভাবে কাজ করে সহজ ভাষায় বুঝিয়ে বলো",
   'chat.suggest4': "মিটিংয়ের আমন্ত্রণের একটা ছোট, আন্তরিক উত্তর লিখে দাও",
   'common.close': "বন্ধ",
+  'common.back': "পেছনে",
+  'settings.backTo': "{name}-এ ফিরে যান",
   'common.cancel': "বাতিল",
   'common.saved': "সেভ হয়েছে।",
   'common.saving': "সেভ হচ্ছে…",

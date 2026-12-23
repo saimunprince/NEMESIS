@@ -2492,6 +2492,12 @@ html[data-motion='reduced'] .nx-pres-dot[data-mic='on']::before {
   border-bottom: 1px solid var(--nx-line);
 }
 
+.nx-settings-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
 .nx-settings-title {
   display: flex;
   align-items: center;

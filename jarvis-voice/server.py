@@ -376,6 +376,9 @@ async def configure(request: Request):
         payload = await request.json()
         settings = set_app_config(payload)
     except ConfigError as error:
+        from jarvis_voice import live_eye
+
+        live_eye.config_refused()   # Freefall F16: a refused Local-only config still ends a running Live session
         return refuse(400, error.code, str(error))
     except ValueError:
         return refuse(400, "bad_config", "the JSON could not be read")

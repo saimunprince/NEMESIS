@@ -218,7 +218,9 @@ def decode_audio(path: str, max_secs: float) -> tuple[bytes, float]:
     chunks: list[bytes] = []
     samples = 0
     try:
-        with av.open(path) as container:
+        # Only the local file: FFmpeg guesses the format from the content, so a playlist named .mp3 must not
+        # make it open a network or other local resource (review of I11).
+        with av.open(path, options={"protocol_whitelist": "file"}) as container:
             stream = next((s for s in container.streams if s.type == "audio"), None)
             if stream is None:
                 raise AttachedError(f"{os.path.basename(path)} has no sound in it.")

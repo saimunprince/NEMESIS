@@ -120,10 +120,14 @@ class LivePart {
     return payload;
   }
 
-  /** voice-beta:live — `{ on }`. Answers `{ ok, on, code? }`; codes: local_only, off, no_session, engine, and the engine's own. */
+  /** voice-beta:live — `{ on }`. Answers `{ ok, on, code? }`; codes: no_access, local_only, off, no_session, engine, and the engine's own. */
   async setLive(args = {}) {
     const on = args && args.on === true;
-    if (!on) return this.stopLive('user');
+    if (!on) return this.stopLive('user');   // off is never refused
+    // Starting needs the app's access, like voice-beta:start (the IPC channel itself stays open for off).
+    let allowed = false;
+    try { allowed = Boolean(this.isAllowed()); } catch { allowed = false; }
+    if (!allowed) return { ok: false, on: false, code: 'no_access' };
     if (require('../local-only').enabled()) return { ok: false, on: false, code: 'local_only' };
     let config;
     try { config = this._read(); } catch { return { ok: false, on: false, code: 'off' }; }
@@ -149,6 +153,18 @@ class LivePart {
       await this._request('POST', '/beta/live', { on: false });
     } catch { /* the engine going away ends Live with it */ }
     return { ok: true, on: false };
+  }
+
+  /**
+   * Constructor: Local-only switched on while Live runs hangs Live up at once (the engine only hears of the switch
+   * with its next config). Stopping is always safe, so it is sent whether or not the app saw Live start.
+   */
+  _liveWatchLocalOnly() {
+    try {
+      this._offLiveLocalOnly = require('../local-only').onChange((on) => {
+        if (on === true) Promise.resolve(this.stopLive('local_only')).catch(() => {});
+      });
+    } catch { /* no switch module: nothing to follow */ }
   }
 
   /** Is Live running? (the engine said so last) */

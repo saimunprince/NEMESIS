@@ -279,6 +279,8 @@ class LiveEye:
         self._user_turn = False          # the user said something in the model's current turn
         self._told_tools = False         # ScreenTools.user_spoke was called for the user's current words
         self._heard = ""                 # the user's words so far in this turn (transcription fragments joined)
+        self._typed_line = ""            # SA-03: the text typed so far on the current line (agent_gate._typed_args)
+        self._old_latch = False          # an emergency stop's latch that was already set when this session started
         self._calls: dict[str, asyncio.Task] = {}
         self._answered: OrderedDict[str, dict[str, Any]] = OrderedDict()
         self._last_fp: Any = None
@@ -302,12 +304,13 @@ class LiveEye:
             return {"ok": True, "on": True}
         if self._local_only():
             return {"ok": False, "on": False, "code": LOCAL_ONLY}
-        # Starting Live is the user's own step (the app's Start button), like their own next turn: an emergency
-        # stop's latch from before ends here. Live itself never ends it from the microphone (_on_content).
+        # Starting Live never ends an emergency stop's latch: only the user's own next turn does, as with the brain
+        # (ScreenTools.user_spoke). A latch from before this session ends with the user's first words in it
+        # (_on_content); one set while Live runs stops Live itself (stop_all), so no queued word can undo it.
         from jarvis_voice import hands
 
-        if hands.release_stop():
-            logger.info("Live: the user's start ended the emergency stop")
+        self._old_latch = hands.stop_latched()
+        self._typed_line = ""
         self.active = True
         self.why_stopped = ""
         self._ready.clear()
@@ -328,8 +331,17 @@ class LiveEye:
         self._audio_ready.set()
         calls = list(self._calls.values())
         self._calls.clear()
+        self._typed_line = ""
+        if calls:
+            # Only when a Live action may be running: the hands are shared, and their cancel would also end a brain
+            # screen job running at the same time (as barge-in does). Never the emergency latch.
+            try:
+                self._tools.stop()
+            except Exception:  # noqa: BLE001
+                pass
         try:
-            self._tools.stop()   # an action in progress ends (the hands' epoch); never the emergency latch
+            # The tools' turn ends: input_watch's hooks armed by this instance come out (screen.py turn_ended).
+            self._tools.turn_ended(aborted=True)
         except Exception:  # noqa: BLE001
             pass
         self._tell("off", reason=why)
@@ -411,6 +423,9 @@ class LiveEye:
                 self._audio_ready.clear()
                 await self._audio_ready.wait()
                 continue
+            if self._local_only():
+                await self.stop(LOCAL_ONLY)   # no microphone goes out once Local-only is on
+                return
             pcm, rate = self._audio.popleft()
             await session.send_realtime_input(audio=types.Blob(data=pcm, mime_type=f"audio/pcm;rate={rate}"))
 
@@ -490,10 +505,12 @@ class LiveEye:
         if heard and str(heard).strip():
             self._user_turn = True
             self._heard = (self._heard + str(heard))[-500:]
-            # Gemini sends the user's words in fragments: the screen tools hear of the new words once per turn,
-            # and never while the emergency stop's latch is set (their user_spoke would end it; only the user's
-            # own next turn with the brain, or their Start, ends it).
-            if not self._told_tools and not hands.stop_latched():
+            # Gemini sends the user's words in fragments: the screen tools hear of the new words once per turn.
+            # Their user_spoke ends the emergency stop's latch, as the brain's turn does: so only when the latch
+            # was already set before this Live session began (its words are the user's next turn), never for one
+            # set while it runs (that stop ends Live itself; a queued word must not undo it).
+            if not self._told_tools and (not hands.stop_latched() or self._old_latch):
+                self._old_latch = False
                 self._told_tools = True
                 try:
                     self._tools.user_spoke(str(heard))
@@ -529,6 +546,7 @@ class LiveEye:
             self._user_turn = False
             self._told_tools = False
             self._heard = ""
+            self._typed_line = ""   # as the brain's: the typed line is kept within one turn
             try:
                 self._tools.turn_ended(aborted=False)   # the next turn starts from a fresh look, as the brain's do
             except Exception:  # noqa: BLE001
@@ -596,6 +614,7 @@ class LiveEye:
         """The refusal for this Live tool call, or "" when it may go to ScreenTools.call. Screen text never answers
         a question here: every question goes to the approval banner, where only the user answers."""
         from jarvis_voice import hands, key_gate, safety, taint
+        from jarvis_voice.agent_gate import ToolGateMixin
 
         if not self.active:
             return STOPPED
@@ -619,7 +638,9 @@ class LiveEye:
         if denied:
             logger.warning(f"Live: {name} refused — the character's tool limit")
             return denied
-        verdict = safety.review_tool(full, args)
+        # SA-03: a `type` call is judged together with what was typed before it on the same line (the brain's own
+        # helper), so a denied command split over two calls meets the hard deny.
+        verdict = safety.review_tool(full, ToolGateMixin._typed_args(self, full, args))  # type: ignore[arg-type]
         if verdict.action != "allow":
             logger.info(f"Live: {name} refused by safety ({verdict.action})")
             return f"REFUSED: {verdict.reason}"
@@ -635,6 +656,7 @@ class LiveEye:
             if not await self._approvals.ask(taint.summary(sources, action), taint=taint.audit_label(sources)):
                 logger.info(f"Live: {name} refused — not approved")
                 return taint.REFUSED
+        ToolGateMixin._note_typed(self, full, args)  # type: ignore[arg-type]
         return ""
 
 
@@ -744,8 +766,22 @@ def settings_changed(settings: Any) -> None:
     eye = current()
     if eye is None or not refusal(settings):
         return
+    _stop_soon(eye, "settings")
+
+
+def config_refused() -> None:
+    """The app's config was refused (POST /beta/config answered an error). Local-only may already be on by then
+    (config.parse_app_config turns the guard on before it checks the rest): Live then stops all the same."""
+    from jarvis_voice import local_only
+
+    eye = current()
+    if eye is not None and local_only.active():
+        _stop_soon(eye, LOCAL_ONLY)
+
+
+def _stop_soon(eye: LiveEye, why: str) -> None:
     try:
-        asyncio.get_running_loop().create_task(eye.stop("settings"))
+        asyncio.get_running_loop().create_task(eye.stop(why))
     except RuntimeError:
         eye.active = False   # no loop here: the session's own tasks see it at their next step
 

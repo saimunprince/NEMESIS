@@ -15,6 +15,7 @@ const dist = path.join(dir, 'dist');
 fs.mkdirSync(path.join(dist, 'next', 'assets'), { recursive: true });
 fs.writeFileSync(path.join(dist, 'next', 'index.html'), '<html>next</html>');
 fs.writeFileSync(path.join(dist, 'next', 'assets', 'app.js'), 'console.log(1)');
+fs.writeFileSync(path.join(dist, 'next', 'assets', 'maplibre-gl-worker-x.mjs'), 'export {}');
 
 let server;
 let base;
@@ -62,4 +63,10 @@ test('an address that names no file is 404, not some other page', async () => {
 
 test('the server stays up after the misses', async () => {
   assert.equal((await get('/next/index.html')).status, 200);
+});
+
+test('a module script (.mjs, the map worker) is served as JavaScript, so the browser runs it', async () => {
+  const worker = await get('/next/assets/maplibre-gl-worker-x.mjs');
+  assert.equal(worker.status, 200);
+  assert.match(worker.headers['content-type'], /javascript/);
 });

@@ -79,7 +79,7 @@ class TrackerRule(unittest.TestCase):
         return retry_effort.Tracker(settings=retry_effort.EffortSettings(measure=True, raise_on=raise_on))
 
     def test_a_retry_after_a_failed_turn_is_counted_and_the_switch_is_off_by_default(self) -> None:
-        self.assertEqual((retry_effort.EffortSettings().measure, retry_effort.EffortSettings().raise_on), (True, False))
+        self.assertEqual((retry_effort.EffortSettings().measure, retry_effort.EffortSettings().raise_on), (False, False))
         tracker = retry_effort.Tracker()
         tracker.turn_over(("tool_error",), line="open the sales report", raised=False, now=100.0)
         found = tracker.next_line("open the sales report again", now=110.0)
@@ -139,11 +139,11 @@ class CountsLog(unittest.TestCase):
 
 
 class Switches(unittest.TestCase):
-    def test_settings_toml_has_measure_on_and_raise_off(self) -> None:
+    def test_settings_toml_has_measure_and_raise_off(self) -> None:
         limits = config._file_settings().agent_limits
-        self.assertIs(limits.retry_effort_measure, True)
+        self.assertIs(limits.retry_effort_measure, False)
         self.assertIs(limits.retry_effort_raise, False)
-        self.assertEqual((config.AgentLimits().retry_effort_measure, config.AgentLimits().retry_effort_raise), (True, False))
+        self.assertEqual((config.AgentLimits().retry_effort_measure, config.AgentLimits().retry_effort_raise), (False, False))
 
 
 class StrongRung(unittest.TestCase):

@@ -77,6 +77,25 @@ describe('settings sections', () => {
   });
 });
 
+describe('Settings Back button', () => {
+  it('appears after moving to another section and goes back one section at a time', async () => {
+    const user = userEvent.setup();
+    const ipc = createIpcClient(fakeBridge({ 'voice-beta:get-config': () => config(), 'voice-beta:reminders': { ok: true, items: [] }, 'get-wake-word-enabled': false }).bridge);
+    const { container } = render(<SettingsView ipc={ipc} open onClose={() => {}} speakReplies onSpeakReplies={() => {}} conversationLive={false} initialSection="keys" />);
+    const current = () => container.querySelector('.nx-settings-tab[aria-current="page"]')?.getAttribute('data-section');
+    const backButton = () => screen.queryByRole('button', { name: /^Back$/ });
+    expect(backButton()).toBeNull();
+    await user.click(container.querySelector('[data-section="voice"]') as HTMLElement);
+    await user.click(container.querySelector('[data-section="about"]') as HTMLElement);
+    expect(current()).toBe('about');
+    await user.click(backButton() as HTMLElement);
+    expect(current()).toBe('voice');
+    await user.click(backButton() as HTMLElement);
+    expect(current()).toBe('keys');
+    expect(backButton()).toBeNull();
+  });
+});
+
 describe('key masking', () => {
   it('shows "not set", or at most the last 4 characters — never more', () => {
     expect(maskHint(undefined)).toBe('Not set');

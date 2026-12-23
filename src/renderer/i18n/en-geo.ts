@@ -54,7 +54,7 @@ export const enGeo = {
   'geo.attribution': 'Map data: {text}',
   'geo.mapError': 'Part of the map could not be loaded.',
   'geo.err.rate_limited': 'Too many searches at once. Try again in a moment.',
-  'geo.err.key_rejected': 'The map provider refused the key. Check it in Settings → Map provider.',
+  'geo.err.key_rejected': 'The map provider refused the key. Paste the key itself, not its ID from the page address, and on the provider\'s site leave "Allowed HTTP origins" empty: the app\'s requests come from the app, not from a website. Then try again in Settings → Map provider.',
   'geo.err.provider_limit': 'The map provider says the limit for this key is reached.',
   'geo.err.network': 'The map provider could not be reached.',
   'geo.err.not_supported': 'This map provider does not offer that.',

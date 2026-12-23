@@ -705,7 +705,13 @@ export type UsageResult = { ok: true; usage?: UsageTotals; health?: BrainHealth 
 
 /** One self-check line (electron/services/doctor.js). `code` picks the sentence; `data` fills it. */
 export interface DoctorCheck {
-  id: 'key' | 'microphone' | 'wake_word' | 'engine' | 'database' | 'disk' | 'skills' | 'tools' | 'network' | 'phone_cert' | 'clock' | 'last_crash';
+  id:
+    | 'key' | 'microphone' | 'wake_word' | 'engine' | 'database' | 'disk' | 'skills' | 'tools' | 'network' | 'phone_cert' | 'clock' | 'last_crash'
+    | 'engine_answers' | 'runtimes' | 'speech_models'
+    | 'brain' | 'brain_fallback'
+    | 'settings_files' | 'secret_store' | 'people' | 'routines' | 'reminders' | 'connectors'
+    | 'emergency_stop' | 'sign_in' | 'face_lock' | 'local_only' | 'update_key'
+    | 'startup' | 'notifications' | 'logs' | 'problems' | 'licenses';
   status: 'ok' | 'warn' | 'fail' | 'skip';
   code: string;
   data?: Record<string, number | string>;
