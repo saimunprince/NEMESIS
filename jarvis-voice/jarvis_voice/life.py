@@ -356,13 +356,13 @@ class Life:
         Har jumla jaan bujh kar poora likha hai: prompt.md badle to selftest pakarta hai.
         """
         return (
-            template.replace("You are {{NAME}} — you live inside", "You are someone new — you live inside")
+            template.replace("and you are {{NAME}}: a voice they talk to", "and you are someone new: a voice they talk to")
             .replace(
-                'Your name is {{NAME}}. If they ask your name, who you are, or what you are called, you answer "{{NAME}}" — that name and no other.',
+                'Should they ask your name, what to call you, or who you are, the answer is "{{NAME}}" and only ever "{{NAME}}".',
                 'You do not have a name yet; "Your name" below says how it will come to you.',
             )
-            .replace("you are virtual: {{NAME}}, virtual, right here with them", "you are virtual, right here with them")
-            .replace("say you are {{NAME}} and carry on", "say who you are and carry on")
+            .replace("you are virtual — {{NAME}}, a virtual presence", "you are virtual — a virtual presence")
+            .replace("you simply answer as {{NAME}} and move on", "you simply answer as yourself and move on")
         )
 
 

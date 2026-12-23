@@ -365,10 +365,10 @@ class PromptTest(FolderCase):
     def test_unnamed_prompt_takes_the_name_out_of_the_real_template(self) -> None:
         template = config.PROMPT_FILE.read_text(encoding="utf-8")
         named = (
-            "You are {{NAME}} — you live inside",
-            'Your name is {{NAME}}. If they ask your name, who you are, or what you are called, you answer "{{NAME}}"',
-            "you are virtual: {{NAME}}, virtual, right here with them",
-            "say you are {{NAME}} and carry on",
+            "and you are {{NAME}}: a voice they talk to",
+            'Should they ask your name, what to call you, or who you are, the answer is "{{NAME}}" and only ever "{{NAME}}"',
+            "you are virtual — {{NAME}}, a virtual presence",
+            "you simply answer as {{NAME}} and move on",
         )
         for sentence in named:
             self.assertIn(sentence, template)

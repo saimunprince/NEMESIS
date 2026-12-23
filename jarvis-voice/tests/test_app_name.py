@@ -37,7 +37,7 @@ class AppNameTest(unittest.TestCase):
     def test_a_chosen_name_replaces_jarvis_but_not_folder_names(self):
         settings, prompt = self._prompt("Nova")
         self.assertEqual(settings.character.app_name, "Nova")
-        self.assertIn("Nova is the app you live inside", prompt)
+        self.assertIn("The app you live in is called Nova", prompt)
         # No name of its own: the character answers to the app's name.
         self.assertIn("Nova", config.system_prompt(settings))
         self.assertIn("\\Jarvis\\Memory", prompt)
