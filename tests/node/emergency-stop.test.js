@@ -198,6 +198,9 @@ test('open approval questions on the banner are answered no and the banner close
 
 test('screen hands are on only where the engine has them (Windows, a Wayland portal desktop; screen setting on)', (t) => {
   const { mgr } = engineManager(t);
+  // QA-INV-06: off by default; on where the engine has hands once the user turned screen control on.
+  assert.equal(mgr.screenHandsOn(), false);
+  mgr._aim = () => 'claude';
   assert.equal(mgr.screenHandsOn(), supports('screen.hands'));
   assert.equal(supports('screen.hands', { platform: 'win32' }), true);
   mgr._aim = () => 'off';

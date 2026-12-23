@@ -39,6 +39,8 @@ test('the switch is off by default, saved only as a boolean, and reaches the eng
     assert.equal(mgr.getConfig().textLane, false);
     assert.deepEqual(mgr.saveConfig({ textLane: 'on' }), { ok: false, code: 'bad_textLane' });
     mgr.saveConfig({ mode: 'custom', provider: 'anthropic', keys: { anthropic: 'sk-test' } });
+    // Screen control is off by default (QA-INV-06); the user turns it on first.
+    assert.equal(mgr.saveConfig({ screen: 'claude' }).ok, true);
     const saved = mgr.saveConfig({ textLane: true });
     assert.equal(saved.ok, true);
     assert.equal(saved.textLane, true);

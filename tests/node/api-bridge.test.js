@@ -7,9 +7,14 @@ const { createApiBridge, checkCaller } = require('../../electron/services/api-br
 const P = 47821;
 const req = (headers) => ({ headers, socket: { localPort: P } });
 
-test('checkCaller: own Host, with or without own Origin', () => {
-  assert.equal(checkCaller(req({ host: `127.0.0.1:${P}` })).ok, true);
-  assert.equal(checkCaller(req({ host: `localhost:${P}` })).ok, true);
+test('checkCaller: own Host, with own Origin; with no Origin only with the bridge token (QA-SEC-11)', () => {
+  const tok = 'c'.repeat(48);
+  assert.equal(checkCaller(req({ host: `127.0.0.1:${P}` })).ok, false);
+  assert.equal(checkCaller(req({ host: `localhost:${P}` })).ok, false);
+  assert.equal(checkCaller(req({ host: `127.0.0.1:${P}`, 'x-jarvis-bridge': tok }), P, tok).ok, true);
+  assert.equal(checkCaller(req({ host: `localhost:${P}`, 'x-jarvis-bridge': tok }), P, tok).ok, true);
+  assert.equal(checkCaller(req({ host: `127.0.0.1:${P}`, 'x-jarvis-bridge': 'd'.repeat(48) }), P, tok).ok, false);
+  assert.equal(checkCaller(req({ host: `127.0.0.1:${P}`, 'x-jarvis-bridge': '' }), P, '').ok, false);
   const r = checkCaller(req({ host: `127.0.0.1:${P}`, origin: `http://127.0.0.1:${P}` }));
   assert.deepEqual(r, { ok: true, allowOrigin: `http://127.0.0.1:${P}` });
 });

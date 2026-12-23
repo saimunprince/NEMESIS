@@ -155,6 +155,8 @@ export interface VoiceConfig {
   summaryLocal?: boolean;
   /** Plan I11: sound files, tables, workbooks and slides attached in the chat box are read. Off by default. */
   attachedFiles?: boolean;
+  /** Screen control (QA-INV-06): the brain's screen hands. aim 'claude' = on, 'off' = off (the default); chosen = the user saved a choice. */
+  screen?: { aim: 'off' | 'claude' | 'uitars'; chosen?: boolean };
   /** Roamies plan R4: "Show me how" guided walkthrough (engine walkthrough.py). Off by default. */
   walkthrough?: boolean;
   /** Free drawing on the screen (engine draw.py, brain tool draw_on_screen). Off by default. */
@@ -230,6 +232,8 @@ export interface ConfigPatch {
   summaryLocal?: boolean;
   /** Plan I11 (see VoiceConfig). */
   attachedFiles?: boolean;
+  /** Screen control (QA-INV-06, see VoiceConfig): 'claude' turns it on, 'off' turns it off. */
+  screen?: 'off' | 'claude';
   /** Roamies plan R4 (see VoiceConfig). */
   walkthrough?: boolean;
   /** Free drawing on the screen (see VoiceConfig). */
@@ -811,6 +815,8 @@ export interface PhoneLinkInfo {
   urls: string[];
   hosted?: boolean;
   qr: string;
+  /** UI-04: is the page for phones on this Wi-Fi running (it starts only on the user's button)? */
+  lanRunning?: boolean;
 }
 
 export interface PhoneDevice {
@@ -1691,7 +1697,7 @@ export interface InvokeMap extends GeoInvokeMap {
   'reminders:forget': [string, { ok: true } | Failure];
   'user-blocked:get': [undefined, { ok: true; phrases: string[] } | Failure];
   'user-blocked:set': [string[], { ok: true; phrases: string[] } | Failure];
-  'phone-link:info': [undefined, PhoneLinkInfo | Failure];
+  'phone-link:info': [{ start?: boolean } | undefined, PhoneLinkInfo | Failure];
   'file-memory:list': [undefined, { ok: true; dir: string; notes: MemoryFile[] } | TextFailure];
   'file-memory:read': [{ path: string }, { ok: true; text: string } | TextFailure];
   'file-memory:save': [{ path: string; text: string }, { ok: true } | TextFailure];

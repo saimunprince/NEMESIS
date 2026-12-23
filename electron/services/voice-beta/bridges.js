@@ -492,6 +492,8 @@ class BridgesPart {
       return;
     }
     console.log('[VoiceBeta] approval asked');
+    // QA-SEC-08: an Approve from the page counts only after a real click or key press (approval-gesture.js).
+    try { require('../approval-gesture').shared.noteShown(ask.id); } catch { /* the page's Approve is then refused: safe */ }
     win.webContents.send('voice-beta:approve', ask);
     try { if (!win.isFocused()) win.flashFrame(true); } catch { /* cosmetic */ }
   }
@@ -523,6 +525,7 @@ class BridgesPart {
       timer.unref?.();
       this._localAsks.set(ask.id, settle);
       console.log('[VoiceBeta] app approval asked');
+      try { require('../approval-gesture').shared.noteShown(ask.id); } catch { /* the page's Approve is then refused: safe */ }
       win.webContents.send('voice-beta:approve', ask);
       try { if (!win.isFocused()) win.flashFrame(true); } catch { /* cosmetic */ }
     });

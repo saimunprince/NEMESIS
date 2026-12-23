@@ -16,17 +16,30 @@ export function PhoneSection({ ipc, onAccount }: { ipc: IpcClient; onAccount: ()
   // People's rules refused starting the phone link (remote_control): said as such, not as a load error.
   const [refused, setRefused] = useState('');
   const [copied, setCopied] = useState(false);
+  // UI-04: the page for phones on this Wi-Fi starts only on the button, never just by opening this page.
+  const [starting, setStarting] = useState(false);
+  const [tried, setTried] = useState(false);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (start = false) => {
     setError(false);
     setRefused('');
-    const result = await ipc.invoke('phone-link:info');
+    const result = await ipc.invoke('phone-link:info', start ? { start: true } : {});
     if (isInfo(result)) setInfo(result);
     else {
       setRefused(peopleRefusal(result));
       setError(true);
     }
   }, [ipc]);
+
+  const startLink = async () => {
+    setStarting(true);
+    try {
+      await load(true);
+    } finally {
+      setStarting(false);
+      setTried(true);
+    }
+  };
 
   useEffect(() => {
     void load();
@@ -41,7 +54,7 @@ export function PhoneSection({ ipc, onAccount }: { ipc: IpcClient; onAccount: ()
   return (
     <Section id="nx-set-phone" title={t('phone.title')} intro={t('phone.intro')}>
       {!info && !error && <Loading what={t('phone.what')} />}
-      {error && !info && <LoadError text={refused || t('phone.failed')} onRetry={() => void load()} />}
+      {error && <LoadError text={refused || t('phone.failed')} onRetry={() => void load()} />}
       {info && !info.signedIn && (
         <Group>
           <p className="nx-set-empty">{t('phone.signInFirst')}</p>
@@ -54,7 +67,16 @@ export function PhoneSection({ ipc, onAccount }: { ipc: IpcClient; onAccount: ()
       )}
       {info && info.signedIn && (
         <Group title={t('phone.getApp')}>
-          {!url && <p className="nx-set-empty">{t('phone.noAddress')}</p>}
+          {!url && (
+            <>
+              <p className="nx-set-empty">{tried ? t('phone.noAddress') : t('phone.startHint')}</p>
+              <div className="nx-row-buttons">
+                <button type="button" className="nx-btn nx-btn-primary" disabled={starting} onClick={() => void startLink()}>
+                  {starting ? t('phone.starting') : t('phone.start')}
+                </button>
+              </div>
+            </>
+          )}
           {url && (
             <div className="nx-phone-link">
               {info.qr && <img className="nx-phone-qr" src={info.qr} width={176} height={176} alt={t('phone.qrAlt')} />}

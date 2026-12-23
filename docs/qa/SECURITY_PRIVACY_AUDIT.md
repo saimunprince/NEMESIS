@@ -87,6 +87,7 @@ Severity: **high** = wrong or unsafe behaviour or a leak; **medium** = a real de
 - **Owner:** no.
 
 ### QA-SEC-02 · medium · Files in the user's own folders never count as outside content
+- **Fixed (release-gates, 23 Dec 2026), decision: download folders only.** The system Downloads folder where it really is, the Jarvis Browser's downloads folder and the new Outlook's saved attachments now count as outside content (`taint.py`, `electron/services/download-folders.js`); the user's other folders stay clean (decided). Removable drives, shares and the Zone.Identifier mark are not added.
 - **What:** only Downloads, browser/mail caches and chat-app folders count (`taint.py:154-159`). A contract a client sent that was saved to Documents, a USB stick, a project folder, a file on the Desktop: reading them leaves the turn "clean", so an instruction hidden in them can drive the shell with no question (Full trust).
 - **Evidence:** probe (evidence §5): `Read` of `Documents\contract-from-client.txt`, `Desktop\README.md`, `C:\code\…` → `source=''`.
 - **Fix (needs a choice):** (a) treat every file read as outside content except Jarvis's own folders (safest, more questions); (b) keep today's rule and also mark removable drives, network shares and files with the Windows "downloaded from the internet" mark (Zone.Identifier stream) as outside; (c) leave as is and say so in the docs.
@@ -112,18 +113,21 @@ Severity: **high** = wrong or unsafe behaviour or a leak; **medium** = a real de
 - **Owner:** no.
 
 ### QA-SEC-06 · medium · People rules guard only a few screens
+- **Fixed (release-gates, 23 Dec 2026).** Mail and calendar, connectors, the chat list and settings changes ask `personal_accounts` in main's IPC sender gate (`services/identity/channel-rules.js`); Owner and Admin unchanged, every other role without its own permission and a guest refused. People off: nothing changes.
 - **What:** with People on and enforced, the rules are asked for keys, payments, the phone link and the self-awareness page, and memory is per person. Every other screen is open to whoever is at the keyboard, including a guest: reading and sending mail (`mail-calendar:read`/`search`; sending still needs the approval banner), switching Local-only or web-safety off, changing approvals settings, adding a connector (a program on this PC), and the chat list (one per account; the People plan lists this gap).
 - **Evidence:** `ipc-gate` callers: `main.js:1109, 1237, 1283`, `key-reveal-handlers.js`, `voice-beta-handlers.js:50` (keys only), `self-handlers.js`; no call in `mail-calendar-handlers.js`, `connectors-handlers.js`, `web-safety-handlers.js`, `local-only.js:318-325`. Plan 5.7 (`docs/MULTI_USER_IDENTITY_PLAN.md:226`) says "main's handlers for sensitive IPC channels ask the same function".
 - **Fix:** decide which channels are "sensitive" (proposal: mail read/search, connectors add/set, local-only:set, web-safety:set, voice-beta:save-config for approvals and trust settings, chat list) and wrap them with `ipcGate.guardCall`. People stays off by default, so nothing changes for users who do not use it.
 - **Owner:** yes (which screens a guest may see).
 
 ### QA-SEC-07 · medium · NOT VERIFIED · DevTools may open on the small app windows in an installed build
+- **Menu part fixed (release-gates, 23 Dec 2026).** An installed build replaces Electron's default menu with one that has no Toggle DevTools, Reload or Force Reload (`services/app-menu.js`); Edit, zoom, full screen, minimise, close and quit stay. Not checked in an installed build.
 - **What:** the main window turns DevTools off outside development (`devTools: IS_DEV`, `main.js:434`) and swallows F12 / Ctrl+Shift+I (`:573-575`). The ask box, area select, answer cards, presence overlay, wallpaper and gesture HUD load the same full preload but do not set `devTools: false`, and the app never replaces Electron's default menu (no `Menu.setApplicationMenu` in `electron/`), whose View menu has "Toggle Developer Tools" on Ctrl+Shift+I. If that shortcut reaches the ask box (focusable, `cursor-ask.js:345-350`), a person at the keyboard gets a console with the whole page API (show saved keys, answer approvals). Most of these windows are not focusable, and the ask box refuses to open while Face Lock is on.
 - **Evidence:** code reading only. Needs a hand test: dev build with `AXE_PROFILE=jarvis-smoke` and `NODE_ENV` unset, open the ask box, press Ctrl+Shift+I.
 - **Fix (either way cheap):** one shared `appWindowPreferences()` used by every window with the preload (`devTools: IS_DEV`, `sandbox: true` explicit), and `Menu.setApplicationMenu(null)` (or a minimal menu without DevTools) in packaged builds.
 - **Owner:** no.
 
 ### QA-SEC-08 · medium · (SA-05, still open) The page answers approval questions
+- **Fixed (release-gates, 23 Dec 2026).** Main accepts an Approve from the page only right after a real click or Enter / Space in the main window after the question was shown; otherwise it is answered as No (`services/approval-gesture.js`). Not tried by hand.
 - **What:** the Approve/Deny answer for engine questions and for main's own questions (mail send, web-agent steps) comes from the page (`voice-beta:approve-answer` → `services/voice-beta/bridges.js:532-551`). A script running in the app page could approve. Better than on 9 Dec: the page can no longer reach the engine's `/beta/approve` or `/beta/config` directly (`engine-auth.js:28`, probe evidence §8).
 - **Fix:** a native main-process dialog for the highest-risk questions, or a per-question nonce shown in the banner that main checks against a real click (owner chose the in-page banner for usability).
 - **Owner:** yes.
@@ -135,24 +139,31 @@ Severity: **high** = wrong or unsafe behaviour or a leak; **medium** = a real de
 - `services/meeting-notes.js:478-493`: within the armed window after `meeting:start`, a `getDisplayMedia` request from the app page is granted `video: sources[0]` (the whole first screen) plus system sound; the page is trusted to drop the video. No `request.userGesture` check. A script in the page could call `meeting:start` and receive live screen video. Fix: require `request.userGesture === true` and log a `meeting` risk entry; check in the running app that the gesture survives the IPC round trip. **Owner:** no.
 
 ### QA-SEC-11 · low · The feedback bridge accepts any local program, including other Windows accounts' programs
+- **Fixed (release-gates, 23 Dec 2026).** A request with no Origin needs the `X-Jarvis-Bridge` token (`checkCaller`).
 - `services/api-bridge.js:253`: a request with no `Origin` header is accepted. Browsers always send `Origin` on a POST, so websites are refused (probe evidence §8), but any program on the PC, run by any Windows account, can POST `/__api/submit-feedback` to `127.0.0.1:47821`; it is stored in Supabase with the signed-in user's token (and, if voice notes are on, uploaded into that user's storage folder). Fix: require the `X-Jarvis-Bridge` token on every call (main already adds it to the app's own requests, `main.js:788-790`) and drop the "no Origin" path. **Owner:** no.
 
 ### QA-SEC-12 · low · Log redaction misses some bare tokens
+- **Partly fixed (release-gates, 23 Dec 2026).** Bare `github_pat_…`, Telegram bot tokens, AWS key ids (`AKIA…`/`ASIA…`) and ElevenLabs `sk_<hex>` are now hidden (`mask-rules.json`). Not done: plain 40-hex tokens and short alphanumeric keys (they would hide the commit hashes and ids the logs quote on purpose), and scrubbing the literal values of MapTiler / Home Assistant / connector tokens.
 - Labelled forms are all hidden (`key=`, JSON field, `?token=`, `Bearer`). A bare value in free text is not, for: GitHub fine-grained (`github_pat_…`), Telegram bot tokens, AWS access key ids, ElevenLabs `sk_<hex>`, 40-hex tokens, short alphanumeric keys like MapTiler's (probe evidence §9; rules `electron/services/mask-rules.json`, also used by the engine and the page). The app's own keys (Gemini, Anthropic, OpenAI, OpenRouter, Groq, Supabase JWTs) are all caught bare. Fix: add the shapes above; for keys the app holds (MapTiler, Home Assistant, connector tokens) also scrub their literal values as `diagnostics.js` already does. **Owner:** no.
 
 ### QA-SEC-13 · low · `pnpm smoke` runs on the real profile
+- **Fixed (release-gates, 23 Dec 2026).** `pnpm smoke` sets `AXE_PROFILE=jarvis-smoke`.
 - `package.json:16`: `cross-env AXE_SMOKE=1 electron .` sets no `AXE_PROFILE`, so it uses `%APPDATA%\jarvis`, with smoke's extra logging (every network URL, all renderer console lines) written into that profile's log. `tools/ci-smoke.js` does it right. Fix: add `AXE_PROFILE=jarvis-smoke` to the script. **Owner:** no.
 
 ### QA-SEC-14 · low · BLOCKED · Linux: the profile folder is not forced owner-only
+- **Fixed in code (release-gates, 23 Dec 2026), not run on Linux.** Main calls `ownerOnlyDir(USER_DATA)` at start (a no-op on Windows).
 - Only `workspaces/` is made `0700` (`services/workspaces/store.js:57-59`, `platform/paths.js:74`). The rest of `~/.config/jarvis` (chats, memory, logs, face templates) relies on Chromium creating the folder `0700` and on the home folder's mode. Not checked on Linux. Fix: call `ownerOnlyDir(USER_DATA)` at start on Linux and macOS. **Owner:** no.
 
 ### QA-SEC-15 · low · (SA-07, reduced) A connector's program is not re-checked at launch
+- **Fixed (release-gates, 23 Dec 2026).** A local connector's program is checked again (`commandProblem`) before every start.
 - `services/mcp/connectors.js:390` (`connection`) starts whatever `connectors.json` holds; the shell / inline-code / command-policy checks run only when the user adds it. The realistic writer, the brain, is now refused (evidence §6), so only another program running as the user could plant an entry. Fix: run `commandProblem()` in `connection()` before spawning. **Owner:** no.
 
 ### QA-SEC-16 · low · (SA-15, SA-16, still open) Engine has no Host check; `about:blank` passes the IPC gate
+- **Fixed (release-gates, 23 Dec 2026).** The engine refuses any Host that is not 127.0.0.1, localhost or [::1] (`server.py` `host_ok`, 403 `bad_host`); main's IPC sender gate refuses an `about:blank` top frame.
 - `jarvis-voice/server.py:332` checks CORS only; every route still needs the per-launch token, so DNS rebinding gains nothing readable. `url-guard.js:12` lets an `about:blank` top frame through (probe evidence §8); only reachable by a script already in the page. **Owner:** no.
 
 ### QA-SEC-17 · low · Docs: stale safety statements
+- **Partly fixed (release-gates, 23 Dec 2026).** `THREAT_MODEL.md` row I and Top 10 row 1 updated. `DATA_FLOW.md` is left to the privacy pass (another change works on those rows).
 - `docs/DATA_FLOW.md` rows "Conversation text" and "Logs" and `docs/THREAT_MODEL.md` B4 ("`Get-Content …\jarvis\chats.json` … returns `allow`") describe the brain reading `<userData>`; today these are refused (evidence §6). `docs/THREAT_MODEL.md` "Top 10" row 1 still says approval is off by default as the main risk although the taint gate is unconditional since 9 Dec. Fix: update both files. **Owner:** no.
 
 ## 6. Earlier open items, re-checked today

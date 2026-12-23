@@ -7,6 +7,8 @@ const http = require('http');
 const { createApiBridge, readVoice } = require('../../electron/services/api-bridge');
 
 const PROJECT = { url: 'https://proj.supabase.co', key: 'public-key' };
+// QA-SEC-11: a request with no Origin needs the token main adds to the app's own requests.
+const BRIDGE = 'b'.repeat(48);
 const USER = '1b2c3d4e-0000-4abc-8def-0123456789ab';
 const SOUND = Buffer.from('not really sound, but bytes all the same');
 const note = (extra = {}) => ({ rating: 4, message: 'hello', audio: SOUND.toString('base64'), audio_mime: 'audio/webm;codecs=opus', audio_seconds: 12.34, ...extra });
@@ -25,13 +27,13 @@ async function setup(t, { on = true, token = 'user-jwt', userId = USER, answer =
   const bridge = createApiBridge({
     account: { publicConfig: () => PROJECT, token: async () => token, status: () => ({ signedIn: Boolean(token), userId: token ? userId : '' }) },
     appConfig: { get: (key) => (key === 'feedback_voice' ? on : undefined) },
-    appVersion: '1.0.0', billing: null, log,
+    appVersion: '1.0.0', billing: null, log, bridgeToken: BRIDGE,
   });
   const server = http.createServer((q, s) => { if (!bridge(q, s)) { s.writeHead(404); s.end(); } });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   t.after(() => { globalThis.fetch = original; server.close(); });
   const send = (body) => new Promise((resolve, reject) => {
-    const r = http.request({ host: '127.0.0.1', port: server.address().port, method: 'POST', path: '/__api/submit-feedback', headers: { 'content-type': 'application/json' } }, (res) => {
+    const r = http.request({ host: '127.0.0.1', port: server.address().port, method: 'POST', path: '/__api/submit-feedback', headers: { 'content-type': 'application/json', 'x-jarvis-bridge': BRIDGE } }, (res) => {
       let data = '';
       res.on('data', (c) => { data += c; });
       res.on('end', () => resolve({ status: res.statusCode, body: JSON.parse(data) }));

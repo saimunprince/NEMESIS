@@ -217,13 +217,15 @@ class ConfigPart {
   }
 
   /**
-   * Screen par nishana: hamesha Claude ka apna. 14 Oct 2026 se Settings mein
-   * Screen control ka chunao nahi (Off / UI-TARS hata) — pehle ka save hua
-   * `screen` ab nazar-andaz hota hai. Haath phir bhi sirf us dimagh ko milte
-   * hain jo kaam karta hai (neeche _enginePayload).
+   * Screen control (the brain's screen hands). QA-INV-06 (23 Dec 2026): OFF unless the user turned it on
+   * (Settings > Interface > Screen control saves `screen: 'claude'`). A choice saved before keeps working:
+   * 'claude', and the old 'uitars' (the aim is always Claude's own since 14 Oct 2026), stay on; 'off' and
+   * never chosen (null) are off. The hands still go only to a brain that can use them (_enginePayload).
    */
-  _aim() {
-    return 'claude';
+  _aim(config = null) {
+    let stored = null;
+    try { stored = (config || this._read()).screen; } catch { stored = null; }
+    return stored === 'claude' || stored === 'uitars' ? 'claude' : 'off';
   }
 
   /**
@@ -316,7 +318,7 @@ class ConfigPart {
       modeChosen: config.mode !== null,
       voice: config.voice,
       // Screen control: sirf tab kaam aata hai jab dimagh Claude ho (wohi kaam karta hai).
-      screen: { aim: this._aim(), chosen: false },
+      screen: { aim: this._aim(config), chosen: config.screen !== null },
       cloud,
       keys: {
         gemini: { set: Boolean(gemini.key), hint: hint(gemini.key), source: gemini.source },

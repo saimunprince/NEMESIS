@@ -161,7 +161,7 @@ class ServerCase(unittest.TestCase):
         # Entering the client runs the app's start-up; closing the stack runs its shut-down.
         self.running = contextlib.ExitStack()
         self.addCleanup(self.running.close)
-        self.client = self.running.enter_context(TestClient(server.app))
+        self.client = self.running.enter_context(TestClient(server.app, base_url="http://127.0.0.1"))
 
     def more_patches(self) -> tuple:
         """Extra fakes a test class needs in place before the app starts."""

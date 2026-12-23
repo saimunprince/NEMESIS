@@ -241,8 +241,16 @@ function createApiBridge({ account, appVersion, billing, appConfig = null, bridg
  *     http://localhost:<port>). The page's forms reach us through the "https://jarvis.local/api/…"
  *     redirect, which makes the browser send "Origin: null"; that is accepted only when the
  *     Referer is our own page (a foreign site's sandboxed frame cannot claim that).
+ *   - No Origin at all (QA-SEC-11, 23 Dec 2026): only with the X-Jarvis-Bridge token, which main adds
+ *     to the app's own requests. A browser always sends Origin on a POST, so a request without one is
+ *     another program on this PC (perhaps of another Windows account): refused without the token.
  * Returns { ok, allowOrigin?, reason? }.
  */
+function tokenOk(req, bridgeToken) {
+  const sent = String(req.headers?.['x-jarvis-bridge'] || '');
+  return Boolean(bridgeToken) && sent.length === bridgeToken.length && require('crypto').timingSafeEqual(Buffer.from(sent), Buffer.from(bridgeToken));
+}
+
 function checkCaller(req, port = req?.socket?.localPort, bridgeToken = '') {
   const p = Number(port);
   if (!Number.isInteger(p) || p <= 0) return { ok: false, reason: 'no port' };
@@ -250,13 +258,12 @@ function checkCaller(req, port = req?.socket?.localPort, bridgeToken = '') {
   const host = String(req.headers?.host || '').toLowerCase();
   if (host !== `127.0.0.1:${p}` && host !== `localhost:${p}`) return { ok: false, reason: 'bad host' };
   const origin = req.headers?.origin;
-  if (origin === undefined) return { ok: true, allowOrigin: null };
+  if (origin === undefined) return tokenOk(req, bridgeToken) ? { ok: true, allowOrigin: null } : { ok: false, reason: 'no origin and no token' };
   const o = String(origin).toLowerCase();
   if (own.has(o)) return { ok: true, allowOrigin: o };
   if (o === 'null') {
     // Main adds this header only to requests made inside the app (see setupSession in main.js).
-    const sent = String(req.headers?.['x-jarvis-bridge'] || '');
-    if (bridgeToken && sent.length === bridgeToken.length && require('crypto').timingSafeEqual(Buffer.from(sent), Buffer.from(bridgeToken))) return { ok: true, allowOrigin: 'null' };
+    if (tokenOk(req, bridgeToken)) return { ok: true, allowOrigin: 'null' };
     let refOrigin = '';
     try { refOrigin = new URL(String(req.headers?.referer || '')).origin.toLowerCase(); } catch { /* none */ }
     if (own.has(refOrigin)) return { ok: true, allowOrigin: 'null' };

@@ -34,7 +34,9 @@ test('everything the app\'s log redaction removes is still removed, with the sam
 
 test('the shapes the log redaction lets through are removed here', () => {
   // The gap, stated: the app's own redaction leaves each of these as it is.
-  for (const raw of [AWS, HEX, 'https://bob:S3cretPass@example.com/x', 'my bank password is Hunter2!xyz']) assert.equal(base.redact(raw), raw);
+  // The AWS key id shape moved into the log redaction (QA-SEC-12); it is masked the same way.
+  assert.equal(base.redact(AWS), '<aws-key-id>');
+  for (const raw of [HEX, 'https://bob:S3cretPass@example.com/x', 'my bank password is Hunter2!xyz']) assert.equal(base.redact(raw), raw);
 
   assert.equal(redact(`key id ${AWS} here`), 'key id <aws-key-id> here');
   assert.equal(redact(`token ${HEX}.`), 'token <hex-token>.');

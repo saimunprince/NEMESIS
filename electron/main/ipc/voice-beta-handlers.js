@@ -65,7 +65,30 @@ function registerVoiceBetaHandlers({ getVoiceBetaManager }) {
   ipcMain.handle('voice-beta:live', withManager((mgr, args) => mgr.setLive(args)));
   // "Ask before irreversible actions" banner (preload.js): the user's Approve / Deny. Only ids the
   // engine itself asked about are forwarded (VoiceBetaManager.answerApproval).
-  ipcMain.handle('voice-beta:approve-answer', withManager((mgr, args) => mgr.answerApproval(args)));
+  // QA-SEC-08 / SA-05: the page cannot approve by itself. An Approve counts only right after a real click
+  // or Enter / Space in the main window, after the question was shown (services/approval-gesture.js);
+  // otherwise it is answered as a No. Deny needs no gesture. A paired device's signed answer
+  // (devices:verify in main.js) goes to answerApproval directly, not through this channel.
+  ipcMain.handle('voice-beta:approve-answer', (event, raw) => {
+    const mgr = getVoiceBetaManager();
+    if (!mgr) return { ok: false, code: 'not_ready', message: 'Voice Beta manager not initialised' };
+    let args;
+    try { args = voiceBetaArgs('voice-beta:approve-answer', raw) || {}; } catch (err) {
+      if (!(err instanceof ValidationError)) throw err;
+      return { ok: false, code: 'bad_request', message: `invalid input (${err.field}: ${err.code})` };
+    }
+    const id = String(args.id || '');
+    if (args.approved !== true) {
+      try { require('../../services/approval-gesture').shared.forget(id); } catch { /* */ }
+      return mgr.answerApproval({ id, approved: false });
+    }
+    let real = false;
+    try { real = require('../../services/approval-gesture').shared.takeApproval(id, event?.sender); } catch { real = false; }
+    if (real) return mgr.answerApproval({ id, approved: true });
+    console.warn('[VoiceBeta] an Approve came with no click or key press from the user: answered as No');
+    try { require('../../services/security-log').recordRisk('approval', { what: 'approve_without_gesture' }); } catch { /* */ }
+    return Promise.resolve(mgr.answerApproval({ id, approved: false })).then((r) => ({ ...(r || {}), ok: false, code: 'no_gesture' }));
+  });
 
   // Work desk (classic lane: likha hua kaam peeche chalta hai): wohi engine, wohi Claude Agent SDK
   // dimagh. Shuru karna access maangta hai; rokna / band karna / haal hamesha khula.

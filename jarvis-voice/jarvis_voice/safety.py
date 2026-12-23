@@ -2214,6 +2214,16 @@ def irreversible(tool_name: str, tool_input: Mapping[str, Any] | None, memory_di
     return ""
 
 
+def power_action(tool_name: str, tool_input: Mapping[str, Any] | None) -> bool:
+    """HS-09: does this shell command shut down, restart, sign out or sleep the PC? (agent.py asks every time.)"""
+    if tool_name not in SHELL_TOOLS:
+        return False
+    text = str((tool_input or {}).get("command") or "")
+    if not text.strip():
+        return False
+    return any(_POWER.search(form) for form in _views(text, tool_name == "Bash").all)
+
+
 def approval_summary(tool_name: str, tool_input: Mapping[str, Any] | None, memory_dir: str = "", limit: int = 240) -> str:
     """The banner text: the kind of action plus the command itself (shortened). "" = no approval needed."""
     kind = irreversible(tool_name, tool_input, memory_dir)

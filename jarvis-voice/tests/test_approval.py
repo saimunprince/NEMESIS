@@ -260,7 +260,7 @@ class BrainReview(unittest.TestCase):
 
     def test_off_runs_without_asking(self):
         brain = self.brain(False)
-        self.assertEqual(asyncio.run(brain._review("PowerShell", ps("Restart-Computer"))), (True, ""))
+        self.assertEqual(asyncio.run(brain._review("PowerShell", ps("Clear-RecycleBin -Force"))), (True, ""))
         self.assertEqual(self.channel.sent, [])
         # SA-02 / SA-04 (owner, 9 Dec 2026): a tainted turn or a send off the PC asks even with the
         # setting off, so every brain's hook may wait for the banner.
@@ -277,8 +277,11 @@ class BrainReview(unittest.TestCase):
 
     def test_full_trust_ignores_the_irreversible_switch(self):
         brain = self.brain(True, mode="full-trust")
-        self.assertEqual(asyncio.run(brain._review("PowerShell", ps("Restart-Computer"))), (True, ""))
+        self.assertEqual(asyncio.run(brain._review("PowerShell", ps("Clear-RecycleBin -Force"))), (True, ""))
         self.assertEqual(self.channel.sent, [])
+        # HS-09 (release gates, 23 Dec 2026): shut down / restart ask in every mode, full trust too.
+        self.assertEqual(asyncio.run(brain._review("PowerShell", ps("Restart-Computer"))), (False, DECLINED))
+        self.assertEqual(len(self.channel.sent), 1)
 
     def test_on_does_not_ask_for_ordinary_commands(self):
         brain = self.brain(True)

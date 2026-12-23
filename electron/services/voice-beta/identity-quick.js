@@ -31,6 +31,11 @@ const NOTE_POLL_MS = 25;
 /** Sites that open a signed-in account of the person whose PC it is (mail, chats, social, paid). */
 const ACCOUNT_SITES = new Set(['gmail', 'facebook', 'whatsapp', 'github', 'chatgpt', 'netflix', 'linkedin', 'x', 'instagram']);
 
+/** HS-06 (23 Dec 2026): quick commands that open a terminal (cmd, PowerShell, "terminal kholo"). */
+function opensTerminal(input) {
+  return Boolean(input && input.action === 'open_app' && String(input.id || '') === 'terminal');
+}
+
 /** The kind of action (electron/services/identity/roles.js) one quick command is. */
 function quickKind(input) {
   if (input && input.action === 'open_site' && ACCOUNT_SITES.has(String(input.id || ''))) return 'personal_accounts';
@@ -51,8 +56,9 @@ function refusalCode(answer) {
  * @param {() => boolean} [o.isTalking] a voice conversation is live
  * @param {() => number} [o.now]
  * @param {(ms: number) => Promise<void>} [o.sleep]
+ * @param {(ask: { summary: string }) => Promise<boolean>} [o.askUser]  the approval banner (HS-06); none = no
  */
-function createQuickGate({ getService, isTalking = () => false, now = Date.now, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), log = console } = {}) {
+function createQuickGate({ getService, isTalking = () => false, now = Date.now, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), log = console, askUser = null } = {}) {
   let pending = null;
 
   // The engine's note counts only while its page call is open: it is sent just before the engine
@@ -129,11 +135,26 @@ function createQuickGate({ getService, isTalking = () => false, now = Date.now, 
     }
     if (!answer || typeof answer !== 'object' || typeof answer.effect !== 'string') return enforced ? { ok: false, code: 'store_fault' } : { ok: true };
     // Binding when the answer says so or the stage read above is "enforce" (the stricter of the two).
-    if ((answer.mode !== 'enforce' && !enforced) || answer.effect === 'allow') return { ok: true };
-    return { ok: false, code: refusalCode(answer) };
+    const binding = answer.mode === 'enforce' || enforced;
+    if (binding && answer.effect !== 'allow') return { ok: false, code: refusalCode(answer) };
+    // HS-06: a terminal runs any command. With the rules enforced, only the Owner opens one at once; any
+    // other person may after a yes on the approval banner; a guest was refused just above (talk only).
+    if (binding && opensTerminal(input)) return terminalCheck(svc, answer);
+    return { ok: true };
+  }
+
+  async function terminalCheck(svc, answer) {
+    let role = '';
+    try { role = typeof svc.roleOf === 'function' ? String(svc.roleOf(answer.who) || '') : ''; } catch { role = ''; }
+    if (role === 'owner') return { ok: true };
+    if (!role || role === 'guest') return { ok: false, code: answer.who ? 'not_allowed' : 'prove_first' };
+    if (typeof askUser !== 'function') return { ok: false, code: 'confirm_needed' };
+    let yes = false;
+    try { yes = (await askUser({ summary: 'Open a terminal window? Commands typed there run on this PC.', timeoutSecs: 60 })) === true; } catch { yes = false; }
+    return yes ? { ok: true } : { ok: false, code: 'declined' };
   }
 
   return { note, reset, check, quickKind };
 }
 
-module.exports = { createQuickGate, quickKind, ACCOUNT_SITES, CONTEXT_MS, NOTE_WAIT_MS };
+module.exports = { createQuickGate, quickKind, opensTerminal, ACCOUNT_SITES, CONTEXT_MS, NOTE_WAIT_MS };

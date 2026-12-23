@@ -259,19 +259,30 @@ class FullTrustKeepsTwoSafeties(GateCase):
         config = self.agent.AgentConfig(model="m", system_prompt="s", env={}, cwd=".")
         self.assertEqual(config.approvals_mode, self.approval.FULL_TRUST)
 
-    def test_ordinary_commands_writes_and_sends_run_without_a_banner(self):
+    def test_ordinary_commands_and_writes_run_without_a_banner(self):
         brain = self.brain(approve_irreversible=True)  # left on from "ask": ignored in full trust
         outside = os.path.join(self.work, "a.txt")
         for name, args in [
             ("PowerShell", {"command": "Remove-Item build -Recurse -Force"}),
-            ("Bash", {"command": "git push origin main"}),
-            ("PowerShell", {"command": "scp a.txt user@host:/tmp"}),
             ("Write", {"file_path": outside, "content": "x"}),
             ("mcp__tasks__start_task", {"goal": "tidy the downloads folder"}),
         ]:
             with self.subTest(tool=name, args=args):
                 self.assertEqual(self.decide(brain, name, args), (True, ""))
         self.assertEqual(self.channel.sent, [])
+
+    def test_sends_off_the_pc_ask_in_full_trust_too(self):
+        # QA-INV-02 / HS-05 (23 Dec 2026): SA-04 asks every time, also in Full trust in a clean turn.
+        brain = self.brain(approve_irreversible=True)
+        for name, args in [
+            ("Bash", {"command": "git push origin main"}),
+            ("PowerShell", {"command": "scp a.txt user@host:/tmp"}),
+        ]:
+            with self.subTest(tool=name, args=args):
+                self.channel.sent.clear()
+                allowed, _message = self.decide(brain, name, args)
+                self.assertFalse(allowed)  # the fake banner is not answered: no answer = no
+                self.assertEqual(len(self.channel.sent), 1)
 
     def test_the_hard_deny_list_still_refuses_and_a_yes_cannot_change_it(self):
         self.channel.answer = True
