@@ -149,10 +149,12 @@ function pythonComponents(runtime) {
   const venv = path.join(ROOT, runtime, 'venv');
   const out = [];
   for (const sp of sitePackages(venv)) {
-    for (const n of fs.readdirSync(sp).filter((e) => e.endsWith('.dist-info')).sort()) {
-      const rel = path.relative(path.join(ROOT, runtime), path.join(sp, n)).split(path.sep).join('/');
+    // Packages vendored inside another package (setuptools/_vendor, pkg_resources/_vendor) ship too.
+    const dirs = [sp, ...['setuptools', 'pkg_resources'].map((v) => path.join(sp, v, '_vendor')).filter((d) => fs.existsSync(d))];
+    for (const dir of dirs) for (const n of fs.readdirSync(dir).filter((e) => e.endsWith('.dist-info')).sort()) {
+      const rel = path.relative(path.join(ROOT, runtime), path.join(dir, n)).split(path.sep).join('/');
       if (excludedBy(runtime, rel)) continue;
-      const di = path.join(sp, n);
+      const di = path.join(dir, n);
       const m = metadata(di);
       if (!m.name) continue;
       out.push({
