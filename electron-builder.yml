@@ -78,6 +78,11 @@ extraResources:
   # LIC-03, still open): resources/licenses/. tests/node/licence-notices-shipped.test.js checks it.
   - from: licenses
     to: licenses
+  # REL-PRIVACY: the privacy policy, terms and licence agreement (written from docs/legal by
+  # tools/build-legal.js), opened from Settings > About / Account (main/ipc/privacy-handlers.js).
+  # Outside app.asar so the default browser can open them.
+  - from: site/legal
+    to: legal
 win:
   target:
     - target: nsis
@@ -168,6 +173,9 @@ nsis:
   shortcutName: ${productName}
   uninstallDisplayName: ${productName}
   deleteAppDataOnUninstall: false
+  # REL-PRIVACY: the licence agreement as the installer's licence page (written from docs/legal/EULA.md
+  # by tools/build-legal.js; tests/node/legal-docs.test.js keeps it current).
+  license: build/eula.txt
   # INS-03: customUnInstall removes the \Jarvis\reminder-* scheduled tasks and the start-with-Windows
   # value on a real uninstall (not on an update). tests/node/installer-uninstall.test.js.
   include: build/installer.nsh

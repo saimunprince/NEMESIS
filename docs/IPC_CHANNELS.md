@@ -81,6 +81,9 @@ Still `partial`: the `memory:*` channels (checked inside the memory service), `c
 | `cloud-account:sign-out` | invoke | main.js:1034 | Sign out, stop the phone server, release the device, reload page | yes (no args) | secrets (session removed) |
 | `cloud-account:sign-up` | invoke | main.js:1033 | Create a Supabase account | partial (checked in cloud-account.js) | secrets (password in transit), network |
 | `cloud-account:status` | invoke | main.js:998 | Signed-in state, email, hosted phone URL | yes (no args) | user data (email) |
+| `legal:open` | invoke | main/ipc/privacy-handlers.js | Open the bundled privacy policy, terms or EULA in the default browser | yes (only `privacy`, `terms`, `eula`) | opens a local file |
+| `data:erase-info` | invoke | main/ipc/privacy-handlers.js | What "Delete all my data" removes, the confirm word, the last erase | yes (no args) | reads paths |
+| `data:erase-all` | invoke | main/ipc/privacy-handlers.js | Delete all my data: typed word + native confirm, Face Lock and People (`manage_people`) checked; erases at the next start | yes (confirm token) | deletes user data, restarts |
 | `jarvis-cloud-supabase-config` | invoke | main.js:997 | Supabase URL + publishable key, or the local-data server address | yes (no args) | secrets (local-data per-launch key when signed out) |
 | `jarvis-cloud-token` | invoke | main.js:992 | Supabase access token (signed in) or the local-data token | yes (no args) | reads secrets (session JWT) |
 | `language:get` | invoke | main.js:1070 | Language mode auto / en / bn | yes (no args) | UI only |
@@ -343,6 +346,7 @@ Known difference (open for the owner): for an unrecognised person `quick:run` ma
 | `notify:recent` | invoke | main.js:1003 | Recent notifications | yes (no args) | user data |
 | `notify:set-settings` | invoke | main.js:1284 | Change quiet hours and alert settings | yes (validatePartial in notify-center.js) | settings |
 | `save-chats` | invoke | main.js:905 | Write chats.json | partial (must be an array) | writes files (userData) |
+| `chats:upsert` | invoke | main.js (after save-chats) | PS-02: one chat in (replaced by id or added first); debounced atomic write, size limit with `chats-archive.jsonl` | partial (must be an object with an id) | writes files (userData) |
 | `save-user-profile` | invoke | main.js:893 | Write user_profile.json | yes (channel-checks.js JSON_STORES: object, 500 KB, no prototype keys) | writes files (userData) |
 | `security:recent` | invoke | main.js:1008 | Last entries of security.log | yes (count clamped to 1-500) | user data (security log) |
 | `set-wake-word-enabled` | invoke | main.js:916 | Turn the wake word on / off (starts or stops wake_word_bg.py) | yes (coerced to boolean) | starts a process (microphone listener) |

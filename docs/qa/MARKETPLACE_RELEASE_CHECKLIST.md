@@ -13,7 +13,7 @@ Each line has a state: **DONE** (with evidence), **OPEN** (work to do), **BLOCKE
 | L1 | Replace or get written permission for the reference vendor's code and media (P-2), and decide what to do with the pushed git history (P-3) | BLOCKED | Owner and lawyer | The provenance tool finds no reference-derived file in what ships |
 | L2 | Trademark view on "Jarvis" before any sale or store listing | BLOCKED | Owner with a trademark lawyer | The lawyer's view filed in `docs/DECISIONS.md` |
 | L3 | Rulings on `claude.exe`, espeak-ng (GPL), the Lessac voice, the GigaSpeech model, codec patents, the Bengali voice's share-alike, DuckDuckGo and the Google speech key | BLOCKED | Lawyer | One line per item in `docs/DECISIONS.md` |
-| L4 | Choose the product's licence and write the EULA (end-user licence) | BLOCKED | Owner and lawyer | `LICENSE` / EULA file shown by the installer |
+| L4 | Choose the product's licence and write the EULA (end-user licence) | DRAFTED (23 Dec 2026), lawyer review open | Owner and lawyer | `docs/legal/EULA.md`, shown as the Windows installer's licence page (`electron-builder.yml` `nsis.license: build/eula.txt`, written by `tools/build-legal.js`; `tests/node/legal-docs.test.js`). Company name, address, contact and governing law are `[placeholders]` |
 | L5 | Licence texts, notices and source offers inside the installer (LIC-03), including freefall's MIT text | OPEN (engineering) | Developer | A `licenses/` folder in a built installer, listed |
 | L6 | Logo origin (F-4) and orb source (F-8) | BLOCKED | Owner | A written note of where each came from |
 
@@ -21,10 +21,10 @@ Each line has a state: **DONE** (with evidence), **OPEN** (work to do), **BLOCKE
 
 | # | Item | State | Who | Notes |
 |---|---|---|---|---|
-| D1 | Privacy policy | OPEN (none exists; `git ls-files` finds no privacy, terms or EULA file) | Owner, then a lawyer | Must cover: Google sign-in and the Supabase account, synced notes and to-dos, phone push, payment screenshots (manual payment), the machine ID sent for device slots, what goes to the model provider the user picks, local files and memory, logs. `docs/DATA_FLOW.md` is the engineering source for it. |
-| D2 | Terms of service | OPEN | Owner, lawyer | |
+| D1 | Privacy policy | DRAFTED (23 Dec 2026): `docs/legal/PRIVACY_POLICY.md`, public page `site/legal/privacy.html`, bundled as `resources/legal` and opened from Settings > About and Account. Placeholders left: company, address, contact, retention periods, data location. Hosting the page online and a lawyer's review are open | Owner, then a lawyer | Must cover: Google sign-in and the Supabase account, synced notes and to-dos, phone push, payment screenshots (manual payment), the machine ID sent for device slots, what goes to the model provider the user picks, local files and memory, logs. `docs/DATA_FLOW.md` is the engineering source for it. |
+| D2 | Terms of service | DRAFTED (23 Dec 2026): `docs/legal/TERMS_OF_USE.md`, `site/legal/terms.html`. Prices, refunds, law and court are placeholders | Owner, lawyer | |
 | D3 | Publish the Google sign-in app (it is in Testing mode, so only listed test users can sign in) | BLOCKED | Owner (Google Cloud console) | Needs D1 and a home page. Without it no customer can pass the sign-in screen (INS-02). |
-| D4 | Delete-my-account and delete-my-data path, inside the app and on the server | OPEN | Developer, owner | Uninstall keeps all local data by design (INS report section 6); the customer must be told and given a way to remove it. |
+| D4 | Delete-my-account and delete-my-data path, inside the app and on the server | PARTLY DONE (23 Dec 2026) | Developer, owner | Local: Settings > Account > Delete all my data (typed word, then a native confirm; signs out, removes the reminder tasks and start-at-login, restarts and erases the profile, Memory/Faces, `Documents\Jarvis Data` and the harness reminders at the next start; `electron/services/data-wipe.js`, `tests/node/data-wipe.test.js`). Still open: deleting the online account and its rows (notes, tasks, feedback, events, licence devices) needs a server-side function; until then the policy says to write to the contact address. |
 | D5 | Data-processing terms with Supabase, Cloudflare and Metered (TURN) | BLOCKED | Owner | |
 | D6 | A real contact address for web push (`mailto:support@jarvis.local` today) | OPEN | Owner gives the address, developer puts it in | `electron/services/phone-push.js` line 25 |
 

@@ -6,6 +6,7 @@ import { errorText } from './logic';
 import { announceProfileChange } from '../profile/logic';
 import { kst } from './keyStoreStrings';
 import { LoadError, Loading, SaveStatus, Section, useSaveState } from './ui';
+import { PrivacyDataGroup } from './PrivacyDataGroup';
 
 const isAccount = (v: unknown): v is AccountState => Boolean(v && typeof v === 'object' && typeof (v as AccountState).signedIn === 'boolean');
 
@@ -136,6 +137,7 @@ export function AccountSection({ ipc }: { ipc: IpcClient }) {
         </div>
       )}
       {!(account && account.configured) && <SaveStatus state={act.state} />}
+      <PrivacyDataGroup ipc={ipc} />
     </Section>
   );
 }

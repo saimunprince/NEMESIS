@@ -43,27 +43,19 @@ describe('chat file entries', () => {
 });
 
 describe('saving to the chat file', () => {
-  it('reads the file again and writes it back with the chat in it', async () => {
-    const fake = fakeBridge({ 'load-chats': [OLD], 'save-chats': { success: true } });
+  it('PS-02: sends only this chat; the file is neither read back nor sent whole', async () => {
+    const fake = fakeBridge({ 'load-chats': [OLD], 'chats:upsert': { success: true } });
     expect(await persistChat(createIpcClient(fake.bridge), chat('c1'))).toMatchObject({ ok: true });
-    const written = fake.invoke.mock.calls.find(([c]) => c === 'save-chats')![1] as unknown[];
-    expect(written).toHaveLength(2);
-    expect(written[1]).toEqual(OLD);
+    const sent = fake.invoke.mock.calls.find(([c]) => c === 'chats:upsert')![1];
+    expect(sent).toEqual(toStoredChat(chat('c1')));
+    expect(fake.invoke.mock.calls.some(([c]) => c === 'load-chats' || c === 'save-chats')).toBe(false);
   });
 
-  it('no file yet: starts the list', async () => {
-    const fake = fakeBridge({ 'load-chats': null, 'save-chats': { success: true } });
-    expect(await persistChat(createIpcClient(fake.bridge), chat('c1'))).toMatchObject({ ok: true });
-    expect(fake.invoke.mock.calls.find(([c]) => c === 'save-chats')![1]).toHaveLength(1);
-  });
-
-  it('never overwrites a file it could not read', async () => {
-    const fake = fakeBridge({ 'load-chats': () => Promise.reject(new Error('EACCES')), 'save-chats': { success: true } });
-    expect(await persistChat(createIpcClient(fake.bridge), chat('c1'))).toMatchObject({ ok: false, text: expect.stringMatching(/could not be read/) });
-    const odd = fakeBridge({ 'load-chats': { ok: false, code: 'ipc_failed' } });
-    expect(await persistChat(createIpcClient(odd.bridge), chat('c1'))).toMatchObject({ ok: false });
-    expect(fake.invoke.mock.calls.some(([c]) => c === 'save-chats')).toBe(false);
-    expect(odd.invoke.mock.calls.some(([c]) => c === 'save-chats')).toBe(false);
+  it('a refused or failed write is reported, not hidden', async () => {
+    const failed = fakeBridge({ 'chats:upsert': { success: false, error: 'write_failed' } });
+    expect(await persistChat(createIpcClient(failed.bridge), chat('c1'))).toMatchObject({ ok: false, text: expect.stringMatching(/could not be written/) });
+    const thrown = fakeBridge({ 'chats:upsert': () => Promise.reject(new Error('EACCES')) });
+    expect(await persistChat(createIpcClient(thrown.bridge), chat('c1'))).toMatchObject({ ok: false });
   });
 
   it('a chat with nothing said is not written', async () => {
@@ -72,9 +64,8 @@ describe('saving to the chat file', () => {
     expect(fake.invoke).not.toHaveBeenCalled();
   });
 
-  it('one writer: saves run in turn, bursts collapse, and chats written earlier survive a stale read', async () => {
-    // The file never changes here, as if every background write were still pending.
-    const fake = fakeBridge({ 'load-chats': [OLD], 'save-chats': { success: true } });
+  it('one writer: saves run in turn and a burst of the same chat collapses to its newest version', async () => {
+    const fake = fakeBridge({ 'chats:upsert': { success: true } });
     const results: boolean[] = [];
     const persister = createChatPersister(createIpcClient(fake.bridge), (r) => results.push(r.ok));
     void persister.save(chat('c1', 'one'));
@@ -82,10 +73,9 @@ describe('saving to the chat file', () => {
     void persister.save(chat('c2', 'ab'));
     void persister.save(chat('c2', 'abc'));
     await persister.idle();
-    const writes = fake.invoke.mock.calls.filter(([c]) => c === 'save-chats').map(([, list]) => list as { id: string; title?: string }[]);
-    expect(writes).toHaveLength(2);
-    expect(writes[1].map((c) => c.id)).toEqual(['c2', 'c1', 'older-1']);
-    expect(writes[1][0].title).toBe('abc');
+    const writes = fake.invoke.mock.calls.filter(([c]) => c === 'chats:upsert').map(([, one]) => one as { id: string; title?: string });
+    expect(writes.map((c) => c.id)).toEqual(['c1', 'c2']);
+    expect(writes[1].title).toBe('abc');
     expect(results).toEqual([true, true]);
   });
 });

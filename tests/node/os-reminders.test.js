@@ -295,3 +295,14 @@ test('Linux: other files in the unit folder are never touched', async (t) => {
   assert.deepEqual((await svc.sync()).removed, ['old1']);
   assert.deepEqual(fs.readdirSync(unitDir), ['backup.timer']);
 });
+
+test('removeAll (Delete all my data): every \\Jarvis\\reminder-* task goes and the state is emptied', async (t) => {
+  const ctx = setup(t, { items: [oneShot('a1', '30 14 3 12 *'), oneShot('b2', '0 15 3 12 *')] });
+  await ctx.svc.sync();
+  assert.equal(ctx.scheduler.tasks.size, 2);
+  const r = await ctx.svc.removeAll();
+  assert.equal(r.ok, true);
+  assert.deepEqual(r.removed.sort(), ['a1', 'b2']);
+  assert.equal(ctx.scheduler.tasks.size, 0);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(ctx.dir, 'os-reminders.json'), 'utf8')).tasks, {});
+});

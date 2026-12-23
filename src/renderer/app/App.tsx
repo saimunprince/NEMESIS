@@ -1,16 +1,9 @@
 import { Tour } from '../features/tour/Tour';
 import { CharacterSwitchFx } from '../features/character/CharacterSwitchFx';
 import { useDoubleClap } from '../hooks/useDoubleClap';
-import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { t } from '../i18n';
 import { TopBar, type PageId } from '../components/TopBar';
-import { MemoryPage } from '../features/memory/MemoryPage';
-import { SkillsPage } from '../features/skills/SkillsPage';
-import { CharacterPage } from '../features/character/CharacterPage';
-import { WorldPage } from '../features/world/WorldPage';
-import { NotesPage } from '../features/notes/NotesPage';
-import { TodosPage } from '../features/todos/TodosPage';
-import { RoutinesPage } from '../features/routines/RoutinesPage';
 import { useVisualHub } from '../features/visual/VisualHub';
 import { visualHubFor } from '../services/visual/hub';
 import { PastChatView } from '../features/history/PastChatView';
@@ -19,7 +12,6 @@ import { SettingsView } from '../features/settings/SettingsView';
 import { ipc as sharedIpc } from '../services/ipc';
 import { DesktopMenu } from '../features/presence/DesktopMenu';
 import { ProfileMenu } from '../features/profile/ProfileMenu';
-import { Explore } from '../features/explore/Explore';
 import { ThemeMenu } from '../features/theme/ThemeMenu';
 import { fillComposer } from '../features/world/ask';
 import { watchWakeName } from '../features/settings/wakeName';
@@ -30,6 +22,7 @@ import { BillingButton } from '../features/billing/BillingButton';
 import { BillingPanel } from '../features/billing/BillingPanel';
 import { AwarenessFlag, AwarenessMenu } from '../features/awareness/AwarenessMenu';
 import { useAwarenessView } from '../services/awareness';
+import { Explore } from '../features/explore/Explore';
 import { ExploreButton } from '../features/explore/ExploreButton';
 import { cameraInUse, useGesture } from '../features/visual/gesture';
 import { HistoryRail } from '../features/history/HistoryRail';
@@ -50,12 +43,11 @@ import { stopInterpreterIfAsked } from '../services/interpreter';
 import { interpText } from '../features/assist/strings';
 import { PrivacyStrip } from '../features/command/PrivacyStrip';
 import { processingPlace } from '../features/command/logic';
-import { StatusPage } from '../features/status/StatusPage';
-import { SelfPage } from '../features/self/SelfPage';
 import { getSelfState } from '../services/selfAwareness';
 import { ApprovalBanner } from '../features/approval/ApprovalBanner';
 import { useBrowserOverlay } from '../services/browser/overlay';
 import { SafeModeBanner } from '../features/status/SafeModeBanner';
+import { MemoryRecoveryBanner } from '../features/memory/MemoryRecoveryBanner';
 import { ClipboardOffer } from '../features/clipboard/ClipboardOffer';
 import { LockScreen } from '../features/facelock/LockScreen';
 import { useFaceLock } from '../features/facelock/useFaceLock';
@@ -84,6 +76,17 @@ import { useRemoteLink } from '../features/remote/useRemoteLink';
 import { useAskRelay } from '../features/area-select/useAskRelay';
 import { activityLine } from '../features/stage/Stage';
 import { onScreenWork } from '../state/coreState';
+
+// PS-06: the full pages load when first opened, not with the home screen (smaller start-up script and heap).
+const MemoryPage = lazy(() => import('../features/memory/MemoryPage').then((m) => ({ default: m.MemoryPage })));
+const SkillsPage = lazy(() => import('../features/skills/SkillsPage').then((m) => ({ default: m.SkillsPage })));
+const CharacterPage = lazy(() => import('../features/character/CharacterPage').then((m) => ({ default: m.CharacterPage })));
+const WorldPage = lazy(() => import('../features/world/WorldPage').then((m) => ({ default: m.WorldPage })));
+const NotesPage = lazy(() => import('../features/notes/NotesPage').then((m) => ({ default: m.NotesPage })));
+const TodosPage = lazy(() => import('../features/todos/TodosPage').then((m) => ({ default: m.TodosPage })));
+const RoutinesPage = lazy(() => import('../features/routines/RoutinesPage').then((m) => ({ default: m.RoutinesPage })));
+const StatusPage = lazy(() => import('../features/status/StatusPage').then((m) => ({ default: m.StatusPage })));
+const SelfPage = lazy(() => import('../features/self/SelfPage').then((m) => ({ default: m.SelfPage })));
 
 const pageStorage = (): Storage | null => {
   try {
@@ -579,6 +582,7 @@ function Shell({ account }: { account: GateAccount }) {
       {explore && <Explore ipc={ipc} conversationLive={jarvis.state.connection === 'online'} onClose={() => setExplore(false)} />}
       {page && (
         <ErrorBoundary key={page} scope={`page:${page}`} onClose={closePage}>
+          <Suspense fallback={null}>
           {page === 'world' && <WorldPage ipc={ipc} onClose={closePage} onTalk={talkToJarvis} onAsk={askJarvis} />}
           {page === 'notes' && <NotesPage ipc={ipc} fetchImpl={deps.fetchImpl} onClose={closePage} />}
           {page === 'todos' && <TodosPage ipc={ipc} fetchImpl={deps.fetchImpl} onClose={closePage} onChanged={() => void dashboard.refreshTodos()} />}
@@ -588,6 +592,7 @@ function Shell({ account }: { account: GateAccount }) {
           {page === 'status' && <StatusPage ipc={ipc} onClose={closePage} onOpenSettings={(section) => openSettings(section)} />}
           {page === 'self' && <SelfPage ipc={ipc} onClose={closePage} />}
           {page === 'character' && <CharacterPage ipc={ipc} conversationLive={jarvis.state.connection === 'online'} onClose={() => setPage(null)} />}
+          </Suspense>
         </ErrorBoundary>
       )}
       {pastOpen && (
@@ -617,6 +622,7 @@ function Shell({ account }: { account: GateAccount }) {
       {diagOpen && <VoiceDiagnostics read={jarvis.diagnostics} onClose={closeDiag} />}
       <ApprovalBanner ipc={ipc} onCount={setApprovals} />
       <SafeModeBanner ipc={ipc} onOpenStatus={() => openPage('status')} />
+      <MemoryRecoveryBanner ipc={ipc} />
       <ClipboardOffer ipc={ipc} />
     </div>
     </>

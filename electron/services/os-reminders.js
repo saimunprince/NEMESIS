@@ -457,7 +457,23 @@ function createOsReminders({
     watcher = null;
   }
 
-  return { start, stop, sync, syncSoon, supported };
+  /** "Delete all my data": stop, then remove every \\Jarvis\\reminder-* task (or Linux unit) and the state. */
+  async function removeAll() {
+    stop();
+    const result = { ok: true, removed: [], errors: [] };
+    if (!supported) return result;
+    if (running) { try { await running; } catch { /* ignore */ } }
+    let existing = [];
+    try { existing = await listTasks(); } catch (err) { return { ...result, ok: false, errors: [err?.message || String(err)] }; }
+    for (const id of existing) {
+      try { await deleteTask(id); result.removed.push(id); } catch (err) { result.errors.push(`delete ${id}: ${err?.message || err}`); }
+    }
+    saveState({ version: 1, tasks: {} });
+    result.ok = result.errors.length === 0;
+    return result;
+  }
+
+  return { start, stop, sync, syncSoon, removeAll, supported };
 }
 
 module.exports = {

@@ -994,6 +994,7 @@ export interface MemoryStatusOn {
   ok: true;
   enabled: true;
   ready: true;
+  recovery?: MemoryRecovery;
   paused: boolean;
   stats: { memories: number; candidates: number; pinned: number; sessions: number; turns: number; openIntentions: number };
   pinned: { count: number; chars: number; max: number; maxChars: number };
@@ -1046,7 +1047,26 @@ export interface MemoryOff {
   message?: string;
 }
 
-export type MemoryStatusResult = MemoryStatusOn | { ok: true; enabled: false; ready: false; reason?: string } | MemoryOff | Failure;
+export type MemoryStatusResult = MemoryStatusOn | { ok: true; enabled: false; ready: false; reason?: string; recovery?: MemoryRecovery } | MemoryOff | Failure;
+
+/** PS-03: a damaged memory file was moved aside at this start (electron/services/memory/service.js). */
+export interface MemoryRecovery {
+  at: number;
+  cause: 'corrupt' | 'open_failed';
+  movedTo: string;
+  /** The backup put in its place; null: none was usable, memory started empty. */
+  restoredFrom: string | null;
+  restoredAt: number | null;
+}
+
+export type LegalDoc = 'privacy' | 'terms' | 'eula';
+
+export interface DataEraseInfo {
+  ok: true;
+  targets: { kind: 'dir' | 'contents' | 'harness-reminders'; path: string }[];
+  token: string;
+  lastErase: { at: number; left: string[] } | null;
+}
 
 // ── Skills page (electron/main/ipc/skills-handlers.js, services/skills/library.js) ──
 
@@ -1446,6 +1466,12 @@ export interface InvokeMap extends GeoInvokeMap {
   'teach:approve': [TeachApproval, { ok: true; skill: string; recordingDeleted: boolean } | (Failure & { steps?: number[] })];
   'teach:discard': [{ id: string }, { ok: true } | Failure];
   'cloud-account:status': [undefined, AccountState | Failure];
+  /** REL-PRIVACY: open the bundled privacy policy, terms or EULA (main/ipc/privacy-handlers.js). */
+  'legal:open': [{ doc: LegalDoc }, { ok: true } | { ok: false; code?: string; message?: string }];
+  /** What "Delete all my data" removes, the word to type, and the last erase (once). */
+  'data:erase-info': [undefined, DataEraseInfo | Failure];
+  /** Asks a last time in a native dialog, then erases at the next start (the app restarts). */
+  'data:erase-all': [{ confirm: string }, { ok: true } | { ok: false; code?: string; message?: string }];
   'docindex:status': [undefined, import('../services/docIndex').DocIndexStatus | Failure];
   'docindex:set': [{ enabled?: boolean; allowRemote?: boolean }, import('../services/docIndex').DocIndexStatus | Failure];
   'docindex:add-folder': [undefined, import('../services/docIndex').DocIndexStatus | Failure];
@@ -1578,6 +1604,8 @@ export interface InvokeMap extends GeoInvokeMap {
   // Chat history (features/history)
   'load-chats': [undefined, StoredChat[] | Failure];
   'save-chats': [StoredChat[] | unknown[], Loose];
+  /** PS-02: one chat in, replaced by id or added first; main writes a moment later (chat-store.js upsert). */
+  'chats:upsert': [StoredChat, Loose];
 
   // Visual Hub (features/visual)
   'voice-beta:visual-run': [VisualRunArgs, { ok: true; run: string; route?: string } | Failure];
