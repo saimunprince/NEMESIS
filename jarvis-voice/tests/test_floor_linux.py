@@ -4,6 +4,7 @@ read-only tools (pactl / pw-dump / gdbus / loginctl), with fake command output o
 from __future__ import annotations
 
 import json
+import os
 import unittest
 from unittest import mock
 
@@ -123,6 +124,7 @@ class KeptTests(unittest.TestCase):
         floor.linux_signals(JARVIS_APP, run=run, parent=parent, clock=lambda: now[0])
         self.assertGreater(len(run.calls), asked)
 
+    @unittest.skipIf(os.name == "nt", "floor.py picks its Windows reader at import time")
     def test_read_signals_on_linux_carries_them(self):
         with mock.patch.object(hostos, "on_linux", lambda: True), \
                 mock.patch.object(floor, "_foreground", lambda pid: ("firefox", "Video", False)), \

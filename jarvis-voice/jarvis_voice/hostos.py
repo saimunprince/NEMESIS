@@ -7,6 +7,7 @@ so the tool name and the wording the model reads follow the OS here, in one plac
 from __future__ import annotations
 
 import os
+import posixpath
 import platform
 import sys
 from typing import Iterable
@@ -39,12 +40,12 @@ def desktop_reach(environ: dict[str, str] | None = None, exists=os.path.exists) 
         return {}, {}
     extra: dict[str, str] = {}
     if runtime in readable:
-        if exists(os.path.join(runtime, "pipewire-0")):
+        if exists(posixpath.join(runtime, "pipewire-0")):
             extra["PIPEWIRE_RUNTIME_DIR"] = runtime
-        if exists(os.path.join(runtime, "pulse", "native")):
-            extra["PULSE_SERVER"] = "unix:" + os.path.join(runtime, "pulse", "native")
-        if not env.get("DBUS_SESSION_BUS_ADDRESS") and exists(os.path.join(runtime, "bus")):
-            extra["DBUS_SESSION_BUS_ADDRESS"] = "unix:path=" + os.path.join(runtime, "bus")
+        if exists(posixpath.join(runtime, "pulse", "native")):
+            extra["PULSE_SERVER"] = "unix:" + posixpath.join(runtime, "pulse", "native")
+        if not env.get("DBUS_SESSION_BUS_ADDRESS") and exists(posixpath.join(runtime, "bus")):
+            extra["DBUS_SESSION_BUS_ADDRESS"] = "unix:path=" + posixpath.join(runtime, "bus")
     return extra, {"sandbox": {"filesystem": {"allowRead": readable}}}
 
 

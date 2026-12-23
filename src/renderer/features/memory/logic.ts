@@ -4,7 +4,7 @@
  * contradicted), and the service's reason codes into plain sentences.
  */
 import type { EmbeddingStatus, MemoryEvent, MemoryRow, MemorySource, MemoryStatus, RecallItem } from '../../types/ipc';
-import { t, dateFormat } from '../../i18n';
+import { t, dateFormat, localDigits } from '../../i18n';
 
 export interface MemoryView {
   id: number;
@@ -171,7 +171,7 @@ export const typeLabel = (type: string) => TYPE_LABELS[type] ?? type;
 
 export function confidenceText(c: number): string {
   const pct = Math.round(Math.max(0, Math.min(1, c)) * 100);
-  return `${pct}%`;
+  return localDigits(`${pct}%`);
 }
 
 const dateFmt = dateFormat({ day: 'numeric', month: 'short', year: 'numeric' });

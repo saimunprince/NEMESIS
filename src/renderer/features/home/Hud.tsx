@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { t } from '../../i18n';
+import { localDigits, t } from '../../i18n';
 import type { Orb } from './orbScene';
 import { hudLayout, type HudGauge } from './gauges';
 
@@ -78,7 +78,7 @@ export function Hud({ orb, gauges, tools }: Props) {
               {a.gauge.key}
             </text>
             <text className="nx-hud-val" data-none={a.gauge.value == null ? 'true' : undefined} x={a.text.x} y={a.text.y + 13} textAnchor={a.text.anchor}>
-              {a.gauge.value ?? t('hud.none')}
+              {a.gauge.value != null ? localDigits(a.gauge.value) : t('hud.none')}
             </text>
           </g>
         ))}

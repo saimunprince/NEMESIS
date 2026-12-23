@@ -162,5 +162,5 @@ test('the extension: metadata for GNOME 45 to 50, the same uuid and window title
 
 test('packaging ships the extension beside the app (resources/gnome-wallpaper)', () => {
   const yml = fs.readFileSync(path.join(ROOT, 'electron-builder.yml'), 'utf8');
-  assert.match(yml, /- from: extensions\/gnome-wallpaper\n\s+to: gnome-wallpaper/);
+  assert.match(yml, /- from: extensions\/gnome-wallpaper\r?\n\s+to: gnome-wallpaper/);
 });

@@ -45,6 +45,7 @@ stubElectron(servicesDir, {
 });
 const gnomeWallpaper = require('../../electron/platform/gnome-wallpaper');
 const { DesktopPresence } = require('../../electron/services/desktop-presence');
+const { PresenceNative } = require('../../electron/services/desktop-presence-native');
 
 const dirs = [];
 const newDir = () => {
@@ -76,6 +77,9 @@ const settle = () => new Promise((r) => setImmediate(r));
 
 test('the GNOME path is chosen where the Windows helper is not, and only where GNOME can', () => {
   const original = gnomeWallpaper.supportInfo;
+  const nativeSupported = PresenceNative.supported;
+  // As on Linux: no Windows helper, so the GNOME path is the one asked.
+  PresenceNative.supported = () => false;
   try {
     gnomeWallpaper.supportInfo = () => ({ supported: true, reason: '' });
     const yes = new DesktopPresence({ userDataDir: newDir(), loadPage: () => {} });
@@ -93,6 +97,7 @@ test('the GNOME path is chosen where the Windows helper is not, and only where G
     assert.equal(no._setPrefs({ wallpaper: true }).prefs.wallpaper, false);
   } finally {
     gnomeWallpaper.supportInfo = original;
+    PresenceNative.supported = nativeSupported;
   }
 });
 
