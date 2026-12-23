@@ -275,8 +275,8 @@ function pruneBackups(baseDir) {
  *
  * @returns {{ ok: boolean, turns?: number, memories?: number, version?: number, error?: string }}
  */
-function verifyBackup(file) {
-  const Database = loadDriver();
+function verifyBackup(file, { driver } = {}) {
+  const Database = driver || loadDriver();
   if (!Database) return { ok: false, error: 'driver' };
   let copy = null;
   try {
@@ -291,6 +291,41 @@ function verifyBackup(file) {
   } finally {
     try { if (copy) copy.close(); } catch { /* pehle hi band */ }
   }
+}
+
+/**
+ * PS-03: a memory file that fails its health check or does not open at all.
+ *
+ *   1. The file (and its -wal / -shm) is moved aside as `memory.db.damaged-<stamp>`: never deleted,
+ *      so support can still try to save what is in it.
+ *   2. The newest backup in `backups/` that really opens and passes its own check (verifyBackup)
+ *      is copied in its place.
+ *   3. No good backup: nothing is copied, and the caller starts an empty memory.
+ *
+ * The caller closes its handle first (Windows cannot rename an open file).
+ * @returns {{ ok: boolean, movedTo?: string, restoredFrom?: string|null, restoredAt?: number|null, error?: string }}
+ */
+function recoverDamagedDb(baseDir, { now = Date.now(), driver } = {}) {
+  const file = dbPath(baseDir);
+  let aside = `${file}.damaged-${stamp(now)}`;
+  if (fs.existsSync(aside)) aside = `${aside}-${process.pid}`;
+  try {
+    if (fs.existsSync(file)) fs.renameSync(file, aside);
+  } catch (err) {
+    return { ok: false, error: err.message };
+  }
+  for (const suffix of ['-wal', '-shm']) {
+    try { if (fs.existsSync(file + suffix)) fs.renameSync(file + suffix, aside + suffix); } catch { /* the main file is already aside */ }
+  }
+  for (const b of listBackups(baseDir)) {
+    const check = verifyBackup(b.file, { driver });
+    if (!check.ok) continue;
+    try {
+      fs.copyFileSync(b.file, file);
+      return { ok: true, movedTo: aside, restoredFrom: b.name, restoredAt: b.at };
+    } catch { /* try the next one */ }
+  }
+  return { ok: true, movedTo: aside, restoredFrom: null, restoredAt: null };
 }
 
 /** Kya ab backup ka waqt hai? (aakhri backup `minIntervalMs` se purana) */
@@ -313,5 +348,6 @@ module.exports = {
   pruneBackups,
   listBackups,
   verifyBackup,
+  recoverDamagedDb,
   backupDue,
 };

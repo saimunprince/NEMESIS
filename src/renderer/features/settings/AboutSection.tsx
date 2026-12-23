@@ -4,6 +4,7 @@ import { withName } from '../../i18n/name';
 import type { IpcClient } from '../../services/ipc';
 import { FeedbackGroup, type FeedbackFetch } from './FeedbackGroup';
 import { Group, SaveStatus, Section, useSaveState } from './ui';
+import { LegalLinks } from './PrivacyDataGroup';
 
 /** The app's version and the diagnostics file (settings, versions and recent logs with keys and personal paths removed). */
 export function AboutSection({ ipc, feedbackFetch, onTour }: { ipc: IpcClient; feedbackFetch?: FeedbackFetch; onTour?: () => void }) {
@@ -50,6 +51,9 @@ export function AboutSection({ ipc, feedbackFetch, onTour }: { ipc: IpcClient; f
           </button>
         </div>
         <SaveStatus state={act.state} />
+      </Group>
+      <Group title={t('privacy.legalGroup')} hint={t('privacy.legalHint')}>
+        <LegalLinks ipc={ipc} />
       </Group>
       <FeedbackGroup fetchImpl={feedbackFetch} />
     </Section>

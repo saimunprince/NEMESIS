@@ -24,7 +24,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { EventEmitter } = require('events');
 const {
-  openMemoryDb, closeMemoryDb, quickCheck, backupNow, listBackups, getDriverError, memoryDir,
+  openMemoryDb, closeMemoryDb, quickCheck, backupNow, listBackups, getDriverError, memoryDir, recoverDamagedDb,
 } = require('./db');
 const { MemoryStore, sessionKey, scopesFor, parseJson, wordOverlap, entityKindOf, validity } = require('./store');
 const { MemorySearch } = require('./search');
@@ -62,6 +62,19 @@ const isoMinute = (ts) => {
 const MAINTENANCE_EVERY_MS = 6 * HOUR;
 
 
+/**
+ * PS-03: only real damage is repaired: the health check failed, or SQLite says the file is not a
+ * database / is malformed. A locked or unreadable file (another process, antivirus, permissions), a
+ * failed upgrade step or a file from a newer version is NOT damage: moving it aside would swap the
+ * newest memories for an older backup, so those keep memory off as before.
+ */
+function looksDamaged(err) {
+  if (!err) return false;
+  if (err.code === 'MEMORY_CORRUPT' || err.code === 'SQLITE_CORRUPT' || err.code === 'SQLITE_NOTADB') return true;
+  if (err.code === 'MEMORY_SCHEMA_TOO_NEW') return false;
+  return /file is not a database|database disk image is malformed|file is encrypted or is not a database/i.test(String(err.message || ''));
+}
+
 class MemoryService extends EventEmitter {
   /**
    * @param {{
@@ -82,6 +95,11 @@ class MemoryService extends EventEmitter {
     this.ownerKey = this.ownerProvider ? '' : (opts.ownerKey || 'local');
     this.mirrorRoot = opts.mirrorRoot || null;
     this.enabled = opts.enabled !== false;
+    // Tests: a stand-in for better-sqlite3 (the real app always loads the driver itself).
+    this._driver = opts.driver || undefined;
+    /** PS-03: set when a damaged file was moved aside at start (recoveryNotice). */
+    this.recovery = null;
+    this._recovered = false;
     this.baseDir = opts.baseDir || path.join(this.rootDir, this.ownerKey || '_none');
     this._tried = false;
     this.now = opts.now || (() => Date.now());
@@ -136,6 +154,24 @@ class MemoryService extends EventEmitter {
 
   // ── zindagi ───────────────────────────────────────────────────────────────
 
+  /** Opens the file and runs the health check; a failed check closes it and throws MEMORY_CORRUPT. */
+  _openChecked() {
+    const opened = openMemoryDb(this.baseDir, { now: this.now(), driver: this._driver });
+    if (!quickCheck(opened.db)) {
+      // Kharab file par likhna kharabi barhata hai: band karo.
+      closeMemoryDb(opened.db);
+      const err = new Error('database health check failed');
+      err.code = 'MEMORY_CORRUPT';
+      throw err;
+    }
+    return opened;
+  }
+
+  /** PS-03: what happened to a damaged memory file at start, for the page's notice; null when nothing did. */
+  recoveryNotice() {
+    return this.recovery || null;
+  }
+
   /**
    * File kholta hai. KABHI throw nahi karta.
    * @param {{ enabled?: boolean }} [opts] enabled:false = support ka kill switch
@@ -151,16 +187,25 @@ class MemoryService extends EventEmitter {
       if (fs.existsSync(marker)) { this.reason = 'disabled'; return OFF('disabled'); }
     } catch { /* folder abhi nahi bana */ }
     try {
-      const opened = openMemoryDb(this.baseDir, { now: this.now() });
-      this.db = opened.db;
-      if (!quickCheck(this.db)) {
-        // Kharab file par likhna kharabi barhata hai. Band rakho; backup mojood hain.
-        closeMemoryDb(this.db);
-        this.db = null;
-        this.reason = 'corrupt';
-        this.log('error', '[Memory] database health check failed — memory is off. Backups: memory/backups');
-        return OFF('corrupt');
+      let opened;
+      try {
+        opened = this._openChecked();
+      } catch (err) {
+        // PS-03: a damaged file (health check failed, or it does not open at all) is moved aside and
+        // the newest good backup put in its place, else memory starts empty; the page is told.
+        // A missing driver or a file from a newer version is not damage: those are left alone.
+        if (looksDamaged(err) && !getDriverError() && !this._recovered) {
+          this._recovered = true;
+          const rec = recoverDamagedDb(this.baseDir, { now: this.now(), driver: this._driver });
+          if (!rec.ok) throw err;
+          this.recovery = { at: this.now(), cause: err.code === 'MEMORY_CORRUPT' ? 'corrupt' : 'open_failed', movedTo: rec.movedTo, restoredFrom: rec.restoredFrom, restoredAt: rec.restoredAt };
+          this.log('error', `[Memory] the memory file was damaged (${err.message}); it was moved to ${rec.movedTo}. ${rec.restoredFrom ? `Restored the backup ${rec.restoredFrom}.` : 'No good backup was found, so memory starts empty.'}`);
+          opened = this._openChecked();
+        } else {
+          throw err;
+        }
       }
+      this.db = opened.db;
       this.store = new MemoryStore(this.db, { now: this.now });
       this.search = new MemorySearch(this.store);
       this.context = new MemoryContext(this.store, this.search);
@@ -184,7 +229,7 @@ class MemoryService extends EventEmitter {
       return { ok: true };
     } catch (err) {
       const driver = getDriverError();
-      this.reason = err && err.code === 'MEMORY_SCHEMA_TOO_NEW' ? 'too_new' : (driver ? 'driver' : 'open_failed');
+      this.reason = err && err.code === 'MEMORY_SCHEMA_TOO_NEW' ? 'too_new' : (driver ? 'driver' : (err && err.code === 'MEMORY_CORRUPT' ? 'corrupt' : 'open_failed'));
       this.log('error', `[Memory] could not start (${this.reason}): ${err.message}`);
       return OFF(this.reason);
     }
@@ -223,6 +268,9 @@ class MemoryService extends EventEmitter {
     this.ownerKey = next;
     this.baseDir = path.join(this.rootDir, next || '_none');
     this._tried = false;
+    // PS-03: each account's file gets its own one repair try; a notice belongs to the file it was about.
+    this._recovered = false;
+    this.recovery = null;
     this.reason = 'not_started';
     this._rememberCount.clear();
     this._followUpCount.clear();
@@ -364,7 +412,7 @@ class MemoryService extends EventEmitter {
   }
 
   status() {
-    if (!this.ensure()) return { ok: true, enabled: false, ready: false, reason: this.reason };
+    if (!this.ensure()) return { ok: true, enabled: false, ready: false, reason: this.reason, ...(this.recovery ? { recovery: this.recovery } : null) };
     const monthStart = this._monthStart();
     const backups = listBackups(this.baseDir);
     return {
@@ -396,6 +444,8 @@ class MemoryService extends EventEmitter {
       // Meaning search: { enabled, state: off|ready|indexing|down|model_missing, model, indexed, total, lastError, ... }
       embeddings: this.embeddingStatus(),
       folder: memoryDir(this.baseDir),
+      // PS-03: a damaged file was set aside at this start (the page shows a notice once).
+      ...(this.recovery ? { recovery: this.recovery } : null),
     };
   }
 

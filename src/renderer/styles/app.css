@@ -6929,3 +6929,19 @@ html:lang(bn) * {
   font-size: 11px;
 }
 
+
+/* Settings > Account, "Delete all my data" (PrivacyDataGroup.tsx). */
+.nx-erase {
+  display: grid;
+  gap: 8px;
+  margin-top: 8px;
+  padding: 12px;
+  border: 1px solid rgba(var(--nx-err-rgb), 0.35);
+  border-radius: 8px;
+}
+.nx-erase-list {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 0.85em;
+  overflow-wrap: anywhere;
+}

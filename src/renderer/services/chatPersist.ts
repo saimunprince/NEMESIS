@@ -2,9 +2,10 @@
  * Chats typed or spoken in this interface go into the app's chat file (userData/chats.json), so
  * they show under "Earlier" after a restart.
  *
- * Read-modify-write, carefully: the file is read again before every write, the one chat is put in
- * (replaced by id, or added at the top), and the rest goes back untouched. If the file cannot be
- * read, nothing is written — an unreadable file is never replaced by a short list.
+ * PS-02: each save sends ONE chat (`chats:upsert`). The main process keeps the list, puts the chat
+ * in (replaced by id with its other fields kept, or added first), applies the size limit (older
+ * chats go to an archive file, never deleted) and writes a moment later. The page no longer reads
+ * the whole file back and sends the whole list on every turn.
  */
 import type { IpcClient } from './ipc';
 import type { StoredChat, StoredMessage } from '../types/ipc';
@@ -32,25 +33,11 @@ export function mergeStoredChat(existing: readonly unknown[], chat: StoredChat):
 
 export type PersistResult = { ok: true; skipped?: boolean } | { ok: false; text: string };
 
-/**
- * Write one chat into the file. Never throws; refuses when the file cannot be read.
- * `alsoKeep`: chats this page wrote earlier. The main process writes in the background, so a read
- * right after a write can still see the older file; putting them in again means none gets lost.
- */
-export async function persistChat(ipc: IpcClient, chat: Chat, alsoKeep: readonly StoredChat[] = []): Promise<PersistResult & { stored?: StoredChat }> {
+/** Write one chat into the file. Never throws. */
+export async function persistChat(ipc: IpcClient, chat: Chat): Promise<PersistResult & { stored?: StoredChat }> {
   const stored = toStoredChat(chat);
   if (!stored) return { ok: true, skipped: true };
-  const res = await ipc.invoke('load-chats');
-  let existing: unknown[];
-  if (Array.isArray(res)) existing = res;
-  // No file yet: load-chats answers null, which the IPC client reports as `empty`.
-  else if (res && (res as { code?: string }).code === 'empty') existing = [];
-  else return { ok: false, text: 'The chat file could not be read, so this chat was not saved to it.' };
-  let merged = existing;
-  for (const kept of alsoKeep) if (kept.id !== stored.id) merged = mergeStoredChat(merged, kept);
-  merged = mergeStoredChat(merged, stored);
-  if (merged.length < existing.length) return { ok: false, text: 'Saving would have dropped chats, so nothing was written.' };
-  const saved = await ipc.invoke('save-chats', merged);
+  const saved = await ipc.invoke('chats:upsert', stored);
   if (!saved || (saved as { ok?: boolean }).ok === false || (saved as { success?: boolean }).success === false) {
     return { ok: false, text: (saved as { message?: string })?.message || 'The chat file could not be written.' };
   }
@@ -63,16 +50,13 @@ export async function persistChat(ipc: IpcClient, chat: Chat, alsoKeep: readonly
  */
 export function createChatPersister(ipc: IpcClient, onResult: (result: PersistResult) => void = () => {}) {
   const waiting = new Map<string, Chat>();
-  const written = new Map<string, StoredChat>();
   let running: Promise<void> | null = null;
 
   const drain = async () => {
     while (waiting.size) {
       const [id, chat] = waiting.entries().next().value as [string, Chat];
       waiting.delete(id);
-      const result = await persistChat(ipc, chat, [...written.values()]);
-      if (result.ok && result.stored) written.set(id, result.stored);
-      onResult(result);
+      onResult(await persistChat(ipc, chat));
     }
     running = null;
   };

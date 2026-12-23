@@ -90,11 +90,23 @@ const RES_ROOT = app.isPackaged ? process.resourcesPath : REPO_ROOT;
 try {
   const target = path.join(app.getPath('appData'), USER_DATA_NAME);
   // One-time move from the pre-rename profile ("axe") so keys and settings entered there survive.
-  const legacy = path.join(app.getPath('appData'), 'axe');
-  if (USER_DATA_NAME === 'jarvis' && !fs.existsSync(target) && fs.existsSync(legacy)) {
-    try { fs.cpSync(legacy, target, { recursive: true }); } catch (err) { console.warn('[Main] profile copy failed:', err?.message || err); }
+  // INS-04: the old folder is removed only after the copy is verified (main/bootstrap/legacy-profile.js).
+  if (USER_DATA_NAME === 'jarvis') {
+    try { require('./main/bootstrap/legacy-profile').migrateLegacyProfile({ appDataDir: app.getPath('appData'), targetName: USER_DATA_NAME }); } catch (err) { console.warn('[Main] profile move failed:', err?.message || err); }
   }
   app.setPath('userData', target);
+  // "Delete all my data" (services/data-wipe.js): the request left a marker and restarted the app;
+  // the wipe runs here, before any service or log opens a file. A test profile (AXE_PROFILE) wipes
+  // only its own folder, never the shared Documents / appData folders.
+  try {
+    const real = USER_DATA_NAME === 'jarvis';
+    require('./services/data-wipe').runPendingWipe({
+      userDataDir: target,
+      appDataDir: real ? app.getPath('appData') : '',
+      documentsDir: real ? app.getPath('documents') : '',
+      homeDir: real ? app.getPath('home') : '',
+    });
+  } catch (err) { console.warn('[Main] data erase failed:', err?.message || err); }
 } catch (err) {
   console.warn('[Main] Could not pin userData directory:', err?.message || err);
 }
@@ -1046,6 +1058,14 @@ function registerMainHandlers() {
     try { chatFeed.feed(typeof chats === 'string' ? JSON.parse(chats) : chats); } catch { /* memory never fails a save */ }
     return OK;
   });
+  // PS-02: one chat per turn. The store keeps the list and writes a moment later (chat-store.js upsert).
+  handle('chats:upsert', async (chat) => {
+    if (!chat || typeof chat !== 'object' || Array.isArray(chat)) return { success: false, error: 'bad_chats' };
+    const saved = await services.chatStore.upsert(chat);
+    if (saved === false) return { success: false, error: 'write_failed' };
+    try { chatFeed.feed([chat]); } catch { /* memory never fails a save */ }
+    return OK;
+  });
   handle('get-wake-word-enabled', () => Boolean(wakeSettings().enabled));
   handle('set-wake-word-enabled', (v) => {
     const enabled = Boolean(typeof v === 'object' ? v?.enabled : v);
@@ -1279,6 +1299,43 @@ function registerMainHandlers() {
       if (services.localData) await services.account.uploadLocal({ notes: services.localData.rows('notes'), tasks: services.localData.rows('tasks') });
     }
     return afterAccountChange(result);
+  });
+
+  // REL-PRIVACY: the bundled privacy policy / terms / EULA, and "Delete all my data" (main/ipc/privacy-handlers.js).
+  require('./main/ipc/privacy-handlers').registerPrivacyHandlers({
+    handle,
+    legalDir: app.isPackaged ? path.join(process.resourcesPath, 'legal') : path.join(REPO_ROOT, 'site', 'legal'),
+    openPath: (p) => shell.openPath(p),
+    dirs: () => {
+      const real = USER_DATA_NAME === 'jarvis';
+      return { userDataDir: USER_DATA, appDataDir: real ? app.getPath('appData') : '', documentsDir: real ? app.getPath('documents') : '', homeDir: real ? app.getPath('home') : '' };
+    },
+    isLocked: () => Boolean(services.faceLock?.isLocked?.()),
+    peopleGate: () => require('./services/identity/ipc-gate').mayRun({ getService: () => services.identity, action: 'manage_people', name: 'data:erase-all' }),
+    confirmNative: async () => {
+      if (SMOKE) return false;
+      const parent = mainWindow && !mainWindow.isDestroyed() ? mainWindow : undefined;
+      const { response } = await dialog.showMessageBox(parent, {
+        type: 'warning',
+        buttons: ['Cancel', 'Delete everything'],
+        defaultId: 0,
+        cancelId: 0,
+        noLink: true,
+        title: named(APP_NAME),
+        message: 'Delete all your data on this PC?',
+        detail: named('Chats, memory and its backups, saved keys, people, reminders, logs, settings and the Jarvis Data folder in Documents are deleted, and Jarvis restarts as new. This cannot be undone. Data in your online account is not deleted here.'),
+      });
+      return response === 1;
+    },
+    beforeErase: async () => {
+      try { await services.osReminders?.removeAll?.(); } catch { /* the uninstaller and expiry still cover them */ }
+      try { if (services.launchAtLogin?.getState?.()?.enabled) services.launchAtLogin.setEnabled(false); } catch { /* ignore */ }
+      try { services.chatStore?.forget?.(); } catch { /* ignore */ }
+      try { await services.billing?.releaseDevice?.(); } catch { /* ignore */ }
+      try { services.phone?.stop(); } catch { /* ignore */ }
+      try { await services.account?.signOut?.(); } catch { /* ignore */ }
+    },
+    restart: () => { if (!SMOKE) { app.relaunch(); app.quit(); } },
   });
 
   // commerce / growth (none)
