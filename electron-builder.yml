@@ -61,7 +61,13 @@ extraResources:
     # Linux: a venv's bin/python links to the build machine's interpreter; the app makes its own
     # (python-runtime.js standInVenv), so the dead links are left out.
     # Not shipped until the owner decides (MULTI_USER_IDENTITY_PLAN.md section 10, decisions 2 and 6; LIC-16 to LIC-22): the People speaker and meeting models. Once decided, delete the "!models/offline/..." entry of each model that may ship.
-    filter: ["**/*", "!venv/bin/python*", "!models/offline/speaker/**", "!models/offline/sherpa-onnx-pyannote-segmentation-3-0/**"]
+    # Licences (tools/package-rules.js has the reason for each; tests/node/licence-packaging.test.js keeps the two equal):
+    # Anthropic's Claude Code CLI (fetched on the user's yes), sherpa-onnx with GPL espeak-ng and every offline model
+    # (the offline speech pack, on demand), and PyAV's GPL x264 / x265 DLLs (stand-ins come from the overlay below).
+    filter: ["**/*", "!venv/bin/python*", "!models/offline/speaker/**", "!models/offline/sherpa-onnx-pyannote-segmentation-3-0/**", "!venv/**/claude_agent_sdk/_bundled/**", "!venv/**/sherpa_onnx/**", "!venv/**/sherpa_onnx-*.dist-info/**", "!venv/**/sherpa_onnx_core-*.dist-info/**", "!venv/**/sherpa-onnx*", "!venv/Scripts/onnxruntime.dll", "!venv/**/av.libs/libx26[45]-*.dll", "!models/**"]
+  # Stand-ins for the x264 / x265 DLLs left out above (tools/stage-licences.js; empty off Windows).
+  - from: release/stage/voice-runtime-overlay
+    to: voice-runtime
   - from: computer-runtime
     to: computer-runtime
     # Linux: a venv's bin/python links to the build machine's interpreter; the app makes its own
@@ -71,12 +77,17 @@ extraResources:
     to: wake-runtime
     # Linux: a venv's bin/python links to the build machine's interpreter; the app makes its own
     # (python-runtime.js standInVenv), so the dead links are left out.
-    filter: ["**/*", "!venv/bin/python*"]
+    # The GPL FLAC programs inside SpeechRecognition serve only its Google recognizer, which the app no longer uses.
+    filter: ["**/*", "!venv/bin/python*", "!venv/**/speech_recognition/flac-*"]
   - from: release/stage/python-runtime
     to: python-runtime
-  # Licence notices that must travel with the product (LIC-FREEFALL; the full collection step is
-  # LIC-03, still open): resources/licenses/. tests/node/licence-notices-shipped.test.js checks it.
+  # Licence notices that must travel with the product (LIC-FREEFALL; the full collection step, LIC-03,
+  # is the generated file below): resources/licenses/. tests/node/licence-notices-shipped.test.js checks it.
   - from: licenses
+    to: licenses
+  # The generated notices for every shipped package (tools/gen-notices.js, run by prepare-dist):
+  # resources/licenses/THIRD_PARTY_NOTICES.txt. tools/check-package.js fails a package without it.
+  - from: release/stage/licenses
     to: licenses
 win:
   target:

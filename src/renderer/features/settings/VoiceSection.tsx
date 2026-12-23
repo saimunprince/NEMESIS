@@ -17,6 +17,7 @@ import { FollowUpsGroup } from '../proactive/FollowUpsGroup';
 import { SpeechControls } from './SpeechControls';
 import { MeetingNotesGroup, SpeechLanguagesGroup } from './SpeechLanguages';
 import { LaneSettings } from '../lane/LaneSettings';
+import { AddonCard } from './AddonCard';
 
 interface Props {
   ipc: IpcClient;
@@ -156,6 +157,9 @@ export function VoiceSection({ ipc, voice, conversationLive, speakReplies, onSpe
           <SaveStatus state={save.state} />
         </Group>
       )}
+      {/* Offline speech is not in the installer (licence): downloaded here when the user agrees. */}
+      <AddonCard ipc={ipc} id="offline-speech" />
+      <AddonCard ipc={ipc} id="offline-ears-small" />
       {/* More speech languages (B8) and meeting notes (B7). */}
       <SpeechLanguagesGroup voice={voice} conversationLive={conversationLive} />
       <MeetingNotesGroup ipc={ipc} />

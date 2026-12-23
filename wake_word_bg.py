@@ -9,13 +9,18 @@ Usage: wake_word_bg.py [--name "Ayesha"] [--models-dir DIR] [--extra-site DIR]
 --name        is the name the user gave their character (onboarding's "Their name"
               step). It arrives on argv so this script needs no settings file of its
               own; main.js restarts the process when the name changes.
---models-dir  the offline speech models folder (voice-runtime/models/offline). When
+--models-dir  the offline speech models folder (the offline speech pack in the app's
+              data folder; voice-runtime/models/offline in a development tree). When
               the keyword-spotting model is in it and sherpa-onnx can be imported,
               the wake word runs fully offline.
---extra-site  a site-packages folder appended to sys.path (main.js passes the wake
-              runtime's, which has PyAudio and SpeechRecognition, when this script
-              runs on the voice runtime's Python, which has sherpa-onnx).
---mode        auto (default): offline when possible, else the online path.
+--extra-site  site-packages folders appended to sys.path, separated by os.pathsep
+              (main.js passes the offline speech pack's, which has sherpa-onnx, and
+              the wake runtime's, which has PyAudio).
+--mode        auto (default) or offline: offline, and an error when the offline model
+              cannot start. online: SpeechRecognition's Google recognizer; only on an
+              explicit request (development), never chosen by itself and never passed
+              by the app (licence clean-up: the library's built-in key is for testing,
+              and its FLAC programs are GPL and are not in the installer).
               The JARVIS_WAKE_MODE environment variable does the same.
 --parent-pid  the app's process id. When that process is gone (crash, Task Manager)
               this listener closes the microphone and exits, so it never stays behind
@@ -690,16 +695,15 @@ def choose_mode(argv, environ) -> tuple:
     problem = offline_problem(_arg(argv, "--models-dir") or environ.get("JARVIS_OFFLINE_MODELS", ""))
     if problem is None:
         return "offline", "offline model ready"
-    if wanted == "offline":
-        return "offline", problem  # asked for offline: fail loudly rather than go online
-    return "online", problem
+    # auto and offline alike: fail loudly rather than go online by itself (licence clean-up).
+    return "offline", problem
 
 
 def main(argv) -> None:
-    extra = _arg(argv, "--extra-site")
-    if extra and os.path.isdir(extra) and extra not in sys.path:
-        # Appended, not prepended: the running venv's own packages win.
-        sys.path.append(extra)
+    for extra in (_arg(argv, "--extra-site") or "").split(os.pathsep):
+        if extra and os.path.isdir(extra) and extra not in sys.path:
+            # Appended, not prepended: the running venv's own packages win.
+            sys.path.append(extra)
     watch_parent(_parent_pid(argv, os.environ))
     mode, reason = choose_mode(argv, os.environ)
     models_dir = _arg(argv, "--models-dir") or os.environ.get("JARVIS_OFFLINE_MODELS", "")

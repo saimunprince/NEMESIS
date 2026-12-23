@@ -46,8 +46,11 @@ test('main.js restarts the wake listener when Local-only is switched', () => {
   assert.match(src, /require\('\.\/services\/local-only'\)\.onChange\(\(\) => \{\n\s+if \(quitting \|\| safeMode \|\| !wakeSettings\(\)\.enabled \|\| wake\.gaveUp\) return;\n\s+if \(wake\.child \|\| wake\.timer \|\| wake\.localOnlyPaused\) \{ wake\.restarts = 0; startWakeWord\(\); \}/);
 });
 
-test('wake_word_bg.py: --mode offline never goes online (the rule main.js relies on)', () => {
+test('wake_word_bg.py: only an explicit --mode online goes online; offline and auto never do (the rule main.js relies on)', () => {
   const py = fs.readFileSync(path.join(__dirname, '..', '..', 'wake_word_bg.py'), 'utf8').replace(/\r\n/g, '\n');
   assert.match(py, /wanted = \(_arg\(argv, "--mode"\) or environ\.get\("JARVIS_WAKE_MODE"\) or "auto"\)/, 'the argument wins over the environment');
-  assert.match(py, /if wanted == "offline":\n\s+return "offline", problem/);
+  const body = py.slice(py.indexOf('def choose_mode('), py.indexOf('\ndef main('));
+  assert.match(body, /if wanted == "online":\n\s+return "online", "online mode requested"/);
+  assert.equal((body.match(/return "online"/g) || []).length, 1, 'no other way to online');
+  assert.match(body, /return "offline", problem\n/);
 });

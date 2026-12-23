@@ -18,12 +18,12 @@ describe('ready-made characters in the interface language', () => {
 
   it('English shows the stored words; Bangla shows the translation; the data is not changed', () => {
     const gf = byId('female_girlfriend');
-    expect(taglineText(gf)).toBe('Flirty, teasing & romantic');
+    expect(taglineText(gf)).toBe('Sweet on you, quick to tease');
     setLanguage('bn');
     expect(taglineText(gf)).toBe(PRESET_BN['char.tagline.female_girlfriend']);
-    expect(tagText(gf, 'Romantic')).toBe(PRESET_BN['char.tag.Romantic']);
+    expect(tagText(gf, 'Teasing')).toBe(PRESET_BN['char.tag.Teasing']);
     expect(taglineText(byId(COMPANION_ID))).toBe(PRESET_BN['char.tagline.female_soulmate']);
-    expect(gf.tagline).toBe('Flirty, teasing & romantic');
+    expect(gf.tagline).toBe('Sweet on you, quick to tease');
   });
 
   it("a user's own character keeps its own words", () => {

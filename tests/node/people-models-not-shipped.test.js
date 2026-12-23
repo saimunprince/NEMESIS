@@ -43,10 +43,15 @@ test('every file the fetch tool can put there for People is covered by an exclus
   }
 });
 
-test('the exclusions do not take a default offline model out of the installer', () => {
+test('no offline model ships in the installer: the default set comes with the offline speech pack', () => {
+  // Licence clean-up (23 Dec 2026, docs/qa/LICENSE_AND_DISTRIBUTION_AUDIT.md): the voices' data
+  // terms (Lessac research-only, Mimic 3 CC-BY-SA with GPL espeak-ng data) and sherpa-onnx's GPL
+  // espeak-ng code keep every model out of the installer. The app downloads them on request.
+  assert.ok(filter.includes('!models/**'), 'the whole models folder is left out');
   const shipped = MODELS.flatMap((model) => Object.keys(model.files));
   assert.ok(shipped.length > 0, 'the default set lists its files');
-  for (const file of shipped) {
-    assert.ok(!excluded(`models/offline/${file}`), `a default model must still ship: models/offline/${file}`);
+  for (const model of MODELS) {
+    assert.ok(['offline-speech', 'offline-ears-small'].includes(model.pack), `${model.name} belongs to a downloadable pack`);
+    assert.ok(model.licence && model.licence.name && model.licence.spdx, `${model.name} carries its licence for the consent card`);
   }
 });

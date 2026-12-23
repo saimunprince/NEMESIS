@@ -765,6 +765,9 @@ class VoiceBetaManager {
       } catch { /* off */ }
       // The work desk gets memory_remember / memory_recall / memory_forget only when there is a memory store.
       if (this._memory) env.JARVIS_VOICE_MEMORY = '1';
+      // Add-ons the installer does not carry (services/addons): the brain's Claude Code CLI first on PATH,
+      // the offline speech pack's packages and models. Without them the engine uses its own defaults.
+      try { if (this._addons) Object.assign(env, this._addons.engineEnv(env)); } catch (err) { console.warn('[VoiceBeta] add-ons:', err?.message || err); }
       // People: the rules stage the engine starts in (off | log | enforce), so it never runs open
       // while they are on here; the stage is pushed again once it is ready (voice-07).
       env.JARVIS_IDENTITY_GATE = this.identityStartStage();
@@ -1121,6 +1124,21 @@ class VoiceBetaManager {
   _cancelIdleStop() {
     if (this._idleTimer) clearTimeout(this._idleTimer);
     this._idleTimer = null;
+  }
+
+  /** The add-ons service (services/addons): where the brain CLI and the offline speech pack are. */
+  setAddons(addons) { this._addons = addons || null; }
+
+  /**
+   * An add-on was installed or removed: the engine reads where they are when it starts, so an idle
+   * engine is stopped (the next conversation or task starts it again); a busy one keeps running
+   * and picks the change up at its next start.
+   */
+  addonsChanged() {
+    if (!this.child) return { restarted: false };
+    if (this._classicLive || this._session || this._workTasks.size > 0 || this._visualRuns.size > 0 || this._worldRuns.size > 0 || this._soulRuns.size > 0) return { restarted: false };
+    this.stop();
+    return { restarted: true };
   }
 
   /** Engine band. */

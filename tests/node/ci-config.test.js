@@ -359,6 +359,9 @@ function fakeBuild(dir, { asar = [], extra = [] } = {}) {
     fs.mkdirSync(path.dirname(path.join(res, f)), { recursive: true });
     fs.writeFileSync(path.join(res, f), '');
   }
+  // The generated third-party notices (tools/gen-notices.js via prepare-dist); check-package fails without them.
+  fs.mkdirSync(path.join(res, 'licenses'), { recursive: true });
+  fs.writeFileSync(path.join(res, 'licenses', 'THIRD_PARTY_NOTICES.txt'), 'THIRD-PARTY NOTICES\n');
 }
 
 test('check-package: a clean build passes; dev dependencies, dev files and dev tools in a runtime fail', () => {

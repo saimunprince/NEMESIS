@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { english, setLanguage, t } from '../../i18n';
 import { bangla } from '../../i18n';
@@ -7,39 +7,13 @@ import { createIpcClient } from '../../services/ipc';
 import { fakeBridge } from '../../test/fakes';
 import { Explore, tx } from './Explore';
 import { ExploreButton } from './ExploreButton';
-import { CHAPTERS, EXPLORE_STEPS, chapterStart, clipUrl, readingMs, voiceFor } from './script';
-import type { ClipPlayer } from './narrator';
+import { CHAPTERS, EXPLORE_STEPS, chapterStart, readingMs } from './script';
 
-/** A stand-in for the audio: records what was asked and lets a test end or fail the line. */
-function fakePlayer() {
-  const calls = { played: [] as string[], paused: 0, stopped: 0, end: () => {}, fail: () => {} };
-  const player: ClipPlayer = {
-    play(src, onEnd, onFail) {
-      calls.played.push(src);
-      calls.end = onEnd;
-      calls.fail = onFail;
-    },
-    pause() {
-      calls.paused += 1;
-    },
-    resume(onEnd, onFail) {
-      calls.end = onEnd;
-      calls.fail = onFail;
-      return calls.paused > 0;
-    },
-    stop() {
-      calls.stopped += 1;
-    },
-  };
-  return { player, calls };
-}
-
-function setup(options: { characterId?: string; autoPlay?: boolean; conversationLive?: boolean } = {}) {
+function setup(options: { characterId?: string; autoPlay?: boolean } = {}) {
   const fake = fakeBridge({ 'voice-beta:get-config': { ok: true, characterId: options.characterId ?? 'male_jarvis' } });
-  const audio = fakePlayer();
   const onClose = vi.fn();
-  render(<Explore ipc={createIpcClient(fake.bridge)} onClose={onClose} autoPlay={options.autoPlay ?? false} conversationLive={options.conversationLive} player={audio.player} />);
-  return { onClose, ...audio };
+  render(<Explore ipc={createIpcClient(fake.bridge)} onClose={onClose} autoPlay={options.autoPlay ?? false} />);
+  return { onClose };
 }
 
 const heading = (id: string, vars?: Record<string, string>) => screen.findByRole('heading', { name: tx(`explore.s.${id}.t`, vars) }, { timeout: 3000 });
@@ -91,48 +65,23 @@ describe('the Explore tour', () => {
     expect(onClose).toHaveBeenCalledTimes(2);
   });
 
-  it('speaks a stop in the character voice, then moves on by itself; Pause holds it', async () => {
-    const user = userEvent.setup();
-    const { calls } = setup({ autoPlay: true });
-    await waitFor(() => expect(calls.played).toEqual([clipUrl('male_jarvis', 'intro')]));
-    await user.click(button(tx('explore.pause')));
-    expect(calls.paused).toBe(1);
-    await user.click(button(tx('explore.play')));
-    // The held line carries on: it is not started again.
-    expect(calls.played).toHaveLength(1);
-    calls.end();
-    await heading('talk');
-    await waitFor(() => expect(calls.played).toEqual([clipUrl('male_jarvis', 'intro'), clipUrl('male_jarvis', 'talk')]));
-  });
-
-  it('falls back to text when the line cannot be played, and says so', async () => {
-    const { calls } = setup({ autoPlay: true });
-    await waitFor(() => expect(calls.played).toHaveLength(1));
-    calls.fail();
-    expect(await screen.findByText(tx('explore.textOnly.failed'))).toBeTruthy();
-    expect(screen.queryByRole('button', { name: tx('explore.voiceOn') })).toBeNull();
-  });
-
-  it('stays silent for a character with no recorded lines, in Bangla, and during a conversation', async () => {
-    const companion = setup({ characterId: 'female_soulmate', autoPlay: true });
-    expect(await screen.findByText(tx('explore.textOnly.character'))).toBeTruthy();
-    expect(companion.calls.played).toEqual([]);
-    expect(voiceFor('male_jarvis', 'en', false)).toBe('ok');
-    expect(voiceFor('male_jarvis', 'bn', false)).toBe('language');
-    expect(voiceFor('male_jarvis', 'en', true)).toBe('live');
-    expect(voiceFor('male_custom', 'en', false)).toBe('character');
-    expect(voiceFor(null, 'en', false)).toBe('character');
-  });
-
-  it('the Voice switch silences the lines', async () => {
-    const user = userEvent.setup();
-    const { calls } = setup({ autoPlay: true });
-    await waitFor(() => expect(calls.played).toHaveLength(1));
-    await user.click(button(tx('explore.voiceOn')));
-    expect(button(tx('explore.voiceOff')).getAttribute('aria-pressed')).toBe('false');
-    await user.click(button(t('tour.next')));
-    await heading('talk');
-    expect(calls.played).toHaveLength(1);
+  it('is read as text: no recording is played, it moves on by itself after reading time, and Pause holds it', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const played = vi.spyOn(globalThis.HTMLMediaElement.prototype, 'play');
+      setup({ autoPlay: true });
+      await heading('intro', { name: 'Jarvis' });
+      expect(document.querySelector('audio')).toBeNull();
+      expect(screen.queryByRole('button', { name: tx('explore.voiceOn') })).toBeNull();
+      await vi.advanceTimersByTimeAsync(12_500);
+      await heading('talk');
+      fireEvent.click(button(tx('explore.pause')));
+      await vi.advanceTimersByTimeAsync(13_000);
+      expect(screen.getByRole('heading', { name: tx('explore.s.talk.t') })).toBeTruthy();
+      expect(played).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 
@@ -158,8 +107,7 @@ describe('the Explore script', () => {
   // Runs once the strings are in the tables: no stop may show a bare key, in either language.
   it.runIf('explore.button' in english)('has every string in English and Bangla', () => {
     const keys = [
-      ...['button', 'buttonHint', 'label', 'chapters', 'chapterN', 'skip', 'pause', 'play', 'voiceOn', 'voiceOff', 's.intro.tNoName'],
-      ...['character', 'language', 'live', 'failed'].map((r) => `textOnly.${r}`),
+      ...['button', 'buttonHint', 'label', 'chapters', 'chapterN', 'skip', 'pause', 'play', 's.intro.tNoName'],
       ...CHAPTERS.map((c) => `ch.${c}`),
       ...EXPLORE_STEPS.flatMap((s) => [`s.${s.id}.t`, `s.${s.id}.b`]),
     ].map((k) => `explore.${k}`);

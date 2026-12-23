@@ -1,13 +1,12 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { language, t } from '../../i18n';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { t } from '../../i18n';
 import type { MessageKey } from '../../i18n';
 import type { IpcClient } from '../../services/ipc';
 import type { CharacterPayload } from '../../types/ipc';
 import { currentCharacter } from '../../services/persona';
 import { reducedMotion } from '../../services/motion';
 import { cardPlace, spotBox } from '../tour/Tour';
-import { CHAPTERS, EXPLORE_STEPS, chapterStart, clipUrl, readingMs, voiceFor, type ExploreStep } from './script';
-import { createClipPlayer, type ClipPlayer } from './narrator';
+import { CHAPTERS, EXPLORE_STEPS, chapterStart, readingMs, type ExploreStep } from './script';
 import { useFocusRescue } from '../../components/focusTrap';
 import '../../styles/explore.css';
 
@@ -18,41 +17,29 @@ type Box = { top: number; left: number; width: number; height: number };
 
 const PAD = 8;
 const CARD_W = 340;
-/** A breath between a spoken line and the next stop. */
-const GAP_MS = 900;
 
 export interface ExploreProps {
   ipc: IpcClient;
   onClose: () => void;
-  /** A voice conversation is open: the tour stays silent so it does not talk over it. */
-  conversationLive?: boolean;
   steps?: readonly ExploreStep[];
   /** Move on by itself after each stop. Off by default when the user asked for less motion. */
   autoPlay?: boolean;
-  /** Tests hand in a stand-in. */
-  player?: ClipPlayer;
 }
 
 /**
- * Explore: a tour of the whole interface in six chapters, told by the chosen character. Each stop
- * rings a real control. It moves on by itself (Pause holds it), and Back, Next, the chapter
+ * Explore: a tour of the whole interface in six chapters, in the chosen character's name, read as
+ * text. Each stop rings a real control. It moves on by itself (Pause holds it), and Back, Next, the chapter
  * buttons, the arrow keys and Escape all work at any time.
  */
-export function Explore({ ipc, onClose, conversationLive = false, steps = EXPLORE_STEPS, autoPlay, player }: ExploreProps) {
+export function Explore({ ipc, onClose, steps = EXPLORE_STEPS, autoPlay }: ExploreProps) {
   const [at, setAt] = useState(0);
   const [paused, setPaused] = useState(() => !(autoPlay ?? !reducedMotion()));
   const [who, setWho] = useState<CharacterPayload | null>(null);
-  const [sound, setSound] = useState(true);
-  const [failed, setFailed] = useState(false);
   const [box, setBox] = useState<Box | null>(null);
   const [cardHeight, setCardHeight] = useState(240);
   const shell = useRef<HTMLDivElement>(null);
   const card = useRef<HTMLDivElement>(null);
   const nextButton = useRef<HTMLButtonElement>(null);
-  const clips = useMemo(() => player ?? createClipPlayer(), [player]);
-  // Where a held line belongs, and which stop's line has already been said.
-  const heldAt = useRef(-1);
-  const saidAt = useRef(-1);
 
   const step = steps[at];
   const last = at === steps.length - 1;
@@ -70,54 +57,21 @@ export function Explore({ ipc, onClose, conversationLive = false, steps = EXPLOR
     };
   }, [ipc]);
 
-  const reason = failed ? 'failed' : voiceFor(who?.id ?? null, language(), conversationLive);
-  const speak = reason === 'ok' && sound && Boolean(step.clip);
-
-  // One stop: say its line (or leave time to read it), then move on.
+  // One stop: leave time to read it, then move on.
   useEffect(() => {
     if (!who || paused) return undefined;
-    let live = true;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const after = (ms: number) => {
-      timer = setTimeout(() => {
-        if (live && at < steps.length - 1) setAt(at + 1);
-      }, ms);
-    };
-    const onEnd = () => {
-      saidAt.current = at;
-      if (live) after(GAP_MS);
-    };
-    const onFail = () => {
-      if (live) setFailed(true);
-    };
-    if (!speak) {
-      clips.stop();
-      after(readingMs(`${title} ${body}`));
-    } else if (saidAt.current === at) after(GAP_MS);
-    else if (!(heldAt.current === at && clips.resume(onEnd, onFail))) clips.play(clipUrl(who.id, step.clip!), onEnd, onFail);
-    heldAt.current = -1;
-    return () => {
-      live = false;
-      clearTimeout(timer);
-    };
-  }, [at, paused, speak, who, clips, steps.length, step.clip, title, body]);
-
-  useEffect(() => () => clips.stop(), [clips]);
+    const timer = setTimeout(() => {
+      if (at < steps.length - 1) setAt(at + 1);
+    }, readingMs(`${title} ${body}`));
+    return () => clearTimeout(timer);
+  }, [at, paused, who, steps.length, title, body]);
 
   const go = (to: number) => {
     const next = Math.min(steps.length - 1, Math.max(0, to));
     if (next === at) return;
-    clips.stop();
-    saidAt.current = -1;
     setAt(next);
   };
-  const togglePause = () => {
-    if (!paused) {
-      clips.pause();
-      heldAt.current = at;
-    }
-    setPaused(!paused);
-  };
+  const togglePause = () => setPaused(!paused);
 
   // Ring the control this stop is about; no such control on screen = the card sits in the middle.
   useLayoutEffect(() => {
@@ -130,7 +84,7 @@ export function Explore({ ipc, onClose, conversationLive = false, steps = EXPLOR
     measure();
     window.addEventListener('resize', measure);
     return () => window.removeEventListener('resize', measure);
-  }, [step, reason]);
+  }, [step]);
 
   // Back on the first stop is turned off and Pause goes away on the last: if it held the focus,
   // the focus goes to the tour itself instead of falling out of it.
@@ -184,7 +138,7 @@ export function Explore({ ipc, onClose, conversationLive = false, steps = EXPLOR
       )}
       <div className="nx-explore-card" ref={card} style={{ top: place.top, left: place.left, width: CARD_W }}>
         <div className="nx-explore-head">
-          <span className="nx-explore-who" data-speaking={speak && !paused ? 'true' : undefined}>
+          <span className="nx-explore-who">
             <span className="nx-explore-dot" aria-hidden="true" />
             {name || tx('explore.label')}
           </span>
@@ -210,23 +164,6 @@ export function Explore({ ipc, onClose, conversationLive = false, steps = EXPLOR
             {body}
           </p>
         </div>
-        <p className="nx-explore-voice">
-          {reason === 'ok' ? (
-            <button
-              type="button"
-              className="nx-explore-sound"
-              aria-pressed={sound}
-              onClick={() => {
-                if (sound) clips.stop();
-                setSound(!sound);
-              }}
-            >
-              {sound ? tx('explore.voiceOn') : tx('explore.voiceOff')}
-            </button>
-          ) : (
-            who && <span>{tx(`explore.textOnly.${reason}`)}</span>
-          )}
-        </p>
         <div className="nx-explore-actions">
           <button type="button" className="nx-btn nx-btn-ghost nx-btn-small" onClick={onClose}>
             {tx('explore.skip')}

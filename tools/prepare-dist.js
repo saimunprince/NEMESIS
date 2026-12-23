@@ -4,6 +4,13 @@
  * installer needs a real copy. This stages one under release/stage/python-runtime/python and checks
  * that every runtime the installer bundles is present.
  *
+ * Licences (docs/qa/LICENSE_AND_DISTRIBUTION_AUDIT.md), staged under release/stage/ for
+ * electron-builder.yml by tools/stage-licences.js:
+ *   - licenses/THIRD_PARTY_NOTICES.txt (tools/gen-notices.js), copied to resources/licenses; the
+ *     build stops if a GPL package would ship or the SBOM is older than the lock files;
+ *   - voice-runtime-overlay/: on Windows, stand-in DLLs for PyAV's GPL x264 / x265 encoders
+ *     (tools/pe-stub.js), copied over resources/voice-runtime after the filter left the real ones out.
+ *
  *   node tools/prepare-dist.js
  */
 const fs = require('fs');
@@ -42,3 +49,11 @@ if (win) {
 const staged = pythonHomeProblem(dest, { win });
 if (staged) { console.error(`staged python: ${staged}`); process.exit(1); }
 console.log('staged', dest);
+
+// Licences: the notices file and, on Windows, the x264 / x265 stand-ins (tools/stage-licences.js).
+const lic = require('./stage-licences').stageLicences({ win });
+for (const line of lic.log) console.log(line);
+if (lic.problems.length) {
+  for (const p of lic.problems) console.error(p);
+  process.exit(1);
+}

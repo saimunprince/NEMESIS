@@ -132,6 +132,24 @@ class ConfigError(ValueError):
 # ── Offline speech models (offline_voice.py) ─────────────────────────────────
 
 OFFLINE_MODELS_ENV = "JARVIS_OFFLINE_MODELS"
+# The offline speech pack (sherpa-onnx) is not shipped in the installer (its native library
+# contains GPL espeak-ng code); the app installs it on demand into this folder and passes it here.
+ADDON_SITE_ENV = "JARVIS_VOICE_ADDON_SITE"
+
+
+def add_addon_site(environ: dict | None = None) -> str:
+    """Put the on-demand offline speech pack's folder on sys.path ('' = none). Safe to call twice."""
+    import sys
+
+    site = (environ if environ is not None else os.environ).get(ADDON_SITE_ENV, "").strip()
+    if not site or not os.path.isdir(site):
+        return ""
+    if site not in sys.path:
+        sys.path.append(site)
+    return site
+
+
+add_addon_site()
 # Folder name -> the files that must be in it (tools/fetch-offline-models.js puts them there).
 OFFLINE_STT_DIR = "sherpa-onnx-whisper-base"
 # Optional, more accurate (and ~2x slower) ears; used only when the user picks "small" and it is installed.
@@ -173,12 +191,12 @@ def offline_speech_problem(root: Path | None = None) -> str:
     except (ImportError, ValueError):
         package = False
     if not package:
-        return "the sherpa-onnx package is not installed in the voice runtime"
+        return "the offline speech pack (sherpa-onnx) is not installed (Settings > Voice > Offline speech pack)"
     root = root or offline_models_dir()
     # The small ears are optional (used only when picked and installed).
     missing = [f"{folder}/{name}" for folder, names in OFFLINE_FILES.items() if folder != OFFLINE_STT_SMALL_DIR for name in names if not (root / folder / name).exists()]
     if missing:
-        return f"offline speech models missing in {root}: {', '.join(missing)} (run tools/fetch-offline-models.js)"
+        return f"offline speech models missing in {root}: {', '.join(missing)} (install the offline speech pack in Settings > Voice; developers: tools/fetch-offline-models.js)"
     return ""
 
 

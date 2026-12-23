@@ -6,6 +6,8 @@ This list covers third-party components only. Code and media ported from the com
 
 Full licence texts are not reproduced in this file, except freefall's MIT notice (section 3a), which the installer also ships. A distributable build must ship the texts themselves (see "What a release must include" in LICENSING_AND_ATTRIBUTION.md).
 
+**Update, 23 Dec 2026: the shipped notices are generated.** The installer now carries `resources/licenses/THIRD_PARTY_NOTICES.txt`, written at build time by `tools/gen-notices.js` (run by `tools/prepare-dist.js`) from the files that actually go into the installer, with every component's own licence text, an LGPL section with the source offer, and the parts that are fetched on request instead of shipped. `tools/check-package.js` fails a package without it. That file, not this one, is the shipped notice; this document stays the reviewed overview. Since 23 Dec the installer no longer carries: the Claude Code CLI (`claude.exe`, section 7), sherpa-onnx and sherpa-onnx-core (espeak-ng inside), every offline model and the espeak-ng data (section 8), the x264/x265 encoders (replaced by stand-ins without their code), and SpeechRecognition's FLAC programs. The app downloads the CLI and the offline speech pack from their publishers when the user agrees to the terms shown. Details: `docs/qa/LICENSE_AND_DISTRIBUTION_AUDIT.md`, update of 23 Dec.
+
 Contents: 1 npm production tree, 2 Electron runtime and renderer bundle, 3 voice engine, 3a code adapted from freefall, 4 computer-control engine, 5 wake-word listener, 6 base interpreter, 7 native libraries inside Python wheels, 8 models and data, 9 fonts and media, 10 how this file is generated.
 
 
@@ -381,7 +383,7 @@ These are binaries that sit inside the packages listed above and carry their own
 
 | Name | Version | Licence | Where | URL |
 |---|---|---|---|---|
-| Claude Code CLI (`claude.exe`, 342 MB) | bundled with claude-agent-sdk 0.2.178 | Proprietary: Anthropic Commercial Terms of Service. Not open source. The MIT licence of the SDK wrapper does not cover it. | voice-runtime `claude_agent_sdk/_bundled/` | https://www.anthropic.com/legal/commercial-terms |
+| Claude Code CLI (`claude.exe`, 342 MB) | bundled with claude-agent-sdk 0.2.178 in the development venv | Proprietary: "© Anthropic PBC. All rights reserved. Use is subject to the Legal Agreements outlined here: https://code.claude.com/docs/en/legal-and-compliance." Not open source. The MIT licence of the SDK wrapper does not cover it. | **not shipped since 23 Dec 2026** (filtered out; downloaded on consent from npm `@anthropic-ai/claude-code-<os>-<cpu>` into the data folder) | https://code.claude.com/docs/en/legal-and-compliance |
 | CMU PocketSphinx English model data | bundled with SpeechRecognition 3.17.0 | BSD-style (per SpeechRecognition's licence notes) | wake-runtime `speech_recognition/pocketsphinx-data/` | https://github.com/cmusphinx/pocketsphinx |
 | dav1d | bundled with av 17.1.0 | BSD-2-Clause | voice-runtime `av.libs/` | https://code.videolan.org/videolan/dav1d |
 | espeak-ng (phonemizer code linked into sherpa-onnx) | bundled with sherpa-onnx 1.13.8 | GPL-3.0-or-later. **Linked in, checked 2026-12-09:** `_sherpa_onnx.cp311-win_amd64.pyd` and `sherpa-onnx-c-api.dll` contain the espeak-ng API symbols (`espeak_Initialize`, `espeak_ng_SetParameter`, ...) and its internal messages ("eSpeak NG", "espeak: Bad intonation data"); there is no separate espeak DLL. See LICENSING_AND_ATTRIBUTION.md, LIC-04 | voice-runtime `sherpa_onnx/lib/` | https://github.com/espeak-ng/espeak-ng |
