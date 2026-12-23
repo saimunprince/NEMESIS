@@ -17,6 +17,8 @@
  *   node tools/provenance/overlap.js                 the engine prompt files (and the two prompt fixtures) against 6e16a03
  *   node tools/provenance/overlap.js --rev <commit>  the same files as they are in <commit>
  *   node tools/provenance/overlap.js --json          machine-readable output
+ *   node tools/provenance/overlap.js --files a,b     the given files (repo-relative), each against the same path in 6e16a03
+ *                                                    (used for the clean-room pilot, docs/cleanroom/pilot.md)
  * Exit code 1 when a file is above the limit, 2 when the reference cannot be read.
  */
 const { execFileSync } = require('child_process');
@@ -88,7 +90,9 @@ if (require.main === module) {
   const args = process.argv.slice(2);
   const at = args.indexOf('--rev');
   const rev = at >= 0 ? args[at + 1] : null;
-  const rows = measure({ rev });
+  const fi = args.indexOf('--files');
+  const files = fi >= 0 ? String(args[fi + 1] || '').split(',').map((f) => f.trim()).filter(Boolean) : ALL_FILES;
+  const rows = measure({ rev, files });
   if (args.includes('--json')) {
     console.log(JSON.stringify({ reference: REFERENCE_COMMIT, run: RUN, limitPct: LIMIT_PCT, rev: rev || 'working tree', rows }, null, 2));
   } else {
