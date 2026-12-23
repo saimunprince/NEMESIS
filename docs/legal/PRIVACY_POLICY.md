@@ -12,7 +12,7 @@ Words in square brackets, like [Company name], are details we have not filled in
 - The App does not sell your data. It does not show ads, and it has no advertising or analytics companies built in.
 - The App's AI features run on AI services that **you** choose and pay for, with **your own** API keys (for example Google Gemini, Anthropic, OpenRouter or Groq), or on a local model on your own network (Ollama). What you ask the assistant goes to that service, under that service's own privacy terms.
 - To use the App you sign in to an online account. That account keeps your email address, and it syncs your notes and to-dos so your phone can see them.
-- The App sends us short usage records about how the assistant's tasks went (counts, tool names, times). They never include what you said or what the assistant answered. See section 5.
+- Only if you turn on **Settings > Account > Share anonymous usage statistics** (it is off unless you turn it on), the App sends us short usage records about how the assistant's tasks went (counts, tool names, times). They never include what you said or what the assistant answered. See section 5.
 - You can delete everything the App keeps on your computer with **Settings > Account > Delete all my data**. See section 9.
 
 ## 2. What the App keeps on your computer
@@ -32,7 +32,7 @@ All of this is stored in folders on your own computer. We do not receive it.
 
 **Other folders on your computer.**
 
-- `%APPDATA%\Jarvis\Memory` and `%APPDATA%\Jarvis\Faces` (on Windows inside the profile folder above): the assistant's notes-style memory and, if you taught it faces, face templates with the photo they were learned from. Face data never leaves your computer. Note that face templates in this folder are not encrypted.
+- `%APPDATA%\Jarvis\Memory` and `%APPDATA%\Jarvis\Faces` (on Windows inside the profile folder above): the assistant's notes-style memory and, if you taught it faces, face templates with the photo they were learned from. Face data never leaves your computer. The face templates are encrypted with your operating system's protection (as for API keys); where that protection is not available, the App does not save a face at all. The photo itself is not encrypted (the same photo is also kept in your picture memories).
 - `Documents\Jarvis Data`: the assistant's persona file, a memory notes file, skills you created, research reports and task records it wrote for you, and monthly usage counts (numbers of tokens and their cost, never the text).
 - In your home folder, `.claude\scheduled_tasks.json`: the reminders the assistant's engine schedules for you.
 - If you turned them on: scheduled tasks named `\Jarvis\reminder-*` (so a reminder can appear while the App is closed; only the reminder's ID is stored in the task, never its text), and a "start at sign-in" entry.
@@ -58,7 +58,7 @@ Signing in is required to use the App. The account service is run for us by Supa
 
 - your email address and, if you signed in with Google, the basic profile Google shares on sign-in (name and picture). The App asks Google for no other permissions for sign-in. Your password is sent once over an encrypted connection and is never stored by the App;
 - your notes and to-dos, so they sync to your phone. Notes and to-dos you made before signing in are uploaded once, at your first sign-in;
-- the devices that use your licence: a device ID (a one-way fingerprint made from your disk's serial number, not the serial itself) and your computer's name;
+- the devices that use your licence: a device ID (a one-way fingerprint made from your disk's serial number, not the serial itself) and a label made from the kind of system and a short code derived from that ID (for example "Windows PC · 3f9a"), so you can tell your devices apart. Your computer's name is not sent;
 - if you link a phone: the information needed to connect the phone to your computer and, if you allow notifications on the phone, its push subscription;
 - if you pay: your email, the payment method you chose and the payment proof picture you upload;
 - if you send feedback: your rating and message, and your name, email or voice note only if you add them.
@@ -88,16 +88,18 @@ The App has no automatic updater in this version, no advertising, and no third-p
 
 ## 5. Usage records sent to us
 
-To understand whether the assistant works, the App sends us a short record after each task the assistant runs: the kind of task, whether it finished or failed and the kind of error, how many steps and tool calls it took, the names of the tools it used, and how long it took. Each record also carries the App version, your operating system's name and the device ID described in 3.2, and is linked to your account when you are signed in.
+**This is off unless you turn it on** under **Settings > Account > Share anonymous usage statistics**. While it is off, nothing described in this section is sent, and nothing is kept to be sent later. You can turn it off again at any time.
+
+With it on, to help us understand whether the assistant works, the App sends us a short record after each task the assistant runs: the kind of task, whether it finished or failed and the kind of error, how many steps and tool calls it took, the names of the tools it used, and how long it took. Each record also carries the App version, your operating system's name and the device ID described in 3.2, and is linked to your account when you are signed in.
 
 These records **never** contain what you said, what you typed, what the assistant answered, file contents, or anything it read for you.
 
-They are sent in the background and dropped if your computer is offline. Local-only mode stops them.
+They are sent in the background and dropped if your computer is offline. Local-only mode stops them even when the switch is on.
 
 ## 6. Why we use your data (legal bases)
 
 - To provide the App and your account, and to sync your notes and to-dos: this is needed to perform our agreement with you.
-- Usage records (section 5): our legitimate interest in finding and fixing failures and improving the App, balanced by keeping them free of content.
+- Usage records (section 5): your consent, given by turning on "Share anonymous usage statistics"; you can withdraw it at any time by turning the switch off.
 - Payments and licences: to perform our agreement with you and to meet legal obligations such as keeping payment records.
 - Optional features you turn on (People, Face Lock, Live mode, mail, connectors): your choice to use them. Where the law treats face or voice data as special data, it is processed only on your computer and only with your consent, which you can withdraw by turning the feature off and deleting the data.
 
@@ -126,7 +128,7 @@ Depending on where you live you may have the right to access, correct, delete, r
 
 Keys and the sign-in session are encrypted with your operating system's protection. Connections to online services use encryption (HTTPS). The App's windows are isolated from each other and from web content, and the assistant asks before it acts on instructions found in outside content (such as a web page or an email). No system is perfectly secure; keep your computer's own account protected.
 
-Some data on your computer is not encrypted by the App (for example the chat history, the memory database and face templates); it is protected by your computer's user account. Anyone who can sign in to your computer account may be able to read it.
+Some data on your computer is not encrypted by the App (for example the chat history, the memory database and the photo a face was learned from); it is protected by your computer's user account. Anyone who can sign in to your computer account may be able to read it.
 
 ## 11. Children
 

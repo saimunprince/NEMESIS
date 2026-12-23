@@ -1476,6 +1476,9 @@ export interface InvokeMap extends GeoInvokeMap {
   'legal:open': [{ doc: LegalDoc }, { ok: true } | { ok: false; code?: string; message?: string }];
   /** What "Delete all my data" removes, the word to type, and the last erase (once). */
   'data:erase-info': [undefined, DataEraseInfo | Failure];
+  /** "Share anonymous usage statistics" (electron/services/usage-sharing.js): off unless the user turned it on. */
+  'usage-sharing:get': [undefined, { ok: true; on: boolean; chosen: boolean } | Failure];
+  'usage-sharing:set': [{ on: boolean }, { ok: true; on: boolean; chosen: boolean } | Failure];
   /** Asks a last time in a native dialog, then erases at the next start (the app restarts). */
   'data:erase-all': [{ confirm: string }, { ok: true } | { ok: false; code?: string; message?: string }];
   'docindex:status': [undefined, import('../services/docIndex').DocIndexStatus | Failure];

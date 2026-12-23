@@ -248,6 +248,8 @@ const { createApiBridge } = require('./services/api-bridge');
 const BRIDGE_TOKEN = require('crypto').randomBytes(24).toString('hex');
 const { createAppConfig } = require('./services/app-config');
 const { createEvents } = require('./services/events');
+const { createUsageSharing, registerUsageSharingHandlers } = require('./services/usage-sharing');
+const { deviceLabel } = require('./services/device-label');
 const { createBilling } = require('./services/billing');
 const { createPhonePush } = require('./services/phone-push');
 const { createReminderWatch } = require('./services/reminder-watch');
@@ -425,7 +427,7 @@ function accessEnvelope() {
     plans: [],
     limits: null,
     models: null,
-    device: { id: machineId, name: os.hostname() },
+    device: { id: machineId, name: deviceLabel({ os: require('./platform').current().os, id: machineId }) },
     caps: ['lifetime_byok'],
     periodEnd: null,
     reason: null,
@@ -1325,6 +1327,8 @@ function registerMainHandlers() {
     return afterAccountChange(result);
   });
 
+  // "Share anonymous usage statistics" (services/usage-sharing.js): off unless the user turns it on.
+  registerUsageSharingHandlers({ handle, sharing: { status: () => services.usageSharing?.status() || { ok: true, on: false, chosen: false }, set: (on) => { if (!services.usageSharing) throw new Error('not ready'); return services.usageSharing.set(on); } }, isLocked: () => Boolean(services.faceLock?.isLocked?.()) });
   // REL-PRIVACY: the bundled privacy policy / terms / EULA, and "Delete all my data" (main/ipc/privacy-handlers.js).
   require('./main/ipc/privacy-handlers').registerPrivacyHandlers({
     handle,
@@ -1450,8 +1454,12 @@ function buildServices() {
   services.account = createCloudAccount({ configFile: path.join(__dirname, 'cloud.json'), sessionFile: path.join(userDataDir, 'account.json'), keyStore, log: console });
   services.appConfig = createAppConfig({ cacheFile: path.join(userDataDir, 'app-config.json'), getProject: () => services.account.publicConfig(), log: console });
   services.appConfig.refresh().catch(() => {});
-  services.record = createEvents({ getProject: () => services.account.publicConfig(), getToken: () => services.account.token(), appVersion: app.getVersion(), deviceId: () => machineId, log: console });
-  services.billing = createBilling({ account: services.account, appConfig: services.appConfig, base: accessEnvelope, device: () => ({ id: machineId, name: os.hostname() }), log: console });
+  // Usage records go out only after the user turned on "Share anonymous usage statistics" (off by default).
+  services.usageSharing = createUsageSharing({ userDataDir });
+  services.record = createEvents({ getProject: () => services.account.publicConfig(), getToken: () => services.account.token(), appVersion: app.getVersion(), deviceId: () => machineId, allowed: () => services.usageSharing.enabled(), log: console });
+  services.billing = createBilling({ account: services.account, appConfig: services.appConfig, base: accessEnvelope, // The licence-device row carries a label that does not identify the PC ("Windows PC · 3f9a"), never its
+  // hostname; slots are matched on the device id.
+  device: () => ({ id: machineId, name: deviceLabel({ os: require('./platform').current().os, id: machineId }) }), log: console });
   services.phonePush = createPhonePush({ account: services.account, log: console });
   // S05 / T-047: one rule table (services/safety), consulted beside People's ipc-gate, the engine's tool question and
   // phone requests. Mode in <userData>/safety-rules.json: rules_mode 'log' (default) writes disagreements to the

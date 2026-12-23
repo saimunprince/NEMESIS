@@ -385,6 +385,8 @@ const INVOKE_CHANNELS = new Set([
     'data:erase-all',
     'data:erase-info',
     'legal:open',
+    'usage-sharing:get',
+    'usage-sharing:set',
     'phone-link:info',
     'jarvis-cloud-supabase-config',
     'jarvis-cloud-token',

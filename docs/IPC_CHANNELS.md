@@ -83,6 +83,8 @@ Still `partial`: the `memory:*` channels (checked inside the memory service), `c
 | `cloud-account:status` | invoke | main.js:998 | Signed-in state, email, hosted phone URL | yes (no args) | user data (email) |
 | `legal:open` | invoke | main/ipc/privacy-handlers.js | Open the bundled privacy policy, terms or EULA in the default browser | yes (only `privacy`, `terms`, `eula`) | opens a local file |
 | `data:erase-info` | invoke | main/ipc/privacy-handlers.js | What "Delete all my data" removes, the confirm word, the last erase | yes (no args) | reads paths |
+| `usage-sharing:get` | invoke | services/usage-sharing.js | The "Share anonymous usage statistics" switch: `{ ok, on, chosen }`; off unless the user turned it on | yes (no args) | settings |
+| `usage-sharing:set` | invoke | services/usage-sharing.js | Turn usage statistics on or off; turning on is refused while Face Lock is locked | yes (`on` boolean) | settings (with it on, `agent_run` counts go to the vendor's `events` table) |
 | `data:erase-all` | invoke | main/ipc/privacy-handlers.js | Delete all my data: typed word + native confirm, Face Lock and People (`manage_people`) checked; erases at the next start | yes (confirm token) | deletes user data, restarts |
 | `jarvis-cloud-supabase-config` | invoke | main.js:997 | Supabase URL + publishable key, or the local-data server address | yes (no args) | secrets (local-data per-launch key when signed out) |
 | `jarvis-cloud-token` | invoke | main.js:992 | Supabase access token (signed in) or the local-data token | yes (no args) | reads secrets (session JWT) |
