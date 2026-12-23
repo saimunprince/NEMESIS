@@ -1,4 +1,5 @@
-// Reminders that fire even when Jarvis is closed (Windows: Task Scheduler; Linux: systemd user timers).
+// Reminders that fire even when Jarvis is closed (Windows: Task Scheduler; Linux: systemd user timers;
+// macOS: launchd user agents, electron/platform/adapters/macos/launchd-reminders.js).
 //
 // Linux: one pair of user units per reminder in ~/.config/systemd/user,
 //   jarvis-reminder-<id>.timer    OnCalendar=<its next slot>, Persistent=true
@@ -41,6 +42,8 @@ const os = require('os');
 const path = require('path');
 const { execFile } = require('child_process');
 const cron = require('./cron');
+const { osName } = require('../platform');
+const { schedulerKind, launchdBackend } = require('../platform/reminders');
 
 const MINUTE_MS = 60 * 1000;
 const HORIZON_MS = 7 * 24 * 60 * MINUTE_MS;
@@ -279,12 +282,21 @@ function createOsReminders({
   debounceMs = 3000,
   unitDir = path.join(process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config'), 'systemd', 'user'),
   systemctl = undefined,
+  agentDir = undefined,
+  launchctl = undefined,
+  uid = undefined,
 } = {}) {
   if (typeof readReminders !== 'function') throw new TypeError('readReminders is required');
   if (!launch || typeof launch.command !== 'string' || !launch.command) throw new TypeError('launch.command is required');
   if (!stateFile) throw new TypeError('stateFile is required');
-  const supported = platform === 'win32' || platform === 'linux';
-  const linux = platform === 'linux' ? linuxBackend({ launch, unitDir, systemctl }) : null;
+  // Which scheduler: platform/reminders.js. Windows uses schtasks below; Linux and macOS a backend.
+  const kind = schedulerKind({ os: osName(platform) });
+  const supported = kind !== null;
+  const backend = kind === 'systemd-user'
+    ? linuxBackend({ launch, unitDir, systemctl })
+    : kind === 'launchd'
+      ? launchdBackend({ launch, ...(agentDir ? { agentDir } : {}), ...(launchctl ? { launchctl } : {}), ...(uid !== undefined ? { uid } : {}) })
+      : null;
 
   let running = null;
   let again = false;
@@ -312,14 +324,14 @@ function createOsReminders({
   }
 
   async function listTasks() {
-    if (linux) return linux.list();
+    if (backend) return backend.list();
     const res = await runner(['/Query', '/FO', 'CSV', '/NH']);
     if (res.code !== 0) throw new Error(`schtasks query failed: ${(res.stderr || '').trim() || res.code}`);
     return parseTaskList(res.stdout);
   }
 
   async function createTask(id, slot) {
-    if (linux) return linux.create(id, slot);
+    if (backend) return backend.create(id, slot);
     const file = path.join(tmpDir, `jarvis-reminder-${process.pid}-${id}.xml`);
     // schtasks reads UTF-16 LE with a byte order mark.
     fs.writeFileSync(file, Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(taskXml({ id, slot, launch }), 'utf16le')]));
@@ -333,7 +345,7 @@ function createOsReminders({
 
   async function deleteTask(id) {
     if (!ID_RE.test(id)) return;
-    if (linux) return linux.remove(id);
+    if (backend) return backend.remove(id);
     const res = await runner(['/Delete', '/TN', taskName(id), '/F']);
     if (res.code !== 0) throw new Error((res.stderr || res.stdout || '').trim() || `exit ${res.code}`);
   }

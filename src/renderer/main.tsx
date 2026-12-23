@@ -9,6 +9,7 @@ import './styles/app.css';
 import './styles/themes.css';
 import './styles/polish-consistency.css';
 import { withName } from './i18n/name';
+import { applySystemToDocument } from './i18n/system';
 import { applyMotion } from './services/motion';
 import { applyQuality } from './services/quality';
 import { initTheme } from './services/theme';
@@ -25,6 +26,8 @@ import { AskBubblePage } from './features/cursor-ask/AskBubblePage';
 
 // Plan R9: the window title follows the assistant's name too.
 document.title = withName(document.title);
+// html data-os / data-window-controls: the top strip leaves room for the window buttons on their side (UI-10).
+applySystemToDocument();
 applyMotion();
 applyQuality();
 // Every window of the app (main, floating Jarvis, wallpaper, info panel) shows the saved theme.

@@ -64,7 +64,7 @@ Each item below exists in the code; none was run on a Linux desktop. Where a bac
 
 | Feature | Where | How it works on Linux | Needs |
 |---|---|---|---|
-| Tray icon | `electron/main.js` `createLinuxTray()`; probe `tray` in `electron/platform/probes/linux.js` | a StatusNotifierItem (Show / Quit); after it is made, one read-only bus question (`NameHasOwner org.kde.StatusNotifierWatcher`) decides whether Self-check says it can be seen | a StatusNotifier host: KDE's panel; on GNOME the AppIndicator extension; on Hyprland or Sway a bar with a tray |
+| Tray icon | `electron/main.js` `createTray()` (`electron/platform/tray.js`); probe `tray` in `electron/platform/probes/linux.js` | a StatusNotifierItem (Show / Quit); after it is made, one read-only bus question (`NameHasOwner org.kde.StatusNotifierWatcher`) decides whether Self-check says it can be seen | a StatusNotifier host: KDE's panel; on GNOME the AppIndicator extension; on Hyprland or Sway a bar with a tray |
 | Living wallpaper | `electron/platform/gnome-wallpaper.js`, `extensions/gnome-wallpaper` | see "Living wallpaper on GNOME" above | GNOME only; KDE, Hyprland and Sway are not built |
 | Read missed notifications | `electron/services/linux-notification-watch.js` | `busctl --user monitor` while the reader is on; memory only, nothing from before | `busctl` (systemd) |
 | Reminders while the app is closed | `electron/services/os-reminders.js` | one systemd user timer and service per reminder in `~/.config/systemd/user`; installed build only; no root | a systemd user session (`systemctl --user`) |

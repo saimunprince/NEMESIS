@@ -19,6 +19,7 @@ const path = require('path');
 const { venvLaunch } = require('./python-runtime');
 
 const { venvPython } = require('../platform/paths');
+const { voiceEngineBlock } = require('../platform/engine-support');
 const REPO_ROOT = path.join(__dirname, '..', '..');
 
 function firstExisting(list) {
@@ -60,6 +61,9 @@ function resolveLaunch() {
     if (override && fs.existsSync(override)) {
         return { python: override, env: {}, mode: 'override', venvPython: override, problem: null };
     }
+    // macOS 13: the app runs, the voice runtime's packages do not (platform/engine-support.js).
+    const blocked = voiceEngineBlock();
+    if (blocked) return { python: null, env: {}, mode: null, venvPython: null, problem: blocked };
     const root = findVoiceRuntimeRoot();
     const bundled = root ? venvLaunch(root, 'Voice Runtime') : null;
     if (bundled && bundled.python) return bundled;

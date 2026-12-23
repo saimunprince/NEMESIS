@@ -172,7 +172,7 @@ test('the dev switch JARVIS_SIMULATE_STARTUP=1 reaches isQuietLaunch as the stri
   assert.equal(isQuietLaunch([], { simulate: '1' }), true);
   assert.equal(isQuietLaunch([], { simulate: undefined }), false);
   const main = fs.readFileSync(path.join(__dirname, '..', '..', 'electron', 'main.js'), 'utf8');
-  assert.match(main, /isQuietLaunch\(process\.argv, \{ simulate: process\.env\.JARVIS_SIMULATE_STARTUP \}\)/);
+  assert.match(main, /isQuietLaunch\(process\.argv, \{ simulate: process\.env\.JARVIS_SIMULATE_STARTUP[ ,]/);
 });
 
 test('the quiet start really waits for a calm moment, and opening Jarvis releases the wait', async () => {

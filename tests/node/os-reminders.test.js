@@ -182,8 +182,8 @@ test('a failed create is reported and retried on the next sync', async (t) => {
   assert.deepEqual((await svc2.sync()).created, ['a1']);
 });
 
-test('not Windows or Linux: does nothing', async (t) => {
-  const ctx = setup(t, { platform: 'darwin', items: [oneShot('a1', '30 14 3 12 *')] });
+test('a system with no scheduler (not Windows, Linux or macOS): does nothing', async (t) => {
+  const ctx = setup(t, { platform: 'freebsd', items: [oneShot('a1', '30 14 3 12 *')] });
   const res = await ctx.svc.sync();
   assert.equal(res.supported, false);
   assert.equal(ctx.scheduler.calls.length, 0);

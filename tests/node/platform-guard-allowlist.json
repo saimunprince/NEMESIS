@@ -2,7 +2,7 @@
   "about": "Files that read the OS outside the platform layer, with how many lines do. This list may only shrink: a new file or a higher count fails tests/node/platform-guard.test.js, and so does a lower count that is not written down here. Move a check behind electron/platform (or jarvis_platform) and lower its number. See docs/PLATFORM_ARCHITECTURE.md section 8.2.",
   "node": {
     "electron/main.js": {
-      "lines": 8,
+      "lines": 5,
       "reason": "Existing OS check from before the platform layer; moves behind the Platform API in migration step 4."
     },
     "electron/main/ipc/system-handlers.js": {

@@ -1,5 +1,6 @@
 import { language } from '../../i18n';
 import { withName } from '../../i18n/name';
+import { systemKind } from '../../i18n/system';
 
 /**
  * Words of "ask about an area of the screen" (plan R2) and "ask beside the mouse" (plan R8):
@@ -96,11 +97,20 @@ export function ax(key: AskKey, keys = ''): string {
   return withName((language() === 'bn' ? ASK_BN : ASK_EN)[key] ?? ASK_EN[key]).replace(/\{keys\}/g, keys);
 }
 
-/** "Control+Shift+A" as people read it: "Ctrl + Shift + A" ("Control+Alt+A" on a Mac: "Ctrl + Option + A"). */
-export function keysLabel(accelerator: string, mac = false): string {
+/**
+ * "Control+Shift+A" as people read it: "Ctrl + Shift + A". On a Mac (i18n/system.ts) with the Mac's
+ * key names: "Control + Option + A", and Command / CommandOrControl as "⌘".
+ */
+export function keysLabel(accelerator: string, mac = systemKind() === 'macos'): string {
+  const name = (part: string): string => {
+    if (part === 'Command' || part === 'Cmd' || part === 'CommandOrControl' || part === 'CmdOrCtrl') return mac ? '⌘' : 'Ctrl';
+    if (part === 'Control' || part === 'Ctrl') return mac ? 'Control' : 'Ctrl';
+    if (part === 'Alt' || part === 'Option') return mac ? 'Option' : 'Alt';
+    return part;
+  };
   return String(accelerator || '')
     .split('+')
     .filter(Boolean)
-    .map((part) => (part === 'Control' ? 'Ctrl' : part === 'Alt' && mac ? 'Option' : part))
+    .map(name)
     .join(' + ');
 }
