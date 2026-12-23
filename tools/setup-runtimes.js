@@ -44,6 +44,7 @@ const COMPUTER_LOCK = path.join(ROOT, 'jarvis-computer', 'requirements.lock.txt'
  *   voice.blocked     a sentence when the voice runtime cannot be installed here, else ''
  *   computer.check    the import line run after the install
  *   wake.pyaudioHelp  what to say when PyAudio does not build
+ *   wake.sounddevice  the sounddevice pin installed off Windows (its macOS wheels carry PortAudio; PY-17)
  */
 function planRuntimes({ os: osName, arch, release = '' }) {
   const win = osName === 'windows';
@@ -65,16 +66,17 @@ function planRuntimes({ os: osName, arch, release = '' }) {
   // SSH and in CI on every system (PY-04, CI-06).
   const check = 'import numpy, PIL; print("computer venv ok")';
   // PyAudio has no ready-made package off Windows: it compiles against PortAudio's headers.
-  // On Linux the wake word falls back to pw-record / parecord / arecord; macOS has no such
-  // fallback (PY-17), so there the missing PyAudio means no wake word.
+  // Off Windows sounddevice is installed as well (PY-17): its macOS wheels carry PortAudio, so a
+  // Mac needs no compiler; on Linux it uses the system libportaudio, and the wake word still falls
+  // back to pw-record / parecord / arecord.
   const pyaudioHelp = mac
-    ? 'PyAudio not built: on macOS the wake word has no other microphone path. Install PortAudio (brew install portaudio) and run `node tools/setup-runtimes.js wake` again.'
-    : 'PyAudio not built (PortAudio headers missing): the wake word will use the system recorder instead (pw-record, parecord or arecord).';
+    ? 'PyAudio not built (it needs PortAudio headers): the wake word uses sounddevice instead, whose macOS wheel carries PortAudio.'
+    : 'PyAudio not built (PortAudio headers missing): the wake word will use sounddevice with the system PortAudio, or the system recorder (pw-record, parecord or arecord).';
   return {
     win,
     voice: { requirements: VOICE_REQS, blocked: voiceBlocked },
     computer: { lock: COMPUTER_LOCK, requirements: COMPUTER_REQS, check },
-    wake: { pyaudioRequired: win, pyaudioHelp },
+    wake: { pyaudioRequired: win, pyaudioHelp, sounddevice: win ? '' : 'sounddevice==0.5.6' },
   };
 }
 
@@ -245,8 +247,18 @@ function main() {
       const r = spawnSync(UV, ['pip', 'install', '--python', py, 'PyAudio==0.2.14'], { encoding: 'utf8', shell: false, cwd: ROOT });
       const pyaudio = r.status === 0;
       console.log(pyaudio ? 'PyAudio installed' : plan.wake.pyaudioHelp);
+      let sounddevice = false;
+      if (plan.wake.sounddevice) {
+        console.log(`\n$ uv pip install ${plan.wake.sounddevice}`);
+        const s = spawnSync(UV, ['pip', 'install', '--python', py, plan.wake.sounddevice], { encoding: 'utf8', shell: false, cwd: ROOT });
+        sounddevice = s.status === 0;
+        console.log(sounddevice ? 'sounddevice installed' : 'sounddevice could not be installed: the wake word uses PyAudio or the system recorder');
+      }
+      if (!pyaudio && !sounddevice && plan.wake.pyaudioHelp.includes('sounddevice instead')) {
+        console.error('\nNo microphone reader for the wake word: neither PyAudio nor sounddevice installed (PY-17).');
+      }
       run(py, ['-c', 'import speech_recognition; print("wake venv ok")']);
-      writeRuntimeJson(root, { pyaudio });
+      writeRuntimeJson(root, { pyaudio, sounddevice });
     }
   }
 

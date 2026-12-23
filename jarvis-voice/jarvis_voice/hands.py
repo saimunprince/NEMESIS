@@ -980,10 +980,8 @@ def shared_hands() -> Hands:
     """Mouse ek hai, is liye haath bhi ek: har baat-cheet yehi istemal karti hai."""
     global _shared
     if _shared is None:
-        desk = None
-        if not IS_WINDOWS:
-            from jarvis_voice import linux_hands
+        from jarvis_voice import screen_desks
 
-            desk = linux_hands.shared_desk() if linux_hands.any_supported() else None
-        _shared = Hands(desk)
+        # The desk of this machine (screen_desks: Linux portal or X11, Quartz on a Mac); None = Windows' own hands.
+        _shared = Hands(screen_desks.shared_desk())
     return _shared

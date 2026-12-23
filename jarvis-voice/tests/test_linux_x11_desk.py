@@ -108,7 +108,9 @@ class RouteTest(unittest.TestCase):
             self.assertEqual(linux_hands.route(X11_ENV, lambda n: TOOLS.get(n)), ("", ""))
 
     def test_unavailable_reason_and_the_brain_is_told(self):
-        with mock.patch.object(linux_hands, "route", return_value=("", "this X11 session needs the xdotool tool")):
+        # The one resolver (screen_desks) answers Windows first; this is a Linux session.
+        with mock.patch.object(linux_hands, "route", return_value=("", "this X11 session needs the xdotool tool")), \
+             mock.patch("jarvis_voice.screen_desks.hostos.on_windows", return_value=False):
             self.assertEqual(linux_hands.unavailable_reason(), "unavailable: this X11 session needs the xdotool tool")
             self.assertFalse(linux_hands.any_supported())
             self.assertIn("unavailable: this X11 session needs the xdotool tool", capabilities._no_screen_reason())  # noqa: SLF001

@@ -47,7 +47,13 @@ test('hud route: a missing system Python or script is named, never faked', () =>
   assert.match(hudRoute({ desc: X11, env: { DISPLAY: ':0' }, exists: () => false }).reason, /^unavailable: .*python3/);
   const noScript = hudRoute({ desc: X11, env: { DISPLAY: ':0' }, exists: (p) => p === '/usr/bin/python3', resourcesPath: '' });
   assert.match(noScript.reason, /linux_hud\.py/);
-  assert.match(hudRoute({ desc: MAC, env: {} }).reason, /^unavailable:/);
+  const mac = hudRoute({ desc: MAC, env: {}, exists: () => true, resourcesPath: '' });
+  assert.equal(mac.ok, true);
+  assert.equal(mac.kind, 'macos-tk');
+  assert.equal(mac.engineRuntime, true, 'the computer runtime (Tk and pyobjc), not a system Python');
+  assert.match(mac.script, /mac_hud\.py$/);
+  assert.equal(mac.escWatch, 'permission', 'Esc rests on Input Monitoring, read by the helper');
+  assert.match(hudRoute({ desc: MAC, env: {}, exists: () => false }).reason, /^unavailable: .*mac_hud\.py/);
 });
 
 // ── computer-overlay.js with the Linux route ─────────────────────────────────
@@ -83,6 +89,15 @@ test('overlay: on Linux the HUD helper starts on the system Python without the e
   } finally {
     if (prev === undefined) delete process.env.PYTHONPATH; else process.env.PYTHONPATH = prev;
   }
+});
+
+test('overlay: on macOS the HUD helper is mac_hud.py on the computer runtime', () => {
+  const { overlay, spawned } = overlayOn({ ok: true, kind: 'macos-tk', engineRuntime: true, script: path.join('r', 'jarvis-computer', 'mac_hud.py'), escWatch: 'permission' });
+  overlay._ensureProcess();
+  assert.equal(spawned.length, 1);
+  assert.equal(spawned[0].cmd, 'py');
+  assert.deepEqual(spawned[0].args, [path.join('r', 'jarvis-computer', 'mac_hud.py')]);
+  overlay.destroy();
 });
 
 test('overlay: no route, no process; the Windows route is unchanged', () => {

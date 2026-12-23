@@ -132,7 +132,7 @@
       "reason": "Existing OS check from before the platform layer; moves behind the Platform API in migration step 4."
     },
     "jarvis-voice/jarvis_voice/config.py": {
-      "lines": 4,
+      "lines": 3,
       "reason": "Existing OS check from before the platform layer; moves behind the Platform API in migration step 4."
     },
     "jarvis-voice/jarvis_voice/desktop.py": {

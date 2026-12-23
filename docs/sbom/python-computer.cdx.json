@@ -1,7 +1,7 @@
 {
   "bomFormat": "CycloneDX",
   "specVersion": "1.6",
-  "serialNumber": "urn:uuid:35f7f7d2-558d-5b61-af70-2dd120fc596d",
+  "serialNumber": "urn:uuid:49ecd024-643c-5ab3-9d6f-29822f2da3a5",
   "version": 1,
   "metadata": {
     "tools": {
@@ -27,7 +27,7 @@
       },
       {
         "name": "jarvis:source-sha256",
-        "value": "76f75269c863640b83e381318f9048ed7f5b14f4c5a613fcb7266e829e41e3b3"
+        "value": "a33add1676dd207d70f3382f7d74a3edece63e5445e154aec7469fc8b3cd04f0"
       },
       {
         "name": "jarvis:licences-from",
@@ -35,11 +35,11 @@
       },
       {
         "name": "jarvis:components-without-licence",
-        "value": "0"
+        "value": "3"
       },
       {
         "name": "jarvis:components-not-installed-here",
-        "value": "0"
+        "value": "3"
       },
       {
         "name": "jarvis:components-seeded",
@@ -99,6 +99,60 @@
     },
     {
       "type": "library",
+      "bom-ref": "pkg:pypi/pyobjc-core@13.1",
+      "name": "pyobjc-core",
+      "version": "13.1",
+      "scope": "required",
+      "purl": "pkg:pypi/pyobjc-core@13.1",
+      "properties": [
+        {
+          "name": "jarvis:marker",
+          "value": "sys_platform == 'darwin'"
+        },
+        {
+          "name": "jarvis:installed-here",
+          "value": "no"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/pyobjc-framework-cocoa@13.1",
+      "name": "pyobjc-framework-cocoa",
+      "version": "13.1",
+      "scope": "required",
+      "purl": "pkg:pypi/pyobjc-framework-cocoa@13.1",
+      "properties": [
+        {
+          "name": "jarvis:marker",
+          "value": "sys_platform == 'darwin'"
+        },
+        {
+          "name": "jarvis:installed-here",
+          "value": "no"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/pyobjc-framework-quartz@13.1",
+      "name": "pyobjc-framework-quartz",
+      "version": "13.1",
+      "scope": "required",
+      "purl": "pkg:pypi/pyobjc-framework-quartz@13.1",
+      "properties": [
+        {
+          "name": "jarvis:marker",
+          "value": "sys_platform == 'darwin'"
+        },
+        {
+          "name": "jarvis:installed-here",
+          "value": "no"
+        }
+      ]
+    },
+    {
+      "type": "library",
       "bom-ref": "pkg:pypi/setuptools@84.2.1",
       "name": "setuptools",
       "version": "84.2.1",
@@ -147,6 +201,18 @@
     },
     {
       "ref": "pkg:pypi/pip@26.3.1",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:pypi/pyobjc-core@13.1",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:pypi/pyobjc-framework-cocoa@13.1",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:pypi/pyobjc-framework-quartz@13.1",
       "dependsOn": []
     },
     {
