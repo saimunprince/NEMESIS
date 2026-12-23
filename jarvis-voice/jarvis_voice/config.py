@@ -488,13 +488,14 @@ def brain_access(brain: "Brain", keys: Keys) -> str:
 
 def screen_hands_here() -> bool:
     """Does this desktop give the screen hands a way in? Windows always; Linux on a Wayland
-    session through the desktop's screen-sharing portal (linux_hands.py)."""
+    session through the desktop's screen-sharing portal (linux_hands.py), and on an X11 session
+    through xdotool (linux_x11_desk.py) when that tool is installed."""
     if os.name == "nt":
         return True
     try:
         from jarvis_voice import linux_hands
 
-        return linux_hands.supported()
+        return linux_hands.any_supported()
     except Exception:  # noqa: BLE001
         return False
 

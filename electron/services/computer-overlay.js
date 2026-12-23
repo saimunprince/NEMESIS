@@ -64,7 +64,7 @@ const path = require('path');
 const readline = require('readline');
 const { pythonSpawnEnv } = require('./python-runtime');
 const { getLookSign } = require('./look-sign');
-const { supports } = require('../platform/supports');
+const { hudRoute } = require('../platform/hud');
 const { emptyMarks, reduceMarks, marksForHud, resultOf, resultFor, withResult, settleRunning } = require('./overlay-marks');
 const { cleanRecording, recordingForHud } = require('./overlay-marks');   // R6: the recording sign
 
@@ -85,7 +85,7 @@ class ComputerOverlay {
    *   `spawnProcess` / `runtime` sirf test ke liye inject hote hain.
    *   `onGuideStop`: R4, Esc while only a walkthrough's ring shows (ends the walkthrough, nothing else).
    */
-  constructor({ onStop, onGuideStop, spawnProcess, runtime, lookSign, isLocked } = {}) {
+  constructor({ onStop, onGuideStop, spawnProcess, runtime, lookSign, isLocked, route } = {}) {
     this.onStop = typeof onStop === 'function' ? onStop : () => {};
     this.onGuideStop = typeof onGuideStop === 'function' ? onGuideStop : () => {};
     this.isLocked = typeof isLocked === 'function' ? isLocked : () => false;
@@ -95,6 +95,9 @@ class ComputerOverlay {
     this._drawTimer = null;         // free drawing: takes the drawing down after its own seconds
     this._spawn = spawnProcess || require('child_process').spawn;
     this._runtime = runtime || require('./computer-runtime');
+    // Which HUD process this machine runs (electron/platform/hud.js); injected only by tests.
+    this._route = typeof route === 'function' ? route : () => hudRoute();
+    this._unavailable = '';          // the HUD process said it cannot draw here (Tk or X display missing)
     this._lookSign = lookSign || null;
     this.child = null;
     this.ready = false;
@@ -468,24 +471,45 @@ class ComputerOverlay {
 
   _ensureProcess() {
     if (this.child) return;
-    // The HUD is a Windows layered window (overlay_hud.py). Elsewhere screen work runs without
-    // it; the task is stopped from the Jarvis window or with the emergency shortcut.
-    if (!supports('computer.hud')) {
-      if (!this._warned) { this._warned = true; console.log('[Overlay] the on-screen HUD is Windows only; running without it.'); }
+    // The HUD process electron/platform/hud.js picks: a Windows layered window (overlay_hud.py), or
+    // Tk windows on the system Python on Linux (linux_hud.py). Where there is none, or the helper said
+    // it cannot draw here, screen work runs without it; the task is stopped from the app's window, by
+    // voice or with the emergency shortcut.
+    if (this._unavailable) return;
+    let route;
+    try { route = this._route(); } catch (err) { route = { ok: false, reason: `unavailable: ${err.message}` }; }
+    if (!route || !route.ok) {
+      if (!this._warned) { this._warned = true; console.log(`[Overlay] no on-screen HUD here (${route?.reason || 'unavailable'}); running without it.`); }
       return;
     }
-    const launch = this._runtime.resolveLaunch();
-    const { python } = launch;
-    const script = this._runtime.resolveOverlayScript();
-    if (!python || !script) {
-      if (!this._warned) { this._warned = true; console.warn('[Overlay] Python runtime not found — running without the overlay.'); }
-      return;
+    let command;
+    let args;
+    let cwd;
+    let env;
+    if (route.kind === 'linux-tk') {
+      command = route.command;
+      args = route.args;
+      cwd = path.dirname(route.script);
+      env = { ...process.env, PYTHONIOENCODING: 'utf-8', PYTHONUNBUFFERED: '1' };
+      for (const k of ['PYTHONHOME', 'PYTHONPATH', 'VIRTUAL_ENV', '__PYVENV_LAUNCHER__']) delete env[k];
+    } else {
+      const launch = this._runtime.resolveLaunch();
+      const { python } = launch;
+      const script = this._runtime.resolveOverlayScript();
+      if (!python || !script) {
+        if (!this._warned) { this._warned = true; console.warn('[Overlay] Python runtime not found — running without the overlay.'); }
+        return;
+      }
+      command = python;
+      args = [script];
+      cwd = path.dirname(script);
+      env = { ...pythonSpawnEnv(process.env, launch), PYTHONIOENCODING: 'utf-8', PYTHONUNBUFFERED: '1' };
     }
     let child;
     try {
-      child = this._spawn(python, [script], {
-        cwd: path.dirname(script),
-        env: { ...pythonSpawnEnv(process.env, launch), PYTHONIOENCODING: 'utf-8', PYTHONUNBUFFERED: '1' },
+      child = this._spawn(command, args, {
+        cwd,
+        env,
         windowsHide: true,
         stdio: ['pipe', 'pipe', 'pipe'],
       });
@@ -542,6 +566,11 @@ class ComputerOverlay {
       case 'draw_stop':
         // Free drawing: Esc while a drawing shows and no task runs. Only the drawing goes; nothing was running.
         this.clearDrawing();
+        break;
+      case 'unavailable':
+        // linux_hud.py: no Tk, or no X display. Said once; no new start until the app restarts.
+        this._unavailable = String(ev.reason || 'unavailable').slice(0, 300);
+        console.warn('[Overlay] the on-screen HUD cannot run here:', this._unavailable);
         break;
       case 'error':
         console.warn('[Overlay/py] error:', ev.message);

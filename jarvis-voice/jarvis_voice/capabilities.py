@@ -69,6 +69,22 @@ def _no_agent_reason(settings: Any) -> str:
     return "needs a Claude or Gemini brain; this brain can only talk"
 
 
+_NO_SCREEN = ("this desktop gives no way in for screen control (it works on Windows, on a Linux Wayland desktop with "
+              "screen sharing, and on a Linux X11 desktop with xdotool)")
+
+
+def _no_screen_reason() -> str:
+    """Why the screen hands are missing on this desktop: the Linux desk's own "unavailable: <reason>" when it
+    names one (linux_hands.unavailable_reason), else the general sentence."""
+    try:
+        from jarvis_voice import linux_hands
+
+        why = linux_hands.unavailable_reason()
+    except Exception:  # noqa: BLE001 - the reason is a courtesy; the capability stays off either way
+        why = ""
+    return f"{_NO_SCREEN}; here: {why}" if why else _NO_SCREEN
+
+
 def describe(settings: Any, extras: Mapping[str, Any] | None = None) -> list[Capability]:
     """Every capability of this session, from the live settings.
 
@@ -145,7 +161,7 @@ def describe(settings: Any, extras: Mapping[str, Any] | None = None) -> list[Cap
         elif sightless:
             reason = "this model cannot see pictures"
         else:
-            reason = "this desktop gives no way in for screen control (it works on Windows, and on a Linux Wayland desktop with screen sharing)"
+            reason = _no_screen_reason()
         caps.append(Capability("screen", "You can see the screen and use the mouse and keyboard.", False, reason))
 
     # Phone messaging.

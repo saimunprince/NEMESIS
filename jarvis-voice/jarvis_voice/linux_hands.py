@@ -168,11 +168,14 @@ class HelperLink:
     """The helper process and its line protocol. Thread-safe; starts it again after it ended."""
 
     def __init__(self, python: str = SYSTEM_PYTHON, helper: str = HELPER, spawn: Any = None, reads: bool = False,
-                 notify: Callable[[dict[str, Any]], None] | None = None, clock: Callable[[], float] = time.monotonic) -> None:
+                 notify: Callable[[dict[str, Any]], None] | None = None, clock: Callable[[], float] = time.monotonic,
+                 act: bool = False) -> None:
         self._python, self._helper = python, helper
         self._spawn = spawn or self._spawn_helper
         # reads: the helper without a screen-sharing session (AT-SPI reads only, no question to the user).
         self._reads = bool(reads)
+        # act (with reads): the read helper also lists and uses controls by name (`--reads --act`, the X11 desk).
+        self._act = bool(reads and act)
         self._start_timeout = READS_START_TIMEOUT_S if reads else START_TIMEOUT_S
         self._notify = notify or _tell_app
         self._clock = clock
@@ -189,7 +192,7 @@ class HelperLink:
     def _spawn_helper(self) -> Any:
         env = {k: v for k, v in os.environ.items() if k not in ("PYTHONHOME", "PYTHONPATH", "VIRTUAL_ENV", "__PYVENV_LAUNCHER__")}
         return subprocess.Popen(  # noqa: S603 - the fixed system interpreter and our own helper file
-            [self._python, "-I", self._helper, "--serve", *(["--reads"] if self._reads else [])],
+            [self._python, "-I", self._helper, "--serve", *(["--reads"] if self._reads else []), *(["--act"] if self._act else [])],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, bufsize=1, env=env,
         )
 
@@ -611,10 +614,53 @@ def user_asked_again(line: Any) -> bool:
     return lifted
 
 
+def route(environ: dict[str, str] | None = None, which: Callable[[str], str | None] | None = None) -> tuple[str, str]:
+    """Which desk the screen hands use on this Linux session, decided by the backend that answers:
+    ("wayland-portal", "") through the RemoteDesktop portal, ("x11", "") through xdotool on an X11 display,
+    or ("", why not) with the reason the brain and the app are told. Elsewhere ("", "")."""
+    env = os.environ if environ is None else environ
+    if str(env.get("JARVIS_SCREEN_HANDS", "")).lower() == "off":
+        return "", "screen control is switched off for this run"
+    try:
+        from jarvis_voice import hostos
+
+        if not hostos.on_linux():
+            return "", ""
+    except Exception:  # noqa: BLE001
+        return "", ""
+    if str(env.get("XDG_SESSION_TYPE", "")).lower() == "wayland" or env.get("WAYLAND_DISPLAY"):
+        if reads_supported():
+            return "wayland-portal", ""
+        return "", f"the Wayland screen helper needs the system Python at {SYSTEM_PYTHON} with PyGObject (python3-gi)"
+    from jarvis_voice import linux_x11_desk
+
+    return linux_x11_desk.route(env, which)
+
+
+def any_supported() -> bool:
+    """Do the screen hands have a desk on this session (Wayland portal or X11)?"""
+    return bool(route()[0])
+
+
+def unavailable_reason() -> str:
+    """'' when the hands have a desk here; otherwise "unavailable: <reason>" (plain English, for the brain)."""
+    kind, why = route()
+    if kind:
+        return ""
+    return f"unavailable: {why}" if why else ""
+
+
 def shared_desk() -> LinuxDesk:
+    """One desk for the hands and the reads: the X11 desk (xdotool + AT-SPI) on an X11 session where it
+    answers, otherwise the Wayland desk (portal session + AT-SPI reads)."""
     global _shared
     with _shared_lock:
         if _shared is None:
-            _shared = LinuxDesk()
+            if route()[0] == "x11":
+                from jarvis_voice import linux_x11_desk
+
+                _shared = linux_x11_desk.X11Desk()
+            else:
+                _shared = LinuxDesk()
         return _shared
 

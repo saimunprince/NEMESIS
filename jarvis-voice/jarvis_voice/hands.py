@@ -556,7 +556,7 @@ class Hands:
 
     def thrown_to_corner(self) -> bool:
         """User ne pointer kisi atakne wale kone mein phenka? (Haathon ka apna rakha hua cursor nahi ginta.)"""
-        if not self.available or self._desk is not None:
+        if not self.available or not self._pointer_known():
             return False   # Wayland does not tell where the pointer is
         now = time.monotonic()
         if now - self._corners_at > 1.0:
@@ -732,17 +732,22 @@ class Hands:
             _user32.SetCursorPos(x, y)
         self._left_at = (x, y)
 
+    def _pointer_known(self) -> bool:
+        """Does this desktop say where the pointer really is? Windows yes; a Linux desk only when it reads the
+        pointer back (linux_x11_desk.X11Desk on X11; Wayland does not tell)."""
+        return self._desk is None or getattr(self._desk, "reads_pointer", False) is True
+
     def cursor(self) -> tuple[int, int]:
         """Cursor abhi kahan hai (desktop ka pixel)."""
         if self._desk is not None:
-            return self._desk.cursor()
+            return self._call(self._desk.cursor)
         point = wintypes.POINT()
         _user32.GetCursorPos(ctypes.byref(point))
         return point.x, point.y
 
     def user_moved(self) -> bool:
         """Haathon ke aakhri kaam ke baad user ne khud mouse hilaya?"""
-        if self._left_at is None or self._desk is not None:
+        if self._left_at is None or not self._pointer_known():
             return False
         x, y = self.cursor()
         moved = math.hypot(x - self._left_at[0], y - self._left_at[1])
@@ -979,6 +984,6 @@ def shared_hands() -> Hands:
         if not IS_WINDOWS:
             from jarvis_voice import linux_hands
 
-            desk = linux_hands.shared_desk() if linux_hands.supported() else None
+            desk = linux_hands.shared_desk() if linux_hands.any_supported() else None
         _shared = Hands(desk)
     return _shared

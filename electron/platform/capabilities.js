@@ -156,18 +156,28 @@ const RULES = {
   // The voice engine's screen hands (jarvis-voice hands.py): Win32 on Windows; on a Linux Wayland
   // desktop the screen-sharing portal (linux_hands.py + linux_screen_helper.py: live PipeWire frames,
   // RemoteDesktop input, AT-SPI controls). The desktop asks the user once before the first action.
-  'screen.hands'({ desc }) {
+  // On an X11 session: xdotool for input, the X display for pictures, AT-SPI for controls by name
+  // (linux_x11_desk.py). `which` is given by the capability service; supports() passes only the
+  // description, and the engine checks xdotool itself and says "unavailable" without it.
+  'screen.hands'({ desc, which }) {
     if (desc.os === 'windows') return entry(IMPLEMENTED, 'SendInput, ImageGrab and UI Automation (hands.py, uia.py).');
     if (desc.environment === 'linux-wayland-portal') return entry(IMPLEMENTED, 'The RemoteDesktop + ScreenCast portal: live frames over PipeWire, input, and controls by name through AT-SPI (linux_hands.py); the desktop asks once before the first action.');
-    if (desc.environment === 'linux-wayland-wlroots') return entry(PENDING, 'wlroots desktops have no RemoteDesktop portal; the screen hands have no input route there yet.');
-    if (desc.environment === 'linux-x11') return entry(PENDING, 'The screen hands use the Wayland portal; an X11 session has no route for them yet.');
+    if (desc.environment === 'linux-wayland-wlroots') return entry(PENDING, 'wlroots desktops have no RemoteDesktop portal; the screen hands have no input route there yet (ydotool needs write access to /dev/uinput, which a normal user does not have).');
+    if (desc.environment === 'linux-x11') {
+      if (typeof which === 'function' && !which('xdotool')) return entry(DEPENDENCY, 'On X11 the screen hands send input with xdotool, which is not on PATH.', 'Install xdotool (package xdotool on Ubuntu and Arch).');
+      return entry(IMPLEMENTED, 'xdotool on the X display, pictures of the X display, and controls by name through AT-SPI (linux_x11_desk.py); the pointer is read back, so moving the mouse stops the hands.');
+    }
     return entry(PENDING, 'No screen hands on this system.');
   },
 
-  // computer-overlay.js: the on-screen HUD is a Windows layered window (jarvis-computer/overlay_hud.py).
+  // computer-overlay.js starts the HUD that electron/platform/hud.js picks: a Windows layered window
+  // (overlay_hud.py), or Tk windows on the system Python on Linux (linux_hud.py). The Linux HUD is
+  // never "Implemented" here: it needs Tk, and on Wayland the compositor decides where it goes.
   'computer.hud'({ desc }) {
     if (desc.os === 'windows') return entry(IMPLEMENTED, 'A Windows layered window (overlay_hud.py).');
-    return entry(PENDING, 'The on-screen HUD for computer use is Windows only; tasks run without it and are stopped from the Jarvis window or the stop shortcut.');
+    if (desc.environment === 'linux-x11') return entry(DEPENDENCY, 'Small always-on-top Tk windows on the system Python (linux_hud.py); Esc-to-stop reads the X server\'s raw keys with the xinput tool and ignores the hands\' own keys, but does not keep Esc from the app in front. The HUD shows in screen pictures: Linux cannot keep a window out of them.', 'Install python3-tk and xinput (Ubuntu) or tk and xorg-xinput (Arch).');
+    if (desc.os === 'linux' && desc.sessionType === 'wayland') return entry(PARTIAL, 'Tk windows through XWayland (linux_hud.py, needs python3-tk): the compositor decides whether they stay on top and where they go. No Esc-to-stop on Wayland (no program may read the keyboard outside its own window): stop with Ctrl+Alt+Esc, from the app\'s window or by voice.', 'Install python3-tk (Ubuntu) or tk (Arch).');
+    return entry(PENDING, 'The on-screen HUD for computer use has no code for this system; tasks run without it and are stopped from the app\'s window or the stop shortcut.');
   },
 
   // notification-reader.js: reads the Windows notification database; on Linux a watch on the

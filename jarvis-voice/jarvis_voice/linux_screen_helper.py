@@ -642,10 +642,31 @@ class Controls:
 
 
 READS_OPS = frozenset({"front", "focus", "windows", "ping"})
+# `--reads --act` (the X11 desk, linux_x11_desk.py): the same helper also lists the controls of the window in
+# front and uses one through AT-SPI. No screen-sharing session either: on X11 input goes through xdotool, and
+# AT-SPI needs no portal. Password fields are refused here exactly as in the session (Controls.insert / act).
+ACT_OPS = frozenset({"controls", "act", "insert"})
 
 
-def serve_reads() -> int:
-    """AT-SPI reads only: no screen-sharing session, so no question to the user."""
+def reads_ops(act: bool = False) -> frozenset:
+    """The ops a `--reads` helper answers: the reads, and with `--act` the controls by name too."""
+    return READS_OPS | ACT_OPS if act else READS_OPS
+
+
+def _act_op(controls: Optional["Controls"], cmd: Dict[str, Any]) -> Dict[str, Any]:
+    """controls / act / insert through AT-SPI (the session's Ops.run does the same for its callers)."""
+    if controls is None:
+        raise RuntimeError("the accessibility service (AT-SPI) is not available")
+    op = cmd.get("op")
+    if op == "controls":
+        return controls.read(max(1, min(int(cmd.get("max", MAX_CONTROLS)), MAX_CONTROLS)))
+    if op == "insert":
+        return {"done": controls.insert(str(cmd.get("text") or ""))}
+    return {"done": controls.act(int(cmd["id"]), str(cmd.get("do") or "press"), str(cmd.get("text") or ""))}
+
+
+def serve_reads(act: bool = False) -> int:
+    """AT-SPI reads only: no screen-sharing session, so no question to the user. `act`: controls by name too."""
     try:
         controls = Controls()
         from gi.repository import GLib
@@ -653,7 +674,9 @@ def serve_reads() -> int:
         say({"ready": False, "error": f"the accessibility service (AT-SPI) is not available ({err})"})
         return 1
     loop = GLib.MainLoop()   # AT-SPI keeps its window states current through events: the loop delivers them
-    say({"ready": True, "streams": [], "frames": False, "frames_error": "this helper only reads", "controls": True, "reads": True})
+    say({"ready": True, "streams": [], "frames": False, "frames_error": "this helper only reads", "controls": True, "reads": True,
+         "act": bool(act)})
+    allowed = reads_ops(act)
 
     def commands() -> None:
         try:
@@ -664,9 +687,9 @@ def serve_reads() -> int:
                 try:
                     cmd = json.loads(line)
                     op = cmd.get("op")
-                    if op not in READS_OPS:
+                    if op not in allowed:
                         raise ValueError(f"this helper only reads (no {op!r})")
-                    say({"ok": True, **_read_op(controls, op)})
+                    say({"ok": True, **(_act_op(controls, cmd) if op in ACT_OPS else _read_op(controls, op))})
                 except Exception as err:  # noqa: BLE001 - one bad command must not end the helper
                     say({"ok": False, "error": str(err)[:300], "kind": type(err).__name__})
         finally:
@@ -1118,10 +1141,10 @@ def _serve_owner(token_file: str, folder: Optional[str]) -> int:
 
 def main(argv: List[str]) -> int:
     if "--serve" not in argv:
-        print("usage: linux_screen_helper.py --serve [--reads] [--no-share] [--token-file PATH]", file=sys.stderr)
+        print("usage: linux_screen_helper.py --serve [--reads [--act]] [--no-share] [--token-file PATH]", file=sys.stderr)
         return 2
     if "--reads" in argv:
-        return serve_reads()
+        return serve_reads(act="--act" in argv)
     token_file = default_token_file()
     if "--token-file" in argv:
         try:
