@@ -1417,7 +1417,34 @@ export interface VisualCaptureAnswer {
   height?: number;
 }
 
+/** An add-on the installer does not carry (electron/services/addons): the brain's program and the offline speech packs. */
+export type AddonId = 'brain-cli' | 'offline-speech' | 'offline-ears-small';
+export interface AddonLicence {
+  name: string;
+  spdx: string;
+  terms: string;
+  url: string;
+}
+export interface AddonState {
+  id: AddonId;
+  /** ready = downloaded into the data folder; present = found elsewhere (a development runtime, the user's own install). */
+  state: 'ready' | 'present' | 'missing' | 'installing' | 'unsupported';
+  where: '' | 'download' | 'bundled' | 'path' | 'installed';
+  sizeMb: number;
+  version: string;
+  source: string;
+  requires: AddonId | null;
+  licences: AddonLicence[];
+  progress: { step: string; name: string; got: number; total: number } | null;
+  error: { code: string; message: string } | null;
+}
+
 export interface InvokeMap extends GeoInvokeMap {
+  'addons:list': [undefined, { ok: true; addons: AddonState[] } | Failure];
+  /** Needs `consent: true`, sent only from the card that showed the source, size and terms. Resolves when the install ends. */
+  'addons:install': [{ id: AddonId; consent: boolean }, { ok: true } | Failure];
+  'addons:cancel': [{ id: AddonId }, { ok: true } | Failure];
+  'addons:remove': [{ id: AddonId }, { ok: true } | Failure];
   'voice-beta:status': [undefined, StatusResult];
   'voice-beta:start': [StartArgs, StartResult];
   'voice-beta:hangup': [undefined, OkResult];
@@ -1879,6 +1906,8 @@ export type InvokeChannel = keyof InvokeMap;
 export type ContextReminderRaw = { id: string; kind: 'app' | 'back' | 'call_end'; text: string; app?: string; createdAt: number };
 
 export interface EventMap {
+  /** An add-on's state changed, or install progress (electron/services/addons). */
+  'addons:changed': AddonState;
   'geo:event': import('../services/geo').GeoEvent;
   'docindex:event': import('../services/docIndex').DocIndexEvent;
   'notes:event': import('../services/notesFolder').NotesEvent;

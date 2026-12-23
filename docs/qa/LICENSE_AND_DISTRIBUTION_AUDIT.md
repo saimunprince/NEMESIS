@@ -10,6 +10,93 @@ What changed between `6507845` and `123d69d` that matters for licences (128 comm
 - New in the installer: the GNOME wallpaper extension (`extensions/gnome-wallpaper`).
 - No change to the Python requirement files, the models or the media.
 
+## Update, 23 Dec 2026: the package made clean by code (LIC-REL-01)
+
+Owner's instruction of 23 Dec: make the product release-ready and decide open items on the safe side. Everything below was done by changing what the installer carries, not by a legal opinion. Still not legal advice. No installer was built for this update (the owner builds with `pnpm run dist`); the rules were checked against the runtimes on the dev PC and against the last unpacked build (`release/win-unpacked` of the main checkout, which predates this change and fails the new checks as expected: 13 problems).
+
+### What the installer no longer carries, and what happens instead
+
+| Item | Before | Now | How a user gets it |
+|---|---|---|---|
+| Claude Code CLI (`claude_agent_sdk/_bundled/claude.exe`, 342 MB, Anthropic proprietary) | shipped inside the voice runtime | **not shipped** (`electron-builder.yml` filter `!venv/**/claude_agent_sdk/_bundled/**`) | Settings > Brain, card "The brain's program": shows the source (registry.npmjs.org, `@anthropic-ai/claude-code-<os>-<cpu>` 2.1.318, the native package the official `@anthropic-ai/claude-code` installs), size and Anthropic's licence line with a link to its terms; **Set up** stays disabled until the user ticks "I agree"; main refuses without `consent: true`, while locked, and in Local-only mode. The tarball is checked against the sha512 integrity the registry publishes for that version (pinned in `electron/services/addons/brain-cli.js`), the binary is unpacked into `<userData>/addons/brain-cli/2.1.318/`, and the engine gets that folder first on its PATH (the SDK's own lookup: bundled copy, then `claude` on PATH, then `~/.local/bin`). A user who already has Claude Code installed needs nothing ("present"). Until then a Claude-brain line fails with "The brain isn't set up yet: its program still needs to be downloaded. Open Settings, Brain, and choose Set up, or switch the brain." (`agent_words.CLI_MISSING_MESSAGE`); the other brains (Gemini, OpenRouter, Ollama) work without it. Dev runs are unchanged: a development venv still has `_bundled/`. |
+| sherpa-onnx 1.13.8 + sherpa-onnx-core (Apache-2.0, but `sherpa-onnx-c-api.dll` and `_sherpa_onnx.pyd` contain espeak-ng, GPL-3.0-or-later: `espeak_Initialize` found) | shipped | **not shipped** (5 filters: the package, both dist-infos, the `Scripts/sherpa-onnx*` copies, `Scripts/onnxruntime.dll`) | Settings > Voice, card "Offline speech pack": pip installs the two wheels into `<userData>/addons/offline-speech/site-packages` with `--require-hashes --no-deps --only-binary=:all:` from `electron/services/addons/offline-speech.lock.txt` (the same pins and hashes as `jarvis-voice/requirements.lock.txt`; a test keeps them equal); the engine adds the folder to `sys.path` (`JARVIS_VOICE_ADDON_SITE`, `config.add_addon_site`). The card shows the GPL espeak-ng part and every model's terms before consent. |
+| All offline models (`voice-runtime/models/**`: Whisper base, Piper Lessac, Mimic 3 Bengali, espeak-ng data, GigaSpeech KWS, Silero VAD) | shipped | **not shipped** (`!models/**`) | Part of the same pack, downloaded from `github.com/k2-fsa/sherpa-onnx` releases, every file checked against the sha256 pinned in `electron/services/addons/offline-models.js` (moved there from `tools/fetch-offline-models.js`, which now reads it). Whisper small is its own optional pack ("More accurate offline ears"). |
+| x264 and x265 DLLs in PyAV's `av.libs` (GPL-2.0-or-later) | shipped | **replaced** by stand-in DLLs written for this product (`tools/pe-stub.js`): a PE32+ DLL exporting the same names (15 x264 names incl. the data export `x264_levels`; `x265_api_get_216`) whose functions return 0. Staged by `tools/prepare-dist.js` into `release/stage/voice-runtime-overlay`, which `electron-builder.yml` copies over `voice-runtime`. Checked on this PC: `import av` works, 557 codecs, the Opus encoder opens, aiortc's Opus encoder and Pipecat's SmallWebRTC import; opening `libx264`/`libx265` fails cleanly. The app never encodes video. | nothing to get: the GPL encoders are simply absent |
+| FLAC programs inside SpeechRecognition (wake runtime, GPL) | shipped | **not shipped** (`!venv/**/speech_recognition/flac-*`) | The wake word no longer falls back to Google's recognizer by itself: `wake_word_bg.py` `choose_mode` goes online only on an explicit `--mode online` (development), and `main.js` never passes it. Without the offline pack the wake word is paused with a message pointing to the pack. This also removes the use of the library's built-in Google test key from the product (section 3.6). |
+| `mouseinfo`, `pymsgbox` (GPL-3.0) | listed in the 22 Dec audit | already gone: `jarvis-computer/requirements.txt` is `numpy` and `pillow` only; the computer runtime on the dev PC holds numpy 2.4.6, pillow 13.0.0, pip, setuptools and wheel only. `check-package.js` fails a package that has either. | n/a |
+
+Wake word and offline speech are off by default and the default speech path is cloud, so a fresh install behaves as before; only an existing user of offline speech or the wake word has to install the pack once (the card says so, and the wake word reports why it paused).
+
+### Every GPL / LGPL / AGPL part that could ship, and its decision
+
+Read from the lock files, the venvs' `.dist-info` metadata (`tools/gen-notices.js --list`), the SBOM (`docs/sbom/node.cdx.json`, `node tools/sbom.js --check` exit 0) and the native files on the dev PC.
+
+| Runtime | Part | Licence | Decision |
+|---|---|---|---|
+| node_modules | `jszip` 3.10.2 | MIT OR GPL-3.0-or-later | ships under **MIT** (dual licence, the permissive choice) |
+| node_modules | `web-push` 3.6.7 | MPL-2.0 | ships unmodified; notice and source pointer in the notices file |
+| node_modules | none GPL-only, AGPL, SSPL or non-commercial | | |
+| Electron | `ffmpeg.dll` (Chromium build) | LGPL-2.1-or-later | ships; LGPL section and source offer |
+| voice-runtime | sherpa-onnx, sherpa-onnx-core (espeak-ng inside) | Apache-2.0 + **GPL-3.0-or-later** | **not shipped**; on-demand pack |
+| voice-runtime | espeak-ng data in both offline voices | **GPL-3.0-or-later** | **not shipped**; on-demand pack |
+| voice-runtime | x264, x265 in `av.libs` | **GPL-2.0-or-later** | **replaced** by stand-ins (no GPL code ships) |
+| voice-runtime | FFmpeg libraries in `av.libs` (avcodec, avformat, avutil, avfilter, avdevice, swresample, swscale), LAME, libiconv | LGPL-3.0-or-later as built / LGPL-2.1-or-later | ship unmodified as separate DLLs; LGPL section and source offer |
+| voice-runtime | `num2words` 0.5.14 | LGPL | ships unmodified (pure Python, replaceable); LGPL text and offer |
+| voice-runtime | `soxr` 1.0.0 (libsoxr) | LGPL-2.1-or-later | ships unmodified; LGPL text and offer |
+| voice-runtime | `soundfile` (libsndfile) | LGPL-2.1-or-later | ships unmodified; LGPL text and offer |
+| voice-runtime | `lxml` 6.2.1 (libiconv built in) | BSD-3-Clause + LGPL-2.1-or-later | ships unmodified; lxml is open source and can be rebuilt; LGPL text and offer |
+| voice-runtime | GCC runtime beside FFmpeg (libgcc_s, libstdc++), gfortran runtime in `numpy.libs` | GPL-3.0 **with the GCC Runtime Library Exception** | ships: the exception allows it; noted |
+| voice-runtime | `certifi` | MPL-2.0 | ships unmodified; notice |
+| wake-runtime | FLAC programs in SpeechRecognition | **GPL** | **not shipped** |
+| wake-runtime | SpeechRecognition 3.17.0, PyAudio 0.2.14 | BSD-3-Clause, MIT | ship |
+| computer-runtime | numpy, pillow (FreeType inside: FTL or GPL-2.0, FTL chosen) | BSD, MIT-CMU, FTL | ship |
+| CPython 3.11.16 | PSF-2.0 and the libraries in its `LICENSE.txt` | | ships; text in the notices |
+
+Not solved for other systems: the Linux and macOS PyAV wheels carry their own x264/x265 builds (`.so`/`.dylib`); `tools/pe-stub.js` writes Windows DLLs only. `check-package.js` reports them as a note "open (LIC-06)" on a non-Windows package instead of failing it, so the Linux CI package job stays green. Before a paid Linux or macOS release: an equivalent stand-in, or a PyAV build without them.
+
+### Models and voice data
+
+| Model | Licence of the model | Data terms | Shipped? |
+|---|---|---|---|
+| Whisper base (sherpa-onnx int8) | MIT | OpenAI's | no: offline speech pack |
+| Whisper small | MIT | OpenAI's | no: optional pack |
+| Silero VAD v5 | MIT | | no: offline speech pack |
+| Piper `en_US-lessac-medium` | MIT | Lessac Blizzard 2013: research, personal non-commercial use | **no**: pack, terms shown before consent |
+| Mimic 3 Bengali `bn-multi_low` | CC-BY-SA-4.0 | | no: pack, attribution and share-alike shown |
+| espeak-ng data (in both voices) | GPL-3.0-or-later | | no: pack |
+| KWS Zipformer GigaSpeech 3.3M | Apache-2.0 | GigaSpeech terms: non-commercial research | **no**: pack, terms shown |
+| 3D-Speaker CAM++, pyannote segmentation | Apache-2.0, MIT | research data | no (as before; People feature fetch only) |
+| Pipecat Smart Turn v3.2 (inside the pipecat wheel) | BSD-2-Clause | not named | ships (in the notices) |
+| MediaPipe face and hand models, Tasks Vision WASM | Apache-2.0 | | ship (in the notices) |
+| SFace (OpenCV Zoo), ONNX Runtime Web | Apache-2.0, MIT | | ship (in the notices) |
+| Kokoro / other cloud TTS voices | not shipped (cloud services) | service terms | n/a |
+
+### The Claude Code licence, quoted
+
+`@anthropic-ai/claude-code` 2.1.318, `LICENSE.md`, in full: "© Anthropic PBC. All rights reserved. Use is subject to the Legal Agreements outlined here: https://code.claude.com/docs/en/legal-and-compliance." The Claude Agent SDK wheel's own `LICENSE` is MIT, and its README says: "Use of this SDK is governed by Anthropic's Commercial Terms of Service, including when you use it to power products and services that you make available to your own customers and end users, except to the extent a specific component or dependency is covered by a different license as indicated in that component's LICENSE file." Neither grants a right to redistribute the CLI binary, so it is not bundled (Y-2 resolved by unbundling). The SDK wrapper (MIT) still ships.
+
+### Notices file and package check
+
+- `tools/gen-notices.js` writes `THIRD_PARTY_NOTICES.txt` (1.3 MB; 316 components today): every production npm package (SBOM scope `required` matched to `node_modules/.pnpm`) and every Python package of the three runtimes minus what the installer leaves out, each with name, version, licence, where it ships and its own licence and NOTICE files; CPython's `LICENSE.txt`; an LGPL section with the source offer; a NOT INCLUDED section (the CLI, the offline pack); the models, fonts and WASM files with the Apache-2.0, MIT and OFL-1.1 texts; and the code adapted from other projects (`licenses/*.txt`). 12 components carry no licence file of their own; the standard text of their declared licence is printed with them. It exits 1 if a GPL-only component would ship.
+- `tools/stage-licences.js`, run at the end of `tools/prepare-dist.js` (so by `pnpm run dist`): checks the SBOMs are current, writes the notices to `release/stage/licenses/` (copied to `resources/licenses/` next to `licenses/*.txt`) and writes the x264/x265 stand-ins to `release/stage/voice-runtime-overlay/`.
+- `tools/check-package.js` now also fails a package when: `resources/licenses/THIRD_PARTY_NOTICES.txt` is missing, or a shipped Python package (by `.dist-info`) or `app.asar` package is not named in it; any file matched by a licence rule (`tools/package-rules.js`, the same list as the YAML filters) is present; `espeak-ng-data` is present; an x264/x265 DLL is the real encoder rather than the stand-in; a forbidden package (sherpa-onnx, sherpa-onnx-core, mouseinfo, pymsgbox) or any GPL-only package is present; `claude.exe` or `claude_agent_sdk/_bundled/` appears anywhere. Tests: `tests/node/licence-packaging.test.js`, `tests/node/addons.test.js`.
+
+### Status changes
+
+| Row | Was | Now |
+|---|---|---|
+| Headline 2, J-1, J-2, J-3, J-5, J-7, J-9, Y-1, Y-5, Y-8, Y-10, M-1, M-2, M-3, M-10, M-11, M-12, F-1, F-2, F-3 (notices, texts, source offer missing) | FAIL | **PASS** once the owner's next `pnpm run dist` passes `node tools/check-package.js` (notices generated and shipped; LIC-03 done). J-9's SBOM gap stays (platform packages without a licence in the lock; the notices take the licence from the package's own `package.json`). F-2: the JetBrains Mono files were already deleted on 22 Dec. |
+| Headline 3, Y-2 (claude.exe) | BLOCKED | **resolved by not shipping it**; download on consent from the official npm package |
+| Headline 4, Y-3, M-6 (espeak-ng) | FAIL | **not shipped** (on-demand pack) |
+| Y-4 (x264/x265) | FAIL | **PASS on Windows** (stand-ins); Linux/macOS open (above). Codec patents still a lawyer's question (low: audio only) |
+| Y-6 (mouseinfo, pymsgbox) | FAIL | **PASS** (not in the runtime; the check fails a package with them) |
+| Y-7 (FLAC, Google key) | FAIL / BLOCKED | **PASS** (FLAC not shipped; the product never uses the Google recognizer) |
+| Headline 5, M-4 (Lessac), M-5 (Mimic 3), M-7 (GigaSpeech) | BLOCKED | **not shipped**; downloaded only after the user agrees to the terms shown. Whether a paid product may offer that download at all is still a question for the lawyer (low); replacing the English voice with a commercially licensed one remains the clean long-term fix |
+| F-5 (tour narration) | FAIL | **Removed**: the 12 remaining recordings and their generator tools are deleted; the tour is text only (`SOURCE_PROVENANCE.md`, update of 23 Dec) |
+| P-2 (reference code, prompts, personas) | FAIL | **narrowed**: the nine persona presets were rewritten from scratch and the narration removed (PROV-02 closed for the interface). The engine's prompts (`prompt.md`, `agent_prompt.md`, `work_prompt.md`), the two character files and the ~180 engine and main-process files measured as derived at `edb84bb` remain; they are core behaviour and were not rewritten in this pass. **Still FAIL for a release** until they are replaced or permission is obtained |
+| P-3 (history) | BLOCKED | unchanged (owner) |
+| P-4, section 6 (the name) | BLOCKED | unchanged (trademark lawyer) |
+
 ## 0. How to read this
 
 | Status | Meaning here |

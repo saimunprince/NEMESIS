@@ -23,6 +23,10 @@ const { contextBridge, ipcRenderer } = require('electron');
 // @generated-ipc-allowlist:start
 const INVOKE_CHANNELS = new Set([
     'access-check',
+    'addons:cancel',
+    'addons:install',
+    'addons:list',
+    'addons:remove',
     'app-control:ask',
     'ask-area:get',
     'ask-area:open',

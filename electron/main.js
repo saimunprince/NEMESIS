@@ -824,11 +824,15 @@ app.on('web-contents-created', (_e, contents) => {
 
 const WAKE_FILE = () => settingsFile('wake_word_settings.json');
 function wakeSettings() { return { enabled: false, name: '', ...readJson(WAKE_FILE(), {}) }; }
-// Offline wake word: the sherpa-onnx keyword spotter in the offline speech models folder
-// (dev: repo voice-runtime/models/offline; packaged: resources/voice-runtime/models/offline).
+// Offline wake word: the sherpa-onnx keyword spotter in the offline speech models folder. Since the
+// licence clean-up (23 Dec 2026) the installer carries neither sherpa-onnx nor the models: they are the
+// offline speech pack (services/addons/offline-speech.js) in the data folder. A development tree keeps
+// its repo voice-runtime/models/offline.
 const WAKE_KWS_DIR = 'sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01';
 function wakeModelsDir() {
-  return process.env.JARVIS_OFFLINE_MODELS || path.join(RES_ROOT, 'voice-runtime', 'models', 'offline');
+  if (process.env.JARVIS_OFFLINE_MODELS) return process.env.JARVIS_OFFLINE_MODELS;
+  const pack = services.addons?.offlinePaths?.() || {};
+  return pack.models || path.join(RES_ROOT, 'voice-runtime', 'models', 'offline');
 }
 /** The wake runtime's site-packages (Windows: venv/Lib/site-packages; elsewhere venv/lib/pythonX.Y/site-packages). */
 function wakeSitePackages() {
@@ -841,26 +845,25 @@ function wakeSitePackages() {
   return '';
 }
 /**
- * Which Python runs wake_word_bg.py, plus the extra arguments it needs.
- * Offline (model installed): the voice runtime's Python, which has sherpa-onnx; the wake
- * runtime's site-packages is appended for PyAudio (the mic) and the online fallback.
- * Otherwise: the wake runtime's Python and the online (Google) recognizer, as before.
- * The script falls back to online by itself if offline cannot start.
+ * Which Python runs wake_word_bg.py, plus the extra arguments it needs: the voice runtime's Python
+ * with the offline speech pack's packages (sherpa-onnx) and the wake runtime's site-packages (PyAudio,
+ * the mic) on --extra-site, and the keyword-spotting model on --models-dir, always `--mode offline`.
+ *
+ * The online path (SpeechRecognition's Google recognizer with the library's built-in key, which is
+ * meant for personal testing, and its GPL FLAC programs) is not used by the app any more (licence
+ * clean-up, LIC-12): without the offline speech pack the listener is not started and says why.
  */
 function wakePython() {
   // Same relocation as the other engines: the venv is re-pointed at the bundled interpreter on this PC.
   const models = wakeModelsDir();
-  if (fs.existsSync(path.join(models, WAKE_KWS_DIR))) {
-    const voice = venvLaunch(path.join(RES_ROOT, 'voice-runtime'), 'Voice Runtime');
-    if (voice.python) {
-      const site = wakeSitePackages();
-      return { ...voice, wakeArgs: ['--models-dir', models, ...(site && fs.existsSync(site) ? ['--extra-site', site] : [])] };
-    }
-    if (voice.problem) console.warn('[WakeWord] voice runtime unavailable for offline wake word:', voice.problem);
+  if (!fs.existsSync(path.join(models, WAKE_KWS_DIR))) return { python: null, packMissing: true };
+  const voice = venvLaunch(path.join(RES_ROOT, 'voice-runtime'), 'Voice Runtime');
+  if (!voice.python) {
+    if (voice.problem) console.warn('[WakeWord] voice runtime unavailable for the wake word:', voice.problem);
+    return null;
   }
-  const launch = venvLaunch(path.join(RES_ROOT, 'wake-runtime'), 'Wake Runtime');
-  if (!launch.python) { if (launch.problem) console.warn('[WakeWord]', launch.problem); return null; }
-  return { ...launch, wakeArgs: ['--mode', 'online'] };
+  const sites = [services.addons?.offlinePaths?.().site, wakeSitePackages()].filter((s) => s && fs.existsSync(s));
+  return { ...voice, wakeArgs: ['--models-dir', models, ...(sites.length ? ['--extra-site', sites.join(path.delimiter)] : []), '--mode', 'offline'] };
 }
 function stopWakeWord() {
   if (wake.timer) { clearTimeout(wake.timer); wake.timer = null; }
@@ -874,6 +877,12 @@ function startWakeWord() {
   if (!s.enabled) return;
   const py = wakePython();
   const script = path.join(RES_ROOT, 'wake_word_bg.py');
+  if (py && py.packMissing) {
+    // Licence clean-up: the wake word runs only offline, from the offline speech pack (Settings > Voice).
+    wake.lastError = 'Wake word paused: it needs the offline speech pack, which is not installed. Settings > Voice > Offline speech pack.';
+    console.log('[WakeWord] not started: offline speech pack not installed');
+    return;
+  }
   if (!py || !fs.existsSync(script)) { console.warn('[WakeWord] runtime missing — run "pnpm engines:setup wake"'); return; }
   // QA-INV-01: with Local-only mode on the listener runs offline only (services/wake-local-only.js);
   // without the offline model it is not started, so no microphone audio goes to the online recognizer.
@@ -1769,6 +1778,23 @@ function buildServices() {
   // Plan R5: show_card only while answer cards are on.
   try { services.voiceBeta.setToolAvailability(() => require('./services/answer-cards').withCardTools(require('./services/tool-availability').unavailableTools({ mail: services.mailCalendar, home: services.home, boards: services.boards }), services.answerCards)); } catch (err) { console.warn('[VoiceBeta] tool availability:', err?.message); }
   ipcIndex.setVoiceBetaManager(services.voiceBeta);
+  // Add-ons the installer does not carry for licence reasons (services/addons, LICENSE_AND_DISTRIBUTION_AUDIT.md):
+  // the brain's Claude Code CLI and the offline speech packs, fetched only on the user's yes (Settings > Brain / Voice).
+  try {
+    const { Addons, publicState } = require('./services/addons');
+    services.addons = new Addons({
+      userDataDir,
+      localOnly: () => require('./services/local-only').enabled(),
+      onChange: (_id, state) => { try { mainWindow?.webContents.send('addons:changed', publicState(state)); } catch { /* window gone */ } },
+      onInstalled: (id) => {
+        try { services.voiceBeta?.addonsChanged?.(); } catch { /* next start picks it up */ }
+        if (id === 'offline-speech') { try { if (wakeSettings().enabled) startWakeWord(); } catch { /* the wake word starts with its switch */ } }
+      },
+      onBeforeRemove: (id) => { if (id === 'offline-speech') { try { stopWakeWord(); } catch { /* not running */ } } },
+    });
+    services.voiceBeta.setAddons(services.addons);
+    require('./main/ipc/addons-handlers').registerAddons({ getAddons: () => services.addons, isLocked: heldOrLocked });
+  } catch (err) { console.warn('[Addons] could not start:', err?.message || err); }
   // Roamies plan R11: a retired model was replaced (switch on): the user is told once.
   services.voiceBeta.onModelReplaced = ({ provider, from, to }) => {
     try { services.notifyCenter?.notify?.({ key: `model-replaced-${provider}`, title: 'AI model replaced', body: `${provider} no longer offers ${from}, so ${to} is used from now on. You can pick another model in Settings > AI brain.`, priority: 'normal' }); } catch { /* the log line is enough */ }

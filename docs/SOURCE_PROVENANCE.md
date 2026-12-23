@@ -156,7 +156,7 @@ The full release-blocker list, with the third-party licence items (espeak-ng ins
 | ID | Status on 19 Dec 2026 |
 |---|---|
 | PROV-01 | **Open**, narrower: no vendor build output, sounds, avatars or textures left; 363 files remain (0.2) |
-| PROV-02 | **Open**: `characterPresets.ts` 65 %; the tour still plays reference-derived narration |
+| PROV-02 | **Closed 23 Dec 2026**: `characterPresets.ts` rewritten (1.9 %); tour narration deleted, the tour is text only (update of 23 Dec at the end) |
 | PROV-03 | Open, unchanged |
 | PROV-04 | Blocked, unchanged |
 | PROV-05 | Needs owner confirmation, unchanged |
@@ -1280,3 +1280,17 @@ Source and licence as in the freefall sections above (freefall, commit `67d3757`
 | F18 (c) raw results kept | edited `tools/eval/lib/report.js` (`rawResults`, `writeRaw`) | ORIGINAL code. The idea (keep the raw JSON of each run beside the page) follows freefall `scripts/bench_report.py`; no code taken |
 
 Tests (new, ORIGINAL): `jarvis-voice/tests/test_screen_timing.py`, `jarvis-voice/tests/test_eval_screen.py`; edited `tests/node/eval-runner.test.js`.
+
+## Update, 23 Dec 2026: licence clean-up of the package (PROV-02 closed; branch `worktree-agent-a5b87286bfc85ca34`)
+
+What P-2 / P-3 of `docs/qa/LICENSE_AND_DISTRIBUTION_AUDIT.md` still meant in the shipped interface, found by name and by token comparison, and what was done:
+
+| Item | Files | Was | Done |
+| --- | --- | --- | --- |
+| Persona presets | `src/renderer/services/characterPresets.ts` | REFERENCE_MODIFIED (65 % at 9 Dec; 87.4 % of its words in runs of 8 or more found in the reference renderer bundle `dist-src/index-jctDx1f9.deob.js`, read from git history at `6d56822^`, 23 Dec) | **Rewritten from scratch** on 23 Dec: new taglines, new tags, new personality and awareness texts for all nine (not edited from the old ones). Kept: the nine ids (stored settings and the engine's `characters/<id>.toml`) and the plain role names (Girlfriend, Partner, Best Friend, Assistant, Listener, Jarvis, Boyfriend, Bro, Mentor). Same comparison after the rewrite: **1.9 %** (short common phrases), under the 8 % background level PROV-02 asked for. Now ORIGINAL |
+| Preset words in the interface language | `src/renderer/features/character/presetStrings.ts`, the `char.tagline.*` and `char.tag.*` rows of `src/renderer/i18n/en.ts` and `bn.ts` | carried the old taglines and tags | new taglines and tags, English and Bangla (0.0 % against the reference bundle). ORIGINAL |
+| Tour narration | `dist/tour/voice/male_jarvis-*.mp3` (12), `tools/voice-lines.en.json`, `tools/voice-meta.json`, `tools/voice-recorded.json`, `tools/voice-checked.json`, `tools/voice-recheck.json`, `tools/gen-voice.py`, `tools/check-voice.py` | REFERENCE_MODIFIED (TTS re-recordings of translated reference lines, section 2 F) | **Deleted.** The Explore tour is text only: `src/renderer/features/explore/narrator.ts` deleted; `script.ts` has no `clip`, `RECORDED`, `voiceFor` or `clipUrl`; `Explore.tsx` moves on after reading time; the voice strings `explore.voiceOn`, `explore.voiceOff`, `explore.textOnly.*` removed. No file under `dist/tour/` remains. PROV-02's second criterion ("no `dist/tour/voice` file loaded by `src/renderer`") is met |
+
+PROV-02 is **closed** for the interface. Still derived and still in the product (not rewritten in this pass; core behaviour, so they need a planned rewrite or written permission): the engine prompts `jarvis-voice/prompt.md`, `agent_prompt.md`, `work_prompt.md`, the character files `jarvis-voice/characters/male_jarvis.toml` and `female_soulmate.toml`, the two prompt fixtures, and the engine and main-process files classed REFERENCE_MODIFIED in Appendix A (PROV-01 stays open). Shipped media of reference origin after this update: the four Barlow fonts in `dist/onboarding/fonts/` (OFL-1.1; their licence text now ships in `THIRD_PARTY_NOTICES.txt`) and the MediaPipe and SFace models in `dist/facelock` and `dist/mediapipe` (Apache-2.0, upstream hashes not yet matched).
+
+Also new on this branch, all ORIGINAL code: `electron/services/addons/` (`index.js`, `brain-cli.js`, `offline-speech.js`, `offline-models.js` (the catalogue moved from `tools/fetch-offline-models.js`), `download.js`, `tgz.js`, `offline-speech.lock.txt`), `electron/main/ipc/addons-handlers.js`, `src/renderer/features/settings/AddonCard.tsx` and `addonStrings.ts`, `tools/gen-notices.js`, `tools/stage-licences.js`, `tools/package-rules.js`, `tools/pe-stub.js` (writes stand-in DLLs from the export table of the real file; no x264 or x265 code is read into them or shipped), the licence checks in `tools/check-package.js`; tests `tests/node/addons.test.js`, `tests/node/licence-packaging.test.js`. The pinned Claude Code integrities and the sherpa-onnx model hashes are facts read from registry.npmjs.org and the k2-fsa release files.

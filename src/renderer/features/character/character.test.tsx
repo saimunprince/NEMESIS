@@ -249,7 +249,7 @@ describe('Character page', () => {
     const { user, invoke, storage } = setup({ live: true });
     await waitFor(() => expect(card('male_bro')).toBeTruthy());
     await user.click(card('male_bro'));
-    expect(screen.getByText(/You are their best buddy/)).toBeTruthy();
+    expect(screen.getByText(/oldest mate/)).toBeTruthy();
     expect(invoke).not.toHaveBeenCalledWith('voice-beta:save-config', expect.anything());
     expect(storage.getItem(ACTIVE_KEY)).toBeNull();
 
@@ -397,7 +397,7 @@ describe('Character row (Settings → Voice)', () => {
     const user = userEvent.setup();
     const { unmount } = render(<CharacterRow ipc={ipc} storage={storage} />);
     expect(await screen.findByText('Assistant')).toBeTruthy();
-    expect(screen.getByText(`${t('character.femaleVoice')} · Sharp chief-of-staff energy`)).toBeTruthy();
+    expect(screen.getByText(`${t('character.femaleVoice')} · Keeps your day running on time`)).toBeTruthy();
     await user.click(screen.getByRole('button', { name: tc('char.change') }));
     window.removeEventListener(OPEN_PAGE_EVENT, onEvent);
     expect(asked).toHaveBeenCalledWith('character');

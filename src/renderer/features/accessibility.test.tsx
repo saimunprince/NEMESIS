@@ -38,7 +38,6 @@ import { WhatsNewDialog } from './whatsnew/WhatsNew';
 import { FeedbackDialog } from './feedback/FeedbackDialog';
 import { Explore, tx as exploreText } from './explore/Explore';
 import { EXPLORE_STEPS } from './explore/script';
-import type { ClipPlayer } from './explore/narrator';
 import { BillingPanel } from './billing/BillingPanel';
 import { EnrolDialog } from './facelock/EnrolDialog';
 import { ClipboardOffer } from './clipboard/ClipboardOffer';
@@ -343,12 +342,10 @@ describe('the other pages, panels and windows (plan D14, second pass)', () => {
 });
 
 describe('the last surfaces (plan D14, last pass)', () => {
-  const stillClip: ClipPlayer = { play() {}, pause() {}, resume: () => false, stop() {} };
-
   it('Explore: a named dialog with the focus inside; Pause going away on the last stop does not drop the focus', async () => {
     const onClose = vi.fn();
     const ipc = createIpcClient(fakeBridge({ 'voice-beta:get-config': { ok: true, characterId: 'male_jarvis' } }).bridge);
-    render(<Explore ipc={ipc} onClose={onClose} autoPlay={false} player={stillClip} steps={EXPLORE_STEPS.slice(0, 2)} />);
+    render(<Explore ipc={ipc} onClose={onClose} autoPlay={false} steps={EXPLORE_STEPS.slice(0, 2)} />);
     await settle();
     const dialog = screen.getByRole('dialog');
     expect(dialog.getAttribute('aria-labelledby')).toBeTruthy();

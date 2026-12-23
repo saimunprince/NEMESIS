@@ -373,6 +373,17 @@ Known difference (open for the owner): for an unrecognised person `quick:run` ma
 | `world-feed:get` | invoke | main/ipc/world-feed-handlers.js:106 | News feed (GDELT), cached in main | yes (validate.js) | network (gdeltproject.org) |
 | `world-feed:open` | invoke | main/ipc/world-feed-handlers.js:118 | Open a feed link (must be https and in the current feed) | yes (validate.js urlArg + feed membership) | opens external app |
 
+### Add-ons the installer does not carry (4, 23 Dec 2026)
+
+The brain's program (Claude Code CLI) and the offline speech packs are fetched from their publisher on first use (`services/addons`, `docs/qa/LICENSE_AND_DISTRIBUTION_AUDIT.md`). Event `addons:changed` carries one add-on's state and install progress.
+
+| Channel | Kind | Handler | Purpose | Validation | Sensitivity |
+|---|---|---|---|---|---|
+| `addons:list` | invoke | main/ipc/addons-handlers.js | State of each add-on (ready / present / missing / installing / unsupported), size, source, licence terms | yes (no args) | UI only |
+| `addons:install` | invoke | main/ipc/addons-handlers.js | Download and install one add-on. Refused without `consent: true`, while locked, in Local-only mode, or twice at once. Fixed URLs and hosts only (registry.npmjs.org; pypi.org via pip `--require-hashes`; github.com k2-fsa releases); every file checked against a pinned SHA-512 / SHA-256 | yes (validate.js enumArg id, boolArg consent) | network + writes program files into the data folder |
+| `addons:cancel` | invoke | main/ipc/addons-handlers.js | Stop a running install | yes (enumArg id) | UI only |
+| `addons:remove` | invoke | main/ipc/addons-handlers.js | Delete a downloaded add-on. Refused while locked | yes (enumArg id) | deletes files in the data folder |
+
 ## Main → renderer events
 
 Sent with `webContents.send`; not allowlisted in the preload (see above). Found by searching for literal channel names, so a channel built at run time would be missing here.

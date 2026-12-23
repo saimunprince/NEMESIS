@@ -225,5 +225,25 @@ class RoundTripTests(unittest.TestCase):
         self.assertEqual(asyncio.run(run()), [])
 
 
+class AddonSiteTests(unittest.TestCase):
+    """The offline speech pack is installed on demand into a folder the app passes in JARVIS_VOICE_ADDON_SITE."""
+
+    def test_folder_goes_on_the_path_once(self):
+        import sys
+
+        with tempfile.TemporaryDirectory() as tmp:
+            try:
+                self.assertEqual(config.add_addon_site({config.ADDON_SITE_ENV: tmp}), tmp)
+                config.add_addon_site({config.ADDON_SITE_ENV: tmp})
+                self.assertEqual(sys.path.count(tmp), 1)
+            finally:
+                while tmp in sys.path:
+                    sys.path.remove(tmp)
+
+    def test_missing_or_unset_folder_is_ignored(self):
+        self.assertEqual(config.add_addon_site({}), "")
+        self.assertEqual(config.add_addon_site({config.ADDON_SITE_ENV: "Z:/no/such/folder"}), "")
+
+
 if __name__ == "__main__":
     unittest.main()

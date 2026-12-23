@@ -112,8 +112,7 @@
   color: var(--nx-accent-ink);
 }
 
-.nx-explore-chapter:focus-visible,
-.nx-explore-sound:focus-visible {
+.nx-explore-chapter:focus-visible {
   outline: 2px solid var(--nx-accent);
   outline-offset: 2px;
 }
@@ -130,36 +129,10 @@
 }
 
 .nx-explore-body {
-  margin: 0 0 10px;
+  margin: 0 0 14px;
   font-size: 13px;
   line-height: 1.55;
   color: var(--nx-dim);
-}
-
-.nx-explore-voice {
-  min-height: 16px;
-  margin: 0 0 12px;
-  font-size: 11px;
-  line-height: 1.4;
-  color: var(--nx-faint);
-}
-
-.nx-explore-sound {
-  /* Tall enough to press; the line itself stays where it was. */
-  min-height: 22px;
-  margin-block: -3px;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--nx-dim);
-  font: inherit;
-  text-decoration: underline;
-  text-underline-offset: 3px;
-  cursor: pointer;
-}
-
-.nx-explore-sound[aria-pressed='true'] {
-  color: var(--nx-accent);
 }
 
 .nx-explore-actions {

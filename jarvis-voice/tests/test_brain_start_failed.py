@@ -206,6 +206,20 @@ class BrainStartFailedTest(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(out["permanent"])  # trying again may work
         self.assertEqual(out["detail"], agent.START_FAILED_MESSAGE)
 
+class CliMissingWordsTests(unittest.TestCase):
+    """The installer no longer carries the Claude Code program: a start that fails because it is
+    missing says the brain is not set up yet (Settings > Brain), not just "couldn't start"."""
+
+    def test_missing_program_has_its_own_words(self):
+        me = SimpleNamespace(_cli_missing=True, _lost="")
+        self.assertEqual(AgentBrain._start_failed_message(me), agent.CLI_MISSING_MESSAGE)
+        me = SimpleNamespace(_cli_missing=False, _lost="CLINotFoundError: Claude Code not found")
+        self.assertEqual(AgentBrain._start_failed_message(me), agent.CLI_MISSING_MESSAGE)
+
+    def test_other_failures_keep_the_plain_words(self):
+        me = SimpleNamespace(_cli_missing=False, _lost="ProcessError: exit 1")
+        self.assertEqual(AgentBrain._start_failed_message(me), agent.START_FAILED_MESSAGE)
+
 
 if __name__ == "__main__":
     unittest.main()

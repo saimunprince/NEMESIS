@@ -157,6 +157,7 @@ from jarvis_voice.agent_words import (  # noqa: E402,F401  (moved; still reachab
     SPEAK_FIRST,
     SPEAK_FIRST_RETRY,
     STALLED_MESSAGE,
+    CLI_MISSING_MESSAGE,
     START_FAILED_MESSAGE,
     STOPPED_MID,
     TASKS_PREFIX,
@@ -1184,7 +1185,7 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
             with logcid.bind(self._cid):
                 logger.debug(f"Agent: turn {self._cid} ({'mid job' if mid_job else 'user'})")
                 if client is None:
-                    await self._fail_turn("brain_start_failed", START_FAILED_MESSAGE, f"no brain process: {self._lost}")
+                    await self._fail_turn("brain_start_failed", self._start_failed_message(), f"no brain process: {self._lost}")
                     return
                 if not mid_job and await self._server_down(query):
                     return
@@ -1624,7 +1625,7 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
             # would find no process and vanish. This turn fails plainly; the next line tries again.
             self._lost = f"{', '.join(not_started)} did not start"
             logger.error(f"Agent: no brain left — {self._lost}; this line fails, the next one tries to start a brain again")
-            await self._fail_turn("brain_start_failed", START_FAILED_MESSAGE, f"{detail}; {self._lost}")
+            await self._fail_turn("brain_start_failed", self._start_failed_message(), f"{detail}; {self._lost}")
             return True
         rung = ladder[config.rung]
         if self._closed:
@@ -1695,6 +1696,12 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
         if plan is not None and config.lean is None:
             self._go_lean(plan)
 
+    def _start_failed_message(self) -> str:
+        """The words for `brain_start_failed`: plainer when the brain's program is not set up yet."""
+        if getattr(self, "_cli_missing", False) or "CLINotFoundError" in (self._lost or ""):
+            return CLI_MISSING_MESSAGE
+        return START_FAILED_MESSAGE
+
     async def _connect_brain(self, what: str) -> ClaudeSDKClient | None:
         """Start a CLI process for the current brain. None = it did not start (the reason is logged)."""
         config = self._config
@@ -1705,8 +1712,10 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
             client = ClaudeSDKClient(options=self._options())
             await client.connect()
         except Exception as error:  # noqa: BLE001
+            self._cli_missing = type(error).__name__ == "CLINotFoundError"
             logger.error(f"Agent: {what} did not start: {type(error).__name__}: {error}")
             return None
+        self._cli_missing = False
         return client
 
     async def _revive(self) -> ClaudeSDKClient | None:

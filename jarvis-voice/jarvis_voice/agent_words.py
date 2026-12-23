@@ -153,6 +153,10 @@ STALLED_MESSAGE = "The brain stopped answering for {secs} seconds, so I stopped 
 # No brain process could be started (every fallback rung failed to start): `brain_start_failed`.
 START_FAILED_MESSAGE = "The brain couldn't start, so I can't answer right now. Try again, or switch the brain in Settings."
 
+# The same, when the Claude Code program is not installed: the installer does not carry it
+# (licence), Settings > Brain downloads it from Anthropic's npm package after the user agrees.
+CLI_MISSING_MESSAGE = "The brain isn't set up yet: its program still needs to be downloaded. Open Settings, Brain, and choose Set up, or switch the brain."
+
 
 # "Pehle bolo, phir karo" — pehra, sirf hidayat nahi.
 #

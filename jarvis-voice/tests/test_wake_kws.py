@@ -172,10 +172,12 @@ class ModeChoice(unittest.TestCase):
         self.assertEqual(wake.choose_mode(["--mode", "online"], {})[0], "online")
         self.assertEqual(wake.choose_mode([], {"JARVIS_WAKE_MODE": "online"})[0], "online")
 
-    def test_auto_falls_back_to_online_without_the_model(self):
+    def test_auto_never_goes_online_without_the_model(self):
+        # Licence clean-up: the Google recognizer (built-in test key, GPL FLAC programs) is never
+        # chosen by itself; auto without the model fails loudly like offline does.
         with tempfile.TemporaryDirectory() as tmp:
             mode, reason = wake.choose_mode(["--models-dir", tmp], {})
-            self.assertEqual(mode, "online")
+            self.assertEqual(mode, "offline")
             self.assertIn("not found", reason)
 
     def test_forced_offline_without_the_model_reports_why(self):

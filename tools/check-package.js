@@ -23,6 +23,18 @@
  *     site-packages that no installed package's RECORD lists (left behind by a removed package,
  *     e.g. comtypes/gen). tools/setup-runtimes.js syncs the venv to the lock and makes it again
  *     when the lock changes; this catches a venv built some other way.
+ *
+ * Licences (docs/qa/LICENSE_AND_DISTRIBUTION_AUDIT.md; `licenceProblems` below), fails on:
+ *   - resources/licenses/THIRD_PARTY_NOTICES.txt missing, or not naming a Python package of a
+ *     shipped runtime (name and version) or an npm package in app.asar (name)
+ *   - the Claude Code CLI anywhere in the package (a file named claude.exe, or the SDK's _bundled/)
+ *   - a GPL (not LGPL) package: a .dist-info whose licence is GPL / AGPL only, an npm package.json
+ *     in app.asar whose licence is GPL only (jszip's "MIT OR GPL" is a choice, fine), or a package
+ *     tools/package-rules.js FORBIDDEN_PY names (sherpa-onnx with espeak-ng, mouseinfo, pymsgbox)
+ *   - anything else tools/package-rules.js leaves out of a runtime (offline models, espeak-ng
+ *     data, the FLAC programs, ...), and an x264 / x265 DLL that is not our stand-in (Windows).
+ *     On Linux and macOS PyAV's x264 / x265 libraries are reported as an open item, not a failure:
+ *     no stand-in exists for them yet (LIC-06).
  */
 const fs = require('fs');
 const path = require('path');
@@ -191,7 +203,133 @@ function check(dir, pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.js
       for (const x of venvExtras(venv, names)) problems.push(`${rt}: ${x} (run node tools/setup-runtimes.js computer)`);
     }
   }
+  const lic = licenceProblems(res, { asar, list });
+  problems.push(...lic.problems);
+  notes.push(...lic.notes);
   return { problems, notes, entries: list.length };
+}
+
+// ─── licences ────────────────────────────────────────────────────────────────
+
+/** The bytes of one packed file of an asar archive (null when it is unpacked or missing). */
+function asarRead(file, entry) {
+  const fd = fs.openSync(file, 'r');
+  try {
+    const head = Buffer.alloc(16);
+    fs.readSync(fd, head, 0, 16, 0);
+    const headerSize = head.readUInt32LE(4);
+    const jsonLen = head.readUInt32LE(12);
+    const json = Buffer.alloc(jsonLen);
+    fs.readSync(fd, json, 0, jsonLen, 16);
+    let node = JSON.parse(json.toString('utf8'));
+    for (const part of entry.split('/')) {
+      node = node && node.files ? node.files[part] : null;
+      if (!node) return null;
+    }
+    if (node.unpacked || node.offset === undefined) return null;
+    const buf = Buffer.alloc(node.size);
+    fs.readSync(fd, buf, 0, node.size, 8 + headerSize + Number(node.offset));
+    return buf;
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
+/** Which system an unpacked build is for, from its layout (not from the machine running this). */
+function packageOs(res) {
+  if (/\.app[\\/]Contents[\\/]Resources[\\/]?$/.test(res)) return 'macos';
+  let siblings = [];
+  try { siblings = fs.readdirSync(path.join(res, '..')); } catch { /* none */ }
+  return siblings.some((n) => /\.exe$/i.test(n)) ? 'windows' : 'linux';
+}
+
+/** Every file under `dir`, as paths relative to it with forward slashes. */
+function walkFiles(dir) {
+  const out = [];
+  const stack = [''];
+  while (stack.length) {
+    const rel = stack.pop();
+    let entries = [];
+    try { entries = fs.readdirSync(path.join(dir, rel), { withFileTypes: true }); } catch { continue; }
+    for (const e of entries) {
+      const r = rel ? `${rel}/${e.name}` : e.name;
+      if (e.isDirectory()) { out.push(`${r}/`); stack.push(r); } else out.push(r);
+    }
+  }
+  return out;
+}
+
+/**
+ * Licence problems of a package's resources folder (see the header). `asar` / `list`: app.asar and
+ * its file list (optional, for the npm checks). Returns { problems, notes }.
+ */
+function licenceProblems(res, { asar = null, list = null, os = null } = {}) {
+  const rules = require('./package-rules');
+  const { metadata } = require('./gen-notices');
+  const { isStub } = require('./pe-stub');
+  const problems = [];
+  const notes = [];
+  const sysOs = os || packageOs(res);
+
+  const noticesFile = path.join(res, 'licenses', 'THIRD_PARTY_NOTICES.txt');
+  const notices = fs.existsSync(noticesFile) ? fs.readFileSync(noticesFile, 'utf8') : null;
+  if (!notices) problems.push('resources/licenses/THIRD_PARTY_NOTICES.txt missing (tools/prepare-dist.js writes it; electron-builder.yml copies release/stage/licenses)');
+
+  for (const rt of ['voice-runtime', 'computer-runtime', 'wake-runtime']) {
+    const base = path.join(res, rt);
+    if (!fs.existsSync(base)) continue;
+    const hits = new Map(); // rule glob -> { rule, count, first }
+    for (const rel of walkFiles(base)) {
+      const clean = rel.replace(/\/$/, '');
+      const rule = rules.excludedBy(rt, clean);
+      if (rule && !rule.replaced) {
+        const h = hits.get(rule.glob) || { rule, count: 0, first: clean };
+        h.count += 1;
+        hits.set(rule.glob, h);
+        continue;
+      }
+      if (/(^|\/)espeak-ng-data$/.test(clean)) problems.push(`${rt}/${clean}/: espeak-ng data (GPL-3.0-or-later) must not ship`);
+      const base2 = path.basename(clean);
+      if (/^libx26[45][-.]/i.test(base2) && !rel.endsWith('/')) {
+        const file = path.join(base, clean);
+        if (/\.dll$/i.test(base2)) {
+          if (!isStub(fs.readFileSync(file))) problems.push(`${rt}/${clean}: the GPL encoder itself, not the stand-in (run node tools/prepare-dist.js; electron-builder.yml copies release/stage/voice-runtime-overlay)`);
+        } else if (sysOs === 'windows') {
+          problems.push(`${rt}/${clean}: a GPL encoder library`);
+        } else {
+          notes.push(`open (LIC-06): ${rt}/${clean} is PyAV's GPL encoder; no stand-in exists for ${sysOs} yet`);
+        }
+      }
+      const m = /(^|\/)([^/]+)\.dist-info\/$/.exec(rel);
+      if (m) {
+        const meta = metadata(path.join(base, clean));
+        const norm = String(meta.name).toLowerCase().replace(/[-_.]+/g, '-');
+        if (rules.FORBIDDEN_PY[norm]) problems.push(`${rt}: ${meta.name} ${meta.version} must not ship (${rules.FORBIDDEN_PY[norm]})`);
+        else if (rules.gplOnly(meta.licence)) problems.push(`${rt}: ${meta.name} ${meta.version} is GPL (${meta.licence})`);
+        if (notices && meta.name && !notices.includes(`${meta.name} ${meta.version}`)) problems.push(`notices: ${rt} ${meta.name} ${meta.version} is not in THIRD_PARTY_NOTICES.txt`);
+      }
+    }
+    for (const h of hits.values()) problems.push(`${rt}/${h.first}${h.count > 1 ? ` and ${h.count - 1} more` : ''}: must not ship (${h.rule.why}; electron-builder.yml filter "${h.rule.glob}")`);
+  }
+
+  // The Claude Code CLI: Anthropic's proprietary program, fetched on the user's yes, never shipped.
+  for (const rel of walkFiles(res)) {
+    if (/(^|\/)claude\.exe$/i.test(rel) || /(^|\/)claude_agent_sdk\/_bundled\/./.test(rel)) problems.push(`${rel}: the Claude Code CLI must not ship (electron/services/addons/brain-cli.js fetches it)`);
+  }
+
+  if (asar && list) {
+    for (const p of list) {
+      const mm = p.match(/(?:^|\/)node_modules\/((?:@[^/]+\/)?[^/]+)\/package\.json$/);
+      if (!mm) continue;
+      let pj = null;
+      try { pj = JSON.parse(String(asarRead(asar, p) || '')); } catch { pj = null; }
+      if (!pj) continue;
+      const licence = typeof pj.license === 'string' ? pj.license : (pj.license && pj.license.type) || '';
+      if (rules.gplOnly(licence)) problems.push(`app.asar: ${pj.name}@${pj.version} is GPL (${licence})`);
+      if (notices && pj.name && !notices.includes(`${pj.name} `)) problems.push(`notices: app.asar ${pj.name}@${pj.version} is not in THIRD_PARTY_NOTICES.txt`);
+    }
+  }
+  return { problems: [...new Set(problems)], notes: [...new Set(notes)] };
 }
 
 if (require.main === module) {
@@ -201,8 +339,8 @@ if (require.main === module) {
   console.log(`${dir}: app.asar ${entries} entries`);
   for (const n of notes) console.log(`note: ${n}`);
   for (const p of problems) console.error(`FAIL: ${p}`);
-  console.log(problems.length ? `${problems.length} problem(s)` : 'no development tools found in the package');
+  console.log(problems.length ? `${problems.length} problem(s)` : 'no development tools and no licence problems found in the package');
   process.exit(problems.length ? 1 : 0);
 }
 
-module.exports = { asarList, asarPackages, devOnlyNames, check, lockNames, venvExtras, KNOWN_DEV_TOOLS };
+module.exports = { asarList, asarPackages, devOnlyNames, check, lockNames, venvExtras, KNOWN_DEV_TOOLS, licenceProblems, asarRead, packageOs };

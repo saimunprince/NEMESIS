@@ -15,6 +15,7 @@ import { PicturesGroup } from '../images/PicturesGroup';
 import { CustomModelId, LiteModeGroup, LocalVisionControl, ModelUseGroups, suggestLite } from './ModelExtras';
 import { RoutingGroup } from './RoutingGroup';
 import { AttachedFilesGroup } from './AttachedFilesGroup';
+import { AddonCard } from './AddonCard';
 
 interface Props {
   ipc: IpcClient;
@@ -173,6 +174,9 @@ export function BrainSection({ ipc, voice, conversationLive }: Props) {
         )}
         {config.mode === 'cloud' && <p className="nx-set-hint">{t('settings.brain.cloudNote')}</p>}
       </Group>
+
+      {/* The Claude brain's program is not in the installer (licence): "not set up yet" until the user downloads it here. */}
+      <AddonCard ipc={ipc} id="brain-cli" />
 
       <LiteModeGroup voice={voice} conversationLive={conversationLive} model={model} suggestion={suggestLite({ main, model, sizes, threshold: config.liteSuggestB, lite: config.lite })} />
 

@@ -579,7 +579,7 @@ function Shell({ account }: { account: GateAccount }) {
       </ErrorBoundary>
       {tour && <Tour onClose={() => setTour(false)} />}
       {billingOpen && <BillingPanel ipc={ipc} onClose={() => setBillingOpen(false)} onAccount={() => { setBillingOpen(false); openSettings('account'); }} />}
-      {explore && <Explore ipc={ipc} conversationLive={jarvis.state.connection === 'online'} onClose={() => setExplore(false)} />}
+      {explore && <Explore ipc={ipc} onClose={() => setExplore(false)} />}
       {page && (
         <ErrorBoundary key={page} scope={`page:${page}`} onClose={closePage}>
           <Suspense fallback={null}>
