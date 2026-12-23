@@ -677,7 +677,7 @@ class RouteTests(SpeakerState, unittest.TestCase):
 
     def setUp(self) -> None:
         super().setUp()
-        self.client = TestClient(server.app)
+        self.client = TestClient(server.app, base_url="http://127.0.0.1")
         self.headers = {"x-jarvis-voice-token": server.TOKEN}
 
     def test_the_route_needs_the_engine_token_like_its_neighbours(self) -> None:

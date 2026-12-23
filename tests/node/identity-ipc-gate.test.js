@@ -290,7 +290,9 @@ test('main.js: saving a provider key, the phone link and a payment claim ask the
   assert.match(save, /'success'\)\);$/);
   assert.match(line(/handle\('payment-claim-submit'/), /guardCall\(\{[^}]*action: 'payments'[^}]*\}, \(\) => services\.billing\.submitClaim\(arg \|\| \{\}\), 'success'\)/);
   const phone = src.slice(src.indexOf("handle('phone-link:info'"), src.indexOf("handle('phone-link:info'") + 900);
-  assert.match(phone, /mayRun\(\{[^}]*action: 'remote_control'[^}]*\}\);\s*\n\s*if \(!may\.ok\) return require\('\.\/services\/identity\/ipc-gate'\)\.refusal\(may\.reason\);\s*\n\s*await services\.phone\.start\(\);/);
+  assert.match(phone, /mayRun\(\{[^}]*action: 'remote_control'[^}]*\}\);\s*\n\s*if \(!may\.ok\) return require\('\.\/services\/identity\/ipc-gate'\)\.refusal\(may\.reason\);/);
+  // UI-04: the LAN listener starts only on the user's button ({ start: true }), after the rules were asked.
+  assert.ok(phone.indexOf('refusal(may.reason)') < phone.indexOf('if (startLan) await services.phone.start();'));
   // Signed out is answered before anyone is asked.
   assert.ok(phone.indexOf('if (!state.signedIn)') < phone.indexOf('mayRun('));
 });

@@ -63,7 +63,20 @@ except Exception as error:  # noqa: BLE001 — heavy deps (pipecat) missing = sk
 @unittest.skipIf(server is None, f"server.py could not be imported: {SERVER_ERROR}")
 class ServerTests(unittest.TestCase):
     def setUp(self) -> None:
-        self.client = TestClient(server.app)
+        self.client = TestClient(server.app, base_url="http://127.0.0.1")
+
+    def test_qa_sec_16_only_loopback_host_names(self) -> None:
+        good = {"x-jarvis-voice-token": TEST_TOKEN}
+        for host in ("127.0.0.1", "127.0.0.1:51234", "localhost:51234", "[::1]:51234", "LOCALHOST"):
+            with self.subTest(host=host):
+                self.assertTrue(server.host_ok(host))
+        for host in ("", "evil.example:51234", "127.0.0.1.evil.example", "10.0.0.5:51234", "testserver"):
+            with self.subTest(host=host):
+                self.assertFalse(server.host_ok(host))
+        refused = self.client.get("/beta/health", headers={**good, "host": "evil.example:51234"})
+        self.assertEqual(refused.status_code, 403)
+        self.assertEqual(refused.json()["code"], "bad_host")
+        self.assertEqual(self.client.get("/beta/health", headers=good).status_code, 200)
 
     def test_token_removed_from_environment_but_still_checked(self) -> None:
         self.assertNotIn("JARVIS_VOICE_TOKEN", os.environ)

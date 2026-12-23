@@ -163,11 +163,19 @@ _MESSAGING_READ = re.compile(
     r"^(?:read|get|list|search|fetch|check|open|find|query)_\w*(?:mail|inbox|whatsapp|telegram|sms|message|chat)", re.I
 )
 # Folders whose files came from outside (downloads, browser / mail caches, chat apps).
+# QA-SEC-02 (23 Dec 2026): also the new Outlook's saved attachments (Olk\Attachments); the user's own
+# folders (Documents, Desktop, projects) stay clean. The Downloads folder where it really is (moved or with
+# another name) and the Jarvis Browser's own downloads folder come from the app (JARVIS_DOWNLOAD_FOLDERS).
 _OUTSIDE_FOLDER = re.compile(
     r"[\\/](?:downloads|inetcache|temporary internet files|content\.outlook|securetempfolder|"
-    r"telegram desktop|whatsapp)(?:[\\/]|$)",
+    r"olk[\\/]attachments|telegram desktop|whatsapp)(?:[\\/]|$)",
     re.I,
 )
+# QA-SEC-02: download folders the app knows (the system Downloads folder as Windows / the desktop reports it,
+# and the Jarvis Browser's chosen downloads folder), as a JSON list in the engine's environment. A drive root
+# or the home folder itself is never taken (it would make every file outside content).
+DOWNLOAD_FOLDERS_ENV = "JARVIS_DOWNLOAD_FOLDERS"
+_DOWNLOAD_FOLDERS_MAX = 8
 
 # Shell commands that print outside text into the turn (SA-25). A command that fetches from the
 # web, or reads a file out of one of the folders above, brings in words someone else wrote, the
@@ -211,10 +219,78 @@ def _norm(path: Any) -> str:
     return text.replace("/", "\\") if _BOTH_SEPARATORS else text
 
 
+def _clean_folders(folders: Iterable[Any]) -> tuple[str, ...]:
+    home = os.path.normcase(os.path.abspath(os.path.expanduser("~"))).rstrip("\\/")
+    kept: list[str] = []
+    for folder in folders:
+        text = _norm(folder) if isinstance(folder, str) else ""
+        if not text or not os.path.isabs(text) or len(text) > 1024:
+            continue
+        full = os.path.normcase(os.path.abspath(text)).rstrip("\\/")
+        # A drive root ("C:", "/") or the home folder itself: every file would count as outside content.
+        if not full or full == os.path.splitdrive(full)[0] or os.path.dirname(full) == full or full == home:
+            continue
+        if full in kept:
+            continue
+        kept.append(full)
+        if len(kept) >= _DOWNLOAD_FOLDERS_MAX:
+            break
+    return tuple(kept)
+
+
+def _folders_from_env() -> tuple[str, ...]:
+    import json
+
+    raw = os.environ.get(DOWNLOAD_FOLDERS_ENV, "")
+    if not raw.strip():
+        return ()
+    try:
+        value = json.loads(raw)
+    except ValueError:
+        return ()
+    return _clean_folders(value) if isinstance(value, list) else ()
+
+
+_download_folders: tuple[str, ...] = _folders_from_env()
+
+
+def set_download_folders(folders: Iterable[Any]) -> tuple[str, ...]:
+    """Replace the app's download folders (tests; the engine reads them from its environment at start)."""
+    global _download_folders
+    _download_folders = _clean_folders(folders or ())
+    return _download_folders
+
+
+def download_folders() -> tuple[str, ...]:
+    return _download_folders
+
+
+def _in_download_folder(text: str) -> bool:
+    if not text or not _download_folders:
+        return False
+    try:
+        full = os.path.normcase(os.path.abspath(text))
+    except (TypeError, ValueError):
+        return False
+    for folder in _download_folders:
+        if full == folder or full.startswith(folder.rstrip("\\/") + os.sep):
+            return True
+    return False
+
+
+def _names_download_folder(command: str) -> bool:
+    """A shell command that names one of the app's download folders (judged from its words)."""
+    if not _download_folders:
+        return False
+    text = os.path.normcase(command.replace("/", "\\") if _BOTH_SEPARATORS else command)
+    expanded = os.path.normcase(os.path.expandvars(text))
+    return any(folder in text or folder in expanded for folder in _download_folders)
+
+
 def from_outside(path: Any) -> bool:
     """A file that came from the web, an email or a chat app (judged by its folder)."""
     text = _norm(path)
-    return bool(text) and bool(_OUTSIDE_FOLDER.search(text))
+    return bool(text) and (bool(_OUTSIDE_FOLDER.search(text)) or _in_download_folder(text))
 
 
 def shell_source(command: Any) -> str:
@@ -230,7 +306,9 @@ def shell_source(command: Any) -> str:
         # A fetch from this PC itself (a local server) is not outside content.
         if not hosts or not all(_LOOPBACK.match(host) for host in hosts):
             return WEB_PAGE
-    if _SHELL_READER.search(text) and _OUTSIDE_FOLDER.search(text.replace("/", "\\") + "\\"):
+    if _SHELL_READER.search(text) and (
+        _OUTSIDE_FOLDER.search(text.replace("/", "\\") + "\\") or _names_download_folder(text)
+    ):
         return DOWNLOADED_FILE
     return ""
 

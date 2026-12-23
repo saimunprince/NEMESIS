@@ -2,12 +2,13 @@
 
 Approvals mode (owner decision "Full trust + 2 safety", Dec 2026), the app's Settings > Safety:
 
-  full-trust (default)  Jarvis's own questions are off: ordinary commands, file changes, app launches,
-                        closing a window and sending off the PC run without a banner. Two safeties stay:
-                        (1) the hard-deny list (command_rules.json and safety.py's file / secret rules)
-                        is always refused, and (2) the taint gate (taint.py): after the turn read web,
-                        mail, screen text or other untrusted content, a shell command, file change,
-                        send, task start or screen typing still asks here.
+  full-trust (default)  Jarvis's own questions are off: ordinary commands, file changes, app launches
+                        and closing a window run without a banner. Safeties that stay: (1) the hard-deny
+                        list (command_rules.json and safety.py's file / secret rules) is always refused,
+                        (2) the taint gate (taint.py): after the turn read web, mail, screen text or other
+                        untrusted content, a shell command, file change, task start or screen typing still
+                        asks here, and (3) SA-04: a send of files or data off the PC asks every time, in a
+                        clean turn too (QA-INV-02 / HS-05, 23 Dec 2026).
   ask                   the earlier behaviour: sends off the PC and closing a window always ask, and
                         "Ask before irreversible actions" can be turned on as well.
 

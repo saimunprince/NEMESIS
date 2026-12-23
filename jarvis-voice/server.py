@@ -38,6 +38,7 @@ import base64  # noqa: E402
 import binascii  # noqa: E402
 import hmac  # noqa: E402
 import os  # noqa: E402
+import re  # noqa: E402
 import socket  # noqa: E402
 import time  # noqa: E402
 from contextlib import asynccontextmanager  # noqa: E402
@@ -232,8 +233,20 @@ def refuse(status: int, code: str, message: str = "", **extra: Any) -> JSONRespo
     return JSONResponse({"ok": False, "code": code, "message": message, **extra}, status_code=status)
 
 
+# QA-SEC-16 (SA-15, 23 Dec 2026): the engine is reached only by its loopback names. A page on another site
+# whose name was pointed at 127.0.0.1 (DNS rebinding) sends its own name as Host and is refused, before the
+# token is even looked at. A missing Host (HTTP/1.0) is refused too.
+_LOOPBACK_HOST = re.compile(r"^(?:127\.0\.0\.1|localhost|\[::1\])(?::\d{1,5})?$", re.I)
+
+
+def host_ok(host: str) -> bool:
+    return bool(_LOOPBACK_HOST.match(str(host or "").strip()))
+
+
 @app.middleware("http")
 async def require_token(request: Request, call_next):
+    if not host_ok(request.headers.get("host", "")):
+        return refuse(403, "bad_host")
     # OPTIONS (browser ka CORS sawal) CORS middleware khud jawab deta hai; wo yahan tak nahi aata.
     if request.url.path.startswith(gemini_relay.PATH + "/"):
         # Gemini ka pul (muft key wala dimagh): Claude Code CLI apna ticket bhejta hai,

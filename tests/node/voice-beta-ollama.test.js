@@ -93,7 +93,7 @@ test('no fallback saved = payload exactly as before (no fallback field, only the
     assert.equal('fallback' in payload, false);
     assert.equal('url' in payload.brain, false);
     assert.equal(payload.keys.groq, '');
-    assert.equal(payload.screen.aim, 'claude');
+    assert.equal(payload.screen.aim, 'off', 'screen control is off until the user turns it on (QA-INV-06)');
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

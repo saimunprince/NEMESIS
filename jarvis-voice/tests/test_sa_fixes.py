@@ -269,11 +269,11 @@ class BrainGates(unittest.TestCase):
         self.channel.answer, self.channel.reachable = None, False
         self.assertFalse(self.decide(self.brain("ask"), "PowerShell", {"command": r"scp C:\a.txt u@h:/x"})[0])
 
-    def test_sa04_full_trust_plain_turn_upload_runs_without_a_banner(self):
-        # "Full trust + 2 safety" (approval.py): a send the user asked for in a clean turn is not asked about.
+    def test_sa04_full_trust_plain_turn_upload_asks(self):
+        # QA-INV-02 / HS-05 (23 Dec 2026): a send off the PC asks every time, also in Full trust in a clean turn.
         brain = self.brain()
-        self.assertEqual(self.decide(brain, "PowerShell", {"command": r"scp C:\a.txt u@h:/x"}), (True, ""))
-        self.assertEqual(self.channel.sent, [])
+        self.assertEqual(self.decide(brain, "PowerShell", {"command": r"scp C:\a.txt u@h:/x"}), (False, self.approval.DECLINED))
+        self.assertEqual(len(self.channel.sent), 1)
 
     def test_sa04_full_trust_upload_after_untrusted_content_still_asks(self):
         brain = self.brain()

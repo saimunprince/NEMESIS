@@ -13,6 +13,7 @@ import { AssistantNameControl } from './AssistantNameControl';
 import { AskSettingsGroup } from '../area-select/AskSettingsGroup';
 import { AnswerCardsGroup } from '../cards/AnswerCardsGroup';
 import { WalkthroughGroup } from './WalkthroughGroup';
+import { ScreenControlGroup } from './ScreenControlGroup';
 import { DrawGroup } from './DrawGroup';
 import { PointerPreviewGroup } from './PointerPreviewGroup';
 import { ElementTableGroup } from './ElementTableGroup';
@@ -159,6 +160,7 @@ export function InterfaceSection({ ipc, onRerunSetup }: Props) {
         />
       </Group>
       <AskSettingsGroup ipc={ipc} />
+      <ScreenControlGroup ipc={ipc} />
       <WalkthroughGroup ipc={ipc} />
       <DrawGroup ipc={ipc} />
       <PointerPreviewGroup ipc={ipc} />

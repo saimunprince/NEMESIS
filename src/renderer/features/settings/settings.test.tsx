@@ -232,7 +232,7 @@ describe('voice and safety', () => {
     const { invoke, user } = setup('safety', { 'clipboard-actions:get': { enabled: false } });
     const trust = (await screen.findByRole('radio', { name: 'Full trust' })) as HTMLInputElement;
     expect(trust.checked).toBe(true);
-    expect(screen.getByText(/Two safeties always stay/)).toBeTruthy();
+    expect(screen.getByText(/Some safeties always stay/)).toBeTruthy();
     expect(screen.queryByRole('checkbox', { name: 'Ask before irreversible actions' })).toBeNull();
     await user.click(screen.getByRole('radio', { name: 'Ask me first' }));
     await waitFor(() => expect(invoke).toHaveBeenCalledWith('voice-beta:save-config', { approvals: 'ask' }));

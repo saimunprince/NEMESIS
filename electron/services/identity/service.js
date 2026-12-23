@@ -889,6 +889,18 @@ class IdentityService {
     return this._actorFor('recognized', profile.id, false);
   }
 
+  /**
+   * HS-06: the role of a known, enabled profile ('' for nobody or a removed / switched-off profile).
+   * Only for a `who` the rules themselves answered with (answerTool); never a guess.
+   */
+  roleOf(profileId) {
+    try {
+      if (typeof profileId !== 'string' || !profileId || !this.isEnabled()) return '';
+      const profile = this.store.profiles.get(clip(profileId, 40));
+      return profile && profile.enabled ? String(profile.role || '') : '';
+    } catch { return ''; }
+  }
+
   /** People pages are worked by hand, so the channel is `typed`. */
   _mayManage() { return policy.decide(this.actor('typed'), 'manage_people').effect === 'allow'; }
   /** Who is acting at the screen, for the audit's `by`: a known person only, never a guess. */

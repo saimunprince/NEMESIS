@@ -77,6 +77,26 @@
       "to": "<stripe-key>"
     },
     {
+      "pattern": "\\bgithub_pat_[A-Za-z0-9_]{20,}",
+      "flags": "g",
+      "to": "<github-token>"
+    },
+    {
+      "pattern": "\\b\\d{8,10}:AA[\\w-]{30,}",
+      "flags": "g",
+      "to": "<telegram-token>"
+    },
+    {
+      "pattern": "\\b(?:AKIA|ASIA)[A-Z0-9]{16}\\b",
+      "flags": "g",
+      "to": "<aws-key-id>"
+    },
+    {
+      "pattern": "\\bsk_[0-9a-f]{40,}\\b",
+      "flags": "g",
+      "to": "<elevenlabs-key>"
+    },
+    {
       "pattern": "(\\b[\\w-]*(?:api[_-]?key|apikey|key|token|secret|password|passwd|pwd|signature|sig|auth|code_verifier|refresh_token|access_token|id_token|client_secret|cookie|session[_-]?id)[\"']?\\s*[=:]\\s*[\"']?)([^\\s\"'&,;}<>]{4,})",
       "flags": "gi",
       "to": "$1<redacted>"

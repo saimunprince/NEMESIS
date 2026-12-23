@@ -457,7 +457,7 @@ class VoiceBetaManager {
     if (cloud) {
       // Cloud par haath sirf tab jab gateway dimagh Claude de (wohi kaam karta
       // hai). Nishana Claude ka apna: UI-TARS user ki OpenRouter key maangta hai.
-      const cloudAim = cloud.brain_provider === 'anthropic' ? this._aim() : 'off';
+      const cloudAim = cloud.brain_provider === 'anthropic' ? this._aim(config) : 'off';
       return {
         mode: 'cloud',
         cloud,
@@ -489,7 +489,7 @@ class VoiceBetaManager {
     // plain-text screen lane's switch (FREEFALL_AUDIT.md F17, voice-beta/text-lane.js): the engine then gives that
     // brain the lane alone, which works from the window's control names, never from pictures.
     const laneOnly = provider === 'ollama' && config.textLane === true;
-    const aim = this._acts(config, provider) && (provider !== 'ollama' || laneOnly) ? this._aim() : 'off';
+    const aim = this._acts(config, provider) && (provider !== 'ollama' || laneOnly) ? this._aim(config) : 'off';
     const fallback = this._fallbackPayload(config, provider);
     // A key goes to the engine only for a brain this session may use (main or a fallback rung).
     const uses = new Set([provider, ...fallback.map((rung) => rung.provider)]);
@@ -753,6 +753,9 @@ class VoiceBetaManager {
       // folder on Windows, a different one on Linux ("Jarvis" vs "jarvis"), so the world brief refused it.
       const memoryRoot = this.fileMemory && typeof this.fileMemory.rootDir === 'string' ? this.fileMemory.rootDir : '';
       if (memoryRoot && path.isAbsolute(memoryRoot)) env.JARVIS_VOICE_MEMORY_ROOT = memoryRoot;
+      // QA-SEC-02: the download folders (system Downloads where it really is, the Jarvis Browser's own):
+      // a file read from them counts as outside content for the taint gate (engine taint.py).
+      try { require('./download-folders').addDownloadFolders(env, { userDataDir: this.userDataDir }); } catch { /* the engine still knows Downloads by name */ }
       // The engine offers the brain `browse_*` tools only when the app has a browser to run them.
       if (this._webAgent) env.JARVIS_VOICE_BROWSER = '1';
       if (this._chrome) env.JARVIS_VOICE_CHROME = '1';

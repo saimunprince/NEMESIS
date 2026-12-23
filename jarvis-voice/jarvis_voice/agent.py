@@ -1523,10 +1523,15 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
                 summary = safety.git_summary(name, checked, self._config.cwd, moved=moved)
             if safety.shell_moves(name, checked):
                 self._shell_moved = True
-            # SA-04 (owner, 9 Dec 2026): sending files or data off the PC asks — in every turn while approvals
-            # ask; in full trust only after untrusted content this turn (the taint gate's "sending").
+            # HS-09 (23 Dec 2026): shutting down, restarting, signing out or sleeping the PC asks every time, in
+            # both approvals modes (like I8's Git commands): a misheard voice line must not lose unsaved work.
+            if not summary and safety.power_action(name, checked):
+                summary = safety.approval_summary(name, checked, self._config.memory_dir)
+            # SA-04 (owner, 9 Dec 2026; QA-INV-02 / HS-05, 23 Dec 2026): sending files or data off the PC
+            # asks every time — in both approvals modes, in a clean turn too. After untrusted content this
+            # turn the question also says why (the taint gate's "sending").
             sends = safety.sends_off_pc(name, checked)
-            if sends and not summary and (not full_trust or self._taint):
+            if sends and not summary:
                 summary = safety.send_summary(name, checked)
             tainted = ""
             if sends and full_trust and self._taint:

@@ -373,6 +373,12 @@ function createConnectors({ userDataDir, keyStore, isLocked, emit, recordRisk, c
 
   /** A fresh client: start, handshake, list the tools. Closed again on failure. */
   async function open(c) {
+    // QA-SEC-15 (SA-07): the saved file could have been changed by another program since the user added
+    // the connector, so its program is checked again before every start, as when it was added.
+    if (c.kind === 'local') {
+      const problem = commandProblem(c.command, Array.isArray(c.args) ? c.args : []);
+      if (problem) throw Object.assign(new Error(problem), { code: 'refused' });
+    }
     const transport = transportFor(c);
     const client = new MCPClient(transport, { name: 'jarvis', version: '1.0' });
     try {

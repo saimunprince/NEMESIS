@@ -31,6 +31,7 @@ const {
 const devEnv = require('./services/dev-env');
 devEnv.loadDevDotenv({ isPackaged: app.isPackaged });
 const checks = require('./main/ipc/channel-checks');
+const approvalGesture = require('./services/approval-gesture').shared;
 
 const { isAppUrl } = require('./services/url-guard');
 const { createSecurityLog } = require('./services/security-log');
@@ -46,6 +47,9 @@ let securityLog = null; // security.log (B7), created once LOG_DIR is known
     try {
       const frame = event?.senderFrame;
       if (!frame || (frame.parent && frame.parent !== null)) return false;
+      // QA-SEC-16 (SA-16): an about:blank top frame is never one of the app's pages talking (isAppUrl lets it
+      // through for navigation); only the page server's own pages may use IPC.
+      if (/^about:/i.test(String(frame.url || ''))) return false;
       return isAppUrl(frame.url, serverUrl);
     } catch { return false; }
   };
@@ -59,9 +63,18 @@ let securityLog = null; // security.log (B7), created once LOG_DIR is known
     }
     securityLog?.record('ipc_refused', { channel, from: from || 'unknown' });
   };
+  // QA-SEC-06: with People enforced, mail, connectors, the chat list and settings changes ask People's
+  // rules first (services/identity/channel-rules.js). People off (the default): nothing changes.
+  const peopleRefusal = (channel) => {
+    try {
+      return require('./services/identity/channel-rules').check(channel, () => require('./main/ipc/index').getIdentityService());
+    } catch { return null; }
+  };
   const handleRaw = ipcMain.handle.bind(ipcMain);
   ipcMain.handle = (channel, listener) => handleRaw(channel, (event, ...args) => {
     if (!trusted(event)) { refuse(channel, event); throw new Error('Not allowed from this page.'); }
+    const refused = peopleRefusal(channel);
+    if (refused) return refused;
     return listener(event, ...args);
   });
   const onRaw = ipcMain.on.bind(ipcMain);
@@ -573,7 +586,12 @@ function createMainWindow() {
   });
   win.webContents.on('before-input-event', (event, input) => {
     if (!IS_DEV && input.type === 'keyDown' && (input.key === 'F12' || (input.control && input.shift && input.key.toUpperCase() === 'I'))) event.preventDefault();
+    // QA-SEC-08: Enter / Space from the real keyboard may answer an approval (services/approval-gesture.js).
+    try { approvalGesture.noteKey(input); } catch { /* */ }
   });
+  // QA-SEC-08: a real left click or tap in this window may answer an approval; only this page may answer.
+  try { approvalGesture.setMainContents(win.webContents); } catch { /* */ }
+  win.webContents.on('input-event', (_event, input) => { try { approvalGesture.noteInput(input); } catch { /* */ } });
   return win;
 }
 
@@ -1255,17 +1273,21 @@ function registerMainHandlers() {
     return may.ok ? services.quickActions.run(input) : { ok: false, code: may.code };
   });
   handle('security:recent', (n) => ({ ok: true, entries: securityLog?.recent(Math.max(1, Math.min(Number(n) || 50, 500))) || [] }));
-  handle('phone-link:info', async () => {
+  handle('phone-link:info', async (arg) => {
     const state = services.account.status();
     if (!state.signedIn) return { signedIn: false, urls: [], qr: '' };
     // Starting the phone link is control from another device: People's rules are asked (identity/ipc-gate.js).
     const may = require('./services/identity/ipc-gate').mayRun({ getService: () => services.identity, action: 'remote_control', name: 'phone-link:info' });
     if (!may.ok) return require('./services/identity/ipc-gate').refusal(may.reason);
-    await services.phone.start();
-    const urls = [...(state.phoneUrl ? [state.phoneUrl] : []), ...services.phone.urls()];
+    // UI-04: opening Settings > Phone only reads. The page for phones on this Wi-Fi (a LAN listener) starts
+    // only when the user presses the start button there (`{ start: true }`).
+    const startLan = Boolean(arg && typeof arg === 'object' && arg.start === true);
+    if (startLan) await services.phone.start();
+    const lan = services.phone.urls();
+    const urls = [...(state.phoneUrl ? [state.phoneUrl] : []), ...lan];
     let qr = '';
     if (urls[0]) { try { qr = await require('qrcode').toDataURL(urls[0], { margin: 1, width: 220, color: { dark: '#04121a', light: '#e6f6ff' } }); } catch { /* no picture, the address is still shown */ } }
-    return { signedIn: true, urls, hosted: Boolean(state.phoneUrl), qr };
+    return { signedIn: true, urls, hosted: Boolean(state.phoneUrl), qr, lanRunning: lan.length > 0 };
   });
   // The page is loaded again after a change of account: its data client is built once, for one account.
   const afterAccountChange = (result) => {
@@ -1761,6 +1783,8 @@ function buildServices() {
     getService: () => services.identity,
     isTalking: () => Boolean(services.voiceBeta?.inConversation?.()),
     log: console,
+    // HS-06: a People member who is not the Owner opens a terminal only after a yes on the approval banner.
+    askUser: (ask) => (services.voiceBeta?.askUser ? services.voiceBeta.askUser(ask) : Promise.resolve(false)),
   });
   services.voiceBeta.onIdentityQuick = (context) => services.quickGate.note(context);
   // A new engine run numbers its stretches from 1 again: nothing heard in the old run is used (D1).
@@ -2519,6 +2543,10 @@ function diagnosticSources() {
 app.whenReady().then(async () => {
   console.log(`[Main] ${APP_NAME} ${app.getVersion()} starting (electron ${process.versions.electron}, dev=${IS_DEV}, smoke=${SMOKE})`);
   nativeTheme.themeSource = 'dark';
+  // QA-SEC-14: the profile folder is owner-only (0700) on Linux and macOS; nothing is done on Windows (its ACL).
+  try { require('./platform/paths').ownerOnlyDir(USER_DATA); } catch { /* never stops the start */ }
+  // QA-SEC-07 (menu part): an installed build's menu has no Toggle DevTools / Reload (services/app-menu.js).
+  require('./services/app-menu').applyAppMenu({ Menu: require('electron').Menu, isPackaged: app.isPackaged, os: require('./platform').current().os, appName: named(APP_NAME), log: console });
   // Async safeStorage (Electron 45): decrypt the key files once, before anything reads a key.
   try {
     const ks = await keyStore.init(USER_DATA, { log: console, subdirs: ['identity'] });
