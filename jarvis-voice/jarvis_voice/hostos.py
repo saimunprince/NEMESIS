@@ -137,6 +137,10 @@ _REWRITES_POSIX = (
         "- **PowerShell** runs any command on this PC: open apps, folders and websites (`Start-Process`),",
         "- **Bash** runs any command on this PC: open apps, folders and websites ({open}),",
     ),
+    (
+        "- **PowerShell** is your main hand: it can run any command on this machine — opening apps, folders and websites (`Start-Process`),",
+        "- **Bash** is your main hand: it can run any command on this machine — opening apps, folders and websites ({open}),",
+    ),
     ("so PowerShell does whatever a command can do", "so Bash does whatever a command can do"),
     ("through the taskbar, Alt+Tab or the Start menu", "through the dock, Alt+Tab or the app launcher"),
     ("one simple PowerShell command", "one simple command"),

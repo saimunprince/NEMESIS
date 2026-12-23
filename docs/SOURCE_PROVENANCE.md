@@ -119,7 +119,7 @@ New since `e64eab8`: 1,099 files, of which 23 are derived by content:
 | A. Renderer user interface | The vendor's compiled interface is gone (deleted 14 Dec). The interface is `src/renderer` (563 files). Two of them are derived: `characterPresets.ts` (65 % in the reference bundle) and the boilerplate `index.html`. `features/explore/script.ts` plays the `dist/tour/voice` narration. 34 CSS files are flagged (4 at 15-17 % against the reference stylesheet; 30 where 15 % or more is spread over several files): common CSS idioms are likely, not resolved |
 | B. Electron main process | `electron/services/`: 7 unchanged and 62 modified out of 176 (3 Dec: 71 of 99), the 62 including the 9 `voice-beta/` files above. `electron/main/`: 13 of 32. `electron/preload.js` (11 KB, the allowlist only since 14 Dec): 53 % of it is found in the port-commit preload, and 47 % of that file is still in it |
 | C. Python engine | `jarvis-voice/jarvis_voice/`: 36 of 92 modules (27 with a reference name, 9 from the `agent.py` split). `server.py`, `settings.toml`, `requirements.txt` still derived. `agent_app_tools.py` is flagged (13 % against `agent.py`) |
-| D. Prompts and personas | `prompt.md`, `agent_prompt.md`, `work_prompt.md`, both character files, and the two prompt fixtures |
+| D. Prompts and personas | `prompt.md`, `agent_prompt.md`, `work_prompt.md`, both character files, and the two prompt fixtures (**rewritten 23 Dec 2026**, 0.0 % against the reference; update at the end) |
 | E. Computer sidecar and wake word | `jarvis-computer/`: 5 of 43 files (`esc_guard.py`, `jarvis_overlay.py`, `overlay_hud.py`, `runner.py`, `requirements.txt`). `wake_word_bg.py`: 12 % of it found in the port-commit version, 59 % of that version retained (derived by the retained rule) |
 | F. Narration | the 206 recordings and the 5 JSON files are unchanged since 3 Dec. Only the tour set (57) is loaded by code; nothing in `src/renderer`, `electron/` or `phone/` loads `dist/onboarding/voice` (149) at edb84bb (read in the code, not run). Both sets still ship (`electron-builder.yml`: `files: dist/**`) (22 Dec: deleted, see the last update) |
 | G. Media copied unchanged | still: 6 videos, 5 onboarding pictures, the onboarding music. No code at edb84bb loads them by name (the static server keeps a generic `/videos/` route); they still ship (`dist/**`, `extraResources: videos`). Removed 14 Dec: the 16 interface sounds, 3 avatars, 2 earth textures, the audio worklet (22 Dec: deleted, see the last update) |
@@ -155,7 +155,7 @@ The full release-blocker list, with the third-party licence items (espeak-ng ins
 
 | ID | Status on 19 Dec 2026 |
 |---|---|
-| PROV-01 | **Open**, narrower: no vendor build output, sounds, avatars or textures left; 363 files remain (0.2) |
+| PROV-01 | **Open**, narrower: no vendor build output, sounds, avatars or textures left; 363 files remain (0.2). 23 Dec 2026: the three engine prompts, the two character files and the two prompt fixtures rewritten (0.0 %, update at the end); 127 code files of Appendix A remain |
 | PROV-02 | **Closed 23 Dec 2026**: `characterPresets.ts` rewritten (1.9 %); tour narration deleted, the tour is text only (update of 23 Dec at the end) |
 | PROV-03 | Open, unchanged |
 | PROV-04 | Blocked, unchanged |
@@ -1291,6 +1291,46 @@ What P-2 / P-3 of `docs/qa/LICENSE_AND_DISTRIBUTION_AUDIT.md` still meant in the
 | Preset words in the interface language | `src/renderer/features/character/presetStrings.ts`, the `char.tagline.*` and `char.tag.*` rows of `src/renderer/i18n/en.ts` and `bn.ts` | carried the old taglines and tags | new taglines and tags, English and Bangla (0.0 % against the reference bundle). ORIGINAL |
 | Tour narration | `dist/tour/voice/male_jarvis-*.mp3` (12), `tools/voice-lines.en.json`, `tools/voice-meta.json`, `tools/voice-recorded.json`, `tools/voice-checked.json`, `tools/voice-recheck.json`, `tools/gen-voice.py`, `tools/check-voice.py` | REFERENCE_MODIFIED (TTS re-recordings of translated reference lines, section 2 F) | **Deleted.** The Explore tour is text only: `src/renderer/features/explore/narrator.ts` deleted; `script.ts` has no `clip`, `RECORDED`, `voiceFor` or `clipUrl`; `Explore.tsx` moves on after reading time; the voice strings `explore.voiceOn`, `explore.voiceOff`, `explore.textOnly.*` removed. No file under `dist/tour/` remains. PROV-02's second criterion ("no `dist/tour/voice` file loaded by `src/renderer`") is met |
 
-PROV-02 is **closed** for the interface. Still derived and still in the product (not rewritten in this pass; core behaviour, so they need a planned rewrite or written permission): the engine prompts `jarvis-voice/prompt.md`, `agent_prompt.md`, `work_prompt.md`, the character files `jarvis-voice/characters/male_jarvis.toml` and `female_soulmate.toml`, the two prompt fixtures, and the engine and main-process files classed REFERENCE_MODIFIED in Appendix A (PROV-01 stays open). Shipped media of reference origin after this update: the four Barlow fonts in `dist/onboarding/fonts/` (OFL-1.1; their licence text now ships in `THIRD_PARTY_NOTICES.txt`) and the MediaPipe and SFace models in `dist/facelock` and `dist/mediapipe` (Apache-2.0, upstream hashes not yet matched).
+PROV-02 is **closed** for the interface. Still derived and still in the product (not rewritten in this pass; core behaviour, so they need a planned rewrite or written permission; the prompts, character files and fixtures were rewritten later the same day, see the next update): the engine prompts `jarvis-voice/prompt.md`, `agent_prompt.md`, `work_prompt.md`, the character files `jarvis-voice/characters/male_jarvis.toml` and `female_soulmate.toml`, the two prompt fixtures, and the engine and main-process files classed REFERENCE_MODIFIED in Appendix A (PROV-01 stays open). Shipped media of reference origin after this update: the four Barlow fonts in `dist/onboarding/fonts/` (OFL-1.1; their licence text now ships in `THIRD_PARTY_NOTICES.txt`) and the MediaPipe and SFace models in `dist/facelock` and `dist/mediapipe` (Apache-2.0, upstream hashes not yet matched).
 
 Also new on this branch, all ORIGINAL code: `electron/services/addons/` (`index.js`, `brain-cli.js`, `offline-speech.js`, `offline-models.js` (the catalogue moved from `tools/fetch-offline-models.js`), `download.js`, `tgz.js`, `offline-speech.lock.txt`), `electron/main/ipc/addons-handlers.js`, `src/renderer/features/settings/AddonCard.tsx` and `addonStrings.ts`, `tools/gen-notices.js`, `tools/stage-licences.js`, `tools/package-rules.js`, `tools/pe-stub.js` (writes stand-in DLLs from the export table of the real file; no x264 or x265 code is read into them or shipped), the licence checks in `tools/check-package.js`; tests `tests/node/addons.test.js`, `tests/node/licence-packaging.test.js`. The pinned Claude Code integrities and the sherpa-onnx model hashes are facts read from registry.npmjs.org and the k2-fsa release files.
+
+## Update, 23 Dec 2026: engine prompts and character files rewritten (PROV-01 narrowed; branch `worktree-agent-a42aee257e53546ec`)
+
+The engine prompts and the two character files, classed REFERENCE_MODIFIED (section 2 D, Appendix A), were **rewritten from scratch** as original text: new sentences, new order and new headings, written from what each rule does, not edited from the old wording. Behaviour is kept: every rule, tool name, safety instruction, placeholder (`{{NAME}}`, `{{CHARACTER}}`, `{{LANGUAGE_RULE}}`, `{{SPOKEN_LANGUAGES}}`, `{{SCRIPT_RULE}}`, `{{GENDER_RULE}}`, `{{NATURAL_VOICE}}`, `{{PERFORM_EXAMPLES}}`, `{{SCREEN_HANDS}}`, `{{JARVIS_TOOLS}}`, `{{SKILLS}}`, `{{SCREEN_RULES}}`, `{{PC_FACTS}}`), the `## Character` heading, the TOML keys read by `config.character_extras` and `life.character_traits`, the "NOT RUN YET" rule, the bracket sound tags and the report format.
+
+Measure (`tools/provenance/overlap.js`, re-runnable; `tests/node/provenance-overlap.test.js` fails above 8 %): the share of a file's words that lie in a run of 8 or more consecutive words also found in the reference, which is the file of the same path in the port commit `6e16a03` (section 0.1); the two fixtures are compared against the three reference prompts together. Same measure as for `characterPresets.ts` above.
+
+| File | Before (at `ae85613`) | After |
+| --- | ---: | ---: |
+| `jarvis-voice/prompt.md` | 76.9 % (709 of 922 words) | **0.0 %** (0 of 996) |
+| `jarvis-voice/agent_prompt.md` | 66.7 % (443 of 664) | **0.0 %** (0 of 676) |
+| `jarvis-voice/work_prompt.md` | 82.5 % (376 of 456) | **0.0 %** (0 of 472) |
+| `jarvis-voice/characters/male_jarvis.toml` | 73.3 % (132 of 180) | **0.0 %** (0 of 185) |
+| `jarvis-voice/characters/female_soulmate.toml` | 88.3 % (514 of 582) | **0.0 %** (0 of 627) |
+| `jarvis-voice/tests/fixtures/prompt_surface_nt.txt` | 43.8 % (1123 of 2565) | **0.0 %** (0 of 2651) |
+| `jarvis-voice/tests/fixtures/prompt_surface_posix.txt` | 52.8 % (1119 of 2118) | **0.0 %** (0 of 2204) |
+
+All seven are now ORIGINAL. Code that quoted the old sentences was changed with them: `jarvis_voice/life.py` (`Life.unnamed_prompt`, the four sentences that carry the name), `jarvis_voice/hostos.py` (the Linux/macOS wording of the new PowerShell line; the old pair stays, as the hostos tests still use it as sample text), and the tests that check the wording: `test_cov2_life.py` (the name sentences), `test_engine_hardening.py` (the outside-content rule), `test_correction_rule.py` (corrections and undo) and `test_app_name.py` (the app-name sentence). The fixtures were re-approved (`UPDATE_PROMPT_SURFACE=1`); the POSIX one was built on Windows with `hostos` set to Linux, a method checked first by rebuilding the old fixture byte for byte.
+
+Not covered by this pass: `jarvis-voice/lean_prompt.md` and the compact work prompt in `jarvis_voice/lean.py` (`LEAN_WORK_PROMPT`) are not in Appendix A and were not measured here; the screen rules, skills lines and other prompt text built in `jarvis_voice/config.py` belong to that file, which is still classed derived (below).
+
+**PROV-01 stays open.** Remaining: 127 files that Appendix A (at `edb84bb`) classes REFERENCE_MODIFIED or REFERENCE_UNCHANGED and that are still in the tree (not re-measured since; later edits may have lowered some). They need a planned rewrite or written permission:
+
+- `electron/main/bootstrap/` (1): `jarvis-bootstrap.js`
+- `electron/main/ipc/` (11): `awareness-handlers.js`, `facelock-handlers.js`, `file-memory-handlers.js`, `index.js`, `memory-handlers.js`, `skills-handlers.js`, `system-handlers.js`, `visual-memory-handlers.js`, `voice-beta-handlers.js`, `weather-handlers.js`, `world-feed-handlers.js`
+- `electron/main/shared/` (1): `paths.js`
+- `electron/` (1): `preload.js`
+- `electron/services/` (33): `awareness-focus-watch.js`, `awareness-manager.js`, `awareness-timeline.js`, `chat-store.js`, `computer-overlay.js`, `computer-runtime.js`, `desktop-manager.js`, `desktop-presence-native.js`, `desktop-presence.js`, `facelock-core.js`, `facelock-manager.js`, `file-content-search.js`, `frame-guard.js`, `gesture-control.js`, `gesture-motor.js`, `key-store.js`, `launch-at-login.js`, `login-result-page.js`, `machine-id.js`, `media-browser.js`, `media-finder.js`, `push-to-talk-gesture.js`, `push-to-talk-keys.js`, `push-to-talk.js`, `python-runtime.js`, `static-server.js`, `visual-page-capture.js`, `voice-beta-manager.js`, `voice-reminders.js`, `voice-runtime.js`, `weather.js`, `web-search.js`, `world-feed.js`
+- `electron/services/file-memory/` (5): `migrate.js`, `official.js`, `rules.js`, `service.js`, `store.js`
+- `electron/services/memory/` (15): `config.js`, `consolidate.js`, `context.js`, `db.js`, `digest.js`, `jobs.js`, `lexicon.js`, `normalize.js`, `recall-agent.js`, `schema.js`, `search.js`, `secrets.js`, `service.js`, `store.js`, `timefmt.js`
+- `electron/services/skills/` (1): `library.js`
+- `electron/services/visual-memory/` (4): `faces.js`, `photo-codec.js`, `photos.js`, `service.js`
+- `electron/services/voice-beta/` (9): `config.js`, `files.js`, `providers.js`, `runs.js`, `screen.js`, `shared.js`, `visual.js`, `work.js`, `world.js`
+- `jarvis-computer/` (3): `esc_guard.py`, `overlay_hud.py`, `requirements.txt`
+- `jarvis-voice/jarvis_voice/` (36): `__init__.py`, `agent.py`, `agent_compact.py`, `agent_config.py`, `agent_gate.py`, `agent_labels.py`, `agent_runs.py`, `agent_sdk.py`, `agent_service.py`, `agent_stream.py`, `agent_voice.py`, `agent_words.py`, `aim.py`, `bridge.py`, `clip_ears.py`, `cloud.py`, `config.py`, `ears.py`, `errors.py`, `floor.py`, `gemini_relay.py`, `hands.py`, `host.py`, `life.py`, `loudness_guard.py`, `pipeline.py`, `providers.py`, `safety.py`, `schedules.py`, `screen.py`, `soul.py`, `tts_gemini.py`, `turns.py`, `visual.py`, `work.py`, `world.py`
+- `jarvis-voice/` (3): `requirements.txt`, `server.py`, `settings.toml`
+- `(repository root)` (2): `package.json`, `wake_word_bg.py`
+- `src/renderer/` (1): `index.html`
+- `tests/node/` (1): `preload-high-risk.test.js`
+

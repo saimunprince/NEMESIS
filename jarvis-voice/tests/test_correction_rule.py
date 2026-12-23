@@ -17,13 +17,13 @@ class CorrectionRuleTests(unittest.TestCase):
     def test_full_prompt_says_a_correction_replaces_the_request(self):
         text = config.system_prompt(config.set_app_config(payload()))
         self.assertIn('"no, I meant…"', text)
-        self.assertIn("the correction replaces what they asked", text)
+        self.assertIn("takes the place of the earlier request", text)
         self.assertIn("not both", text)
 
     def test_full_prompt_keeps_undo_behind_tools_and_approvals(self):
         text = config.system_prompt(config.set_app_config(payload()))
-        self.assertIn('"Undo that" means take back your last action, with a tool and with the same approvals as any other request', text)
-        self.assertIn("Never say something was undone unless a tool did it.", text)
+        self.assertIn('"Undo that" asks you to reverse your last action; it is done with a tool and needs the same approvals as anything else', text)
+        self.assertIn("Do not report anything as undone unless a tool undid it.", text)
 
     def test_lean_prompt_has_the_short_rule(self):
         text = lean.lean_prompt(config.set_app_config(payload()), "", "")
