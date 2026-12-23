@@ -53,6 +53,9 @@ class DrawPart {
     if (!payload || typeof payload !== 'object' || !config || config.drawOnScreen !== true) return payload;
     const screen = payload.screen && typeof payload.screen === 'object' ? payload.screen : null;
     if (!screen || !screen.aim || screen.aim === 'off') return payload;
+    // Only where the HUD can draw it (the Windows layered window); the Linux HUD draws no free drawing,
+    // so the brain is not offered a tool whose drawing nobody would see.
+    if (!require('../../platform/supports').supports('computer.hud')) return payload;
     payload.screen = { ...screen, draw: true };
     return payload;
   }

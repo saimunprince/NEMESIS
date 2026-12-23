@@ -78,6 +78,18 @@ Each item below exists in the code; none was run on a Linux desktop. Where a bac
 
 Tests: `tests/node/platform-linux-busy-drives.test.js`, `tests/node/identity-os-proof.test.js` (fprintd part), `tests/node/platform-probes.test.js` (tray probe), plus the earlier ones named in the matrix rows. All with fake tool output.
 
+### Computer control on X11, the HUD, Esc and push-to-talk (23 December 2026, not manually verified)
+
+This replaces, for these four items, the "not available" sentence above: the voice brain's screen tools now have an X11 desk beside the Wayland one, and the on-screen HUD, Esc-to-stop and the push-to-talk shortcut have Linux code. Nothing of it was run on a Linux desktop; the status of each is in the matrix rows "Accessibility element lists", "The voice brain's own screen tools", "Computer-control on-screen HUD and cursor", "Esc-to-stop during computer control" and "Push-to-talk global shortcut".
+
+- **Which desk** (`jarvis_voice/linux_hands.py` `route()`): decided by the backend that answers, not the distribution. A Wayland session uses the RemoteDesktop portal session (above). An X11 session uses `jarvis_voice/linux_x11_desk.py` when `xdotool` is on PATH. Neither is used on Hyprland or Sway (no RemoteDesktop portal; `ydotool` would need write access to `/dev/uinput`). Without a desk the brain's capability list says `unavailable: <reason>`. Screen control stays behind its own switch (`[screen] aim`, off by default).
+- **X11 desk**: `xdotool` for pointer, buttons, wheel and keys; pictures of the X display through Pillow's XCB grab, else ImageMagick `import`, `scrot` or `gnome-screenshot`; monitors from `xrandr --listmonitors`. The pointer is read back (`xdotool getmouselocation`), so the user-took-the-mouse halt and the screen-corner stop work on X11 (they cannot on Wayland). A private window open anywhere makes the whole picture black, as on Wayland. Never used through XWayland: there it would reach X11 windows only and report steps as done that did nothing.
+- **Controls by name on X11**: the read helper started as `linux_screen_helper.py --serve --reads --act` also answers `controls`, `act` and `insert` through AT-SPI, with no portal. Password fields (`ROLE_PASSWORD_TEXT`) are flagged and text into them is refused by the helper, the same code as the Wayland session.
+- **HUD** (`jarvis-computer/linux_hud.py`, launch from `electron/platform/hud.js`): Tk windows on `/usr/bin/python3`, the same line protocol as the Windows `overlay_hud.py`. A status pill at the top middle, a ring at the next input, a red ring for a refused input, the "show me how" card. Restrictions: it shows in screen pictures (Linux has no capture exclusion); it is not input-transparent; on Wayland it is an XWayland window that the compositor may not keep on top; no free drawing and no recording sign (the app offers neither where the HUD is not the Windows one). Without Tk or an X display the helper says `unavailable` once and tasks run without a HUD, as before.
+- **Esc-to-stop**: X11 only, inside the HUD process while a task runs or a walkthrough ring shows: `xinput test-xi2 --root` (raw key events, no root), keys from the XTEST device ignored, so the hands' own Esc never stops their task. The real Esc still reaches the app in front (Windows takes it). On Wayland nothing may read the keyboard outside its own window: stop with `Ctrl+Alt+Esc`, the app's window or voice. evdev is not used (root or the input group).
+- **Push-to-talk on X11**: `jarvis-computer/x11_shortcut.py` grabs the chosen key combination on the X root window with python-xlib and reports press and the real release (auto-repeat pairs are dropped). Without python-xlib it hands over to the portal helper (`portal_shortcut.py`), which KDE also offers on X11. On Wayland the portal helper is the only route.
+- Tests: `jarvis-voice/tests/test_linux_x11_desk.py`, `jarvis-computer/tests/test_linux_hud.py`, `jarvis-computer/tests/test_x11_shortcut.py`, `tests/node/linux-computer-control.test.js`. All with faked tools; none opens an X display.
+
 ### What that one run does and does not prove
 
 - It covered one distribution, one desktop, one session type, from source.
@@ -185,6 +197,11 @@ Package names are given where the audits give them. JARVIS does not install or c
 | Reminders while the app is closed | `systemd` with a user session | installed build only |
 | Meeting notes: the PC's sound | `pipewire` (`pw-loopback`) | without it the microphone alone is recorded |
 | People: proof by fingerprint | `fprintd` (pulls in `libfprint`) | a supported reader and a finger enrolled for the account |
+| Screen hands on X11 (the brain's screen tools) | `xdotool`, `xorg-xrandr`; `imagemagick` or `scrot` when Pillow has no XCB | Ubuntu: `xdotool`, `x11-xserver-utils`, `imagemagick` or `scrot`. Without `xdotool` the brain is told "unavailable" |
+| Controls by name (AT-SPI) | `at-spi2-core`, `python-gobject` | Ubuntu: `at-spi2-core`, `python3-gi`. Apps without an AT-SPI tree give no list |
+| On-screen HUD during computer control | `tk` | Ubuntu: `python3-tk`; for the system Python at `/usr/bin/python3`. On Wayland it needs XWayland |
+| Esc-to-stop during computer control | `xorg-xinput` (and `xorg-xmodmap` for the key table) | Ubuntu: `xinput`, `x11-xserver-utils`. X11 only |
+| Push-to-talk shortcut on X11 | `python-xlib` | Ubuntu: `python3-xlib`. Without it the portal helper is tried (`python-gobject` and a portal with GlobalShortcuts) |
 | Input on Hyprland and Sway (proposed) | `ydotool`; the tools `wtype` and `wlrctl` | the audits name `wtype` and `wlrctl` as tools, not as packages; `ydotool` needs its daemon and access to `/dev/uinput` |
 | Temperature gauges | `lm_sensors` | |
 | Notifications on bare window managers | a daemon such as `mako` or `dunst` | |

@@ -196,13 +196,24 @@ const supportedPlatform = (platform = process.platform) => platform === 'win32' 
 const LINUX_READY_TIMEOUT_MS = 130_000;
 const LINUX_PYTHON = '/usr/bin/python3';
 
-function linuxHelperScript() {
-  const dev = path.join(__dirname, '..', '..', 'jarvis-computer', 'portal_shortcut.py');
-  return fs.existsSync(dev) ? dev : path.join(process.resourcesPath || '', 'jarvis-computer', 'portal_shortcut.py');
+// On an X11 session an X key grab (x11_shortcut.py, python-xlib) gives a real press and release; when it
+// cannot run (no python-xlib, no X display) it says `fallback` and the portal helper is tried next, which
+// some X11 desktops (KDE) also answer. On Wayland only the portal can bind a key.
+const LINUX_HELPERS = { x11: 'x11_shortcut.py', portal: 'portal_shortcut.py' };
+
+/** The helpers to try on this Linux session, in order (from the platform layer's session type). */
+function linuxBackends(desc = require('../platform').current()) {
+  return desc && desc.sessionType === 'x11' ? ['x11', 'portal'] : ['portal'];
+}
+
+function linuxHelperScript(backend = 'portal') {
+  const name = LINUX_HELPERS[backend] || LINUX_HELPERS.portal;
+  const dev = path.join(__dirname, '..', '..', 'jarvis-computer', name);
+  return fs.existsSync(dev) ? dev : path.join(process.resourcesPath || '', 'jarvis-computer', name);
 }
 
 /** The helper's command line on Linux (no shell). */
-function linuxHelperCommand(shortcut, { pid = process.pid, script = linuxHelperScript() } = {}) {
+function linuxHelperCommand(shortcut, { pid = process.pid, backend = 'portal', script = linuxHelperScript(backend) } = {}) {
   const trigger = require('./push-to-talk-keys').xdgTrigger(shortcut);
   return { command: LINUX_PYTHON, args: ['-I', script, ...(trigger ? ['--trigger', trigger] : []), '--parent-pid', String(pid)] };
 }
@@ -226,6 +237,7 @@ class PushToTalk {
     this.readyTimer = null;
     this.restarts = 0;
     this.status = { state: 'off', error: null };
+    this.backendIndex = 0;          // Linux: which of linuxBackends() runs now
 
     this.gesture = new PttGesture();
     for (const type of ['press', 'hold', 'release', 'tap']) {
@@ -345,6 +357,12 @@ class PushToTalk {
 
   // ── Helper ka chalna / rukna ────────────────────────────────────────────
 
+  /** Linux: the helper now in use ('x11' or 'portal'). */
+  _linuxBackend() {
+    const list = linuxBackends();
+    return list[Math.min(this.backendIndex, list.length - 1)];
+  }
+
   _wanted() {
     return supportedPlatform() && this.prefs.mode === 'ptt' && Boolean(this.win);
   }
@@ -379,7 +397,7 @@ class PushToTalk {
     let child;
     try {
       if (linux) {
-        const { command, args } = linuxHelperCommand(this._shortcut());
+        const { command, args } = linuxHelperCommand(this._shortcut(), { backend: this._linuxBackend() });
         const env = { ...process.env };
         for (const k of ['PYTHONHOME', 'PYTHONPATH', 'VIRTUAL_ENV']) delete env[k];
         child = spawn(command, args, { stdio: ['pipe', 'pipe', 'pipe'], env });
@@ -451,6 +469,12 @@ class PushToTalk {
         this.gesture.setTiming(msg.delay, msg.interval);
         this.restarts = 0;
         this._setStatus('ready');
+      } else if (Number(msg.fallback) === 1 && this.backendIndex + 1 < linuxBackends().length) {
+        // This helper cannot run on this session (x11_shortcut.py without python-xlib): the next one is tried.
+        if (msg.why) console.warn('[PTT] shortcut helper unavailable, trying the next one:', String(msg.why).slice(0, 200));
+        this.backendIndex += 1;
+        this._stopHelper(true);
+        this._sync();
       } else if (Number(msg.error) === ERROR_TYPES_LETTER) {
         this._onTypesLetter(String(msg.ch || ''));
       } else {
@@ -504,4 +528,4 @@ class PushToTalk {
   }
 }
 
-module.exports = { PushToTalk, PTT_HELPER_PS1, supportedPlatform, linuxHelperCommand };
+module.exports = { PushToTalk, PTT_HELPER_PS1, supportedPlatform, linuxHelperCommand, linuxBackends, LINUX_HELPERS };
