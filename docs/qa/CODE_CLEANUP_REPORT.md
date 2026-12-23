@@ -148,7 +148,7 @@ pattern decides) and by running that matcher over the tree. No installer was bui
 | DUP-01 | UI Automation in the engine and the sidecar | **Removed** (the sidecar copy, DC-01) |
 | DUP-02 | Private-app list in `desktop.py` and `desktop_layout.py` | **Removed** from `desktop_layout.py` (only the sidecar used it); the engine's list is the one |
 | DUP-03 | Blocked host names | Fixed before (`4fba1f0`) |
-| DUP-04 | Process-tree kill in `computer-runtime.js` and `mcp/stdio.js` | **Kept**: both live (the HUD and MCP servers); merging them is a refactor, not a removal |
+| DUP-04 | Process-tree kill in `computer-runtime.js` and `mcp/stdio.js` | **Fixed (23 Dec 2026)**: on Windows `stdio.js` now calls the shared `killProcessTree` (the same `taskkill /T /F`); on Linux and macOS a connector still gets SIGTERM then SIGKILL after 3 s, so nothing changed there (`tests/node/mcp-stdio-kill.test.js`) |
 | DUP-05 | Watch interval choices in two files | **Removed** with DC-13 (`people/logic.ts` keeps the one list) |
 | DUP-06, DUP-07, DUP-09 | Cron parsing, command policy, app catalog in JavaScript and Python | **Kept** by design (two processes in two languages; tests keep them in step) |
 | DUP-08 | `platform-utils.js` | Fixed before (`7852d20`) |

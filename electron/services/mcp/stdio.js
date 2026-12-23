@@ -81,12 +81,9 @@ function launchPlan(resolved, args, comspec = process.env.ComSpec || process.env
 
 function killTree(child) {
   if (!child || child.exitCode !== null || child.signalCode) return;
-  if (IS_WINDOWS && child.pid) {
-    try {
-      childProcess.execFile('taskkill', ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true }, () => {});
-      return;
-    } catch { /* fall through */ }
-  }
+  // Windows: the app's one process-tree kill (computer-runtime.js, the same taskkill /T /F). Elsewhere a
+  // connector gets SIGTERM, then SIGKILL after 3 s, as before (DUP-04: only the Windows half is shared).
+  if (IS_WINDOWS && child.pid && require('../computer-runtime').killProcessTree(child.pid)) return;
   try { child.kill('SIGTERM'); } catch { /* gone */ }
   setTimeout(() => { try { if (child.exitCode === null) child.kill('SIGKILL'); } catch { /* gone */ } }, 3000).unref?.();
 }

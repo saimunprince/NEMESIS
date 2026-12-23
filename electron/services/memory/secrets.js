@@ -567,7 +567,7 @@ const OTP_PREFIX = `verification|confirmation|security|login|auth|authentication
 const OTP_KEYWORD = new RegExp(
   `${WB}(?:`
   + String.raw`(?<strong>o\.?[ ]?t\.?[ ]?p|one[ -]?time[ -]?(?:password|passcode|pin|code)|pass[ -]?code|[mt]-?pin|او\s?ٹ${Y}\s?پ${Y}|ون\s?ٹائم\s?(?:پاس\s?ورڈ|${K}وڈ|پن)|پاس\s?${K}وڈ|ओ\s?टी\s?पी|वन\s?टाइम\s?(?:पासवर्ड|कोड|पिन)|पासकोड|ও\s?টি\s?পি|ওয়ান\s?টাইম\s?(?:পাসওয়ার্ড|কোড|পিন)|পাস\s?কোড)`
-  + String.raw`|(?:(?<pre>${OTP_PREFIX})[ -]+)?(?:(?<postal>pin[ -]?code|پن\s?${K}وڈ|पिन\s?कोड|পিন\s?কোড)|(?<weak>code|pin|${K}وڈ|پن|कोड|पिन|পিন|কোড))`
+  + String.raw`|(?:(?<pre>${OTP_PREFIX})[ -]+)?(?:(?<postal>pin[ -]?code|پن\s?${K}وڈ|पिन\s?कोड|পিন\s?কোড)|(?<weak>code|pin|${K}وڈ|پن|कोड|पिन|পিন(?:টা|টি)?|কোড(?:টা|টি)?))`
   + `)${WE}`, 'giu');
 
 const CODE_NOT_SECRET = words(`
@@ -584,13 +584,13 @@ const SENTENCE_END = /[!?۔\n\uFFFC]|(?<!\b(?:rs|no))\.(?=\s|$)/i;
 const COPULA_BEFORE = /(?:\b(?:is|hai|hay|hy)|[ہهھ]ے|है|[:=])\s*$/i;
 // 4 se 8 hindse. Bol kar likhwaya code tukron mein aata hai ("4 8 2 9 1 3",
 // "48 29 13"), aur SMS wala dash ke saath ("482-913").
-const CODE_SHAPE = String.raw`(\d{3}-\d{3}|\d(?: ?\d){3,7})(?![ -]?\d)(?![.,:/]\d)(?![A-Za-z_])`;
+const CODE_SHAPE = String.raw`(\d{3}-\d{3}|\d{2,4}-\d{2,4}|\d(?: ?\d){3,7})(?![ -]?\d)(?![.,:/]\d)(?![A-Za-z_])`;
 const CODE_ANYWHERE = new RegExp(String.raw`(?<![\dA-Za-z_+])(?<!\d[ \-.,:/])${CODE_SHAPE}`, 'g');
 const CODE_HERE = new RegExp(CODE_SHAPE, 'y');
 // "the pin for my card is 4821", "your code for Jarvis is 482913" — beech mein
 // "kis ka" aa jata hai; "is/hai" tak pohanchna lazmi, aur raste mein hindsa nahi.
 const WEAK_FOR = String.raw`(?:[ \t]+(?:for|of)(?:[ \t]+[^\s.!?:=\d]{1,24}){1,3}?(?=[ \t]+(?:is|hai|hay)${WEN}))?`;
-const WEAK_GAP = new RegExp(String.raw`${WEAK_FOR}(?:[ \t]*[:=#-]+)?(?:[ \t]+(?:${COPULA}|hain|tha|thi|number|nmbr|num|no|ye|yeh|yah|to|toh|tou|aya|aaya|ayi|aayi|mila|mili|received|${H}${Y}ں|${Y}${H}|نمبر|آ${Y}ا|ملا|यह|नंबर|आया|मिला|হলো|হল|হচ্ছে|নম্বর|এটা)${WEN}){0,3}(?:[ \t]*[:=#-]+)?[ \t]*`, 'yiu');
+const WEAK_GAP = new RegExp(String.raw`${WEAK_FOR}(?:[ \t]*[:=#-]+)?(?:[ \t]+(?:${COPULA}|hain|tha|thi|number|nmbr|num|no|ye|yeh|yah|to|toh|tou|aya|aaya|ayi|aayi|mila|mili|received|${H}${Y}ں|${Y}${H}|نمبر|آ${Y}ا|ملا|यह|नंबर|आया|मिला|হলো|হল|হচ্ছে|নম্বর|এটা|ta|ti|টা|টি|holo|hocche)${WEN}){0,3}(?:[ \t]*[:=#-]+)?[ \t]*`, 'yiu');
 // Keyword se PEHLE wala code: "482913 is your Google verification code",
 // "4821 mera pin hai". Kache keyword ke liye "is/hai" ya "my/mera" lazmi —
 // warna "2019 ka code" bhi pakra jata.

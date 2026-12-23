@@ -4,7 +4,7 @@
     { "text": "The user's bank card PIN is 4821.", "ok": true, "kept": "The user's bank card PIN is [redacted otp]." },
     { "text": "Their bank card PIN is 4821.", "ok": true, "kept": "Their bank card PIN is [redacted otp]." },
     { "text": "Their bank card PIN is 48 21.", "ok": true, "kept": "Their bank card PIN is [redacted otp]." },
-    { "text": "Their bank card PIN is 48-21.", "ok": true, "kept": "Their bank card PIN is 48-21." },
+    { "text": "Their bank card PIN is 48-21.", "ok": true, "kept": "Their bank card PIN is [redacted otp]." },
     { "text": "Amar bank card er pin 4821.", "ok": true, "kept": "Amar bank card er pin [redacted otp]." },
     { "text": "The wifi password is Sunflower#2024.", "ok": true, "kept": "The wifi password is [redacted password]." },
     { "text": "4111 1111 1111 1111", "ok": false, "message": "That looks like a password or code, which is never stored." },
