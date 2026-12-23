@@ -49,7 +49,7 @@ test('the Markdown subset converts as expected', () => {
 });
 
 test('electron-builder: the installer shows the EULA and the pages ship as resources/legal', () => {
-  const yml = read('electron-builder.yml');
+  const yml = read('electron-builder.yml').replace(/\r\n/g, '\n'); // a Windows checkout may have CRLF
   assert.match(yml, /^nsis:[\s\S]*^\s+license: build\/eula\.txt$/m);
   assert.match(yml, /- from: site\/legal\n\s+to: legal/);
 });
