@@ -55,6 +55,7 @@ export function RoutingGroup({ voice, conversationLive }: { voice: VoiceConfigAp
         onChange={(on) => void saveSummary(on)}
         disabled={summary.busy || !config}
         hint={t('route.summary.hint')}
+        fold
       />
       <SaveStatus state={summary.state} />
     </Group>

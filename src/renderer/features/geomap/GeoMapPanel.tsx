@@ -196,7 +196,7 @@ export function GeoMapPanel({ ipc, workspaceId = null, initialState, onStateChan
     if (!ready || !box.current || !state || view.current) return undefined;
     let v: MapView;
     try {
-      v = createMapView(box.current, { styleUrl, center: state.center, zoom: state.zoom, bearing: state.bearing, pitch: state.pitch, attribution: status?.attribution || '' });
+      v = createMapView(box.current, { styleUrl, center: state.center, zoom: state.zoom, bearing: state.bearing, pitch: state.pitch, attribution: status?.attribution || '', language: placeLang });
     } catch {
       setNote(t('geo.mapError'));
       return undefined;
@@ -216,6 +216,8 @@ export function GeoMapPanel({ ipc, workspaceId = null, initialState, onStateChan
   }, [ready]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => { if (view.current && styleUrl) view.current.setStyle(styleUrl); }, [styleUrl]);
+  // Map labels in the interface language (the view sets them again after every style change).
+  useEffect(() => { view.current?.setLanguage(placeLang); }, [placeLang, ready]);
   useEffect(() => { if (view.current && state) view.current.setMarkers(state.markers); }, [state?.markers, ready]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (view.current && state) view.current.setShapes({ areas: state.areas, routes: state.routes, draft, draftKind: tool === 'area' ? 'area' : tool === 'route' ? 'route' : null });
@@ -257,7 +259,13 @@ export function GeoMapPanel({ ipc, workspaceId = null, initialState, onStateChan
    * straight line computed here, and the panel says which it is.
    */
   const finishRoute = async (stops: LatLng[]) => {
-    if (!status?.features.route || stops.length > 25) { addStraight(stops); return; }
+    if (!status?.features.route) {
+      // No routing provider or key: say so and where to add one, not only a silent straight line.
+      addStraight(stops);
+      setNote(t('geo.noRoutingDrawn'));
+      return;
+    }
+    if (stops.length > 25) { addStraight(stops); return; }
     setRouting(true);
     setNote(t('geo.routing'));
     const res = await geoRoute(ipc, { points: stops.map((p) => [p.lat, p.lng] as [number, number]), mode: roadMode });

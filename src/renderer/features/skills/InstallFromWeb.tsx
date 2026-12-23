@@ -3,7 +3,7 @@ import type { IpcClient } from '../../services/ipc';
 import type { SkillInstallPreview } from '../../types/ipc';
 import { Group, Toggle } from '../settings/ui';
 import { Icon } from '../../components/Icon';
-import { PERMISSIONS, slugOf } from './logic';
+import { PERMISSIONS, displayDescription, slugOf } from './logic';
 import { flagWords, installError, sx } from './installStrings';
 
 type Status = { enabled: boolean; localOnly: boolean; known: string[] };
@@ -107,7 +107,7 @@ export function InstallFromWeb({ ipc, onInstalled }: { ipc: IpcClient; onInstall
             {p.name}
             {p.version ? ` · v${p.version}` : ''}
           </h4>
-          <p>{p.description}</p>
+          <p>{displayDescription(p.description)}</p>
           {p.whenToUse && <p className="nx-set-hint">{sx('sk.web.when', { when: p.whenToUse })}</p>}
           <p className="nx-set-hint">{sx('sk.web.from', { source: p.source })}</p>
           <p className="nx-set-hint">{sx('sk.web.size', { bytes: p.bytes, chars: p.bodyChars })}</p>

@@ -79,7 +79,7 @@ export function CommandLineGroup({ ipc }: { ipc: IpcClient }) {
 
   return (
     <Group title={cmt('cli.title')}>
-      <Toggle label={cmt('cli.label')} checked={state.enabled} disabled={save.busy} onChange={(on) => void set(on)} hint={cmt('cli.hint')} />
+      <Toggle label={cmt('cli.label')} checked={state.enabled} disabled={save.busy} onChange={(on) => void set(on)} hint={cmt('cli.hint')} fold />
       <SaveStatus state={save.state} />
       <ul className="nx-set-hint" data-cli-commands="">
         {state.commands.map((c) => (

@@ -1,4 +1,4 @@
-import { dateLocale } from '../../i18n';
+import { dateLocale, formatNumber } from '../../i18n';
 import { useCallback, useEffect, useState } from 'react';
 import type { IpcClient } from '../../services/ipc';
 import { notifApps, notifStatus, notifSummary, onNotifEvent, setNotifReader, type NotifApp, type NotifMode, type NotifStatus, type NotifSummary } from '../../services/notifReader';
@@ -130,7 +130,7 @@ export function NotifReaderGroup({ ipc }: { ipc: IpcClient }) {
             <ul className="nx-nr-byapp">
               {summary.byApp.map((g) => (
                 <li key={g.appId}>
-                  <span>{g.app}</span> <span className="nx-nr-count">{g.count}</span>
+                  <span>{g.app}</span> <span className="nx-nr-count">{formatNumber(g.count)}</span>
                 </li>
               ))}
             </ul>

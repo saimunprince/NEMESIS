@@ -42,6 +42,9 @@ describe('memory options (intelligence plan I1, I2)', () => {
     const fixes = screen.getByLabelText('Corrections and unconfirmed notes') as HTMLInputElement;
     expect(card.checked).toBe(false);
     expect(fixes.checked).toBe(false);
+    // The long help is folded behind "Learn more" (first sentence visible) until opened.
+    expect(screen.queryByText(/It is not used while each person has their own memory/)).toBeNull();
+    for (const more of screen.getAllByRole('button', { name: 'Learn more' })) await user.click(more);
     expect(screen.getByText(/It is not used while each person has their own memory/)).toBeTruthy();
     expect(screen.getByText(/is marked unconfirmed until you say it or edit it/)).toBeTruthy();
 
@@ -89,5 +92,12 @@ describe('memory options (intelligence plan I1, I2)', () => {
     setup();
     expect(await screen.findByLabelText('প্রতিটি কথোপকথন জরুরি বিষয় দিয়ে শুরু')).toBeTruthy();
     expect(screen.getByLabelText('সংশোধন আর অনিশ্চিত নোট')).toBeTruthy();
+    // Counts in Bangla digits ("০ / ২০" pinned, "১" conversation), formal Bangla, and a wider column's help folded.
+    const stats = document.querySelector('.nx-mem-stats')?.textContent ?? '';
+    expect(stats).toContain('০/২০');
+    expect(stats).toContain('১');
+    expect(stats).not.toMatch(/[0-9]/);
+    expect(screen.getByRole('button', { name: 'মনে রাখুন' })).toBeTruthy();
+    expect(screen.getAllByRole('button', { name: 'আরও জানুন' }).length).toBeGreaterThan(0);
   });
 });

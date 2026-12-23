@@ -14,7 +14,7 @@ import { PanelLayout } from './PanelLayout';
 import { TabStrip } from './TabStrip';
 import { TEMPLATES, templateDef, templateLayout } from './templates';
 import { PANEL_SIDE, SHORTCUTS, matchShortcut, shifted } from './shortcuts';
-import { panelDefinition, panelTypes, registryVersion, restoreState, subscribeRegistry, type PanelContext } from './registry';
+import { panelDefinition, panelTypes, registryVersion, restoreState, subscribeRegistry, type ChatLine, type PanelContext } from './registry';
 import { registerBuiltInPanels } from './panels';
 import { UnknownPanel } from './panels/UnknownPanel';
 import { onPanelRequest } from './panelRequests';
@@ -103,6 +103,8 @@ export interface WorkspaceHubProps {
   onExplain?: (cue: string) => Promise<boolean>;
   metrics?: SystemMetrics | null;
   madeFiles?: MadeFile[];
+  /** The conversation's messages (the Research panel shows the answer to its own question). */
+  messages?: readonly ChatLine[];
   /** Tests: their own store. */
   store?: WorkspaceStore;
   /** Tests: their own router. */
@@ -128,7 +130,7 @@ const routerFor = (hub: VisualHub) => {
  * gesture lands in a `visual` panel of the active workspace (one is opened when there is none). If
  * the workspaces cannot be read at all, the plain Visual Hub is shown instead, with a note.
  */
-export function WorkspaceHub({ hub, ipc, onClose, onExplain, metrics = null, madeFiles = [], store: givenStore, router: givenRouter }: WorkspaceHubProps) {
+export function WorkspaceHub({ hub, ipc, onClose, onExplain, metrics = null, madeFiles = [], messages, store: givenStore, router: givenRouter }: WorkspaceHubProps) {
   const client = ipc ?? sharedIpc();
   const store = useMemo(() => givenStore ?? workspaceStoreFor(client), [givenStore, client]);
   const router = useMemo(() => givenRouter ?? routerFor(hub), [givenRouter, hub]);
@@ -215,15 +217,26 @@ export function WorkspaceHub({ hub, ipc, onClose, onExplain, metrics = null, mad
 
   // ── workspaces ──────────────────────────────────────────────────────────
 
+  // A template is applied once at a time per workspace, and never opens a second panel of a type the
+  // workspace already has (a double press used to start the hub with two Map panels).
+  const applying = useRef(new Set<string>());
   const applyTemplate = useCallback(
     async (workspaceId: string, template: WorkspaceTemplate) => {
-      const def = templateDef(template);
-      const opened: string[] = [];
-      for (const type of def.panels) {
-        const res = await store.openPanel(workspaceId, type);
-        if (res) opened.push(res.panel.id);
+      if (applying.current.has(workspaceId)) return;
+      applying.current.add(workspaceId);
+      try {
+        const def = templateDef(template);
+        const have = new Set(((await store.get(workspaceId))?.panels ?? []).map((p) => p.type));
+        const opened: string[] = [];
+        for (const type of def.panels) {
+          if (have.has(type)) continue;
+          const res = await store.openPanel(workspaceId, type);
+          if (res) { opened.push(res.panel.id); have.add(type); }
+        }
+        if (opened.length) await store.save(workspaceId, { layout: layoutJson(templateLayout(def, opened)), activePanelId: opened[0] });
+      } finally {
+        applying.current.delete(workspaceId);
       }
-      if (opened.length) await store.save(workspaceId, { layout: layoutJson(templateLayout(def, opened)), activePanelId: opened[0] });
     },
     [store],
   );
@@ -259,6 +272,8 @@ export function WorkspaceHub({ hub, ipc, onClose, onExplain, metrics = null, mad
 
   // The launcher's "Open … panel" (panelRequests.ts): the one this workspace has gets the focus, else one is added.
   const requested = useRef<(type: string) => void>(() => undefined);
+  // A request for a type being added right now waits for that one (asking twice opens one panel).
+  const adding = useRef<string | null>(null);
   requested.current = (type: string) => {
     const have = panels.find((x) => x.type === type);
     if (have && active) {
@@ -266,7 +281,9 @@ export function WorkspaceHub({ hub, ipc, onClose, onExplain, metrics = null, mad
       void store.save(active.id, { activePanelId: have.id });
       return;
     }
-    void addPanel(type);
+    if (adding.current === type) return;
+    adding.current = type;
+    void addPanel(type).finally(() => { if (adding.current === type) adding.current = null; });
   };
   const activeId = active?.id;
   useEffect(() => (activeId ? onPanelRequest((type) => requested.current(type)) : undefined), [activeId]);
@@ -419,7 +436,7 @@ export function WorkspaceHub({ hub, ipc, onClose, onExplain, metrics = null, mad
     );
   }
 
-  const ctx: PanelContext | null = active ? { ipc: client, workspaceId: active.id, hub, hubState, router, cue: onExplain, metrics, madeFiles, panels: active.panels ?? [] } : null;
+  const ctx: PanelContext | null = active ? { ipc: client, workspaceId: active.id, hub, hubState, router, cue: onExplain, metrics, madeFiles, panels: active.panels ?? [], messages } : null;
   const titleOf = (panel: WorkspacePanel) => panel.title || (panelDefinition(panel.type) ? t(panelDefinition(panel.type)!.title) : panel.type);
   const iconOf = (panel: WorkspacePanel) => panelDefinition(panel.type)?.icon ?? 'info';
   const renderBody = (panel: WorkspacePanel) => {

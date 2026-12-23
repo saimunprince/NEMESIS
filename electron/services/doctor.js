@@ -426,7 +426,14 @@ function checkLogs(s) {
   return result('logs', 'ok', 'logs_ok', { mb });
 }
 
-/** problems.js `summary({ since })` for the last 24 hours: counts only. */
+/** Local midnight of the day `ms` falls in: "Problems today" counts from here, not 24 hours back. */
+function startOfToday(ms) {
+  const d = new Date(ms);
+  d.setHours(0, 0, 0, 0);
+  return d.getTime();
+}
+
+/** problems.js `summary({ since })` since the start of today: counts only (older, already fixed errors do not count). */
 function checkProblems(c) {
   if (!c || typeof c !== 'object') return result('problems', 'skip', 'check_error');
   const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
@@ -513,7 +520,7 @@ function createDoctor(src, { timeoutMs = CHECK_TIMEOUT_MS } = {}) {
       one('startup', () => checkStartup(ask('startup'))),
       one('notifications', () => checkNotifications(ask('notifications'))),
       one('logs', async () => checkLogs(await ask('logsSize'))),
-      one('problems', () => checkProblems(ask('problems', now() - CRASH_RECENT_MS))),
+      one('problems', () => checkProblems(ask('problems', startOfToday(now())))),
       one('licenses', async () => (typeof src.licenses === 'function' ? checkLicenses(await src.licenses()) : result('licenses', 'skip', 'check_error'))),
     ];
   }
@@ -543,5 +550,5 @@ module.exports = {
   checkEngineAnswers, checkRuntimes, checkSpeechModels, missingSpeechParts, checkBrain, checkFallback, probeOllama,
   readJsonState, checkSettingsFiles, checkSecretStore, checkPeople, checkRoutines, checkReminders, checkConnectors,
   checkEmergencyStop, checkSignIn, checkFaceLock, checkLocalOnly, checkUpdateKey, checkStartup, checkNotifications,
-  folderSize, checkLogs, checkProblems, checkLicenses,
+  folderSize, checkLogs, checkProblems, startOfToday, checkLicenses,
 };

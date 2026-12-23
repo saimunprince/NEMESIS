@@ -15,7 +15,13 @@ export function feedView(res: unknown, current: FeedView): FeedView {
   }
   if (current.kind === 'ready') return { kind: 'ready', feed: { ...current.feed, stale: true, refreshing: false } };
   const why = (r && (r.error || r.message)) || '';
+  if (rateLimited(why)) return { kind: 'error', text: t('world.rateLimitedEmpty') };
   return { kind: 'error', text: why ? t('world.feedErrorWhy', { why: String(why).slice(0, 160) }) : t('world.feedError') };
+}
+
+/** The free news source (GDELT) said "too many requests" (429): main's code 'rate-limited', or the raw text. */
+export function rateLimited(error: unknown): boolean {
+  return typeof error === 'string' && (error === 'rate-limited' || /\b429\b|rate.?limit/i.test(error));
 }
 
 /** True when Jarvis knows nothing about the user yet (memory off, or no memories). null = unknown. */

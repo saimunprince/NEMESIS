@@ -122,24 +122,39 @@ describe('the Your world page', () => {
     expect(stops()[1]).toEqual(['voice-beta:world-stop', { run }]);
   });
 
-  it('a brief that starts and runs normally is not stopped; closing the page mid-brief stops it', async () => {
+  it('closing the page mid-brief does not stop it: it is written on, kept, and shown when the page opens again the same day', async () => {
     const fake = fakeBridge({ 'world-feed:get': FEED, 'voice-beta:world-run': { ok: true, run: 'x', memory: true }, 'voice-beta:world-stop': { ok: true, stopped: true } });
-    const page = render(<WorldPage ipc={createIpcClient(fake.bridge)} onClose={() => {}} onTalk={() => {}} />);
+    const ipc = createIpcClient(fake.bridge);
+    const page = render(<WorldPage ipc={ipc} onClose={() => {}} onTalk={() => {}} />);
     await userEvent.click(screen.getByRole('button', { name: /Write my brief/ }));
     const run = (fake.invoke.mock.calls.find(([c]) => c === 'voice-beta:world-run')![1] as { run: string }).run;
     await screen.findByRole('button', { name: /Stop/ });
-    expect(fake.invoke).not.toHaveBeenCalledWith('voice-beta:world-stop', expect.anything());
+    act(() => fake.emit('voice-beta:world', { run, kind: 'step', tool: 'search', detail: 'Dhaka weather' }));
     page.unmount();
-    expect(fake.invoke).toHaveBeenCalledWith('voice-beta:world-stop', { run });
+    expect(fake.invoke).not.toHaveBeenCalledWith('voice-beta:world-stop', expect.anything());
+    // Opened again while it is still being written: the same run with its steps, not a new one.
+    const again = render(<WorldPage ipc={ipc} onClose={() => {}} onTalk={() => {}} />);
+    expect(screen.getByText('Searching: Dhaka weather')).toBeTruthy();
+    again.unmount();
+    // Closed again; the brief arrives while no page is open: it is kept as today's.
+    act(() => fake.emit('voice-beta:world', { run, kind: 'done', status: 'done', text: '{"greeting":"Good morning.","items":[{"title":"Rain today","summary":"Take an umbrella."}]}', sources: [] }));
+    expect(loadBrief(new Date())).toMatchObject({ brief: { greeting: 'Good morning.' } });
+    render(<WorldPage ipc={ipc} onClose={() => {}} onTalk={() => {}} />);
+    expect(await screen.findByText('Good morning.')).toBeTruthy();
+    expect(screen.queryByText('Writing your brief…')).toBeNull();
+    // Refresh to rewrite it on purpose.
+    expect(screen.getByRole('button', { name: /Get fresh picks/ })).toBeTruthy();
+    expect(fake.invoke.mock.calls.filter(([c]) => c === 'voice-beta:world-run')).toHaveLength(1);
+    expect(fake.invoke).not.toHaveBeenCalledWith('voice-beta:world-stop', expect.anything());
   });
 
-  it('UI-03: a brief closed before main started it is neither a try nor a failure', async () => {
+  it('UI-03: a brief stopped before main started it is neither a try nor a failure', async () => {
     let started: (v: unknown) => void = () => {};
     const fake = fakeBridge({ 'world-feed:get': FEED, 'voice-beta:world-run': () => new Promise((resolve) => (started = resolve)), 'voice-beta:world-stop': { ok: true, stopped: true } });
-    const page = render(<WorldPage ipc={createIpcClient(fake.bridge)} onClose={() => {}} onTalk={() => {}} />);
+    render(<WorldPage ipc={createIpcClient(fake.bridge)} onClose={() => {}} onTalk={() => {}} />);
     await userEvent.click(screen.getByRole('button', { name: /Write my brief/ }));
     const run = (fake.invoke.mock.calls.find(([c]) => c === 'voice-beta:world-run')![1] as { run: string }).run;
-    page.unmount();
+    await userEvent.click(screen.getByRole('button', { name: /Stop/ }));
     expect(fake.invoke).toHaveBeenCalledWith('voice-beta:world-stop', { run });
     // Main remembered the stop and did not start the run (voice-beta/world.js).
     await act(async () => started({ ok: false, code: 'stopped' }));
@@ -147,6 +162,23 @@ describe('the Your world page', () => {
     expect(count.manual).toBe(0);
     expect(count.auto).toBe(0);
     expect(count.failedAt).toBeUndefined();
+  });
+
+  it('a GDELT 429 is said in plain words, over the last news or with none yet', async () => {
+    const fake = fakeBridge({ 'world-feed:get': { ...FEED, stale: true, error: 'rate-limited' } });
+    render(<WorldPage ipc={createIpcClient(fake.bridge)} onClose={() => {}} onTalk={() => {}} />);
+    expect(await screen.findByText(/The free news source asked us to slow down; showing the last news/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Storm reaches the coast/ })).toBeTruthy();
+    expect(screen.queryByText(/429/)).toBeNull();
+    expect(feedView({ ok: true, items: [], fetchedAt: null, stale: true, refreshing: false, error: 'rate-limited' }, { kind: 'loading' })).toMatchObject({ kind: 'ready', feed: { error: 'rate-limited' } });
+    expect(feedView({ ok: false, error: 'GDELT rate limit (429)' }, { kind: 'loading' })).toEqual({ kind: 'error', text: 'The free news source asked us to slow down; trying again in a few minutes.' });
+  });
+
+  it('no headlines yet and rate-limited: the plain words, not "could not be loaded"', async () => {
+    const fake = fakeBridge({ 'world-feed:get': { ok: true, items: [], fetchedAt: null, stale: true, refreshing: false, error: 'rate-limited' } });
+    render(<WorldPage ipc={createIpcClient(fake.bridge)} onClose={() => {}} onTalk={() => {}} />);
+    expect(await screen.findByText('The free news source asked us to slow down; trying again in a few minutes.')).toBeTruthy();
+    expect(screen.queryByText(/could not be loaded/)).toBeNull();
   });
 
   it('closing the page with no brief running stops nothing', async () => {

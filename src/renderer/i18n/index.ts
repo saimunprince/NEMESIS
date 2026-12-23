@@ -79,9 +79,37 @@ export function dateFormat(options: Intl.DateTimeFormatOptions): { format(value:
   };
 }
 
+const BN_DIGITS = '০১২৩৪৫৬৭৮৯';
+
+/** ASCII digits as Bangla digits (০-৯) in a Bangla interface; unchanged in English. */
+export function localDigits(text: string | number): string {
+  const s = String(text);
+  return current === 'bn' ? s.replace(/[0-9]/g, (d) => BN_DIGITS[Number(d)]) : s;
+}
+
+/** A number for the interface: Bangla digits in a Bangla interface ("৮ / ৪৪"), plain otherwise. */
+export function formatNumber(n: number): string {
+  return localDigits(String(n));
+}
+
+// Numeric placeholders that are typed or read back as they are (codes, ports, pins, ids) keep ASCII digits.
+const RAW_NUMBER_VARS = new Set(['code', 'port', 'pin', 'id', 'version']);
+
+/**
+ * Fill `{name}` placeholders. Unknown placeholders stay as they are. Number values are shown in the
+ * interface's digits (Bangla digits in Bangla), except codes, ports, pins and ids.
+ */
+export function fillVars(text: string, vars: Record<string, string | number>): string {
+  return text.replace(/\{(\w+)\}/g, (whole, name: string) => {
+    if (!(name in vars)) return whole;
+    const value = vars[name];
+    return typeof value === 'number' && !RAW_NUMBER_VARS.has(name) ? formatNumber(value) : String(value);
+  });
+}
+
 /** Look up a string and fill `{name}` placeholders. Unknown placeholders stay as they are. */
 export function t(key: MessageKey, vars?: Record<string, string | number>): string {
   const text = withName((windowsWords ? undefined : OTHER_SYSTEM[current]?.[key]) ?? TABLES[current][key] ?? english[key] ?? key);
   if (!vars) return text;
-  return text.replace(/\{(\w+)\}/g, (whole, name: string) => (name in vars ? String(vars[name]) : whole));
+  return fillVars(text, vars);
 }

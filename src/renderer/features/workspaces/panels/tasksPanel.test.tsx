@@ -80,6 +80,24 @@ describe('tasks panel (Phase G / H)', () => {
     expect(screen.queryByText(/stopped when Jarvis closed/)).toBeNull();
   });
 
+  it('engine idle or not started: the drawer\'s "No background work running", not "Jarvis Voice is not running"', async () => {
+    renderPanel([], { 'voice-beta:tasks': { ok: true, tasks: [], offline: true } });
+    expect(await screen.findByText('No background work running.')).toBeTruthy();
+    expect(screen.queryByText(/is not running/)).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('engine off answered as a code: the same calm words; a real failure is still an error', async () => {
+    renderPanel([], { 'voice-beta:tasks': { ok: false, code: 'engine_off' } });
+    expect(await screen.findByText('No background work running.')).toBeTruthy();
+  });
+
+  it('a real failure to read the list says so', async () => {
+    renderPanel([], { 'voice-beta:tasks': { ok: false, code: 'ipc_failed' } });
+    expect(await screen.findByRole('alert')).toBeTruthy();
+    expect(screen.getByText('The task list could not be read.')).toBeTruthy();
+  });
+
   it('names locks in plain words', () => {
     expect(lockText('tab:active')).toBe('the active browser tab');
     expect(lockText(`workspace:${WS}`)).toBe(`workspace ${WS}`);

@@ -623,6 +623,15 @@
   margin: 4px 0;
 }
 
+/* The answer to the panel's own "Ask": kept with the panel, scrolls when long. */
+.nx-ws-answer-text {
+  margin: 0;
+  max-height: 240px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .nx-ws-field {
   display: flex;
   flex-direction: column;

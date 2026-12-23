@@ -156,16 +156,34 @@ describe('AI brain', () => {
   });
 
   it('shows the saved brain and saves a change of provider through voice-beta:save-config', async () => {
-    const { invoke, user } = setup('brain');
+    const { invoke } = setup('brain');
     const main = (await screen.findByLabelText('Main brain')) as HTMLButtonElement;
     await waitFor(() => expect(main.value).toBe('ollama'));
     expect((screen.getByLabelText('Server address') as HTMLInputElement).value).toBe('http://192.168.10.249:11434');
+    // Saves on its own, like the other sections: there is no "Save AI brain" button any more.
     pick(main, 'gemini');
-    await user.click(screen.getByRole('button', { name: 'Save AI brain' }));
     await waitFor(() =>
       expect(invoke).toHaveBeenCalledWith('voice-beta:save-config', { mode: 'custom', provider: 'gemini', fallback: [], ollamaUrl: 'http://192.168.10.249:11434' }),
     );
     expect(await screen.findByText(/applies from the next conversation/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Save AI brain' })).toBeNull();
+  });
+
+  it('the server address saves when the field is left, not on every key; an incomplete Ollama setup is not saved', async () => {
+    const { invoke, user } = setup('brain');
+    const field = (await screen.findByLabelText('Server address')) as HTMLInputElement;
+    await waitFor(() => expect(field.value).toBe('http://192.168.10.249:11434'));
+    const saves = () => invoke.mock.calls.filter(([c]) => c === 'voice-beta:save-config');
+    await user.clear(field);
+    await user.type(field, 'http://10.0.0.9:11434');
+    expect(saves()).toHaveLength(0);
+    await user.tab();
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith('voice-beta:save-config', expect.objectContaining({ provider: 'ollama', ollamaUrl: 'http://10.0.0.9:11434' })));
+    const before = saves().length;
+    await user.clear(field);
+    await user.tab();
+    expect(await screen.findByText('Enter the Ollama server address first.')).toBeTruthy();
+    expect(saves()).toHaveLength(before);
   });
 
   it('Check lists the server models', async () => {
@@ -185,6 +203,21 @@ describe('voice and safety', () => {
     await waitFor(() => expect(invoke).toHaveBeenCalledWith('voice-beta:save-config', { speech: 'offline' }));
     expect(await screen.findByText(/conversation that is open now keeps the old setting/)).toBeTruthy();
     expect((screen.getByRole('radio', { name: 'Offline' }) as HTMLInputElement).checked).toBe(true);
+  });
+
+  it('the "Saved" note shows under the speech control that saved, not under the next block', async () => {
+    const { user } = setup('voice', {}, true);
+    const offline = await screen.findByRole('radio', { name: 'Offline' });
+    await user.click(offline);
+    const note = await screen.findByText(/conversation that is open now keeps the old setting/);
+    const ears = screen.getByRole('radio', { name: 'Base' });
+    // The note comes before the listening model's control in the page (it belongs to the speech path).
+    expect(note.compareDocumentPosition(ears) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    await user.click(screen.getByRole('radio', { name: 'Small' }));
+    await waitFor(() => {
+      const after = screen.getByText(/conversation that is open now keeps the old setting/);
+      expect(after.compareDocumentPosition(screen.getByRole('radio', { name: 'Small' })) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
+    });
   });
 
   it('push-to-talk mode goes through ptt:set-prefs', async () => {

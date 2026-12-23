@@ -27,6 +27,7 @@ import { describeEngineError, describeStartFailure, describeConnectError, descri
 import { createToolRegistry, type ToolRegistry } from './tools/registry';
 import { toolLabel } from './tools/labels';
 import { t } from '../i18n';
+import { showVoiceNote } from './voiceNote';
 import { isScreenTool, stepTarget } from '../state/turnSteps';
 import { argsLine, shorten } from './consoleLog';
 import { attachInterpreter, reportInterpreter, type InterpreterProblem } from './interpreter';
@@ -725,7 +726,8 @@ export class VoiceSession {
         dispatch({ type: 'notice', id: this.opts.newId(), text: t('chat.unheard'), at: now });
         break;
       case 'jarvis-voice':
-        dispatch({ type: 'notice', id: this.opts.newId(), text: t('chat.voiceFallback'), at: now });
+        // A status line under the chat box, once per session; not a message in the conversation.
+        showVoiceNote(t('chat.voiceFallback'));
         break;
       case 'jarvis-tool-call':
         void this.runTool(message.id, message.name, message.args);

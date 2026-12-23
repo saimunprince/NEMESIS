@@ -88,4 +88,28 @@ describe('Status → Problems', () => {
     await user.click(screen.getByRole('button', { name: 'Clear all' }));
     expect(invoke).toHaveBeenCalledWith('problems:clear');
   });
+
+  it('hides entries older than today by default (also for the counts); off shows the chosen range', async () => {
+    const { ipc, invoke } = ipcWith();
+    const NOW = new Date(2026, 11, 23, 15, 30).getTime();
+    const midnight = new Date(2026, 11, 23).getTime();
+    render(<ProblemsView ipc={ipc} now={() => NOW} />);
+    await screen.findByText('KeyError: model');
+    expect(invoke).toHaveBeenCalledWith('problems:list', { since: midnight });
+    const box = screen.getByRole('checkbox', { name: 'Hide older than today' }) as HTMLInputElement;
+    expect(box.checked).toBe(true);
+    const user = userEvent.setup();
+    await user.click(box);
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith('problems:list', { since: NOW - 7 * 24 * 3600_000 }));
+  });
+
+  it('"Mark as fixed" takes one entry off the list', async () => {
+    const { ipc, invoke } = ipcWith();
+    render(<ProblemsView ipc={ipc} />);
+    await screen.findByText('KeyError: model');
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Fixed: take "KeyError: model" off the list' }));
+    expect(invoke).toHaveBeenCalledWith('problems:resolve', { id: 1 });
+    expect(invoke).not.toHaveBeenCalledWith('problems:clear');
+  });
 });

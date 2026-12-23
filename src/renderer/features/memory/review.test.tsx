@@ -66,6 +66,7 @@ describe('look back after a task (plan D4)', () => {
     const { user, invoke } = setup();
     const box = (await screen.findByLabelText('Suggest notes and skills after a long task')) as HTMLInputElement;
     expect(box.checked).toBe(false);
+    for (const more of screen.getAllByRole('button', { name: 'Learn more' })) await user.click(more);
     expect(screen.getByText(/Nothing is saved until you approve it/)).toBeTruthy();
     expect(screen.queryByText('Suggestions waiting')).toBeNull();
     await user.click(box);

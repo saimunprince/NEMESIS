@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createIpcClient } from '../../services/ipc';
@@ -10,7 +10,8 @@ import { WorkspaceHub } from './WorkspaceHub';
 import { VisualRouter } from './visualRouter';
 import { panelDefinition, registerPanel } from './registry';
 import { MAX_SAVED_CHARS, restoreVisual, serializeVisual } from './panels/VisualPanel';
-import { restoreResearch, researchCue } from './panels/ResearchPanel';
+import { researchPanel, restoreResearch, researchCue, type ResearchPanelState } from './panels/ResearchPanel';
+import type { ChatLine, PanelContext } from './registry';
 import { metricValue } from './panels/MonitoringPanel';
 import { requestPanel } from './panelRequests';
 
@@ -348,6 +349,22 @@ describe('panels', () => {
     await waitFor(() => expect(screen.getByRole('region', { name: 'Research' })).toBeTruthy());
   });
 
+  it('a template pressed twice, or a panel asked twice at once, still opens one Map panel', async () => {
+    const { ctl } = setup();
+    await waitFor(() => expect(screen.getByText('This workspace has no panels yet.')).toBeTruthy());
+    const chip = screen.getByRole('group', { name: 'Set up as' }).querySelectorAll('button');
+    const mapChip = [...chip].find((b) => b.textContent === 'Map')!;
+    act(() => { mapChip.click(); mapChip.click(); });
+    await waitFor(() => expect(screen.getAllByRole('region').length).toBeGreaterThan(0));
+    await new Promise((r) => setTimeout(r, 50));
+    const types = (ctl.panels.get(ctl.open[0].id) ?? []).map((p) => p.type);
+    expect(types.filter((x) => x === 'map')).toHaveLength(1);
+    expect(types.filter((x) => x === 'research')).toHaveLength(1);
+    act(() => { requestPanel('tasks'); requestPanel('tasks'); });
+    await new Promise((r) => setTimeout(r, 50));
+    expect((ctl.panels.get(ctl.open[0].id) ?? []).filter((p) => p.type === 'tasks')).toHaveLength(1);
+  });
+
   it('moves a panel by dragging its header onto another panel', async () => {
     const { ctl } = setup();
     await waitFor(() => expect(tabs()).toHaveLength(1));
@@ -511,6 +528,42 @@ describe('panel states', () => {
     const cue = researchCue(s);
     expect(cue).toContain('"EV batteries"');
     expect(cue).toContain('https://a.example');
+  });
+
+  it('research: "Ask Jarvis" shows the reply to that ask in the panel too, streaming, then keeps it', async () => {
+    const Panel = researchPanel.component;
+    const save = vi.fn();
+    const cue = vi.fn(async () => true);
+    const old: ChatLine[] = [{ id: 'm1', role: 'assistant', text: 'An older answer' }];
+    const ctxOf = (messages: ChatLine[]) => ({ cue, messages }) as unknown as PanelContext;
+    const state: ResearchPanelState = { question: 'EV batteries', notes: '', sources: [], answer: '' };
+    const panel = { id: 'p_1', workspaceId: 'w_1', type: 'research', title: '', position: 0, state: {}, createdAt: 1, updatedAt: 1 };
+    const view = render(<Panel panel={panel} state={state} save={save} active ctx={ctxOf(old)} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Ask Jarvis' }));
+    expect(cue).toHaveBeenCalledTimes(1);
+    expect(screen.getByText('Jarvis is on it. The answer shows here and in the conversation.')).toBeTruthy();
+    expect(screen.queryByText('An older answer')).toBeNull();
+    view.rerender(<Panel panel={panel} state={state} save={save} active ctx={ctxOf([...old, { id: 'm2', role: 'assistant', text: 'Lithium prices', live: true }])} />);
+    expect(screen.getByText('Lithium prices')).toBeTruthy();
+    expect(screen.getByText('Jarvis is answering…')).toBeTruthy();
+    view.rerender(<Panel panel={panel} state={state} save={save} active ctx={ctxOf([...old, { id: 'm2', role: 'assistant', text: 'Lithium prices fell 20% this year.' }])} />);
+    expect(screen.getByText('Lithium prices fell 20% this year.')).toBeTruthy();
+    expect(save).toHaveBeenLastCalledWith(expect.objectContaining({ answer: 'Lithium prices fell 20% this year.' }));
+    // A later message is not taken as the answer again.
+    view.rerender(<Panel panel={panel} state={state} save={save} active ctx={ctxOf([...old, { id: 'm2', role: 'assistant', text: 'Lithium prices fell 20% this year.' }, { id: 'm3', role: 'assistant', text: 'Something else' }])} />);
+    expect(screen.queryByText('Something else')).toBeNull();
+    expect(restoreResearch(researchPanel.serialize({ ...state, answer: 'kept' })).answer).toBe('kept');
+  });
+
+  it('research: a cue the brain did not take waits for no reply', async () => {
+    const Panel = researchPanel.component;
+    const ctxOf = (messages: ChatLine[]) => ({ cue: async () => false, messages }) as unknown as PanelContext;
+    const state: ResearchPanelState = { question: 'Q', notes: '', sources: [], answer: '' };
+    const panel = { id: 'p_1', workspaceId: 'w_1', type: 'research', title: '', position: 0, state: {}, createdAt: 1, updatedAt: 1 };
+    const view = render(<Panel panel={panel} state={state} save={() => {}} active ctx={ctxOf([])} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Ask Jarvis' }));
+    view.rerender(<Panel panel={panel} state={state} save={() => {}} active ctx={ctxOf([{ id: 'x', role: 'assistant', text: 'Unrelated' }])} />);
+    expect(screen.queryByText('Unrelated')).toBeNull();
   });
 
   it('monitoring: says "not measured" rather than zero', () => {

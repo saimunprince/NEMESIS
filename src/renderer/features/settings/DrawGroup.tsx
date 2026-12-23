@@ -31,6 +31,7 @@ export function DrawGroup({ ipc }: { ipc: IpcClient }) {
         label={t('draw.label')}
         checked={on}
         hint={t('draw.hint', { name })}
+        fold
         onChange={(next) => {
           setOn(next);
           setNote(null);

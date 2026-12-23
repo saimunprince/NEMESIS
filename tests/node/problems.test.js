@@ -86,6 +86,26 @@ test('engine stderr: ERROR lines and whole tracebacks become problems; INFO does
   assert.match(got[1].detail, /File "x.py"/);
 });
 
+test('"Mark as fixed": one entry leaves the list, is gone after a restart, the rest stay; IPC refuses a bad id', async (t) => {
+  const { p, dir, clock } = fresh(t);
+  const a = p.record({ kind: 'error', source: 'engine', title: 'first broken thing' });
+  const b = p.record({ kind: 'warning', source: 'main', title: 'second note' });
+  assert.equal(p.resolve(a.id), true);
+  assert.equal(p.resolve(a.id), false, 'already gone');
+  assert.equal(p.resolve('x'), false);
+  assert.deepEqual(p.items().map((i) => i.id), [b.id]);
+  assert.equal(p.summary().error, 0);
+  p.flush();
+  assert.deepEqual(createProblems({ dir, now: () => clock.t }).items().map((i) => i.title), ['second note']);
+  const handlers = new Map();
+  registerProblems({ problems: p, ipcMain: { handle: (ch, fn) => handlers.set(ch, fn) } });
+  const call = (ch, arg) => handlers.get(ch)({ sender: {} }, arg);
+  assert.equal((await call('problems:resolve', { id: 'nope' })).ok, false);
+  assert.equal((await call('problems:resolve')).ok, false);
+  assert.deepEqual(await call('problems:resolve', { id: b.id }), { ok: true, removed: true });
+  assert.equal(p.items().length, 0);
+});
+
 test('IPC: the page reports within limits; bad input is refused; list, report and clear answer', async (t) => {
   const { p } = fresh(t);
   const handlers = new Map();
@@ -220,4 +240,11 @@ test('causes seen in the 21 Dec 2026 report are named, and the world-feed and sh
   assert.doesNotMatch(why('[WorldFeed] get failed: fetch failed ENOTFOUND'), /free news source/);
   assert.match(why('Ctrl+Alt+Esc could not be registered: another app may be using it'), /keyboard shortcut/);
   assert.doesNotMatch(why('[Engine] KeyError: x could not be registered'), /keyboard shortcut/);
+});
+
+test('a cancelled map tile is known and harmless (23 Dec 2026)', () => {
+  const { explain } = require('../../electron/services/problems');
+  const { why } = explain('warning', '[Main][net] error net::ERR_ABORTED jarvis-tiles://maptiler/tiles/v3/2/1/1', '');
+  assert.match(why, /tile it no longer needed/);
+  assert.doesNotMatch(explain('warning', '[Main][net] error net::ERR_ABORTED https://example.com/x', '').why, /tile/);
 });

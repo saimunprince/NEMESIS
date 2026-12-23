@@ -1,4 +1,4 @@
-import { language } from '../../i18n';
+import { fillVars, language } from '../../i18n';
 import { withName } from '../../i18n/name';
 
 /**
@@ -62,7 +62,7 @@ export const KEY_STORE_BN: Record<KeyStoreKey, string> = {
 export function kst(key: KeyStoreKey, vars?: Record<string, string | number>): string {
   const text = withName((language() === 'bn' ? KEY_STORE_BN : KEY_STORE_EN)[key] ?? KEY_STORE_EN[key]);
   if (!vars) return text;
-  return text.replace(/\{(\w+)\}/g, (whole, name: string) => (name in vars ? String(vars[name]) : whole));
+  return fillVars(text, vars);
 }
 
 /** A key file's name as the page says it: the item it holds, or the file name when it is not a known one. */

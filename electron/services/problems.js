@@ -83,6 +83,7 @@ const CAUSES = [
   [/brain_no_answer|brain stopped answering/i, 'The brain sent nothing for two minutes: a local model (Ollama) still loading or too big for its computer, or a stuck connection.', 'Check that the Ollama computer is on and the model is loaded; try a smaller model, or set a cloud brain as the backup.'],
   [/completed with no audio|returned no audio|gemini_voice_failed/i, 'The voice service sent no sound for one line, a passing fault on its side; the reply switched to the standard voice.', 'Nothing to do if it is rare; if it repeats, pick another voice in Settings → Voice.'],
   [/Unable to perform style diff|Style is not done loading/i, 'The map was asked for a new look while the old one was still loading, so it drew the new one from the start. Harmless.', 'Nothing to fix.'],
+  [/ERR_ABORTED[^\n]*jarvis-tiles|jarvis-tiles[^\n]*ERR_ABORTED/i, 'The map stopped loading a tile it no longer needed, because the view moved or zoomed. Harmless.', 'Nothing to fix.'],
   [/memory is paused/i, 'Memory is paused, so nothing was saved, as the user asked.', 'Nothing to fix; turn memory back on in the Memory page to save again.'],
   [/fits more than one|which one they mean/i, 'More than one thing matched, so Jarvis asked which one was meant. This is a question, not a fault.', 'Nothing to fix.'],
   [/last run did not close (?:cleanly|properly)|did not close properly last time|after an unexpected close|workspaces store cleanly/i, 'The app was closed by force last time (ended from Task Manager, a crash, or the PC turned off); it brought back what was saved.', 'Nothing to do if you closed it by force; if not, copy the crash details from Status → Logs.'],
@@ -255,6 +256,17 @@ function createProblems({ dir, now = () => Date.now(), appInfo = () => ({}) } = 
     listeners.forEach((fn) => { try { fn(); } catch { /* */ } });
   }
 
+  /** "Mark as fixed": the one entry leaves the list (the rest stay). @returns {boolean} whether it was there */
+  function resolve(id) {
+    const n = Number(id);
+    if (!Number.isInteger(n)) return false;
+    const before = list.length;
+    list = list.filter((p) => p.id !== n);
+    if (list.length === before) return false;
+    later();
+    return true;
+  }
+
   function summary({ since = 0 } = {}) {
     const counts = { error: 0, failed: 0, unmet: 0, warning: 0 };
     for (const p of list) if (p.lastAt >= since) counts[p.kind] += p.count;
@@ -321,7 +333,7 @@ function createProblems({ dir, now = () => Date.now(), appInfo = () => ({}) } = 
     return () => listeners.delete(fn);
   }
 
-  return { record, items, clear, summary, report, onChange, flush: save, file };
+  return { record, items, clear, resolve, summary, report, onChange, flush: save, file };
 }
 
 /**

@@ -7,8 +7,9 @@ import { Icon } from '../../components/Icon';
 import { BRIEF_SYSTEM, briefPrompt, briefStep, loadBrief, saveBrief, sourceLabel, type Brief, type BriefRun } from '../../services/world/brief';
 import { brainErrorText } from '../../services/brainErrors';
 import { WeatherCard } from './WeatherCard';
-import { feedView, profileIsEmpty, relativeTime, type FeedView } from './logic';
-import { awarenessEnabled } from '../../services/awareness';
+import { feedView, profileIsEmpty, rateLimited, relativeTime, type FeedView } from './logic';
+import { awarenessEnabled, useAwarenessView, type AwarenessPhase } from '../../services/awareness';
+import { carriedBrief, carryBrief, dropCarriedBrief, takeCarriedBrief } from './briefKeeper';
 import { askLine } from './ask';
 import { autoDue, loadPicks, savePicks, type PicksCount } from './picks';
 import '../../styles/visual-tools.css';
@@ -39,8 +40,14 @@ export function WorldPage({ ipc, onClose, onTalk, onAsk }: { ipc: IpcClient; onC
 
 // ── the personal brief ─────────────────────────────────────────────────────
 
+/** Awareness is switched on but not watching right now (locked, on a call, out of quota, …): no picks by themselves. */
+const AWARENESS_HELD: readonly AwarenessPhase[] = ['locked', 'call', 'unavailable', 'needs', 'resting', 'capped'];
+
 function BriefColumn({ ipc, onTalk, onAsk }: { ipc: IpcClient; onTalk: () => void; onAsk?: (text: string) => void }) {
   const [run, setRun] = useState<BriefRun>(() => {
+    // A brief still being written when the page last closed comes back with its steps (briefKeeper.ts).
+    const carried = carriedBrief(ipc);
+    if (carried) return carried;
     const kept = loadBrief(new Date());
     return kept ? { phase: 'done', brief: kept.brief, at: kept.at, memory: kept.memory } : { phase: 'idle' };
   });
@@ -51,7 +58,11 @@ function BriefColumn({ ipc, onTalk, onAsk }: { ipc: IpcClient; onTalk: () => voi
   const wanted = useRef<string | null>(null);
   /** One run at a time: set from the click until the run has a state, so a double click starts one. */
   const starting = useRef(false);
-  const [awareness] = useState(awarenessEnabled);
+  // The saved switch, and what Awareness is doing right now (the top bar keeps that current).
+  const awarenessPhase = useAwarenessView().phase;
+  const awarenessOn = awarenessEnabled();
+  const awarenessHeld = awarenessOn && AWARENESS_HELD.includes(awarenessPhase);
+  const awareness = awarenessOn && !awarenessHeld;
   // Today's count of runs (picks.ts): automatic tries are capped, runs by hand are not.
   const bump = (change: (c: PicksCount) => PicksCount) => {
     savePicks(change(loadPicks(new Date())));
@@ -59,6 +70,15 @@ function BriefColumn({ ipc, onTalk, onAsk }: { ipc: IpcClient; onTalk: () => voi
 
   useEffect(() => {
     void ipc.invoke('memory:status').then((s) => setProfileEmpty(profileIsEmpty(s)));
+  }, [ipc]);
+
+  // The page follows a carried run itself from now on (its newest steps, if more came meanwhile).
+  useEffect(() => {
+    const taken = takeCarriedBrief(ipc);
+    if (!taken) return;
+    wanted.current = taken.run;
+    runRef.current = taken;
+    setRun((r) => (r.phase === 'running' && r.run === taken.run ? taken : r));
   }, [ipc]);
 
   useEffect(
@@ -73,12 +93,12 @@ function BriefColumn({ ipc, onTalk, onAsk }: { ipc: IpcClient; onTalk: () => voi
     [ipc],
   );
 
-  // Closing the page mid-brief stops the run: nobody is left to read it.
+  // Closing the page mid-brief does not throw the brief away: it is written on, kept as today's
+  // brief, and shown when the page opens again (briefKeeper.ts). Stop still stops it.
   useEffect(
     () => () => {
       const now = runRef.current;
-      wanted.current = null;
-      if (now.phase === 'running') void ipc.invoke('voice-beta:world-stop', { run: now.run });
+      if (now.phase === 'running' && wanted.current === now.run) carryBrief(ipc, now);
     },
     [ipc],
   );
@@ -102,6 +122,7 @@ function BriefColumn({ ipc, onTalk, onAsk }: { ipc: IpcClient; onTalk: () => voi
     // A run that started is counted; one that could not start is only remembered as a failure.
     bump((c) => (res.ok ? { ...c, [by]: c[by] + 1, failedAt: undefined } : { ...c, failedAt: Date.now() }));
     if (!res.ok) {
+      dropCarriedBrief(id);
       setRun((r) => (r.phase === 'running' && r.run === id ? { phase: 'failed', error: brainErrorText(res.code, res.message), at: Date.now() } : r));
     } else if (typeof res.memory === 'boolean') {
       setRun((r) => (r.phase === 'running' && r.run === id ? { ...r, memory: r.memory ?? res.memory ?? null } : r));
@@ -146,7 +167,7 @@ function BriefColumn({ ipc, onTalk, onAsk }: { ipc: IpcClient; onTalk: () => voi
       </header>
 
       <p className="nx-set-hint nx-world-daily" data-on={awareness ? 'true' : undefined}>
-        {awareness ? tx('world.dailyOn') : tx('world.dailyOff')}
+        {awareness ? tx('world.dailyOn') : awarenessHeld ? tx('world.dailyHeld') : tx('world.dailyOff')}
       </p>
 
       {memoryMissing && (
@@ -324,13 +345,15 @@ function HeadlinesColumn({ ipc, onAsk }: { ipc: IpcClient; onAsk?: (text: string
               {linkError}
             </p>
           )}
+          {/* GDELT's 429 in plain words: the list on screen is the last one, main tries again after its backoff. */}
+          {rateLimited(feed.error) && feed.items.length > 0 && <p className="nx-set-hint nx-world-slow" role="status">{t('world.rateLimited')}</p>}
           {!feed.items.length ? (
             feed.refreshing ? (
               <p className="nx-set-loading" role="status">
                 <span className="nx-spinner" aria-hidden="true" /> {t('world.fetching')}
               </p>
             ) : (
-              <p className="nx-set-empty">{feed.error ? t('world.feedErrorNow') : t('world.noHeadlines')}</p>
+              <p className="nx-set-empty">{rateLimited(feed.error) ? t('world.rateLimitedEmpty') : feed.error ? t('world.feedErrorNow') : t('world.noHeadlines')}</p>
             )
           ) : (
             <ul className="nx-world-headlines">

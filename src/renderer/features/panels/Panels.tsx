@@ -1,5 +1,5 @@
 import { useEffect, useId, useState } from 'react';
-import { t, dateFormat } from '../../i18n';
+import { t, dateFormat, formatNumber } from '../../i18n';
 import type { IpcClient } from '../../services/ipc';
 import { ACTION_LABEL, STATUS_LABEL, actionsFor, runTaskCommand, stepMark, taskLine } from '../tasks/logic';
 import { Icon } from '../../components/Icon';
@@ -13,7 +13,7 @@ export function Panel({ id, title, count, children, action }: { id: string; titl
       <header className="nx-panel-head">
         <h2 id={id} className="nx-micro nx-panel-title">
           {title}
-          {typeof count === 'number' && count > 0 && <span className="nx-panel-count">{count}</span>}
+          {typeof count === 'number' && count > 0 && <span className="nx-panel-count">{formatNumber(count)}</span>}
         </h2>
         {action}
       </header>

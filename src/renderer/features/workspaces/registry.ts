@@ -39,6 +39,17 @@ export interface PanelContext {
   madeFiles: MadeFile[];
   /** The workspace's panels (a panel type that allows one per workspace, like `browser`, checks it). */
   panels?: WorkspacePanel[];
+  /** The conversation's messages, newest last (a panel that asked something shows the reply too). */
+  messages?: readonly ChatLine[];
+}
+
+/** One conversation message, as much as a panel needs of it. */
+export interface ChatLine {
+  id: string;
+  role: string;
+  text: string;
+  /** Still streaming. */
+  live?: boolean;
 }
 
 export interface PanelProps<S = unknown> {

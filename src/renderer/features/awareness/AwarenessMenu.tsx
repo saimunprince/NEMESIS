@@ -280,9 +280,10 @@ export function AwarenessFlag() {
   if (!view.enabled || !view.running) return null;
   const looking = view.phase === 'looking' || view.phase === 'camera';
   return (
-    <span className="nx-flag nx-aware-flag" role="status" data-on="true" data-tone={looking ? 'live' : 'warn'} title={at('aware.flagHint')}>
+    <span className="nx-flag nx-aware-flag" role="status" data-on="true" data-tone={looking ? 'live' : 'warn'} title={`${at(view.phase === 'camera' ? 'aware.flagCamera' : looking ? 'aware.flagLooking' : 'aware.flag')}: ${at('aware.flagHint')}`}>
       <span className="nx-flag-dot" aria-hidden="true" />
-      {at(view.phase === 'camera' ? 'aware.flagCamera' : looking ? 'aware.flagLooking' : 'aware.flag')}
+      <Icon name="visual" size={13} className="nx-flag-icon" />
+      <span className="nx-flag-text">{at(view.phase === 'camera' ? 'aware.flagCamera' : looking ? 'aware.flagLooking' : 'aware.flag')}</span>
     </span>
   );
 }

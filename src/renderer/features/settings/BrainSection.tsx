@@ -58,7 +58,8 @@ export function BrainSection({ ipc, voice, conversationLive }: Props) {
     setMain(config.provider || '');
     setUrl(config.ollama?.url || '');
     const saved = config.models?.ollama || '';
-    setModel(saved);
+    // A model picked from the server is kept until Ollama is in use and it is saved with it.
+    setModel((current) => saved || current);
     setModels((list) => (saved && !list.includes(saved) ? [saved, ...list] : list));
     setLadder(cleanLadder(config.fallback ?? [], config.provider || ''));
     setPicked({});
@@ -95,10 +96,10 @@ export function BrainSection({ ipc, voice, conversationLive }: Props) {
     }
     setModels(result.models);
     setSizes(result.sizes ?? {});
-    if (!result.models.includes(model) && result.models[0]) {
-      setModel(result.models[0]);
-      edit();
-    }
+    const nextModel = !result.models.includes(model) && result.models[0] ? result.models[0] : model;
+    if (nextModel !== model) setModel(nextModel);
+    // The server answered: its address (and the model picked from it) save on their own, like every other setting.
+    if (nextModel !== model || cleaned !== (config.ollama?.url || '')) void autoSave({ url: cleaned, model: nextModel });
     setCheck({ kind: 'ok', text: result.models.length === 1 ? t('settings.brain.foundOne') : result.models.length ? t('settings.brain.found', { count: result.models.length }) : t('settings.brain.noModels') });
   };
 
@@ -109,8 +110,14 @@ export function BrainSection({ ipc, voice, conversationLive }: Props) {
     else think.failed(errorText(result));
   };
 
-  const onSave = async () => {
-    const built = brainPatch({ main, url, model, ladder, picked });
+  /**
+   * Saves as soon as a choice changes, like the other sections (no separate Save button). The server
+   * address saves when the field is left (or Enter, or a successful Check), not on every key.
+   * Incomplete Ollama settings are not saved: the note says what is missing and the form keeps them.
+   */
+  const autoSave = async (next: Partial<{ main: string; url: string; model: string; ladder: string[]; picked: Record<string, string> }> = {}) => {
+    setDirty(true);
+    const built = brainPatch({ main, url, model, ladder, picked, ...next });
     if ('error' in built) {
       save.failed(built.error);
       return;
@@ -122,6 +129,7 @@ export function BrainSection({ ipc, voice, conversationLive }: Props) {
       save.saved(savedNote(conversationLive));
     } else save.failed(errorText(result));
   };
+  const urlChanged = () => (cleanServerUrl(url) ?? url) !== (config.ollama?.url || '');
 
   return (
     <Section id="nx-set-brain" title={t('settings.brain.title')} intro={t('settings.brain.intro')}>
@@ -133,9 +141,10 @@ export function BrainSection({ ipc, voice, conversationLive }: Props) {
           id="nx-brain-main"
           value={main}
           onChange={(v) => {
+            const nextLadder = ladder.filter((n) => n !== v);
             setMain(v);
-            setLadder((list) => list.filter((n) => n !== v));
-            edit();
+            setLadder(nextLadder);
+            void autoSave({ main: v, ladder: nextLadder });
           }}
           options={choices.map((name) => ({ value: name, label: brainLabel(name) }))}
         />
@@ -151,8 +160,9 @@ export function BrainSection({ ipc, voice, conversationLive }: Props) {
             hasKey={config.keys?.[main as KeyName]?.set === true}
             value={picked[main] ?? config.models?.[main] ?? ''}
             onChange={(next) => {
-              setPicked((all) => ({ ...all, [main]: next }));
-              edit();
+              const nextPicked = { ...picked, [main]: next };
+              setPicked(nextPicked);
+              void autoSave({ picked: nextPicked });
             }}
           />
         )}
@@ -184,6 +194,12 @@ export function BrainSection({ ipc, voice, conversationLive }: Props) {
               setCheck({ kind: 'idle' });
               edit();
             }}
+            onBlur={() => {
+              if (urlChanged()) void autoSave();
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && urlChanged()) void autoSave();
+            }}
           />
           <button type="button" className="nx-btn nx-btn-small" onClick={() => void runCheck()} disabled={check.kind === 'checking' || !url.trim()}>
             {check.kind === 'checking' ? t('settings.brain.checking') : t('settings.brain.check')}
@@ -200,7 +216,7 @@ export function BrainSection({ ipc, voice, conversationLive }: Props) {
           value={model}
           onChange={(v) => {
             setModel(v);
-            edit();
+            void autoSave({ model: v });
           }}
           disabled={!models.length}
           options={models.length ? models.map((name) => ({ value: name, label: name })) : [{ value: '', label: t('settings.brain.pressCheck') }]}
@@ -209,7 +225,7 @@ export function BrainSection({ ipc, voice, conversationLive }: Props) {
           onUse={(id) => {
             setModels((list) => (list.includes(id) ? list : [id, ...list]));
             setModel(id);
-            edit();
+            void autoSave({ model: id });
           }}
         />
         <LocalVisionControl voice={voice} conversationLive={conversationLive} />
@@ -223,13 +239,13 @@ export function BrainSection({ ipc, voice, conversationLive }: Props) {
               <li key={name} className="nx-ladder-item">
                 <span className="nx-micro nx-ladder-n">{i + 1}</span>
                 <span className="nx-ladder-name">{brainLabel(name)}</span>
-                <button type="button" className="nx-btn nx-btn-small nx-btn-ghost" onClick={() => { setLadder(moveItem(ladder, i, -1)); edit(); }} disabled={i === 0} aria-label={t('settings.brain.moveUp', { name: brainLabel(name) })}>
+                <button type="button" className="nx-btn nx-btn-small nx-btn-ghost" onClick={() => { const next = moveItem(ladder, i, -1); setLadder(next); void autoSave({ ladder: next }); }} disabled={i === 0} aria-label={t('settings.brain.moveUp', { name: brainLabel(name) })}>
                   {t('settings.brain.up')}
                 </button>
-                <button type="button" className="nx-btn nx-btn-small nx-btn-ghost" onClick={() => { setLadder(moveItem(ladder, i, 1)); edit(); }} disabled={i === ladder.length - 1} aria-label={t('settings.brain.moveDown', { name: brainLabel(name) })}>
+                <button type="button" className="nx-btn nx-btn-small nx-btn-ghost" onClick={() => { const next = moveItem(ladder, i, 1); setLadder(next); void autoSave({ ladder: next }); }} disabled={i === ladder.length - 1} aria-label={t('settings.brain.moveDown', { name: brainLabel(name) })}>
                   {t('settings.brain.down')}
                 </button>
-                <button type="button" className="nx-btn nx-btn-small nx-btn-ghost" onClick={() => { setLadder(ladder.filter((n) => n !== name)); edit(); }} aria-label={t('settings.brain.removeOne', { name: brainLabel(name) })}>
+                <button type="button" className="nx-btn nx-btn-small nx-btn-ghost" onClick={() => { const next = ladder.filter((n) => n !== name); setLadder(next); void autoSave({ ladder: next }); }} aria-label={t('settings.brain.removeOne', { name: brainLabel(name) })}>
                   {t('settings.keys.remove')}
                 </button>
               </li>
@@ -247,9 +263,10 @@ export function BrainSection({ ipc, voice, conversationLive }: Props) {
               className="nx-btn nx-btn-small"
               onClick={() => {
                 const pick = spares.includes(spare) ? spare : spares[0];
-                setLadder(cleanLadder([...ladder, pick], main));
+                const next = cleanLadder([...ladder, pick], main);
+                setLadder(next);
                 setSpare('');
-                edit();
+                void autoSave({ ladder: next });
               }}
             >
               {t('common.add')}
@@ -258,22 +275,20 @@ export function BrainSection({ ipc, voice, conversationLive }: Props) {
         )}
       </Group>
 
+      {/* Every choice above (main brain, server, model, spares) saves on its own; this says when it did (or what is still missing). */}
+      <SaveStatus state={save.state} />
+      {dirty && save.state.kind !== 'saving' && (
+        <div className="nx-set-actions">
+          <button type="button" className="nx-btn nx-btn-ghost" onClick={() => { setDirty(false); save.reset(); setCheck({ kind: 'idle' }); }}>
+            {t('common.undoChanges')}
+          </button>
+        </div>
+      )}
+
       <Group title={t('think.title')}>
         <Segmented label={t('think.label')} value={voice.config?.thinking === 'medium' || voice.config?.thinking === 'high' ? voice.config.thinking : 'low'} choices={THINKING} onChange={(v) => void setThinking(v)} disabled={think.busy || !voice.config} />
         <SaveStatus state={think.state} />
       </Group>
-
-      <div className="nx-set-actions">
-        <button type="button" className="nx-btn nx-btn-primary" onClick={() => void onSave()} disabled={save.busy || !main}>
-          {t('settings.brain.save')}
-        </button>
-        {dirty && (
-          <button type="button" className="nx-btn nx-btn-ghost" onClick={() => { setDirty(false); save.reset(); setCheck({ kind: 'idle' }); }}>
-            {t('common.undoChanges')}
-          </button>
-        )}
-      </div>
-      <SaveStatus state={save.state} />
 
       {/* Plan I10: the strong brain and local meeting summaries, both off by default; each saves on its own. */}
       <RoutingGroup voice={voice} conversationLive={conversationLive} />

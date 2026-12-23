@@ -30,6 +30,7 @@ export function WalkthroughGroup({ ipc }: { ipc: IpcClient }) {
         label={t('walk.label')}
         checked={on}
         hint={t('walk.hint', { name })}
+        fold
         onChange={(next) => {
           setOn(next);
           setNote(null);

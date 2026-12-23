@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { bangla, english, language, setLanguage, t, uiLanguageFor, type MessageKey } from './index';
+import { bangla, english, fillVars, formatNumber, language, localDigits, setLanguage, t, uiLanguageFor, type MessageKey } from './index';
 
 const placeholders = (s: string) => [...s.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort();
 
@@ -45,5 +45,23 @@ describe('i18n', () => {
   it('fills placeholders and leaves unknown ones', () => {
     expect(t('lock.seconds', { n: 5 })).toBe('5 seconds');
     expect(t('lock.seconds')).toBe('{n} seconds');
+  });
+
+  it('the Memory page speaks formally in Bangla (আপনি, not তুমি), like the rest of the app', () => {
+    const informal = Object.entries(bangla).filter(([k, v]) => /^(memory|commit|shelf)\./.test(k) && /তুমি|তোমা|(মনে রাখো|ভুলে যাও|বাদ দাও|খোলো|দেখে নাও)(?=["\s।(]|$)/.test(v));
+    expect(informal.map(([k]) => k)).toEqual([]);
+  });
+
+  it('numbers in a Bangla interface use Bangla digits; English keeps 0-9; codes, ports and pins stay as typed', () => {
+    expect(formatNumber(8)).toBe('8');
+    expect(fillVars('{a} / {b}', { a: 8, b: 44 })).toBe('8 / 44');
+    setLanguage('bn');
+    expect(formatNumber(8)).toBe('৮');
+    expect(formatNumber(1234567890)).toBe('১২৩৪৫৬৭৮৯০');
+    expect(localDigits('8 / 44')).toBe('৮ / ৪৪');
+    expect(fillVars('{a} / {b}', { a: 8, b: 44 })).toBe('৮ / ৪৪');
+    expect(t('lock.seconds', { n: 5 })).toMatch(/^৫/);
+    // Text values are never changed, and numeric codes/ports/pins stay in ASCII digits.
+    expect(fillVars('{s} {code} {port} {pin}', { s: 'v2.10', code: 429, port: 8080, pin: 13 })).toBe('v2.10 429 8080 13');
   });
 });

@@ -149,7 +149,7 @@ export function DevicesGroup({ ipc }: { ipc: IpcClient }) {
   const devices = list?.devices ?? [];
   return (
     <>
-      <Group title={dx('dev.title')} hint={dx('dev.intro')}>
+      <Group title={dx('dev.title')} hint={dx('dev.intro')} fold>
         {pending && (
           <div className="nx-device-pending" role="alert">
             <strong>{dx('dev.pending.title')}</strong>

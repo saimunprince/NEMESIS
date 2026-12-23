@@ -7,6 +7,7 @@ import { fakeBridge } from '../../test/fakes';
 import { initialChatState } from '../../state/chatMachine';
 import { Composer } from '../chat/Composer';
 import { saveBrief } from '../../services/world/brief';
+import { resetAwarenessForTests, setAwarenessView } from '../../services/awareness';
 import { WorldPage } from './WorldPage';
 import { askLine, fillComposer } from './ask';
 import { AUTO_RUNS_A_DAY, RETRY_AFTER_MS, autoDue, loadPicks, savePicks } from './picks';
@@ -112,6 +113,22 @@ describe('daily picks', () => {
     await screen.findByText('Good morning.');
     await screen.findByRole('button', { name: /^Storm/ });
     expect(runs()).toHaveLength(1);
+  });
+
+  it('Awareness switched on but paused (locked, out of quota, …): not "Awareness is on", and no picks by themselves', async () => {
+    localStorage.setItem('jarvis_awareness_enabled', 'true');
+    setAwarenessView({ enabled: true, phase: 'capped' });
+    try {
+      const fake = fakeBridge({ 'world-feed:get': FEED, 'memory:status': KNOWN, 'voice-beta:world-run': { ok: true, run: 'x' } });
+      render(<WorldPage ipc={createIpcClient(fake.bridge)} onClose={() => {}} onTalk={() => {}} />);
+      await screen.findByRole('button', { name: /^Storm/ });
+      expect(screen.getByText(tx('world.dailyHeld'))).toBeTruthy();
+      expect(screen.queryByText(tx('world.dailyOn'))).toBeNull();
+      await new Promise((r) => setTimeout(r, 20));
+      expect(fake.invoke).not.toHaveBeenCalledWith('voice-beta:world-run', expect.anything());
+      act(() => setAwarenessView({ phase: 'on' }));
+      expect(screen.getByText(tx('world.dailyOn'))).toBeTruthy();
+    } finally { resetAwarenessForTests(); }
   });
 
   it('with Awareness on but nothing known about the user, it does not start by itself', async () => {

@@ -120,7 +120,8 @@ function TasksPanel({ state, save, ctx }: PanelProps<TasksPanelState>) {
           <span className="nx-spinner" aria-hidden="true" /> {t('ws.loading')}
         </p>
       )}
-      {load.kind === 'offline' && <p className="nx-ws-empty">{t('ws.tasks.offline')}</p>}
+      {/* The engine is only idle or not started: the drawer's words, not a fault. A real failure stays an error below. */}
+      {load.kind === 'offline' && <p className="nx-ws-empty">{t('task.empty')}</p>}
       {load.kind === 'error' && (
         <p className="nx-ws-error" role="alert">
           <Icon name="alert" size={14} /> {t('ws.tasks.error')}

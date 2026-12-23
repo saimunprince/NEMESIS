@@ -31,6 +31,7 @@ export function PointerPreviewGroup({ ipc }: { ipc: IpcClient }) {
         label={t('pointerPreview.label')}
         checked={on}
         hint={t('pointerPreview.hint', { name })}
+        fold
         onChange={(next) => {
           setOn(next);
           setNote(null);

@@ -1,4 +1,4 @@
-import { language } from '../../i18n';
+import { fillVars, language } from '../../i18n';
 import { withName } from '../../i18n/name';
 
 /** Words of Status → Problems. English and Bangla. `{n}` and `{when}` are filled in. */
@@ -14,6 +14,10 @@ export const PROBLEMS_EN = {
   'pr.r.day': 'Last 24 hours',
   'pr.r.week': 'Last 7 days',
   'pr.r.all': 'Everything kept',
+  'pr.todayOnly': 'Hide older than today',
+  'pr.resolve': 'Mark as fixed',
+  'pr.resolveHint': 'Fixed: take "{title}" off the list',
+  'pr.resolveFailed': 'It could not be taken off the list.',
   'pr.kind': 'Kind',
   'pr.k.all': 'All',
   'pr.k.error': 'Errors',
@@ -58,6 +62,10 @@ export const PROBLEMS_BN: Record<ProblemsKey, string> = {
   'pr.r.day': 'গত ২৪ ঘণ্টা',
   'pr.r.week': 'গত ৭ দিন',
   'pr.r.all': 'যা রাখা আছে সব',
+  'pr.todayOnly': 'আজকের আগের গুলো লুকান',
+  'pr.resolve': 'ঠিক হয়েছে',
+  'pr.resolveHint': 'ঠিক হয়েছে: "{title}" তালিকা থেকে সরান',
+  'pr.resolveFailed': 'তালিকা থেকে সরানো যায়নি।',
   'pr.kind': 'ধরন',
   'pr.k.all': 'সব',
   'pr.k.error': 'এরর',
@@ -90,5 +98,5 @@ export const PROBLEMS_BN: Record<ProblemsKey, string> = {
 };
 
 export function px(key: ProblemsKey, vars: Record<string, string | number> = {}): string {
-  return withName((language() === 'bn' ? PROBLEMS_BN : PROBLEMS_EN)[key] ?? PROBLEMS_EN[key]).replace(/\{(\w+)\}/g, (_, name: string) => (name in vars ? String(vars[name]) : `{${name}}`));
+  return fillVars(withName((language() === 'bn' ? PROBLEMS_BN : PROBLEMS_EN)[key] ?? PROBLEMS_EN[key]), vars);
 }

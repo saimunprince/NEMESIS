@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { t } from '../../../i18n';
 import { Icon } from '../../../components/Icon';
 import type { PanelDefinition, PanelProps } from '../registry';
@@ -6,7 +6,8 @@ import type { PanelDefinition, PanelProps } from '../registry';
 /**
  * The `research` panel: the question this workspace is about, the user's notes and the sources
  * found so far, kept with the workspace. "Ask Jarvis" hands the question (and the notes) to the brain
- * as a cue; the brain answers in the conversation and can draw the result in a visual panel.
+ * as a cue; the brain answers in the conversation, the answer to this ask is also shown (and kept)
+ * here, and the brain can draw the result in a visual panel.
  * Sources are plain text here: nothing is opened or fetched from this panel.
  */
 export interface ResearchSource {
@@ -17,9 +18,12 @@ export interface ResearchPanelState {
   question: string;
   notes: string;
   sources: ResearchSource[];
+  /** The brain's answer to the last "Ask" from this panel ('' = none yet). */
+  answer: string;
 }
 
 export const MAX_NOTES = 20_000;
+export const MAX_ANSWER = 12_000;
 export const MAX_SOURCES = 40;
 
 const str = (v: unknown, max: number) => (typeof v === 'string' ? v.slice(0, max) : '');
@@ -30,7 +34,7 @@ export function restoreResearch(raw: unknown): ResearchPanelState {
     .map((s) => (s && typeof s === 'object' ? { url: str((s as ResearchSource).url, 600).trim(), note: str((s as ResearchSource).note, 300) } : null))
     .filter((s): s is ResearchSource => Boolean(s && s.url))
     .slice(0, MAX_SOURCES);
-  return { question: str(r.question, 500), notes: str(r.notes, MAX_NOTES), sources };
+  return { question: str(r.question, 500), notes: str(r.notes, MAX_NOTES), sources, answer: str(r.answer, MAX_ANSWER) };
 }
 
 /** The cue for the brain: the question, with the notes and sources as context. */
@@ -48,6 +52,25 @@ function ResearchPanel({ state, save, ctx }: PanelProps<ResearchPanelState>) {
   const [note, setNote] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
   const [asking, setAsking] = useState(false);
   const ids = useId();
+  // The ask waiting for its reply: the messages that were there before it (the first new assistant message is the answer).
+  const before = useRef<Set<string> | null>(null);
+  const [live, setLive] = useState('');
+  const draftRef = useRef(draft);
+  draftRef.current = draft;
+  const messages = ctx.messages;
+  useEffect(() => {
+    const seen = before.current;
+    if (!seen || !messages) return;
+    const reply = messages.find((m) => m.role === 'assistant' && !seen.has(m.id) && m.text.trim());
+    if (!reply) return;
+    const text = reply.text.slice(0, MAX_ANSWER);
+    if (reply.live) { setLive(text); return; }
+    before.current = null;
+    setLive('');
+    const next = { ...draftRef.current, answer: text };
+    setDraft(next);
+    save(next);
+  }, [messages, save]);
 
   const change = (next: ResearchPanelState) => {
     setDraft(next);
@@ -64,8 +87,11 @@ function ResearchPanel({ state, save, ctx }: PanelProps<ResearchPanelState>) {
     if (!ctx.cue || !draft.question.trim() || asking) return;
     setAsking(true);
     setNote(null);
+    before.current = new Set((ctx.messages ?? []).map((m) => m.id));
+    setLive('');
     const taken = await ctx.cue(researchCue(draft)).catch(() => false);
     setAsking(false);
+    if (!taken) before.current = null;
     setNote(taken ? { kind: 'ok', text: t('ws.research.sent') } : { kind: 'error', text: t('ws.research.notSent') });
   };
 
@@ -85,6 +111,12 @@ function ResearchPanel({ state, save, ctx }: PanelProps<ResearchPanelState>) {
           </span>
         )}
       </div>
+      {(live || draft.answer) && (
+        <section className="nx-ws-answer" aria-label={t('ws.research.answer')} aria-busy={Boolean(live)}>
+          <h3 className="nx-micro">{live ? t('ws.research.answering') : t('ws.research.answer')}</h3>
+          <p className="nx-ws-answer-text">{live || draft.answer}</p>
+        </section>
+      )}
       <label className="nx-ws-field nx-ws-grow" htmlFor={`${ids}-n`}>
         <span className="nx-micro">{t('ws.research.notes')}</span>
         <textarea id={`${ids}-n`} className="nx-input nx-ws-notes" value={draft.notes} maxLength={MAX_NOTES} onChange={(e) => change({ ...draft, notes: e.target.value })} />
@@ -121,6 +153,6 @@ export const researchPanel: PanelDefinition<ResearchPanelState> = {
   title: 'ws.panel.research',
   icon: 'search',
   component: ResearchPanel,
-  serialize: (s) => ({ question: s.question, notes: s.notes, sources: s.sources.map((x) => ({ url: x.url, note: x.note })) }),
+  serialize: (s) => ({ question: s.question, notes: s.notes, sources: s.sources.map((x) => ({ url: x.url, note: x.note })), answer: s.answer }),
   restore: restoreResearch,
 };

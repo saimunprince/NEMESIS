@@ -1,4 +1,4 @@
-import { english, language, t, type MessageKey } from '../../i18n';
+import { english, fillVars, language, t, type MessageKey } from '../../i18n';
 import { withName } from '../../i18n/name';
 
 /**
@@ -51,5 +51,5 @@ export function wst(key: WsKey, vars?: Record<string, string | number>): string 
   if (key in english) return t(key as unknown as MessageKey, vars);
   const text = withName((language() === 'bn' ? WS_BN : WS_EN)[key] ?? WS_EN[key]);
   if (!vars) return text;
-  return text.replace(/\{(\w+)\}/g, (whole, name: string) => (name in vars ? String(vars[name]) : whole));
+  return fillVars(text, vars);
 }

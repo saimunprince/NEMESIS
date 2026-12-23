@@ -110,6 +110,31 @@ export function skillState(s: Pick<SkillSummary, 'enabled' | 'usable' | 'problem
   return { label: t('skills.state.on'), tone: 'good' };
 }
 
+// UTF-8 punctuation that was read as Windows-1252 somewhere (a SKILL.md saved by another tool): "â€”" → "—".
+const MOJIBAKE: readonly [string, string][] = [
+  ['\u00e2\u20ac\u201d', '\u2014'], // â€” → —
+  ['\u00e2\u20ac\u201c', '\u2013'], // â€“ → –
+  ['\u00e2\u20ac\u2122', '\u2019'], // â€™ → ’
+  ['\u00e2\u20ac\u02dc', '\u2018'], // â€˜ → ‘
+  ['\u00e2\u20ac\u0153', '\u201c'], // â€œ → “
+  ['\u00e2\u20ac\u009d', '\u201d'], // â€ + 0x9D → ”
+  ['\u00e2\u20ac\u00a6', '\u2026'], // â€¦ → …
+  ['\u00c2\u00a0', ' '], // Â + no-break space → space
+];
+
+/**
+ * A skill's description as shown in the list: markdown bold markers ("** ", "**word**") taken off and
+ * common mojibake put right. Display only: the user's SKILL.md is never rewritten.
+ */
+export function displayDescription(text: string | undefined | null): string {
+  let out = String(text ?? '');
+  for (const [bad, good] of MOJIBAKE) out = out.split(bad).join(good);
+  // "â€" left on its own (its third byte lost) was a closing quote.
+  out = out.replace(/\u00e2\u20ac(?![\u0080-\u203a])/g, '\u201d');
+  out = out.replace(/\*\*([^*\n]+)\*\*/g, '$1').replace(/^\s*(?:\*\*|__)\s*/, '').replace(/\s*\*\*\s*$/, '');
+  return out.trim();
+}
+
 export function errorText(res: unknown, fallback: string): string {
   if (!res || typeof res !== 'object') return fallback;
   const r = res as { error?: string; message?: string; code?: string };

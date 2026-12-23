@@ -1,4 +1,4 @@
-import { language } from '../../i18n';
+import { fillVars, language } from '../../i18n';
 import { withName } from '../../i18n/name';
 
 /**
@@ -167,7 +167,7 @@ export const INSTALL_BN: Record<InstallKey, string> = {
 export function sx(key: InstallKey, vars?: Record<string, string | number>): string {
   const text = withName((language() === 'bn' ? INSTALL_BN : INSTALL_EN)[key] ?? INSTALL_EN[key]);
   if (!vars) return text;
-  return text.replace(/\{(\w+)\}/g, (whole, name: string) => (name in vars ? String(vars[name]) : whole));
+  return fillVars(text, vars);
 }
 
 /** A main-process refusal code in the user's words. */

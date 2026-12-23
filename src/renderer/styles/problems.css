@@ -100,3 +100,17 @@
   margin-top: 12px;
   opacity: 0.7;
 }
+.nx-problems-today {
+  cursor: pointer;
+}
+.nx-problems-today input {
+  margin: 0;
+  accent-color: var(--nx-accent, currentColor);
+}
+.nx-problems-resolve {
+  opacity: 0.75;
+}
+.nx-problems-resolve:hover,
+.nx-problems-resolve:focus-visible {
+  opacity: 1;
+}

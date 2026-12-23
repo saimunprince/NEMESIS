@@ -1,4 +1,4 @@
-import { language } from '../../i18n';
+import { fillVars, language } from '../../i18n';
 import { withName } from '../../i18n/name';
 
 /**
@@ -98,7 +98,7 @@ export const DEVICES_BN: Partial<Record<DeviceKey, string>> = {
 export function dx(key: DeviceKey, vars?: Record<string, string | number>): string {
   const text = withName((language() === 'bn' ? DEVICES_BN : DEVICES_EN)[key] ?? DEVICES_EN[key]);
   if (!vars) return text;
-  return text.replace(/\{(\w+)\}/g, (whole, name: string) => (name in vars ? String(vars[name]) : whole));
+  return fillVars(text, vars);
 }
 
 /** The plain words for a failure code from main. */

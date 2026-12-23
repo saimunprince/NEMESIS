@@ -41,7 +41,7 @@ function SavingToggle({ voice, field, label, hint, conversationLive }: { voice: 
   };
   return (
     <>
-      <Toggle label={label} checked={on} onChange={(next) => void change(next)} disabled={state.busy || !voice.config} hint={hint} />
+      <Toggle label={label} checked={on} onChange={(next) => void change(next)} disabled={state.busy || !voice.config} hint={hint} fold />
       <SaveStatus state={state.state} />
     </>
   );

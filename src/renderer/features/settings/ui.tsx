@@ -1,6 +1,7 @@
 import { useCallback, useId, useState } from 'react';
 import type { ReactNode } from 'react';
 import { t } from '../../i18n';
+import { LearnMore } from '../../components/LearnMore';
 
 /** idle → saving → saved | error. `note` says what the save means (e.g. "next conversation"). */
 export type SaveState = { kind: 'idle' } | { kind: 'saving' } | { kind: 'saved'; note: string } | { kind: 'error'; text: string };
@@ -49,12 +50,13 @@ export function Section({ id, title, intro, children }: { id: string; title: str
   );
 }
 
-export function Group({ title, children, hint }: { title?: string; hint?: ReactNode; children: ReactNode }) {
+/** `fold`: a long text hint keeps its first sentence and opens the rest with "Learn more". */
+export function Group({ title, children, hint, fold }: { title?: string; hint?: ReactNode; children: ReactNode; fold?: boolean }) {
   return (
     <div className="nx-set-group">
       {title && <h4 className="nx-micro nx-set-group-title">{title}</h4>}
       {children}
-      {hint && <p className="nx-set-hint">{hint}</p>}
+      {hint && (fold && typeof hint === 'string' ? <LearnMore text={hint} /> : <p className="nx-set-hint">{hint}</p>)}
     </div>
   );
 }
@@ -78,7 +80,7 @@ export function LoadError({ text, onRetry }: { text: string; onRetry: () => void
   );
 }
 
-export function Toggle({ label, checked, onChange, disabled, hint }: { label: string; checked: boolean; onChange: (on: boolean) => void; disabled?: boolean; hint?: string }) {
+export function Toggle({ label, checked, onChange, disabled, hint, fold }: { label: string; checked: boolean; onChange: (on: boolean) => void; disabled?: boolean; hint?: string; fold?: boolean }) {
   const hintId = useId();
   return (
     <div className="nx-set-row">
@@ -87,11 +89,14 @@ export function Toggle({ label, checked, onChange, disabled, hint }: { label: st
         <span className="nx-switch-track" aria-hidden="true" />
         <span>{label}</span>
       </label>
-      {hint && (
-        <p id={hintId} className="nx-set-hint">
-          {hint}
-        </p>
-      )}
+      {hint &&
+        (fold ? (
+          <LearnMore id={hintId} text={hint} />
+        ) : (
+          <p id={hintId} className="nx-set-hint">
+            {hint}
+          </p>
+        ))}
     </div>
   );
 }

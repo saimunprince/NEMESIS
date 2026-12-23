@@ -53,7 +53,7 @@ export function InterfaceSection({ ipc, onRerunSetup }: Props) {
       <Group title={t('iface.language')} hint={t('iface.languageHint')}>
         <LanguageControl ipc={ipc} />
       </Group>
-      <Group title={t('iface.name')} hint={t('iface.nameHint', { factory: 'Jarvis' })}>
+      <Group title={t('iface.name')} hint={t('iface.nameHint', { factory: 'Jarvis' })} fold>
         <AssistantNameControl ipc={ipc} />
       </Group>
       {/* Plan R17: the user's own switch (off by default) and whether the system's choice counts. */}
@@ -77,7 +77,7 @@ export function InterfaceSection({ ipc, onRerunSetup }: Props) {
           hint={cmt('motion.followHint')}
         />
       </Group>
-      <Group title={t('iface.orb')} hint={t('iface.orbHint')}>
+      <Group title={t('iface.orb')} hint={t('iface.orbHint')} fold>
         <Segmented
           label={t('iface.orbLabel')}
           value={orbStyle}
@@ -155,6 +155,7 @@ export function InterfaceSection({ ipc, onRerunSetup }: Props) {
             setQuickCommandsOn(on);
           }}
           hint={t('iface.quickHint')}
+          fold
         />
       </Group>
       <AskSettingsGroup ipc={ipc} />
@@ -173,6 +174,7 @@ export function InterfaceSection({ ipc, onRerunSetup }: Props) {
             setSfxEnabled(on);
           }}
           hint={t('iface.soundsHint')}
+          fold
         />
       </Group>
       {onRerunSetup && (

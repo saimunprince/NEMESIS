@@ -4,7 +4,7 @@ import { PageShell } from '../../components/PageShell';
 import { cancelOnEscape, useAskFocus } from '../../components/focusTrap';
 import { Icon } from '../../components/Icon';
 import { ViewSwitch } from '../../components/ViewSwitch';
-import { t } from '../../i18n';
+import { formatNumber, t } from '../../i18n';
 import { LoadError, Loading, SaveStatus, useSaveState } from '../settings/ui';
 import { savedName } from '../profile/logic';
 import {
@@ -205,7 +205,7 @@ export function CharacterPage({ ipc, onClose, conversationLive, storage }: { ipc
                 value: g,
                 label: (
                   <>
-                    {tc(g === 'female' ? 'char.tabFemale' : 'char.tabMale')} <span className="nx-vs-n">{all.filter((c) => c.gender === g).length}</span>
+                    {tc(g === 'female' ? 'char.tabFemale' : 'char.tabMale')} <span className="nx-vs-n">{formatNumber(all.filter((c) => c.gender === g).length)}</span>
                   </>
                 ),
               }))}
@@ -318,7 +318,7 @@ export function CharacterPage({ ipc, onClose, conversationLive, storage }: { ipc
 
             <div className="nx-field">
               <span className="nx-set-label" id={`${ids}-prompt`}>
-                {tc('char.prompt')} <span className="nx-chr-count">{prompt.length}</span>
+                {tc('char.prompt')} <span className="nx-chr-count">{formatNumber(prompt.length)}</span>
               </span>
               <pre className="nx-chr-prompt" tabIndex={0} aria-labelledby={`${ids}-prompt`}>
                 {prompt}

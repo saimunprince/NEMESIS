@@ -224,7 +224,18 @@ textarea {
 
 .nx-btn:disabled {
   opacity: 0.4;
-  cursor: default;
+  cursor: not-allowed;
+}
+
+/* A disabled button (Test, Connect, Save…) must read as unavailable at a glance, also under the
+   themes' primary and glow styles: dimmer, without colour or glow, and a "not allowed" cursor. */
+:root .nx-btn:disabled,
+:root .nx-btn[aria-disabled='true'] {
+  opacity: 0.38;
+  filter: grayscale(0.7);
+  box-shadow: none;
+  text-shadow: none;
+  cursor: not-allowed;
 }
 
 .nx-btn-ghost {
@@ -2661,6 +2672,23 @@ html[data-motion='reduced'] .nx-pres-dot[data-mic='on']::before {
   padding-left: 44px;
 }
 
+/* "Learn more" on a long help text (components/LearnMore.tsx): a small inline link-style button. */
+.nx-learnmore-toggle {
+  display: inline;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-weight: 600;
+  color: var(--nx-accent, var(--nx-dim));
+  cursor: pointer;
+  white-space: nowrap;
+}
+.nx-learnmore-toggle:hover,
+.nx-learnmore-toggle:focus-visible {
+  text-decoration: underline;
+}
+
 .nx-set-hint[data-kind='error'] {
   color: var(--nx-bad);
 }
@@ -3700,6 +3728,12 @@ html[data-motion='reduced'] *::after {
 
 .nx-skill-actions {
   align-items: center;
+}
+
+/* Skills page: room under the editor's buttons, so they do not sit on the bottom edge when the
+   editor is scrolled to its end (a scroll box's bottom padding alone is not always kept). */
+.nx-page-body.nx-skills > .nx-skills-editor > .nx-skill-form {
+  padding-bottom: 28px;
 }
 
 /* earlier chat */
@@ -5864,6 +5898,15 @@ html:lang(bn) * {
   flex: none;
 }
 
+/* A short status line under the chat box (services/voiceNote.ts), not a message in the chat. */
+.nx-voice-note {
+  margin: 0;
+  padding: 0 8px 4px;
+  font-size: 11px;
+  line-height: 1.35;
+  color: var(--nx-faint);
+}
+
 .nx-attach-list {
   list-style: none;
   margin: 0;
@@ -6650,6 +6693,46 @@ html:lang(bn) * {
   gap: 0;
 }
 
+/* Status flags, icons only: Bangla labels are long, so under 1400px a Bangla bar shows each flag's
+   dot and icon only; in any language the same happens once the bar overflows (level 2+). The label
+   stays in the page for screen readers and leads each flag's tooltip. No flag is ever hidden. */
+.nx-flag-icon {
+  display: none;
+  flex-shrink: 0;
+}
+
+@media (max-width: 1399px) {
+  html[lang='bn'] .nx-topbar .nx-flag-icon {
+    display: block;
+  }
+  html[lang='bn'] .nx-topbar .nx-flag:has(> .nx-flag-text) {
+    gap: 4px;
+  }
+  html[lang='bn'] .nx-topbar :is(.nx-flag-text, .nx-flag-btn > span, .nx-quiet-pill-text) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+}
+
+.nx-topbar:is([data-fit='2'], [data-fit='3'], [data-fit='4'], [data-fit='5']) .nx-flag-icon {
+  display: block;
+}
+.nx-topbar:is([data-fit='2'], [data-fit='3'], [data-fit='4'], [data-fit='5']) .nx-flag:has(> .nx-flag-text) {
+  gap: 4px;
+}
+.nx-topbar:is([data-fit='2'], [data-fit='3'], [data-fit='4'], [data-fit='5']) :is(.nx-flag-text, .nx-flag-btn > span, .nx-quiet-pill-text) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
 /* ── home: the words under the orb ──────────────────────────────────────── */
 
 /* The orb is framed a little higher and smaller (OrbLayer), and the readout sits just above the
@@ -6758,6 +6841,8 @@ html:lang(bn) * {
 
 /* Plan A4: the "Never run" list in Settings > Safety. */
 .nx-blocked-text { width: 100%; min-height: 5.5rem; resize: vertical; font-family: var(--font-mono, monospace); }
+/* The example must not look like a real entry: lighter and in italics. */
+.nx-blocked-text::placeholder { color: var(--nx-faint); opacity: 0.55; font-style: italic; }
 
 /* Plan A4: a character's tool limit (Character editor). */
 .nx-chr-tools { display: grid; gap: 6px; margin-top: 8px; }

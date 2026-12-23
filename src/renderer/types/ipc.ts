@@ -1666,6 +1666,7 @@ export interface InvokeMap extends GeoInvokeMap {
   'problems:report': [{ since?: number; kinds?: ProblemKind[] } | undefined, { ok: true; text: string } | Failure];
   'problems:save': [{ since?: number } | undefined, { ok: true; path: string } | Failure];
   'problems:clear': [undefined, OkResult];
+  'problems:resolve': [{ id: number }, { ok: true; removed: boolean } | Failure];
   'problems:add': [{ kind: ProblemKind; source: 'page' | 'tool' | 'conversation' | 'work'; title: string; detail?: string; ask?: string; where?: string }, OkResult | Failure];
   'app-control:ask': [{ action: 'press' | 'set'; label: string; where?: string; value?: string }, { ok: true; approved: boolean } | Failure];
   'home:status': [undefined, import('../services/homeAssistant').HomeStatus | Failure];

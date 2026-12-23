@@ -187,15 +187,16 @@ export function VoiceSection({ ipc, voice, conversationLive, speakReplies, onSpe
 
       <Group title={t('wake.group')}>
         {wake === undefined ? null : wake === null ? <p className="nx-set-empty">{t('wake.unavailable')}</p> : <Toggle label={t('wake.label')} checked={wake} onChange={(on) => void setWakeWord(on)} disabled={wakeSave.busy} hint={t('wake.hint')} />}
+        {/* Right under the wake word switch it belongs to (not under the switches that follow). */}
+        <SaveStatus state={wakeSave.state} />
         {wake !== undefined && wake !== null && wakeName && (
           <p className="nx-set-hint" data-wake-name={wakeName}>
             {tx('wake.name', { name: wakeName })}
           </p>
         )}
         {wake === true && (
-          <Toggle label={t('wake.commandLabel')} checked={wakeCommand} onChange={(on) => { setWakeCommandEnabled(on); setWakeCommand(on); }} hint={t('wake.commandHint')} />
+          <Toggle label={t('wake.commandLabel')} checked={wakeCommand} onChange={(on) => { setWakeCommandEnabled(on); setWakeCommand(on); }} hint={t('wake.commandHint')} fold />
         )}
-        <SaveStatus state={wakeSave.state} />
         <hr className="nx-set-divider" />
         <Toggle label={t('clap.label')} checked={clap} onChange={(on) => { setClapEnabled(on); setClap(on); }} hint={t('clap.hint')} />
         {config && (

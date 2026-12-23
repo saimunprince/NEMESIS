@@ -296,6 +296,7 @@ const INVOKE_CHANNELS = new Set([
     'problems:clear',
     'problems:list',
     'problems:report',
+    'problems:resolve',
     'problems:save',
     'proactive:allow',
     'proactive:dismiss',

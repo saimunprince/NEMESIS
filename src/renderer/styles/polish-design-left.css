@@ -7,7 +7,15 @@
    narrow, Edit and Pin show their icon only (their words stay as the tooltip and the accessible name). */
 @media (min-width: 1600px) {
   .nx-page .nx-page-body.nx-mem {
-    grid-template-columns: 290px minmax(0, 1fr) minmax(320px, 440px);
+    grid-template-columns: 340px minmax(0, 1fr) minmax(320px, 440px);
+  }
+}
+
+/* The left column (overview, switches, add, meaning search, file) wrapped its help heavily at 290px;
+   its long help now folds behind "Learn more", and between 1251 and 1599 wide it gets 20px more. */
+@media (min-width: 1251px) and (max-width: 1599px) {
+  .nx-page .nx-page-body.nx-mem {
+    grid-template-columns: 310px minmax(0, 1fr) minmax(320px, 400px);
   }
 }
 

@@ -3,7 +3,7 @@ import { MemoryPhotos } from './MemoryPhotos';
 import { MemoryCommitments } from './MemoryCommitments';
 import { Blank } from '../../components/Blank';
 import { useEffect, useId, useState } from 'react';
-import { t } from '../../i18n';
+import { formatNumber, t } from '../../i18n';
 import type { IpcClient } from '../../services/ipc';
 import type { MemoryEvent, MemoryEvidence, MemoryStatusOn, ReviewDraft } from '../../types/ipc';
 import { ConfirmButton, PageShell } from '../../components/PageShell';
@@ -182,34 +182,34 @@ function OverviewCard({ ipc, status, onChanged }: { ipc: IpcClient; status: Memo
       <dl className="nx-mem-stats">
         <div>
           <dt>{t('memory.memories')}</dt>
-          <dd>{s.memories}</dd>
+          <dd>{formatNumber(s.memories)}</dd>
         </div>
         <div>
           <dt>{t('memory.filter.maybe')}</dt>
-          <dd>{s.candidates}</dd>
+          <dd>{formatNumber(s.candidates)}</dd>
         </div>
         <div>
           <dt>{t('memory.pinned')}</dt>
           <dd>
-            {status.pinned.count}
-            <small>/{status.pinned.max}</small>
+            {formatNumber(status.pinned.count)}
+            <small>/{formatNumber(status.pinned.max)}</small>
           </dd>
         </div>
         <div>
           <dt>{t('memory.conversations')}</dt>
-          <dd>{s.sessions}</dd>
+          <dd>{formatNumber(s.sessions)}</dd>
         </div>
       </dl>
-      <Toggle label={t('memory.pause')} checked={status.paused} disabled={save.busy} onChange={(on) => void setPaused(on)} hint={t('memory.pauseHint')} />
+      <Toggle label={t('memory.pause')} checked={status.paused} disabled={save.busy} onChange={(on) => void setPaused(on)} hint={t('memory.pauseHint')} fold />
       {status.digest && <SpendRow ipc={ipc} digest={status.digest} save={save} onChanged={onChanged} />}
       {status.review && (
-        <Toggle label={t('memory.review.label')} checked={status.review.enabled} disabled={save.busy} onChange={(on) => void setReview(on)} hint={t('memory.review.hint')} />
+        <Toggle label={t('memory.review.label')} checked={status.review.enabled} disabled={save.busy} onChange={(on) => void setReview(on)} hint={t('memory.review.hint')} fold />
       )}
       {status.stateCard && (
-        <Toggle label={t('memory.stateCard.label')} checked={status.stateCard.enabled} disabled={save.busy} onChange={(on) => void setOption('stateCard', on)} hint={t('memory.stateCard.hint')} />
+        <Toggle label={t('memory.stateCard.label')} checked={status.stateCard.enabled} disabled={save.busy} onChange={(on) => void setOption('stateCard', on)} hint={t('memory.stateCard.hint')} fold />
       )}
       {status.corrections && (
-        <Toggle label={t('memory.corrections.label')} checked={status.corrections.enabled} disabled={save.busy} onChange={(on) => void setOption('corrections', on)} hint={t('memory.corrections.hint')} />
+        <Toggle label={t('memory.corrections.label')} checked={status.corrections.enabled} disabled={save.busy} onChange={(on) => void setOption('corrections', on)} hint={t('memory.corrections.hint')} fold />
       )}
       <SaveStatus state={save.state} />
     </Group>
@@ -297,7 +297,7 @@ function DraftsCard({ ipc, count, paused, onChanged }: { ipc: IpcClient; count: 
   };
 
   return (
-    <Group title={t('memory.drafts.title')} hint={t('memory.drafts.hint')}>
+    <Group title={t('memory.drafts.title')} hint={t('memory.drafts.hint')} fold>
       {error && <LoadError text={error} onRetry={() => void load()} />}
       {items && (
         <ul className="nx-mem-drafts">
@@ -432,7 +432,7 @@ function EmbeddingsCard({ ipc, status, onChanged }: { ipc: IpcClient; status: Me
   };
   const pct = embeddingPercent(e);
   return (
-    <Group title={t('memory.meaning')} hint={t('memory.meaningHint')}>
+    <Group title={t('memory.meaning')} hint={t('memory.meaningHint')} fold>
       <p className="nx-mem-embed" data-state={e?.state}>
         {embeddingLine(e)}
       </p>
@@ -485,7 +485,7 @@ function TransferCard({ ipc, onImported }: { ipc: IpcClient; onImported: () => v
     else save.failed(errorOf(res, t('memory.backupFailed')));
   };
   return (
-    <Group title={t('memory.file')} hint={t('memory.fileHint')}>
+    <Group title={t('memory.file')} hint={t('memory.fileHint')} fold>
       <div className="nx-set-actions">
         <button type="button" className="nx-btn nx-btn-small" onClick={() => void doExport()} disabled={save.busy}>
           {t('memory.export')}

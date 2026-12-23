@@ -7,6 +7,8 @@ import type { GeoRouting, GeoStatus, RouteMode } from '../../services/geo';
 import { EARTH_RADIUS_M, formatArea, formatDistance, formatDuration, haversine, pathLength, ringArea } from './distance';
 import { emptyGeoMapState, MAX_HISTORY, mergeGeoMap, pushHistory, restoreGeoMap, serializeGeoMap, stateFromRow } from './state';
 import { GeoMapPanel } from './GeoMapPanel';
+import { labelExpression, localizeLabels, showsName } from './mapView';
+import { setLanguage } from '../../i18n';
 import { GEOMAP_PANEL_TYPE } from './panelType';
 import { MapProviderSection } from './MapProviderSection';
 import { enGeo } from '../../i18n/en-geo';
@@ -16,19 +18,27 @@ import { bnGeo } from '../../i18n/bn-geo';
 const fake = vi.hoisted(() => {
   const maps: FakeMapT[] = [];
   const markers: { lngLat: [number, number]; text: string; removed: boolean }[] = [];
-  type FakeMapT = { options: Record<string, unknown>; handlers: Record<string, ((e: unknown) => void)[]>; styles: string[]; flights: unknown[]; removed: boolean; emit: (n: string, e?: unknown) => void };
+  type FakeLayer = { id: string; type: string; layout?: Record<string, unknown> };
+  type FakeMapT = { options: Record<string, unknown>; handlers: Record<string, ((e: unknown) => void)[]>; styles: string[]; flights: unknown[]; removed: boolean; emit: (n: string, e?: unknown) => void; layers: FakeLayer[]; layout: [string, string, unknown][]; loaded: boolean };
   class FakeMap {
     options: Record<string, unknown>;
     handlers: Record<string, ((e: unknown) => void)[]> = {};
     styles: string[] = [];
     flights: unknown[] = [];
     removed = false;
+    layers: FakeLayer[] = [];
+    layout: [string, string, unknown][] = [];
+    loaded = false;
     constructor(options: Record<string, unknown>) { this.options = options; maps.push(this as unknown as FakeMapT); }
     on(name: string, cb: (e: unknown) => void) { (this.handlers[name] ||= []).push(cb); return this; }
     emit(name: string, e?: unknown) { for (const cb of this.handlers[name] || []) cb(e); }
     addControl() { return this; }
-    isStyleLoaded() { return false; }
+    isStyleLoaded() { return this.loaded; }
+    getStyle() { return { layers: this.layers }; }
+    setLayoutProperty(id: string, name: string, value: unknown) { this.layout.push([id, name, value]); }
     getSource() { return undefined; }
+    addSource() { return this; }
+    addLayer() { return this; }
     setStyle(url: string) { this.styles.push(url); }
     flyTo(o: unknown) { this.flights.push(o); }
     fitBounds(b: unknown) { this.flights.push({ bounds: b }); }
@@ -274,6 +284,67 @@ describe('GeoMapPanel', () => {
     fireEvent.change(screen.getByLabelText(enGeo['geo.search']), { target: { value: 'x' } });
     fireEvent.click(screen.getByRole('button', { name: enGeo['geo.searchGo'] }));
     expect(await screen.findByText(enGeo['geo.err.key_rejected'])).toBeTruthy();
+  });
+
+  it('map labels follow the interface language after each style load; house numbers and refs stay', async () => {
+    const STYLE_LAYERS = [
+      { id: 'place-city', type: 'symbol', layout: { 'text-field': '{name:latin}\n{name:nonlatin}' } },
+      { id: 'road-label', type: 'symbol', layout: { 'text-field': ['coalesce', ['get', 'name_en'], ['get', 'name']] } },
+      { id: 'housenumber', type: 'symbol', layout: { 'text-field': '{housenumber}' } },
+      { id: 'road-shield', type: 'symbol', layout: { 'text-field': ['get', 'ref'] } },
+      { id: 'water', type: 'fill' },
+    ];
+    setup();
+    await waitFor(() => expect(fake.maps).toHaveLength(1));
+    const m = fake.maps[0];
+    m.layers = STYLE_LAYERS;
+    act(() => m.emit('style.load'));
+    const en = ['coalesce', ['get', 'name:en'], ['get', 'name:latin'], ['get', 'name']];
+    expect(m.layout).toEqual([['place-city', 'text-field', en], ['road-label', 'text-field', en]]);
+    // A new style (Satellite) comes with its own labels: they are set again.
+    m.layout.length = 0;
+    pick(screen.getByLabelText(enGeo['geo.style']), 'hybrid');
+    await waitFor(() => expect(m.styles).toHaveLength(1));
+    act(() => m.emit('style.load'));
+    expect(m.layout.map((x) => x[0])).toEqual(['place-city', 'road-label']);
+  });
+
+  it('a Bangla interface asks for Bangla names first', async () => {
+    setLanguage('bn');
+    try {
+      setup();
+      await waitFor(() => expect(fake.maps).toHaveLength(1));
+      fake.maps[0].layers = [{ id: 'place', type: 'symbol', layout: { 'text-field': ['get', 'name'] } }];
+      act(() => fake.maps[0].emit('style.load'));
+      expect(fake.maps[0].layout).toEqual([['place', 'text-field', ['coalesce', ['get', 'name:bn'], ['get', 'name']]]]);
+    } finally { setLanguage('en'); }
+  });
+
+  it('label helpers: which fields show names, and a broken style changes nothing', () => {
+    expect(showsName('{name}')).toBe(true);
+    expect(showsName('{name_int}')).toBe(true);
+    expect(showsName('{housenumber}')).toBe(false);
+    expect(showsName(['format', ['get', 'name:latin'], {}])).toBe(true);
+    expect(showsName(['get', 'ref'])).toBe(false);
+    expect(showsName(undefined)).toBe(false);
+    expect(labelExpression('bn')).toEqual(['coalesce', ['get', 'name:bn'], ['get', 'name']]);
+    expect(localizeLabels({ getStyle: () => { throw new Error('not loaded'); }, setLayoutProperty: () => {} }, 'en')).toBe(0);
+  });
+
+  it('no routing key: the route hint names OpenRouteService and where to add it, and Finish says why the line is straight', async () => {
+    setup();
+    await waitFor(() => expect(fake.maps).toHaveLength(1));
+    fireEvent.click(screen.getByRole('button', { name: enGeo['geo.tool.route'] }));
+    expect(screen.getByText(enGeo['geo.noRoutingHint'])).toBeTruthy();
+    expect(enGeo['geo.noRoutingHint']).toMatch(/OpenRouteService/);
+    expect(enGeo['geo.noRoutingHint']).toMatch(/Settings → Map provider → Routing/);
+    act(() => {
+      fake.maps[0].emit('click', { lngLat: { lat: 0, lng: 0 } });
+      fake.maps[0].emit('click', { lngLat: { lat: 0, lng: 1 } });
+    });
+    fireEvent.click(screen.getByRole('button', { name: enGeo['geo.finish'] }));
+    expect(await screen.findByText(enGeo['geo.noRoutingDrawn'])).toBeTruthy();
+    expect(bnGeo['geo.noRoutingDrawn']).toMatch(/OpenRouteService/);
   });
 
   it('draw a route: clicks add stops, Finish gives a straight-line distance computed here', async () => {

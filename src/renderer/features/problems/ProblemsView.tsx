@@ -10,6 +10,13 @@ const KINDS: readonly ProblemKind[] = ['error', 'failed', 'unmet', 'warning'];
 type Range = 'day' | 'week' | 'all';
 const RANGE_MS: Record<Range, number> = { day: 24 * 3600_000, week: 7 * 24 * 3600_000, all: 0 };
 
+/** Local midnight of the day `ms` falls in ("Hide older than today"). */
+export function startOfDay(ms: number): number {
+  const d = new Date(ms);
+  d.setHours(0, 0, 0, 0);
+  return d.getTime();
+}
+
 function when(at: number): string {
   const d = new Date(at);
   const today = new Date();
@@ -26,6 +33,8 @@ export function ProblemsView({ ipc, now = () => Date.now() }: { ipc: IpcClient; 
   const [summary, setSummary] = useState<ProblemSummary>({ error: 0, failed: 0, unmet: 0, warning: 0 });
   const [failed, setFailed] = useState(false);
   const [range, setRange] = useState<Range>('week');
+  // On by default: old errors from earlier days (usually already fixed) do not keep the list busy.
+  const [todayOnly, setTodayOnly] = useState(true);
   const [kind, setKind] = useState<'all' | ProblemKind>('all');
   const [note, setNote] = useState<{ text: string; bad?: boolean } | null>(null);
   const [asking, setAsking] = useState(false);
@@ -33,7 +42,10 @@ export function ProblemsView({ ipc, now = () => Date.now() }: { ipc: IpcClient; 
   const timer = useRef<ReturnType<typeof setTimeout>>();
   useEffect(() => () => clearTimeout(timer.current), []);
 
-  const since = () => (RANGE_MS[range] ? now() - RANGE_MS[range] : 0);
+  const since = () => {
+    const byRange = RANGE_MS[range] ? now() - RANGE_MS[range] : 0;
+    return todayOnly ? Math.max(byRange, startOfDay(now())) : byRange;
+  };
 
   const load = async () => {
     const res = await ipc.invoke('problems:list', { since: since() }).catch(() => null);
@@ -50,7 +62,7 @@ export function ProblemsView({ ipc, now = () => Date.now() }: { ipc: IpcClient; 
     const poll = setInterval(() => void load(), 5000);
     return () => clearInterval(poll);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [range]);
+  }, [range, todayOnly]);
 
   const shown = useMemo(() => (items ?? []).filter((p) => kind === 'all' || p.kind === kind), [items, kind]);
 
@@ -69,6 +81,12 @@ export function ProblemsView({ ipc, now = () => Date.now() }: { ipc: IpcClient; 
     const res = await ipc.invoke('problems:save', { since: since() }).catch(() => null);
     if (res && res.ok === true) flash(px('pr.saved', { path: res.path }));
     else if (!(res && 'code' in res && res.code === 'cancelled')) flash(px('pr.saveFailed'), true);
+  };
+  // "Mark as fixed": only this entry leaves the list; nothing else changes.
+  const resolve = async (id: number) => {
+    const res = await ipc.invoke('problems:resolve', { id }).catch(() => null);
+    if (!res || res.ok !== true) flash(px('pr.resolveFailed'), true);
+    await load();
   };
   const clear = async () => {
     setAsking(false);
@@ -89,6 +107,10 @@ export function ProblemsView({ ipc, now = () => Date.now() }: { ipc: IpcClient; 
         <label className="nx-logs-filter">
           <span className="nx-micro">{px('pr.kind')}</span>
           <Select value={kind} onChange={(v) => setKind(v as 'all' | ProblemKind)} options={[{ value: 'all', label: px('pr.k.all') }, ...KINDS.map((k) => ({ value: k as string, label: px(`pr.k.${k}`) }))]} />
+        </label>
+        <label className="nx-logs-filter nx-problems-today">
+          <input type="checkbox" checked={todayOnly} onChange={(e) => setTodayOnly(e.target.checked)} />
+          <span className="nx-micro">{px('pr.todayOnly')}</span>
         </label>
       </div>
       <p className="nx-set-hint">{px('pr.hint')}</p>
@@ -149,6 +171,9 @@ export function ProblemsView({ ipc, now = () => Date.now() }: { ipc: IpcClient; 
                       {px('pr.details')}
                     </button>
                   )}
+                  <button type="button" className="nx-btn nx-btn-small nx-problems-resolve" title={px('pr.resolveHint', { title: p.title })} aria-label={px('pr.resolveHint', { title: p.title })} onClick={() => void resolve(p.id)}>
+                    {px('pr.resolve')}
+                  </button>
                 </div>
                 <p className="nx-problems-cause">
                   <span className="nx-micro">{px('pr.where')}</span> {p.where || p.source}

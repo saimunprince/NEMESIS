@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { t } from '../../i18n';
 import type { ConfigPatch, SpeechMode } from '../../types/ipc';
 import { errorText, savedNote } from './logic';
@@ -22,10 +23,13 @@ const EARS: readonly Choice<'base' | 'small'>[] = [
  */
 export function SpeechControls({ voice, conversationLive }: { voice: VoiceConfigApi; conversationLive: boolean }) {
   const save = useSaveState();
+  // The note shows under the control that saved, not always under the last one.
+  const [which, setWhich] = useState<'speech' | 'offlineEars'>('speech');
   const config = voice.config;
   if (!config) return null;
 
   const apply = async (patch: ConfigPatch) => {
+    setWhich('offlineEars' in patch ? 'offlineEars' : 'speech');
     save.saving();
     const result = await voice.save(patch);
     if (result.ok) save.saved(savedNote(conversationLive));
@@ -35,9 +39,10 @@ export function SpeechControls({ voice, conversationLive }: { voice: VoiceConfig
   return (
     <>
       <Segmented label={t('voice.speech')} value={config.speech ?? 'cloud'} choices={SPEECH} onChange={(v) => void apply({ speech: v })} disabled={save.busy} />
+      {which === 'speech' && <SaveStatus state={save.state} />}
       <hr className="nx-set-divider" />
       <Segmented label={t('voice.ears')} value={config.offlineEars ?? 'base'} choices={EARS} onChange={(v) => void apply({ offlineEars: v })} disabled={save.busy} />
-      <SaveStatus state={save.state} />
+      {which === 'offlineEars' && <SaveStatus state={save.state} />}
     </>
   );
 }

@@ -27,6 +27,9 @@ function setup(answers: Record<string, unknown> = {}, props: Partial<Parameters<
     'voice-beta:get-config': () => config,
     'voice-beta:save-config': (patch: unknown) => {
       config = { ...config, ...(patch as object) };
+      // As main answers: the saved server address comes back as ollama.url.
+      const url = (patch as { ollamaUrl?: string }).ollamaUrl;
+      if (typeof url === 'string') config = { ...config, ollama: { url } };
       return config;
     },
     'clipboard-actions:get': { success: true, enabled: false },
@@ -212,7 +215,7 @@ describe('the profile panel', () => {
     expect((screen.getByRole('radio', { name: 'Offline' }) as HTMLInputElement).checked).toBe(true);
   });
 
-  it('AI brain: the main brain with its health line, the Ollama check (models come from the server) and Save', async () => {
+  it('AI brain: the main brain with its health line, the Ollama check (models come from the server) and saving on its own', async () => {
     const { invoke } = setup({
       'voice-beta:usage': { ok: true, usage: {}, health: { providers: { gemini: { state: 'open', avg_latency_ms: 1500, calls: 4, fail: 3 } } } },
       'voice-beta:ollama-models': { ok: true, models: ['model-a', 'model-b'] },
@@ -226,8 +229,8 @@ describe('the profile panel', () => {
     await act(async () => {});
     expect(invoke).toHaveBeenCalledWith('voice-beta:ollama-models', { url: 'http://10.0.0.5:11434' });
     expect(valuesOf(screen.getByLabelText('Model'))).toEqual(['model-a', 'model-b']);
+    // AI brain saves on its own as soon as a choice changes (no separate Save button).
     pick(screen.getByLabelText('Main brain'), 'ollama');
-    fireEvent.click(screen.getByRole('button', { name: 'Save AI brain' }));
     await waitFor(() => expect(invoke).toHaveBeenCalledWith('voice-beta:save-config', { mode: 'custom', provider: 'ollama', fallback: [], ollamaUrl: 'http://10.0.0.5:11434', models: { ollama: 'model-a' } }));
   });
 

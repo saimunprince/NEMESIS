@@ -1,4 +1,4 @@
-import { english, language, t, type MessageKey } from '../../i18n';
+import { english, fillVars, language, t, type MessageKey } from '../../i18n';
 import { withName } from '../../i18n/name';
 
 /**
@@ -220,7 +220,7 @@ export function meetingText(key: MeetingKey, vars?: Record<string, string | numb
   if (key in english) return t(key as unknown as MessageKey, vars);
   const text = withName((language() === 'bn' ? MEETING_BN : MEETING_EN)[key] ?? MEETING_EN[key]);
   if (!vars) return text;
-  return text.replace(/\{(\w+)\}/g, (whole, name: string) => (name in vars ? String(vars[name]) : whole));
+  return fillVars(text, vars);
 }
 
 /** Same lookup, shorter name for the pages. */

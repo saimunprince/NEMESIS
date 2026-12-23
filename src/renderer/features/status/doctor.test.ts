@@ -99,7 +99,7 @@ describe('self-check (page side)', () => {
     expect(doctorLine({ id: 'speech_models', status: 'warn', code: 'models_missing_cloud', data: { part: 'voice_bn', n: 1 } })).toContain('the offline Bangla voice');
     expect(doctorLine({ id: 'logs', status: 'ok', code: 'logs_ok', data: { mb: 12.5 } })).toBe('12.5 MB.');
     setLanguage('bn');
-    expect(doctorLine({ id: 'problems', status: 'warn', code: 'problems_some', data: { n: 3 } })).toContain('3টি');
+    expect(doctorLine({ id: 'problems', status: 'warn', code: 'problems_some', data: { n: 3 } })).toContain('৩টি'); // Bangla digits in a Bangla interface
     expect(doctorLine({ id: 'brain', status: 'ok', code: 'brain_key', data: { brain: 'gemini' } })).toContain('Gemini');
   });
 

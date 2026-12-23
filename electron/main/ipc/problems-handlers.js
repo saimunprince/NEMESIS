@@ -8,6 +8,7 @@
  *   problems:report {since?, kinds?}    → { ok, text }
  *   problems:save   {since?}            → { ok, path } | { ok:false, code:'cancelled' }
  *   problems:clear                      → { ok }
+ *   problems:resolve {id}               → { ok, removed }  ("Mark as fixed": one entry leaves the list)
  *   problems:add    {kind, source, title, detail?, ask?, where?} → { ok }
  */
 const fs = require('fs');
@@ -62,6 +63,13 @@ function registerProblems({ problems, ipcMain = electronIpcMain, now = () => Dat
   ipcMain.handle('problems:clear', guard(async () => {
     problems.clear();
     return { ok: true };
+  }, bad));
+
+  ipcMain.handle('problems:resolve', guard(async (_e, raw) => {
+    const args = objectArg(raw, { optional: false, depth: 1 });
+    const id = Number(args.id);
+    if (!Number.isInteger(id) || id < 0) return { ok: false, code: 'bad_request', message: 'id' };
+    return { ok: true, removed: problems.resolve(id) };
   }, bad));
 
   ipcMain.handle('problems:add', guard(async (_e, raw) => {

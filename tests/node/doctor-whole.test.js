@@ -281,7 +281,10 @@ test('run: whole-app sources; Ollama asked once for brain and spares; a hanging 
   assert.equal(by.brain.code, 'brain_local_ok');
   assert.equal(by.brain_fallback.status, 'ok');
   assert.equal(by.reminders.code, 'timed_out');
-  assert.deepEqual(since, [NOW - 24 * 3600 * 1000]);
+  // "Problems today": from local midnight, so older (already fixed) errors stop counting.
+  assert.deepEqual(since, [d.startOfToday(NOW)]);
+  assert.ok(d.startOfToday(NOW) <= NOW && NOW - d.startOfToday(NOW) < 24 * 3600 * 1000);
+  assert.equal(new Date(d.startOfToday(NOW)).getHours(), 0);
   assert.equal(by.update_key.status, 'skip');
   for (const c of out.checks) assert.ok(['ok', 'warn', 'fail', 'skip'].includes(c.status), c.id);
   for (const c of out.checks.filter((x) => d.IDS.indexOf(x.id) >= 12 && x.id !== 'reminders' && x.id !== 'update_key')) assert.equal(c.status, 'ok', `${c.id}: ${c.code}`);

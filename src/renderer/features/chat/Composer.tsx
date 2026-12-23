@@ -7,6 +7,7 @@ import { useLane } from '../../services/lane';
 import { lx } from '../lane/strings';
 import { MAX_ATTACHMENTS, pastedPictures, pickAttachments, withAttachments, withCameraAsk, type Attachment } from '../../services/attachments';
 import { CameraAskButton } from '../camera/CameraAskButton';
+import { useVoiceNote } from '../../services/voiceNote';
 import { lk } from '../camera/strings';
 
 interface Props {
@@ -31,6 +32,7 @@ export function Composer({ state, onSend, onStop, ipc, onTyping }: Props) {
   const busy = state.turn !== 'idle' || state.botSpeaking;
   // The box says who gets the message: Jarvis Voice, or the classic lane's work desk.
   const lane = useLane();
+  const voiceNote = useVoiceNote();
 
   useLayoutEffect(() => {
     const el = box.current;
@@ -140,6 +142,12 @@ export function Composer({ state, onSend, onStop, ipc, onTyping }: Props) {
         <span id="nx-input-hint" className="nx-visually-hidden">
           {t('composer.hint')}
         </span>
+        {/* e.g. the expressive voice fell back to the standard one: a status line, once per session. */}
+        {voiceNote && (
+          <p className="nx-voice-note" role="status">
+            {voiceNote}
+          </p>
+        )}
       </div>
       {/* Only the new voice has the camera tool; the classic work desk does not. */}
       {lane !== 'classic' && <CameraAskButton onAsk={askWithCamera} disabled={attaching} />}

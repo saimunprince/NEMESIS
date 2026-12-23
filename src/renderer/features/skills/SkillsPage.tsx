@@ -8,7 +8,7 @@ import type { SkillSummary } from '../../types/ipc';
 import { ConfirmButton, PageShell } from '../../components/PageShell';
 import { Icon } from '../../components/Icon';
 import { LoadError, Loading, SaveStatus, useSaveState } from '../settings/ui';
-import { EMPTY_FORM, PERMISSIONS, PLATFORMS, checkForm, errorText, formFromContent, sameForm, saveArgs, skillState, slugOf, toggled, type FormErrors, type SkillForm } from './logic';
+import { EMPTY_FORM, PERMISSIONS, PLATFORMS, checkForm, displayDescription, errorText, formFromContent, sameForm, saveArgs, skillState, slugOf, toggled, type FormErrors, type SkillForm } from './logic';
 import { useAlignedBlanks } from '../../hooks/useAlignedBlanks';
 import { STARTER_SKILLS } from './starters';
 import { onSkillDraft, takeSkillDraft } from './skillDraft';
@@ -171,7 +171,7 @@ function SkillRow({ skill, current, onOpen, onToggle }: { skill: SkillSummary; c
     <li className="nx-skill-row" aria-current={current ? 'true' : undefined}>
       <button type="button" className="nx-skill-open" onClick={onOpen}>
         <span className="nx-skill-name">{skill.name}</span>
-        <span className="nx-skill-desc">{skill.description || t('skills.noDescription')}</span>
+        <span className="nx-skill-desc">{displayDescription(skill.description) || t('skills.noDescription')}</span>
         <span className="nx-mem-meta">
           <span className="nx-badge" data-tone={state.tone}>
             {state.label}

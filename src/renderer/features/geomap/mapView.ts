@@ -19,12 +19,17 @@ export interface MapViewOptions {
   bearing?: number;
   pitch?: number;
   attribution: string;
+  /** The interface language: place labels prefer names in it (see localizeLabels). Default English. */
+  language?: LabelLanguage;
 }
+export type LabelLanguage = 'en' | 'bn';
 export interface MapViewState { center: LatLng; zoom: number; bearing: number; pitch: number }
 export interface MapShapes { areas: GeoArea[]; routes: GeoRouteLine[]; draft: LatLng[]; draftKind: 'area' | 'route' | null }
 
 export interface MapView {
   setStyle(url: string): void;
+  /** Place labels in this language from now on (also after every style change). */
+  setLanguage(lang: LabelLanguage): void;
   flyTo(center: LatLng, zoom?: number): void;
   fitBounds(bbox: [number, number, number, number]): void;
   view(): MapViewState;
@@ -54,6 +59,40 @@ function shapesGeoJson(s: MapShapes): FeatureCollection {
   ];
   if (s.draft.length >= 2) features.push({ type: 'Feature', properties: { kind: 'draft-line' }, geometry: { type: 'LineString', coordinates: line(s.draftKind === 'area' && s.draft.length >= 3 ? [...s.draft, s.draft[0]] : s.draft) } });
   return { type: 'FeatureCollection', features };
+}
+
+/** The label expression for a language: its own name first, then the name everyone has. */
+export function labelExpression(lang: LabelLanguage): unknown[] {
+  return lang === 'bn'
+    ? ['coalesce', ['get', 'name:bn'], ['get', 'name']]
+    : ['coalesce', ['get', 'name:en'], ['get', 'name:latin'], ['get', 'name']];
+}
+
+const isNameKey = (k: unknown) => typeof k === 'string' && (k === 'name' || k.startsWith('name:') || k.startsWith('name_'));
+/** Whether a text-field shows a place name ({name}, {name:latin}, ["get","name:en"], …), not a house number or ref. */
+export function showsName(field: unknown): boolean {
+  if (typeof field === 'string') return /\{name([:_][^}]*)?\}/.test(field);
+  if (!Array.isArray(field)) return false;
+  if (field[0] === 'get' && isNameKey(field[1])) return true;
+  return field.some((part) => showsName(part));
+}
+
+type LabelMap = { getStyle(): { layers?: { id: string; type?: string; layout?: Record<string, unknown> }[] } | undefined; setLayoutProperty(id: string, name: string, value: unknown): void };
+/**
+ * Every symbol layer that shows a place name shows it in the interface language where the map
+ * has one (Bangla names under an English UI otherwise). Layers that show something else stay as
+ * they are. Returns how many layers were changed.
+ */
+export function localizeLabels(map: LabelMap, lang: LabelLanguage): number {
+  let layers: { id: string; type?: string; layout?: Record<string, unknown> }[] = [];
+  try { layers = map.getStyle()?.layers || []; } catch { return 0; }
+  const expr = labelExpression(lang);
+  let n = 0;
+  for (const layer of layers) {
+    if (layer.type !== 'symbol' || !showsName(layer.layout?.['text-field'])) continue;
+    try { map.setLayoutProperty(layer.id, 'text-field', expr); n += 1; } catch { /* a layer the style no longer has */ }
+  }
+  return n;
 }
 
 export function createMapView(container: HTMLElement, o: MapViewOptions): MapView {
@@ -91,8 +130,10 @@ export function createMapView(container: HTMLElement, o: MapViewOptions): MapVie
     map.addLayer({ id: `${SOURCE}-draft-line`, type: 'line', source: SOURCE, filter: ['==', ['get', 'kind'], 'draft-line'], paint: { 'line-color': '#111', 'line-width': 2, 'line-dasharray': [2, 2] } });
     map.addLayer({ id: `${SOURCE}-draft`, type: 'circle', source: SOURCE, filter: ['==', ['get', 'kind'], 'draft'], paint: { 'circle-radius': 5, 'circle-color': '#111' } });
   };
-  // After every style change the style's own layers replace ours: add them again.
-  map.on('style.load', applyShapes);
+  let labelLang: LabelLanguage = o.language ?? 'en';
+  // After every style change the style's own layers replace ours: add them again, and the labels
+  // come back in the style's own language: set them again.
+  map.on('style.load', () => { localizeLabels(map as unknown as LabelMap, labelLang); applyShapes(); });
 
   const view = (): MapViewState => {
     const c = map.getCenter();
@@ -101,6 +142,11 @@ export function createMapView(container: HTMLElement, o: MapViewOptions): MapVie
 
   return {
     setStyle: (url) => { if (url === styleNow) return; styleNow = url; map.setStyle(url, { diff: false }); },
+    setLanguage: (lang) => {
+      if (lang === labelLang) return;
+      labelLang = lang;
+      if (map.isStyleLoaded()) localizeLabels(map as unknown as LabelMap, lang);
+    },
     flyTo: (center, zoom) => map.flyTo({ center: [center.lng, center.lat], ...(zoom === undefined ? {} : { zoom }) }),
     fitBounds: (b) => map.fitBounds([[b[0], b[1]], [b[2], b[3]]], { padding: 40, maxZoom: 16 }),
     view,

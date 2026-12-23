@@ -110,8 +110,8 @@ export function MemoryCommitments({ ipc }: { ipc: IpcClient }) {
 
   if (enabled === null) return null;
   return (
-    <Group title={t('commit.title')} hint={t('commit.hint')}>
-      <Toggle label={t('commit.toggle')} checked={enabled} disabled={save.busy} onChange={(on) => void toggle(on)} hint={t('commit.toggleHint')} />
+    <Group title={t('commit.title')} hint={t('commit.hint')} fold>
+      <Toggle label={t('commit.toggle')} checked={enabled} disabled={save.busy} onChange={(on) => void toggle(on)} hint={t('commit.toggleHint')} fold />
       <SaveStatus state={save.state} />
       {enabled && <CommitmentList ipc={ipc} />}
     </Group>

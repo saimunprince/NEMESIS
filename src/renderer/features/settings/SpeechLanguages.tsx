@@ -97,6 +97,8 @@ export function SpeechLanguagesGroup({ voice, conversationLive }: { voice: Voice
  */
 export function MeetingNotesGroup({ ipc }: { ipc: IpcClient }) {
   const save = useSaveState();
+  // Which switch saved last: its "Saved" shows right under it.
+  const [which, setWhich] = useState<keyof MeetingStatus['settings'] | null>(null);
   const [status, setStatus] = useState<MeetingStatus | null>(null);
   const [error, setError] = useState('');
 
@@ -114,6 +116,7 @@ export function MeetingNotesGroup({ ipc }: { ipc: IpcClient }) {
 
   const set = async (patch: Partial<MeetingStatus['settings']>) => {
     if (!status) return;
+    setWhich((Object.keys(patch)[0] as keyof MeetingStatus['settings']) ?? null);
     save.saving();
     const res = await setMeetingSettings(ipc, patch);
     if (res.ok) {
@@ -129,6 +132,7 @@ export function MeetingNotesGroup({ ipc }: { ipc: IpcClient }) {
       {status && (
         <>
           <Toggle label={mt('meet.set.offer')} checked={status.settings.offer} disabled={save.busy} onChange={(on) => void set({ offer: on })} />
+          {which === 'offer' && <SaveStatus state={save.state} />}
           <Toggle
             label={mt('meet.set.summary')}
             checked={status.settings.summary}
@@ -136,14 +140,16 @@ export function MeetingNotesGroup({ ipc }: { ipc: IpcClient }) {
             onChange={(on) => void set({ summary: on })}
             hint={status.brain ? mt('meet.prepBrain', { brain: brainText(status.brain) }) : mt('meet.prepNoBrain')}
           />
+          {which === 'summary' && <SaveStatus state={save.state} />}
           <Toggle label={mt('meet.set.keep')} checked={status.settings.keepAudio} disabled={save.busy} onChange={(on) => void set({ keepAudio: on })} />
+          {which === 'keepAudio' && <SaveStatus state={save.state} />}
           <p className="nx-set-hint">{route ? mt('meet.set.route', { route }) : mt('meet.set.unavailable', { why: meetingError(status.code || 'failed') })}</p>
           <button type="button" className="nx-btn nx-btn-small" disabled={!status.route} onClick={() => requestMeetingStart()}>
             {mt('meet.set.startNow')}
           </button>
         </>
       )}
-      <SaveStatus state={save.state} />
+      {(!status || which === null) && <SaveStatus state={save.state} />}
     </Group>
   );
 }

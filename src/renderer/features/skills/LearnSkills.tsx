@@ -3,7 +3,7 @@ import type { IpcClient } from '../../services/ipc';
 import type { ReviewDraft } from '../../types/ipc';
 import { Group, SaveStatus, Toggle, useSaveState } from '../settings/ui';
 import { formFromDraft } from './skillDraft';
-import type { SkillForm } from './logic';
+import { displayDescription, type SkillForm } from './logic';
 import { sx } from './installStrings';
 
 type SkillDraft = Extract<ReviewDraft, { kind: 'skill' }>;
@@ -73,7 +73,7 @@ export function LearnSkills({ ipc, onOpen }: { ipc: IpcClient; onOpen: (form: Sk
                   {state.drafts.map((d) => (
                     <li key={d.id} className="nx-skill-learn-item">
                       <p>
-                        <strong>{d.name}</strong> · {d.description}
+                        <strong>{d.name}</strong> · {displayDescription(d.description)}
                       </p>
                       <p className="nx-set-hint">{sx('sk.learn.asked', { quote: d.quote })}</p>
                       {d.outside && (

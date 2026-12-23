@@ -269,14 +269,13 @@ describe('AI keys: live status, get a key, paste, show', () => {
 
 describe('AI brain: model of a key-based brain', () => {
   it('lists the models the provider offers and saves the picked one as models.<provider>', async () => {
-    const { invoke, user } = setup('brain', { 'voice-beta:check-provider': { ok: true, models: MODELS } });
+    const { invoke } = setup('brain', { 'voice-beta:check-provider': { ok: true, models: MODELS } });
     const select = (await screen.findByLabelText(tx('brain.model.label', { name: 'Gemini' }))) as HTMLButtonElement;
     await waitFor(() => expect(select.disabled).toBe(false));
     expect(checksOf(invoke)).toEqual([{ provider: 'gemini' }]);
     expect(select.value).toBe('gemini-a');
     expect(labelsOf(select)).toContain('Gemini A · Recommended');
     pick(select, 'gemini-b');
-    await user.click(screen.getByRole('button', { name: 'Save AI brain' }));
     await waitFor(() => expect(invoke).toHaveBeenCalledWith('voice-beta:save-config', { mode: 'custom', provider: 'gemini', fallback: [], ollamaUrl: '', models: { gemini: 'gemini-b' } }));
     await waitFor(() => expect(select.value).toBe('gemini-b'));
   });
