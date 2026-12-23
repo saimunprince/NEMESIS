@@ -1334,3 +1334,21 @@ Not covered by this pass: `jarvis-voice/lean_prompt.md` and the compact work pro
 - `src/renderer/` (1): `index.html`
 - `tests/node/` (1): `preload-high-risk.test.js`
 
+
+## Update, 23 Dec 2026: clean-room rewrite of four main-process services (PROV-01 pilot; branch `worktree-agent-a3b800857bc74fb5a`)
+
+`electron/services/weather.js`, `web-search.js`, `world-feed.js` and `media-finder.js` (classed REFERENCE_MODIFIED above) were **rewritten clean-room**, in two separated stages:
+
+1. **Specification** (commit `b5a0e5a`, a separate agent): `docs/cleanroom/pilot.md` describes each module's public API, callers, observable behaviour and security rules, without describing how the old code was built, plus black-box tests that use only the public API and a fake network (`tests/node/cleanroom-weather.test.js` 20 tests, `cleanroom-web-search.test.js` 30, `cleanroom-world-feed.test.js` 27, `cleanroom-media-finder.test.js` 36). The tests passed against the old code.
+2. **Implementation** (this branch, a different agent): the four files were deleted unread (`git rm`) as the first step. The implementer never opened the old files, their git history, commit `6e16a03`, or any reference material, and worked only from the spec, the tests and the callers (`electron/main/ipc/*-handlers.js`, `media-browser.js`, `voice-beta/providers.js` and so on). Each new file carries the header "Written from docs/cleanroom/pilot.md (clean-room, 23 Dec 2026)." Structure, naming and wording are the implementer's own; the public API, wire formats (URLs, request fields, headers), user-facing messages and fixed word lists are as the spec requires.
+
+Measure: `tools/provenance/overlap.js` (same 8-word-run measure as above), now with `--files a,b` to compare given files against the same path in `6e16a03`. The implementer saw only the percentages, never the matched text. The remaining overlap is mostly what the spec fixes: endpoint URLs and query strings, request and answer field names, the exact user-facing error messages, and the YouTube/oEmbed/embed URL forms.
+
+| File | Before (at `b5a0e5a`) | After |
+| --- | ---: | ---: |
+| `electron/services/weather.js` | 100.0 % (956 of 956 words) | **6.1 %** (52 of 858) |
+| `electron/services/web-search.js` | 99.2 % (2243 of 2261) | **7.2 %** (128 of 1787) |
+| `electron/services/world-feed.js` | 99.9 % (4659 of 4664) | **2.6 %** (90 of 3501) |
+| `electron/services/media-finder.js` | 99.7 % (3571 of 3583) | **7.7 %** (246 of 3203) |
+
+All four are now ORIGINAL (clean-room). Checks: `node --test "tests/node/*.test.js"` green (3315 tests, 0 failed), `node tools/check-ipc.js` clean, renderer `tsc` clean, `vitest` for `src/renderer/features/world` green. PROV-01 stays open for the other files listed above (123 left after this pilot); the same two-stage method can be repeated for them.

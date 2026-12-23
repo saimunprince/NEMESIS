@@ -1,705 +1,611 @@
 'use strict';
-// ═══════════════════════════════════════════════════════════════
-//  Media finder — gaane / videos dhoondna (media-browser.js user ke browser mein kholta hai)
+// Written from docs/cleanroom/pilot.md (clean-room, 23 Dec 2026).
 //
-//  `play_media` tool (dono voice + chat) ka main-process wala hissa. Teen kaam:
-//
-//    1. YouTube search   results page ka `ytInitialData` parse — title, channel,
-//                        duration, views, kitna purana. Koi API key / kharcha
-//                        nahi (naapa: 5 videos ~1.2 s).
-//    2. "Up next"        watch page ki related list — gaana chalao to side mein
-//                        USI qisam ke gaane aayein, ek hi gaane ke 4 version nahi.
-//    3. Links            YouTube / TikTok / Instagram / Facebook / Vimeo /
-//                        Dailymotion ka link → us platform ka OFFICIAL embed.
-//
-//  TikTok / Instagram ki search: DuckDuckGo (`site:tiktok.com …`) — un ki apni
-//  search login maangti hai. Video download / stream nikaalna (yt-dlp waghera)
-//  jaan bujh kar NAHI: platforms ki shartein, aur bechne wali app ke liye khatra.
-//
-//  `fetchImpl` bahar se aata hai (main.js mein Electron ka `net.fetch` — system
-//  proxy maanta hai); test naqli fetch dete hain.
-// ═══════════════════════════════════════════════════════════════
+// Main-process side of `play_media`. Given words or a link it returns something playable:
+//   - words: the best YouTube match (parsed from the results page; no API key, no cost), or a
+//     short "what's new" list, or TikTok / Instagram hits found through DuckDuckGo's plain HTML
+//     page with a site: filter (their own search wants a login);
+//   - a link: the platform's own page URL and official embed URL.
+// It never downloads media or pulls out streams; that is a fixed rule (platform terms).
 
-const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/132.0.0.0 Safari/537.36';
-const YT = 'https://www.youtube.com';
-const PAGE_HEADERS = {
-  'User-Agent': UA,
-  'Accept-Language': 'en-US,en;q=0.9',
-  // EU mein YouTube pehle consent page deta hai; ye cookie seedha results deti hai.
-  Cookie: 'CONSENT=YES+1; SOCS=CAI',
-};
-
-// YouTube ke apne filter (unke UI ke URL jaise hi, do dafa encode).
-const UPLOADED_THIS_WEEK = 'EgIIAw%253D%253D';
-const UPLOADED_THIS_MONTH = 'EgIIBA%253D%253D';
-
-const SEARCH_TIMEOUT_MS = 9000;
-const RELATED_TIMEOUT_MS = 6000;
-const OEMBED_TIMEOUT_MS = 4000;
-
-/** Player mein zyada se zyada itni videos (1 chalti + baqi list / reserve). */
 const MAX_ITEMS = 10;
-
-const YT_ID = /^[\w-]{11}$/;
-
-// ── Chhote madadgar ──────────────────────────────────────────────
-
-const text = (node) => {
-  if (!node) return '';
-  if (typeof node === 'string') return node;
-  if (typeof node.simpleText === 'string') return node.simpleText;
-  if (typeof node.content === 'string') return node.content;
-  if (Array.isArray(node.runs)) return node.runs.map((r) => r?.text || '').join('');
-  return '';
+const YT = 'https://www.youtube.com';
+const PLATFORM_NAMES = {
+  dailymotion: 'Dailymotion',
+  facebook: 'Facebook',
+  instagram: 'Instagram',
+  tiktok: 'TikTok',
+  vimeo: 'Vimeo',
+  youtube: 'YouTube',
 };
 
-const clean = (s, max = 200) => String(s || '').replace(/\s+/g, ' ').trim().slice(0, max);
+// Registrable domains per platform; a host matches when equal or a subdomain.
+const HOSTS = new Map([
+  ['dai.ly', 'dailymotion'], ['dailymotion.com', 'dailymotion'],
+  ['facebook.com', 'facebook'], ['fb.watch', 'facebook'],
+  ['instagram.com', 'instagram'],
+  ['tiktok.com', 'tiktok'],
+  ['vimeo.com', 'vimeo'],
+  ['youtu.be', 'youtube'], ['youtube-nocookie.com', 'youtube'], ['youtube.com', 'youtube'],
+]);
 
-/** "1:02:03" / "4:58" → seconds. Na samjhe to 0. */
-function durationSeconds(label) {
-  const m = String(label || '').trim().match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?$/);
-  if (!m) return 0;
-  return m[3] !== undefined ? Number(m[1]) * 3600 + Number(m[2]) * 60 + Number(m[3]) : Number(m[1]) * 60 + Number(m[2]);
-}
+const DESKTOP_CHROME = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+const LANG_HEADER = 'en-US,en;q=0.9';
+const EU_CONSENT = 'CONSENT=YES+1; SOCS=CAI'; // skips the EU consent interstitial
+const MS = { search: 9000, watch: 6000, oembed: 4000 };
+const UPLOAD_FILTERS = ['EgIIAw%253D%253D', 'EgIIBA%253D%253D', '']; // this week, this month, any time
+const SHORTEST_RELATED = 45;
+const SOCIAL_MAX = 6;
+const ENOUGH_LATEST = 5;
 
-const ytThumb = (id) => `https://i.ytimg.com/vi/${id}/mqdefault.jpg`;
-const ytWatch = (id) => `${YT}/watch?v=${id}`;
-
-function ytItem(fields) {
-  const id = fields.id;
-  return {
-    key: `youtube:${id}`,
-    platform: 'youtube',
-    id,
-    title: clean(fields.title) || 'YouTube video',
-    channel: clean(fields.channel, 80),
-    duration: fields.duration || '',
-    durationSec: durationSeconds(fields.duration),
-    views: clean(fields.views, 40),
-    published: clean(fields.published, 40),
-    live: Boolean(fields.live),
-    verified: Boolean(fields.verified),
-    artist: Boolean(fields.artist),
-    thumbnail: ytThumb(id),
-    pageUrl: ytWatch(id),
-  };
-}
-
-// ── ytInitialData nikaalna ───────────────────────────────────────
-//
-// Regex se `;</script>` tak kaatna kabhi kabhi title ke andar ke `};` par toot
-// jata hai. Is liye braces gin kar poora JSON — strings aur escapes ka khayal
-// rakh kar.
-
+const VIDEO_ID = /^[\w-]{11}$/;
 const INITIAL_DATA_MARKERS = ['var ytInitialData = ', 'window["ytInitialData"] = ', 'ytInitialData = '];
 
-function extractJsonObject(src, start) {
-  if (src[start] !== '{') return null;
-  let depth = 0;
-  let inString = false;
-  let escaped = false;
-  for (let i = start; i < src.length; i += 1) {
-    const ch = src[i];
-    if (inString) {
-      if (escaped) escaped = false;
-      else if (ch === '\\') escaped = true;
-      else if (ch === '"') inString = false;
-      continue;
-    }
-    if (ch === '"') inString = true;
-    else if (ch === '{') depth += 1;
-    else if (ch === '}') {
-      depth -= 1;
-      if (depth === 0) return src.slice(start, i + 1);
+const TEXT = {
+  unsupported: 'This link is not a video link Jarvis can play (YouTube, TikTok, Instagram, Facebook, Vimeo, Dailymotion).',
+  empty: 'Tell me what to play — a song, a video, or a person or topic.',
+  noVideo: (q) => `No video found for "${q}".`,
+  noRecent: (q) => `No recent videos found about "${q}".`,
+  fallback: (name) => `${name} search gave nothing, so these are from YouTube.`,
+};
+
+// ── helpers ─────────────────────────────────────────────────────────
+
+const tidy = (v, max = 200) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
+
+function userError(code, message) {
+  return Object.assign(new Error(message), { code });
+}
+
+function durationSeconds(label) {
+  const m = /^(\d{1,2}):(\d\d)(?::(\d\d))?$/.exec(String(label ?? '').trim());
+  if (!m) return 0;
+  const nums = m.slice(1).filter((x) => x !== undefined).map(Number);
+  return nums.reduce((total, n) => total * 60 + n, 0);
+}
+
+function cp(n) {
+  if (!(n > 0 && n < 0x110000)) return '';
+  try { return String.fromCodePoint(n); } catch { return ''; }
+}
+
+const SIMPLE_ENTITIES = new Map([['amp', '&'], ['apos', "'"], ['gt', '>'], ['lt', '<'], ['nbsp', ' '], ['quot', '"']]);
+
+function decodeHtml(s) {
+  if (s === null || s === undefined) return '';
+  return String(s)
+    .replace(/&#[xX]([\da-fA-F]{1,6});/g, (_, h) => cp(Number.parseInt(h, 16)))
+    .replace(/&#(\d{1,7});/g, (_, d) => cp(Number.parseInt(d, 10)))
+    .replace(/&(amp|apos|gt|lt|nbsp|quot);/g, (_, n) => SIMPLE_ENTITIES.get(n));
+}
+
+function socialTitle(raw) {
+  const steps = [
+    [/\s*[|\-–]\s*(?:tiktok|instagram)\s*$/i, ''],
+    [/^.{0,60}?\bon (?:tiktok|instagram):\s*/i, ''],
+    [/^["“”]([\s\S]*)["“”]$/, '$1'],
+  ];
+  let text = tidy(raw, 300);
+  for (const [re, to] of steps) text = text.replace(re, to);
+  return tidy(text, 140);
+}
+
+const strippedHost = (u) => u.hostname.toLowerCase().replace(/^(?:www|m|music)\./, '');
+
+function platformOf(host) {
+  for (const [domain, platform] of HOSTS) {
+    if (host === domain || host.endsWith('.' + domain)) return platform;
+  }
+  return null;
+}
+
+// ── links ───────────────────────────────────────────────────────────
+
+const firstSegment = (u) => u.pathname.split('/').find(Boolean) || '';
+
+const EMBEDDERS = {
+  youtube(u, host) {
+    let id;
+    if (host === 'youtu.be' || host.endsWith('.youtu.be')) id = firstSegment(u);
+    else id = u.searchParams.get('v') || (/\/(?:embed|live|shorts|v)\/([\w-]{11})(?:[/?#]|$)/.exec(u.pathname) || [])[1] || '';
+    return VIDEO_ID.test(id) ? { id, pageUrl: `${YT}/watch?v=${id}`, platform: 'youtube' } : null;
+  },
+  tiktok(u) {
+    const id = (/\/(?:embed\/v2|player\/v1|video)\/(\d{8,25})(?:\/|$)/.exec(u.pathname) || [])[1];
+    if (!id) return null;
+    const player = new URL('https://www.tiktok.com/player/v1/' + id);
+    player.search = 'autoplay=1&rel=0&music_info=1&description=1';
+    return { platform: 'tiktok', id, pageUrl: 'https://www.tiktok.com' + u.pathname, embedUrl: player.href };
+  },
+  instagram(u) {
+    const hit = /^\/(p|reels?|tv)\/([\w-]{5,40})(?:\/|$)/.exec(u.pathname);
+    if (!hit) return null;
+    const base = `https://www.instagram.com/${hit[1] === 'reels' ? 'reel' : hit[1]}/${hit[2]}/`;
+    return { platform: 'instagram', id: hit[2], pageUrl: base, embedUrl: base + 'embed/' };
+  },
+  facebook(u, host) {
+    const looksLikeVideo = host === 'fb.watch' || /\/videos\/|\/watch(?:\/|$)|\/reel\/|\/share\/[rv]\//.test(u.pathname);
+    if (!looksLikeVideo) return null;
+    const v = u.searchParams.get('v');
+    const page = 'https://' + u.hostname + u.pathname + (v ? '?v=' + encodeURIComponent(v) : '');
+    const href = encodeURIComponent(page);
+    const plugin = `https://www.facebook.com/plugins/video.php?href=${href}&show_text=false&autoplay=true&width=1280`;
+    return { platform: 'facebook', id: page, pageUrl: page, embedUrl: plugin };
+  },
+  vimeo(u) {
+    const id = (/^\/(?:video\/)?(\d{5,12})(?:\/|$)/.exec(u.pathname) || [])[1];
+    return id ? { embedUrl: `https://player.vimeo.com/video/${id}?autoplay=1`, pageUrl: 'https://vimeo.com/' + id, platform: 'vimeo', id } : null;
+  },
+  dailymotion(u, host) {
+    const short = host === 'dai.ly' || host.endsWith('.dai.ly');
+    const id = short ? firstSegment(u) : (/\/video\/([A-Za-z\d]{5,12})/.exec(u.pathname) || [])[1];
+    if (!id) return null;
+    const site = 'https://www.dailymotion.com/';
+    return { embedUrl: `${site}embed/video/${id}?autoplay=1`, pageUrl: `${site}video/${id}`, id, platform: 'dailymotion' };
+  },
+};
+
+function parseLink(raw) {
+  if (raw === null || raw === undefined) return null;
+  let u;
+  try { u = new URL(String(raw).trim()); } catch { return null; }
+  if (!['http:', 'https:'].includes(u.protocol)) return null;
+  const host = strippedHost(u);
+  const platform = platformOf(host);
+  return platform ? EMBEDDERS[platform](u, host) : null;
+}
+
+function isAllowedExternal(raw) {
+  try {
+    const u = new URL(String(raw));
+    return u.protocol === 'https:' && Boolean(platformOf(strippedHost(u)));
+  } catch {
+    return false;
+  }
+}
+
+// ── reading YouTube pages ───────────────────────────────────────────
+
+/** Text of the JSON object opening at `from`, braces counted outside string literals. */
+function objectText(src, from) {
+  let level = 0;
+  let quoted = false;
+  for (let i = from; i < src.length; i += 1) {
+    const c = src[i];
+    if (quoted) {
+      if (c === '\\') i += 1;
+      else if (c === '"') quoted = false;
+    } else if (c === '"') {
+      quoted = true;
+    } else if (c === '{') {
+      level += 1;
+    } else if (c === '}' && --level === 0) {
+      return src.slice(from, i + 1);
     }
   }
   return null;
 }
 
 function parseInitialData(html) {
-  const src = String(html || '');
+  if (typeof html !== 'string') return null;
   for (const marker of INITIAL_DATA_MARKERS) {
-    const at = src.indexOf(marker);
-    if (at < 0) continue;
-    let start = at + marker.length;
-    while (src[start] === ' ') start += 1;
-    // Kabhi string ke andar JSON hota hai: ytInitialData = '{\x22…'. Wo shakl hum nahi parhte.
-    const json = extractJsonObject(src, start);
-    if (!json) continue;
+    const found = html.indexOf(marker);
+    if (found === -1) continue;
+    let at = found + marker.length;
+    while (/\s/.test(html.charAt(at))) at += 1;
+    if (html.charAt(at) !== '{') continue;
+    const json = objectText(html, at);
+    if (json === null) continue;
     try {
-      return JSON.parse(json);
-    } catch {
-      /* agla marker */
-    }
+      const obj = JSON.parse(json);
+      if (obj && typeof obj === 'object') return obj;
+    } catch { /* next marker */ }
   }
   return null;
 }
 
-// ── Videos ikatthi karna (search + related, dono shaklein) ───────
-//
-// YouTube do shaklein deta hai: purana `videoRenderer` / `compactVideoRenderer`
-// aur naya `lockupViewModel` (2025 se related list mein). Ads, Shorts,
-// playlists, channels — sab chhod diye jate hain.
+function readText(v) {
+  if (typeof v === 'string') return v;
+  if (!v || typeof v !== 'object') return '';
+  if (typeof v.simpleText === 'string') return v.simpleText;
+  if (typeof v.content === 'string') return v.content;
+  return Array.isArray(v.runs) ? v.runs.map((r) => (typeof r?.text === 'string' ? r.text : '')).join('') : '';
+}
 
-const SKIP_KEYS = /^(ad|promoted)|Ad(Slot|Layout)|Pyv|reelShelf|shortsLockup|reelItem|playlistRenderer|radioRenderer|channelRenderer|movieRenderer/i;
-
-function badgeFlags(badges) {
-  let verified = false;
-  let artist = false;
-  let live = false;
-  for (const b of Array.isArray(badges) ? badges : []) {
-    const style = String(b?.metadataBadgeRenderer?.style || '');
-    if (style.includes('VERIFIED_ARTIST')) artist = true;
-    if (style.includes('VERIFIED')) verified = true;
-    if (style.includes('LIVE')) live = true;
+function allStrings(node, bag = [], depth = 0) {
+  if (typeof node === 'string') bag.push(node);
+  else if (node && typeof node === 'object' && depth < 30) {
+    for (const v of Array.isArray(node) ? node : Object.values(node)) allStrings(v, bag, depth + 1);
   }
-  return { verified, artist, live };
+  return bag;
 }
 
-function fromVideoRenderer(v) {
-  if (!v || !YT_ID.test(String(v.videoId || ''))) return null;
-  const owner = badgeFlags(v.ownerBadges);
-  const badges = badgeFlags(v.badges);
-  const overlays = JSON.stringify(v.thumbnailOverlays || []);
-  const duration = text(v.lengthText);
-  const views = text(v.shortViewCountText) || text(v.viewCountText);
-  const live = badges.live || /"style":"LIVE"/.test(overlays) || (!duration && /watching/i.test(views));
-  return ytItem({
-    id: v.videoId,
-    title: text(v.title),
-    channel: text(v.ownerText) || text(v.longBylineText) || text(v.shortBylineText),
-    duration,
+function ytEntry(id, f) {
+  const label = tidy(f.duration, 40);
+  const flags = { artist: Boolean(f.artist), live: Boolean(f.live), verified: Boolean(f.verified) };
+  return {
+    id,
+    key: 'youtube:' + id,
+    platform: 'youtube',
+    pageUrl: `${YT}/watch?v=${id}`,
+    thumbnail: `https://i.ytimg.com/vi/${id}/mqdefault.jpg`,
+    title: tidy(f.title) || 'YouTube video',
+    channel: tidy(f.channel, 80),
+    published: tidy(f.published, 40),
+    views: tidy(f.views, 40),
+    duration: label,
+    durationSec: durationSeconds(label),
+    ...flags,
+  };
+}
+
+const stylesIn = (badges) => (Array.isArray(badges) ? badges : [])
+  .map((b) => b?.metadataBadgeRenderer?.style)
+  .filter((s) => typeof s === 'string');
+
+function fromVideoRenderer(r) {
+  const id = String(r?.videoId ?? '');
+  if (!VIDEO_ID.test(id)) return null;
+  const length = readText(r.lengthText);
+  const views = readText(r.shortViewCountText) || readText(r.viewCountText);
+  const owner = stylesIn(r.ownerBadges);
+  const overlays = Array.isArray(r.thumbnailOverlays) ? r.thumbnailOverlays : [];
+  const liveOverlay = overlays.some((o) => o && typeof o === 'object' && Object.values(o).some((v) => v?.style === 'LIVE'));
+  return ytEntry(id, {
+    title: readText(r.title),
+    channel: readText(r.ownerText) || readText(r.longBylineText) || readText(r.shortBylineText),
+    duration: length,
     views,
-    published: text(v.publishedTimeText),
-    live,
-    verified: owner.verified,
-    artist: owner.artist,
+    published: readText(r.publishedTimeText),
+    live: stylesIn(r.badges).some((s) => s.includes('LIVE')) || liveOverlay || (!tidy(length) && /watching/i.test(views)),
+    verified: owner.some((s) => s.includes('VERIFIED')),
+    artist: owner.some((s) => s.includes('VERIFIED_ARTIST')),
   });
 }
 
-function fromLockup(l) {
-  if (!l || String(l.contentType || '') !== 'LOCKUP_CONTENT_TYPE_VIDEO') return null;
-  if (!YT_ID.test(String(l.contentId || ''))) return null;
-  const meta = l.metadata?.lockupMetadataViewModel;
-  const rows = meta?.metadata?.contentMetadataViewModel?.metadataRows || [];
-  const parts = rows.map((r) => (r?.metadataParts || []).map((p) => text(p?.text)).filter(Boolean));
-  const flat = parts.flat();
-  const image = JSON.stringify(l.contentImage || {});
-  const duration = (image.match(/"text":"(\d{1,2}:\d{2}(?::\d{2})?)"/) || [])[1] || '';
-  const live = /"text":"LIVE"/.test(image) || flat.some((p) => /watching/i.test(p));
-  return ytItem({
-    id: l.contentId,
-    title: text(meta?.title),
-    channel: parts[0]?.[0] || '',
-    duration,
-    views: flat.find((p) => /views?|watching/i.test(p)) || '',
-    published: flat.find((p) => /\bago\b|streamed/i.test(p)) || '',
-    live,
-    verified: /VERIFIED/.test(JSON.stringify(meta?.metadata || {})),
+function fromLockupView(v) {
+  const id = String(v?.contentId ?? '');
+  if (v?.contentType !== 'LOCKUP_CONTENT_TYPE_VIDEO' || !VIDEO_ID.test(id)) return null;
+  const meta = v.metadata?.lockupMetadataViewModel ?? {};
+  const rows = meta.metadata?.contentMetadataViewModel?.metadataRows;
+  const table = (Array.isArray(rows) ? rows : []).map((row) => (Array.isArray(row?.metadataParts) ? row.metadataParts : []).map((p) => readText(p?.text)));
+  const flat = table.flat();
+  const pictureTexts = allStrings(v.contentImage).map((s) => s.trim());
+  let badgeText = '';
+  try { badgeText = JSON.stringify(rows) ?? ''; } catch { badgeText = ''; }
+  return ytEntry(id, {
+    title: readText(meta.title),
+    channel: table[0]?.[0] ?? '',
+    duration: pictureTexts.find((s) => /^\d{1,2}(?::\d\d){1,2}$/.test(s)) ?? '',
+    views: flat.find((p) => /\bviews?\b|watching/i.test(p)) ?? '',
+    published: flat.find((p) => /\bago\b|streamed/i.test(p)) ?? '',
+    live: pictureTexts.includes('LIVE') || flat.some((p) => /watching/i.test(p)),
+    verified: badgeText.includes('VERIFIED'),
+    artist: false,
   });
+}
+
+const BLOCKED_KEY_PARTS = ['adlayout', 'adslot', 'channelrenderer', 'movierenderer', 'playlistrenderer', 'pyv',
+  'radiorenderer', 'reelitem', 'reelshelf', 'shortslockup'];
+
+function blockedKey(name) {
+  const k = name.toLowerCase();
+  return k.startsWith('ad') || k.startsWith('promoted') || BLOCKED_KEY_PARTS.some((part) => k.includes(part));
 }
 
 function collectVideos(root, limit = 30) {
   const out = [];
-  const seen = new Set();
-  const visit = (node, depth) => {
-    if (out.length >= limit || !node || typeof node !== 'object' || depth > 60) return;
+  const ids = new Set();
+  const walk = (node, depth) => {
+    if (out.length >= limit || depth > 60 || node === null || typeof node !== 'object') return;
     if (Array.isArray(node)) {
-      for (const child of node) visit(child, depth + 1);
+      for (let i = 0; i < node.length && out.length < limit; i += 1) walk(node[i], depth + 1);
       return;
     }
-    let item = null;
-    if (node.videoRenderer) item = fromVideoRenderer(node.videoRenderer);
-    else if (node.compactVideoRenderer) item = fromVideoRenderer(node.compactVideoRenderer);
-    else if (node.lockupViewModel) item = fromLockup(node.lockupViewModel);
-    if (item || node.videoRenderer || node.compactVideoRenderer || node.lockupViewModel) {
-      if (item && !seen.has(item.id)) {
-        seen.add(item.id);
-        out.push(item);
-      }
+    const renderer = node.videoRenderer || node.compactVideoRenderer;
+    if (renderer || node.lockupViewModel) {
+      const entry = renderer ? fromVideoRenderer(renderer) : fromLockupView(node.lockupViewModel);
+      if (entry && !ids.has(entry.id)) { ids.add(entry.id); out.push(entry); }
       return;
     }
-    for (const key of Object.keys(node)) {
-      if (SKIP_KEYS.test(key)) continue;
-      visit(node[key], depth + 1);
+    for (const name of Object.keys(node)) {
+      if (out.length >= limit) return;
+      if (!blockedKey(name)) walk(node[name], depth + 1);
     }
   };
-  visit(root, 0);
+  walk(root, 0);
   return out;
 }
 
-// ── "Sahi" gaana chunna ──────────────────────────────────────────
-//
-// YouTube ki apni tarteeb zyada tar theek hoti hai — hum us ke upar sirf wo
-// cheezein neeche karte hain jo user ne nahi maangi: cover, slowed, live
-// stream, ghante bhar ki compilation. Official artist channel thora upar.
+// ── ranking ─────────────────────────────────────────────────────────
 
-const STOP_WORDS = new Set([
-  'the', 'a', 'an', 'by', 'of', 'and', 'ka', 'ki', 'ke', 'ko', 'se', 'wala', 'wali',
-  'song', 'songs', 'gaana', 'gana', 'video', 'play', 'chalao', 'please', 'mujhe', 'mere', 'liye',
-]);
-const VARIANTS = [
-  'cover', 'karaoke', 'reaction', 'slowed', 'reverb', 'lofi', 'lo fi', 'nightcore', '8d', 'instrumental',
-  'ringtone', 'status', 'remix', 'mashup', 'sped up', 'tutorial', 'piano', 'guitar', 'dance', 'shorts',
-];
-const LONG_OK = /\b(mix|playlist|jukebox|nonstop|non stop|mashup|album|podcast|episode|movie|lecture|live|compilation|hours?|ghante|naat|qawwali|bayan|dars|interview|documentary|full)\b/;
+const words = (s) => s.split(' ');
+const FILLER = new Set(words('a an and by chalao gaana gana ka ke ki ko liye mere mujhe of play please se song songs the video wala wali'));
+const ALT_VERSION = words('8d cover dance guitar instrumental karaoke lofi mashup nightcore piano reaction remix reverb ringtone shorts slowed status tutorial')
+  .concat(['lo fi', 'sped up']);
+const LONG_FORM = words('album bayan compilation dars documentary episode full ghante hour hours interview jukebox lecture live mashup mix movie naat nonstop playlist podcast qawwali')
+  .concat(['non stop']);
+const NOT_DISTINCTIVE = new Set([...FILLER, ...words('4k 8k audio best feat film for from ft full hd hits in latest lyric lyrical lyrics movie music new now '
+  + 'official on out remaster remastered that this to top version video videos visualiser visualizer with you your')]);
 
-const normalize = (s) => String(s || '')
-  .toLowerCase()
-  .normalize('NFKD')
-  .replace(/[\u0300-\u036f]/g, '')
-  .replace(/[^\p{L}\p{N}\s]/gu, ' ')
-  .replace(/\s+/g, ' ')
-  .trim();
+function fold(text) {
+  return String(text ?? '').toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+}
+
+const spaced = (s) => ' ' + s + ' ';
+const holds = (haystack, word) => haystack.includes(spaced(word));
 
 function rankForPlay(query, items) {
-  const q = normalize(query);
-  const tokens = q.split(' ').filter((t) => t.length > 1 && !STOP_WORDS.has(t));
-  const scored = items.map((item, idx) => {
-    const title = normalize(item.title);
-    const hay = `${title} ${normalize(item.channel)}`;
-    let score = 100 - idx * 5;
-    if (tokens.length) {
-      const hits = tokens.filter((t) => hay.includes(t)).length;
-      score += (hits / tokens.length) * 30;
-    }
-    if (VARIANTS.some((v) => title.includes(v) && !q.includes(v))) score -= 35;
-    if (item.live && !/\blive\b/.test(q)) score -= 60;
-    if (item.durationSec > 15 * 60 && !LONG_OK.test(q)) score -= 30;
-    if (item.durationSec > 0 && item.durationSec < 60) score -= 20;
-    if (item.artist) score += 12;
-    else if (item.verified) score += 5;
-    if (/\bofficial\b/.test(title) && !q.includes('official')) score += 6;
-    return { item, score, idx };
-  });
-  scored.sort((a, b) => b.score - a.score || a.idx - b.idx);
-  return scored.map((s) => s.item);
+  const src = Array.isArray(items) ? items : [];
+  const q = spaced(fold(query));
+  const terms = fold(query).split(' ').filter((w) => w.length > 1 && !FILLER.has(w));
+  const longWanted = LONG_FORM.some((w) => holds(q, w));
+  const scoreOf = (it, pos) => {
+    const title = spaced(fold(it?.title));
+    const hay = spaced(fold(`${it?.title ?? ''} ${it?.channel ?? ''}`));
+    const secs = Number(it?.durationSec) || 0;
+    let s = 100 - pos * 5;
+    if (terms.length) s += (terms.filter((w) => holds(hay, w)).length / terms.length) * 30;
+    if (ALT_VERSION.some((w) => holds(title, w) && !holds(q, w))) s -= 35;
+    if (it?.live && !holds(q, 'live')) s -= 60;
+    if (secs > 900 && !longWanted) s -= 30;
+    if (secs > 0 && secs < 60) s -= 20;
+    s += it?.artist ? 12 : it?.verified ? 5 : 0;
+    if (holds(title, 'official') && !holds(q, 'official')) s += 6;
+    return s;
+  };
+  return src
+    .map((it, pos) => ({ it, pos, s: scoreOf(it, pos) }))
+    .sort((a, b) => b.s - a.s || a.pos - b.pos)
+    .map((r) => r.it);
 }
 
-/** "Up next" list mein se wo jo player mein achhi lagti hain. */
-function usableRelated(items, excludeIds) {
-  return items.filter((item) => !excludeIds.has(item.id) && !item.live && !(item.durationSec > 0 && item.durationSec < 45));
+function distinctive(text) {
+  return fold(text).split(' ').filter((w) => w.length > 2 && !/^\d+$/.test(w) && !NOT_DISTINCTIVE.has(w));
 }
 
-// Unwan ke wo lafz jo kisi gaane ko doosre se juda nahi karte.
-const GENERIC_WORDS = new Set([
-  ...STOP_WORDS, 'official', 'video', 'videos', 'lyrical', 'lyric', 'lyrics', 'audio', 'full', 'hd', '4k', '8k', 'new',
-  'latest', 'music', 'feat', 'ft', 'with', 'from', 'movie', 'film', 'version', 'remastered', 'remaster', 'visualiser',
-  'visualizer', 'out', 'now', 'best', 'top', 'hits', 'for', 'you', 'your', 'this', 'that', 'in', 'on', 'to',
-]);
-const keyWords = (s) => normalize(s).split(' ').filter((t) => t.length > 2 && !GENERIC_WORDS.has(t) && !/^\d+$/.test(t));
-
-/**
- * Gaane ka apna naam: unwan ka pehla hissa jo channel / artist ka naam na ho.
- *   "Kesariya - Brahmastra | Arijit"            (Sony Music India) → kesariya
- *   "Rick Astley - Never Gonna Give You Up"      (Rick Astley)      → never gonna give
- */
-function songKeyWords(title, channel) {
-  const channelWords = new Set(keyWords(channel));
-  const segments = String(title || '').split(/\s[|\-–—:]\s|[|([]/).map(keyWords).filter((words) => words.length);
-  for (const words of segments) {
-    const own = words.filter((w) => !channelWords.has(w));
-    if (own.length * 2 >= words.length && own.length) return words;
+function songCore(title, channel) {
+  const byChannel = new Set(distinctive(channel));
+  for (const part of String(title ?? '').split(/ \| | - | – | — | : |[|([]/)) {
+    const ws = distinctive(part);
+    if (ws.length === 0) continue;
+    const fresh = ws.filter((w) => !byChannel.has(w)).length;
+    if (fresh > 0 && fresh * 2 >= ws.length) return ws;
   }
   return [];
 }
 
-/**
- * Chalti video ke saath wali list, teen hisson mein (har hisse ke andar
- * YouTube ki apni tarteeb):
- *   1. milti-julti — wohi channel, ya wohi artist / film / mauzoo
- *   2. baqi — YouTube ki "Up next" (bina login) kabhi ilaqe ki trending bhi
- *      deti hai: Rick Astley ke neeche ARY ka drama, naapa hua
- *   3. usi gaane ke doosre version (lyrical, cover, slowed) — sab se aakhir.
- *      `versions`: wo IDs jo pehle se version maani jayein (gaane ki search ke
- *      baqi natije zyada tar usi gaane ke doosre upload hote hain).
- * Live stream, aur gaane ke baad ghante bhar ki compilation, bilkul nahi.
- */
 function orderRelated(seed, pool, versions = new Set()) {
-  const key = songKeyWords(seed.title, seed.channel);
-  const keySet = new Set(key);
-  const seedWords = new Set(keyWords(`${seed.title} ${seed.channel}`).filter((w) => !keySet.has(w)));
-  const seedChannel = normalize(seed.channel);
-  // Chhote gaane ke baad 14-15 minute ki "jukebox" bhi nahi (naapa: Kesariya ke
-  // neeche do aisi aayin). Lambi video (vlog, lecture) ho to koi hadd nahi.
-  const maxSec = seed.durationSec > 15 * 60 ? Infinity
-    : seed.durationSec > 0 && seed.durationSec < 10 * 60 ? Math.max(12 * 60, seed.durationSec * 3)
-      : 20 * 60;
-  const seen = new Set([seed.id]);
-  const groups = [[], [], []];
-  for (const item of pool) {
-    if (!item || seen.has(item.id)) continue;
-    seen.add(item.id);
-    if (item.live) continue;
-    if (item.durationSec > maxSec) continue;
-    const titleWords = new Set(keyWords(item.title));
-    const isVersion = versions.has(item.id) || (key.length > 0 && key.every((w) => titleWords.has(w)));
-    const sameChannel = Boolean(seedChannel) && normalize(item.channel) === seedChannel;
-    const connected = sameChannel || keyWords(`${item.title} ${item.channel}`).some((w) => seedWords.has(w));
-    groups[isVersion ? 2 : connected ? 0 : 1].push(item);
+  const sd = seed ?? {};
+  const core = songCore(sd.title, sd.channel);
+  const coreSet = new Set(core);
+  const context = new Set(distinctive(`${sd.title ?? ''} ${sd.channel ?? ''}`).filter((w) => !coreSet.has(w)));
+  const channel = fold(sd.channel);
+  const secs = Number(sd.durationSec) || 0;
+  const maxSecs = secs > 900 ? Infinity : secs > 0 && secs < 600 ? Math.max(720, secs * 3) : 1200;
+
+  const near = [];
+  const far = [];
+  const alike = [];
+  const done = new Set();
+  for (const it of Array.isArray(pool) ? pool : []) {
+    if (!it || it.id === sd.id || done.has(it.id)) continue;
+    done.add(it.id);
+    if (it.live || (Number(it.durationSec) || 0) > maxSecs) continue;
+    const titleWords = new Set(distinctive(it.title));
+    const isVersion = versions?.has(it.id) || (core.length > 0 && core.every((w) => titleWords.has(w)));
+    if (isVersion) alike.push(it);
+    else if ((channel && fold(it.channel) === channel) || distinctive(`${it.title ?? ''} ${it.channel ?? ''}`).some((w) => context.has(w))) near.push(it);
+    else far.push(it);
   }
-  return groups.flat();
+  return near.concat(far, alike);
 }
 
-/** "Kya chal raha hai": pehle khabar ki videos; LIVE stream zyada se zyada ek, teesre number par. */
 function orderLatest(items) {
-  const recorded = items.filter((i) => !i.live);
-  const live = items.filter((i) => i.live);
-  return [...recorded.slice(0, 2), ...live.slice(0, 1), ...recorded.slice(2), ...live.slice(1)];
+  const all = Array.isArray(items) ? items : [];
+  const vod = all.filter((x) => !x.live);
+  const streams = all.filter((x) => x.live);
+  return [...vod.slice(0, 2), ...streams.slice(0, 1), ...vod.slice(2), ...streams.slice(1)];
 }
 
-// ── Links ────────────────────────────────────────────────────────
+// Frames (non-YouTube) carry no stats: empty labels, zero length, every flag off.
+const NO_STATS = Object.freeze({ artist: false, live: false, verified: false, published: '', views: '', duration: '', durationSec: 0 });
 
-const PLATFORM_HOSTS = {
-  youtube: ['youtube.com', 'youtu.be', 'youtube-nocookie.com'],
-  tiktok: ['tiktok.com'],
-  instagram: ['instagram.com'],
-  facebook: ['facebook.com', 'fb.watch'],
-  vimeo: ['vimeo.com'],
-  dailymotion: ['dailymotion.com', 'dai.ly'],
-};
-
-const hostMatches = (host, domains) => domains.some((d) => host === d || host.endsWith(`.${d}`));
-
-function platformOf(host) {
-  for (const [platform, domains] of Object.entries(PLATFORM_HOSTS)) {
-    if (hostMatches(host, domains)) return platform;
-  }
-  return null;
-}
-
-/** Koi bhi link → { platform, id, pageUrl, embedUrl } ya null. */
-function parseLink(raw) {
-  let url;
-  try {
-    url = new URL(String(raw || '').trim());
-  } catch {
-    return null;
-  }
-  if (url.protocol !== 'https:' && url.protocol !== 'http:') return null;
-  const host = url.hostname.toLowerCase().replace(/^www\.|^m\.|^music\./, '');
-  const platform = platformOf(host);
-  const path = url.pathname;
-  if (platform === 'youtube') {
-    let id = '';
-    if (host === 'youtu.be') id = path.split('/')[1] || '';
-    else id = url.searchParams.get('v') || (path.match(/^\/(?:embed|shorts|live|v)\/([\w-]{11})/) || [])[1] || '';
-    if (!YT_ID.test(id)) return null;
-    return { platform, id, pageUrl: ytWatch(id) };
-  }
-  if (platform === 'tiktok') {
-    const id = (path.match(/\/video\/(\d{8,25})/) || path.match(/\/(?:embed\/v2|player\/v1)\/(\d{8,25})/) || [])[1];
-    if (!id) return null;
-    return {
-      platform, id,
-      pageUrl: `https://www.tiktok.com${path.split('?')[0]}`,
-      embedUrl: `https://www.tiktok.com/player/v1/${id}?autoplay=1&rel=0&music_info=1&description=1`,
-    };
-  }
-  if (platform === 'instagram') {
-    const m = path.match(/^\/(reel|reels|p|tv)\/([\w-]{5,40})/);
-    if (!m) return null;
-    const kind = m[1] === 'reels' ? 'reel' : m[1];
-    return {
-      platform, id: m[2],
-      pageUrl: `https://www.instagram.com/${kind}/${m[2]}/`,
-      embedUrl: `https://www.instagram.com/${kind}/${m[2]}/embed/`,
-    };
-  }
-  if (platform === 'facebook') {
-    const isVideo = /\/videos\/|\/watch\/?|\/reel\/|\/share\/[vr]\//.test(path) || host === 'fb.watch';
-    if (!isVideo) return null;
-    const pageUrl = `https://${url.hostname}${path}${url.searchParams.get('v') ? `?v=${url.searchParams.get('v')}` : ''}`;
-    return {
-      platform, id: pageUrl,
-      pageUrl,
-      embedUrl: `https://www.facebook.com/plugins/video.php?href=${encodeURIComponent(pageUrl)}&show_text=false&autoplay=true&width=1280`,
-    };
-  }
-  if (platform === 'vimeo') {
-    const id = (path.match(/\/(?:video\/)?(\d{5,12})(?:\/|$)/) || [])[1];
-    if (!id) return null;
-    return { platform, id, pageUrl: `https://vimeo.com/${id}`, embedUrl: `https://player.vimeo.com/video/${id}?autoplay=1` };
-  }
-  if (platform === 'dailymotion') {
-    const id = host === 'dai.ly' ? path.split('/')[1] : (path.match(/\/video\/([a-z0-9]{5,12})/i) || [])[1];
-    if (!id) return null;
-    return {
-      platform, id,
-      pageUrl: `https://www.dailymotion.com/video/${id}`,
-      embedUrl: `https://www.dailymotion.com/embed/video/${id}?autoplay=1`,
-    };
-  }
-  return null;
-}
-
-const PLATFORM_NAMES = {
-  youtube: 'YouTube', tiktok: 'TikTok', instagram: 'Instagram', facebook: 'Facebook', vimeo: 'Vimeo', dailymotion: 'Dailymotion',
-};
-
-const HTML_NAMED = { '&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&nbsp;': ' ', '&apos;': "'" };
-const safeChar = (code) => (code > 0 && code < 0x110000 ? String.fromCodePoint(code) : '');
-
-function decodeHtml(s) {
-  return String(s || '')
-    .replace(/&#x([0-9a-f]{1,6});/gi, (_, hex) => safeChar(parseInt(hex, 16)))
-    .replace(/&#(\d{1,7});/g, (_, dec) => safeChar(Number(dec)))
-    .replace(/&(?:amp|lt|gt|quot|nbsp|apos);/g, (m) => HTML_NAMED[m] || m);
-}
-
-/** "Arham on TikTok: caption … | TikTok" → "caption …". */
-function socialTitle(raw) {
-  const title = clean(raw, 300)
-    .replace(/\s*[|\-–]\s*(TikTok|Instagram)\s*$/i, '')
-    .replace(/^.{1,60}?\s+on\s+(TikTok|Instagram)\s*:\s*/i, '')
-    .replace(/^["“](.*)["”]$/, '$1');
-  return clean(title, 140);
-}
-
-function frameItem(link, extra = {}) {
+function embedEntry(link, extra = {}) {
   return {
-    key: `${link.platform}:${link.id}`,
-    platform: link.platform,
+    ...NO_STATS,
     id: link.id,
-    title: clean(extra.title) || `${PLATFORM_NAMES[link.platform]} video`,
-    channel: clean(extra.channel, 80),
-    duration: '',
-    durationSec: 0,
-    views: '',
-    published: '',
-    live: false,
-    verified: false,
-    artist: false,
-    thumbnail: extra.thumbnail || '',
-    pageUrl: link.pageUrl,
+    platform: link.platform,
+    key: link.platform + ':' + link.id,
     embedUrl: link.embedUrl,
+    pageUrl: link.pageUrl,
+    thumbnail: extra.thumbnail ? String(extra.thumbnail) : '',
+    title: tidy(extra.title) || PLATFORM_NAMES[link.platform] + ' video',
+    channel: tidy(extra.channel, 80),
   };
 }
 
-// ── Finder ───────────────────────────────────────────────────────
+const handleFrom = (pageUrl) => (/\/(@[^/]+)/.exec(pageUrl) || [])[1] || '';
+
+// ── finder ──────────────────────────────────────────────────────────
 
 function createMediaFinder({ fetchImpl } = {}) {
-  const doFetch = fetchImpl || globalThis.fetch;
-  if (typeof doFetch !== 'function') throw new Error('media-finder: fetch not found');
+  const http = typeof fetchImpl === 'function' ? fetchImpl : globalThis.fetch;
+  if (typeof http !== 'function') throw new Error('media finder: no fetch available');
 
-  async function getText(url, { timeoutMs = SEARCH_TIMEOUT_MS, headers = PAGE_HEADERS } = {}) {
-    const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  async function pageText(url, ms, withConsent = true) {
+    const headers = { 'Accept-Language': LANG_HEADER, 'User-Agent': DESKTOP_CHROME };
+    if (withConsent) headers.Cookie = EU_CONSENT;
+    let res;
     try {
-      const res = await doFetch(url, { headers, signal: ctrl.signal, redirect: 'follow' });
-      if (!res.ok) {
-        const err = new Error(`HTTP ${res.status}`);
-        err.status = res.status;
-        throw err;
-      }
-      return await res.text();
-    } finally {
-      clearTimeout(timer);
+      res = await http(url, { method: 'GET', redirect: 'follow', headers, signal: AbortSignal.timeout(ms) });
+    } catch (err) {
+      // A `code` marks a user-level failure for media-browser; transport errors must not carry one.
+      if (err?.code !== undefined) throw new Error(err.message || 'Network error', { cause: err });
+      throw err;
     }
+    if (res.status < 200 || res.status > 299) throw Object.assign(new Error('HTTP ' + res.status), { status: res.status });
+    return res.text();
   }
 
-  async function getJson(url, timeoutMs = OEMBED_TIMEOUT_MS) {
+  async function oembed(url) {
     try {
-      return JSON.parse(await getText(url, { timeoutMs, headers: { 'User-Agent': UA } }));
+      const res = await http(url, { method: 'GET', headers: { 'User-Agent': DESKTOP_CHROME }, signal: AbortSignal.timeout(MS.oembed) });
+      if (res.status < 200 || res.status > 299) return null;
+      const obj = JSON.parse(await res.text());
+      return obj && typeof obj === 'object' ? obj : null;
     } catch {
       return null;
     }
   }
 
-  /** YouTube search. `filter` = YouTube ka `sp` (upload date waghera). */
   async function searchYouTube(query, { filter = '', limit = 30 } = {}) {
-    const url = `${YT}/results?search_query=${encodeURIComponent(query)}&hl=en${filter ? `&sp=${filter}` : ''}`;
-    const data = parseInitialData(await getText(url));
+    const sp = filter ? `&sp=${filter}` : '';
+    const url = `${YT}/results?search_query=${encodeURIComponent(query)}&hl=en${sp}`;
+    const data = parseInitialData(await pageText(url, MS.search));
     if (!data) throw new Error('Could not understand the YouTube response');
-    const contents = data.contents?.twoColumnSearchResultsRenderer?.primaryContents || data.contents || data;
-    return collectVideos(contents, limit);
+    const root = data.contents?.twoColumnSearchResultsRenderer?.primaryContents ?? data.contents ?? data;
+    return collectVideos(root, limit).slice(0, limit);
   }
 
-  /**
-   * Watch page ki "Up next" list. `seed` (chalti video) ho to us se milti-julti
-   * pehle. Nakaam ho to khali list — player phir bhi chalta hai.
-   */
+  const searchOrNothing = (query, opts) => searchYouTube(query, opts).catch(() => []);
+
   async function related(id, { exclude = [], seed = null } = {}) {
-    if (!YT_ID.test(String(id || ''))) return [];
+    if (!VIDEO_ID.test(String(id ?? ''))) return [];
     try {
-      const html = await getText(`${ytWatch(id)}&hl=en`, { timeoutMs: RELATED_TIMEOUT_MS });
-      const data = parseInitialData(html);
-      const secondary = data?.contents?.twoColumnWatchNextResults?.secondaryResults;
-      if (!secondary) return [];
-      const list = usableRelated(collectVideos(secondary, 30), new Set([id, ...exclude]));
-      return seed ? orderRelated({ id, title: '', channel: '', durationSec: 0, ...seed }, list) : list;
+      const data = parseInitialData(await pageText(`${YT}/watch?v=${id}&hl=en`, MS.watch));
+      const side = data?.contents?.twoColumnWatchNextResults?.secondaryResults;
+      if (!side) return [];
+      const banned = new Set([id].concat(Array.isArray(exclude) ? exclude : []));
+      const list = collectVideos(side, 30)
+        .filter((v) => !banned.has(v.id) && !v.live && !(v.durationSec > 0 && v.durationSec < SHORTEST_RELATED));
+      return seed ? orderRelated({ durationSec: 0, channel: '', title: '', id, ...seed }, list) : list;
     } catch {
       return [];
     }
   }
 
-  /**
-   * Chalti video ke saath ki list: "Up next" + `extra`, milti-julti pehle.
-   * `extraAreVersions`: extra = isi gaane ki search ke baqi natije (version).
-   */
-  async function listFor(seed, extra = [], { extraAreVersions = false } = {}) {
+  async function relatedFor(seed, extras, extrasAreVersions) {
     const upNext = await related(seed.id);
-    const versions = extraAreVersions ? new Set(extra.map((item) => item.id)) : undefined;
-    return orderRelated(seed, [...upNext, ...extra], versions).slice(0, MAX_ITEMS - 1);
+    const marked = new Set(extrasAreVersions ? extras.map((x) => x.id) : []);
+    return orderRelated(seed, upNext.concat(extras), marked).slice(0, MAX_ITEMS - 1);
   }
 
-  /** Ek YouTube video ka naam/channel (link wale raaste ke liye). */
-  async function youtubeDetails(id) {
-    const info = await getJson(`${YT}/oembed?format=json&url=${encodeURIComponent(ytWatch(id))}`);
-    return ytItem({ id, title: info?.title || '', channel: info?.author_name || '' });
-  }
-
-  // TikTok ka oEmbed ab naam / tasveer nahi deta (Oct 2026 naapa) — naam search
-  // ke natije se aata hai, channel link ke `@naam` se.
-  async function frameDetails(link, extra = {}) {
-    if (link.platform === 'tiktok') {
-      const handle = (link.pageUrl.match(/\/@([\w.-]+)\//) || [])[1];
-      return frameItem(link, { title: extra.title, channel: handle ? `@${handle}` : '' });
-    }
-    if (link.platform === 'instagram') {
-      return frameItem(link, { title: extra.title, channel: extra.channel });
-    }
-    if (link.platform === 'vimeo') {
-      const info = await getJson(`https://vimeo.com/api/oembed.json?url=${encodeURIComponent(link.pageUrl)}`);
-      return frameItem(link, { title: info?.title, channel: info?.author_name, thumbnail: info?.thumbnail_url });
-    }
-    if (link.platform === 'dailymotion') {
-      return frameItem(link, { thumbnail: `https://www.dailymotion.com/thumbnail/video/${link.id}` });
-    }
-    return frameItem(link);
-  }
-
-  /** TikTok / Instagram: unki apni search login maangti hai — DuckDuckGo `site:` se links. */
   async function searchSocial(platform, query) {
     const site = platform === 'tiktok' ? 'tiktok.com' : 'instagram.com/reel';
-    const html = await getText(`https://html.duckduckgo.com/html/?q=${encodeURIComponent(`site:${site} ${query}`)}`, {
-      headers: { 'User-Agent': UA, 'Accept-Language': 'en-US,en;q=0.9' },
-    });
-    const pattern = platform === 'tiktok'
-      ? /https?:\/\/(?:www\.)?tiktok\.com\/@[\w.-]+\/video\/\d+/
-      : /https?:\/\/(?:www\.)?instagram\.com\/(?:reel|p)\/[\w-]+/;
-    // Har natija: <a class="result__a" href="…uddg=<link>…">unwan</a>
+    const q = encodeURIComponent(`site:${site} ${query}`);
+    const html = await pageText(`https://html.duckduckgo.com/html/?q=${q}`, MS.search, false);
+    const wanted = platform === 'tiktok' ? /tiktok\.com\/@[\w.-]+\/video\/\d+/ : /instagram\.com\/(?:p|reel)\/[\w-]+/;
     const found = [];
-    const anchor = /<a[^>]*class="result__a"[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/g;
-    for (let m = anchor.exec(html); m; m = anchor.exec(html)) {
-      const href = decodeHtml(m[1]);
-      let target = href;
+    const ids = new Set();
+    for (const [, attrs, inner] of html.matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/gi)) {
+      if (found.length >= SOCIAL_MAX) break;
+      if (!/class\s*=\s*["'][^"']*\bresult__a\b/.test(attrs)) continue;
+      const quoted = /href\s*=\s*(?:"([^"]*)"|'([^']*)')/.exec(attrs);
+      if (!quoted) continue;
+      let target = decodeHtml(quoted[1] ?? quoted[2]);
       try {
-        target = new URL(href, 'https://duckduckgo.com').searchParams.get('uddg') || href;
-      } catch { /* jaisa hai */ }
-      const link = (target.match(pattern) || [])[0];
-      if (link) found.push({ url: link, title: socialTitle(decodeHtml(m[2].replace(/<[^>]+>/g, ''))) });
+        const hop = new URL(target, 'https://duckduckgo.com');
+        const real = hop.searchParams.get('uddg');
+        if (/(?:^|\.)duckduckgo\.com$/.test(hop.hostname) && real) target = real;
+      } catch { continue; }
+      const piece = wanted.exec(target);
+      const link = piece && parseLink('https://www.' + piece[0]);
+      if (!link || ids.has(link.id)) continue;
+      ids.add(link.id);
+      found.push(embedEntry(link, {
+        title: socialTitle(decodeHtml(inner.replace(/<[^>]*>/g, ''))),
+        channel: platform === 'tiktok' ? handleFrom(link.pageUrl) : '',
+      }));
     }
-    const unique = [];
-    const seen = new Set();
-    for (const { url, title } of found) {
-      const link = parseLink(url);
-      if (!link || seen.has(link.id)) continue;
-      seen.add(link.id);
-      unique.push(await frameDetails(link, { title }));
-      if (unique.length >= 6) break;
-    }
-    return unique;
+    return found;
   }
 
-  /**
-   * Asal kaam. Jawab:
-   *   { items, mode, platform, notice?, related?: Promise<items> }
-   * `related` sirf 'play' mode mein — pehli video foran chalti hai, list baad mein aati hai.
-   */
+  async function playLink(link, query, wantRelated) {
+    if (link.platform === 'youtube') {
+      const target = encodeURIComponent(link.pageUrl);
+      const info = await oembed(`${YT}/oembed?format=json&url=${target}`);
+      const entry = ytEntry(link.id, { title: info?.title, channel: info?.author_name });
+      const out = { items: [entry], mode: 'play', platform: 'youtube' };
+      if (wantRelated) {
+        out.related = (async () => relatedFor(entry, entry.channel ? await searchOrNothing(entry.channel) : [], false))()
+          .catch(() => []);
+      }
+      return out;
+    }
+
+    const extra = {};
+    if (link.platform === 'tiktok') extra.channel = handleFrom(link.pageUrl);
+    if (link.platform === 'dailymotion') extra.thumbnail = 'https://www.dailymotion.com/thumbnail/video/' + link.id;
+    if (link.platform === 'vimeo') {
+      const target = encodeURIComponent(link.pageUrl);
+      const info = await oembed(`https://vimeo.com/api/oembed.json?url=${target}`);
+      if (info) Object.assign(extra, { title: info.title, channel: info.author_name, thumbnail: typeof info.thumbnail_url === 'string' ? info.thumbnail_url : '' });
+    }
+    const items = [embedEntry(link, extra)];
+    if (query) items.push(...rankForPlay(query, await searchOrNothing(query)).slice(0, MAX_ITEMS - 1));
+    return { items, mode: 'play', platform: link.platform };
+  }
+
+  async function latest(query) {
+    const gathered = [];
+    const ids = new Set();
+    for (const filter of UPLOAD_FILTERS) {
+      for (const v of await searchOrNothing(query, { filter })) {
+        const tooShort = v.durationSec > 0 && v.durationSec < SHORTEST_RELATED;
+        if (!tooShort && !ids.has(v.id)) { ids.add(v.id); gathered.push(v); }
+      }
+      if (gathered.length >= ENOUGH_LATEST) break;
+    }
+    if (gathered.length === 0) throw userError('NOT_FOUND', TEXT.noRecent(query));
+    return { items: orderLatest(gathered).slice(0, MAX_ITEMS), mode: 'latest', platform: 'youtube' };
+  }
+
   async function find(request = {}) {
-    const query = clean(request.query, 200);
-    const mode = request.mode === 'latest' ? 'latest' : 'play';
-    const platform = ['tiktok', 'instagram'].includes(request.platform) ? request.platform : 'youtube';
-    // `related: false` = sirf chalne wali video chahiye, saath ki list nahi (kam requests).
-    const wantRelated = request.related !== false;
+    const ask = request ?? {};
+    const query = tidy(ask.query, 200);
+    const mode = ask.mode === 'latest' ? 'latest' : 'play';
+    const platform = ['instagram', 'tiktok'].includes(ask.platform) ? ask.platform : 'youtube';
+    const wantRelated = ask.related !== false;
 
-    // 1. Link diya hai — wohi chalao.
-    if (request.url) {
-      const link = parseLink(request.url);
-      if (!link) {
-        const err = new Error('This link is not a video link Jarvis can play (YouTube, TikTok, Instagram, Facebook, Vimeo, Dailymotion).');
-        err.code = 'UNSUPPORTED_LINK';
-        throw err;
-      }
-      if (link.platform === 'youtube') {
-        const first = await youtubeDetails(link.id);
-        if (!wantRelated) return { items: [first], mode: 'play', platform: 'youtube' };
-        // Sirf "Up next" kabhi ilaqe ki trending deti hai — usi channel / artist ki
-        // videos saath mila kar milti-julti pehle.
-        const extra = first.channel ? searchYouTube(first.channel).catch(() => []) : Promise.resolve([]);
-        const list = extra.then((more) => listFor(first, more));
-        return { items: [first], mode: 'play', platform: 'youtube', related: list };
-      }
-      const first = await frameDetails(link);
-      const rest = query ? rankForPlay(query, await searchYouTube(query).catch(() => [])).slice(0, MAX_ITEMS - 1) : [];
-      return { items: [first, ...rest], mode: 'play', platform: link.platform };
+    if (ask.url) {
+      const link = parseLink(ask.url);
+      if (!link) throw userError('UNSUPPORTED_LINK', TEXT.unsupported);
+      return playLink(link, query, wantRelated);
     }
+    if (!query) throw userError('EMPTY_QUERY', TEXT.empty);
 
-    if (!query) {
-      const err = new Error('Tell me what to play — a song, a video, or a person or topic.');
-      err.code = 'EMPTY_QUERY';
-      throw err;
-    }
-
-    // 2. TikTok / Instagram khaas taur par maanga.
     if (platform !== 'youtube') {
-      const social = await searchSocial(platform, query).catch(() => []);
-      if (social.length) return { items: social.slice(0, MAX_ITEMS), mode, platform };
-      // Wahan kuch na mila — khaali haath lautne se behtar YouTube.
-      const fallback = await find({ query, mode, related: request.related });
-      return { ...fallback, notice: `${PLATFORM_NAMES[platform]} search gave nothing, so these are from YouTube.` };
+      const hits = await searchSocial(platform, query).catch(() => []);
+      if (hits.length > 0) return { items: hits.slice(0, MAX_ITEMS), mode, platform };
+      const yt = await find({ query, mode, related: ask.related });
+      return { ...yt, notice: TEXT.fallback(PLATFORM_NAMES[platform]) };
     }
+    if (mode === 'latest') return latest(query);
 
-    // 3. "Kya chal raha hai" — is hafte ki videos (kam milein to is mahine, phir koi bhi).
-    if (mode === 'latest') {
-      let items = [];
-      for (const filter of [UPLOADED_THIS_WEEK, UPLOADED_THIS_MONTH, '']) {
-        const found = (await searchYouTube(query, { filter }).catch(() => []))
-          .filter((item) => !(item.durationSec > 0 && item.durationSec < 45));
-        const seen = new Set(items.map((i) => i.id));
-        items = items.concat(found.filter((i) => !seen.has(i.id)));
-        if (items.length >= 5) break;
-      }
-      if (!items.length) throw Object.assign(new Error(`No recent videos found about "${query}".`), { code: 'NOT_FOUND' });
-      return { items: orderLatest(items).slice(0, MAX_ITEMS), mode, platform };
-    }
-
-    // 4. Gaana / video — sab se sahi wala; list us ki "Up next" + search ke baqi natije.
     const results = await searchYouTube(query);
-    if (!results.length) throw Object.assign(new Error(`No video found for "${query}".`), { code: 'NOT_FOUND' });
-    const ranked = rankForPlay(query, results);
-    const best = ranked[0];
-    if (!wantRelated) return { items: [best], mode, platform };
-    return { items: [best], mode, platform, related: listFor(best, ranked.slice(1), { extraAreVersions: true }) };
+    if (results.length === 0) throw userError('NOT_FOUND', TEXT.noVideo(query));
+    const [best, ...others] = rankForPlay(query, results);
+    const out = { items: [best], mode, platform };
+    if (wantRelated) out.related = relatedFor(best, others, true).catch(() => []);
+    return out;
   }
 
   return { find, related, searchYouTube, parseLink };
 }
 
-/** Player ke bahar khulne wale link (browser mein) — sirf in platforms ke. */
-function isAllowedExternal(raw) {
-  try {
-    const url = new URL(String(raw || ''));
-    if (url.protocol !== 'https:') return false;
-    return Boolean(platformOf(url.hostname.toLowerCase().replace(/^www\.|^m\.|^music\./, '')));
-  } catch {
-    return false;
-  }
-}
-
 module.exports = {
-  createMediaFinder,
-  parseInitialData,
-  collectVideos,
-  rankForPlay,
-  orderRelated,
-  orderLatest,
-  socialTitle,
-  decodeHtml,
-  parseLink,
-  durationSeconds,
-  isAllowedExternal,
   MAX_ITEMS,
   PLATFORM_NAMES,
+  collectVideos,
+  createMediaFinder,
+  decodeHtml,
+  durationSeconds,
+  isAllowedExternal,
+  orderLatest,
+  orderRelated,
+  parseInitialData,
+  parseLink,
+  rankForPlay,
+  socialTitle,
 };

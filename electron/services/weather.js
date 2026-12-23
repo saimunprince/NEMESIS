@@ -1,179 +1,198 @@
 'use strict';
-
-// Mausam — MET Norway (api.met.no) ka Locationforecast 2.0 "compact".
+// Written from docs/cleanroom/pilot.md (clean-room, 23 Dec 2026).
 //
-// Kyun ye: muft, koi key nahi, aur commercial use jaiz (CC BY 4.0 / NLOD —
-// card par "Weather: MET Norway" likhna zaroori). Shartein jo yahan poori hoti
-// hain:
-//   - apni pehchan wala User-Agent (app + website)
-//   - cache: `Expires` tak dobara nahi poochhte; phir `If-Modified-Since`
-//   - coordinates 4 decimal se zyada nahi — hum 2 bhejte hain (~1 km, shehar
-//     ki satah; ghar ka pata kabhi nahi)
-//
-// Renderer ko poora JSON nahi jata — sirf agle ~36 nuqte, chhoti shakl mein
-// (src/lib/mind/weather.ts ka MetPoint).
+// City-level hourly forecast from the Norwegian Meteorological Institute's public API.
+// Their terms: say who is calling, do not call again before the Expires time, revalidate with
+// the previous Last-Modified, and keep coordinates short. This module keeps all four.
 
-const ENDPOINT = 'https://api.met.no/weatherapi/locationforecast/2.0/compact';
+const MET_ORIGIN = 'https://api.met.no';
+const ENDPOINT = `${MET_ORIGIN}/weatherapi/locationforecast/2.0/compact`;
 const USER_AGENT = 'JarvisAI/3 (+https://jarvis.local)';
-const TIMEOUT_MS = 15_000;
-const MIN_TTL_MS = 10 * 60_000;
-const DEFAULT_TTL_MS = 30 * 60_000;
-const MAX_TTL_MS = 3 * 60 * 60_000;
-/** Nakaami ke baad itni der dobara koshish nahi (MET par bojh nahi). */
-const FAIL_BACKOFF_MS = 5 * 60_000;
-/** 403 / 429 = MET ne roka — zyada der ruko. */
-const BLOCKED_BACKOFF_MS = 30 * 60_000;
-const MAX_POINTS = 36;
-const MAX_PLACES = 8;
 
-const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
-const round2 = (n) => Math.round(n * 100) / 100;
-const errorText = (err) => String((err && err.message) || err || 'unknown error').slice(0, 160);
+const MIN = 60000;
+const LIMITS = Object.freeze({
+  requestMs: 15000,
+  lifetimeDefault: 30 * MIN,
+  lifetimeFloor: 10 * MIN,
+  lifetimeCeiling: 180 * MIN,
+  pauseShort: 5 * MIN,
+  pauseLong: 30 * MIN,
+  points: 36,
+  places: 8,
+  symbolChars: 40,
+  errorChars: 160,
+});
 
-/** lat/lon theek hon to 2 decimal par, warna null. */
+// Output field -> name inside MET's `instant.details` block (temperature is handled apart).
+const INSTANT_FIELDS = [
+  ['rh', 'relative_humidity'],
+  ['wind', 'wind_speed'],
+  ['dir', 'wind_from_direction'],
+  ['cloud', 'cloud_area_fraction'],
+];
+
+const num = (x) => ((typeof x === 'number' && Number.isFinite(x)) ? x : null);
+
+/** Rounded { lat, lon } (2 decimals) or null when either is unusable or out of range. */
 function cleanCoords(lat, lon) {
-  const la = Number(lat);
-  const lo = Number(lon);
-  if (!Number.isFinite(la) || !Number.isFinite(lo)) return null;
-  if (la < -90 || la > 90 || lo < -180 || lo > 180) return null;
-  return { lat: round2(la), lon: round2(lo) };
+  const pair = [Number(lat), Number(lon)];
+  if (!pair.every(Number.isFinite)) return null;
+  const [y, x] = pair;
+  if (Math.abs(y) > 90 || Math.abs(x) > 180) return null;
+  return { lat: Math.round(y * 100) / 100, lon: Math.round(x * 100) / 100 };
 }
 
-/** MET ka JSON → { updatedAt, series: MetPoint[] }. Kachra = null. */
+function pointFrom(row) {
+  const when = Date.parse(row?.time);
+  const now = row?.data?.instant?.details;
+  if (!Number.isFinite(when) || !now) return null;
+  const temp = num(now.air_temperature);
+  if (temp === null) return null;
+
+  const oneHour = row.data.next_1_hours;
+  const sixHours = row.data.next_6_hours;
+  const point = { t: when, temp };
+  for (const [out, src] of INSTANT_FIELDS) point[out] = num(now[src]);
+  const symbol = oneHour?.summary?.symbol_code ?? sixHours?.summary?.symbol_code ?? '';
+  point.sym = String(symbol).slice(0, LIMITS.symbolChars);
+  point.p1 = num(oneHour?.details?.precipitation_amount);
+  point.p6 = num(sixHours?.details?.precipitation_amount);
+  return point;
+}
+
+/** MET body -> { updatedAt, series } with at most 36 points, or null when nothing is usable. */
 function shapeForecast(json) {
-  const props = json && json.properties;
-  const list = props && Array.isArray(props.timeseries) ? props.timeseries : null;
-  if (!list) return null;
+  const rows = json?.properties?.timeseries;
+  if (!Array.isArray(rows)) return null;
   const series = [];
-  for (const entry of list) {
-    if (series.length >= MAX_POINTS) break;
-    const t = Date.parse(entry && entry.time);
-    const data = entry && entry.data;
-    const d = data && data.instant && data.instant.details;
-    if (!Number.isFinite(t) || !d) continue;
-    const temp = num(d.air_temperature);
-    if (temp === null) continue;
-    const n1 = data.next_1_hours || null;
-    const n6 = data.next_6_hours || null;
-    const sym = (n1 && n1.summary && n1.summary.symbol_code) || (n6 && n6.summary && n6.summary.symbol_code) || '';
-    series.push({
-      t,
-      temp,
-      rh: num(d.relative_humidity),
-      wind: num(d.wind_speed),
-      dir: num(d.wind_from_direction),
-      cloud: num(d.cloud_area_fraction),
-      sym: String(sym).slice(0, 40),
-      p1: n1 && n1.details ? num(n1.details.precipitation_amount) : null,
-      p6: n6 && n6.details ? num(n6.details.precipitation_amount) : null,
-    });
+  for (let i = 0; i < rows.length && series.length < LIMITS.points; i += 1) {
+    const p = pointFrom(rows[i]);
+    if (p) series.push(p);
   }
   if (!series.length) return null;
-  const updatedAt = Date.parse(props.meta && props.meta.updated_at);
-  return { updatedAt: Number.isFinite(updatedAt) ? updatedAt : null, series };
+  const stamp = Date.parse(json.properties.meta?.updated_at);
+  return { updatedAt: Number.isFinite(stamp) ? stamp : null, series };
 }
 
-/** `Expires` header se cache ki umar (hadd ke andar). */
-function ttlFrom(headers, now) {
-  const raw = headers && typeof headers.get === 'function' ? headers.get('expires') : null;
-  const at = raw ? Date.parse(raw) : NaN;
-  if (!Number.isFinite(at)) return DEFAULT_TTL_MS;
-  return Math.max(MIN_TTL_MS, Math.min(MAX_TTL_MS, at - now));
+function readHeader(res, name) {
+  return typeof res?.headers?.get === 'function' ? res.headers.get(name) : null;
 }
 
-/**
- * @param {object} opts
- * @param {Function} opts.fetchImpl  (url, init) => Promise<Response>
- * @param {Function} [opts.now]
- * @param {object}   [opts.logger]
- */
-function createWeather({ fetchImpl, now = () => Date.now(), logger = console } = {}) {
-  if (typeof fetchImpl !== 'function') throw new TypeError('createWeather: fetchImpl is required');
-  /** key → { data, fetchedAt, expires, lastModified, retryAt } */
-  const cache = new Map();
+// How long a fresh answer may be served from memory, from MET's Expires header.
+function freshFor(res, startedAt) {
+  const until = Date.parse(readHeader(res, 'expires') || '');
+  if (Number.isNaN(until)) return LIMITS.lifetimeDefault;
+  return Math.max(LIMITS.lifetimeFloor, Math.min(LIMITS.lifetimeCeiling, until - startedAt));
+}
+
+function classifyThrow(err) {
+  return ['TimeoutError', 'AbortError'].includes(err?.name) ? 'timeout' : 'network';
+}
+
+function createWeather({ fetchImpl, now = Date.now, logger } = {}) {
+  if (typeof fetchImpl !== 'function') throw new TypeError('weather: a fetch function is required');
+
+  const book = new Map(); // "lat,lon" -> place record; insertion order is write order
   const inflight = new Map();
 
-  const answer = (entry, extra) => ({
+  function note(text) {
+    try { logger?.warn?.(text); } catch { /* logging is best effort */ }
+  }
+
+  function store(key, rec) {
+    book.delete(key);
+    book.set(key, rec);
+    if (book.size > LIMITS.places) book.delete(book.keys().next().value);
+    return rec;
+  }
+
+  const answer = (rec, extra) => ({
     ok: true,
-    updatedAt: entry.data.updatedAt,
-    fetchedAt: entry.fetchedAt,
-    expires: entry.expires,
-    series: entry.data.series,
+    updatedAt: rec.forecast.updatedAt,
+    fetchedAt: rec.fetchedAt,
+    expires: rec.expires,
+    series: rec.forecast.series,
     ...extra,
   });
 
-  function remember(key, entry) {
-    cache.delete(key);
-    cache.set(key, entry);
-    while (cache.size > MAX_PLACES) cache.delete(cache.keys().next().value);
-  }
+  async function revalidate(key, where) {
+    const prior = book.get(key);
+    const startedAt = now();
 
-  async function fetchFresh(key, coords, prev) {
-    const at = now();
-    const headers = { 'User-Agent': USER_AGENT, Accept: 'application/json' };
-    if (prev && prev.lastModified) headers['If-Modified-Since'] = prev.lastModified;
-    const url = `${ENDPOINT}?lat=${coords.lat}&lon=${coords.lon}`;
+    const giveUp = (reason, pauseMs) => {
+      note(`[Weather] ${reason}`);
+      const retryAt = startedAt + pauseMs;
+      if (prior?.forecast) {
+        store(key, { ...prior, retryAt });
+        return answer(prior, { stale: true, error: reason });
+      }
+      store(key, { forecast: null, fetchedAt: 0, expires: 0, lastModified: '', retryAt });
+      return { ok: false, error: reason, retryAt };
+    };
+
+    const ask = new URL(ENDPOINT);
+    ask.searchParams.set('lat', String(where.lat));
+    ask.searchParams.set('lon', String(where.lon));
+    const headers = { Accept: 'application/json', 'User-Agent': USER_AGENT };
+    if (prior?.lastModified) headers['If-Modified-Since'] = prior.lastModified;
+
     let res;
     try {
-      res = await fetchImpl(url, { headers, signal: AbortSignal.timeout(TIMEOUT_MS) });
+      res = await fetchImpl(ask.toString(), { method: 'GET', headers, signal: AbortSignal.timeout(LIMITS.requestMs) });
     } catch (err) {
-      return fail(key, prev, at, FAIL_BACKOFF_MS, err.name === 'TimeoutError' || err.name === 'AbortError' ? 'timeout' : 'network');
+      return giveUp(classifyThrow(err), LIMITS.pauseShort);
     }
-    if (res.status === 304 && prev && prev.data) {
-      const entry = { ...prev, expires: at + ttlFrom(res.headers, at), retryAt: 0 };
-      remember(key, entry);
-      return answer(entry, { cached: false });
-    }
-    if (res.status === 403 || res.status === 429) return fail(key, prev, at, BLOCKED_BACKOFF_MS, `http_${res.status}`);
-    if (!res.ok) return fail(key, prev, at, FAIL_BACKOFF_MS, `http_${res.status}`);
-    let data = null;
-    try {
-      data = shapeForecast(await res.json());
-    } catch {
-      data = null;
-    }
-    if (!data) return fail(key, prev, at, FAIL_BACKOFF_MS, 'bad_data');
-    const entry = {
-      data,
-      fetchedAt: at,
-      expires: at + ttlFrom(res.headers, at),
-      lastModified: (res.headers && typeof res.headers.get === 'function' && res.headers.get('last-modified')) || '',
-      retryAt: 0,
-    };
-    remember(key, entry);
-    return answer(entry, { cached: false });
-  }
 
-  /** Nakaam: purana data ho to wohi (stale), warna ghalti. Dobara koshish baad mein. */
-  function fail(key, prev, at, backoff, reason) {
-    try { logger.warn && logger.warn(`[Weather] ${reason}`); } catch { /* */ }
-    if (prev && prev.data) {
-      const entry = { ...prev, retryAt: at + backoff };
-      remember(key, entry);
-      return answer(entry, { stale: true, error: reason });
+    const code = res.status;
+    if (code === 304 && prior?.forecast) {
+      const kept = store(key, { ...prior, expires: startedAt + freshFor(res, startedAt), retryAt: 0 });
+      return answer(kept, { cached: false });
     }
-    remember(key, { data: null, fetchedAt: 0, expires: 0, lastModified: '', retryAt: at + backoff });
-    return { ok: false, error: reason, retryAt: at + backoff };
+    if (code < 200 || code > 299) {
+      return giveUp(`http_${code}`, code === 403 || code === 429 ? LIMITS.pauseLong : LIMITS.pauseShort);
+    }
+
+    let forecast;
+    try { forecast = shapeForecast(await res.json()); } catch { forecast = null; }
+    if (!forecast) return giveUp('bad_data', LIMITS.pauseShort);
+
+    const fresh = store(key, {
+      forecast,
+      fetchedAt: startedAt,
+      expires: startedAt + freshFor(res, startedAt),
+      lastModified: String(readHeader(res, 'last-modified') || ''),
+      retryAt: 0,
+    });
+    return answer(fresh, { cached: false });
   }
 
   async function get(lat, lon) {
-    const coords = cleanCoords(lat, lon);
-    if (!coords) return { ok: false, error: 'bad_coords' };
-    const key = `${coords.lat},${coords.lon}`;
-    const prev = cache.get(key) || null;
+    const where = cleanCoords(lat, lon);
+    if (!where) return { ok: false, error: 'bad_coords' };
+    const key = `${where.lat},${where.lon}`;
     const at = now();
-    if (prev && prev.data && prev.expires > at) return answer(prev, { cached: true });
-    if (prev && prev.retryAt > at) {
-      return prev.data ? answer(prev, { stale: true }) : { ok: false, error: 'retry_later', retryAt: prev.retryAt };
+    const rec = book.get(key);
+    if (rec?.forecast && rec.expires > at) return answer(rec, { cached: true });
+    if (rec && rec.retryAt > at) {
+      return rec.forecast ? answer(rec, { stale: true }) : { ok: false, error: 'retry_later', retryAt: rec.retryAt };
     }
-    if (inflight.has(key)) return inflight.get(key);
-    const job = fetchFresh(key, coords, prev).catch((err) => ({ ok: false, error: errorText(err) }))
-      .finally(() => inflight.delete(key));
-    inflight.set(key, job);
+    let job = inflight.get(key);
+    if (!job) {
+      job = revalidate(key, where)
+        .catch((err) => ({ ok: false, error: String(err?.message ?? err).slice(0, LIMITS.errorChars) }))
+        .finally(() => inflight.delete(key));
+      inflight.set(key, job);
+    }
     return job;
   }
 
   return { get };
 }
 
-module.exports = { createWeather, shapeForecast, cleanCoords, USER_AGENT, ENDPOINT };
+module.exports = {
+  ENDPOINT,
+  USER_AGENT,
+  cleanCoords,
+  createWeather,
+  shapeForecast,
+};
