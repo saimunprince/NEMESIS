@@ -15,6 +15,7 @@ const fs = require('fs');
 const path = require('path');
 const childProcess = require('child_process');
 const { request, notification, parseResult, answerServerRequest, isResponse, isServerRequest } = require('./protocol');
+const shellEnv = require('../../platform/shell-env');
 
 const IS_WINDOWS = process.platform === 'win32';
 const DEFAULT_TIMEOUT_MS = 30_000;
@@ -28,6 +29,9 @@ const PASS_ENV = [
   'HOME', 'HOMEDRIVE', 'HOMEPATH', 'USERNAME', 'USER', 'LOGNAME', 'APPDATA', 'LOCALAPPDATA', 'PROGRAMDATA',
   'ProgramFiles', 'ProgramFiles(x86)', 'ProgramW6432', 'CommonProgramFiles', 'NUMBER_OF_PROCESSORS',
   'PROCESSOR_ARCHITECTURE', 'OS', 'LANG', 'LC_ALL', 'TERM', 'SHELL', 'XDG_RUNTIME_DIR',
+  // EL-16: servers that open a window or talk to the session bus (Linux), and the per-user temp folder (macOS).
+  'DISPLAY', 'WAYLAND_DISPLAY', 'XAUTHORITY', 'DBUS_SESSION_BUS_ADDRESS', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME',
+  'XDG_CACHE_HOME', 'TMPDIR',
 ];
 
 // cmd.exe reads these inside an argument line: a .cmd / .bat launcher refuses arguments that hold one.
@@ -84,8 +88,14 @@ function killTree(child) {
   // Windows: the app's one process-tree kill (computer-runtime.js, the same taskkill /T /F). Elsewhere a
   // connector gets SIGTERM, then SIGKILL after 3 s, as before (DUP-04: only the Windows half is shared).
   if (IS_WINDOWS && child.pid && require('../computer-runtime').killProcessTree(child.pid)) return;
+  // EL-16: on POSIX the whole family (npx leaves its node child running when only the top dies), children first.
+  const { killTreePosix } = require('../process-tree');
+  if (!IS_WINDOWS && child.pid) { try { killTreePosix(child.pid, { signal: 'SIGTERM' }); } catch { /* gone */ } }
   try { child.kill('SIGTERM'); } catch { /* gone */ }
-  setTimeout(() => { try { if (child.exitCode === null) child.kill('SIGKILL'); } catch { /* gone */ } }, 3000).unref?.();
+  setTimeout(() => {
+    if (!IS_WINDOWS && child.pid && child.exitCode === null) { try { killTreePosix(child.pid, { signal: 'SIGKILL' }); } catch { /* gone */ } }
+    try { if (child.exitCode === null) child.kill('SIGKILL'); } catch { /* gone */ }
+  }, 3000).unref?.();
 }
 
 class StdioTransport {
@@ -102,7 +112,8 @@ class StdioTransport {
   constructor({ command, args = [], env = {}, cwd, timeoutMs = DEFAULT_TIMEOUT_MS, spawn, resolve, onExit } = {}) {
     this._command = String(command || '');
     this._args = args.map(String);
-    this._env = { ...baseEnv(), ...env };
+    // EL-16: on Linux and macOS the user's login-shell PATH comes first (a Finder-launched app has a thin PATH).
+    this._env = { ...baseEnv(shellEnv.loginEnv(process.env)), ...env };
     this._cwd = cwd || undefined;
     this._timeoutMs = timeoutMs;
     this._spawn = spawn || childProcess.spawn;

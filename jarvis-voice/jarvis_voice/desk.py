@@ -203,12 +203,14 @@ def windows_desk() -> WindowsDesk:
 
 
 def current() -> Any:
-    """The desk of this machine: Windows' own, a Linux desktop's AT-SPI, or one that knows nothing."""
+    """The desk of this machine: Windows' own, a Linux desktop's AT-SPI, a Mac's Quartz and Accessibility
+    (screen_desks.reads_desk), or one that knows nothing."""
     if hostos.on_windows():
         return windows_desk()
-    if hostos.on_linux():
-        from jarvis_voice import linux_hands
+    from jarvis_voice import screen_desks
 
-        if linux_hands.reads_supported():
-            return linux_hands.shared_desk()
-    return NO_DESK
+    try:
+        found = screen_desks.reads_desk()
+    except Exception:  # noqa: BLE001 - unknown, never an error
+        found = None
+    return found if found is not None else NO_DESK

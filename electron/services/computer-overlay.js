@@ -495,7 +495,8 @@ class ComputerOverlay {
     } else {
       const launch = this._runtime.resolveLaunch();
       const { python } = launch;
-      const script = this._runtime.resolveOverlayScript();
+      // macos-tk: the route names its own script (mac_hud.py) on the same computer runtime.
+      const script = route.kind === 'macos-tk' && route.script ? route.script : this._runtime.resolveOverlayScript();
       if (!python || !script) {
         if (!this._warned) { this._warned = true; console.warn('[Overlay] Python runtime not found — running without the overlay.'); }
         return;

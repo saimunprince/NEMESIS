@@ -423,11 +423,13 @@ def spot_samples(spotter, samples, chunk: int = 1600, keywords: str | None = Non
 
 # ── Microphone ───────────────────────────────────────────────────────────────
 #
-# PyAudio is the first choice. On Linux it has no ready-made package: it must be compiled
-# against PortAudio's headers, which a stock desktop does not have. Every Linux desktop does
-# ship a recorder that writes raw samples to a pipe (PipeWire's pw-record, PulseAudio's
-# parecord, ALSA's arecord), so that is the fallback there: same 16 kHz mono 16-bit audio,
-# nothing to compile.
+# PyAudio is the first choice where it is installed (Windows ships it). Next is `sounddevice`
+# (PY-17): its macOS and Windows wheels carry PortAudio inside, so a Mac needs no compiler and no
+# Homebrew; on Linux it loads the system's libportaudio when there is one. On Linux PyAudio has no
+# ready-made package either, and every Linux desktop ships a recorder that writes raw samples to a
+# pipe (PipeWire's pw-record, PulseAudio's parecord, ALSA's arecord), so that is the last fallback
+# there: same 16 kHz mono 16-bit audio, nothing to compile. Each is chosen by whether it really
+# imports here, not by the name of the OS.
 
 def mic_recorder_command(rate: int, which=None) -> list | None:
     """The command line of a recorder that writes raw 16-bit mono audio to stdout, or None."""
@@ -453,13 +455,79 @@ def have_pyaudio() -> bool:
         return False
 
 
+def have_sounddevice() -> bool:
+    """sounddevice imports and found PortAudio (bundled in its macOS / Windows wheels; the system's on Linux)."""
+    try:
+        import sounddevice  # noqa: F401
+        return True
+    except (ImportError, OSError):  # OSError: the module is there but no PortAudio library was found
+        return False
+
+
 def mic_problem() -> str | None:
     """Why no microphone can be opened here, or None when one can."""
-    if have_pyaudio() or mic_recorder_command(SAMPLE_RATE):
+    if have_pyaudio() or have_sounddevice() or mic_recorder_command(SAMPLE_RATE):
         return None
     if sys.platform.startswith("linux"):
         return "no microphone reader: install PyAudio, or pw-record / parecord / arecord"
-    return "pyaudio is not available"
+    return "no microphone reader: neither PyAudio nor sounddevice is installed in the wake runtime (run `node tools/setup-runtimes.js wake`)"
+
+
+# A microphone the system refuses (macOS without the Microphone permission) does not fail: it hands
+# out exact zeros. Real rooms are never digitally silent, so this many seconds of nothing but zeros is
+# said once, as a problem, instead of listening to silence forever and calling it working.
+SILENT_SECS = 3.0
+SILENT_MSG = ("MICROPHONE_SILENT: the microphone gives only digital silence. On macOS this is what a refused Microphone "
+              "permission looks like: System Settings > Privacy & Security > Microphone, switch on the app, then start it again.")
+
+
+class SilenceWatch:
+    """Says once when the first SILENT_SECS of audio are all exact zeros. Pure: feed it the raw 16-bit bytes."""
+
+    def __init__(self, rate: int, report=None):
+        self.limit = int(rate * SILENT_SECS)
+        self.seen = 0
+        self.done = False
+        self._report = report or (lambda: emit({"type": "ERROR", "msg": SILENT_MSG}))
+
+    def feed(self, data: bytes) -> None:
+        if self.done or not data:
+            return
+        if any(data):
+            self.done = True   # real sound: nothing to say, ever
+            return
+        self.seen += len(data) // 2
+        if self.seen >= self.limit:
+            self.done = True
+            self._report()
+
+
+class SoundDeviceMic:
+    """The microphone through sounddevice (PortAudio). read(n) returns n samples of 16-bit mono."""
+
+    def __init__(self, rate: int, chunk: int, module=None):
+        if module is None:
+            import sounddevice as module
+        self.rate = rate
+        self._silence = SilenceWatch(rate)
+        self._stream = module.RawInputStream(samplerate=rate, channels=1, dtype="int16", blocksize=chunk)
+        try:
+            self._stream.start()
+        except Exception:
+            self._stream.close()
+            raise
+
+    def read(self, samples: int, exception_on_overflow: bool = False) -> bytes:
+        data, _overflowed = self._stream.read(samples)
+        data = bytes(data)
+        self._silence.feed(data)
+        return data
+
+    def close(self) -> None:
+        try:
+            self._stream.stop()
+        finally:
+            self._stream.close()
 
 
 class PipeMic:
@@ -521,6 +589,12 @@ def open_mic(rate: int, chunk: int):
     """A microphone with read(samples) and close(). Raises OSError when none can be opened."""
     if have_pyaudio():
         return PyAudioMic(rate, chunk)
+    if have_sounddevice():
+        try:
+            return SoundDeviceMic(rate, chunk)
+        except Exception as err:  # PortAudio could not open the input: try the recorder pipe, else say why
+            if not mic_recorder_command(rate):
+                raise OSError(f"sounddevice could not open the microphone ({err})") from err
     command = mic_recorder_command(rate)
     if not command:
         raise OSError(mic_problem() or "no microphone reader")
@@ -631,8 +705,8 @@ def listen_for_jarvis():
             "msg": "DEPENDENCY_MISSING: 'speech_recognition' is not installed. Run: pip install SpeechRecognition"
         })
         sys.exit(1)
-    # speech_recognition's own Microphone needs PyAudio; without it (Linux) the same
-    # recorder pipe as the offline path is wrapped as an audio source.
+    # speech_recognition's own Microphone needs PyAudio; without it the same microphone as the
+    # offline path (sounddevice, or the Linux recorder pipe) is wrapped as an audio source.
     problem = mic_problem()
     if problem:
         emit({"type": "ERROR", "msg": f"DEPENDENCY_MISSING: {problem}"})
@@ -648,7 +722,7 @@ def listen_for_jarvis():
                 self.stream = None
 
             def __enter__(self):
-                self.stream = PipeMic(mic_recorder_command(SAMPLE_RATE), SAMPLE_RATE)
+                self.stream = open_mic(SAMPLE_RATE, self.CHUNK)
                 return self
 
             def __exit__(self, exc_type, exc_value, traceback):

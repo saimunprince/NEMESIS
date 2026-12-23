@@ -1,7 +1,7 @@
 {
   "bomFormat": "CycloneDX",
   "specVersion": "1.6",
-  "serialNumber": "urn:uuid:8859345d-bea6-5752-b7aa-2aa5bc5de01b",
+  "serialNumber": "urn:uuid:1f165ab7-6d3e-51d1-8705-74b6fb33d53e",
   "version": 1,
   "metadata": {
     "tools": {
@@ -27,7 +27,7 @@
       },
       {
         "name": "jarvis:source-sha256",
-        "value": "effe961593c5c1b9d763519e3382069cc96e68179e247f7c9efcd1c190bb6d8d"
+        "value": "00e7fed6e749b0bafc5179dd071a2d7e8effab286cb057b9450f5d13dc1b4663"
       },
       {
         "name": "jarvis:licences-from",
@@ -35,11 +35,11 @@
       },
       {
         "name": "jarvis:components-without-licence",
-        "value": "0"
+        "value": "5"
       },
       {
         "name": "jarvis:components-not-installed-here",
-        "value": "0"
+        "value": "5"
       },
       {
         "name": "jarvis:components-seeded",
@@ -1100,6 +1100,96 @@
     },
     {
       "type": "library",
+      "bom-ref": "pkg:pypi/pyobjc-core@13.1",
+      "name": "pyobjc-core",
+      "version": "13.1",
+      "scope": "required",
+      "purl": "pkg:pypi/pyobjc-core@13.1",
+      "properties": [
+        {
+          "name": "jarvis:marker",
+          "value": "sys_platform == 'darwin'"
+        },
+        {
+          "name": "jarvis:installed-here",
+          "value": "no"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/pyobjc-framework-applicationservices@13.1",
+      "name": "pyobjc-framework-applicationservices",
+      "version": "13.1",
+      "scope": "required",
+      "purl": "pkg:pypi/pyobjc-framework-applicationservices@13.1",
+      "properties": [
+        {
+          "name": "jarvis:marker",
+          "value": "sys_platform == 'darwin'"
+        },
+        {
+          "name": "jarvis:installed-here",
+          "value": "no"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/pyobjc-framework-cocoa@13.1",
+      "name": "pyobjc-framework-cocoa",
+      "version": "13.1",
+      "scope": "required",
+      "purl": "pkg:pypi/pyobjc-framework-cocoa@13.1",
+      "properties": [
+        {
+          "name": "jarvis:marker",
+          "value": "sys_platform == 'darwin'"
+        },
+        {
+          "name": "jarvis:installed-here",
+          "value": "no"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/pyobjc-framework-coretext@13.1",
+      "name": "pyobjc-framework-coretext",
+      "version": "13.1",
+      "scope": "required",
+      "purl": "pkg:pypi/pyobjc-framework-coretext@13.1",
+      "properties": [
+        {
+          "name": "jarvis:marker",
+          "value": "sys_platform == 'darwin'"
+        },
+        {
+          "name": "jarvis:installed-here",
+          "value": "no"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/pyobjc-framework-quartz@13.1",
+      "name": "pyobjc-framework-quartz",
+      "version": "13.1",
+      "scope": "required",
+      "purl": "pkg:pypi/pyobjc-framework-quartz@13.1",
+      "properties": [
+        {
+          "name": "jarvis:marker",
+          "value": "sys_platform == 'darwin'"
+        },
+        {
+          "name": "jarvis:installed-here",
+          "value": "no"
+        }
+      ]
+    },
+    {
+      "type": "library",
       "bom-ref": "pkg:pypi/pyopenssl@26.4.0",
       "name": "pyopenssl",
       "version": "26.4.0",
@@ -2059,6 +2149,26 @@
       "dependsOn": [
         "pkg:pypi/cffi@2.1.1"
       ]
+    },
+    {
+      "ref": "pkg:pypi/pyobjc-core@13.1",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:pypi/pyobjc-framework-applicationservices@13.1",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:pypi/pyobjc-framework-cocoa@13.1",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:pypi/pyobjc-framework-coretext@13.1",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:pypi/pyobjc-framework-quartz@13.1",
+      "dependsOn": []
     },
     {
       "ref": "pkg:pypi/pyopenssl@26.4.0",

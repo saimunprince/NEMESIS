@@ -105,6 +105,14 @@ pydantic-core==2.50.0
 pyee==13.0.1
 pyjwt==2.15.1
 pylibsrtp==1.0.0
+# The screen hands on a Mac (jarvis_voice/mac_desk.py: Quartz pictures and input, AppKit windows, Accessibility
+# controls). macOS only; imported lazily, so Windows and Linux never load them. Installed --no-deps like the rest,
+# so the whole pyobjc set the three frameworks need is listed (CoreText comes with ApplicationServices).
+pyobjc-core==13.1; sys_platform == "darwin"
+pyobjc-framework-applicationservices==13.1; sys_platform == "darwin"
+pyobjc-framework-cocoa==13.1; sys_platform == "darwin"
+pyobjc-framework-coretext==13.1; sys_platform == "darwin"
+pyobjc-framework-quartz==13.1; sys_platform == "darwin"
 pyopenssl==26.4.0
 pypdf==7.2.0  # deep research: text from PDF sources (pure Python, no deps; 2 Dec 2026)
 python-docx==1.2.0  # Word/Excel/PowerPoint output (owner approved 9 Dec 2026)

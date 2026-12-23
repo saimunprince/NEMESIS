@@ -745,6 +745,9 @@ class VoiceBetaManager {
         logPath: this.logPath,
       });
       const { env } = launch;
+      // EL-16: on Linux and macOS the brain's own shell commands find the user's tools (Homebrew, nvm,
+      // ~/.local/bin): the login-shell PATH goes first. Windows: unchanged.
+      try { const login = require('../platform/shell-env').loginEnv(env); if (login.PATH && login.PATH !== env.PATH) env.PATH = login.PATH; } catch { /* keep the app's PATH */ }
       // Where the account memory folders really are. The engine used to derive it from its own home
       // (<userData>/Memory), but the shipped profile keeps memory in <appData>/Jarvis/Memory: the same
       // folder on Windows, a different one on Linux ("Jarvis" vs "jarvis"), so the world brief refused it.

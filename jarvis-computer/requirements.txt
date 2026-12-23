@@ -6,3 +6,8 @@
 # tools/py-lock.js); tools/setup-runtimes.js installs the lock, never this file.
 numpy>=1.26,<3
 pillow>=10
+# macOS only (mac_hud.py): the Esc watch (a listen-only Quartz event tap) and keeping the HUD windows out of
+# screen pictures and off the Dock (AppKit). Windows and Linux never install or import them.
+pyobjc-core>=13.1,<14; sys_platform == "darwin"
+pyobjc-framework-cocoa>=13.1,<14; sys_platform == "darwin"
+pyobjc-framework-quartz>=13.1,<14; sys_platform == "darwin"

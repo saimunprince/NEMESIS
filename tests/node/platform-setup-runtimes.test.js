@@ -53,9 +53,13 @@ test('the macOS voice runtime: stopped on Intel and on macOS older than 14, with
 test('the wake word: PyAudio required on Windows only; the note off Windows names the real fallback (PY-17)', () => {
   assert.equal(planRuntimes({ os: 'windows', arch: 'x64' }).wake.pyaudioRequired, true);
   assert.match(planRuntimes({ os: 'linux', arch: 'x64' }).wake.pyaudioHelp, /pw-record/);
-  const mac = planRuntimes({ os: 'macos', arch: 'arm64', release: '24.0.0' }).wake.pyaudioHelp;
-  assert.match(mac, /brew install portaudio/);
-  assert.doesNotMatch(mac, /pw-record|parecord|arecord/, 'macOS has no Linux recorder to fall back on');
+  const mac = planRuntimes({ os: 'macos', arch: 'arm64', release: '24.0.0' }).wake;
+  assert.match(mac.pyaudioHelp, /sounddevice/);
+  assert.doesNotMatch(mac.pyaudioHelp, /pw-record|parecord|arecord/, 'macOS has no Linux recorder to fall back on');
+  // sounddevice off Windows (its macOS wheel carries PortAudio: no compiler, no Homebrew), never on Windows.
+  assert.match(mac.sounddevice, /^sounddevice==\d/);
+  assert.match(planRuntimes({ os: 'linux', arch: 'x64' }).wake.sounddevice, /^sounddevice==/);
+  assert.equal(planRuntimes({ os: 'windows', arch: 'x64' }).wake.sounddevice, '');
 });
 
 test('one package source per runtime: the script reads the files and lists no packages itself', () => {
@@ -67,10 +71,12 @@ test('one package source per runtime: the script reads the files and lists no pa
   assert.equal(path.relative(ROOT, VOICE_REQS).split(path.sep).join('/'), 'jarvis-voice/requirements.txt');
 });
 
-test('the HUD runtime lists the same two packages on every system', () => {
-  for (const sys of ['windows', 'linux', 'macos']) {
+test('the HUD runtime: the same two packages on every system, plus pyobjc on macOS only (mac_hud.py)', () => {
+  for (const sys of ['windows', 'linux']) {
     assert.deepEqual(linesFor(COMPUTER_REQS, sys), ['numpy>=1.26,<3', 'pillow>=10'], sys);
   }
+  assert.deepEqual(linesFor(COMPUTER_REQS, 'macos'), ['numpy>=1.26,<3', 'pillow>=10', 'pyobjc-core>=13.1,<14',
+    'pyobjc-framework-cocoa>=13.1,<14', 'pyobjc-framework-quartz>=13.1,<14']);
 });
 
 test('the voice list: exact pins everywhere, Windows-only packages carry a marker', () => {
@@ -82,5 +88,12 @@ test('the voice list: exact pins everywhere, Windows-only packages carry a marke
     assert.ok(win.includes(n), `${n} on Windows`);
     assert.ok(!lin.includes(n), `${n} not on Linux`);
   }
-  assert.equal(win.length, all.length, 'nothing is dropped on Windows');
+  const mac = linesFor(VOICE_REQS, 'macos').map((l) => l.split('==')[0]);
+  const darwinOnly = all.filter((l) => /sys_platform\s*==\s*"darwin"/.test(l)).map((l) => l.split('==')[0]);
+  assert.ok(darwinOnly.includes('pyobjc-framework-quartz') && darwinOnly.includes('pyobjc-framework-applicationservices'));
+  for (const n of darwinOnly) {
+    assert.ok(mac.includes(n), `${n} on macOS`);
+    assert.ok(!win.includes(n) && !lin.includes(n), `${n} only on macOS`);
+  }
+  assert.equal(win.length, all.length - darwinOnly.length, 'nothing else is dropped on Windows');
 });

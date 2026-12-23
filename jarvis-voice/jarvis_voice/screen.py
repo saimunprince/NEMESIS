@@ -1839,15 +1839,15 @@ class ScreenTools:
 
     @staticmethod
     def _default_finder(hands: Any, limits: Any = None) -> Any:
-        """UI Automation on Windows; AT-SPI when the hands work through a Linux desk.
+        """UI Automation on Windows; AT-SPI when the hands work through a Linux desk; Accessibility on a Mac.
 
         [screen] uia_cached (F13): the window read in one cached call; [screen] element_table (F11): short values
         of the boxes the table may show (uia.value_allowed). Both off by default."""
         desk = getattr(hands, "_desk", None)
         if desk is not None:
-            from jarvis_voice import linux_hands
+            from jarvis_voice import screen_desks
 
-            return linux_hands.LinuxFinder(desk)
+            return screen_desks.finder_for(desk)
         return uia.WindowsFinder(cached=getattr(limits, "uia_cached", False) is True,
                                  values=getattr(limits, "element_table", False) is True)
 

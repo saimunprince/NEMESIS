@@ -70,16 +70,16 @@ def _no_agent_reason(settings: Any) -> str:
 
 
 _NO_SCREEN = ("this desktop gives no way in for screen control (it works on Windows, on a Linux Wayland desktop with "
-              "screen sharing, and on a Linux X11 desktop with xdotool)")
+              "screen sharing, on a Linux X11 desktop with xdotool, and on a Mac with pyobjc in the voice runtime)")
 
 
 def _no_screen_reason() -> str:
-    """Why the screen hands are missing on this desktop: the Linux desk's own "unavailable: <reason>" when it
-    names one (linux_hands.unavailable_reason), else the general sentence."""
+    """Why the screen hands are missing on this desktop: the desk's own "unavailable: <reason>" when it names one
+    (screen_desks.unavailable_reason), else the general sentence."""
     try:
-        from jarvis_voice import linux_hands
+        from jarvis_voice import screen_desks
 
-        why = linux_hands.unavailable_reason()
+        why = screen_desks.unavailable_reason()
     except Exception:  # noqa: BLE001 - the reason is a courtesy; the capability stays off either way
         why = ""
     return f"{_NO_SCREEN}; here: {why}" if why else _NO_SCREEN
