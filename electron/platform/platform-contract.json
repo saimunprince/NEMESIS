@@ -31,7 +31,8 @@
     "shortcuts.global",
     "capture.exclude",
     "session.busy",
-    "files.localDrives"
+    "files.localDrives",
+    "permissions.os"
   ],
   "capabilityStatuses": [
     "Implemented but not manually verified",

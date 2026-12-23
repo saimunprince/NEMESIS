@@ -43,7 +43,7 @@ test('the computer import check: the two HUD packages, nothing that opens a disp
 });
 
 test('the macOS voice runtime: stopped on Intel and on macOS older than 14, with the reason (PY-05)', () => {
-  assert.match(planRuntimes({ os: 'macos', arch: 'x64', release: '24.0.0' }).voice.blocked, /Intel Mac.*onnxruntime/);
+  assert.match(planRuntimes({ os: 'macos', arch: 'x64', release: '24.0.0' }).voice.blocked, /Apple Silicon Macs only.*Intel Mac is not supported.*onnxruntime/);
   assert.match(planRuntimes({ os: 'macos', arch: 'arm64', release: '22.6.0' }).voice.blocked, /macOS 14/);
   assert.equal(planRuntimes({ os: 'macos', arch: 'arm64', release: '23.0.0' }).voice.blocked, '');
   assert.equal(planRuntimes({ os: 'linux', arch: 'x64' }).voice.blocked, '');

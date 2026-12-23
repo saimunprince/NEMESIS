@@ -8,6 +8,8 @@ export function quickReply(command: QuickCommand, result: { ok: true; name?: str
   if (!result.ok) {
     if (result.code === 'locked') return t('quick.locked');
     if (result.code === 'no_keyboard') return t('quick.noKeyboard');
+    // macOS without the Accessibility permission (electron/platform/permissions.js): refused, not pressed.
+    if (result.code === 'permission_denied') return t('quick.permissionDenied');
     // People's rules refused it (electron/services/voice-beta/identity-quick.js).
     if (result.code === 'prove_first') return t('quick.proveFirst');
     if (result.code === 'not_allowed') return t('quick.notAllowed');

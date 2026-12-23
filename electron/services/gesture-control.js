@@ -44,12 +44,16 @@ class GestureControl {
    *   loadPage: (win: BrowserWindow, query: string, label: string) => void,
    *   isLocked?: () => boolean,
    *   onSummon?: () => void,
+   *   permissionGate?: (id: string, what?: string) => (null | { errorMessage: string }),
    * }} opts
+   * `permissionGate`: electron/platform/permissions.js. On macOS the pointer and keys do nothing
+   * without the Accessibility permission, so gesture control does not start without it (EL-06).
    */
-  constructor({ userDataDir, loadPage, isLocked, onSummon }) {
+  constructor({ userDataDir, loadPage, isLocked, onSummon, permissionGate }) {
     this.prefsPath = path.join(userDataDir, PREFS_FILE);
     this.loadPage = loadPage;
     this.isLocked = isLocked || (() => false);
+    this.permissionGate = permissionGate || ((id, what) => require('../platform/permissions').permissionGate(id, what));
     this.onSummon = onSummon || (() => {});
     this.prefs = this._readPrefs();
     this.main = null;
@@ -114,6 +118,12 @@ class GestureControl {
     if (this.phase !== 'off') return this.getState();
     if (this.isLocked()) {
       this.error = 'Unlock Jarvis first.';
+      this._broadcast();
+      return this.getState();
+    }
+    const denied = this.permissionGate('accessibility', 'Gesture control');
+    if (denied) {
+      this.error = denied.errorMessage;
       this._broadcast();
       return this.getState();
     }

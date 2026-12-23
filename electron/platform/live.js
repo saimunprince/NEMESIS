@@ -27,10 +27,23 @@ function liveCapabilities() {
       packaged,
       which: (name) => which(name, { os: desc.os }),
       exists: (p) => fs.existsSync(p),
-      // The tray host, once main.js asked for it (checkTrayHost below); the other probes are not run here.
-      backends: trayHost ? { tray: trayHost } : null,
+      // The tray host, once main.js asked for it (checkTrayHost below); on macOS the permission
+      // states, read without a prompt (probes/macos.js). The other probes are not run here.
+      backends: liveBackendFacts(desc),
     }),
   };
+}
+
+/** The cheap probe answers liveCapabilities() uses: the tray host (Linux), the permission states (macOS). */
+function liveBackendFacts(desc) {
+  const out = {};
+  if (trayHost) out.tray = trayHost;
+  if (desc.os === 'macos') {
+    let systemPreferences = null;
+    try { systemPreferences = require('electron').systemPreferences || null; } catch { systemPreferences = null; }
+    out.macPermissions = require('./probes/macos').probeMacPermissions({ desc, systemPreferences });
+  }
+  return Object.keys(out).length ? out : null;
 }
 
 let trayHost = null;

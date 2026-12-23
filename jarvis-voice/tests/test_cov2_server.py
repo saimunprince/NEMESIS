@@ -879,6 +879,19 @@ class ParentWatchTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(server._parent_alive(("handle", None)))
         self.assertFalse(server._parent_alive(("pid", None)))
 
+    def test_a_parent_owned_by_another_user_is_still_alive(self) -> None:
+        # PY-25: "not allowed to signal" means the process exists; only "no such process" is gone.
+        def denied(pid: int, sig: int) -> None:
+            raise PermissionError(1, "Operation not permitted")
+
+        def missing(pid: int, sig: int) -> None:
+            raise ProcessLookupError(3, "No such process")
+
+        with mock.patch.object(server.os, "kill", denied):
+            self.assertTrue(server._parent_alive(("pid", 4242)))
+        with mock.patch.object(server.os, "kill", missing):
+            self.assertFalse(server._parent_alive(("pid", 4242)))
+
     async def test_engine_exits_when_the_app_is_gone(self) -> None:
         process = self.child()
         process.stdin.close()

@@ -1347,6 +1347,8 @@ function buildServices() {
     // The desktop's own text editor, terminal, settings ... from the installed apps: the platform
     // layer's one app catalog (electron/platform/apps.js), the same one linux-desktop.js reads.
     findApp: (name) => require('./platform/apps').findApp(name),
+    // macOS: no key press without the Accessibility permission (electron/platform/permissions.js).
+    permissionGate: (id, what) => require('./platform/permissions').permissionGate(id, what),
   });
   // Sign-in is required (owner, 9 Dec 2026): while nobody is signed in, the jobs Jarvis runs on its
   // own (routines, situation reminders, follow-ups, mail checks) wait, as they do behind Face Lock.

@@ -106,9 +106,12 @@ const ACTIONS = new Set(['key', 'open_site', 'open_app', 'lock']);
 /**
  * @param {{ os: () => string, loadRobot?: () => any, openExternal: (url: string) => Promise<void>,
  *           run?: typeof execFile, isLocked?: () => boolean,
- *           findApp?: (name: string) => ({ name: string, argv: string[] } | null) }} deps
+ *           findApp?: (name: string) => ({ name: string, argv: string[] } | null),
+ *           permissionGate?: (id: string, what?: string) => (null | { errorMessage: string }) }} deps
+ * `permissionGate` is electron/platform/permissions.js permissionGate: on macOS a key press without
+ * the Accessibility permission does nothing, so it is refused with the reason instead (EL-06).
  */
-function createQuickActions({ os, loadRobot, openExternal, run = execFile, isLocked = () => false, findApp = null }) {
+function createQuickActions({ os, loadRobot, openExternal, run = execFile, isLocked = () => false, findApp = null, permissionGate = () => null }) {
   let robot = null;
   const keyboard = () => {
     if (!robot) robot = loadRobot();
@@ -139,7 +142,7 @@ function createQuickActions({ os, loadRobot, openExternal, run = execFile, isLoc
     }
   });
 
-  /** @returns {Promise<{ ok: true, name?: string } | { ok: false, code: string }>} */
+  /** @returns {Promise<{ ok: true, name?: string } | { ok: false, code: string, message?: string }>} */
   async function runAction(input) {
     const action = input && typeof input === 'object' ? input.action : null;
     if (!ACTIONS.has(action)) return { ok: false, code: 'unknown' };
@@ -149,6 +152,8 @@ function createQuickActions({ os, loadRobot, openExternal, run = execFile, isLoc
       const key = Object.prototype.hasOwnProperty.call(KEYS, input.id) ? KEYS[input.id] : null;
       if (!key) return { ok: false, code: 'unknown' };
       const times = input.id === 'volume_up' || input.id === 'volume_down' ? (STEPS[input.amount] || STEPS.few) : 1;
+      const denied = permissionGate('accessibility', 'Pressing a key');
+      if (denied) return { ok: false, code: 'permission_denied', message: denied.errorMessage };
       try {
         const r = keyboard();
         for (let i = 0; i < times; i += 1) r.keyTap(key);

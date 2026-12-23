@@ -58,12 +58,19 @@ test('Arch job: archlinux container, builds and runs the unit suites as a normal
   for (const s of steps('arch').filter((x) => /node --test|run-py-tests|ui:test/.test(runOf(x)))) assert.match(runOf(s), /runuser -u builder/, s.name);
 });
 
-test('macOS job: build and unit tests on a macOS runner; only the unproven sidecar may be non-blocking', () => {
-  assert.match(String(ci.jobs.macos['runs-on']), /^macos-/);
-  const all = steps('macos').map(runOf).join('\n');
-  for (const part of ['node --test', 'check-ipc.js', 'pnpm ui:test', 'pnpm ui:build', 'setup-runtimes.js voice', 'run-py-tests.js voice']) assert.ok(all.includes(part), part);
-  for (const s of steps('macos')) {
-    if (s['continue-on-error'] === true) assert.match(runOf(s), /computer/, `only the computer sidecar steps may be continue-on-error (${s.name})`);
+test('macOS workflow: started by hand only, Apple Silicon runner, build and unit tests; only the unproven HUD runtime may be non-blocking', () => {
+  // MACOS_SUPPORT.md work list step 3: it must cost nothing until the owner runs it.
+  assert.strictEqual(ci.jobs.macos, undefined, 'the macOS job is not in ci.yml (it would run on every push)');
+  const mac = yaml.load(read('.github/workflows/macos.yml'));
+  // js-yaml reads the `on:` key as the boolean true.
+  const on = mac.on ?? mac[true];
+  assert.deepStrictEqual(Object.keys(on), ['workflow_dispatch']);
+  const job = mac.jobs.macos;
+  assert.strictEqual(String(job['runs-on']), 'macos-14');
+  const all = job.steps.map(runOf).join('\n');
+  for (const part of ['pnpm install --frozen-lockfile', 'node --test', 'check-ipc.js', 'tsc -p src/renderer/tsconfig.json', 'pnpm ui:test', 'pnpm ui:build', 'mac-resolve-check.js', 'setup-runtimes.js voice', 'run-py-tests.js voice']) assert.ok(all.includes(part), part);
+  for (const s of job.steps) {
+    if (s['continue-on-error'] === true) assert.match(runOf(s), /computer/, `only the computer runtime steps may be continue-on-error (${s.name})`);
   }
 });
 

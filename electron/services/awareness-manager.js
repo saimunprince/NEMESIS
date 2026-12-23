@@ -630,6 +630,9 @@ class AwarenessManager {
     if (this._focus && this._focus.own) return { ok: false, error: 'jarvis_window' };
     if (this._locked) return { ok: false, error: 'locked' };
     if (appLocked()) return { ok: false, error: 'app_locked' };
+    // macOS without Screen Recording pictures only the wallpaper: no picture, and the reason (EL-11).
+    const denied = require('../platform/permissions').permissionGate('screen', 'An Awareness screen picture');
+    if (denied) return { ok: false, error: 'permission_denied', message: denied.errorMessage };
     const sign = getLookSign();
     if (isLinux) {
       // Wayland: desktopCapturer opens a "share your screen" dialog on every call. The desktop

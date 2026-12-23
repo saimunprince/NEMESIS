@@ -139,45 +139,6 @@ jobs:
         # A failing Linux computer test fails the job.
         run: runuser -u builder -- bash -euc 'cd "$0" && xvfb-run -a node tools/run-py-tests.js computer' "$GITHUB_WORKSPACE"
 
-  macos:
-    name: macOS (Apple Silicon; build and unit tests)
-    runs-on: macos-latest
-    timeout-minutes: 50
-    steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: pnpm
-      - uses: astral-sh/setup-uv@v5
-      - name: Install (no lifecycle scripts)
-        run: pnpm install --frozen-lockfile --ignore-scripts
-      - name: Unit tests
-        run: node --test "tests/node/*.test.js"
-      - name: IPC contract
-        run: node tools/check-ipc.js
-      - name: New UI typecheck, tests and build
-        run: |
-          node node_modules/typescript/bin/tsc -p src/renderer/tsconfig.json
-          pnpm ui:test
-          pnpm ui:build
-      - name: Build the voice runtime
-        run: node tools/setup-runtimes.js voice
-      - name: Voice engine tests
-        run: node tools/run-py-tests.js voice
-      # The sidecar on macOS is Implemented, not verified (remediation M01): its first run on a Mac
-      # is this job. Reported, not blocking, until one green run has been seen; then remove the two
-      # continue-on-error lines.
-      - name: Build the computer runtime
-        id: computer_runtime
-        run: node tools/setup-runtimes.js computer
-        continue-on-error: true
-      - name: Computer sidecar tests
-        if: steps.computer_runtime.outcome == 'success'
-        run: node tools/run-py-tests.js computer
-        continue-on-error: true
-
   package:
     name: Package build check (Linux, unpacked)
     runs-on: ubuntu-latest

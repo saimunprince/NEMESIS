@@ -14,15 +14,19 @@ const SETTINGS = 'System Settings > Privacy & Security';
 
 /**
  * The onboarding text. `check` is how the state is read ('media:<type>', 'accessibility', or ''
- * when macOS gives apps no way to read it).
+ * when macOS gives apps no way to read it). `ask` is how the permissions adapter
+ * (adapters/macos/permissions.js) asks for it when the user presses Ask: 'media' (askForMediaAccess),
+ * 'accessibility' (isTrustedAccessibilityClient(true)), 'screen' (one screen listing through
+ * desktopCapturer, which is when macOS shows its prompt), or '' (macOS gives apps no way to ask).
+ * `pane` is the anchor of the System Settings page (x-apple.systempreferences URL).
  */
 const PERMISSION_GUIDE = Object.freeze([
-  { id: 'microphone', check: 'media:microphone', neededFor: 'talking to Jarvis, the wake word and meeting notes', fix: `Allow Jarvis in ${SETTINGS} > Microphone, then restart Jarvis.` },
-  { id: 'screen', check: 'media:screen', neededFor: '"look at my screen", Awareness pictures and screen control', fix: `Allow Jarvis in ${SETTINGS} > Screen & System Audio Recording, then restart Jarvis.` },
-  { id: 'accessibility', check: 'accessibility', neededFor: 'mouse and keyboard control and reading which window is in front', fix: `Allow Jarvis in ${SETTINGS} > Accessibility, then restart Jarvis.` },
-  { id: 'camera', check: 'media:camera', neededFor: 'camera tools, gesture control and Face Lock', fix: `Allow Jarvis in ${SETTINGS} > Camera, then restart Jarvis.` },
-  { id: 'automation', check: '', neededFor: 'asking System Events for the window list (osascript)', fix: `Allow Jarvis to control System Events in ${SETTINGS} > Automation when macOS asks.` },
-  { id: 'inputMonitoring', check: '', neededFor: 'a stop key that listens to the keyboard (planned, not built)', fix: `If macOS asks, allow Jarvis in ${SETTINGS} > Input Monitoring.` },
+  { id: 'microphone', check: 'media:microphone', ask: 'media', pane: 'Privacy_Microphone', neededFor: 'talking to Jarvis, the wake word and meeting notes', fix: `Allow Jarvis in ${SETTINGS} > Microphone, then restart Jarvis.` },
+  { id: 'screen', check: 'media:screen', ask: 'screen', pane: 'Privacy_ScreenCapture', neededFor: '"look at my screen", Awareness pictures and screen control', fix: `Allow Jarvis in ${SETTINGS} > Screen & System Audio Recording, then restart Jarvis.` },
+  { id: 'accessibility', check: 'accessibility', ask: 'accessibility', pane: 'Privacy_Accessibility', neededFor: 'mouse and keyboard control and reading which window is in front', fix: `Allow Jarvis in ${SETTINGS} > Accessibility, then restart Jarvis.` },
+  { id: 'camera', check: 'media:camera', ask: 'media', pane: 'Privacy_Camera', neededFor: 'camera tools, gesture control and Face Lock', fix: `Allow Jarvis in ${SETTINGS} > Camera, then restart Jarvis.` },
+  { id: 'automation', check: '', ask: '', pane: 'Privacy_Automation', neededFor: 'asking System Events for the window list (osascript)', fix: `Allow Jarvis to control System Events in ${SETTINGS} > Automation when macOS asks.` },
+  { id: 'inputMonitoring', check: '', ask: '', pane: 'Privacy_ListenEvent', neededFor: 'a stop key that listens to the keyboard (planned, not built)', fix: `If macOS asks, allow Jarvis in ${SETTINGS} > Input Monitoring.` },
 ]);
 
 const MEDIA_STATES = new Set(['not-determined', 'granted', 'denied', 'restricted', 'unknown']);
@@ -71,4 +75,4 @@ function permissionOnboardingText(result) {
   return lines;
 }
 
-module.exports = { PERMISSION_GUIDE, probeMacPermissions, permissionOnboardingText };
+module.exports = { PERMISSION_GUIDE, probeMacPermissions, permissionOnboardingText, readState };

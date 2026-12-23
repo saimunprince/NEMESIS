@@ -1,0 +1,67 @@
+name: macOS
+
+# Started by hand only (Actions > macOS > Run workflow): never on a push or a pull request, so it
+# costs nothing until the owner runs it (docs/MACOS_SUPPORT.md, work list step 3; CI-01, PY-26).
+# It is the first evidence of any kind on macOS, and it needs no Mac on a desk.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-${{ github.ref }}
+  cancel-in-progress: true
+
+# Kinds of test (docs/TESTING_STRATEGY.md): mocked and integration suites only. No permission
+# prompt, microphone, camera or screen is used here; a green run says nothing about TCC.
+
+jobs:
+  macos:
+    name: macOS (Apple Silicon, macOS 14; build and unit tests)
+    # Apple Silicon on macOS 14: the supported Mac (MACOS_SUPPORT.md section 5). The voice engine
+    # needs macOS 14 (the av and onnxruntime wheels are built for it).
+    runs-on: macos-14
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      # The version comes from package.json `packageManager` (pnpm@10.x): naming it here too makes
+      # the action stop with "Multiple versions of pnpm specified".
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - uses: astral-sh/setup-uv@v5
+      - name: Runner
+        run: |
+          sw_vers
+          uname -m
+      - name: Install (no lifecycle scripts)
+        run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Unit tests
+        run: node --test "tests/node/*.test.js"
+      - name: IPC contract
+        run: node tools/check-ipc.js
+      - name: New UI typecheck
+        run: node node_modules/typescript/bin/tsc -p src/renderer/tsconfig.json
+      - name: New UI tests
+        run: pnpm ui:test
+      - name: New UI build
+        run: pnpm ui:build
+      - name: Wheels for every pin (PY-05 resolution check)
+        run: node tools/mac-resolve-check.js
+      - name: Build the voice runtime
+        run: node tools/setup-runtimes.js voice
+      - name: Voice engine tests
+        run: node tools/run-py-tests.js voice
+      # The screen HUD runtime on macOS has no code that uses it yet (computer.hud is Pending on
+      # macOS). Reported, not blocking, until one green run has been seen.
+      - name: Build the computer runtime
+        id: computer_runtime
+        run: node tools/setup-runtimes.js computer
+        continue-on-error: true
+      - name: Computer tests
+        if: steps.computer_runtime.outcome == 'success'
+        run: node tools/run-py-tests.js computer
+        continue-on-error: true

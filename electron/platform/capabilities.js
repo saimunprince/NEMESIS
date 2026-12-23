@@ -247,6 +247,22 @@ const RULES = {
     if (desc.os === 'linux') return entry(UNSUPPORTED, 'Linux has no switch that keeps a window out of screen pictures (Electron offers none there), so Jarvis\'s own floating windows show in them.');
     return entry(PENDING, 'No way to keep a window out of screen pictures on this system.');
   },
+
+  // permissions.js with adapters/macos/permissions.js: the macOS privacy permissions read (never
+  // asked) through systemPreferences, asked for from Settings, and the gates that make a feature
+  // without its permission answer PERMISSION_DENIED. With the macPermissions probe, the ones not
+  // granted are named; without it the answer stays general.
+  'permissions.os'({ desc, backends }) {
+    if (desc.os === 'macos') {
+      const r = probed(backends, 'macPermissions');
+      const missing = (r && r.success && Array.isArray(r.result?.missing)) ? r.result.missing : null;
+      if (missing && missing.length === 0) return entry(IMPLEMENTED, 'Every macOS permission that can be read is granted (systemPreferences); Automation and Input Monitoring cannot be read by apps. Never run on a Mac.');
+      if (missing) return entry(PERMISSION, `Not granted yet: ${missing.join(', ')}. Features that need them answer "permission denied" with where to allow them (permissions.js). Never run on a Mac.`, 'Open Settings > Safety > macOS permissions, press Ask, or allow Jarvis in System Settings > Privacy & Security.');
+      return entry(IMPLEMENTED, 'Read with systemPreferences without a prompt, asked for from Settings, and checked before a screenshot or a key press (permissions.js, adapters/macos/permissions.js). Never run on a Mac.');
+    }
+    if (desc.os === 'windows' || desc.os === 'linux') return entry(UNSUPPORTED, 'This system has no per-app privacy permission for these features; Linux desktops ask through their portals instead (see the capture and input answers).');
+    return entry(PENDING, 'No permission checks for this system.');
+  },
 };
 
 /**

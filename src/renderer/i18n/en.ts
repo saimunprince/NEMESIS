@@ -993,6 +993,7 @@ export const en = {
   'quick.date': "Today is {date}.",
   'quick.locked': "Jarvis is locked. Unlock it first.",
   'quick.noKeyboard': "This PC does not let Jarvis press the media keys.",
+  'quick.permissionDenied': 'macOS has not allowed this app to press keys. Allow it in System Settings > Privacy & Security > Accessibility (or press Ask in Settings > Safety > macOS permissions), then restart the app.',
   'quick.failed': "That did not work: {name} could not be opened.",
   'quick.failedKey': "That did not work.",
   'quick.openingSite': "Opening {name} in your browser.",

@@ -20,6 +20,7 @@ const isLinux = require('../platform').current().os === 'linux';
 const linuxDesktop = require('./linux-desktop');
 const screenShots = require('./screen-shots');
 const { getLookSign } = require('./look-sign');
+const permissions = require('../platform/permissions');
 
 // Lazy-load screenshot-desktop
 let screenshot = null;
@@ -74,6 +75,9 @@ function registerDesktopHandlers() {
         // with words that say which; the "Jarvis is looking" sign on the pictured screens.
         const opts = args && typeof args === 'object' ? args : {};
         if (lockedNow()) return { success: false, code: 'LOCKED', error: screenShots.LOCKED };
+        // macOS without Screen Recording pictures only the wallpaper: say so instead (EL-13, EL-11).
+        const denied = permissions.permissionGate('screen', 'A screen picture');
+        if (denied) return { success: false, code: 'PERMISSION_DENIED', error: denied.errorMessage };
         // Plan R2: the screen area the user selected and asked about (area-select.js), by the id the question named.
         // Any `area` at all, even a malformed one, never falls back to a picture of every screen.
         if (opts.area !== undefined && opts.area !== null) return require('./area-select').takeArea(opts.area);

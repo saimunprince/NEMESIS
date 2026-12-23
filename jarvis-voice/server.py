@@ -146,6 +146,9 @@ def _parent_alive(parent: Any) -> bool:
     try:
         os.kill(value, 0)
         return True
+    except PermissionError:
+        # PY-25: the process is there, it only belongs to another user, so it may not be signalled.
+        return True
     except OSError:
         return False
 

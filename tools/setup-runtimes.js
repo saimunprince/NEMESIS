@@ -52,9 +52,9 @@ function planRuntimes({ os: osName, arch, release = '' }) {
   if (mac && arch === 'x64') {
     // PY-05: no x86_64 macOS wheel for onnxruntime 1.24.4 (and no source package), cryptography
     // 50.0.2 or loudness 0.2.0 (read from PyPI on 10 Dec 2026; the same three, and only those,
-    // in a uv 0.12.19 dry run at macOS 14 on 19 Dec 2026). The owner has not chosen between an
-    // Intel pin set and "Apple Silicon only".
-    voiceBlocked = 'The voice engine cannot be installed on an Intel Mac: onnxruntime 1.24.4, cryptography 50.0.2 and loudness 0.2.0 have no x86_64 macOS wheel (PY-05). Use an Apple Silicon Mac, or wait for an Intel pin set.';
+    // in a uv 0.12.19 dry run at macOS 14 on 19 Dec 2026; tools/mac-resolve-check.js repeats it).
+    // Owner decision (docs/MACOS_SUPPORT.md section 5): Apple Silicon only; Intel is not planned.
+    voiceBlocked = 'The voice engine runs on Apple Silicon Macs only (macOS 14 or newer); an Intel Mac is not supported: onnxruntime 1.24.4, cryptography 50.0.2 and loudness 0.2.0 have no x86_64 macOS wheel (PY-05).';
   } else if (mac && arch === 'arm64') {
     const major = Number(String(release).split('.')[0]) || 0;
     // uv 0.12.19 dry run, 19 Dec 2026: every pin resolves for aarch64-apple-darwin at macOS 14;

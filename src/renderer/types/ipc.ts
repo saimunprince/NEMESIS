@@ -42,6 +42,36 @@ export interface PlatformCapabilities {
   capabilities: Record<string, CapabilityAnswer>;
 }
 
+/** One system privacy permission (electron/platform/permissions.js; macOS only). */
+export type OsPermissionId = 'microphone' | 'screen' | 'accessibility' | 'camera' | 'automation' | 'inputMonitoring';
+
+/** What the system says about one permission; 'cannot-check' when apps cannot read it. */
+export type OsPermissionState = 'granted' | 'denied' | 'not-determined' | 'not-granted' | 'restricted' | 'unknown' | 'cannot-check';
+
+export interface OsPermission {
+  state: OsPermissionState;
+  /** The name System Settings shows. */
+  label: string;
+  neededFor: string;
+  fix: string;
+  canRead: boolean;
+  canAsk: boolean;
+}
+
+/** `platform:permissions`: `applies` is false on systems without such permissions (Windows, Linux). */
+export interface OsPermissions {
+  ok: true;
+  applies: boolean;
+  permissions: Partial<Record<OsPermissionId, OsPermission>>;
+}
+
+/** A permission call that did not go through: PERMISSION_DENIED, PLATFORM_RESTRICTION, UNSUPPORTED_CAPABILITY ... */
+export interface OsPermissionFailure {
+  ok: false;
+  code: string;
+  message: string;
+}
+
 export type EngineState = 'stopped' | 'starting' | 'ready' | 'error';
 
 export interface EngineError {
@@ -1717,6 +1747,9 @@ export interface InvokeMap extends GeoInvokeMap {
   'safe-mode:leave': [undefined, { ok: true } | Failure];
   'notify:recent': [{ limit: number }, { ok: true; items: RecentNotification[] } | Failure];
   'platform:capabilities': [undefined, PlatformCapabilities | Failure];
+  'platform:permissions': [undefined, OsPermissions | OsPermissionFailure];
+  'platform:permission-request': [{ id: OsPermissionId }, { ok: true; id: OsPermissionId; state: OsPermissionState } | OsPermissionFailure];
+  'platform:permission-settings': [{ id: OsPermissionId }, { ok: true; opened: string } | OsPermissionFailure];
   'phone:devices': [undefined, { ok: true; devices: PhoneDevice[] } | (Failure & { code?: string })];
   'phone:revoke': [string, { ok: boolean; code?: string }];
   'devices:list': [undefined, DeviceList | Failure];

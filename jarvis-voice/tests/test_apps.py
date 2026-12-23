@@ -146,6 +146,38 @@ class MacCatalogTests(unittest.TestCase):
             self.assertEqual(lean._open_posix("Unknown Thing", [root], ran.append), (True, "Opened Unknown Thing."))
         self.assertEqual(ran, [["open", "-a", os.path.join(root, "Visual Studio Code.app")], ["open", "-a", "Unknown Thing"]])
 
+    def test_lean_open_on_a_mac_reads_the_exit_code(self) -> None:
+        # PY-20: `open -a` for an app macOS does not know exits 1; that is reported, never "Opened".
+        root = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, root, True)
+        with mock.patch.object(hostos, "on_mac", lambda: True):
+            ok, text = lean._open_posix("Unknown Thing", [root], lambda argv: 1)
+            self.assertFalse(ok)
+            self.assertIn("could not open \"Unknown Thing\"", text)
+            ok, text = lean._open_posix("Unknown Thing", [root], lambda argv: -1)
+            self.assertFalse(ok)
+            self.assertIn("did not confirm", text)
+            self.assertEqual(lean._open_posix("Unknown Thing", [root], lambda argv: 0), (True, "Opened Unknown Thing."))
+            ok, text = lean._open_posix("https://example.com", [root], lambda argv: 1)
+            self.assertFalse(ok)
+
+    def test_mac_open_runner_reports_exit_code_timeout_and_missing_tool(self) -> None:
+        import subprocess
+
+        with mock.patch.object(subprocess, "run", lambda *a, **k: subprocess.CompletedProcess(a[0], 1)):
+            self.assertEqual(lean._run_mac_open(["open", "-a", "Nope"]), 1)
+
+        def slow(*a: object, **k: object) -> None:
+            raise subprocess.TimeoutExpired("open", 5)
+
+        def gone(*a: object, **k: object) -> None:
+            raise FileNotFoundError("open")
+
+        with mock.patch.object(subprocess, "run", slow):
+            self.assertEqual(lean._run_mac_open(["open", "-a", "Nope"]), -1)
+        with mock.patch.object(subprocess, "run", gone):
+            self.assertEqual(lean._run_mac_open(["open", "-a", "Nope"]), 127)
+
 
 if __name__ == "__main__":
     unittest.main()

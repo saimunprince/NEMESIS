@@ -964,6 +964,7 @@ export const bn: Record<keyof typeof en, string> = {
   'quick.date': "আজ {date}।",
   'quick.locked': "Jarvis লক করা আছে। আগে আনলক করুন।",
   'quick.noKeyboard': "এই PC-তে Jarvis মিডিয়া কী চাপতে পারছে না।",
+  'quick.permissionDenied': 'macOS এই অ্যাপকে কী চাপার অনুমতি দেয়নি। System Settings > Privacy & Security > Accessibility-তে অনুমতি দিন (অথবা Settings > Safety > macOS permissions-এ Ask চাপুন), তারপর অ্যাপটি আবার চালু করুন।',
   'quick.failed': "হলো না: {name} খোলা গেল না।",
   'quick.failedKey': "হলো না।",
   'quick.openingSite': "ব্রাউজারে {name} খোলা হচ্ছে।",
