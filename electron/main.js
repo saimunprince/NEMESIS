@@ -869,11 +869,9 @@ function wakePython() {
   const sites = [services.addons?.offlinePaths?.().site, wakeSitePackages()].filter((s) => s && fs.existsSync(s));
   return { ...voice, wakeArgs: ['--models-dir', models, ...(sites.length ? ['--extra-site', sites.join(path.delimiter)] : []), '--mode', 'offline'] };
 }
-function stopWakeWord() {
-  if (wake.timer) { clearTimeout(wake.timer); wake.timer = null; }
-  const child = wake.child;
-  wake.child = null;
-  if (child) { try { child.kill(); } catch { /* gone */ } }
+function stopWakeWord({ sync = false } = {}) {
+  // BL-03: the whole tree (the venv launcher and the real interpreter), through the platform layer.
+  require('./services/wake-stop').stopWakeChild(wake, { killTree: require('./platform/process-tree').killProcessTree, sync });
 }
 function startWakeWord() {
   stopWakeWord();
@@ -2419,7 +2417,8 @@ function afterFirstPaint() {
 
 async function shutdownServices() {
   const steps = [
-    ['wake', () => stopWakeWord()],
+    ['wake', () => stopWakeWord({ sync: true })],
+    ['learnedWake', () => { if (learnedWake.timer) { clearInterval(learnedWake.timer); learnedWake.timer = null; } }],
     // A meeting still recording: the kept WAV gets its real header and the Linux pw-loopback child is ended.
     ['meetingNotes', () => services.meetingNotes?.dispose?.()],
     ['osReminders', async () => { services.osReminders?.stop(); await services.osReminders?.sync(); }],
