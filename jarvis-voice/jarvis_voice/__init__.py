@@ -1,6 +1,7 @@
-"""Jarvis Voice (Beta) ka engine: sunna -> dimagh -> bolna, user ki apni API keys par.
+"""Written from docs/cleanroom/engine-a.md (clean-room, 24 Dec 2026).
 
-Voice Lab (voice-lab/) ki pipeline hoobahoo, app ke andar chalne ke liye.
+Jarvis voice engine: it hears the user, hands the words to a brain and speaks the
+answer back, all on the user's own provider keys (or on Jarvis Cloud).
 """
 
 __version__ = "0.1.0"

@@ -1,988 +1,938 @@
-"""Dimagh ki likhi line ko awaaz banana — ada ki hidayat ke saath.
+"""Written from docs/cleanroom/engine-a.md (clean-room, 24 Dec 2026).
 
-Dimagh apni line ke saath ada likhta hai ("[soft and slow] Sir... [sigh] afsos
-hai."). Yahan wo do hisson mein batti hai: andaaz ("soft and slow") aur bolne
-wala text jis mein awaazein model ki zubaan mein hain ("<sigh>"). Ye hissa
-Voice Lab (voice-lab/lab/tts_gemini.py) se hoobahoo hai.
+Speaks the brain's lines. The brain may put delivery directions in square brackets, for example
+"[soft and slow] Sir... [sigh] I'm sorry." A bracket either names a sound made at that spot (sent
+to the model as "<sigh>") or sets the style of the sentences after it.
 
-Awaaz in mein se ek "speaker" banata hai — user Settings mein raasta chunta hai:
+Where the audio comes from is the user's choice in Settings:
 
-  KeySpeech        user ki apni key par Gemini 3.8 TTS. Poori ada. Key par
-                   requests ki tang hadd hai (naapi hui, 12 Oct 2026, Tier 1:
-                   10 fi minute aur 100 fi din) — hadd par line boli nahi jati,
-                   saaf wajah ("jarvis:gemini_daily_quota: ...").
-  ExpressiveSpeech Settings ka "Expressive": KeySpeech, aur us ki hadd par
-                   wohi line Standard (LiveSpeech) se — BATA KAR (neeche).
-  LiveSpeech       user ki apni key par Gemini Live se line bulwana. Requests
-                   ki hadd nahi (muft key par bhi), ada TTS se kam. Settings ka
-                   "Standard", apni keys par default.
-  CloudSpeech      Jarvis Cloud (cloud.py) — hamare gateway se wohi Gemini 3.8
-                   TTS, user ke plan ke andar, key ke baghair.
+- KeySpeech: Gemini TTS on the user's own key (most expressive, tight per-key request limits).
+- ExpressiveSpeech: KeySpeech, and when the key hits a limit the same line through Standard,
+  with a one-time note to the app. The voice never changes silently.
+- LiveSpeech: "Standard"; Gemini Live reads the line (no request limit, less expression).
+- CloudSpeech (cloud.py): Jarvis Cloud.
 
-Hadd par CHUP CHAAP doosri awaaz par girna nahi (12 Oct 2026: user ko pata hi
-nahi chalta tha ke jazbaat kyun badal gaye). 14 Oct 2026: Expressive ki
-hadd Gemini ke TIER ki hai, key kharab nahi — baat-cheet na ruke, Standard par
-chali jaye, aur user ko ek dheemi line mile ("jarvis-voice" paigham). Hadd
-khulte hi agli line phir Expressive.
-
-Lab se ek farq: jawab tukron mein jata hai (ReplyChunkAggregator) — pehla jumla
-akela, taake awaaz foran shuru ho; baqi jumle chand bare tukron mein. Lab mein
-har jumla ek request tha.
-
-Baqi sab — awaaz ke frames, ruk jana, metrics — Pipecat ka apna hai.
+A reply is spoken in chunks: the first sentence on its own so audio starts quickly, later
+sentences gathered into bigger chunks (generation runs well ahead of playback).
 """
 
 from __future__ import annotations
 
+import re
+import time
+import math
 import asyncio
 import hashlib
-import math
-import re
+import contextlib
 import unicodedata
-import time
-from collections import deque
-from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable, Iterator
-from dataclasses import dataclass, field
 from typing import Any
+from dataclasses import dataclass, field
 
-from google import genai
-from google.genai import types
 from loguru import logger
-from pipecat.frames.frames import AggregatedTextFrame, ErrorFrame, Frame, StartFrame, TTSAudioRawFrame
-from pipecat.services.google.tts import GeminiTTSService
-from pipecat.utils.text.base_text_aggregator import Aggregation, AggregationType
+from google.genai import types
+from google import genai
+
 from pipecat.utils.text.skip_tags_aggregator import SkipTagsAggregator
-from pipecat.utils.types import assert_given
+from pipecat.utils.text.base_text_aggregator import Aggregation, TextType
+from pipecat.services.google.tts import GeminiTTSService
+from pipecat.frames.frames import TTSAudioRawFrame, ErrorFrame
 
-from jarvis_voice.garbled import speakable
+from jarvis_voice import garbled
 
-# Dimagh ada ki har hidayat ek hi shakal mein likhta hai: "[...]". Do qismein:
-#   awaaz   "[sigh]"            usi jagah ki ek awaaz -> model ka tag "<sigh>"
-#   andaaz  "[soft and slow]"   agle jumle kaise bole jayen -> `style`
-_BRACKET = re.compile(r"\[([^\[\]]*)\]")
-# Gemini 3.8 TTS ki awaazein (ai.google.dev, speech generation, 12 Oct 2026).
-SOUNDS = frozenset(
-    "argh, breath, heavy breath, exhales, cackle, cheer, chuckle, cough, cry, gasp, giggle, groan, growl, "
-    "grunt, grr, hiss, laugh, moan, pant, pff, phew, scream, shout, shriek, sigh, sneeze, snicker, snort, sob, "
-    "throat-clearing, tsk, whimper, whispers, yawn, short pause, long pause".split(", ")
-)
-# Andaaz chand saade lafz hota hai. "[1, 2, 3]" ya "[x + y]" andaaz nahi, asli text hai.
-# In any language: the brain also writes them in Bangla ("[কণ্ঠ শান্ত এবং মার্জিত]"), which were
-# spoken aloud and shown under the orb. Letters (with their vowel signs), spaces, commas, ' and - only.
-_DIRECTION_PUNCT = frozenset(" ,'-")
+# The model's 36 sound tags (Gemini 3.8 TTS), grouped by kind.
+SOUNDS = frozenset({
+    # pauses and breathing
+    "short pause", "long pause", "breath", "heavy breath", "exhales", "pant", "yawn", "sigh", "phew",
+    # laughing
+    "laugh", "giggle", "chuckle", "snicker", "cackle", "cheer",
+    # crying and pain
+    "sob", "cry", "whimper", "moan", "groan", "gasp",
+    # loud ones
+    "scream", "shriek", "shout", "argh", "growl", "grr", "grunt",
+    # small noises
+    "hiss", "tsk", "pff", "snort", "sneeze", "cough", "throat-clearing", "whispers",
+})
 
+# errors.code_for codes that mean a speech limit, and which kind.
+LIMIT_CODES = {"gemini_rate_limit": "rate", "gemini_daily_quota": "daily"}
 
-def _is_direction(inner: str) -> bool:
-    if not inner or len(inner) > 81 or not inner[0].isalpha():
-        return False
-    return all(c.isalpha() or unicodedata.category(c).startswith("M") or c in _DIRECTION_PUNCT for c in inner)
-
-# Ye koi andaaz nahi, "wapas aam awaaz" ka ishara hai.
-_BACK_TO_BASE = {"", "neutral", "normal"}
-_PARAGRAPH_START = re.compile(r"[ \t]*\n\s*\n")
-_PARAGRAPH_BREAK = re.compile(r"\n\s*\n")
-
-
-def tts_request(*, model: str, voice: str, text: str, style: str = "") -> dict[str, Any]:
-    """Gemini 3.8 TTS ka request (`generate_content_stream` ke kwargs).
-
-    Zubaan model khud pehchanta hai; lehja awaaz se aata hai, `style` se nahi.
-    """
-    part: dict[str, Any] = {"text": text}
-    if style:
-        part["speech_metadata"] = {"style": style}
-    return {
-        "model": model,
-        "contents": [{"role": "user", "parts": [part]}],
-        "config": types.GenerateContentConfig(
-            response_modalities=["AUDIO"],
-            speech_config=types.SpeechConfig(voice_config=types.VoiceConfig(voice=voice)),
-        ),
-    }
-
-
-def audio_from_chunk(chunk: Any) -> Iterator[bytes]:
-    """Stream ke ek tukre se awaaz (bina header ka 16-bit PCM, 24 kHz)."""
-    candidate = chunk.candidates[0] if chunk.candidates else None
-    for part in (candidate.content.parts if candidate and candidate.content else None) or []:
-        if part.inline_data and part.inline_data.data:
-            yield part.inline_data.data
-
-
-def starts_paragraph(text: str) -> bool:
-    """Jumla naye paragraph se shuru hota hai? Andaaz apne paragraph tak rehta hai."""
-    return bool(_PARAGRAPH_START.match(text))
-
-
-def _sound(name: str) -> str | None:
-    """ "[laughs]" / "[Sigh]" / "[pause]" / "[soft chuckle]" -> model ki apni awaaz ka naam, warna None."""
-    name = name.lower()
-    stem = name.removesuffix("ing")
-    for candidate in (name, name.removesuffix("s"), stem, f"{stem}e", f"short {name}"):
-        if candidate in SOUNDS:
-            return candidate
-    # "[soft chuckle]", "[deep sigh]": sifat + awaaz. Lambi hidayat ("[out of breath]") andaaz hi rehti hai.
-    words = name.split()
-    return _sound(words[1]) if len(words) == 2 else None
-
-
-def split_directions(text: str, style: str, base: str = "") -> tuple[list[tuple[str, str]], str]:
-    """Line ko (andaaz, bolne wala text) ke tukron mein baanto.
-
-        "[soft and slow] Sir... [sigh] afsos hai. [steady] Main yahin hoon."
-          -> [("soft and slow", "Sir... <sigh> afsos hai."), ("steady", "Main yahin hoon.")]
-
-    `style` wo andaaz hai jo pichhle jumle se chala aa raha hai. Andaaz agli
-    hidayat tak qaim rehta hai, is liye aakhri andaaz wapas milta hai — agla
-    jumla usi mein bola jata hai. [neutral] = wapas aam awaaz (`base`).
-    """
-    segments: list[tuple[str, str]] = []
-    spoken = ""
-
-    def flush() -> None:
-        nonlocal spoken
-        # Adhoori hidayat ka akela bracket awaaz tak na pohnche.
-        line = " ".join(spoken.replace("[", " ").replace("]", " ").split())
-        spoken = ""
-        # Sirf nishan (".", "—") ho to bolne ko kuch nahi.
-        if any(char.isalnum() for char in line):
-            segments.append((style, line))
-
-    position = 0
-    for match in _BRACKET.finditer(text):
-        spoken += text[position : match.start()]
-        position = match.end()
-        inner = match.group(1).strip()
-        sound = _sound(inner)
-        if sound:
-            spoken += f"<{sound}>"
-        elif not inner or _is_direction(inner):
-            flush()
-            style = base if inner.lower() in _BACK_TO_BASE else inner
-        else:
-            spoken += f" {inner} "
-    spoken += text[position:]
-    flush()
-    return segments, style
-
-
-def split_reply(text: str, style: str, base: str = "") -> tuple[list[tuple[str, str]], str]:
-    """Jawab ke ek tukre ko (andaaz, bolne wala text) mein baanto — har (andaaz) ek request.
-
-    Tukre mein kai jumle aur kai paragraph ho sakte hain. Andaaz apne paragraph
-    tak rehta hai: har naya paragraph aam awaaz (`base`) se shuru hota hai. Ek
-    hi andaaz wale parosi hisse jor diye jate hain, taake requests kam hon.
-    """
-    segments: list[tuple[str, str]] = []
-    for index, paragraph in enumerate(_PARAGRAPH_BREAK.split(text)):
-        if index:
-            style = base
-        parts, style = split_directions(paragraph, style, base)
-        for part_style, spoken in parts:
-            if segments and segments[-1][0] == part_style:
-                segments[-1] = (part_style, f"{segments[-1][1]} {spoken}")
-            else:
-                segments.append((part_style, spoken))
-    return segments, style
-
-
-# ── Jawab ke tukre ───────────────────────────────────────────────────────────
-
-
-class ReplyChunkAggregator(SkipTagsAggregator):
-    """Dimagh ke lafzon ko awaaz ke requests mein baantna.
-
-    Pehla jumla foran aur akela jata hai — wohi der sunai deti hai. Us ke baad
-    ke jumle jama hote hain aur bare tukron mein jate hain: awaaz bolne se 3-4
-    guna tez banti hai, is liye agla tukra pichhle ki awaaz ke peeche ban jata
-    hai aur sunne mein koi waqfa nahi aata.
-
-    Hidayat ke andar ka nuqta jumle ka ikhtitaam nahi ("[tired... then brighter]")
-    — ye SkipTagsAggregator sambhalta hai.
-    """
-
-    def __init__(self, *, min_chars: int, next_min_chars: int, max_hold_secs: float, **kwargs):
-        super().__init__([("[", "]")], **kwargs)
-        self._min_chars = min_chars
-        self._next_min_chars = next_min_chars
-        self._max_hold_secs = max_hold_secs
-        self._sent = 0  # is jawab ke kitne tukre ja chuke
-        self._held = ""  # poore jumle jo agle tukre ke intezar mein hain
-        self._held_since = 0.0
-
-    @property
-    def text(self) -> Aggregation:
-        return Aggregation(text=f"{self._held}{self._text}".strip(" "), type=AggregationType.SENTENCE)
-
-    async def aggregate(self, text: str) -> AsyncIterator[Aggregation]:
-        if self._aggregation_type == AggregationType.TOKEN:
-            async for token in super().aggregate(text):
-                yield token
-            return
-
-        async for sentence in super().aggregate(text):
-            if self._sent == 0:
-                self._sent = 1
-                yield sentence
-                continue
-            if not self._held:
-                self._held_since = time.monotonic()
-            # Naya paragraph apni khali line saath lata hai; baqi jumlon ke beech ek space.
-            joiner = "" if not self._held or sentence.text.startswith("\n") else " "
-            self._held += f"{joiner}{sentence.text}"
-            if len(self._held) >= (self._min_chars if self._sent == 1 else self._next_min_chars):
-                yield self._release()
-
-        # Dimagh sust ho to jama jumle hamesha intezar na karein.
-        if self._held and time.monotonic() - self._held_since >= self._max_hold_secs:
-            yield self._release()
-
-    def _release(self) -> Aggregation:
-        held, self._held = self._held, ""
-        self._sent += 1
-        return Aggregation(text=held, type=AggregationType.SENTENCE)
-
-    async def flush(self) -> Aggregation | None:
-        # Pehle jama jumle utha lo: parent ka flush reset() bulata hai, aur
-        # reset() jama jumle bhi saaf kar deta hai.
-        held, self._held = self._held, ""
-        rest = await super().flush()
-        self._sent = 0  # agla jawab phir pehle jumle se
-        if self._aggregation_type == AggregationType.TOKEN:
-            return rest
-        tail = rest.text if rest else ""
-        joiner = "" if not held or not tail or tail.startswith("\n") else " "
-        text = f"{held}{joiner}{tail}"
-        return Aggregation(text=text, type=AggregationType.SENTENCE) if text.strip() else None
-
-    async def handle_interruption(self):
-        await super().handle_interruption()
-        self._held = ""
-        self._sent = 0
-
-    async def reset(self):
-        await super().reset()
-        self._held = ""
-        self._sent = 0
-
-
-# ── Raaste: key aur model ki hadd ke andar rehna ─────────────────────────────
-
+# Request memory: the per-minute window, ...
 RATE_WINDOW_SECS = 60.0
-# Hadd lagne par Google "retry in Xs" na bataye to itna intezar.
+# ... the pause when Google names none, ...
 DEFAULT_RETRY_SECS = 15.0
-# Din ki hadd khatam: is raste par jaldi dobara koshish ka faida nahi.
-DAILY_QUOTA_BLOCK_SECS = 30 * 60.0
-# Seekhi hui hadd itni der baad bhula di jati hai (hadd barh gayi ho, ya us
-# waqt koi aur app bhi isi key par chal rahi thi).
-LIMIT_MEMORY_SECS = 5 * 60.0
-# Sab raaste hadd par hon to ek line zyada se zyada itna intezar karti hai.
+# ... the block after a daily limit, ...
+DAILY_QUOTA_BLOCK_SECS = 1800.0
+# ... and how long a learned per-minute limit is trusted.
+LIMIT_MEMORY_SECS = 300.0
+# A line waits at most this long for a free lane.
 MAX_WAIT_SECS = 6.0
-# ExpressiveSpeech: Standard tayyar hai, is liye hadd khulne ka lamba intezar nahi.
+# Expressive: when the key is blocked for longer than this, Standard speaks at once.
 STANDARD_INSTEAD_AFTER_SECS = 0.5
-# Ek line ki awaaz ka poora request (stream samet) zyada se zyada itna: Google chup ho jaye
-# to line hamesha ke liye na atke (library ki apni koi hadd nahi).
+# Per request to the speech model.
 SPEECH_TIMEOUT_SECS = 60.0
-# Hadd ke ye do paigham Standard par le jate hain; baqi (ghalat key…) waise hi ghalti.
-LIMIT_CODES = {"gemini_daily_quota": "daily", "gemini_rate_limit": "rate"}
+# Live: a session is replaced after this many seconds, ...
+LIVE_SESSION_MAX_AGE_SECS = 420
+# ... opening one may take this long, ...
+LIVE_CONNECT_TIMEOUT_SECS = 15.0
+# ... and the swap waits this long after a line so it never cuts one off.
+LIVE_ROTATE_AFTER_SECS = 1.5
+
+# Any wait longer than this can only be a daily limit.
+_DAILY_WAIT_SECS = 120.0
+
+LIVE_MOUTH_INSTRUCTION = (
+    "You are the voice that Jarvis speaks with. Every message you get is one line of a script and "
+    "has two parts. DELIVERY tells you how to perform it: mood, pace and loudness. LINE holds the "
+    "words. Say the LINE aloud exactly as it is written, every word and nothing more, in the "
+    "language it is written in, performed as DELIVERY asks. A word inside angle brackets in the "
+    "LINE, like <sigh> or <laugh>, is a sound to make right there instead of a word to read. Bangla "
+    "can arrive in Bengali script or in Latin letters; either way, pronounce it as a native Bangla "
+    "speaker would. Reply with nothing except the spoken LINE."
+)
+
+
+def live_line(text, style):
+    """One message for the Live voice: how to say it, then what to say."""
+    return "DELIVERY: " + style + "\nLINE: " + text
 
 
 class SpeechUnavailable(Exception):
-    """Koi raasta is line ko bol nahi saka. `code` app ko wajah batata hai."""
+    """No audio for a line; the app picks its wording from ``code``."""
 
-    def __init__(self, code: str, message: str):
-        super().__init__(message)
-        self.code = code
+    def __init__(self, status_code_val, line_msg):
+        super().__init__(line_msg)
+        self.code = status_code_val
 
 
-def _status_code(error: BaseException) -> int | None:
-    for name in ("code", "status_code", "status"):
-        value = getattr(error, name, None)
-        if isinstance(value, int) and not isinstance(value, bool):
-            return value
+# One [...] group (brackets do not nest).
+_BRACKET_GROUP = re.compile(r"\[([^\[\]]*)\]")
+# A blank line between paragraphs, and the same at the very start of a chunk.
+_PARAGRAPH_BREAK = re.compile(r"\n\s*\n")
+_PARAGRAPH_START = re.compile(r"[ \t]*\n\s*\n")
+# Directions that mean "back to the base style".
+_BACK_TO_BASE = ("", "neutral", "normal")
+# Characters a direction may hold besides letters and marks.
+_DIRECTION_PUNCTUATION = set(" ,'\u2019-")
+
+
+def starts_paragraph(text):
+    return _PARAGRAPH_START.match(text) is not None
+
+
+def _sound_variants(w_in):
+    """Spellings to try against SOUNDS: as written, without -s, without -ing (and with -e), short X."""
+    retry_flags = [w_in]
+    if w_in.endswith("s"):
+        retry_flags.append(w_in[:-1])
+    if w_in.endswith("ing"):
+        stem_part = w_in[:-3]
+        retry_flags.extend((stem_part, stem_part + "e"))
+    retry_flags.append("short " + w_in)
+    return retry_flags
+
+
+def _first_sound(w_in):
+    return next((name for name in _sound_variants(w_in) if name in SOUNDS), None)
+
+
+def _as_sound(inside_txt):
+    """The sound tag a bracket names, or None ("soft chuckle" counts as "chuckle")."""
+    low = inside_txt.lower()
+    hit = _first_sound(low)
+    if hit is None:
+        segs = low.split()
+        if len(segs) == 2:
+            hit = _first_sound(segs[1])
+    return hit
+
+
+def _direction_char(char):
+    return char.isalpha() or char in _DIRECTION_PUNCTUATION or unicodedata.category(char)[0] == "M"
+
+
+def _is_direction(inside_txt):
+    if len(inside_txt) < 1 or len(inside_txt) > 81 or not inside_txt[0].isalpha():
+        return False
+    return all(_direction_char(char) for char in inside_txt)
+
+
+def _spoken(raw):
+    """Stray brackets out, whitespace collapsed."""
+    return " ".join(raw.translate({ord("["): " ", ord("]"): " "}).split())
+
+
+def split_directions(text, style, base=""):
+    """Cut a chunk into (style, words) pieces; returns them and the style in force at the end."""
+    segments_out = []
+    pending_parts = []
+    style_now = style
+
+    def cut():
+        desc = _spoken("".join(pending_parts))
+        del pending_parts[:]
+        if any(char.isalnum() for char in desc):
+            segments_out.append((style_now, desc))
+
+    pos_last = 0
+    for hit in _BRACKET_GROUP.finditer(text):
+        pending_parts.append(text[pos_last:hit.start()])
+        pos_last = hit.end()
+        inside_txt = hit.group(1).strip()
+        sound_tag = _as_sound(inside_txt) if inside_txt else None
+        if sound_tag is not None:
+            pending_parts.append(" <" + sound_tag + "> ")
+        elif inside_txt == "" or _is_direction(inside_txt):
+            cut()
+            style_now = base if inside_txt.lower() in _BACK_TO_BASE else inside_txt
+        else:
+            # Not a sound and not a direction ([1, 2], [x + y]): it is read out.
+            pending_parts.append(" " + inside_txt + " ")
+    pending_parts.append(text[pos_last:])
+    cut()
+    return segments_out, style_now
+
+
+def split_reply(text, style, base=""):
+    """split_directions for every paragraph (later ones start in ``base``), equal neighbours joined."""
+    merged_out = []
+    style_now = style
+    for pos, para in enumerate(_PARAGRAPH_BREAK.split(text)):
+        hit, style_now = split_directions(para, style_now if pos == 0 else base, base)
+        for seg_style, desc in hit:
+            if merged_out and merged_out[-1][0] == seg_style:
+                merged_out[-1] = (seg_style, merged_out[-1][1] + " " + desc)
+            else:
+                merged_out.append((seg_style, desc))
+    return merged_out, style_now
+
+
+def _sentence(text):
+    return Aggregation(text=text, type=TextType.SENTENCE)
+
+
+class ReplyChunkAggregator(SkipTagsAggregator):
+    """The first sentence on its own, then larger chunks; a dot inside [...] never ends a sentence."""
+
+    def __init__(self, *, min_chars, next_min_chars, max_hold_secs, **kwargs):
+        super().__init__([("[", "]")], **kwargs)
+        self._min_chars, self._next_min_chars = min_chars, next_min_chars
+        self._max_hold_secs = max_hold_secs
+        self._chunks = 0
+        self._held = ""
+        self._held_since = 0.0
+
+    def _hold(self, sentence):
+        if self._held == "":
+            self._held = sentence
+            self._held_since = time.monotonic()
+            return
+        sep = "" if sentence.startswith("\n") else " "
+        self._held = self._held + sep + sentence
+
+    def _release(self):
+        chk = _sentence(self._held)
+        self._chunks += 1
+        self._held = ""
+        return chk
+
+    def _target(self):
+        return self._min_chars if self._chunks == 1 else self._next_min_chars
+
+    async def aggregate(self, text):
+        if self._aggregation_type == TextType.TOKEN:
+            async for agg_item in super().aggregate(text):
+                yield agg_item
+            return
+        async for hit in super().aggregate(text):
+            if not self._held and self._chunks == 0:
+                # The very first sentence goes out alone, at once.
+                self._chunks = 1
+                yield hit
+                continue
+            self._hold(hit.text)
+            if len(self._held) >= self._target():
+                yield self._release()
+        too_old = time.monotonic() - self._held_since >= self._max_hold_secs
+        if self._held and too_old:
+            yield self._release()
+
+    @property
+    def text(self):
+        buf = super().text.text
+        return _sentence(" ".join(bit for bit in (self._held, buf) if bit))
+
+    def _forget(self):
+        self._chunks = 0
+        self._held = ""
+
+    async def flush(self):
+        held_before = self._held  # taken first: the parent's flush calls reset()
+        parent_rest = await super().flush()
+        combined = " ".join(bit for bit in (held_before, parent_rest.text if parent_rest else "") if bit)
+        self._forget()
+        return _sentence(combined) if combined else None
+
+    async def handle_interruption(self):
+        result = await super().handle_interruption()
+        self._forget()
+        return result
+
+    async def reset(self):
+        result = await super().reset()
+        self._forget()
+        return result
+
+
+def tts_request(*, model, voice, text, style=""):
+    """Keyword arguments for one ``generate_content_stream`` call."""
+    speech_cfg = types.SpeechConfig(voice_config=types.VoiceConfig(voice=voice))
+    text_part = {"text": text}
+    if style:
+        text_part["speech_metadata"] = {"style": style}
+    return {
+        "config": types.GenerateContentConfig(speech_config=speech_cfg, response_modalities=["AUDIO"]),
+        "contents": [{"parts": [text_part], "role": "user"}],
+        "model": model,
+    }
+
+
+def audio_from_chunk(chk):
+    """The inline audio bytes in the first candidate of one streamed chunk."""
+    first_exc = (getattr(chk, "candidates", None) or [None])[0]
+    content_obj = getattr(first_exc, "content", None) if first_exc is not None else None
+    if content_obj is None:
+        return
+    for pcm_bit in getattr(content_obj, "parts", None) or ():
+        inline = getattr(pcm_bit, "inline_data", None)
+        if inline is not None and inline.data:
+            yield inline.data
+
+
+def _status_of(error):
+    for attr_name in ("code", "status_code", "status"):
+        hit = getattr(error, attr_name, None)
+        if type(hit) is int:
+            return hit
     return None
 
 
-def classify_google_error(error: BaseException) -> str:
-    """Google ki ghalti ki qism: "rate" | "daily" | "auth" | "other"."""
-    text = str(error).lower()
-    code = _status_code(error)
-    if code == 429 or "resource_exhausted" in text or "quota" in text:
-        # Google ka apna naam: "generate_requests_per_model_per_day" / "...PerDayPerProjectPerModel".
-        return "daily" if "per_day" in text or "perday" in text or "per day" in text else "rate"
-    if code in (401, 403) or "api key not valid" in text or "api_key_invalid" in text or "permission_denied" in text:
+_RATE_HINTS = ("resource_exhausted", "quota")
+_DAY_HINTS = ("per_day", "perday", "per day")
+_AUTH_HINTS = ("api key not valid", "api_key_invalid", "permission_denied")
+
+
+def classify_google_error(error):
+    """"rate", "daily", "auth" or "other" for an error from the speech model."""
+    low = str(error).lower()
+    status_code_val = _status_of(error)
+    if status_code_val == 429 or any(hrs in low for hrs in _RATE_HINTS):
+        return "daily" if any(hrs in low for hrs in _DAY_HINTS) else "rate"
+    if status_code_val in (401, 403) or any(hrs in low for hrs in _AUTH_HINTS):
         return "auth"
     return "other"
 
 
-# "Please retry in 34.5s." — aur din ki hadd par "Please retry in 11h51m26.18s."
-_RETRY_IN = re.compile(r"retry in (?:(\d+)h)?(?:(\d+)m)?([\d.]+)s", re.IGNORECASE)
-_RETRY_DELAY = re.compile(r"retrydelay\W{0,8}([\d.]+)s", re.IGNORECASE)
-_QUOTA_LIMIT = re.compile(r"limit:\s*(\d+)", re.IGNORECASE)
+# "retry in 11h51m26.18s", "retryDelay": "34s", and "limit: 10" in Google's error text.
+_RETRY_IN = re.compile(r"retry in\s+(?:(\d+)h)?(?:(\d+)m)?(\d+(?:\.\d+)?)s", re.IGNORECASE)
+_RETRY_DELAY = re.compile(r"retryDelay\D*?(\d+(?:\.\d+)?)s")
+_STATED_LIMIT = re.compile(r"limit:\s*(\d+)")
 
 
-def retry_secs(error: BaseException) -> float | None:
-    """Google ka bataya hua intezar, second mein — agar us ne bataya ho."""
-    text = str(error)
-    match = _RETRY_IN.search(text)
-    if match:
-        hours, minutes, seconds = match.groups()
-        return int(hours or 0) * 3600 + int(minutes or 0) * 60 + float(seconds) + 0.5
-    match = _RETRY_DELAY.search(text)
-    return float(match.group(1)) + 0.5 if match else None
+def retry_secs(error):
+    """Seconds Google asked us to wait (plus half a second), or None."""
+    desc = str(error)
+    hms = _RETRY_IN.search(desc)
+    if hms is not None:
+        hrs, mins, secs_part = hms.groups()
+        return 3600 * int(hrs or 0) + 60 * int(mins or 0) + float(secs_part) + 0.5
+    delay_hit = _RETRY_DELAY.search(desc)
+    return None if delay_hit is None else float(delay_hit.group(1)) + 0.5
 
 
 @dataclass
 class Budget:
-    """Ek (key, model) ki requests — engine ke chalne tak yaad rehti hain, taake
-    nayi session pichhli ki seekhi hui hadd se shuru ho."""
+    """What one (key, model) pair has found out about its request limits."""
 
-    started: deque[float] = field(default_factory=deque)
-    limit: int | None = None  # seekhi hui hadd fi minute; None = abhi tak lagi nahi
+    # A per-minute limit learned from a refusal, and when it was learned.
+    limit: int | None = None
     limit_at: float = 0.0
-    daily_limit: int | None = None  # Google ki batayi hui din ki hadd — sirf user ke paigham ke liye
+    # No request before this moment.
     blocked_until: float = 0.0
+    # The daily limit Google stated, kept for messages.
+    daily_limit: int | None = None
+    # Start times of the requests inside the window.
+    started: list = field(default_factory=list)
 
-    def wait_secs(self, now: float) -> float:
-        """Kitni der baad is raste par agli request ja sakti hai. 0 = abhi."""
-        while self.started and now - self.started[0] >= RATE_WINDOW_SECS:
-            self.started.popleft()
+    def _tidy(self, now):
+        self.started[:] = [t for t in self.started if now - t < RATE_WINDOW_SECS]
         if self.limit is not None and now - self.limit_at >= LIMIT_MEMORY_SECS:
             self.limit = None
-        wait = max(0.0, self.blocked_until - now)
+
+    def wait_secs(self, now):
+        self._tidy(now)
+        hold_until = self.blocked_until - now
         if self.limit is not None and len(self.started) >= self.limit:
-            wait = max(wait, self.started[0] + RATE_WINDOW_SECS - now)
-        return wait
+            hold_until = max(hold_until, self.started[0] + RATE_WINDOW_SECS - now)
+        return max(0.0, hold_until)
 
-    def hit_limit(self, error: BaseException, now: float, daily: bool) -> None:
-        told = _QUOTA_LIMIT.search(str(error))
+    def hit_limit(self, error, now, daily):
+        self._tidy(now)
+        limit_hit = _STATED_LIMIT.search(str(error))
+        retry_hint = retry_secs(error)
         if daily:
-            self.daily_limit = int(told.group(1)) if told else None
-            # Google batata hai din kab badlega ("retry in 11h51m"); na bataye to aadha ghanta.
-            self.blocked_until = now + (retry_secs(error) or DAILY_QUOTA_BLOCK_SECS)
+            if limit_hit is not None:
+                self.daily_limit = int(limit_hit.group(1))
+            self.blocked_until = now + (DAILY_QUOTA_BLOCK_SECS if retry_hint is None else retry_hint)
             return
-        # Ye request hadd se bahar thi: us se pehle wali ginti hi hadd hai.
-        self.limit = max(1, int(told.group(1)) if told else len(self.started) - 1)
         self.limit_at = now
-        self.blocked_until = now + (retry_secs(error) or DEFAULT_RETRY_SECS)
+        self.limit = int(limit_hit.group(1)) if limit_hit is not None else max(1, len(self.started) - 1)
+        self.blocked_until = now + (DEFAULT_RETRY_SECS if retry_hint is None else retry_hint)
 
 
-_budgets: dict[tuple[str, str], Budget] = {}
+# Kept for the life of the engine, so a new session starts with what the last one learned.
+# The key is never stored: only the first 16 hex characters of its SHA-256.
+_budgets = {}
 
 
-def _budget(key: str, model: str) -> Budget:
-    fingerprint = hashlib.sha256(key.encode()).hexdigest()[:16]
-    return _budgets.setdefault((fingerprint, model), Budget())
+def _budget_for(key, model):
+    key_tag = hashlib.sha256(key.encode("utf-8")).hexdigest()[:16]
+    return _budgets.setdefault((key_tag, model), Budget())
 
 
-def speech_client(key: str, timeout_secs: float = SPEECH_TIMEOUT_SECS) -> genai.Client:
-    """Google ka client, network ki hadd ke saath (clip_ears.py jaisa)."""
-    return genai.Client(api_key=key, http_options=types.HttpOptions(timeout=int(timeout_secs * 1000), api_version="v1beta"))  # google-genai 3 defaults to v1, which has no Live or preview models
+def speech_client(key, timeout_secs=SPEECH_TIMEOUT_SECS):
+    """A google-genai client on ``key``; v1beta, because the speech and Live models live there."""
+    wait_ms = int(timeout_secs * 1000)
+    return genai.Client(http_options=types.HttpOptions(timeout=wait_ms, api_version="v1beta"), api_key=key)
+
+
+def _one_line(error):
+    return " ".join(str(error).split())
+
+
+async def _close_quietly(client):
+    with contextlib.suppress(Exception):
+        await client.aio.aclose()
 
 
 @dataclass
 class Lane:
-    name: str  # log ke liye: "key" | "backup" (ek se zyada model hon to "key/alt")
-    key_name: str  # "key" | "backup"
-    client: genai.Client
+    # "key", "backup", or "<name>/alt" for a second model on the same key.
+    name: str
+    key_name: str
+    client: Any
     model: str
     budget: Budget
 
 
 class SpeechLanes:
-    """Ek line ko awaaz banane ke raaste, pasand ki tarteeb mein: key, phir backup key.
+    """All (key, model) routes able to speak a line; the least-waiting one goes first."""
 
-    App `models` mein ek hi naam deti hai — wohi awaaz ka model jo user sunta
-    aaya hai. Hadd par kisi halke model par girna nahi (file ke upar wajah).
-
-    Pehla raasta jis ki hadd baqi ho, wohi chalta hai. Awaaz shuru hone se
-    pehle nakaam ho (hadd lag gayi) to wohi line agle raste se — sunne wale ko
-    farq nahi parta. Awaaz shuru ho chuki ho to dobara nahi (line do dafa bolti).
-    """
-
-    def __init__(
-        self,
-        *,
-        keys: list[tuple[str, str]],
-        models: list[str],
-        make_client: Callable[[str], Any] | None = None,
-    ):
-        make_client = make_client or speech_client
-        # Backup mein wohi key dobara daal di gayi ho to wo koi naya raasta nahi.
-        key_of: dict[str, str] = {}
-        for name, key in keys:
-            if key and key not in key_of.values():
-                key_of[name] = key
-        self._clients = {name: make_client(key) for name, key in key_of.items()}
-        self._dead: dict[str, str] = {}  # key_name -> wajah (ghalat key)
-        self._lanes: list[Lane] = []
-        for key_name, client in self._clients.items():
-            for index, model in enumerate(dict.fromkeys(m for m in models if m)):
-                name = key_name if index == 0 else f"{key_name}/alt"
-                self._lanes.append(Lane(name, key_name, client, model, _budget(key_of[key_name], model)))
-        if not self._lanes:
+    def __init__(self, *, keys, models, make_client=None):
+        make = make_client if make_client is not None else speech_client
+        model_ids = list(dict.fromkeys(mins for mins in models if mins))
+        self._lanes = []
+        self._clients = []
+        # Key name -> Google's words when it refused the key.
+        self._dead = {}
+        keys_seen = set()
+        for key_name, key in keys:
+            if not key or key in keys_seen:
+                continue
+            keys_seen.add(key)
+            client = make(key)
+            self._clients.append((key_name, client))
+            for pos, model in enumerate(model_ids):
+                lane_label = key_name + "/alt" if pos else key_name
+                self._lanes.append(Lane(lane_label, key_name, client, model, _budget_for(key, model)))
+        if len(self._lanes) == 0:
             raise SpeechUnavailable("gemini_key_missing", "No Gemini key")
 
     @property
-    def primary(self) -> Lane:
+    def primary(self):
         return self._lanes[0]
 
-    def blocked_secs(self) -> float:
-        """Sab se jaldi khulne wale raste ka intezar. 0 = abhi bol sakte hain."""
-        now = time.monotonic()
-        waits = [lane.budget.wait_secs(now) for lane in self._lanes if lane.key_name not in self._dead]
-        return min(waits) if waits else 0.0
+    def _alive(self):
+        return [route for route in self._lanes if route.key_name not in self._dead]
 
-    async def check_key(self) -> None:
-        """Pehli key ko ek saste sawal se jaancho (aur connection garam karo).
+    def blocked_secs(self):
+        t_now = time.monotonic()
+        return min((route.budget.wait_secs(t_now) for route in self._alive()), default=0.0)
 
-        Model ki maloomat maangna awaaz ke request mein nahi ginta, is liye hadd
-        par asar nahi. Ghalat key yahin pakri jati hai — user ke bolne se pehle.
-        """
-        lane = self.primary
-        try:
-            await lane.client.aio.models.get(model=lane.model)
-        except Exception as error:
-            if classify_google_error(error) == "auth":
-                self._dead[lane.key_name] = str(error)[:200]
-                if all(other.key_name in self._dead for other in self._lanes):
-                    raise SpeechUnavailable("gemini_key_invalid", str(error)[:200]) from error
-            else:
-                logger.debug(f"Gemini TTS: the key could not be checked ({str(error)[:120]}) — the first line will tell")
+    def _all_rejected(self):
+        desc = next(iter(self._dead.values()), "")
+        return SpeechUnavailable("gemini_key_invalid", desc[:200])
 
-    async def synthesize(
-        self, build: Callable[[str], dict[str, Any]], max_wait: float = MAX_WAIT_SECS
-    ) -> AsyncGenerator[bytes, None]:
-        """Ek line ki awaaz, tukra ba tukra (bina header ka 16-bit PCM, 24 kHz).
-
-        `build(model)` us model ka request banata hai. Sab raaste hadd par hon
-        to `max_wait` second tak kisi ke khulne ka intezar, phir SpeechUnavailable.
-        """
-        skipped: set[str] = set()  # is line par jo raaste aazma liye
-        reasons: list[str] = []
-        deadline = time.monotonic() + max_wait
-        while True:
-            now = time.monotonic()
-            open_lanes = [lane for lane in self._lanes if lane.name not in skipped and lane.key_name not in self._dead]
-            if not open_lanes:
-                raise self._give_up(reasons)
-            waits = [(lane.budget.wait_secs(now), lane) for lane in open_lanes]
-            wait, lane = min(waits, key=lambda item: item[0])
-            if wait > 0:
-                if now + wait > deadline:
-                    raise self._give_up(reasons or ["rate"], wait)
-                await asyncio.sleep(wait + 0.05)
+    async def check_key(self):
+        # A model lookup costs nothing against the speech limit.
+        for key_name, client in self._clients:
+            if key_name in self._dead:
                 continue
-
-            lane.budget.started.append(now)
-            started = False
             try:
-                async for chunk in await lane.client.aio.models.generate_content_stream(**build(lane.model)):
-                    for audio in audio_from_chunk(chunk):
-                        started = True
-                        yield audio
-            except Exception as error:
-                if started:
-                    raise
-                kind = classify_google_error(error)
-                reasons.append(kind)
-                if kind in ("rate", "daily"):
-                    lane.budget.hit_limit(error, time.monotonic(), daily=kind == "daily")
-                    which = "daily limit" if kind == "daily" else "per-minute limit"
-                    logger.warning(f"Gemini TTS: route '{lane.name}' ({lane.model}) hit its {which}")
-                elif kind == "auth":
-                    self._dead[lane.key_name] = str(error)[:200]
-                    logger.warning(f"Gemini TTS: '{lane.key_name}' key was rejected — {str(error)[:140]}")
-                else:
-                    skipped.add(lane.name)
-                    logger.warning(f"Gemini TTS: route '{lane.name}' failed — {str(error)[:140]}")
-                continue
-            if started:
-                return
-            # Na awaaz, na ghalti: is line ke liye ye raasta bekaar.
-            skipped.add(lane.name)
-            reasons.append("silent")
+                await client.aio.models.get(model=self.primary.model)
+            except Exception as fault:  # noqa: BLE001 - only a refused key counts here
+                if classify_google_error(fault) == "auth":
+                    self._dead[key_name] = _one_line(fault)
+        if not any(name not in self._dead for name, _ in self._clients):
+            raise self._all_rejected()
 
-    def _give_up(self, reasons: list[str], wait: float = 0.0) -> SpeechUnavailable:
-        """Line kyun nahi boli gayi. Ye matn app ki screen par user ko dikhta hai
-        (paigham ke neeche chhoti line), is liye saaf English mein aur asli numbers ke saath."""
-        if self._dead and all(lane.key_name in self._dead for lane in self._lanes):
-            return SpeechUnavailable("gemini_key_invalid", next(iter(self._dead.values())))
+    def _daily_note(self, model):
+        day_cap = next((rt.budget.daily_limit for rt in self._lanes if rt.budget.daily_limit), None)
+        suffix_txt = f" ({day_cap} requests per day)" if day_cap else ""
+        return SpeechUnavailable("gemini_daily_quota", f"{model} reached this key's daily limit{suffix_txt}.")
+
+    def _minute_note(self, model, route, hold_s):
+        minute_cap = None if route is None else route.budget.limit
+        suffix_txt = f" ({minute_cap} requests per minute)" if minute_cap else ""
+        again_txt = f" It opens again in {math.ceil(hold_s)} s." if hold_s > 0 else ""
+        return SpeechUnavailable("gemini_rate_limit", f"{model} reached this key's per-minute limit{suffix_txt}.{again_txt}")
+
+    def _give_up(self, worst, route, hold_s):
+        if not self._alive():
+            return self._all_rejected()
         model = self.primary.model
-        # Din ki hadd wala raasta aadhe ghante ke liye band hota hai — lamba intezar usi ki nishani hai.
-        if "daily" in reasons or wait > RATE_WINDOW_SECS * 2:
-            limit = next((lane.budget.daily_limit for lane in self._lanes if lane.budget.daily_limit), None)
-            told = f" ({limit} requests per day)" if limit else ""
-            return SpeechUnavailable("gemini_daily_quota", f"{model} reached this key's daily limit{told}.")
-        if "rate" in reasons:
-            limit = next((lane.budget.limit for lane in self._lanes if lane.budget.limit), None)
-            told = f" ({limit} requests per minute)" if limit else ""
-            again = f" It opens again in {math.ceil(wait)} s." if wait else ""
-            return SpeechUnavailable("gemini_rate_limit", f"{model} reached this key's per-minute limit{told}.{again}")
+        if worst == "daily" or hold_s > _DAILY_WAIT_SECS:
+            return self._daily_note(model)
+        if worst == "rate" or hold_s > 0:
+            return self._minute_note(model, route, hold_s)
         return SpeechUnavailable("gemini_voice_failed", f"{model} returned no audio for this line.")
 
-    async def close(self) -> None:
-        for client in self._clients.values():
+    def _pick(self, passed_over, t_now):
+        """(lane, wait) with the shortest wait among usable lanes, or (None, 0)."""
+        candidates = [rt for rt in self._alive() if rt.name not in passed_over]
+        if not candidates:
+            return None, 0.0
+        ranked = [(rt.budget.wait_secs(t_now), pos, rt) for pos, rt in enumerate(candidates)]
+        hold_s, _index, route = min(ranked, key=lambda agg_item: (agg_item[0], agg_item[1]))
+        return route, hold_s
+
+    async def synthesize(self, build, max_wait=MAX_WAIT_SECS):
+        give_up_at = time.monotonic() + max_wait
+        passed_over = set()
+        worst = None
+        while True:
+            t_now = time.monotonic()
+            route, hold_s = self._pick(passed_over, t_now)
+            if route is None:
+                raise self._give_up(worst, None, 0.0)
+            if hold_s > 0:
+                if t_now + hold_s > give_up_at:
+                    raise self._give_up(worst, route, hold_s)
+                await asyncio.sleep(hold_s + 0.05)
+                continue
+            route.budget.started.append(t_now)
+            audible = False
             try:
-                await client.aio.aclose()
-            except Exception as error:  # noqa: BLE001
-                # Shutdown: a client that is already closed or mid-request has nothing left to free.
-                logger.debug(f"Gemini TTS: while closing the client ({str(error)[:120]})")
+                flow = await route.client.aio.models.generate_content_stream(**build(route.model))
+                async for chk in flow:
+                    for pcm_bit in audio_from_chunk(chk):
+                        audible = True
+                        yield pcm_bit
+            except Exception as fault:  # noqa: BLE001
+                if audible:
+                    raise  # never say part of a line twice
+                fault_kind = classify_google_error(fault)
+                logger.warning(f"Voice lane {route.name} failed ({fault_kind})")
+                if fault_kind == "auth":
+                    self._dead.setdefault(route.key_name, _one_line(fault))
+                elif fault_kind in ("rate", "daily"):
+                    route.budget.hit_limit(fault, time.monotonic(), daily=fault_kind == "daily")
+                    worst = "daily" if "daily" in (fault_kind, worst) else "rate"
+                else:
+                    passed_over.add(route.name)
+                continue
+            if audible:
+                return
+            logger.warning(f"Voice lane {route.name} sent no audio")
+            passed_over.add(route.name)
 
-
-# ── Speakers: awaaz kahan se banti hai ───────────────────────────────────────
-#
-# Teeno ki ek hi shakl:
-#   check()            session ke shuru mein — ghalat key / band raasta yahin pakra jaye
-#   new_reply()        naya jawab shuru hua
-#   speak(text, style) ek tukre ki awaaz (bina header ka 16-bit PCM, 24 kHz).
-#                      Awaaz shuru hone se pehle nakaami = SpeechUnavailable.
-#   close()
+    async def close(self):
+        for _name, client in self._clients:
+            await _close_quietly(client)
 
 
 class KeySpeech:
-    """User ki apni key par Gemini 3.8 TTS (SpeechLanes: key, phir backup key)."""
+    """Gemini TTS on the user's own key (and spare key)."""
 
-    def __init__(self, *, lanes: SpeechLanes, voice: str):
-        self._lanes = lanes
+    def __init__(self, *, lanes, voice):
         self._voice = voice
+        self._lanes = lanes
 
-    async def check(self) -> None:
-        await self._lanes.check_key()
+    def blocked_secs(self):
+        lanes = self._lanes
+        return lanes.blocked_secs()
 
-    async def new_reply(self) -> None:
-        return None
+    async def new_reply(self):
+        pass  # nothing is kept between replies
 
-    def blocked_secs(self) -> float:
-        return self._lanes.blocked_secs()
+    async def check(self):
+        lanes = self._lanes
+        await lanes.check_key()
 
-    def speak(self, text: str, style: str, max_wait: float = MAX_WAIT_SECS) -> AsyncGenerator[bytes, None]:
-        def build(model: str) -> dict[str, Any]:
-            return tts_request(model=model, voice=self._voice, text=text, style=style)
+    async def speak(self, text, style, max_wait=MAX_WAIT_SECS):
+        voice = self._voice
 
-        return self._lanes.synthesize(build, max_wait)
+        def request_for(model):
+            return tts_request(text=text, style=style, voice=voice, model=model)
 
-    async def close(self) -> None:
-        await self._lanes.close()
+        async for pcm_bit in self._lanes.synthesize(request_for, max_wait):
+            yield pcm_bit
 
-
-# Live ka socket ~10 minute se zyada nahi chalta; us se pehle nayi session.
-LIVE_SESSION_MAX_AGE_SECS = 7 * 60
-LIVE_CONNECT_TIMEOUT_SECS = 15.0
-# Jawab ki aakhri line ke itni der baad nayi session khul jati hai (neeche wajah).
-LIVE_ROTATE_AFTER_SECS = 1.5
-
-# Gemini Live ko di jane wali hidayat. Naapa hua (12 Oct 2026, gemini-3.8-live,
-# Aoede): 16 lines apni apni ada ke saath — sab hoobahoo boli gayin (alag model
-# se wapas sun kar milaya), hidayat ka koi lafz nahi bola gaya, aur ada ka asar
-# awaaz mein aaya (wohi line "soft and slow" par 3.4 s, "urgent, quick" par 2.6 s).
-LIVE_MOUTH_INSTRUCTION = (
-    "You are the speaking voice of Jarvis. Each message you receive is one line of a script, in two parts. "
-    "DELIVERY says how the line is performed: the mood, pace and volume. LINE holds the words. "
-    "Speak the LINE out loud exactly as written, word for word, in the language it is written in, "
-    "performed the way DELIVERY describes. A word in angle brackets inside the LINE, such as <sigh> or "
-    "<laugh>, is a sound you make at that spot. Bangla lines may be written in Bengali script or in Roman letters; "
-    "pronounce them the way a native Bangla speaker does. Your whole reply is the spoken LINE."
-)
+    async def close(self):
+        lanes = self._lanes
+        await lanes.close()
 
 
-def live_line(text: str, style: str) -> str:
-    """Live ko jane wala message: ada aur line, do alag hisson mein."""
-    return f"DELIVERY: {style}\nLINE: {text}"
+def _closed_for_idling(error):
+    """Google closed the Live session for being idle (code 1008)."""
+    low = str(error).lower()
+    return "1008" in low and any(w_in in low for w_in in ("inactivity", "idle"))
+
+
+_CODE_FOR_KIND = {"auth": "gemini_key_invalid", "daily": "gemini_daily_quota", "rate": "gemini_rate_limit"}
 
 
 class LiveSpeech:
-    """Gemini Live ko sirf "munh" banana: line dimagh ki, awaaz Live ki.
+    """Gemini Live says each line. Every reply gets a fresh session, since Live bills earlier lines again."""
 
-    Live par requests ki hadd nahi (wo ek khuli session hai), is liye ye muft
-    key par bhi poori baat-cheet chalata hai. Hadd sirf input tokens fi minute
-    ki hai, aur wahan ek jaal hai (naapa hua, 12 Oct 2026): Live apni session
-    ki har purani line — us ki boli hui awaaz samet — har nayi line par dobara
-    input mein ginta hai (8 lines mein 586 -> 1,794 tokens fi line). Is liye
-    har jawab apni taaza session mein bola jata hai: jawab ki aakhri line ke
-    foran baad purani session band aur nayi peeche (background mein) khul jati
-    hai, taake agla jawab us ka intezar na kare.
-    """
-
-    def __init__(self, *, api_key: str, model: str, voice: str, keys: Any = None):
+    def __init__(self, *, api_key, model, voice, keys=None):
+        self._model, self._voice, self._keys = model, voice, keys
         self._client = speech_client(api_key, LIVE_CONNECT_TIMEOUT_SECS)
-        # User ki spare Gemini key (live_keys.LiveKeyPool, kaan ke saath saanjhi): hadd par agli key.
-        self._keys = keys
-        self._model = model
+        prebuilt = types.PrebuiltVoiceConfig(voice_name=voice)
         self._config = types.LiveConnectConfig(
+            system_instruction=types.Content(parts=[types.Part(text=LIVE_MOUTH_INSTRUCTION)]),
+            speech_config=types.SpeechConfig(voice_config=types.VoiceConfig(prebuilt_voice_config=prebuilt)),
             response_modalities=[types.Modality.AUDIO],
-            speech_config=types.SpeechConfig(
-                voice_config=types.VoiceConfig(prebuilt_voice_config=types.PrebuiltVoiceConfig(voice_name=voice))
-            ),
-            system_instruction=LIVE_MOUTH_INSTRUCTION,
         )
-        self._session: Any = None
-        self._session_ctx: Any = None
-        self._opened_at = 0.0
-        self._used = False  # is session par koi line boli ja chuki?
-        self._connecting: asyncio.Task | None = None
-        self._rotating: asyncio.Task | None = None
-
-    async def check(self) -> None:
-        """Session abhi khol lo: ghalat key ya band raasta user ke bolne se pehle pakra jaye."""
-        try:
-            await self._ready()
-        except Exception as error:
-            unavailable = self._unavailable(error)
-            if not await self._switch_key(unavailable):
-                raise unavailable from error
-            try:
-                await self._ready()
-            except Exception as again:
-                raise self._unavailable(again) from again
-
-    async def _switch_key(self, error: SpeechUnavailable) -> bool:
-        """Key ki hadd par user ki spare key: naya client, nayi session. True = badli (key log nahi hoti)."""
-        pool = self._keys
-        if pool is None or error.code not in ("gemini_rate_limit", "gemini_daily_quota"):
-            return False
-        try:
-            old = pool.current()
-            picked = pool.rotate(daily=error.code == "gemini_daily_quota")
-            if picked is None:
-                return False
-            name, key = picked
-            client, self._client = self._client, speech_client(key, LIVE_CONNECT_TIMEOUT_SECS)
-        except Exception as failure:  # noqa: BLE001 — badalna na ho sake to pehle wali ghalti
-            logger.warning(f"Gemini Live voice: could not switch to the spare key ({type(failure).__name__})")
-            return False
-        self._cancel_rotation()
-        task, self._connecting = self._connecting, None
-        if task is not None and not task.done() and task is not asyncio.current_task():
-            task.cancel()
-        await self._close_session()
-        try:
-            await client.aio.aclose()
-        except Exception as failure:  # noqa: BLE001 — the old client has nothing left to free
-            logger.debug(f"Gemini Live voice: while closing the old client ({str(failure)[:120]})")
-        logger.warning(f"Gemini Live voice: key '{old}' hit its limit ({error.code}) — now on spare key '{name}'")
-        return True
-
-    async def new_reply(self) -> None:
-        # Pichhla jawab abhi abhi khatam hua ho aur nayi session na khuli ho: ab kholo.
-        if self._used:
-            self._reconnect()
-
-    async def _open(self) -> None:
-        await self._close_session()
-        self._session_ctx = self._client.aio.live.connect(model=self._model, config=self._config)
-        self._session = await asyncio.wait_for(self._session_ctx.__aenter__(), LIVE_CONNECT_TIMEOUT_SECS)
-        self._opened_at = time.monotonic()
-        self._used = False
-        logger.debug(f"Gemini Live voice ready ({self._model})")
-
-    async def _close_session(self) -> None:
-        context, self._session_ctx, self._session = self._session_ctx, None, None
-        if context is not None:
-            try:
-                await context.__aexit__(None, None, None)
-            except Exception as error:
-                logger.debug(f"While closing the old Live session: {error}")
-
-    def _reconnect(self) -> None:
-        """Nayi session peeche kholna (purani isi dauran band hoti hai)."""
-        self._cancel_rotation()
-        if self._connecting is not None and not self._connecting.done():
-            return
         self._session = None
-        self._connecting = asyncio.create_task(self._open())
-
-    def _rotate_soon(self) -> None:
-        self._cancel_rotation()
-        self._rotating = asyncio.create_task(self._rotate_later())
-
-    async def _rotate_later(self) -> None:
-        await asyncio.sleep(LIVE_ROTATE_AFTER_SECS)
+        self._context = None
+        self._opened_at = 0.0
+        # Whether the open session has spoken a line yet.
+        self._used = False
+        self._connecting = None
         self._rotating = None
-        self._reconnect()
-
-    def _cancel_rotation(self) -> None:
-        task, self._rotating = self._rotating, None
-        if task is not None and not task.done() and task is not asyncio.current_task():
-            task.cancel()
-
-    async def _ready(self) -> Any:
-        expired = self._session is not None and time.monotonic() - self._opened_at > LIVE_SESSION_MAX_AGE_SECS
-        if self._session is None or expired:
-            if self._connecting is None or self._connecting.done():
-                self._reconnect()
-            await self._connecting
-        return self._session
 
     @staticmethod
-    def _closed_for_idling(error: BaseException) -> bool:
-        """Google ended the Live session because it sat unused (1008 "client inactivity" / "idle")."""
-        text = " ".join(str(error).split()).lower()
-        return "1008" in text and ("inactivity" in text or "idle" in text)
-
-    @staticmethod
-    def _unavailable(error: BaseException) -> SpeechUnavailable:
+    def _unavailable(error):
         if isinstance(error, SpeechUnavailable):
             return error
-        detail = " ".join(str(error).split())[:200] or type(error).__name__
-        kind = classify_google_error(error)
-        if kind == "auth":
-            return SpeechUnavailable("gemini_key_invalid", detail)
-        if kind == "daily":
-            return SpeechUnavailable("gemini_daily_quota", detail)
-        if kind == "rate":
-            return SpeechUnavailable("gemini_rate_limit", detail)
-        return SpeechUnavailable("gemini_voice_failed", detail)
+        desc = _one_line(error)[:200] or type(error).__name__
+        status_code_val = _CODE_FOR_KIND.get(classify_google_error(error), "gemini_voice_failed")
+        return SpeechUnavailable(status_code_val, desc)
 
-    async def speak(self, text: str, style: str) -> AsyncGenerator[bytes, None]:
-        self._cancel_rotation()
-        finished = False
-        try:
-            # Live now and then ends a turn without any audio (seen 3 times on 15 Dec 2026, short
-            # lines like "Five."): that answer was then silent. Nothing was played yet, so the same
-            # line is said once more in a fresh session before giving up.
-            for round_ in (1, 2):
-                if round_ == 2:
-                    logger.info(f"Gemini Live: {self._model} gave no audio for a line — saying it again in a fresh session")
-                    finished = False
-                    self._reconnect()
-                for attempt in (1, 2):
-                    try:
-                        session = await self._ready()
-                        self._used = True
-                        await session.send_client_content(
-                            turns=types.Content(role="user", parts=[types.Part(text=live_line(text, style))]),
-                            turn_complete=True,
-                        )
-                        break
-                    except Exception as error:
-                        # A session Google closed for sitting idle is not a failure: a fresh one, once
-                        # (owner's Linux PC, 16 Dec 2026: "The voice failed … client inactivity").
-                        if attempt == 1 and self._closed_for_idling(error):
-                            logger.info(f"Gemini Live: the {self._model} session was closed for idling — opening a fresh one")
-                            self._reconnect()
-                            continue
-                        unavailable = self._unavailable(error)
-                        # Key ki hadd: ek dafa user ki spare key par (live_keys.py), phir wohi ghalti.
-                        if attempt == 1 and await self._switch_key(unavailable):
-                            continue
-                        raise unavailable from error
-                got_audio = False
-                try:
-                    async for message in session.receive():
-                        if message.data:
-                            got_audio = True
-                            yield message.data
-                        if message.server_content and message.server_content.turn_complete:
-                            finished = True
-                            break
-                except Exception as error:
-                    # Closed for idling before a sound of this line came: the next round says it again
-                    # in a fresh session. Anything else, or audio already played, is the old failure.
-                    if got_audio or round_ == 2 or not self._closed_for_idling(error):
-                        raise
-                    logger.info(f"Gemini Live: the {self._model} session was closed for idling mid-line — saying it again")
-                    continue
-                if got_audio:
-                    break
-            if not got_audio:
-                raise SpeechUnavailable("gemini_voice_failed", f"{self._model} returned no audio for this line.")
-        finally:
-            # Yahan sirf foran hone wale kaam: kaatne par ye generator cancel
-            # hota hai aur cancel ke dauran intezar (await) bharose-mand nahi.
-            if finished and time.monotonic() - self._opened_at <= LIVE_SESSION_MAX_AGE_SECS:
-                # Jawab ka agla tukra isi session mein; koi na aaye to nayi session.
-                self._rotate_soon()
-            else:
-                # Adhoori line ke baad session mein purani awaaz bachi hoti hai
-                # jo agli line mein ghul jati — nayi session saaf hai.
-                self._reconnect()
+    async def _close_session(self):
+        cm = self._context
+        self._context = None
+        self._session = None
+        if cm is not None:
+            with contextlib.suppress(Exception):
+                await cm.__aexit__(None, None, None)
 
-    async def close(self) -> None:
-        self._cancel_rotation()
-        task, self._connecting = self._connecting, None
-        if task is not None and not task.done():
-            task.cancel()
+    async def _open(self):
         await self._close_session()
+        conn_cm = self._client.aio.live.connect(config=self._config, model=self._model)
+        sess = await asyncio.wait_for(conn_cm.__aenter__(), LIVE_CONNECT_TIMEOUT_SECS)
+        self._context = conn_cm
+        self._session = sess
+        self._used = False
+        self._opened_at = time.monotonic()
+
+    async def _reopen(self):
         try:
-            await self._client.aio.aclose()
-        except Exception as error:  # noqa: BLE001
-            # Shutdown: a client that is already closed has nothing left to free.
-            logger.debug(f"Gemini Live: while closing the client ({str(error)[:120]})")
+            await self._open()
+        except Exception as fault:  # noqa: BLE001 - the next line opens its own session
+            logger.debug(f"Live voice could not open a session ahead of time ({type(fault).__name__})")
+
+    def _start_reopen(self):
+        loop = asyncio.get_running_loop()
+        self._connecting = loop.create_task(self._reopen())
+
+    def _cancel_rotation(self):
+        bg = self._rotating
+        self._rotating = None
+        if bg is not None and not bg.done():
+            bg.cancel()
+
+    async def _rotate_later(self):
+        # Waits a little, so a following line of the same reply can cancel the swap.
+        await asyncio.sleep(LIVE_ROTATE_AFTER_SECS)
+        self._start_reopen()
+
+    def _rotate_soon(self):
+        self._cancel_rotation()
+        loop = asyncio.get_running_loop()
+        self._rotating = loop.create_task(self._rotate_later())
+
+    def _too_old(self):
+        return time.monotonic() - self._opened_at > LIVE_SESSION_MAX_AGE_SECS
+
+    async def _ready(self):
+        open_job = self._connecting
+        if open_job is not None and not open_job.done():
+            with contextlib.suppress(Exception):
+                await open_job
+        if self._session is None or self._too_old():
+            await self._open()
+        return self._session
+
+    async def _switch_key(self, error):
+        """Move to the spare key after a limit; True when it did."""
+        if self._keys is None or error.code not in LIMIT_CODES:
+            return False
+        try:
+            old_label = self._keys.current()
+            picked = self._keys.rotate(daily=error.code == "gemini_daily_quota")
+        except Exception:  # noqa: BLE001
+            return False
+        if not picked:
+            return False
+        new_label, key = picked
+        old_cli = self._client
+        self._client = speech_client(key, LIVE_CONNECT_TIMEOUT_SECS)
+        await self._close_session()
+        await _close_quietly(old_cli)
+        logger.info(f"Live voice: key {old_label} hit a limit; now on {new_label}")
+        return True
+
+    async def check(self):
+        try:
+            await self._open()
+        except Exception as fault:  # noqa: BLE001
+            first_exc = self._unavailable(fault)
+        else:
+            return
+        if not await self._switch_key(first_exc):
+            raise first_exc
+        try:
+            await self._open()
+        except Exception as fault:  # noqa: BLE001
+            raise self._unavailable(fault) from fault
+
+    async def new_reply(self):
+        self._cancel_rotation()
+        if self._used and self._session is not None:
+            self._start_reopen()
+
+    async def speak(self, text, style):
+        self._cancel_rotation()
+        line_msg = types.Content(parts=[types.Part(text=live_line(text, style))], role="user")
+        retry_flags = {"key": False, "idle_send": False, "again": False}
+
+        async def spare_key(exc):
+            if retry_flags["key"]:
+                return False
+            if await self._switch_key(exc):
+                retry_flags["key"] = True
+                return True
+            return False
+
+        while True:
+            try:
+                sess_now = await self._ready()
+            except Exception as fault:  # noqa: BLE001
+                exc = self._unavailable(fault)
+                if await spare_key(exc):
+                    continue
+                raise exc from fault
+            try:
+                await sess_now.send_client_content(turns=line_msg, turn_complete=True)
+            except Exception as fault:  # noqa: BLE001
+                await self._close_session()
+                if _closed_for_idling(fault) and not retry_flags["idle_send"]:
+                    retry_flags["idle_send"] = True
+                    continue
+                exc = self._unavailable(fault)
+                if await spare_key(exc):
+                    continue
+                raise exc from fault
+            self._used = True
+            audible = False
+            done_turn = False
+            try:
+                async for incoming in sess_now.receive():
+                    if incoming.data:
+                        audible = True
+                        yield incoming.data
+                    sc = incoming.server_content
+                    if sc is not None and getattr(sc, "turn_complete", False):
+                        done_turn = True
+                        break
+            except Exception as fault:  # noqa: BLE001
+                await self._close_session()
+                if _closed_for_idling(fault) and not audible and not retry_flags["again"]:
+                    retry_flags["again"] = True
+                    continue
+                raise
+            finally:
+                if audible and not done_turn and self._session is sess_now:
+                    # Stopped mid-line: what is left must not spill into the next line.
+                    await self._close_session()
+            if audible:
+                if done_turn:
+                    self._rotate_soon()
+                return
+            # A finished turn without audio happens on short lines: one more try, fresh session.
+            await self._close_session()
+            if retry_flags["again"]:
+                raise SpeechUnavailable("gemini_voice_failed", f"{self._model} returned no audio for this line.")
+            retry_flags["again"] = True
+
+    async def close(self):
+        self._cancel_rotation()
+        open_job = self._connecting
+        self._connecting = None
+        if open_job is not None and not open_job.done():
+            open_job.cancel()
+            await asyncio.gather(open_job, return_exceptions=True)
+        await self._close_session()
+        await _close_quietly(self._client)
 
 
 class ExpressiveSpeech:
-    """Settings ka "Expressive": Gemini 3.8 TTS (KeySpeech), aur us ki hadd par Standard.
+    """The key's TTS first; when it is limited, Standard says the line and the app hears about it once."""
 
-    TTS ki hadd key ke Gemini TIER ki hai (muft key par chand jawab roz) — key
-    theek hai, is liye baat-cheet nahi rukti: jo line TTS se nahi bol sakti wo
-    Standard (Gemini Live, wohi key, wohi awaaz ka naam) se. Pehli dafa app ko
-    ek paigham (`notify`) — chat mein dheemi line. Hadd khulte hi (agla minute /
-    agla din) agli line phir TTS se: har line pehle TTS ko aazmati hai, aur band
-    raasta Google ko chhuye baghair foran pata chal jata hai (Budget).
-
-    Ghalat key, khamosh jawab waghera hadd nahi — wo pehle jaisi saaf ghalti.
-    """
-
-    def __init__(
-        self,
-        *,
-        key: KeySpeech,
-        make_standard: Callable[[], Any],
-        notify: Callable[[dict[str, Any]], Awaitable[Any]] | None = None,
-    ):
+    def __init__(self, *, key, make_standard, notify=None):
         self._key = key
-        self._make_standard = make_standard
-        self._standard: Any = None
         self._notify = notify
-        # User ko kya bataya ja chuka: "" | "rate" | "daily" (din wali bari baat, ek dafa).
-        self._told = ""
+        self._make_standard = make_standard
+        self._standard = None
+        self._told = set()
 
-    def _standard_speaker(self) -> Any:
-        if self._standard is None:
-            self._standard = self._make_standard()
-        return self._standard
+    def _standard_speaker(self):
+        """The Standard voice, made the first time it is needed."""
+        made = self._standard
+        if made is None:
+            made = self._standard = self._make_standard()
+        return made
 
-    async def check(self) -> None:
+    def _both(self):
+        return [self._key] + ([] if self._standard is None else [self._standard])
+
+    async def _tell(self, reason_kind):
+        # Once per kind; after a daily limit there is nothing more to say.
+        if reason_kind in self._told or "daily" in self._told:
+            return
+        self._told.add(reason_kind)
+        if self._notify is not None:
+            with contextlib.suppress(Exception):
+                await self._notify({"voice": "standard", "why": reason_kind, "type": "jarvis-voice"})
+
+    async def check(self):
         await self._key.check()
-        # Pichhli session mein din ki hadd lag chuki (engine yaad rakhta hai): Standard abhi garam karo.
-        if self._key.blocked_secs() > RATE_WINDOW_SECS * 2:
+        # A daily limit remembered from an earlier session: Standard must work now.
+        if self._key.blocked_secs() > _DAILY_WAIT_SECS:
             await self._standard_speaker().check()
 
-    async def new_reply(self) -> None:
-        await self._key.new_reply()
-        if self._standard is not None:
-            await self._standard.new_reply()
+    async def new_reply(self):
+        for one in self._both():
+            await one.new_reply()
 
-    async def _tell(self, why: str) -> None:
-        # Din ki hadd fi-minute se bari khabar hai: wo pehle bata di ho to dobara kuch nahi.
-        if self._told == why or self._told == "daily":
-            return
-        self._told = why
-        logger.info(f"Expressive voice hit its {'daily' if why == 'daily' else 'per-minute'} limit — speaking with Standard")
-        if self._notify is not None:
-            try:
-                await self._notify({"type": "jarvis-voice", "voice": "standard", "why": why})
-            except Exception as error:  # noqa: BLE001 — paigham na jaye to bhi awaaz na ruke
-                logger.debug(f"The Standard voice message did not reach the app: {error}")
-
-    async def speak(self, text: str, style: str) -> AsyncGenerator[bytes, None]:
+    async def speak(self, text, style):
         started = False
+        reason_kind = None
         try:
-            async for audio in self._key.speak(text, style, max_wait=STANDARD_INSTEAD_AFTER_SECS):
+            async for pcm_bit in self._key.speak(text, style, max_wait=STANDARD_INSTEAD_AFTER_SECS):
                 started = True
-                yield audio
-            return
-        except SpeechUnavailable as error:
-            if started or error.code not in LIMIT_CODES:
+                yield pcm_bit
+        except SpeechUnavailable as unavail:
+            if started or unavail.code not in LIMIT_CODES:
                 raise
-            why = LIMIT_CODES[error.code]
-        await self._tell(why)
-        async for audio in self._standard_speaker().speak(text, style):
-            yield audio
+            reason_kind = LIMIT_CODES[unavail.code]
+        if reason_kind is None:
+            return
+        await self._tell(reason_kind)
+        async for pcm_bit in self._standard_speaker().speak(text, style):
+            yield pcm_bit
 
-    async def close(self) -> None:
-        await self._key.close()
-        if self._standard is not None:
-            await self._standard.close()
-
-
-# ── Service ──────────────────────────────────────────────────────────────────
+    async def close(self):
+        for one in self._both():
+            await one.close()
 
 
 class GeminiDirectedTTSService(GeminiTTSService):
-    """Dimagh ki likhi ada ki hidayat ke saath bolna — awaaz `speaker` banata hai."""
+    """A Pipecat TTS service that gets its audio from a speaker; Pipecat's Google client is never built."""
 
-    def __init__(
-        self,
-        *,
-        speaker: Any,
-        style: str = "",
-        chunk_min_chars: int = 220,
-        chunk_next_min_chars: int = 400,
-        chunk_max_hold_secs: float = 1.0,
-        garbled_filter: bool = True,
-        **kwargs,
-    ):
-        self._speaker = speaker
-        # Toota hua jawab ("systemsystemsystem the the the") bola nahi jata (garbled.py).
-        self._garbled_filter = garbled_filter
-        # use_genai: parent ka `run_tts` isi par `_run_genai_tts` bulata hai (neeche).
-        super().__init__(use_genai=True, **kwargs)
-        self._base_style = style.strip()
+    def __init__(self, *, speaker, style="", chunk_min_chars=220, chunk_next_min_chars=400,
+                 chunk_max_hold_secs=1.0, garbled_filter=True, **kwargs):
+        if "use_genai" not in kwargs:
+            kwargs["use_genai"] = True
+        super().__init__(**kwargs)
+        self._base_style = (style or "").strip()
         self._style = self._base_style
-        self._check_task: asyncio.Task | None = None
+        self._speaker = speaker
+        self._garbled_filter = garbled_filter
+        self._check_task = None
         self._text_aggregator = ReplyChunkAggregator(
-            min_chars=chunk_min_chars,
-            next_min_chars=chunk_next_min_chars,
-            max_hold_secs=chunk_max_hold_secs,
             aggregation_type=self._text_aggregation_mode,
+            max_hold_secs=chunk_max_hold_secs,
+            next_min_chars=chunk_next_min_chars,
+            min_chars=chunk_min_chars,
         )
 
-    def _create_client(self, credentials: str | None, credentials_path: str | None) -> Any:
-        # Parent apna Google client yahan banata hai. Us ki zaroorat nahi: awaaz
-        # speaker banata hai, aur Jarvis Cloud par Google ki koi key hoti hi nahi.
+    def _create_client(self, credentials, credentials_path):
+        # The speaker makes the audio; on Cloud there is no Google key at all.
         return None
 
-    async def start(self, frame: StartFrame):
-        await super().start(frame)
-        self._check_task = asyncio.create_task(self._check())
-
-    async def _check(self) -> None:
+    async def _check(self):
         try:
             await self._speaker.check()
-        except SpeechUnavailable as error:
-            await self.push_error(error_msg=f"jarvis:{error.code}: {error}")
+        except SpeechUnavailable as unavail:
+            await self.push_error(error_msg=f"jarvis:{unavail.code}: {unavail}")
+        except Exception as fault:  # noqa: BLE001
+            logger.warning(f"Voice: the start-up check failed ({type(fault).__name__})")
+
+    async def start(self, frame):
+        await super().start(frame)
+        self._check_task = asyncio.get_running_loop().create_task(self._check())
 
     async def _close_client(self):
-        task, self._check_task = self._check_task, None
-        if task is not None and not task.done():
-            task.cancel()
-        await self._speaker.close()
+        bg = self._check_task
+        self._check_task = None
+        if bg is not None and not bg.done():
+            bg.cancel()
+            await asyncio.gather(bg, return_exceptions=True)
+        with contextlib.suppress(Exception):
+            await self._speaker.close()
 
-    async def on_turn_context_created(self, context_id: str):
-        await super().on_turn_context_created(context_id)
-        # Har naya jawab aam awaaz se shuru hota hai.
+    def _back_to_base(self):
         self._style = self._base_style
-        await self._speaker.new_reply()
 
-    async def _handle_aggregated_text(self, src_frame: AggregatedTextFrame, *args, **kwargs):
-        # ... aur har naya paragraph bhi. Parent aage ja kar shuru ki khali
-        # lines kaat deta hai (`_trim_text`), is liye tukre ke shuru ka paragraph
-        # yahin pata chalta hai (beech wale split_reply dekhta hai). Pipecat 1.18
-        # mein har likha tukra isi darwaze se guzarta hai (1.12 ka `_push_tts_frames`).
-        if starts_paragraph(src_frame.text):
-            self._style = self._base_style
+    async def on_turn_context_created(self, context_id):
+        await super().on_turn_context_created(context_id)
+        # A new reply: base style, and the speaker may start fresh.
+        self._back_to_base()
+        speaker = self._speaker
+        await speaker.new_reply()
+
+    async def _handle_aggregated_text(self, src_frame, *args, **kwargs):
+        chk = getattr(src_frame, "text", "") or ""
+        if starts_paragraph(chk):
+            self._back_to_base()
         await super()._handle_aggregated_text(src_frame, *args, **kwargs)
 
-    async def _run_genai_tts(self, text: str, context_id: str) -> AsyncGenerator[Frame, None]:
-        logger.debug(f"{self}: Generating voice [{text}]")
-        if self._garbled_filter and not speakable(text):
+    async def _run_genai_tts(self, text, context_id):
+        if self._garbled_filter and not garbled.speakable(text):
             return
-        segments, self._style = split_reply(text, self._style, self._base_style)
-        # Pipeline shuru hone se pehle size 0 hota hai; 0 par neeche ka loop kabhi khatam na hota.
-        chunk_size = self.chunk_size or self.sample_rate or 24000
-        first_chunk = True
         try:
-            for style, spoken in segments:
-                await self.start_tts_usage_metrics(spoken)
-
-                buffer = b""
-                async for audio in self._speaker.speak(spoken, style):
-                    if first_chunk:
+            segs, self._style = split_reply(text, self._style, self._base_style)
+            hz = self.sample_rate or 24000
+            frame_bytes = self.chunk_size or hz
+            for seg_style, desc in segs:
+                await self.start_tts_usage_metrics(desc)
+                buf = bytearray()
+                awaiting_first = True
+                async for pcm in self._speaker.speak(desc, seg_style):
+                    if awaiting_first:
+                        awaiting_first = False
                         await self.stop_ttfb_metrics()
-                        first_chunk = False
-                    buffer += audio
-                    while len(buffer) >= chunk_size:
-                        piece, buffer = buffer[:chunk_size], buffer[chunk_size:]
-                        yield TTSAudioRawFrame(piece, self.sample_rate, 1, context_id=context_id)
-
-                # 16-bit awaaz mein adha sample nahi bheja jata.
-                buffer = buffer[: len(buffer) - (len(buffer) % 2)]
-                if buffer:
-                    yield TTSAudioRawFrame(buffer, self.sample_rate, 1, context_id=context_id)
-        except SpeechUnavailable as error:
-            # Hadd, ghalat key ya plan: line boli nahi jati, app user ko yehi wajah dikhati hai.
-            yield ErrorFrame(error=f"jarvis:{error.code}: {error}")
-        except Exception as error:
-            yield ErrorFrame(error=f"Voice error: {error}")
+                    buf += pcm
+                    while len(buf) >= frame_bytes:
+                        frame_bytes_out = bytes(buf[:frame_bytes])
+                        del buf[:frame_bytes]
+                        yield TTSAudioRawFrame(frame_bytes_out, hz, 1, context_id=context_id)
+                even_len = len(buf) & ~1
+                if even_len:
+                    yield TTSAudioRawFrame(bytes(buf[:even_len]), hz, 1, context_id=context_id)
+        except SpeechUnavailable as unavail:
+            yield ErrorFrame(error=f"jarvis:{unavail.code}: {unavail}")
+        except Exception as fault:  # noqa: BLE001
+            yield ErrorFrame(error=f"Voice error: {fault}")

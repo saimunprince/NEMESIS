@@ -1,576 +1,578 @@
-"""Jarvis ki Ruh — awareness ka dimagh, Claude Agent SDK par (wohi harness jo dono voices chalata hai).
+"""Written from docs/cleanroom/engine-a.md (clean-room, 24 Dec 2026).
 
-23 Nov 2026: awareness "ek call wala" dimagh na rahe, Jarvis ki ZINDA RUH bane — jo
-peeche jaagti hai, mehsoos karti hai, aur yaadash ki maalik hai: parhti hai, nayi yaad likhti
-hai, purani sanwarti hai. Sirf jab Jarvis app chal rahi ho (app band = ruh bhi band).
+The soul: a quiet second mind that runs while the app is open. A "moment" glances over the
+account's memory notes, may add what it noticed, and ends with a JSON verdict for the app (keep
+still, say something, take a look). A "sleep", once a day while the user is away, sorts the day
+into notes and keeps a diary.
 
-    app (lib/awareness/soul.ts) ──POST /soul/think──> yahan ──> Claude Code
-    qadam ──stdout {"event": "soul", "kind": "step"}──> app   (parha / likha)
-    jawab ──stdout {"event": "soul", "kind": "done", "text": …}──> app (JSON faisla)
-
-Do tarah ki soch (`mode`):
-  moment  awareness ka ek lamha: yaadash dekho, zaroorat ho to note kholo, kuch seekha
-          ho to likho, phir JSON faisla (chup / bolo / dekho) — engine.ts wohi chalata hai.
-  sleep   din mein ek dafa "neend": aaj ki baatein yaadash mein bithao, bikhri yaadein
-          jodo, apni diary likho. User door ho tab (app phir bhi chal rahi ho).
-
-Yaadash = Claude Code ki OFFICIAL auto memory (`autoMemoryDirectory`), wohi folder aur wohi
-qaide jo New voice ke hain (agent.memory_options). MEMORY.md CLI khud pehle paigham mein laata hai.
-
-Ruh PC par sirf yaadash chhoti hai. Pehre (PreToolUse, fail-closed):
-  - Tools sirf Read / Glob / Grep / Write / Edit — aur sab SIRF yaadash ke folder mein.
-    PowerShell, web, doosri files: hain hi nahi.
-  - Likhai sirf `.md` notes par, chhupe folder (".xyz") par nahi.
-  - YAAD KABHI NAHI MITTI: kisi maujood note par likhne se PEHLE us ki naqal backup mein
-    (yaadash ke folder se BAHAR — ruh usay chhoo bhi nahi sakti). Note ko aadhe se chhota
-    karna ya bara hissa mitana rad — jorna / sanwarna haan.
-  - Har soch mein parhne / likhne ki ginti ki hadd; poori soch ki ghari.
+Claude Code (through the Agent SDK) does the thinking. The soul may only Read, Glob, Grep, Write
+and Edit in its memory folder; a PreToolUse hook that blocks on its own failure holds that line.
+Notes are never lost: an existing note is copied to a backup folder the soul cannot reach before
+it changes, and a write that would cut a note down a lot is turned away.
 """
 
 from __future__ import annotations
 
-import asyncio
-import base64
-import binascii
 import os
-import shutil
+import re
 import time
-from dataclasses import dataclass, field
+import shutil
+import base64
+import asyncio
+import binascii
+import contextlib
 from datetime import datetime, timedelta
-from typing import Any
+from pathlib import Path
+from dataclasses import dataclass, field
 
 from loguru import logger
+import claude_agent_sdk
 
-from jarvis_voice import bg_gate, host
-from jarvis_voice.config import ConfigError, Settings, agent_home, agent_thinking, confined_memory_dir, work_settings
+from jarvis_voice import host, sight, lite, bg_gate
 from jarvis_voice.visual import classify, route_missing
-from jarvis_voice.world import inside
+from jarvis_voice.agent_config import memory_options
+from jarvis_voice.config import (
+    ConfigError,
+    work_settings,
+    confined_memory_dir,
+    agent_thinking,
+    agent_home,
+)
+from jarvis_voice.world import (
+    inside,
+    _Answer,
+    _need_object,
+    _run_name,
+    _shown_name,
+    _read_refusal,
+    _hook_reply,
+    _permission,
+    _free_bridge,
+    _log_usage,
+    _hang_up,
+    _interrupt,
+    _cancel_next_step,
+)
 
-# Gateway ke hisaab mein wohi naam jo purani awareness ka tha (ledger mein alag nazar aaye).
+# Sent as the purpose header to the Cloud gateway.
 PURPOSE = "awareness"
-# System prompt Windows ki command line par jata hai (SDK `--system-prompt`): ~32k ki hadd se neeche.
+# The system prompt travels on the Windows command line (about 32k), so it stays well under that.
 MAX_SYSTEM_CHARS = 24_000
 MAX_PROMPT_CHARS = 60_000
+# Longest memory folder path accepted.
 MAX_MEMORY_DIR_CHARS = 1024
-_ID_CHARS = 64
-
-# Tasveerein (screen / camera): engine.ts ek soch mein zyada se zyada 1 screen + 3 camera bhejta hai.
+# Pictures: one screen and up to three camera frames,
 MAX_IMAGES = 4
+# each at most this much base64,
 MAX_IMAGE_B64_CHARS = 4_000_000
+# in one of these formats.
 IMAGE_TYPES = ("image/jpeg", "image/png", "image/webp")
-
-# Ruh ka halka Claude: har lamha sochna hai, is liye sab se tez aur sasta (Cloud par model
-# gateway tay karta hai — wohi jo Classic ke kaam ka hai).
+# The light model on the user's own Anthropic key ...
 SOUL_MODEL_ANTHROPIC = "claude-haiku-5-5"
+# ... and the same model through OpenRouter.
 SOUL_MODEL_OPENROUTER = "anthropic/claude-haiku-5.5"
 
 
 @dataclass(frozen=True)
 class Mode:
+    # Thinking effort handed to the SDK.
     effort: str
+    # Turns, reads and writes allowed in one thought.
     max_turns: int
     max_reads: int
     max_writes: int
+    # Longest single heard from the model.
     max_output_tokens: int
+    # Clock on the whole thought.
     timeout_secs: float
 
 
-MODES: dict[str, Mode] = {
-    # Lamha: zyada tar ek do qadam (fehrist dekhi, shayad ek note khola) — phir faisla.
-    "moment": Mode(effort="low", max_turns=14, max_reads=8, max_writes=4, max_output_tokens=2_000, timeout_secs=90.0),
-    # Neend: poori yaadash dekh kar jorna — lamba magar din mein ek dafa.
-    "sleep": Mode(effort="medium", max_turns=48, max_reads=40, max_writes=16, max_output_tokens=8_000, timeout_secs=300.0),
+MODES = {
+    # A short glance.
+    "moment": Mode("low", 14, 8, 4, 2000, 90.0),
+    # The nightly tidy-up.
+    "sleep": Mode("medium", 48, 40, 16, 8000, 300.0),
 }
 
+# The only tools there are.
 READ_TOOLS = ("Read", "Glob", "Grep")
+# Writing goes through two tools only.
 WRITE_TOOLS = ("Write", "Edit")
-TOOLS = READ_TOOLS + WRITE_TOOLS
+TOOLS = (*READ_TOOLS, *WRITE_TOOLS)
 
-# Note itna chhota ho jaye (purane ke muqable) to "mitana" — rad.
+# A rewrite may not drop below half the old size,
 SHRINK_FLOOR = 0.5
-# Edit mein itne se bara hissa bilkul khali kar dena = mitana — rad.
+# and an edit replacing this many characters counts as a big cut.
 ERASE_CHARS = 300
-# Backup itne din rakhe jate hain (us ke baad purane din ka folder saaf).
+# Backup day folders are kept this long.
 BACKUP_DAYS = 30
+# Longest note the soul may write.
 MAX_NOTE_CHARS = 40_000
 
+# Refusal texts the model reads.
 OUTSIDE_MEMORY = "You can only read and write inside your memory folder."
 NO_OTHER_TOOLS = "You only have your memory: Read, Glob, Grep, Write and Edit inside the memory folder."
 ONLY_NOTES = "You can only write Markdown notes (.md) in your memory folder, not hidden files or other file types."
 NO_ERASING = (
-    "You never erase memories. Do not shorten a note or remove a big part of it — add to it, "
-    "merge, or correct a detail instead."
+    "You never erase memories. Do not shorten a note or remove a big part of it — add to it, merge, or correct a detail instead."
 )
 READ_LIMIT_TEXT = "You have read enough for this moment. Decide now with what you know."
 WRITE_LIMIT_TEXT = "You have written enough for now. Finish with what you have."
 NOTE_TOO_LONG = "That note would be too long. Keep notes short; start a new note for a new subject."
+_BACKUP_FAILED = "Your memory could not be saved safely right now. Do not write; carry on without it."
 
-
-def _clip(text: Any, limit: int) -> str:
-    text = str(text or "")
-    return text if len(text) <= limit else text[:limit]
-
-
-def _run_id(raw: Any) -> str:
-    text = str(raw or "").strip()
-    if not text or len(text) > _ID_CHARS or not all(ch.isalnum() or ch in "-_" for ch in text):
-        raise ConfigError("bad_request", "run: a short name is required (letters, digits, - _)")
-    return text
-
-
-def _memory_dir(raw: Any) -> str:
-    """App ka bheja yaadash ka folder — sirf tab jab wo engine ke apne memory root ka ek account folder ho.
-
-    Security review E-21: the request body cannot point the soul's Write tool at any
-    folder. The root comes from the engine's start-up environment (config.memory_root);
-    anything outside it = '' (ruh nahi chalti, app purane halke dimagh par soch leti hai).
-    """
-    return confined_memory_dir(raw)
-
-
-def backup_root(memory_dir: str) -> str:
-    """Backup yaadash ke folder ke BAHAR, us ke saath wale chhupe folder mein: ruh ki pohnch se door.
-
-    %APPDATA%\\Jarvis\\Memory\\u-123  →  %APPDATA%\\Jarvis\\Memory\\.soul-backup\\u-123
-    """
-    base = os.path.dirname(os.path.abspath(memory_dir).rstrip("\\/"))
-    return os.path.join(base, ".soul-backup", os.path.basename(os.path.abspath(memory_dir).rstrip("\\/")))
-
-
-def _hidden(path: str, memory_dir: str) -> bool:
-    """Yaadash ke folder ke andar koi hissa "." se shuru hota hai? (.git, .migration.json …)"""
-    try:
-        rel = os.path.relpath(os.path.realpath(path), os.path.realpath(memory_dir))
-    except ValueError:
-        return True
-    return any(part.startswith(".") for part in rel.replace("\\", "/").split("/") if part not in ("", "."))
-
-
-def _read(path: str) -> str | None:
-    try:
-        with open(path, encoding="utf-8") as handle:
-            return handle.read()
-    except (OSError, UnicodeDecodeError):
-        return None
+_BACKUP_DIR_NAME = ".soul-backup"
+_DAY = "%Y-%m-%d"
+_PICTURE_URL = re.compile(r"data:([^;,]+);base64,(.*)", re.DOTALL)
 
 
 @dataclass
 class _Run:
+    """Bookkeeping for one thought in flight."""
+
     id: str
     mode: str
-    memory_dir: str
-    started: float = field(default_factory=time.monotonic)
-    started_wall: float = field(default_factory=time.time)
-    client: Any = None
-    task: asyncio.Task[None] | None = None
-    stopped: bool = False
+    memory_dir: str = ""
+    # Counters the guard reads.
     reads: int = 0
+    writes: list = field(default_factory=list)
     turns: int = 0
-    # Is soch mein likhi gayi notes: [{"file": "family.md", "action": "created" | "updated"}]
-    writes: list[dict[str, str]] = field(default_factory=list)
+    stopped: bool = False
+    # Clocks: monotonic for the duration, wall time for checking writes on disk.
+    began: float = field(default_factory=time.monotonic)
+    # (set from the wall clock)
+    started_wall: float = field(default_factory=time.time)
+    client: object = None
+    task: object = None
 
 
-def review(name: str, args: dict[str, Any], run: _Run, limits: Mode) -> tuple[bool, str]:
-    """Pehra: (ijazat, wajah). Sirf yaadash ka folder; likhai sirf .md par; mitana nahi."""
-    if name not in TOOLS or not run.memory_dir:
-        return False, NO_OTHER_TOOLS
-    if name in READ_TOOLS:
-        if run.reads >= limits.max_reads:
-            return False, READ_LIMIT_TEXT
-        if name == "Read":
-            return (True, "") if inside(args.get("file_path"), run.memory_dir) else (False, OUTSIDE_MEMORY)
-        path = args.get("path")
-        if path and not inside(path, run.memory_dir):
-            return False, OUTSIDE_MEMORY
-        pattern = str(args.get("pattern") or "")
-        if name == "Glob" and (os.path.isabs(pattern) or ".." in pattern.replace("\\", "/").split("/")):
-            return False, OUTSIDE_MEMORY
-        return True, ""
-
-    # Write / Edit
-    target = str(args.get("file_path") or "")
-    if not inside(target, run.memory_dir):
-        return False, OUTSIDE_MEMORY
-    if not target.lower().endswith(".md") or _hidden(target, run.memory_dir):
-        return False, ONLY_NOTES
-    if len(run.writes) >= limits.max_writes:
-        return False, WRITE_LIMIT_TEXT
-    old = _read(target) if os.path.isfile(target) else None
-    if name == "Write":
-        content = str(args.get("content") or "")
-        if len(content) > MAX_NOTE_CHARS:
-            return False, NOTE_TOO_LONG
-        if old is not None and len(old.strip()) > 0 and len(content.strip()) < len(old.strip()) * SHRINK_FLOOR:
-            return False, NO_ERASING
-        return True, ""
-    old_string = str(args.get("old_string") or "")
-    new_string = str(args.get("new_string") or "")
-    if len(old_string) >= ERASE_CHARS and len(new_string.strip()) < len(old_string) * SHRINK_FLOOR:
-        return False, NO_ERASING
-    if bool(args.get("replace_all")) and len(new_string) < len(old_string):
-        return False, NO_ERASING
-    return True, ""
+_runs = {}
 
 
-def back_up(target: str, memory_dir: str, now: datetime | None = None) -> str:
-    """Maujood note ki naqal likhai se PEHLE. Raasta lautata hai ('' = note naya tha / naqal na ho saki)."""
-    if not os.path.isfile(target):
+def _under(fs_path, memory_dir):
+    """Path relative to the memory folder, links resolved; '' when that cannot be worked out."""
+    try:
+        return os.path.relpath(os.path.realpath(fs_path), os.path.realpath(memory_dir))
+    except (ValueError, OSError):
         return ""
-    now = now or datetime.now()
-    rel = os.path.relpath(os.path.realpath(target), os.path.realpath(memory_dir))
-    safe = rel.replace("\\", "__").replace("/", "__")
-    folder = os.path.join(backup_root(memory_dir), now.strftime("%Y-%m-%d"))
-    os.makedirs(folder, exist_ok=True)
-    dest = os.path.join(folder, f"{now.strftime('%H%M%S')}-{now.microsecond // 1000:03d}-{safe}")
-    shutil.copy2(target, dest)
-    return dest
 
 
-def prune_backups(memory_dir: str, now: datetime | None = None) -> int:
-    """BACKUP_DAYS se purane din ke folder saaf (sirf backup — yaadash nahi). Kitne hataye."""
-    root = backup_root(memory_dir)
-    if not os.path.isdir(root):
+def _is_note(fs_path, memory_dir):
+    """True for a visible .md file (no part of its path under the folder starts with a dot)."""
+    if not fs_path.lower().endswith(".md"):
+        return False
+    pieces = [part_s for part_s in _under(fs_path, memory_dir).replace("\\", "/").split("/") if part_s]
+    if not pieces:
+        return False
+    return all(not part_s.startswith(".") for part_s in pieces)
+
+
+def _current_text(fs_path):
+    """What the note holds now ('' when it does not exist or cannot be read)."""
+    note_path = Path(fs_path)
+    try:
+        return note_path.read_text(encoding="utf-8", errors="replace") if note_path.is_file() else ""
+    except OSError:
+        return ""
+
+
+def _too_small(new_text, old_text):
+    """The new text keeps less than SHRINK_FLOOR of the old one."""
+    return len(new_text.strip()) < len(old_text) * SHRINK_FLOOR
+
+
+def _shrinks(run_name, tool_args):
+    """The size rules for one Write or Edit; a refusal text, or '' when it may go ahead."""
+    if run_name != "Edit":
+        new_body = str(tool_args.get("content") or "")
+        if len(new_body) > MAX_NOTE_CHARS:
+            return NOTE_TOO_LONG
+        old_body = _current_text(str(tool_args["file_path"])).strip()
+        return NO_ERASING if old_body and _too_small(new_body, old_body) else ""
+    old_part = str(tool_args.get("old_string") or "")
+    new_part = str(tool_args.get("new_string") or "")
+    if len(old_part) >= ERASE_CHARS and _too_small(new_part, old_part):
+        return NO_ERASING
+    if tool_args.get("replace_all") and len(new_part) < len(old_part):
+        return NO_ERASING
+    return ""
+
+
+def review(run_name, tool_args, rec, mode_limits):
+    """May the soul make this tool call? (allowed, reason when not). Pure: counts nothing."""
+    tool_args = tool_args if isinstance(tool_args, dict) else {}
+    refusal = _first_refusal(run_name, tool_args, rec, mode_limits)
+    return not refusal, refusal
+
+
+def _first_refusal(run_name, tool_args, rec, mode_limits):
+    mem_dir = rec.memory_dir
+    if run_name not in TOOLS or not mem_dir:
+        return NO_OTHER_TOOLS
+    if run_name in READ_TOOLS:
+        if rec.reads < mode_limits.max_reads:
+            return _read_refusal(run_name, tool_args, mem_dir, OUTSIDE_MEMORY)
+        return READ_LIMIT_TEXT
+    folder_path = tool_args.get("file_path")
+    if not inside(folder_path, mem_dir):
+        return OUTSIDE_MEMORY
+    if not _is_note(str(folder_path), mem_dir):
+        return ONLY_NOTES
+    full = len(rec.writes) >= mode_limits.max_writes
+    return WRITE_LIMIT_TEXT if full else _shrinks(run_name, tool_args)
+
+
+def backup_root(memory_dir):
+    """Where copies go: a hidden sibling of the memory folder, out of the soul's reach."""
+    acct = Path(os.path.normpath(memory_dir))
+    return str(acct.parent / _BACKUP_DIR_NAME / acct.name)
+
+
+def back_up(note_file, memory_dir, now=None):
+    """Copy a note before it changes; returns the copy's path ('' when the note is new).
+    An OSError means no copy was made, and the write is then refused."""
+    note_path = Path(note_file)
+    if not note_path.is_file():
+        return ""
+    when_dt = datetime.now() if now is None else now
+    rel_path = _under(note_file, memory_dir) or note_path.name
+    day_folder = Path(backup_root(memory_dir)) / when_dt.strftime(_DAY)
+    day_folder.mkdir(parents=True, exist_ok=True)
+    copy_name = "{:%H%M%S}-{:03d}-{}".format(when_dt, when_dt.microsecond // 1000, re.sub(r"[\\/]", "__", rel_path))
+    dest = day_folder / copy_name
+    dup_no = 0
+    # An earlier copy from the same millisecond is kept: the new one gets a number.
+    while dest.exists():
+        dup_no += 1
+        dest = day_folder / f"{copy_name}.{dup_no}"
+    shutil.copy2(note_path, dest)
+    return str(dest)
+
+
+def prune_backups(memory_dir, now=None):
+    """Remove backup day folders past BACKUP_DAYS; nothing else is ever deleted."""
+    backups = Path(backup_root(memory_dir))
+    if not backups.is_dir():
         return 0
-    cutoff = (now or datetime.now()) - timedelta(days=BACKUP_DAYS)
-    removed = 0
-    for name in os.listdir(root):
+    cutoff_day = (datetime.now() if now is None else now).date() - timedelta(days=BACKUP_DAYS)
+    n_removed = 0
+    for entry_dir in sorted(backups.iterdir()):
         try:
-            day = datetime.strptime(name, "%Y-%m-%d")
+            day_date = datetime.strptime(entry_dir.name, _DAY).date()
         except ValueError:
-            continue
-        if day < cutoff:
-            shutil.rmtree(os.path.join(root, name), ignore_errors=True)
-            removed += 1
-    return removed
+            continue  # not a day folder: left alone
+        if day_date < cutoff_day and entry_dir.is_dir():
+            shutil.rmtree(entry_dir)
+            n_removed += 1
+    return n_removed
 
 
-def soul_model(settings: Settings) -> str:
-    """Ruh ka model: Cloud par gateway ka; apni key par halka Claude (Haiku); muft Gemini par wohi."""
-    if settings.is_cloud:
-        return settings.brain.model
-    if settings.brain.provider == "anthropic":
-        return SOUL_MODEL_ANTHROPIC
-    if settings.brain.provider == "openrouter":
-        return SOUL_MODEL_OPENROUTER
-    return settings.brain.model
-
-
-def soul_workspace() -> str:
-    path = os.path.join(agent_home(), "soul")
-    os.makedirs(path, exist_ok=True)
-    return path
-
-
-def parse_images(raw: Any) -> list[dict[str, Any]]:
-    """App ki tasveerein (data: URL) → Anthropic image blocks. Ghalat / bari tasveer chhor di jati hai."""
-    blocks: list[dict[str, Any]] = []
-    for item in (raw if isinstance(raw, list) else [])[:MAX_IMAGES]:
-        text = str(item or "")
-        if not text.startswith("data:") or ";base64," not in text:
-            continue
-        head, data = text[5:].split(";base64,", 1)
-        media = head.strip().lower()
-        if media not in IMAGE_TYPES or not data or len(data) > MAX_IMAGE_B64_CHARS:
-            continue
+def _image_block(pic):
+    """One SDK image block for a good picture data URL, else None."""
+    m_url = _PICTURE_URL.fullmatch(pic) if isinstance(pic, str) else None
+    if not m_url:
+        return None
+    mime, b64 = m_url.group(1).lower(), m_url.group(2)
+    ok_image = mime in IMAGE_TYPES and 0 < len(b64) <= MAX_IMAGE_B64_CHARS
+    if ok_image:
         try:
-            base64.b64decode(data[:64] + "=" * (-len(data[:64]) % 4), validate=True)
-        except (binascii.Error, ValueError):
-            continue
-        blocks.append({"type": "image", "source": {"type": "base64", "media_type": media, "data": data}})
-    return blocks
+            base64.b64decode(b64[:64], validate=True)
+        except (ValueError, binascii.Error):
+            ok_image = False
+    if not ok_image:
+        return None
+    return {"source": {"data": b64, "media_type": mime, "type": "base64"}, "type": "image"}
 
 
-# ── Ek soch ──────────────────────────────────────────────────────────────────
+def parse_images(raw_in):
+    """The app's picture data URLs as SDK image blocks; doubtful ones are dropped."""
+    if not isinstance(raw_in, list):
+        return []
+    content_blocks = (_image_block(pic) for pic in raw_in[:MAX_IMAGES])
+    return [block for block in content_blocks if block is not None]
 
 
-_runs: dict[str, _Run] = {}
+def soul_model(conf_obj):
+    """Model for the soul: the gateway's choice on Cloud, a light one on the user's own key."""
+    if not conf_obj.is_cloud:
+        light = {"anthropic": SOUL_MODEL_ANTHROPIC, "openrouter": SOUL_MODEL_OPENROUTER}
+        if conf_obj.brain.provider in light:
+            return light[conf_obj.brain.provider]
+    return conf_obj.brain.model
 
 
-def _emit(run: _Run, kind: str, **fields: Any) -> None:
-    host.emit("soul", run=run.id, mode=run.mode, kind=kind, **fields)
+def soul_workspace():
+    """``<agent home>/soul``, made when missing: the working folder when there is no memory folder."""
+    folder_path = os.path.join(agent_home(), "soul")
+    if not os.path.isdir(folder_path):
+        os.makedirs(folder_path, exist_ok=True)
+    return folder_path
 
 
-def options_for(settings: Settings, system: str, run: _Run) -> Any:
-    """Claude Code ke options: halka Claude, sirf yaadash ke tools, official auto memory."""
-    import json
+def _memory_dir(raw_in):
+    """Only an account folder right inside the engine's memory root counts; else ''."""
+    return confined_memory_dir(raw_in)
 
-    from claude_agent_sdk import ClaudeAgentOptions, HookMatcher, PermissionResultAllow, PermissionResultDeny
 
-    from jarvis_voice.agent import memory_options
+def _field(body_in, k_name, fallback=""):
+    return str(body_in.get(k_name) or fallback)
+
+
+def _request(body_in):
+    """Checked parts of a thought: (mode, system, prompt, images, settings, memory folder)."""
+    think_mode = _field(body_in, "mode", "moment")
+    if think_mode not in MODES:
+        raise ConfigError("bad_request", "mode: moment | sleep")
+    sys_text = _field(body_in, "system").strip()
+    if not sys_text or len(sys_text) > MAX_SYSTEM_CHARS:
+        raise ConfigError("bad_request", f"system: 1–{MAX_SYSTEM_CHARS} characters")
+    user_text = _field(body_in, "prompt").strip()
+    if not user_text:
+        raise ConfigError("bad_request", "prompt is required")
+    conf = work_settings(body_in.get("config"))
+    conf.brain.thinking = MODES[think_mode].effort
+    conf.brain.model = soul_model(conf)
+    if conf.is_cloud:
+        conf.cloud.purpose = PURPOSE
+    return (think_mode, sys_text, user_text[:MAX_PROMPT_CHARS], parse_images(body_in.get("images")), conf,
+            _memory_dir(body_in.get("memory_dir")))
+
+
+def _emit(rec, think_mode, **more_opts):
+    host.emit("soul", run=rec.id, mode=rec.mode, kind=think_mode, **more_opts)
+
+
+def _accept_write(rec, note_file):
+    """Make the backup and log the write; a refusal text when the backup failed."""
+    brand_new = not os.path.isfile(note_file)
+    try:
+        back_up(note_file, rec.memory_dir)
+    except OSError as exc:
+        logger.warning(f"Soul[{rec.id}]: backup failed ({type(exc).__name__}); the write is refused")
+        return _BACKUP_FAILED
+    rel_shown = _under(note_file, rec.memory_dir).replace("\\", "/")
+    act = "created" if brand_new else "updated"
+    rec.writes.append({"file": rel_shown, "action": act})
+    _emit(rec, "step", tool="write", file=rel_shown[:120], action=act, n=len(rec.writes))
+    return ""
+
+
+def _hook_input(b64):
+    """(tool name, tool arguments) from the PreToolUse hook's input, tolerating odd shapes."""
+    hook_body = b64 if isinstance(b64, dict) else {}
+    raw_input = hook_body.get("tool_input")
+    return str(hook_body.get("tool_name") or ""), (raw_input if isinstance(raw_input, dict) else {})
+
+
+def _make_hooks(rec, mode_limits):
+    async def pre_tool_use(b64, _tool_use_id, _context):
+        tool_name_, tool_args = _hook_input(b64)
+        permitted, refusal = review(tool_name_, tool_args, rec, mode_limits)
+        if permitted and tool_name_ in READ_TOOLS:
+            rec.reads += 1
+            _emit(rec, "step", tool="read", file=_shown_name(tool_args, 80), n=rec.reads)
+        elif permitted:
+            # A write: the backup must succeed first.
+            refusal = _accept_write(rec, str(tool_args["file_path"]))
+            permitted = refusal == ""
+        return _hook_reply(permitted, refusal)
+
+    async def can_use_tool(tool_name_, tool_args, _context):
+        return _permission(*review(tool_name_, tool_args or {}, rec, mode_limits))
+
+    return pre_tool_use, can_use_tool
+
+
+def _soul_stderr(line):
+    logger.debug("claude[soul]: " + line.rstrip()[:400])
+
+
+def options_for(conf_obj, sys_prompt, rec):
+    """Claude Code options for one thought: memory tools only, behind a hook that fails closed."""
     from jarvis_voice.pipeline import agent_env
 
-    limits = MODES[run.mode]
-    model = settings.brain.model
-    env = agent_env(settings, agent_home())
-    env["CLAUDE_CODE_MAX_OUTPUT_TOKENS"] = str(limits.max_output_tokens)
-    memory_env, memory_settings = memory_options(run.memory_dir)
-    env.update(memory_env)
-
-    def decide(name: str, args: dict[str, Any]) -> tuple[bool, str]:
-        allowed, reason = review(name, args, run, limits)
-        if not allowed:
-            logger.info(f"Soul[{run.id}]: {name} refused — {reason[:80]}")
-            return allowed, reason
-        if name in READ_TOOLS:
-            run.reads += 1
-            target = str(args.get("file_path") or args.get("pattern") or "")
-            _emit(run, "step", tool="read", file=_clip(os.path.basename(target), 80), n=run.reads)
-            return True, ""
-        target = str(args.get("file_path") or "")
-        existed = os.path.isfile(target)
-        try:
-            back_up(target, run.memory_dir)
-        except OSError as error:
-            # Naqal na ban saki to likhai bhi nahi — "yaad kabhi nahi mitti" ka waada pehle.
-            logger.warning(f"Soul[{run.id}]: backup could not be made — write refused ({error})")
-            return False, "Your memory could not be saved safely right now. Do not write; carry on without it."
-        file = os.path.relpath(os.path.realpath(target), os.path.realpath(run.memory_dir)).replace("\\", "/")
-        action = "updated" if existed else "created"
-        run.writes.append({"file": _clip(file, 120), "action": action})
-        _emit(run, "step", tool="write", file=_clip(file, 120), action=action, n=len(run.writes))
-        return True, ""
-
-    async def pre_tool_use(input_data: Any, _tool_use_id: str | None, _context: Any) -> dict[str, Any]:
-        allowed, reason = decide(str(input_data.get("tool_name") or ""), dict(input_data.get("tool_input") or {}))
-        output: dict[str, Any] = {"hookEventName": "PreToolUse", "permissionDecision": "allow" if allowed else "deny"}
-        if not allowed:
-            output["permissionDecisionReason"] = reason
-        return {"hookSpecificOutput": output}
-
-    async def can_use_tool(name: str, args: dict[str, Any], _context: Any) -> Any:
-        # Sirf wo call jis par hook faisla na de saka: pehra phir bhi wohi (ginti dobara nahi).
-        allowed, reason = review(name, dict(args or {}), run, limits)
-        return PermissionResultAllow() if allowed else PermissionResultDeny(message=reason)
-
-    kwargs: dict[str, Any] = dict(
-        model=model,
-        system_prompt={"type": "custom", "prompt": system, "snapshot": False},
-        tools=list(TOOLS) if run.memory_dir else [],
+    mode_cfg = MODES[rec.mode]
+    pre_hook, perm_hook = _make_hooks(rec, mode_cfg)
+    model_name = conf_obj.brain.model
+    mem_env, mem_settings = memory_options(rec.memory_dir)
+    child_env = {**agent_env(conf_obj, agent_home()), "CLAUDE_CODE_MAX_OUTPUT_TOKENS": str(mode_cfg.max_output_tokens)}
+    child_env.update(mem_env)
+    more_opts = {} if mem_settings is None else {"settings": mem_settings}
+    think_cfg = agent_thinking(model_name, mode_cfg.effort)
+    if think_cfg is not None:
+        more_opts["thinking"] = think_cfg
+    return claude_agent_sdk.ClaudeAgentOptions(
+        cwd=rec.memory_dir or soul_workspace(),
+        env=child_env,
+        model=model_name,
+        effort=mode_cfg.effort,
+        max_turns=mode_cfg.max_turns,
+        tools=list(TOOLS) if rec.memory_dir else [],
+        hooks={"PreToolUse": [claude_agent_sdk.HookMatcher(on_failure="block", hooks=[pre_hook])]},
+        can_use_tool=perm_hook,
         permission_mode="default",
-        can_use_tool=can_use_tool,
-        hooks={"PreToolUse": [HookMatcher(hooks=[pre_tool_use], on_failure="block")]},
         setting_sources=[],
-        max_turns=limits.max_turns,
-        cwd=run.memory_dir or soul_workspace(),
-        effort=limits.effort,
-        env=env,
+        system_prompt={"prompt": sys_prompt, "type": "custom", "snapshot": False},
         extra_args={"no-session-persistence": None},
-        stderr=lambda line: logger.debug(f"claude[soul]: {line.rstrip()[:400]}"),
+        stderr=_soul_stderr,
+        **more_opts,
     )
-    if memory_settings:
-        kwargs["settings"] = json.dumps(json.loads(memory_settings))
-    thinking = agent_thinking(model, limits.effort)
-    if thinking is not None:
-        kwargs["thinking"] = thinking
-    return ClaudeAgentOptions(**kwargs)
 
 
-def _request(payload: Any) -> tuple[str, str, str, list[dict[str, Any]], Settings, str]:
-    """App ki request: (mode, system, prompt, images, settings, memory_dir), jaanch ke saath."""
-    if not isinstance(payload, dict):
-        raise ConfigError("bad_request", "a JSON object is required")
-    mode = str(payload.get("mode") or "moment")
-    if mode not in MODES:
-        raise ConfigError("bad_request", "mode: moment | sleep")
-    system = str(payload.get("system") or "").strip()
-    if not system or len(system) > MAX_SYSTEM_CHARS:
-        raise ConfigError("bad_request", f"system: 1–{MAX_SYSTEM_CHARS} characters")
-    prompt = str(payload.get("prompt") or "").strip()
-    if not prompt:
-        raise ConfigError("bad_request", "prompt is required")
-    settings = work_settings(payload.get("config"))
-    settings.brain.model = soul_model(settings)
-    settings.brain.thinking = MODES[mode].effort
-    if settings.is_cloud:
-        settings.cloud.purpose = PURPOSE
-    return mode, system, _clip(prompt, MAX_PROMPT_CHARS), parse_images(payload.get("images")), settings, _memory_dir(payload.get("memory_dir"))
-
-
-async def think(payload: Any) -> dict[str, Any]:
-    """Ruh ki ek soch (POST /soul/think): {run, mode, system, prompt, images?, config, memory_dir}. Foran lautta hai."""
-    if not isinstance(payload, dict):
-        raise ConfigError("bad_request", "a JSON object is required")
-    run_id = _run_id(payload.get("run"))
-    mode, system, prompt, images, settings, memory_dir = _request(payload)
-    missing = route_missing(settings)
-    if missing:
-        return {"ok": False, "code": missing}
-    if images:
-        from jarvis_voice import lite, sight
-
-        if sight.blind(settings.brain):
-            # Roamies plan R10 (sight.py): the user marked this local server text-only, so no picture goes to it.
-            return {"ok": False, "code": "cannot_see"}
-        if lite.on(settings.brain):
-            # Roamies plan R9 (lite.py): Lite mode turns screen reading off, awareness's screen pictures too.
-            return {"ok": False, "code": "lite_mode"}
-    if not memory_dir:
-        # Yaadash nahi (sign out / band) = ruh nahi; app purane halke dimagh par soch leti hai.
-        return {"ok": False, "code": "no_memory"}
-    if run_id in _runs:
-        return {"ok": False, "code": "duplicate"}
-    # Local (Ollama) brain: the user's turn comes first (bg_gate.py).
-    held = bg_gate.refuse(mode, settings)
-    if held:
-        return {"ok": False, "code": held}
-    for other in list(_runs.values()):
-        if other.mode == "sleep" or mode == "sleep":
-            # Neend ke dauran naya lamha (ya lamhe ke dauran neend) nahi: ek waqt mein ek ruh.
-            return {"ok": False, "code": "busy"}
-        # Naya lamha purane se taaza hai: purana roko.
-        logger.info(f"Soul[{other.id}]: a new moment came — the old one was stopped")
-        await stop(other.id)
-    current = _Run(id=run_id, mode=mode, memory_dir=memory_dir)
-    _runs[run_id] = current
-    current.task = asyncio.create_task(_drive(current, settings, system, prompt, images), name=f"jarvis-soul-{run_id}")
-    bg_gate.job_started(mode, run_id, settings, lambda: stop(run_id))
-    return {"ok": True, "run": run_id, "mode": mode}
-
-
-async def _messages(prompt: str, images: list[dict[str, Any]]):
-    content: list[dict[str, Any]] = [{"type": "text", "text": prompt}, *images]
-    yield {"type": "user", "message": {"role": "user", "content": content}, "parent_tool_use_id": None}
-
-
-async def _drive(current: _Run, settings: Settings, system: str, prompt: str, images: list[dict[str, Any]]) -> None:
-    from claude_agent_sdk import AssistantMessage, ClaudeSDKClient, ResultMessage
-
-    client = None
-    status, error, detail = "done", "", ""
-    final = ""
-    cost: Any = None
-    usage: dict[str, Any] = {}
-    result: Any = None  # the SDK's ResultMessage, for the usage log (plan I4)
-    free = not settings.is_cloud and settings.brain.provider == "gemini"
-    limits = MODES[current.mode]
+def _changed_since(fs_path, since):
     try:
-        try:
-            prune_backups(current.memory_dir)
-        except OSError as error:
-            # Housekeeping only: old backups not being cleared must not stop this run.
-            logger.debug(f"Soul backups: old backups could not be cleaned up ({error})")
-        client = ClaudeSDKClient(options=options_for(settings, system, current))
-        await client.connect()
-        current.client = client
-        if current.stopped:
-            raise asyncio.CancelledError
-        _emit(current, "started", images=len(images))
-        if images:
-            await client.query(_messages(prompt, images))
-        else:
-            await client.query(prompt)
-        async with asyncio.timeout(limits.timeout_secs):
-            async for message in client.receive_response():
-                if current.stopped:
-                    raise asyncio.CancelledError
-                if isinstance(message, AssistantMessage):
-                    current.turns += 1
-                    text = "".join(str(getattr(block, "text", "") or "") for block in message.content)
-                    used_tool = any(hasattr(block, "input") and hasattr(block, "name") for block in message.content)
-                    if message.error:
-                        status, error, detail = "failed", classify(text, str(message.error)), _clip(text, 300)
-                    elif used_tool:
-                        final = ""
-                    elif text.strip():
-                        final = text
-                elif isinstance(message, ResultMessage):
-                    if message.is_error and status != "failed":
-                        reason = "; ".join(getattr(message, "errors", None) or []) or str(message.result or message.subtype or "")
-                        status, error, detail = "failed", classify(reason), _clip(reason, 300)
-                    if not free:
-                        cost = getattr(message, "total_cost_usd", None)
-                    raw_usage = getattr(message, "usage", None)
-                    if isinstance(raw_usage, dict):
-                        usage = {key: raw_usage.get(key) for key in ("input_tokens", "output_tokens", "cache_read_input_tokens", "cache_creation_input_tokens") if isinstance(raw_usage.get(key), int)}
-                    result = message
-        if status == "done" and not final.strip():
-            status, error = "failed", "empty"
-    except asyncio.CancelledError:
-        status = "stopped"
-    except TimeoutError:
-        status, error = "failed", "timeout"
-    except Exception as exc:  # noqa: BLE001 — har ghalti app tak saaf code ban kar
-        text = f"{type(exc).__name__}: {exc}"
-        status, error, detail = "failed", ("engine_failed" if client is None else classify(text)), _clip(text, 300)
-        logger.error(f"Soul[{current.id}]: {text}")
-    finally:
-        _runs.pop(current.id, None)
-        bg_gate.job_ended(current.mode, current.id)
-        current.writes = confirmed_writes(current)
-        if result is not None:
-            # Plan I4: the soul's model call is in the usage log too (numbers only, never its text).
-            from jarvis_voice import usage as usage_log
-
-            await asyncio.to_thread(usage_log.record_result, settings.brain.provider, settings.brain.model, result,
-                                    kind="reflection", ok=status == "done")
-        ms = round((time.monotonic() - current.started) * 1000)
-        fields: dict[str, Any] = dict(
-            status=status, error=error, detail=detail,
-            text=_clip(final, 24_000) if status == "done" else "",
-            writes=list(current.writes), reads=current.reads, turns=current.turns, ms=ms, model=settings.brain.model,
-        )
-        if isinstance(cost, (int, float)):
-            fields["cost_usd"] = cost
-        if usage:
-            fields["usage"] = usage
-        _emit(current, "done", **fields)
-        logger.info(
-            f"Soul[{current.id}] ({current.mode}): {status}{f' ({error})' if error else ''} — {ms} ms, "
-            f"{current.reads} read, {len(current.writes)} written, {current.turns} step(s)"
-        )
-        if client is not None:
-            try:
-                await asyncio.wait_for(client.disconnect(), timeout=5)
-            except Exception as close_error:  # noqa: BLE001
-                logger.debug(f"Soul: while closing the brain: {close_error}")
-
-
-def confirmed_writes(run: _Run) -> list[dict[str, str]]:
-    """Sirf wo likhai jo waqai disk par hui (pehra ijazat deta hai, magar Edit phir bhi nakaam ho sakta hai)."""
-    out: list[dict[str, str]] = []
-    seen: set[str] = set()
-    for item in run.writes:
-        path = os.path.join(run.memory_dir, item["file"])
-        try:
-            changed = os.path.getmtime(path) >= run.started_wall - 1
-        except OSError:
-            changed = False
-        if changed and item["file"] not in seen:
-            seen.add(item["file"])
-            out.append(item)
-    return out
-
-
-async def stop(run_id: Any) -> bool:
-    """Chalti soch roko (awareness band hui, app band, ya naya lamha)."""
-    current = _runs.get(_run_id(run_id))
-    if current is None:
+        return os.path.getmtime(fs_path) >= since
+    except OSError:
         return False
-    current.stopped = True
-    client = current.client
-    if client is not None:
-        try:
-            await asyncio.wait_for(client.interrupt(), timeout=3)
-        except Exception as error:  # noqa: BLE001
-            logger.debug(f"Soul interrupt: {error}")
-    task = current.task
-    if task is not None and not task.done():
-        # One loop step later, not now: a task cancelled before its first step never reaches
-        # _drive's cleanup (no "done", the run stays listed). By then it has begun.
-        asyncio.get_running_loop().call_soon(lambda: None if task.done() else task.cancel())
-    return True
 
 
-def status() -> dict[str, Any]:
-    return {"runs": [{"run": item.id, "mode": item.mode, "reads": item.reads, "writes": len(item.writes)} for item in _runs.values()]}
+def confirmed_writes(rec):
+    """Writes that really landed on disk during this thought, one entry per note."""
+    since_t = rec.started_wall - 1.0
+    unique = {}
+    for w in rec.writes:
+        note_path = w["file"]
+        if note_path not in unique and _changed_since(os.path.join(rec.memory_dir, note_path), since_t):
+            unique[note_path] = dict(w)
+    return list(unique.values())
 
 
-async def close_all() -> None:
-    for run_id in list(_runs):
-        try:
-            await stop(run_id)
-        except ConfigError:
-            pass  # cannot happen for an id taken from _runs (only a malformed id raises); never block shutdown
-    tasks = [item.task for item in list(_runs.values()) if item.task is not None]
-    if tasks:
-        await asyncio.gather(*tasks, return_exceptions=True)
+def _refusal(think_mode, run_name, images_in, conf, mem_dir):
+    """The code that stops this thought from starting, or ''."""
+    missing_code = route_missing(conf)
+    if missing_code:
+        return missing_code
+    if images_in and sight.blind(conf.brain):
+        return "cannot_see"
+    if images_in and lite.on(conf.brain):
+        return "lite_mode"
+    if not mem_dir:
+        return "no_memory"
+    if run_name in _runs:
+        return "duplicate"
+    gate_code = bg_gate.refuse(think_mode, conf)
+    if gate_code:
+        return gate_code
+    # One soul at a time; a sleep never shares.
+    if think_mode == "sleep" and _runs:
+        return "busy"
+    if any(other.mode == "sleep" for other in _runs.values()):
+        return "busy"
+    return ""
+
+
+async def think(body_in):
+    """POST /soul/think: start one thought in the background and reply at once."""
+    _need_object(body_in)
+    run_name = _run_name(body_in.get("run"))
+    think_mode, sys_text, user_text, images_in, conf, mem_dir = _request(body_in)
+    refusal_code = _refusal(think_mode, run_name, images_in, conf, mem_dir)
+    if refusal_code:
+        return {"ok": False, "code": refusal_code}
+    # A new moment replaces older ones.
+    for old_run in list(_runs):
+        await stop(old_run)
+    new_rec = _runs[run_name] = _Run(id=run_name, mode=think_mode, memory_dir=mem_dir)
+    ev_loop = asyncio.get_running_loop()
+    new_rec.task = ev_loop.create_task(_drive(new_rec, conf, sys_text, user_text, images_in), name="jarvis-soul-" + run_name)
+
+    async def stop_cb():
+        return await stop(run_name)
+
+    bg_gate.job_started(think_mode, run_name, conf, stop_cb)
+    return {"ok": True, "run": run_name, "mode": think_mode}
+
+
+async def _one_message(user_prompt, image_blocks):
+    content_blocks = [{"type": "text", "text": user_prompt}] + list(image_blocks)
+    yield {"type": "user", "parent_tool_use_id": None, "message": {"role": "user", "content": content_blocks}}
+
+
+async def _converse(rec, conf_obj, sys_prompt, user_prompt, image_blocks, reply_state):
+    """Connect, ask, and read the reply into ``heard``; returns the client (or raises)."""
+    try:
+        prune_backups(rec.memory_dir)
+    except OSError as exc:
+        logger.debug(f"Soul[{rec.id}]: could not clear old backups: {exc!r}")
+    rec.client = claude_agent_sdk.ClaudeSDKClient(options=options_for(conf_obj, sys_prompt, rec))
+    await rec.client.connect()
+    _emit(rec, "started", images=len(image_blocks))
+    free = _free_bridge(conf_obj)
+    async with asyncio.timeout(MODES[rec.mode].timeout_secs):
+        await rec.client.query(_one_message(user_prompt, image_blocks) if image_blocks else user_prompt)
+        async for message in rec.client.receive_response():
+            reply_state.take(message, free)
+
+
+async def _drive(rec, conf_obj, sys_prompt, user_prompt, image_blocks):
+    reply_state = _Answer()
+    end_state, err_code, err_detail = "done", "", ""
+    try:
+        await _converse(rec, conf_obj, sys_prompt, user_prompt, image_blocks, reply_state)
+        if reply_state.failed:
+            end_state, err_code, err_detail = "failed", reply_state.failed, reply_state.detail
+        elif not reply_state.text:
+            end_state, err_code = "failed", "empty"
+    except asyncio.CancelledError:
+        end_state = "stopped"
+    except TimeoutError:
+        if rec.stopped:
+            end_state = "stopped"
+        else:
+            end_state, err_code = "failed", "timeout"
+    except Exception as exc:  # noqa: BLE001 - every ending is reported as "done"
+        if rec.stopped:
+            end_state = "stopped"
+        else:
+            exc_text = f"{type(exc).__name__}: {exc}"
+            end_state, err_detail = "failed", exc_text[:300]
+            err_code = "engine_failed" if rec.client is None else classify(exc_text)
+    finally:
+        rec.turns = reply_state.turns
+        _runs.pop(rec.id, None)
+        bg_gate.job_ended(rec.mode, rec.id)
+    await _report(rec, conf_obj, reply_state, end_state, err_code, err_detail)
+    await _hang_up(rec.client, f"Soul[{rec.id}]")
+
+
+async def _report(rec, conf_obj, reply_state, end_state, err_code, err_detail):
+    landed = confirmed_writes(rec)
+    await _log_usage(conf_obj, reply_state.result, "reflection", end_state == "done")
+    elapsed_ms = int((time.monotonic() - rec.began) * 1000)
+    done_fields = dict(status=end_state, model=conf_obj.brain.model, ms=elapsed_ms, turns=rec.turns, reads=rec.reads)
+    done_fields.update(writes=landed, error=err_code, detail=err_detail)
+    done_fields["text"] = reply_state.text[:24_000] if end_state == "done" else ""
+    for k_name, value in (("cost_usd", reply_state.cost), ("usage", reply_state.usage)):
+        if value is not None:
+            done_fields[k_name] = value
+    _emit(rec, "done", **done_fields)
+    refusal = f" [{err_code}]" if err_code else ""
+    logger.info(
+        f"Soul[{rec.id}] ({rec.mode}) ended {end_state}{refusal}: {rec.reads} read, {len(landed)} written, "
+        f"{rec.turns} turns in {elapsed_ms} ms"
+    )
+
+
+async def stop(rid):
+    """POST /soul/stop (also a newer moment or the user's turn): end a thought that is running."""
+    live_rec = _runs.get(_run_name(rid))
+    if live_rec is not None:
+        live_rec.stopped = True
+        await _interrupt(live_rec.client, f"Soul[{live_rec.id}]")
+        # Cancelled one loop step later, so the task still gets to report "done".
+        _cancel_next_step(live_rec.task)
+    return live_rec is not None
+
+
+def status():
+    return {"runs": [dict(run=r.id, mode=r.mode, reads=r.reads, writes=len(r.writes)) for r in _runs.values()]}
+
+
+async def close_all():
+    """At shutdown: stop every thought and wait for each to finish."""
+    for run_name in list(_runs):
+        with contextlib.suppress(ConfigError):
+            await stop(run_name)
+    tasks_left = [r.task for r in list(_runs.values()) if r.task is not None]
+    if tasks_left:
+        await asyncio.gather(*tasks_left, return_exceptions=True)
