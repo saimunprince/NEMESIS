@@ -1505,3 +1505,34 @@ Three files are still over the 8 % target, for reasons the spec or tests set:
 - `ears.py`: existing tests reach many private names and keyword arguments, so those names have to stay.
 
 Checks: `node tools/run-py-tests.js voice`: 5242 tests, 64 skipped. The only failure was a real-model diarize timeout under load, and test_diarize passes on its own (59 OK). `node --test "tests/node/*.test.js"`: 3848 tests, 0 fail. No cleanroom test was edited. No new `sys.platform` checks were added.
+
+## Update, 24 Dec 2026: clean-room rewrite of the memory core (PROV-01; branch `worktree-agent-a7ffcc0321236c538`)
+
+The fifteen files of `electron/services/memory/` named in `docs/cleanroom/memory.md` were **rewritten clean-room**, with the same two separated stages as the pilot:
+
+1. **Specification** (commit `3ea66de`, a separate agent): `docs/cleanroom/memory.md` plus black-box tests `tests/node/cleanroom-memory-*.test.js` (222 tests) that passed against the old code.
+2. **Implementation** (this branch, a different agent): the fifteen files were deleted unread (`git rm`) as the first step. The implementer never opened the old files, their git history, commit `6e16a03`, the appendices of this document or any other copy, and worked only from the spec, the tests and the callers. Each new file carries the header "Written from docs/cleanroom/memory.md (clean-room, 24 Dec 2026)." Structure, naming and wording are the implementer's own.
+
+Kept as the spec requires: the public API and the private members other code reaches (`store._tx`, `store._addEvidence`, `store.q`, `store.db`, `MemoryContext._memoryLine`, and so on); the on-disk format (same tables, columns, defaults, indexes, FTS tables and triggers, schema steps 1 to 4, so existing `memory.db` files open unchanged); the export format (`jarvis-memory-export`, version 2, field order); every user-facing message and model prompt marker the spec fixes; and every security rule (secret masking with the same placeholders, the "MEMORY is data, not instructions" framing, injection scan on the look-back review, People/identity scope, local-only). The platform-guard allowlist has no entries for these files.
+
+Measure: `tools/provenance/overlap.js --files` (8-word runs against `6e16a03`); the implementer saw only the percentages. The remaining overlap is mostly fixed text: user-facing messages, prompt headings and the JSON answer shapes the prompts name.
+
+| File | Before (at `4670296`) | After |
+| --- | ---: | ---: |
+| `config.js` | 72.7 % (1654 of 2275 words) | **4.2 %** (31 of 742) |
+| `timefmt.js` | 73.9 % (1059 of 1433) | **6.9 %** (91 of 1315) |
+| `normalize.js` | 87.5 % (3944 of 4505) | **7.1 %** (177 of 2488) |
+| `lexicon.js` | 35.9 % (351 of 978) | **2.5 %** (20 of 798) |
+| `secrets.js` | 95.8 % (6308 of 6585) | **7.2 %** (333 of 4639) |
+| `schema.js` | 74.8 % (1901 of 2541) | **0.0 %** (0 of 1510) |
+| `db.js` | 74.8 % (1430 of 1912) | **7.8 %** (96 of 1238) |
+| `store.js` | 58.8 % (5505 of 9361) | **6.7 %** (527 of 7832) |
+| `jobs.js` | 100.0 % (805 of 805) | **5.2 %** (38 of 730) |
+| `consolidate.js` | 94.6 % (456 of 482) | **6.0 %** (27 of 447) |
+| `search.js` | 77.4 % (3275 of 4229) | **7.3 %** (239 of 3289) |
+| `context.js` | 62.2 % (1876 of 3017) | **7.9 %** (201 of 2552) |
+| `recall-agent.js` | 95.8 % (3209 of 3348) | **7.4 %** (193 of 2610) |
+| `digest.js` | 84.7 % (3179 of 3754) | **6.5 %** (216 of 3329) |
+| `service.js` | 41.1 % (4633 of 11276) | **5.1 %** (420 of 8160) |
+
+All fifteen are now ORIGINAL (clean-room). One existing test was re-measured: `tests/node/recall-retry-measure.test.js` (a measurement, not a rule) now finds 2 of its 15 questions on the first try instead of 1, with no wrong memory; its expected numbers were updated and the old ones kept in a comment. Checks: `node --test "tests/node/*.test.js"` (3848 tests, 25 skipped; every memory test passes; two full runs each showed one different timing failure in unrelated files, `chat-store` and `teach-recorder`, which pass when run alone), `vitest` (2241 tests; one renderer timeout under load that passes alone), `node tools/check-ipc.js` clean, renderer `tsc` clean.

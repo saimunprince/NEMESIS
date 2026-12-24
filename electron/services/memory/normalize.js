@@ -1,699 +1,426 @@
-// Memory Core ka "kaan" — likha hua lafz aur dhoonda hua lafz yahan ek hi shakl
-// mein dhalte hain, taake spelling ya script badalne se yaad gum na ho.
+'use strict';
+// Written from docs/cleanroom/memory.md (clean-room, 24 Dec 2026).
 //
-// ════════════════════════════════════════════════════════════════════════════
-//  YE FILE ELECTRON AUR DATABASE KE BAGHAIR HAI — JAAN BUJH KAR
-// ════════════════════════════════════════════════════════════════════════════
-//
-//  Hamare users ek hi jumle mein Urdu (عربی رسم الخط), Roman Urdu, Hindi
-//  (देवनागरी) aur English milate hain, aur Roman Urdu ki koi tay-shuda spelling
-//  nahi: "acha / achha / accha", "nahi / nahin / nhi". Full-text index sirf
-//  hoobahoo lafz milata hai, is liye store hone wala text AUR search ki query
-//  dono isi file se guzarte hain.
-//
-//  USOOL: yaksaniyat zubaan-daani se zyada ahem hai. Ek hi input hamesha ek hi
-//  shakl mein dhale — chahe wo shakl "ghalat Urdu" ho. "meeting" dono taraf
-//  "miting" ban jaye to search phir bhi milti hai.
-//
-//  🔴 YAHAN KE USOOL BADALNA = PURANI YAADEIN DOBARA INDEX KARNA. Database mein
-//  fold/skel pehle se likhe hote hain; rule badla to purana index naye query se
-//  nahi milega. App update par yaad bachi rahe, is liye rule badlo to migration
-//  mein reindex bhi karo.
-//
-// ── DO TAHEIN ───────────────────────────────────────────────────────────────
-//
-//    fold  -> usi script mein, saaf aur spelling-variants ek kiye hue.
-//             "Mujhay chai pasand hay." -> "mujhe chai pasand hai"
-//    skel  -> har lafz ka consonant dhancha, ASCII mein — teeno scripts ka ek.
-//             "kitab" / "کتاب" / "किताब" -> "ktb"
-//
-//  fold tez aur durust hai (precision), skel jaal hai (recall): dhancha "kal",
-//  "kala", "call" sab ko "kl" banata hai, is liye ranking mein fold ka wazan
-//  zyada rakhna.
+// Brings stored text and search questions into one shape so that spelling and script changes
+// do not lose a memory. Two layers: the "fold" (same script, cleaned, Roman spelling variants
+// merged) and the "skeleton" (each word's consonants in ASCII, the same for Latin, Urdu,
+// Devanagari and Bangla). Both are written into the database and indexed, so every rule here
+// is part of the file format: a change needs a migration that re-indexes old rows.
 
 const crypto = require('node:crypto');
 
-// ── 1. SAFAI (teeno scripts par) ────────────────────────────────────────────
-//
-//  Yahan ke huroof code point ke number se likhe hain, hoobahoo nahi: zero-width
-//  aur bidi huroof source mein nazar nahi aate, aur editor / git / formatter
-//  unhein chup-chaap kha jaye to normaliser badal jata hai aur kisi ko pata
-//  nahi chalta.
+// ── word splitting ───────────────────────────────────────────────────────────────────────────
 
-const hex = (cp) => `\\u${cp.toString(16).padStart(4, '0')}`;
-const cls = (ranges) => ranges.map(([from, to = from]) => (from === to ? hex(from) : `${hex(from)}-${hex(to)}`)).join('');
-const chr = String.fromCharCode;
+const APOSTROPHES = "'`\u2018\u2019\u00b4\u02bb\u02bc";
+const POSSESSIVE = new RegExp(`(\\p{L})[${APOSTROPHES}]s(?![\\p{L}\\p{M}\\p{N}])`, 'gu');
+const INNER_APOSTROPHE = /(?<=\p{L})['`\u2018\u2019\u00b4](?=\p{L})/gu;
 
-const HAS_NON_ASCII = /[^\x00-\x7f]/;
+// Code points that are removed outright: combining and Quranic marks, tatweel, joiners and
+// direction controls, variation selectors, soft hyphen, BOM. Listed as [from, to] code points.
+const DELETE_RANGES = [
+  [0xfe00, 0xfe0f], [0xfeff, 0xfeff], [0x20d0, 0x20f0], [0x2060, 0x2064], [0x202a, 0x202e], [0x200b, 0x200f],
+  [0x180e, 0x180e], [0x06ea, 0x06ed], [0x06e7, 0x06e8], [0x06df, 0x06e4], [0x06d6, 0x06dc], [0x0670, 0x0670],
+  [0x064b, 0x065f], [0x0640, 0x0640], [0x061c, 0x061c], [0x0610, 0x061a], [0x0300, 0x036f], [0x02bb, 0x02bc],
+  [0x00ad, 0x00ad],
+];
+const hex4 = (n) => `\\u${n.toString(16).padStart(4, '0')}`;
+const DELETE_CHARS = new RegExp(`[${DELETE_RANGES.map(([a, b]) => (a === b ? hex4(a) : `${hex4(a)}-${hex4(b)}`)).join('')}]`, 'g');
 
-// Ye lafz ki pehchan nahi badalte, sirf match todte hain — is liye hata diye jate hain.
-const INVISIBLE = new RegExp(`[${cls([
-  [0x00ad],                                   // soft hyphen
-  [0x02bb, 0x02bc],                           // harf jaisa apostrophe
-  [0x0300, 0x036f],                           // Latin ke combining marks
-  [0x0610, 0x061a], [0x061c],                 // Arabic ke oopar wale nishaan
-  [0x0640],                                   // tatweel (lafz ko lamba karne wali lakeer)
-  [0x064b, 0x065f],                           // aeraab: zabar, zer, pesh, tanween, shadda, sukoon
-  [0x0670],                                   // khara alif
-  [0x06d6, 0x06dc], [0x06df, 0x06e4], [0x06e7, 0x06e8], [0x06ea, 0x06ed],   // Qurani nishaan
-  [0x180e], [0x200b, 0x200f], [0x202a, 0x202e], [0x2060, 0x2064], [0xfeff], // zero-width aur bidi
-  [0x20d0, 0x20f0], [0xfe00, 0xfe0f],         // emoji ke saath jure nishaan
-])}]`, 'g');
+const LATIN_SPECIAL = { 'þ': 'th', 'ð': 'd', 'đ': 'd', 'ß': 'ss', 'œ': 'oe', 'æ': 'ae', 'ı': 'i', 'ł': 'l', 'ø': 'o' };
+const LATIN_SPECIAL_RE = new RegExp(`[${Object.keys(LATIN_SPECIAL).join('')}]`, 'g');
+const ACCENTED_LATIN = /[\u00c0-\u024f\u1e00-\u1eff]/g;
 
-// Arabic keyboard se likhi Urdu mein yeh / kaf / heh ke code alag hote hain
-// magar dikhte ek jaise hain — sab ko Urdu wali shakl par lana.
-const LETTER_CANON = new Map([
-  [0x064a, 0x06cc], [0x0649, 0x06cc], [0x06d0, 0x06cc],                     // Arabic yeh ki shaklein -> ی
-  [0x0643, 0x06a9], [0x06aa, 0x06a9],                                       // Arabic kaf -> ک
-  [0x0647, 0x06c1], [0x0629, 0x06c1], [0x06c0, 0x06c1],                     // Arabic heh, gol te -> ہ
-  [0x06c2, 0x06c1], [0x06c3, 0x06c1], [0x06d5, 0x06c1],
-  [0x0623, 0x0627], [0x0625, 0x0627], [0x0671, 0x0627],                     // hamza wala alif -> ا
-  [0x06d3, 0x06d2],                                                         // hamza wali bari ye -> ے
-  // Chandrabindu aur anusvara log adal-badal likhte hain (माँ / मां).
-  [0x0901, 0x0902],
-].map(([from, to]) => [chr(from), chr(to)]));
-const LETTER_VARIANT = new RegExp(`[${cls([...LETTER_CANON.keys()].map((ch) => [ch.charCodeAt(0)]))}]`, 'g');
-
-// Arabic-Indic, Extended Arabic-Indic, Devanagari aur Bangla (০-৯) ke hindse.
-const FOREIGN_DIGIT = new RegExp(`[${cls([[0x0660, 0x0669], [0x06f0, 0x06f9], [0x0966, 0x096f], [0x09e6, 0x09ef]])}]`, 'g');
-const asciiDigit = (ch) => {
-  const c = ch.charCodeAt(0);
-  if (c >= 0x09e6) return String(c - 0x09e6);
-  return String(c < 0x0900 ? c & 0xf : c - 0x0966);
+// Arabic-script letter variants -> the Urdu letter they are read as (target: variants).
+const SWAP_GROUPS = {
+  '\u0902': '\u0901', // Devanagari candrabindu -> anusvara
+  '\u06d2': '\u06d3',
+  '\u0627': '\u0671\u0625\u0623',
+  '\u06c1': '\u06d5\u06c3\u06c2\u06c0\u0629\u0647',
+  '\u06a9': '\u06aa\u0643',
+  '\u06cc': '\u06d0\u0649\u064a',
 };
+const LETTER_SWAP = {};
+for (const [to, from] of Object.entries(SWAP_GROUPS)) for (const ch of from) LETTER_SWAP[ch] = to;
+const LETTER_SWAP_RE = new RegExp(`[${Object.keys(LETTER_SWAP).join('')}]`, 'g');
 
-const LATIN_EXTENDED = new RegExp(`[${cls([[0x00c0, 0x024f], [0x1e00, 0x1eff]])}]`, 'g');
-const COMBINING = new RegExp(`[${cls([[0x0300, 0x036f]])}]`, 'g');
-// Ye huroof NFD se nahi khulte, is liye haath se.
-const LATIN_SPECIAL = { 'ß': 'ss', 'æ': 'ae', 'œ': 'oe', 'ø': 'o', 'đ': 'd', 'ł': 'l', 'ı': 'i', 'þ': 'th', 'ð': 'd' };
-const plainLatin = (ch) => LATIN_SPECIAL[ch] || ch.normalize('NFD').replace(COMBINING, '');
-
-// "10,000" aur "10000" ek hi raqam hai — payment wali yaadein isi par milti hain.
-// Lakh wali ginti bhi ("1,50,000" = 150000): do-do hindson ke group sirf tab
-// jurte hain jab aakhri group teen ka ho, warna "12,13" jaisi fehrist ek raqam
-// ban jati. Urdu keyboard ka comma (U+060C) bhi yahi kaam karta hai. Group ki
-// ginti par hadd (4) is liye ke "11,11,11,…" jaisi lambi fehrist par regex
-// har comma se aakhir tak na daure.
-const DIGIT_SEP = `,${hex(0x060c)}${hex(0x066c)}`;
-const THOUSANDS = new RegExp(`([0-9])[${DIGIT_SEP}](?=(?:[0-9]{2}[${DIGIT_SEP}]){0,4}[0-9]{3}(?![0-9]))`, 'g');
-
-const APOS = `'\`${cls([[0x2018, 0x2019], [0x00b4]])}`;
-const ANY_APOSTROPHE = new RegExp(`[${APOS}${cls([[0x02bb, 0x02bc]])}]`);
-// Milkiyat ka 's: "Ali's birthday" -> "ali birthday". Sirf apostrophe hatane se
-// "alis" banta tha, aur "Ali" dhoondne par wo yaad naam se milti hi nahi thi.
-// it's / let's / what's bhi isi se apne asal lafz par aa jate hain.
-const POSSESSIVE = new RegExp(`(?<=\\p{L})[${APOS}${cls([[0x02bb, 0x02bc]])}]s(?![\\p{L}\\p{N}\\p{M}])`, 'gu');
-// Lafz ke andar ka apostrophe: don't -> dont, ma'loom -> maloom.
-const APOSTROPHE = new RegExp(`(?<=\\p{L})[${APOS}](?=\\p{L})`, 'gu');
-
-// Lafz = huroof, hindse aur un se jure nishaan (matra); baqi sab space.
-const NOT_WORD = /[^\p{L}\p{N}\p{M}]+/gu;
-// NOT_WORD durust hai magar sust (har harf par Unicode table). Hamare 99% text
-// mein sirf ye teen scripts aur aam wirama hote hain, is liye pehle ye tez
-// raasta; koi anjaan harf (emoji, doosri script) bache tabhi NOT_WORD chalta hai.
-// Natija dono raston ka ek hai: test har BMP harf par dekhta hai ke wirama
-// kabhi lafz mein nahi bachta aur koi harf ya hindsa kabhi nahi girta.
-const ASCII_NOT_WORD = /[^a-z0-9]+/g;
-const COMMON_PUNCT = new RegExp(`[${cls([
-  [0x0000, 0x002f], [0x003a, 0x0040], [0x005b, 0x0060], [0x007b, 0x00bf],   // ASCII aur Latin-1 ka wirama
-  [0x0600, 0x060f], [0x061b, 0x061f], [0x066a, 0x066d], [0x06d4],           // ، ؛ ؟ ٪ ۔
-  [0x06dd, 0x06de], [0x06e9], [0x06fd, 0x06fe],
-  [0x0964, 0x0965], [0x0970],                                               // । ॥
-  [0x2000, 0x206f],                                                         // dashes, quotes, bullets
-])}]+`, 'g');
-const UNKNOWN_CHAR = new RegExp(`[^ a-z0-9${cls([
-  [0x0620, 0x064a], [0x066e, 0x066f], [0x0671, 0x06d3], [0x06d5], [0x06ee, 0x06ef], [0x06fa, 0x06fc], [0x06ff],
-  [0x0750, 0x077f],
-  [0x0900, 0x0963], [0x0971, 0x097f],
-])}]`);
-
-// "WhatsAppپر" ya "5بجے" — script badalte hi lafz toot jata hai. Latin ke saath
-// digit jura rehta hai (gpt4, mp3), Urdu / Hindi ke saath nahi.
-const ARABIC = cls([[0x0600, 0x06ff], [0x0750, 0x077f]]);
-const DEVA = cls([[0x0900, 0x097f]]);
-const SCRIPT_EDGE = new RegExp(
-  `(?<=[a-z0-9])(?=[${ARABIC}${DEVA}])|(?<=[${ARABIC}])(?=[a-z0-9${DEVA}])|(?<=[${DEVA}])(?=[a-z0-9${ARABIC}])`,
-  'g',
-);
-
-/** Text -> saaf lafzon ki list (lowercase, script ke andar normalised, folding se pehle). */
-function canonWords(text) {
-  if (typeof text !== 'string' || text.length === 0) return [];
-  let s = text.normalize('NFKC').toLowerCase();
-  // INVISIBLE se pehle: wo harf jaise apostrophe (U+02BC) ko kha jata hai.
-  if (ANY_APOSTROPHE.test(s)) s = s.replace(POSSESSIVE, '');
-  if (!HAS_NON_ASCII.test(s)) {
-    return s.replace(THOUSANDS, '$1').replace(APOSTROPHE, '').replace(ASCII_NOT_WORD, ' ').split(' ').filter(Boolean);
-  }
-  s = s
-    .replace(LATIN_EXTENDED, plainLatin)
-    .replace(INVISIBLE, '')
-    .replace(LETTER_VARIANT, (ch) => LETTER_CANON.get(ch))
-    .replace(FOREIGN_DIGIT, asciiDigit)
-    .replace(THOUSANDS, '$1')
-    .replace(APOSTROPHE, '')
-    .replace(COMMON_PUNCT, ' ');
-  if (UNKNOWN_CHAR.test(s)) s = s.replace(NOT_WORD, ' ');
-  return s.replace(SCRIPT_EDGE, ' ').split(' ').filter(Boolean);
+// Arabic-Indic, Extended Arabic-Indic, Devanagari and Bangla digits.
+const DIGIT_BLOCKS = [0x0660, 0x06f0, 0x0966, 0x09e6];
+const OTHER_DIGITS = /[\u0660-\u0669\u06f0-\u06f9\u0966-\u096f\u09e6-\u09ef]/g;
+function asciiDigit(ch) {
+  const cp = ch.codePointAt(0);
+  for (const base of DIGIT_BLOCKS) if (cp >= base && cp <= base + 9) return String(cp - base);
+  return ch;
 }
 
-const NUMBER = 0;
-const LATIN = 1;
-const URDU = 2;
-const DEVANAGARI = 3;
-const OTHER = 4;
-const BENGALI = 5;
+const GROUP_SEP = '[,\\u060c\\u066c]';
+const THOUSANDS = new RegExp(`(?<=\\d)${GROUP_SEP}(?=(?:\\d{2}${GROUP_SEP}){0,4}\\d{3}(?!\\d))`, 'g');
+const NOT_WORD_CHAR = /[^\p{L}\p{M}\p{N}]/gu;
 
-/** Lafz kis script ka hai — pehle non-digit harf se (canonWords ke baad lafz ek hi script ka hota hai). */
-function kindOf(word) {
-  for (let i = 0; i < word.length; i++) {
-    const c = word.charCodeAt(i);
-    if (c >= 48 && c <= 57) continue;
-    if (c >= 97 && c <= 122) return LATIN;
-    if ((c >= 0x0600 && c <= 0x06ff) || (c >= 0x0750 && c <= 0x077f)) return URDU;
-    if (c >= 0x0900 && c <= 0x097f) return DEVANAGARI;
-    if (c >= 0x0980 && c <= 0x09ff) return BENGALI;
-    return OTHER;
-  }
-  return NUMBER;
+// Script group used only to cut words where the script changes.
+function cutGroup(cp) {
+  if ((cp >= 0x0600 && cp <= 0x06ff) || (cp >= 0x0750 && cp <= 0x077f) || (cp >= 0xfb50 && cp <= 0xfdff) || (cp >= 0xfe70 && cp <= 0xfeff)) return 'A';
+  if (cp >= 0x0900 && cp <= 0x097f) return 'D';
+  return 'L';
 }
 
-// ── 2. ROMAN URDU FOLDING ───────────────────────────────────────────────────
-//
-//  Tarteeb pakki hai (badli to natija badlega):
-//
-//    0. (safai mein ho chuka) diacritics, milkiyat ka 's aur lafz ke andar ka
-//       apostrophe hata
-//    1. lughat mein hoobahoo lafz mila?  -> canonical, bas          ("q" -> kyun)
-//    2. ph -> f,  k / q / x se pehle ka c gir jata hai   (ck -> k, acquire -> akuire)
-//    3. q -> k,  w -> v,  x -> ks
-//    4. aa -> a,  ee -> i,  oo -> u
-//    5. ek hi harf ki qataar -> ek harf                (achha / accha -> acha)
-//       "ch" bhi ek harf gina jata hai                 (bachche -> bache)
-//    6. aakhir ka "ay" / "ey" -> "e", sirf 5+ huroof wale lafz par
-//    7. lughat mein dhali hui shakl mili? -> canonical          (teek -> thik)
-//
-//  Qadam 1 is liye pehle hai ke "q" (kyun) aur "k" (ke) qadam 3 ke baad ek ho
-//  jate. Qadam 6 ki hadd is liye ke warna key / pay / day English lafz "ke /
-//  pe / de" ban kar stopword ho jate; chhote Roman Urdu lafz (hay, kay, say,
-//  thay) lughat se sambhalte hain. "ck -> k" spec mein nahi tha — is se
-//  check / چیک aur ticket / ٹکٹ ka dhancha milta hai.
-//
-//  PAKKA WADA: dhali hui shakl ko dobara dhalo to wohi rehti hai (test 300,000
-//  random lafzon par dekhta hai). Naya rule likho to ye wada na toote — warna
-//  dobara index karne par purani yaadon ki shakl khisak jati hai.
-//
-//  Qadam 2–5 regex ki zanjeer ki jagah do seedhe chakkar hain: ye function har
-//  lafz par chalta hai aur nau regex is file ka sab se mehnga hissa the.
-
-function phonetic(word) {
-  // Qadam 2–3: huroof ki adla-badli.
-  let s = '';
-  for (let i = 0; i < word.length; i++) {
-    const ch = word[i];
-    if (ch === 'p' && word[i + 1] === 'h') { s += 'f'; i += 1; }
-    else if (ch === 'c') {
-      // "c" (ya "cc") jo k ki awaaz se pehle ho, gir jata hai. q aur x bhi k
-      // hi bante hain — unhein na dekhein to "acquire" pehli dafa "ackuire"
-      // aur doosri dafa "akuire" banta, yani fold ka fold alag aata.
-      let j = i + 1;
-      while (word[j] === 'c') j += 1;
-      const next = word[j];
-      // Qataar ek hi dafa parhi jati hai (i aage barh jata hai): "cccc…" par
-      // har "c" se dobara ginna lambe kachre par waqt kha jata.
-      i = j - 1;
-      if (next !== 'k' && next !== 'q' && next !== 'x') s += 'c';
-    }
-    else if (ch === 'q') s += 'k';
-    else if (ch === 'w') s += 'v';
-    else if (ch === 'x') s += 'ks';
-    else s += ch;
-  }
-  // Qadam 4–5: qataarein. Hindse kabhi nahi simat-te (100 -> 100).
+function splitScripts(word) {
   let out = '';
-  let last = '';
-  for (let i = 0; i < s.length; i++) {
-    let ch = s[i];
-    if (ch >= 'a' && ch <= 'z') {
-      let end = i + 1;
-      while (end < s.length && s[end] === ch) end += 1;
-      // "ch" bhi ek harf hai: dohra "chch" ek hi rehta hai (bachche -> bache,
-      // achchha -> acha) — bilkul "cc" aur "hh" ki tarah.
-      if (ch === 'c' && s[end] === 'h' && last === 'h' && out.endsWith('ch')) { i = end; continue; }
-      if (end - i > 1) {
-        if (ch === 'e') ch = 'i';
-        else if (ch === 'o') ch = 'u';
-        i = end - 1;
-      }
-      // "ee" se bana "i" pehle se pare "i" ke saath phir ek qataar hai.
-      if (ch === last) continue;
-    }
+  let last = null;
+  for (const ch of word) {
+    const g = cutGroup(ch.codePointAt(0));
+    if (last !== null && g !== last) out += ' ';
     out += ch;
-    last = ch;
-  }
-  // Qadam 6. Jar pehle hi "e" par khatam ho to doosra "e" nahi lagta, warna
-  // "…eay" -> "…ee" banta aur agli dafa "…i" ho jata.
-  if (out.length >= 5 && (out.endsWith('ay') || out.endsWith('ey'))) {
-    const base = out.slice(0, -2);
-    out = base.endsWith('e') ? base : `${base}e`;
+    last = g;
   }
   return out;
 }
 
-// Aam function-words ki mukhtalif spellings -> ek shakl. Sirf wo lafz jo jumle
-// ka "gond" hain; cheezon aur logon ke naam yahan kabhi nahi aate. Jo variants
-// qadam 2–6 se khud ek ho jate hain (jaana, nahee, mujhay, kaisay) wo yahan
-// likhne ki zaroorat nahi.
-//
-// Jaan bujh kar NAHI rakhe: pr (PR), kb / tm (units), kiya -> kya (kiya = kiya).
-const ROMAN_VARIANTS = {
-  hai: 'hay hy he hae',
-  hain: 'hein hen hyn',
-  hun: 'hoon hu houn',
-  tha: 'thi the thay thy',
-  nahi: 'nahin nai nhi nahe nhe nahein nhin',
-  kya: 'kia',
-  kyun: 'kyu kiun q kyon kiyun kion',
-  kyunki: 'kyunke kyuki kyuke kiunke kiunki kyonki kyonke',
-  kaise: 'kese kaisy kesy',
-  kaisa: 'kesa',
-  kaisi: 'kesi',
-  mein: 'main me mai mei',
-  maine: 'mene meine mne',
-  mujhe: 'muje mujhy mjhe mjy',
-  // SMS wali likhai mein aakhri "e" ki jagah "y": mery ghar, apny kaam.
-  mere: 'mery',
-  apne: 'apny',
-  uske: 'usky',
-  iske: 'isky',
-  unke: 'unky',
-  tujhe: 'tuje tujhy',
-  ke: 'kay k ky',
-  se: 'say sy',
-  aur: 'or aor',
-  to: 'tou toh',
-  wo: 'woh voh',
-  ye: 'yeh yh',
-  bhi: 'bhy',
-  hum: 'ham',
-  theek: 'thik teek thek thk',
-  bohat: 'bahut bhot bht boht bohot bahot buhat bohut',
-  acha: 'achcha achchha',
-  raha: 'rha',
-  rahi: 'rhi',
-  rahe: 'rhe rahy rhy',
-  kar: 'kr',
-  karna: 'krna',
-  karne: 'krne krny',
-  karni: 'krni',
-  karo: 'kro',
-  karta: 'krta',
-  karti: 'krti',
-  karte: 'krte krty',
-  karke: 'krke',
-  karen: 'kren karein karain',
-  liye: 'liay lye liey',
-  liya: 'lia lya',
-  diya: 'dia dya',
-  diye: 'diay',
-  kiye: 'kiay kie',
-  gaya: 'gya geya',
-  gayi: 'gai gyi',
-  gaye: 'gae gye gaey',
-  hua: 'hwa huwa',
-  hue: 'huay huey',
-  chahiye: 'chahye chaiye chahie chaheye chahiay',
-  sakta: 'skta',
-  sakti: 'skti',
-  sakte: 'skte',
-  phir: 'fir phr pher',
-  lekin: 'lkn laikin lakin',
-  agar: 'agr',
-  sath: 'sth',
-  pehle: 'pahle phle pehly',
-  zyada: 'ziada ziyada zyda zayada',
-  thora: 'thoda',
-  thori: 'thodi',
-  kuch: 'kch kuj',
-  abhi: 'abi',
-  sirf: 'srf',
-  bilkul: 'bikul blkl bilkol',
-  zaroor: 'zrur zror',
-  shayad: 'shyd shaid shayd',
-  jaldi: 'jldi',
-  ghalat: 'galat',
-  matlab: 'mtlb matlb',
-  pata: 'pta',
-  yahan: 'yaha yhan',
-  wahan: 'waha whan',
-  kaun: 'kon koun',
-  kitna: 'ktna',
-  kitni: 'ktni',
-  kitne: 'ktne',
-  shukriya: 'shukria shukrya',
-  han: 'hn',
-  please: 'plz pls',
-  thanks: 'thnx thx tnx thnks',
-  ok: 'okay okey oky',
-  message: 'msg',
-};
-
-// Do chaabiyan har variant ki: jaisa likha gaya, aur jaisa dhal kar banta hai.
-// Likhi hui chaabiyan pehle bharti hain taake "q" ki dhali shakl ("k") "ke"
-// wale "k" ko na dabaye. Takrao par pehla jeet-ta hai — hamesha ek hi natija.
-const VARIANT_TO_CANON = new Map();
-{
-  const groups = Object.entries(ROMAN_VARIANTS).map(([canon, list]) => [phonetic(canon), list.split(' ')]);
-  for (const [canon, list] of groups) {
-    for (const v of list) if (v !== canon && !VARIANT_TO_CANON.has(v)) VARIANT_TO_CANON.set(v, canon);
+function canonicalWords(text) {
+  if (typeof text !== 'string' || !text) return [];
+  let s = text.normalize('NFKC').toLowerCase();
+  s = s.replace(POSSESSIVE, '$1');
+  s = s.replace(DELETE_CHARS, '');
+  s = s.replace(LATIN_SPECIAL_RE, (c) => LATIN_SPECIAL[c]);
+  s = s.replace(ACCENTED_LATIN, (c) => c.normalize('NFD').replace(/[\u0300-\u036f]/g, ''));
+  s = s.replace(LETTER_SWAP_RE, (c) => LETTER_SWAP[c]);
+  s = s.replace(OTHER_DIGITS, asciiDigit);
+  s = s.replace(THOUSANDS, '');
+  s = s.replace(INNER_APOSTROPHE, '');
+  s = s.replace(NOT_WORD_CHAR, ' ');
+  const words = [];
+  for (const chunk of s.split(' ')) {
+    if (!chunk) continue;
+    for (const w of splitScripts(chunk).split(' ')) if (w) words.push(w);
   }
-  for (const [canon, list] of groups) {
-    for (const v of list) {
-      const key = phonetic(v);
-      if (key !== canon && !VARIANT_TO_CANON.has(key)) VARIANT_TO_CANON.set(key, canon);
-    }
-  }
-  // Canonical shakl khud kabhi kisi aur ki variant nahi — warna fold ka fold alag aata.
-  for (const [canon] of groups) VARIANT_TO_CANON.delete(canon);
+  return words;
 }
+
+// 'latin' | 'urdu' | 'devanagari' | 'bengali' | 'other' | 'number', by the first non-digit char.
+function wordKind(word) {
+  for (const ch of word) {
+    if (ch >= '0' && ch <= '9') continue;
+    const cp = ch.codePointAt(0);
+    if (ch >= 'a' && ch <= 'z') return 'latin';
+    if ((cp >= 0x0600 && cp <= 0x06ff) || (cp >= 0x0750 && cp <= 0x077f)) return 'urdu';
+    if (cp >= 0x0900 && cp <= 0x097f) return 'devanagari';
+    if (cp >= 0x0980 && cp <= 0x09ff) return 'bengali';
+    return 'other';
+  }
+  return 'number';
+}
+
+// ── Roman fold ───────────────────────────────────────────────────────────────────────────────
+
+const isDigit = (c) => c >= '0' && c <= '9';
+
+function phonetic(word) {
+  let w = word.replace(/ph/g, 'f').replace(/c+(?=[kqx])/g, '');
+  w = w.replace(/q/g, 'k').replace(/w/g, 'v').replace(/x/g, 'ks');
+  w = w.replace(/(?:ch){2,}/g, 'ch');
+  let out = '';
+  let i = 0;
+  while (i < w.length) {
+    const c = w[i];
+    let j = i + 1;
+    if (!isDigit(c)) while (j < w.length && w[j] === c) j++;
+    const n = j - i;
+    let piece = c;
+    if (isDigit(c)) piece = w.slice(i, j);
+    else if (n >= 2 && c === 'e') piece = 'i';
+    else if (n >= 2 && c === 'o') piece = 'u';
+    if (!(piece.length === 1 && !isDigit(piece) && out.endsWith(piece))) out += piece;
+    i = j;
+  }
+  if (out.length >= 5 && /[ae]y$/.test(out)) {
+    const head = out.slice(0, -2);
+    out = head.endsWith('e') ? head : `${head}e`;
+  }
+  return out;
+}
+
+// canonical: variants (the table is part of the stored format)
+const ROMAN_TABLE = [
+  ['hai', 'hae hay he hy'], ['hain', 'hein hen hyn'], ['hun', 'hoon houn hu'], ['tha', 'thay the thi thy'],
+  ['nahi', 'nahein nahin nahe nhin nhe nai nhi'], ['kya', 'kia'], ['kyun', 'kiyun kion kyon kiun kyu q'],
+  ['kyunki', 'kyonke kiunke kyunke kyonki kiunki kyuke kyuki'], ['kaise', 'kaisy kese kesy'], ['kaisa', 'kesa'],
+  ['kaisi', 'kesi'], ['mein', 'main mai mei me'], ['maine', 'meine mene mne'], ['mujhe', 'mujhy mjhe muje mjy'],
+  ['mere', 'mery'], ['apne', 'apny'], ['uske', 'usky'], ['iske', 'isky'], ['unke', 'unky'], ['tujhe', 'tujhy tuje'],
+  ['ke', 'kay ky k'], ['se', 'say sy'], ['aur', 'aor or'], ['to', 'toh tou'], ['wo', 'voh woh'], ['ye', 'yeh yh'],
+  ['bhi', 'bhy'], ['hum', 'ham'], ['theek', 'teek thek thik thk'],
+  ['bohat', 'buhat bahot bohot bahut bohut boht bhot bht'], ['acha', 'achchha achcha'], ['raha', 'rha'],
+  ['rahi', 'rhi'], ['rahe', 'rahy rhe rhy'], ['kar', 'kr'], ['karna', 'krna'], ['karne', 'krne krny'],
+  ['karni', 'krni'], ['karo', 'kro'], ['karta', 'krta'], ['karti', 'krti'], ['karte', 'krte krty'],
+  ['karke', 'krke'], ['karen', 'karain karein kren'], ['liye', 'liay liey lye'], ['liya', 'lia lya'],
+  ['diya', 'dia dya'], ['diye', 'diay'], ['kiye', 'kiay kie'], ['gaya', 'geya gya'], ['gayi', 'gai gyi'],
+  ['gaye', 'gaey gae gye'], ['hua', 'huwa hwa'], ['hue', 'huay huey'],
+  ['chahiye', 'chaheye chahiay chahie chahye chaiye'], ['sakta', 'skta'], ['sakti', 'skti'], ['sakte', 'skte'],
+  ['phir', 'pher phr fir'], ['lekin', 'laikin lakin lkn'], ['agar', 'agr'], ['sath', 'sth'],
+  ['pehle', 'pahle pehly phle'], ['zyada', 'zayada ziyada ziada zyda'], ['thora', 'thoda'], ['thori', 'thodi'],
+  ['kuch', 'kch kuj'], ['abhi', 'abi'], ['sirf', 'srf'], ['bilkul', 'bilkol bikul blkl'], ['zaroor', 'zror zrur'],
+  ['shayad', 'shaid shayd shyd'], ['jaldi', 'jldi'], ['ghalat', 'galat'], ['matlab', 'matlb mtlb'], ['pata', 'pta'],
+  ['yahan', 'yaha yhan'], ['wahan', 'waha whan'], ['kaun', 'koun kon'], ['kitna', 'ktna'], ['kitni', 'ktni'],
+  ['kitne', 'ktne'], ['shukriya', 'shukria shukrya'], ['han', 'hn'], ['please', 'pls plz'],
+  ['thanks', 'thnks thnx thx tnx'], ['ok', 'okay okey oky'], ['message', 'msg'],
+];
+
+const VARIANT_MAP = (() => {
+  const rows = ROMAN_TABLE.map(([canon, variants]) => ({ target: phonetic(canon), variants: variants.split(' ') }));
+  const reserved = new Set(rows.map((r) => r.target));
+  const map = new Map();
+  const put = (key, target) => {
+    if (reserved.has(key) || map.has(key)) return;
+    map.set(key, target);
+  };
+  for (const r of rows) for (const v of r.variants) put(v, r.target);
+  for (const r of rows) for (const v of r.variants) put(phonetic(v), r.target);
+  return map;
+})();
 
 function foldLatin(word) {
-  const direct = VARIANT_TO_CANON.get(word);
+  const direct = VARIANT_MAP.get(word);
   if (direct !== undefined) return direct;
-  const w = phonetic(word);
-  const mapped = VARIANT_TO_CANON.get(w);
-  return mapped !== undefined ? mapped : w;
+  const p = phonetic(word);
+  const viaKey = VARIANT_MAP.get(p);
+  return viaKey !== undefined ? viaKey : p;
 }
 
-const NUKTA = chr(0x093c);
-
-// Devanagari fold mein nukta gir jata hai: log "ज़रूरत" ko "जरूरत" bhi likhte
-// hain aur dono ek hi lafz hain. Dhanche (skel) mein nukta parha jata hai.
-function foldWord(word, kind) {
-  if (kind === LATIN) return foldLatin(word);
-  if (kind === DEVANAGARI) return word.includes(NUKTA) ? word.split(NUKTA).join('') : word;
+function foldWord(word, kind = wordKind(word)) {
+  if (kind === 'latin') return foldLatin(word);
+  if (kind === 'devanagari') return word.replace(/\u093c/g, '');
   return word;
 }
 
-// ── 3. DHANCHA (consonant skeleton) ─────────────────────────────────────────
-//
-//  Teeno scripts ka ek hi dhancha tab banta hai jab teeno mein wohi cheezein
-//  girein: vowels, aur wo huroof jo kabhi vowel kabhi consonant hote hain
-//  (y / w / v, ی / و, य / व). Aspiration ka "h" bhi girta hai (bh, th, kh …)
-//  kyunki Urdu mein wo ھ hai aur Hindi mein alag harf hi nahi.
-//
-//  Spec se aage ke faisle (har ek ki wajah ek asal lafz hai):
-//    - dhanche ka aakhri "h" girta hai:  paisa / پیسہ,  jagah / جگہ,  subah / صبح
-//    - akela "c" -> k (e / i / y se pehle s):  doctor / ڈاکٹر,  office / آفس
-//    - "sch" -> sk,  "tion" -> sn:  school / اسکول,  station / اسٹیشن
-//    - "h" sirf b c d g j k r s t ke baad aspiration hai; m / n / l / z ke baad
-//      asli h hai:  tumhara / تمہارا,  mazhab / مذہب
-//    - پھ -> f, taake phool / پھول / फूल teeno milein (Latin ph -> f, फ -> f)
-//    - anusvara aur chandrabindu dono -> n (lab wale harf se pehle m)
-//    - ज्ञ -> g (gyan),  dohra harf (ब्ब) -> ek
+// ── skeletons ────────────────────────────────────────────────────────────────────────────────
 
-const LATIN_DROPPED = new Set(['a', 'e', 'i', 'o', 'u', 'y', 'v', 'w']);
-const LATIN_ASPIRATED = new Set(['b', 'c', 'd', 'g', 'j', 'k', 'r', 's', 't']);
+const ASPIRATES = new Set(['b', 'c', 'd', 'g', 'j', 'k', 'r', 's', 't']);
+const LATIN_SILENT = new Set(['a', 'e', 'i', 'o', 'u', 'y', 'v', 'w']);
 
-/** Dhali hui (folded) Latin shakl se dhancha. */
-function skelLatin(w) {
+function latinSkel(fold) {
   let out = '';
-  for (let i = 0; i < w.length; i++) {
-    const ch = w[i];
-    let add;
-    if (ch === 's' && w[i + 1] === 'c' && w[i + 2] === 'h') { add = 'sk'; i += 2; }
-    else if (ch === 't' && w[i + 1] === 'i' && w[i + 2] === 'o' && w[i + 3] === 'n') { add = 'sn'; i += 3; }
-    else if (ch === 'c') {
-      const next = w[i + 1];
-      if (next === 'h') { add = 'c'; i += 1; }
-      else add = next === 'e' || next === 'i' || next === 'y' ? 's' : 'k';
-    } else if (LATIN_DROPPED.has(ch)) continue;
-    else add = ch;
-    out += add;
-    if (w[i + 1] === 'h' && LATIN_ASPIRATED.has(add[add.length - 1])) i += 1;
-  }
-  return out.endsWith('h') ? out.slice(0, -1) : out;
-}
-
-const URDU_SKEL = {
-  'ب': 'b', 'پ': 'p', 'ت': 't', 'ٹ': 't', 'ث': 's', 'ج': 'j', 'چ': 'c', 'ح': 'h', 'خ': 'k',
-  'د': 'd', 'ڈ': 'd', 'ذ': 'z', 'ر': 'r', 'ڑ': 'r', 'ز': 'z', 'ژ': 'z', 'س': 's', 'ش': 's',
-  'ص': 's', 'ض': 'z', 'ط': 't', 'ظ': 'z', 'غ': 'g', 'ف': 'f', 'ق': 'k', 'ک': 'k', 'گ': 'g',
-  'ل': 'l', 'م': 'm', 'ن': 'n', 'ں': 'n', 'ہ': 'h',
-};
-const DO_CHASHMI_HE = 'ھ';
-const PE = 'پ';
-
-function skelUrdu(word) {
-  let out = '';
-  for (let i = 0; i < word.length; i++) {
-    const ch = word[i];
-    if (ch === DO_CHASHMI_HE) {
-      if (i > 0 && word[i - 1] === PE) out = `${out.slice(0, -1)}f`;
-      continue;
-    }
-    const mapped = URDU_SKEL[ch];
-    if (mapped) out += mapped;
-  }
-  return out.endsWith('h') ? out.slice(0, -1) : out;
-}
-
-const DEVA_SKEL = {
-  'क': 'k', 'ख': 'k', 'ग': 'g', 'घ': 'g', 'ङ': 'n', 'च': 'c', 'छ': 'c', 'ज': 'j', 'झ': 'j', 'ञ': 'n',
-  'ट': 't', 'ठ': 't', 'ड': 'd', 'ढ': 'd', 'ण': 'n', 'त': 't', 'थ': 't', 'द': 'd', 'ध': 'd', 'न': 'n',
-  'ऩ': 'n', 'प': 'p', 'फ': 'f', 'ब': 'b', 'भ': 'b', 'म': 'm', 'र': 'r', 'ऱ': 'r', 'ल': 'l', 'ळ': 'l',
-  'ऴ': 'l', 'श': 's', 'ष': 's', 'स': 's', 'ह': 'h', 'ऋ': 'r', 'ृ': 'r',
-};
-// Nukta sirf in huroof ki awaaz badalta hai; baqi par wohi rehti hai.
-const DEVA_NUKTA_SKEL = { 'ज': 'z', 'झ': 'z', 'ड': 'r', 'ढ': 'r' };
-const VIRAMA = chr(0x094d);
-const ANUSVARA = chr(0x0902);
-const DEVA_LABIAL = new Set(['प', 'फ', 'ब', 'भ', 'म']);
-
-function skelDevanagari(word) {
-  let out = '';
-  let joined = false;   // pichhla harf virama se jura tha — dohra consonant pakarne ke liye
-  for (let i = 0; i < word.length; i++) {
-    const ch = word[i];
-    if (ch === VIRAMA) { joined = true; continue; }
-    let mapped;
-    if (ch === ANUSVARA) {
-      mapped = DEVA_LABIAL.has(word[i + 1]) ? 'm' : 'n';
-    } else if (ch === 'ज' && word[i + 1] === VIRAMA && word[i + 2] === 'ञ') {
-      mapped = 'g';
-      i += 2;
-    } else if (word[i + 1] === NUKTA) {
-      mapped = DEVA_NUKTA_SKEL[ch] || DEVA_SKEL[ch];
-      i += 1;
-    } else {
-      mapped = DEVA_SKEL[ch];
-    }
-    if (mapped && !(joined && out.endsWith(mapped))) out += mapped;
-    joined = false;
-  }
-  return out.endsWith('h') ? out.slice(0, -1) : out;
-}
-
-// Bangla: the same skeleton rules, so "আমার বোনের নাম" meets "amar boner nam".
-//   - aspirated letters lose their h (খ -> k, ভ -> b), ফ -> f, য -> j (jodi), শ ষ স -> s
-//   - ং -> ng (বাংলা / bangla), ঁ and ঃ are dropped
-//   - ্য (ya-phala) is a vowel sound and ্ব (ba-phala) is silent except after ম: both dropped
-//     (ব্যবসা / bebsha, স্বামী / shami)
-//   - ক্ষ -> k (ক্ষতি / khoti), জ্ঞ -> g (জ্ঞান / gyan), a doubled letter counts once
-//   - ড় ঢ় -> r, য় is a vowel glide (dropped); NFKC writes these as letter + nukta
-const BN_SKEL = {
-  'ক': 'k', 'খ': 'k', 'গ': 'g', 'ঘ': 'g', 'ঙ': 'n', 'চ': 'c', 'ছ': 'c', 'জ': 'j', 'ঝ': 'j', 'ঞ': 'n',
-  'ট': 't', 'ঠ': 't', 'ড': 'd', 'ঢ': 'd', 'ণ': 'n', 'ত': 't', 'থ': 't', 'দ': 'd', 'ধ': 'd', 'ন': 'n',
-  'প': 'p', 'ফ': 'f', 'ব': 'b', 'ভ': 'b', 'ম': 'm', 'য': 'j', 'র': 'r', 'ল': 'l', 'শ': 's', 'ষ': 's',
-  'স': 's', 'হ': 'h', 'ৎ': 't', 'ং': 'ng', 'ঋ': 'r', 'ৃ': 'r',
-};
-const BN_VIRAMA = chr(0x09cd);
-const BN_NUKTA = chr(0x09bc);
-
-function skelBengali(word) {
-  let out = '';
-  let joined = false;
-  for (let i = 0; i < word.length; i++) {
-    const ch = word[i];
-    if (ch === BN_VIRAMA) { joined = true; continue; }
-    let mapped;
-    if (word[i + 1] === BN_NUKTA) {
-      mapped = ch === 'য' ? '' : (ch === 'ড' || ch === 'ঢ' ? 'r' : BN_SKEL[ch]);
-      i += 1;
-    } else if (ch === 'ক' && word[i + 1] === BN_VIRAMA && word[i + 2] === 'ষ') {
-      mapped = 'k';
-      i += 2;
-    } else if (ch === 'জ' && word[i + 1] === BN_VIRAMA && word[i + 2] === 'ঞ') {
-      mapped = 'g';
-      i += 2;
-    } else if (joined && (ch === 'য' || (ch === 'ব' && !out.endsWith('m')))) {
-      mapped = '';
-    } else {
-      mapped = BN_SKEL[ch];
-    }
-    if (mapped && !(joined && out.endsWith(mapped))) out += mapped;
-    joined = false;
-  }
-  return out.endsWith('h') ? out.slice(0, -1) : out;
-}
-
-/** Ek lafz ka dhancha. 2 se chhota = '' (ek harf ka dhancha har cheez se mil jata). */
-function skelWord(word, kind, folded) {
-  if (kind === NUMBER) return word;
-  let s = '';
-  if (kind === LATIN) s = skelLatin(folded);
-  else if (kind === URDU) s = skelUrdu(word);
-  else if (kind === DEVANAGARI) s = skelDevanagari(word);
-  else if (kind === BENGALI) s = skelBengali(word);
-  return s.length >= 2 ? s : '';
-}
-
-// ── 4. STOPWORDS ────────────────────────────────────────────────────────────
-//
-//  Sirf jumle ka gond: postpositions, "hai / tha", zameerein, sawaliya lafz,
-//  aur "karna / raha / gaya" jaise madadgar fail. Dhali hui (folded) shakl par
-//  jaanche jate hain, is liye yahan aam spelling likhi hai aur neeche fold hoti.
-//
-//  FAISLE:
-//    - Din ke lafz (kal, aaj, parson) stopword NAHI — "aaj ka kaam" mein wohi
-//      asal baat hain, aur ranking aam lafzon ko khud halka kar deti hai.
-//    - Jo lafz fold ho kar kisi naam ya cheez se takrate hain wo yahan nahi:
-//      but (Butt), aap (app), mat (Matt), pas (pass), sab (saab), har (haar),
-//      baad (bad), diya (Diya), abhi (Abhi), jahan (Jahan), wali (Wali), may, will,
-//      an (Ann), am (aam), been (bin), shall (shaal), do (do = 2).
-//    - Jarvis sirf English aur Bangla bolta hai: aam lafz inhi do zubanon ke hain.
-
-const STOPWORD_SOURCE = [
-  // English
-  'a the and or if of to in on at by for from with as is are was were be being',
-  'have has had does did not no so than that this these those there here it its',
-  'i me my we us our you your he him his she her they them their',
-  'what which who whom when where why how can could would should',
-  'about into over under again very just also too only',
-  'im ive dont doesnt didnt cant wont isnt arent wasnt please ok yes hi hello hey',
-  // Roman Bangla
-  'ami amar amake amra amader tumi tomar tomake tomra tomader apni apnar apnake tui tor toke',
-  'se tar take tara tader o or oke ora oder eta ota eita oita ei oi ekta ekti',
-  'ki keno kemon kothay kokhon kobe ke kake kar kon kono kichu koto koy',
-  'ache achi acho achen chilo chilam chile chilen hoy hoye hoyeche hobe holo hole hote',
-  'na nai nei ni noy ar ebong kintu tobe jodi tahole tai karon je ja jar jake jokhon tokhon',
-  'theke diye niye jonno jonne sathe shathe moto dike kache modhye upor niche age pore',
-  'kori koro kore koren korchi korcho korche korchen korbo korbe korben korlam korle korlo korte kora',
-  'khub onek ektu shudhu sudhu ekhon ekhono abar o to hae hya ji accha thik',
-  // Bangla
-  'আমি আমার আমাকে আমরা আমাদের তুমি তোমার তোমাকে তোমরা তোমাদের আপনি আপনার আপনাকে তুই তোর তোকে',
-  'সে তার তাকে তারা তাদের ও ওর ওকে ওরা ওদের এটা ওটা এই ওই একটা একটি এ',
-  'কি কী কেন কেমন কোথায় কখন কবে কে কাকে কার কোন কোনো কিছু কত কয়',
-  'আছে আছি আছো আছেন ছিল ছিলাম ছিলে ছিলেন হয় হয়ে হয়েছে হবে হলো হল হলে হতে',
-  'না নাই নেই নি নয় আর এবং কিন্তু তবে যদি তাহলে তাই কারণ যে যা যার যাকে যখন তখন',
-  'থেকে দিয়ে নিয়ে জন্য জন্যে সাথে সঙ্গে মতো মত দিকে কাছে মধ্যে উপর উপরে নিচে আগে পরে',
-  'করি করো কর করে করেন করছি করছো করছে করছেন করব করবো করবে করবেন করলাম করলে করল করতে করা',
-  'খুব অনেক একটু শুধু এখন এখনো আবার তো হ্যাঁ জি আচ্ছা ঠিক',
-];
-
-const STOPWORDS = new Set();
-for (const line of STOPWORD_SOURCE) {
-  for (const word of canonWords(line)) STOPWORDS.add(foldWord(word, kindOf(word)));
-}
-
-// ── 5. BAHAR KE FUNCTIONS ───────────────────────────────────────────────────
-
-const MIXED_SHARE = 0.2;
-
-const isArabicLetter = (c) => (c >= 0x0620 && c <= 0x064a) || (c >= 0x066e && c <= 0x06d5 && c !== 0x0670 && c !== 0x06d4)
-  || (c >= 0x06ee && c <= 0x06ef) || (c >= 0x06fa && c <= 0x06ff) || (c >= 0x0750 && c <= 0x077f)
-  || (c >= 0xfb50 && c <= 0xfdff) || (c >= 0xfe70 && c <= 0xfefc);
-const isDevanagariLetter = (c) => (c >= 0x0904 && c <= 0x0939) || c === 0x093d || c === 0x0950
-  || (c >= 0x0958 && c <= 0x0961) || (c >= 0x0972 && c <= 0x097f);
-const isLatinLetter = (c) => (c >= 97 && c <= 122) || (c >= 65 && c <= 90)
-  || (c >= 0x00c0 && c <= 0x024f && c !== 0x00d7 && c !== 0x00f7) || (c >= 0x1e00 && c <= 0x1eff);
-const ANY_LETTER = /\p{L}/u;
-
-/**
- * Text ki script, huroof gin kar. Do scripts ka hissa 20% ya zyada ho to
- * "mixed" — lambe Urdu jumle mein ek "PDF" usay mixed nahi banata.
- */
-function detectScript(text) {
-  if (typeof text !== 'string' || text.length === 0) return 'other';
-  let urdu = 0;
-  let devanagari = 0;
-  let latin = 0;
-  let other = 0;
-  for (let i = 0; i < text.length; i++) {
-    const c = text.charCodeAt(i);
-    if (c < 0x80) {
-      if (isLatinLetter(c)) latin += 1;
-    } else if (isArabicLetter(c)) urdu += 1;
-    else if (isDevanagariLetter(c)) devanagari += 1;
-    else if (isLatinLetter(c)) latin += 1;
-    else if (c >= 0xd800 && c <= 0xdbff) {
-      // Surrogate pair (emoji ya nayab scripts) — poora code point ek saath.
-      if (ANY_LETTER.test(String.fromCodePoint(text.codePointAt(i)))) other += 1;
-      i += 1;
-    } else if ((c < 0x0600 || c > 0x06ff) && (c < 0x0900 || c > 0x097f) && ANY_LETTER.test(text[i])) other += 1;
-  }
-  const total = urdu + devanagari + latin + other;
-  if (total === 0) return 'other';
-  const shares = [['urdu', urdu], ['devanagari', devanagari], ['latin', latin], ['other', other]];
-  if (shares.filter(([, n]) => n / total >= MIXED_SHARE).length >= 2) return 'mixed';
-  shares.sort((a, b) => b[1] - a[1]);
-  return shares[0][0];
-}
-
-function foldText(text) {
-  const words = canonWords(text);
-  for (let i = 0; i < words.length; i++) words[i] = foldWord(words[i], kindOf(words[i]));
-  return words.join(' ');
-}
-
-function skeleton(text) {
-  const out = [];
-  for (const word of canonWords(text)) {
-    const kind = kindOf(word);
-    const s = skelWord(word, kind, kind === LATIN ? foldLatin(word) : word);
-    if (s) out.push(s);
-  }
-  return out.join(' ');
-}
-
-/** Store aur search dono isi se guzarte hain — teeno cheezein ek hi chakkar mein. */
-function normalizeForSearch(text) {
-  const folds = [];
-  const skels = [];
-  for (const word of canonWords(text)) {
-    const kind = kindOf(word);
-    const fold = foldWord(word, kind);
-    folds.push(fold);
-    const s = skelWord(word, kind, fold);
-    if (s) skels.push(s);
-  }
-  return { fold: folds.join(' '), skel: skels.join(' '), script: detectScript(text) };
-}
-
-/**
- * Query ke kaam ke lafz. `raw` = user ka lafz saaf shakl mein (folding se
- * pehle), `skel` khali ho sakta hai (chhota lafz — sirf fold se dhoondo).
- */
-function queryTokens(text) {
-  const out = [];
-  const seen = new Set();
-  for (const word of canonWords(text)) {
-    const kind = kindOf(word);
-    const fold = foldWord(word, kind);
-    // Likha hua lafz bhi naapa jata hai: akela "x" dhal kar "ks" ban jata hai.
-    if (kind !== NUMBER && (word.length < 2 || fold.length < 2)) continue;
-    if (STOPWORDS.has(fold) || seen.has(fold)) continue;
-    seen.add(fold);
-    out.push({ raw: word, fold, skel: skelWord(word, kind, fold) });
+  let prevOut = '';
+  let i = 0;
+  while (i < fold.length) {
+    const c = fold[i];
+    let emit = '';
+    let step = 1;
+    if (fold.startsWith('sch', i)) { emit = 'sk'; step = 3; }
+    else if (fold.startsWith('tion', i)) { emit = 'sn'; step = 4; }
+    else if (fold.startsWith('ch', i)) { emit = 'c'; step = 2; }
+    else if (c === 'c') emit = /[eiy]/.test(fold[i + 1] || '') ? 's' : 'k';
+    else if (c === 'h') emit = ASPIRATES.has(prevOut) ? '' : 'h';
+    else if (!LATIN_SILENT.has(c)) emit = c;
+    out += emit;
+    prevOut = emit ? emit[emit.length - 1] : '';
+    i += step;
   }
   return out;
 }
 
-/** Dohri yaad pakarne ke liye: spelling, spacing aur punctuation ka farq hash nahi badalta. */
-function contentHash(text) {
-  return crypto.createHash('sha256').update(foldText(text).replace(/ /g, ''), 'utf8').digest('hex');
+// { out: 'letters' } -> { letter: out }, plus any extra single entries.
+function byOutput(groups, extra = {}) {
+  const map = { ...extra };
+  for (const [out, letters] of Object.entries(groups)) for (const ch of letters) map[ch] = out;
+  return map;
 }
 
-module.exports = {
-  detectScript, foldText, skeleton, normalizeForSearch, queryTokens, contentHash, STOPWORDS,
+// Urdu letters grouped by the ASCII consonant they write (each string is a set of letters).
+const URDU_SKEL = byOutput({
+  b: 'ب', p: 'پ', f: 'ف', m: 'م', t: 'تٹط', d: 'دڈ', s: 'ثسشص', z: 'ذزژضظ', j: 'ج', c: 'چ',
+  k: 'خقک', g: 'غگ', h: 'حہ', r: 'رڑ', l: 'ل', n: 'نں',
+});
+
+function urduSkel(word) {
+  const chars = [...word];
+  let out = '';
+  for (let i = 0; i < chars.length; i++) {
+    const c = chars[i];
+    if (c === 'پ' && chars[i + 1] === 'ھ') { out += 'f'; i++; continue; }
+    out += URDU_SKEL[c] || '';
+  }
+  return out;
+}
+
+// Devanagari consonants grouped by output; an aspirate writes the same letter as its plain pair.
+const DEVA_SKEL = byOutput({
+  k: 'कख', g: 'गघ', c: 'चछ', j: 'जझ', t: 'टठतथ', d: 'डढदध', n: 'ङञणनऩ',
+  p: 'प', f: 'फ', b: 'बभ', m: 'म', l: 'लळऴ', s: 'शषस', h: 'ह',
+  r: 'रऱऋॠ\u0943\u0944',
+});
+const DEVA_NUKTA = { 'ज': 'z', 'झ': 'z', 'ड': 'r', 'ढ': 'r' };
+const DEVA_LABIAL = new Set(['प', 'फ', 'ब', 'भ', 'म']);
+
+// Bangla consonants grouped by output. ং writes two letters, so it is added on its own.
+const BENG_SKEL = byOutput({
+  k: 'কখ', g: 'গঘ', c: 'চছ', j: 'জঝয', t: 'টঠতথৎ', d: 'ডঢদধ', n: 'ঙঞণন',
+  p: 'প', f: 'ফ', b: 'বভ', m: 'ম', r: 'রঋ\u09c3', l: 'ল', s: 'শষস', h: 'হ',
+}, { 'ং': 'ng' });
+const BENG_NUKTA = { 'ড': 'r', 'ঢ': 'r', 'য': '' };
+
+// Shared walker for the two Indic scripts. `rules` decides what each consonant writes.
+function indicSkel(word, rules) {
+  const chars = [...word];
+  let out = '';
+  let joined = false; // the previous mark was a virama
+  for (let i = 0; i < chars.length; i++) {
+    const c = chars[i];
+    if (c === rules.virama) { joined = true; continue; }
+    const pair = rules.ligature(c, chars[i + 1], chars[i + 2]);
+    let emit;
+    let skip = 0;
+    if (pair !== undefined) { emit = pair; skip = 2; }
+    else if (chars[i + 1] === rules.nukta && c in rules.nuktaMap) { emit = rules.nuktaMap[c]; skip = 1; }
+    else emit = rules.letter(c, chars[i + 1], joined, out);
+    if (emit) {
+      if (!(joined && out.endsWith(emit))) out += emit;
+    }
+    joined = false;
+    i += skip;
+  }
+  return out;
+}
+
+const DEVA_RULES = {
+  virama: '\u094d',
+  nukta: '\u093c',
+  nuktaMap: DEVA_NUKTA,
+  ligature: (a, b, c) => (a === 'ज' && b === '\u094d' && c === 'ञ' ? 'g' : undefined),
+  letter(c, next) {
+    if (c === '\u0902') return DEVA_LABIAL.has(next) ? 'm' : 'n';
+    return DEVA_SKEL[c] || '';
+  },
 };
+
+const BENG_RULES = {
+  virama: '\u09cd',
+  nukta: '\u09bc',
+  nuktaMap: BENG_NUKTA,
+  ligature(a, b, c) {
+    if (b !== '\u09cd') return undefined;
+    if (a === 'ক' && c === 'ষ') return 'k';
+    if (a === 'জ' && c === 'ঞ') return 'g';
+    return undefined;
+  },
+  letter(c, next, joined, soFar) {
+    if (joined && c === 'য') return '';
+    if (joined && c === 'ব' && !soFar.endsWith('m')) return '';
+    return BENG_SKEL[c] || '';
+  },
+};
+
+function dropFinalH(s) {
+  return s.endsWith('h') ? s.slice(0, -1) : s;
+}
+
+function wordSkeleton(word, kind = wordKind(word), fold = null) {
+  if (kind === 'number') return word;
+  let raw = '';
+  if (kind === 'latin') raw = latinSkel(fold == null ? foldLatin(word) : fold);
+  else if (kind === 'urdu') raw = urduSkel(word);
+  else if (kind === 'devanagari') raw = indicSkel(word, DEVA_RULES);
+  else if (kind === 'bengali') raw = indicSkel(word, BENG_RULES);
+  raw = dropFinalH(raw);
+  return raw.length >= 2 ? raw : '';
+}
+
+// ── public functions ────────────────────────────────────────────────────────────────────────
+
+function foldText(text) {
+  return canonicalWords(text).map((w) => foldWord(w)).filter(Boolean).join(' ');
+}
+
+function skeleton(text) {
+  return canonicalWords(text).map((w) => wordSkeleton(w)).filter(Boolean).join(' ');
+}
+
+function inRanges(cp, ranges) {
+  for (const [lo, hi] of ranges) if (cp >= lo && cp <= hi) return true;
+  return false;
+}
+// Letter ranges per script for detectScript (order inside each list does not matter).
+const URDU_LETTERS = [[0xfe70, 0xfefc], [0xfb50, 0xfdff], [0x0750, 0x077f], [0x06fa, 0x06ff], [0x06ee, 0x06ef],
+  [0x06d5, 0x06d5], [0x0671, 0x06d3], [0x066e, 0x066f], [0x0620, 0x064a]];
+const DEVA_LETTERS = [[0x0972, 0x097f], [0x0958, 0x0961], [0x0950, 0x0950], [0x093d, 0x093d], [0x0904, 0x0939]];
+const LATIN_LETTERS = [[0x1e00, 0x1eff], [0x00c0, 0x024f], [0x61, 0x7a], [0x41, 0x5a]];
+const IS_LETTER = /\p{L}/u;
+
+function detectScript(text) {
+  if (typeof text !== 'string' || !text) return 'other';
+  const tally = { urdu: 0, devanagari: 0, latin: 0, other: 0 };
+  let total = 0;
+  for (const ch of text) {
+    if (!IS_LETTER.test(ch)) continue;
+    const cp = ch.codePointAt(0);
+    if (inRanges(cp, URDU_LETTERS)) tally.urdu++;
+    else if (inRanges(cp, DEVA_LETTERS)) tally.devanagari++;
+    else if (inRanges(cp, LATIN_LETTERS)) tally.latin++;
+    else tally.other++;
+    total++;
+  }
+  if (!total) return 'other';
+  const order = ['urdu', 'devanagari', 'latin', 'other'];
+  if (order.filter((k) => tally[k] / total >= 0.2).length >= 2) return 'mixed';
+  let best = order[0];
+  for (const k of order) if (tally[k] > tally[best]) best = k;
+  return best;
+}
+
+function normalizeForSearch(text) {
+  if (typeof text !== 'string') return { fold: '', skel: '', script: 'other' };
+  return { fold: foldText(text), skel: skeleton(text), script: detectScript(text) };
+}
+
+// Glue words, written as people type them; folded when the set is built.
+const STOPWORD_SOURCE = [
+  // English
+  'a and the off if of with from in on to into onto up under over or for at out about by',
+  'had did be done are were have being doing having has was does is',
+  'he she me mine yourself itself myself i him her your his hers yours its it you my',
+  'we them their our theirs ours us they',
+  'here there where these those whose which whom when who this that what how why',
+  'id youre ive im thats whats cant didnt arent werent dont wont wasnt doesnt isnt',
+  'some please yeah hi ok than then hello too so also as yes just okay hey any very',
+  'could should would can',
+  // Roman Bangla
+  'tara amra tomra amake tomake apnake take se ami tumi apni amar tomar apnar tar amader tader',
+  'kivabe kobe ki kon kemon keno kothay',
+  'hobe ache hocche achhe chilo chhilo holo hoy',
+  'na nai nei noy',
+  'ba tobe tahole ebong jodi kintu',
+  'age kache niche sathe theke pore modhye diye jonno upor',
+  'kora kore korte korechi kori korlam korbo koro',
+  'khub onek ekhon abar shudhu ektu',
+  // Bangla script
+  'তার আপনার আমার তোমার আমরা তারা আপনি আমি তুমি আমাকে সে',
+  'কেমন কেন কোথায় কি কী কবে',
+  'ছিল হয় আছে হবে হলো',
+  'নাই নেই নয় না',
+  'এবং যদি কিন্তু তবে তাহলে',
+  'জন্য থেকে আগে কাছে সাথে মধ্যে পরে দিয়ে',
+  'করব করা করি করতে করে',
+  'অনেক এখন খুব আবার একটু শুধু',
+].join(' ');
+
+const STOPWORDS = new Set(
+  STOPWORD_SOURCE.split(/\s+/).filter(Boolean).flatMap((w) => canonicalWords(w).map((cw) => foldWord(cw))),
+);
+
+function queryTokens(text) {
+  const tokens = [];
+  const seen = new Set();
+  for (const raw of canonicalWords(text)) {
+    const kind = wordKind(raw);
+    const fold = foldWord(raw, kind);
+    if (kind !== 'number' && (raw.length < 2 || fold.length < 2)) continue;
+    if (STOPWORDS.has(fold) || seen.has(fold)) continue;
+    seen.add(fold);
+    tokens.push({ raw, fold, skel: wordSkeleton(raw, kind, kind === 'latin' ? fold : null) });
+  }
+  return tokens;
+}
+
+function contentHash(text) {
+  const compact = foldText(typeof text === 'string' ? text : '').replace(/ /g, '');
+  return crypto.createHash('sha256').update(compact, 'utf8').digest('hex');
+}
+
+module.exports = { foldText, skeleton, normalizeForSearch, queryTokens, detectScript, contentHash, STOPWORDS };

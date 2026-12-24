@@ -1,126 +1,123 @@
-// Background kaam ki qataar — usi database ki `jobs` table mein.
+'use strict';
+// Written from docs/cleanroom/memory.md (clean-room, 24 Dec 2026).
 //
-// ════════════════════════════════════════════════════════════════════════════
-//  QATAAR DATABASE MEIN KYUN, MEMORY (RAM) MEIN KYUN NAHI
-// ════════════════════════════════════════════════════════════════════════════
-//
-//  Nichor baat khatam hone ke 15 minute baad chalta hai. Us dauran user app
-//  band kar de, PC so jaye ya bijli chali jaye — RAM ki qataar ke saath wo kaam
-//  hamesha ke liye gaya. Yahan kaam file mein likha hai: app dobara khule to
-//  wahin se uthta hai.
-//
-// ── TEEN HIFAZATEIN ─────────────────────────────────────────────────────────
-//
-//   idempotency_key -> wohi kaam do dafa qataar mein nahi lagta (aur ho chuka
-//                      ho to dobara nahi chalta). Key mein prompt ka version
-//                      shamil hota hai, is liye naya prompt aane par wohi
-//                      baat-cheet dobara nichori ja sakti hai.
-//   lease           -> kaam uthane wala ek muddat ke liye "malik" hai. Wo crash
-//                      ho jaye to muddat guzarne par kaam dobara mil jata hai.
-//   attempts        -> baar baar fail hone wala kaam `dead` ho jata hai, taake
-//                      har launch par wohi kaam paisa na jalaye.
+// A durable queue for background work (digest and review jobs), kept in the `jobs` table of
+// memory.db so it survives restarts and crashes. One job per idempotency key for ever, a
+// five-minute lease so a crashed worker's job is handed out again, and an attempt counter
+// that turns a job that keeps failing into a dead one.
 
-const { JOBS, DIGEST } = require('./config');
+const { JOBS } = require('./config');
+
+const STATES = ['queued', 'running', 'done', 'dead'];
+const ERROR_CHARS = 500;
+
+const money = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
+
+function payloadOf(text) {
+  let value = null;
+  try { value = JSON.parse(text); } catch { /* broken JSON is treated as an empty payload */ }
+  return value && typeof value === 'object' ? value : {};
+}
 
 class JobQueue {
-  /**
-   * @param {import('./store').MemoryStore} store
-   */
   constructor(store) {
     this.store = store;
-    this.db = store.db;
   }
 
-  /**
-   * @returns {{ id: number, created: boolean, state: string }}
-   */
+  _now() {
+    return this.store.now();
+  }
+
+  // Writes the given columns of one job. `raw` holds SQL expressions (no parameters).
+  _set(id, values, raw = {}) {
+    const parts = [];
+    const args = [];
+    for (const [col, v] of Object.entries(values)) { parts.push(`${col} = ?`); args.push(v); }
+    for (const [col, expr] of Object.entries(raw)) parts.push(`${col} = ${expr}`);
+    this.store.q(`UPDATE jobs SET ${parts.join(', ')} WHERE id = ?`).run(...args, id);
+  }
+
   enqueue(kind, payload, idempotencyKey, { runAfter = 0 } = {}) {
-    const now = this.store.now();
-    const existing = this.store.q('select id, state from jobs where idempotency_key = ?').get(idempotencyKey);
-    if (existing) {
-      // Qataar mein pehle se hai aur naya waqt DER ka hai (baat-cheet dobara chal
-      // pari) to intezar barha do — adhoori baat ka nichor na ho.
-      if (existing.state === 'queued' && runAfter) {
-        this.store.q('update jobs set run_after = max(run_after, ?) where id = ?').run(runAfter, existing.id);
-      }
-      return { id: Number(existing.id), created: false, state: existing.state };
+    const known = this.store.q('SELECT id, run_after, state FROM jobs WHERE idempotency_key = ?').get(idempotencyKey);
+    if (known) {
+      // A repeat may only push a waiting job later, never earlier.
+      if (known.state === 'queued' && runAfter > known.run_after) this._set(known.id, { run_after: runAfter });
+      return { id: known.id, created: false, state: known.state };
     }
-    const info = this.store.q(`insert into jobs(kind, payload, idempotency_key, state, run_after, created_at)
-      values (?, ?, ?, 'queued', ?, ?)`).run(kind, JSON.stringify(payload || {}), idempotencyKey, runAfter, now);
-    return { id: Number(info.lastInsertRowid), created: true, state: 'queued' };
+    const body = JSON.stringify(payload == null ? {} : payload);
+    const res = this.store.q('INSERT INTO jobs (idempotency_key, kind, payload, created_at, run_after, state) VALUES (?, ?, ?, ?, ?, ?)')
+      .run(idempotencyKey, kind, body, this._now(), runAfter || 0, 'queued');
+    return { id: Number(res.lastInsertRowid), created: true, state: 'queued' };
   }
 
-  /**
-   * Agla tayyar kaam uthata hai (ya jis ka malik crash ho gaya).
-   * @returns {{ id: number, kind: string, payload: object, attempts: number }|null}
-   */
   claim(kinds = null) {
-    const now = this.store.now();
-    const filter = kinds && kinds.length ? `and kind in (${kinds.map(() => '?').join(',')})` : '';
-    const args = kinds && kinds.length ? kinds : [];
-    const pick = this.db.transaction(() => {
-      const row = this.db.prepare(`select * from jobs
-        where ((state = 'queued' and run_after <= ?) or (state = 'running' and leased_until <= ?)) ${filter}
-        order by run_after, id limit 1`).get(now, now, ...args);
-      if (!row) return null;
-      this.store.q(`update jobs set state = 'running', leased_until = ?, attempts = attempts + 1 where id = ?`)
-        .run(now + JOBS.leaseMs, row.id);
-      return row;
+    const at = this._now();
+    const wanted = Array.isArray(kinds) && kinds.length ? kinds : [];
+    const kindClause = wanted.length ? `AND kind IN (${wanted.map(() => '?').join(', ')})` : '';
+    // Ready = waiting and due, or "running" with a lease that ran out (its worker died).
+    const sql = `SELECT * FROM jobs
+      WHERE ((state = 'running' AND leased_until <= ?) OR (state = 'queued' AND run_after <= ?)) ${kindClause}
+      ORDER BY run_after ASC, id ASC LIMIT 1`;
+    const take = this.store.db.transaction(() => {
+      const job = this.store.db.prepare(sql).get(at, at, ...wanted);
+      if (job) this._set(job.id, { state: 'running', leased_until: at + JOBS.leaseMs }, { attempts: 'attempts + 1' });
+      return job;
     });
-    const row = pick();
-    if (!row) return null;
-    let payload = {};
-    try { payload = JSON.parse(row.payload) || {}; } catch { /* kharab payload = khali */ }
-    return { id: Number(row.id), kind: row.kind, payload, attempts: Number(row.attempts) + 1 };
+    const job = take();
+    if (!job) return null;
+    return { id: job.id, kind: job.kind, payload: payloadOf(job.payload), attempts: job.attempts + 1 };
   }
 
   complete(id, { costUsd = 0 } = {}) {
-    this.store.q(`update jobs set state = 'done', finished_at = ?, cost_usd = cost_usd + ?, error = null, leased_until = 0 where id = ?`)
-      .run(this.store.now(), Number(costUsd) || 0, id);
+    this._set(id, { state: 'done', error: null, leased_until: 0, finished_at: this._now() },
+      { cost_usd: `cost_usd + ${money(costUsd)}` });
   }
 
-  /**
-   * Kaam fail hua. Koshishein baqi hon to der se dobara (har dafa dugni der),
-   * warna `dead`. `costUsd`: fail hone wali call ka paisa bhi ginti mein aata hai.
-   * @returns {'queued'|'dead'}
-   */
-  fail(id, error, { maxAttempts = DIGEST.maxAttempts, costUsd = 0, retryInMs = null } = {}) {
-    const row = this.store.q('select attempts from jobs where id = ?').get(id);
-    if (!row) return 'dead';
-    const attempts = Number(row.attempts);
-    const dead = attempts >= maxAttempts;
-    const wait = retryInMs != null ? retryInMs : JOBS.retryBaseMs * (2 ** Math.max(0, attempts - 1));
-    this.store.q(`update jobs set state = ?, run_after = ?, leased_until = 0, error = ?, cost_usd = cost_usd + ?, finished_at = ? where id = ?`)
-      .run(dead ? 'dead' : 'queued', this.store.now() + wait, String(error || '').slice(0, 500), Number(costUsd) || 0,
-        dead ? this.store.now() : null, id);
-    return dead ? 'dead' : 'queued';
+  fail(id, error, { maxAttempts = 3, costUsd = 0, retryInMs = null } = {}) {
+    const job = this.store.q('SELECT attempts FROM jobs WHERE id = ?').get(id);
+    if (!job) return 'dead';
+    const at = this._now();
+    const giveUp = job.attempts >= maxAttempts;
+    // Back-off doubles per attempt: 2, 4, 8 ... minutes unless the caller names a wait.
+    const delay = retryInMs != null ? retryInMs : JOBS.retryBaseMs * (2 ** Math.max(0, job.attempts - 1));
+    const next = giveUp ? 'dead' : 'queued';
+    this._set(id, {
+      state: next,
+      error: String(error == null ? '' : error).slice(0, ERROR_CHARS),
+      run_after: at + delay,
+      leased_until: 0,
+      finished_at: giveUp ? at : null,
+    }, { cost_usd: `cost_usd + ${money(costUsd)}` });
+    return next;
   }
 
-  /** Kaam ko bina koshish gine wapas qataar mein (maslan cap lag gaya, ya voice chal rahi hai). */
+  // Puts a claimed job back without counting the try (budget waits, not failures).
   defer(id, waitMs) {
-    this.store.q(`update jobs set state = 'queued', run_after = ?, leased_until = 0, attempts = max(0, attempts - 1) where id = ?`)
-      .run(this.store.now() + waitMs, id);
+    this._set(id, { state: 'queued', leased_until: 0, run_after: this._now() + money(waitMs) },
+      { attempts: 'MAX(0, attempts - 1)' });
   }
 
-  /** `since` ke baad kitna kharcha hua (USD) — cap ke liye. */
   spentSince(since) {
-    return Number(this.store.q('select coalesce(sum(cost_usd), 0) as s from jobs where created_at >= ?').get(since).s) || 0;
+    const r = this.store.q('SELECT TOTAL(cost_usd) AS spent FROM jobs WHERE created_at >= ?').get(since);
+    return money(r && r.spent);
   }
 
-  /** `since` ke baad kitni LLM calls wale kaam chale (done + dead + chalte hue). */
   ranSince(since, kind) {
-    return Number(this.store.q(`select count(*) as n from jobs where kind = ? and attempts > 0 and created_at >= ?`).get(kind, since).n) || 0;
+    const r = this.store.q('SELECT COUNT(1) AS c FROM jobs WHERE created_at >= ? AND kind = ? AND attempts > 0').get(since, kind);
+    return r ? r.c : 0;
   }
 
   counts() {
-    const out = { queued: 0, running: 0, done: 0, dead: 0 };
-    for (const r of this.store.q('select state, count(*) as n from jobs group by state').all()) out[r.state] = Number(r.n);
-    return out;
+    const tally = Object.fromEntries(STATES.map((s) => [s, 0]));
+    const rows = this.store.q('SELECT state AS s, COUNT(1) AS c FROM jobs GROUP BY state').all();
+    for (const { s, c } of rows) if (Object.prototype.hasOwnProperty.call(tally, s)) tally[s] = c;
+    return tally;
   }
 
-  /** Purane mukammal kaam hatana — warna table saalon mein be-wajah barhti hai. */
+  // Removes finished jobs (done or dead) that ended before `olderThan`.
   prune(olderThan) {
-    return this.store.q(`delete from jobs where state in ('done', 'dead') and finished_at is not null and finished_at < ?`).run(olderThan).changes;
+    const res = this.store.q("DELETE FROM jobs WHERE finished_at IS NOT NULL AND finished_at < ? AND state IN ('dead', 'done')").run(olderThan);
+    return money(res.changes);
   }
 }
 

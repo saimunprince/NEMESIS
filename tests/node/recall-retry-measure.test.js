@@ -35,9 +35,12 @@ function search(svc, query) {
 /** recall_retry.clean_words for these replies: one line of lower-case words; NONE = no words. */
 const words = (reply) => (String(reply).trim().toUpperCase() === 'NONE' ? '' : String(reply).toLowerCase().split(/\s+/).filter(Boolean).join(' '));
 
-// What the test below measured (first measurement, 22 Dec 2026).
+// What the test below measured. First measurement (22 Dec 2026): first_found 1, first_missed 14,
+// model_calls 14, recovered 10. Re-measured on the clean-room memory search (24 Dec 2026): one more
+// case ("kid's school name" and "amar priyo phol" both) is found on the first search, with the
+// right memory; nothing is found wrong and the absent cases stay empty.
 const EXPECTED = {
-  cases: 15, first_found: 1, first_missed: 14, model_calls: 14, recovered: 10,
+  cases: 15, first_found: 2, first_missed: 13, model_calls: 13, recovered: 9,
   wrong_memory: 0, still_missed: 4, absent_kept_empty: 3, absent_cases: 3, first_found_wrong: 0,
 };
 

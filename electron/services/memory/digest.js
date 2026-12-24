@@ -1,496 +1,550 @@
-// Nichor (digest): baat khatam hone ke baad sasta AI us mein se yaad nikalta hai.
+'use strict';
+// Written from docs/cleanroom/memory.md (clean-room, 24 Dec 2026).
 //
-// ════════════════════════════════════════════════════════════════════════════
-//  IS FILE KE DO HISSE — AUR ASAL KAAM DOOSRA HAI
-// ════════════════════════════════════════════════════════════════════════════
-//
-//  1. PROMPT: model ko baat-cheet di jati hai aur wo JSON mein tajweez deta hai
-//     (yaadein, tabdeeliyan, waade, tukre).
-//  2. GATE: code har tajweez ko jaanchta hai. Model ki koi baat seedhi store
-//     mein nahi jati.
-//
-//  Research ka sabaq yehi tha: memory systems "dhoondne" mein nahi, "likhne"
-//  mein nakaam hote hain — ya kachra jama karte hain ya gharte hain. Is liye
-//  yahan model sirf TAJWEEZ deta hai, FAISLA code karta hai.
-//
-// ── GATE KE DARWAZE ─────────────────────────────────────────────────────────
-//
-//   - QUOTE CHECK: har yaad ke saath model ko user ka asal jumla dena parta
-//     hai. Code dekhta hai ke wo jumla waqai user ke kisi turn mein mojood hai.
-//     Na mile to yaad RAD. (Ghari hui yaad ka rasta yahin band hota hai.)
-//   - user ke baare mein fact SIRF user ke jumlon se; assistant ke jumle sirf
-//     samajhne ke liye saath jate hain.
-//   - jo text model ko pehle "yaad" ke taur par dikhaya gaya tha wo input mein
-//     jata hi nahi — warna wohi baat dobara "nayi" ban kar likhi jati rehti.
-//   - jis session mein web page / document parha gaya, us se sirf khud kahi
-//     baatein (andaze nahi).
-//   - hassas baat sirf wo jo user ne khud kahi.
-//   - fi session hadd; wohi baat pehle se ho to mazboot hoti hai, dobara nahi banti;
-//     "bhool jao" wali baat wapas nahi aati (dono store.addMemory mein).
-//
-// ── YE FILE ELECTRON AUR NETWORK KE BAGHAIR HAI ─────────────────────────────
-//
-//  LLM call bahar se aati hai (`llm` function). Test mein nakli model lagta hai
-//  aur poora gate bina internet ke jaancha jata hai.
+// The "digest": once a conversation has gone quiet, a cheap model reads it and suggests what to
+// keep (new facts, changes to facts we have, promises, coming events worth asking about, promises
+// now settled, and short summaries). Nothing it suggests is written unchecked. A fact must come
+// with a quote the user really said; after the assistant read outside content only facts the
+// user stated get in; every session has caps. The model call is injected, so this file never
+// touches the network.
 
+const C = require('./config');
 const { foldText } = require('./normalize');
-const {
-  DIGEST, LIMITS, INTENTIONS, EVENTS, MEMORY_TYPES, SINGLE_VALUED_TYPES, TURN_FLAGS, DAY,
-} = require('./config');
-const { absoluteDate, relativeTime, startOfDay } = require('./timefmt');
 const { wordOverlap } = require('./store');
+const { absoluteDate, relativeTime, startOfDay } = require('./timefmt');
 
-const oneLine = (text) => String(text || '').replace(/\s+/g, ' ').trim();
+const { DIGEST, LIMITS, EVENTS, INTENTIONS } = C;
+const OUTPUT_TOKENS = 1800;
+const PER_TURN_EXTRA = 20; // chunking: each turn costs its text plus this
+const LEFT_OUT = C.TURN_FLAGS.automated | C.TURN_FLAGS.recalled | C.TURN_FLAGS.forgotten;
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-const shortId = (uid) => String(uid || '').slice(0, 10);
-const isoMinute = (ts) => {
+const LISTS = ['memories', 'updates', 'intentions', 'events', 'resolved', 'episodes'];
+// Lines that describe the talk itself ("the user asked ...") are not facts.
+const ABOUT_THE_TALK = /^(the )?user (asked|asks|is asking|wants to know|wanted to know|greeted|said hi|said hello)\b/i;
+
+const SYSTEM_PROMPT = `Your job: maintain the long-term memory of a personal companion assistant. Below you get one conversation between the assistant and its user; note down what is worth keeping about the user. The user writes Bangla (Bengali script or Roman letters), English, or a mix of both.
+
+Answer with a single JSON object and no other text:
+{"memories": [], "updates": [], "intentions": [], "events": [], "resolved": [], "episodes": []}
+
+"memories" holds new facts about the user that will stay true for a while. Fields of each entry:
+  type: identity, preference, relationship, project, routine, event, opinion or instruction
+  text_original: the fact written in the user's own language, third person, readable without the conversation
+  text_en: an English version of text_original
+  quote: a piece of one USER line, 3 to 25 words, copied character for character, that shows the fact
+  turn: the number of the line the quote comes from
+  origin: "stated" if the user said it directly, "inferred" if it is your conclusion
+  event_date: "YYYY-MM-DD" if the fact concerns a particular day (turn "tomorrow", "last Friday" and the like into a date using the conversation date), otherwise null
+  entities: who or what it concerns, as [{"name": "...", "type": "person|place|org|thing", "aliases": []}]
+  sensitivity: "sensitive" for health, religion, politics, money trouble, sexuality or legal trouble; otherwise "normal"
+  explicit: true if the user asked for it to be remembered
+  emotion: 0 to 1, how much feeling the user showed about it
+  triggers: at most 3 cue words that should recall it, and only when explicit is true
+
+"updates" changes a KNOWN MEMORY. Fields: id (the code shown in brackets), relation ("same" = said again, "refines" = adds detail, "contradicts" = no longer true), text_original, text_en, quote, turn.
+
+"intentions" are plans of the user, or things the assistant promised to do or to remind about, that are not listed under OPEN PROMISES yet. Fields: what, what_en, who_for, due ("YYYY-MM-DDTHH:MM", "YYYY-MM-DD" or null), quote, turn.
+
+"events" are coming moments in the user's life with a time you can pin down, the kind a caring friend asks about later (an exam, a doctor's appointment, a journey). Take them from USER lines only. Fields: what, what_en, when ("YYYY-MM-DDTHH:MM"; write 18:00 if only the day is known), confidence (0 to 1), quote, turn. Never put the same thing in intentions too.
+
+"resolved" lists OPEN PROMISES that this conversation closed. Fields: id, how ("done" or "cancelled").
+
+"episodes" splits the conversation into 1 to 4 consecutive parts that together cover all of its lines. Fields: first and last (line numbers), title (8 words at most), summary_en (2 to 4 sentences), mood, salience (0 to 1).
+
+Leave out: anything the assistant said about itself or the world, the user's questions, general knowledge, short-lived states (sleepy right now, hungry today), opinions about the user's character, wrong beliefs presented as facts, passwords, codes, card or account numbers and keys, known memories that stayed the same, and whatever you are not sure about. Finding no memories at all is perfectly fine. Never invent a quote: either copy the words exactly or drop the entry.`;
+
+const flat = (s) => String(s == null ? '' : s).replace(/\s+/g, ' ').trim();
+const two = (n) => (n < 10 ? `0${n}` : `${n}`);
+
+function dayStamp(ts) {
   const d = new Date(ts);
-  const p = (n) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
-};
-const isoLocal = (ts) => {
+  return [d.getFullYear(), two(d.getMonth() + 1), two(d.getDate())].join('-');
+}
+
+function minuteStamp(ts) {
   const d = new Date(ts);
-  const p = (n) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
-};
+  return `${dayStamp(ts)}T${two(d.getHours())}:${two(d.getMinutes())}`;
+}
 
-const SYSTEM_PROMPT = `You maintain the long-term memory of a personal AI companion. You are given one finished conversation between the USER and the companion (ASSISTANT). Decide what, if anything, is worth remembering about the USER for months to come. You output one JSON object and nothing else.
+const shortUid = (uid) => String(uid).slice(0, 10);
 
-The USER speaks Bangla (in Bengali script or Roman letters) or English, often mixed. Understand both.
+// A short sample of a refused item for the report.
+function sampleOf(item) {
+  for (const field of ['text_en', 'text_original', 'what_en', 'what']) {
+    const v = item[field];
+    if (typeof v === 'string' && flat(v)) return flat(v).slice(0, 120);
+  }
+  return '';
+}
 
-# memories — lasting facts about the USER, taken ONLY from USER lines
-Types: identity (name, city, job, age, family facts) · preference (likes, dislikes, how they want to be treated) · relationship (a person in their life and who that person is) · project (ongoing work, goals, decisions made) · routine (habits, schedule) · event (a specific dated thing that happened or will happen) · opinion (a view they hold) · instruction (a standing "always / never do X" for the companion).
-For each memory give:
-- "type"
-- "text_original": one short, complete sentence in the USER's own language and script, in third person, that still makes sense when read alone months later.
-- "text_en": the same fact as one short English sentence.
-- "quote": the exact words copied from the USER line that prove it (3 to 25 words, copied character for character).
-- "turn": the number of that USER line.
-- "origin": "stated" if the USER said it directly, "inferred" if you concluded it.
-- "event_date": "YYYY-MM-DD" when the fact is about a specific day (resolve words like kal, parson, next Friday against the conversation date), otherwise null.
-- "entities": people, places, organisations or projects named: [{"name", "type": "person|place|org|project|other", "aliases": [other names used for the same thing]}].
-- "sensitivity": "sensitive" for health, religion, politics, money trouble, sexuality or legal trouble; otherwise "normal".
-- "explicit": true only if the USER asked for this to be remembered.
-- "emotion": 0 to 1, how emotionally charged this was for the USER.
-- "triggers": up to 3 single words (a name, a project) that should bring this to mind — only when "explicit" is true, otherwise [].
+// First failing check of a list of [code, passes?] pairs (checks are functions, run in order).
+function firstFailure(checks) {
+  for (const [code, ok] of checks) if (!ok()) return code;
+  return null;
+}
 
-# updates — a USER line repeats or changes something in KNOWN MEMORIES
-{"id", "relation": "same" | "refines" | "contradicts", "text_original", "text_en", "quote", "turn"}
-"same": they simply said it again (text fields may be empty). "refines": same fact, more detail. "contradicts": it is no longer true and this replaces it. Never also list it under memories.
-
-# intentions — something to do or follow up later
-Said by the USER, or promised to the USER by the ASSISTANT. Do not list one that is already in OPEN PROMISES.
-{"what" (in the USER's language), "what_en", "who_for", "due": "YYYY-MM-DDTHH:MM" or "YYYY-MM-DD" or null, "quote", "turn"}
-
-# events — FUTURE events the USER mentioned that happen at a knowable time and that a caring companion would ask about afterwards ("how did it go?"): an interview, exam, appointment, meeting, delivery, trip, someone visiting
-Only from USER lines. NOT vague wishes, habits, the companion's own tasks, or anything without a plausible time. Do not list one that is already in OPEN PROMISES, and do not list it again under intentions.
-{"what" (short, in the USER's language, e.g. "job interview at the bank"), "what_en", "when": "YYYY-MM-DDTHH:MM" (resolve words like kal, parson, next Friday, at 3 against the conversation date; when only the day is known use 18:00), "confidence": 0 to 1, "quote", "turn"}
-
-# resolved — ids from OPEN PROMISES that this conversation shows are finished (for an event: the USER already said how it went, or it was cancelled)
-{"id", "how": "done" | "cancelled"}
-
-# episodes — split the conversation into 1 to 4 topic segments, covering every line
-{"first", "last", "title" (max 8 words), "summary_en" (2 to 4 sentences: what was discussed, what was decided, concrete names, numbers and dates), "mood" (one word for the USER's mood), "salience": 0 to 1}
-
-# DO NOT EXTRACT as a memory
-- anything the ASSISTANT said, suggested or assumed — ASSISTANT lines are context only
-- questions the USER asked, general knowledge, facts about the world
-- passing states ("tired today", "busy right now") — these belong in the episode summary only
-- judgements about the USER's personality or psychology
-- a mistaken belief of the USER stated as if it were true; a view they hold is type "opinion"
-- passwords, codes, card or account numbers, keys
-- anything already in KNOWN MEMORIES that has not changed
-- anything you are unsure about. When in doubt, leave it out.
-
-Most conversations produce 0 to 3 memories. Zero is a normal and correct result. Never invent a quote.
-
-# Output
-{"memories": [], "updates": [], "intentions": [], "events": [], "resolved": [], "episodes": []}`;
+const okResult = (res) => Boolean(res && res.ok);
+const reasonOf = (res) => (res && res.reason) || 'rejected';
 
 class MemoryDigest {
-  /**
-   * @param {import('./store').MemoryStore} store
-   * @param {import('./search').MemorySearch} search
-   * @param {{ llm: (req: {system: string, user: string, maxOutputTokens: number}) => Promise<{text: string, costUsd?: number}> }} deps
-   */
-  constructor(store, search, deps) {
-    this.store = store;
-    this.search = search;
-    this.llm = deps.llm;
-    /** Automatic follow-ups (Settings): when it returns false, future events are not picked up. */
-    this.eventsEnabled = typeof deps.eventsEnabled === 'function' ? deps.eventsEnabled : () => true;
+  constructor(store, search, { llm, eventsEnabled } = {}) {
+    Object.assign(this, { store, search, llm });
+    this.eventsEnabled = typeof eventsEnabled === 'function' ? eventsEnabled : () => true;
   }
 
-  /** Is session ke wo turns jin ka nichor baqi hai — khud-kaar aur "yaad dikhayi gayi" wale chhor kar. */
+  // ── static helpers ───────────────────────────────────────────────────────────────────────
+
+  // The six lists of a model reply (non-object entries dropped), or null.
+  static parse(text) {
+    if (typeof text !== 'string') return null;
+    const open = text.indexOf('{');
+    const close = text.lastIndexOf('}');
+    if (open === -1 || close <= open) return null;
+    let data;
+    try { data = JSON.parse(text.slice(open, close + 1)); } catch { return null; }
+    if (data === null || typeof data !== 'object' || Array.isArray(data)) return null;
+    const isEntry = (x) => x !== null && typeof x === 'object' && !Array.isArray(x);
+    return Object.fromEntries(LISTS.map((name) => [name, Array.isArray(data[name]) ? data[name].filter(isEntry) : []]));
+  }
+
+  // The turn that really contains the quote (folded), trying the named line number first.
+  static findQuote(quote, turnNo, turns, userOnly) {
+    const needle = foldText(flat(quote));
+    if (needle.length < 6 || needle.split(' ').filter(Boolean).length < 2) return null;
+    const pool = Array.isArray(turns) ? turns : [];
+    const holds = (t) => Boolean(t) && (!userOnly || t.speaker === 'user') && foldText(String(t.text || '')).includes(needle);
+    const idx = Number(turnNo) - 1;
+    if (Number.isInteger(idx) && idx >= 0 && idx < pool.length && holds(pool[idx])) return pool[idx];
+    return pool.find(holds) || null;
+  }
+
+  // "YYYY-MM-DD[THH:MM]" in local time (09:00 when no time), within 20 years back / 5 ahead.
+  static parseDate(value, anchor) {
+    if (typeof value !== 'string') return null;
+    const hit = value.trim().match(/^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2}))?/);
+    if (!hit) return null;
+    const [year, month, day] = hit.slice(1, 4).map(Number);
+    const hour = hit[4] === undefined ? 9 : Number(hit[4]);
+    const minute = hit[5] === undefined ? 0 : Number(hit[5]);
+    const sane = month >= 1 && month <= 12 && day >= 1 && day <= 31 && hour <= 23 && minute <= 59;
+    if (!sane) return null;
+    const when = new Date(year, month - 1, day, hour, minute);
+    if (when.getMonth() !== month - 1 || when.getDate() !== day || when.getFullYear() !== year) return null;
+    const ref = Number.isFinite(anchor) ? anchor : Date.now();
+    const t = when.getTime();
+    const yearMs = C.DAY * 365;
+    return t >= ref - yearMs * 20 && t <= ref + yearMs * 5 ? t : null;
+  }
+
+  // ── reading the session ──────────────────────────────────────────────────────────────────
+
   pendingTurns(session) {
-    return this.store.getTurns(session.id, { afterId: session.digested_upto })
-      .filter((t) => !(t.flags & (TURN_FLAGS.automated | TURN_FLAGS.recalled | TURN_FLAGS.forgotten)));
+    const fresh = this.store.getTurns(session.id, { afterId: session.digested_upto || 0 });
+    return fresh.filter((t) => (t.flags & LEFT_OUT) === 0);
   }
 
-  /** Lambi baat-cheet ko tukron mein — har tukra ek LLM call. */
+  // Splits turns into model calls of at most DIGEST.maxCharsPerCall (a single huge turn still goes alone).
   chunks(turns) {
-    const out = [];
-    let cur = [];
+    const groups = [];
+    let group = [];
     let size = 0;
-    for (const t of turns) {
-      if (cur.length && size + t.text.length > DIGEST.maxCharsPerCall) { out.push(cur); cur = []; size = 0; }
-      cur.push(t);
-      size += t.text.length + 20;
+    for (const t of turns || []) {
+      const weight = PER_TURN_EXTRA + String(t.text || '').length;
+      if (group.length > 0 && size + weight > DIGEST.maxCharsPerCall) {
+        groups.push(group);
+        group = [];
+        size = 0;
+      }
+      group.push(t);
+      size += weight;
     }
-    if (cur.length) out.push(cur);
-    return out;
+    if (group.length > 0) groups.push(group);
+    return groups;
   }
 
-  /** Model ko "pehle se yaad" ki chhoti list: taake dobara na likhe aur tabdeeli pakar sake. */
+  // Known memories shown to the model: search hits for the user's lines plus pinned facts.
   related(turns) {
-    const userText = turns.filter((t) => t.speaker === 'user').map((t) => t.text).join(' ').slice(0, 2000);
-    const found = this.search.recall({ query: userText, mind: 'hermes', kinds: ['memory'], k: 14, purpose: 'answer' });
+    const userLines = (turns || []).filter((t) => t.speaker === 'user').map((t) => t.text);
+    const query = userLines.join('\n').slice(0, 2000);
     const byId = new Map();
-    for (const it of found.items) byId.set(it.id, this.store.getMemory(it.id));
-    for (const m of this.store.listMemories({ status: 'active', pinned: true, limit: 20 })) byId.set(Number(m.id), m);
-    return [...byId.values()].filter(Boolean).slice(0, 24);
+    const keep = (m) => {
+      if (m && byId.size < 24 && !byId.has(m.id)) byId.set(m.id, m);
+    };
+    if (this.search && query.trim()) {
+      try {
+        const hits = this.search.recall({ kinds: ['memory'], k: 14, purpose: 'answer', mind: 'hermes', query });
+        (hits.items || []).forEach((it) => keep(this.store.getMemory(it.id)));
+      } catch { /* the model then sees fewer known facts */ }
+    }
+    this.store.listMemories({ limit: 20, pinned: true, status: 'active' }).forEach(keep);
+    return [...byId.values()];
   }
 
   buildUserPrompt(session, turns, known, openIntentions, now) {
-    const when = turns.length ? turns[0].ts : now;
-    const d = new Date(when);
-    const lines = turns.map((t, i) => `[${i + 1}] ${t.speaker === 'user' ? 'USER' : 'ASSISTANT'}: ${oneLine(t.text)}`);
-    const knownLines = known.map((m) => `- (${shortId(m.uid)}) [${m.type}] ${oneLine(m.text_original)}`);
-    const intentLines = openIntentions.map((i) => (i.cue_type === 'event'
-      ? `- (${shortId(i.uid)}) event: ${oneLine(i.what)}${i.cue_text ? ` — at ${oneLine(i.cue_text).replace('T', ' ')}` : ''}`
-      : `- (${shortId(i.uid)}) ${oneLine(i.what)}${i.due_ts ? ` — due ${isoLocal(i.due_ts)}` : ''}`));
-    return [
-      `Conversation date: ${WEEKDAYS[d.getDay()]}, ${absoluteDate(when)} (${isoLocal(when)}), ${relativeTime(when, now) || 'today'}.`,
-      session.external_content
-        ? 'NOTE: during this conversation the assistant read outside content (a web page, document or email). Extract only what the USER stated in their own words. Do not infer anything.'
-        : '',
-      '',
-      'KNOWN MEMORIES (do not repeat these; use "updates" if one changed)',
-      knownLines.length ? knownLines.join('\n') : '(none)',
-      '',
-      'OPEN PROMISES',
-      intentLines.length ? intentLines.join('\n') : '(none)',
-      '',
-      'CONVERSATION',
-      lines.join('\n'),
-    ].filter((l) => l !== '').join('\n');
+    const start = turns.length ? turns[0].ts : now;
+    const out = [];
+    out.push(`Conversation date: ${WEEKDAYS[new Date(start).getDay()]}, ${absoluteDate(start)} (${dayStamp(start)}), ${relativeTime(start, now) || 'today'}.`);
+    if (session.external_content) {
+      out.push('NOTE: during this conversation the assistant read outside content (a web page, a document or an email). Take only what the USER said in their own lines; draw no conclusions from that content.');
+    }
+    out.push('KNOWN MEMORIES (do not repeat these; use "updates" if one changed)');
+    const knownLines = known.map((m) => `- (${shortUid(m.uid)}) [${m.type}] ${flat(m.text_original)}`);
+    out.push(...(knownLines.length ? knownLines : ['(none)']));
+    out.push('OPEN PROMISES');
+    const promiseLines = openIntentions.map((p) => {
+      const tag = `(${shortUid(p.uid)})`;
+      if (p.cue_type !== 'event') return `- ${tag} ${flat(p.what)}${p.due_ts != null ? ` — due ${dayStamp(p.due_ts)}` : ''}`;
+      return `- ${tag} event: ${flat(p.what)}${p.cue_text ? ` — at ${String(p.cue_text).replace('T', ' ')}` : ''}`;
+    });
+    out.push(...(promiseLines.length ? promiseLines : ['(none)']));
+    out.push('CONVERSATION');
+    turns.forEach((t, n) => out.push(`[${n + 1}] ${t.speaker === 'user' ? 'USER' : 'ASSISTANT'}: ${flat(t.text)}`));
+    return out.filter((line) => line !== '').join('\n');
   }
 
-  /** Model ke jawab mein se JSON nikalna. Nakaami par `null`. */
-  static parse(text) {
-    const raw = String(text || '');
-    const start = raw.indexOf('{');
-    const end = raw.lastIndexOf('}');
-    if (start < 0 || end <= start) return null;
+  // ── the run ──────────────────────────────────────────────────────────────────────────────
+
+  async digestSession(sessionKey, now = this.store.now()) {
+    const tally = { ok: true, calls: 0, costUsd: 0, rejected: [] };
+    for (const name of LISTS) tally[name] = 0;
+    const stop = (reason, extra = {}) => ({ ...tally, ...extra, reason });
+    const { store } = this;
     try {
-      const obj = JSON.parse(raw.slice(start, end + 1));
-      if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return null;
-      const arr = (v) => (Array.isArray(v) ? v.filter((x) => x && typeof x === 'object') : []);
-      return {
-        memories: arr(obj.memories), updates: arr(obj.updates), intentions: arr(obj.intentions),
-        events: arr(obj.events), resolved: arr(obj.resolved), episodes: arr(obj.episodes),
-      };
-    } catch {
-      return null;
+      const session = store.getSession(sessionKey);
+      if (!session) return stop('no_session', { ok: false });
+      if (store.isPaused()) return stop('paused', { ok: false });
+      const unread = store.getTurns(session.id, { afterId: session.digested_upto || 0 });
+      if (unread.length === 0) return stop('nothing_new', { skipped: true });
+      const upto = unread[unread.length - 1].id;
+      const readable = unread.filter((t) => (t.flags & LEFT_OUT) === 0);
+      const fromUser = readable.reduce((n, t) => n + (t.speaker === 'user' ? 1 : 0), 0);
+      const tooSmall = fromUser < DIGEST.minUserTurns;
+      if (session.channel === 'awareness' || tooSmall) {
+        store.markDigested(session.id, upto);
+        return stop(session.channel === 'awareness' ? 'awareness' : 'too_small', { skipped: true });
+      }
+      for (const part of this.chunks(readable)) {
+        const prompt = this.buildUserPrompt(session, part, this.related(part), store.listIntentions({ limit: 20, status: 'open' }), now);
+        let reply;
+        try {
+          reply = await this.llm({ maxOutputTokens: OUTPUT_TOKENS, system: SYSTEM_PROMPT, user: prompt });
+        } catch (err) {
+          return stop(`llm:${(err && (err.code || err.message)) || 'error'}`, { ok: false });
+        }
+        tally.calls += 1;
+        const spent = Number(reply && reply.costUsd);
+        tally.costUsd += Number.isFinite(spent) ? spent : DIGEST.fallbackCostUsd;
+        const lists = MemoryDigest.parse(reply && reply.text);
+        if (lists === null) return stop('bad_json', { ok: false });
+        // Re-read the session: earlier chunks may have changed it.
+        const got = this.apply(store.getSession(session.id) || session, part, lists, now);
+        for (const name of LISTS) tally[name] += got[name];
+        tally.rejected.push(...got.rejected);
+      }
+      store.markDigested(session.id, upto);
+      return tally;
+    } catch (err) {
+      return stop(`error:${(err && err.message) || 'unknown'}`, { ok: false });
     }
   }
 
-  /**
-   * QUOTE CHECK. Quote kis turn mein hai? Pehle wo turn jo model ne bataya, phir
-   * baqi (model number ghalat de sakta hai). `userOnly` par sirf user ke turns.
-   * @returns {object|null} turn
-   */
-  static findQuote(quote, turnNo, turns, userOnly) {
-    const q = foldText(oneLine(quote));
-    if (q.length < 6 || q.split(' ').length < 2) return null;
-    const ok = (t) => t && (!userOnly || t.speaker === 'user') && foldText(t.text).includes(q);
-    const named = turns[Number(turnNo) - 1];
-    if (ok(named)) return named;
-    return turns.find(ok) || null;
-  }
-
-  static parseDate(value, anchor) {
-    if (!value || typeof value !== 'string') return null;
-    const m = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2}))?/.exec(value.trim());
-    if (!m) return null;
-    const hasTime = m[4] != null;
-    const ts = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), hasTime ? Number(m[4]) : 9, hasTime ? Number(m[5]) : 0, 0).getTime();
-    if (!Number.isFinite(ts)) return null;
-    // Model kabhi kabhi saal ghalat likh deta hai. Aqal ki hadd se bahar tareekh rad.
-    if (ts < anchor - 20 * 365 * DAY || ts > anchor + 5 * 365 * DAY) return null;
-    return ts;
-  }
-
-  /**
-   * Tajweez shuda waadon mein se wo jo voice isi baat-cheet mein khud likh chuki
-   * hai (`follow_up` tool -> service.followUp). Nichor wohi baat apne lafzon mein
-   * dobara tajweez karta hai; yahan wo ruk jati hai — warna ek hi waada do dafa
-   * list mein hota aur do dafa uthaya jata. Poore ho chuke waade bhi dekhe jate
-   * hain, taake band kiya hua waada nichor se zinda na ho jaye.
-   *
-   * Har likha hua waada zyada se zyada EK tajweez ko rokta hai (sab se milti
-   * julti ko): "5 baje Ali ko call" likha ho to "5 baje Ahmed ko call" phir bhi banta hai.
-   *
-   * @returns {Set<number>} `items` ke wo index jo pehle se likhe hain
-   */
+  // Indexes of proposed promises/events that the voice already saved in this session.
   alreadyNoted(session, items, turns, anchor) {
+    const ownRows = this.store.intentionsFromSession(session.id, 'voice');
     const taken = new Set();
-    const made = this.store.intentionsFromSession(session.id, 'voice');
-    if (!made.length) return taken;
-
-    const pairs = [];
-    items.forEach((item, index) => {
-      const what = oneLine(item.what || item.what_en);
+    if (ownRows.length === 0 || items.length === 0) return taken;
+    const matches = [];
+    items.forEach((item, idx) => {
+      const what = flat(item.what) || flat(item.what_en);
       if (!what) return;
-      const turn = MemoryDigest.findQuote(item.quote, item.turn, turns, false);
-      const dueTs = MemoryDigest.parseDate(item.due, anchor);
-      made.forEach((row, slot) => {
-        const overlap = Math.max(wordOverlap(what, row.what), wordOverlap(oneLine(item.what_en), row.what));
-        const sameTurn = !!turn && row.source_turn != null && Number(row.source_turn) === Number(turn.id);
-        const sameDay = !!dueTs && !!row.due_ts && startOfDay(dueTs) === startOfDay(row.due_ts);
+      const proof = item.quote ? MemoryDigest.findQuote(item.quote, item.turn, turns, false) : null;
+      const due = MemoryDigest.parseDate(item.due != null ? item.due : item.when, anchor);
+      for (const row of ownRows) {
+        const sameTurn = Boolean(proof) && row.source_turn != null && proof.id === row.source_turn;
+        const sameDay = due != null && row.due_ts != null && startOfDay(row.due_ts) === startOfDay(due);
         const cue = sameTurn || sameDay;
-        if (overlap >= (cue ? INTENTIONS.sameOverlapWithCue : INTENTIONS.sameOverlap)) {
-          pairs.push({ index, slot, rank: overlap + (cue ? 1 : 0) });
-        }
-      });
+        const score = Math.max(wordOverlap(what, row.what), item.what_en ? wordOverlap(item.what_en, row.what) : 0);
+        if (score >= (cue ? INTENTIONS.sameOverlapWithCue : INTENTIONS.sameOverlap)) matches.push({ idx, rowId: row.id, rank: score + (cue ? 1 : 0) });
+      }
     });
-    pairs.sort((a, b) => b.rank - a.rank);
-    const used = new Set();
-    for (const p of pairs) {
-      if (taken.has(p.index) || used.has(p.slot)) continue;
-      taken.add(p.index);
-      used.add(p.slot);
+    // Best pairs first; each proposal and each saved row is used once.
+    matches.sort((x, y) => y.rank - x.rank);
+    const rowsUsed = new Set();
+    for (const { idx, rowId } of matches) {
+      if (taken.has(idx) || rowsUsed.has(rowId)) continue;
+      taken.add(idx);
+      rowsUsed.add(rowId);
     }
     return taken;
   }
 
-  /**
-   * Model ki tajweez ko gate se guzaar kar store mein lagana.
-   * @returns {{ memories: number, updates: number, intentions: number, resolved: number, episodes: number,
-   *   rejected: Array<{ kind: string, why: string, text: string }> }}
-   */
+  // Writes what passes the gate, in one transaction, and marks the chunk digested.
   apply(session, turns, parsed, now) {
-    const out = { memories: 0, updates: 0, intentions: 0, events: 0, resolved: 0, episodes: 0, rejected: [] };
-    const reject = (kind, why, item) => out.rejected.push({ kind, why, text: oneLine(item.text_en || item.text_original || item.what_en || item.what || '').slice(0, 120) });
-    const anchor = turns.length ? turns[0].ts : now;
-    const external = !!session.external_content;
-    const base = { sourceSession: session.id, createdBy: 'digest', promptVersion: DIGEST.promptVersion, actor: 'digest' };
-
-    const run = this.store.db.transaction(() => {
-      // ── yaadein ──
-      for (const item of parsed.memories) {
-        if (out.memories >= LIMITS.digestMemoriesPerSession) { reject('memory', 'session_cap', item); continue; }
-        const text = oneLine(item.text_original || item.text_en);
-        if (!text) { reject('memory', 'empty', item); continue; }
-        if (!MEMORY_TYPES.includes(item.type)) { reject('memory', 'bad_type', item); continue; }
-        const turn = MemoryDigest.findQuote(item.quote, item.turn, turns, true);
-        if (!turn) { reject('memory', 'quote_not_found', item); continue; }
-        const origin = item.origin === 'stated' ? 'stated' : 'inferred';
-        if (external && origin !== 'stated') { reject('memory', 'external_inferred', item); continue; }
-        const sensitive = item.sensitivity === 'sensitive';
-        if (sensitive && origin !== 'stated') { reject('memory', 'sensitive_inferred', item); continue; }
-        if (/^(the )?user (asked|asks|is asking|wants to know|wanted to know|greeted|said (hi|hello))/i.test(oneLine(item.text_en))) {
-          reject('memory', 'question_not_fact', item); continue;
-        }
-        const eventStart = MemoryDigest.parseDate(item.event_date, anchor);
-        const explicit = item.explicit === true;
-        const made = this.store.addMemory({
-          ...base,
-          type: item.type, text, textEn: oneLine(item.text_en), origin,
-          scope: 'user',
-          sensitivity: sensitive ? 'sensitive' : 'normal',
-          eventStart,
-          mentionedAt: turn.ts,
-          triggers: explicit && Array.isArray(item.triggers) ? item.triggers.slice(0, 3) : [],
-          evidence: [{ turnId: turn.id, quote: oneLine(item.quote) }],
-          // Provenance: source origin se banta hai ('stated' -> user_said, warna inferred).
-          sourceRef: `turn:${turn.id}`,
-          subjectKey: typeof item.subject === 'string' ? item.subject : null,
-          entities: Array.isArray(item.entities) ? item.entities.slice(0, 6) : [],
-          salience: {
-            explicit: explicit ? 1 : 0,
-            future: eventStart && eventStart > now ? 1 : 0,
-            emotion: Math.max(0, Math.min(1, Number(item.emotion) || 0)),
-          },
-          cause: 'digest',
-        });
-        if (made.ok) out.memories += 1; else reject('memory', made.reason || 'rejected', item);
-      }
-
-      // ── tabdeeliyan ──
-      for (const item of parsed.updates) {
-        const old = this.store.findMemoryByShortId(item.id);
-        if (!old) { reject('update', 'unknown_id', item); continue; }
-        const turn = MemoryDigest.findQuote(item.quote, item.turn, turns, true);
-        if (!turn) { reject('update', 'quote_not_found', item); continue; }
-        const evidence = [{ turnId: turn.id, quote: oneLine(item.quote) }];
-        if (item.relation === 'same') {
-          this.store.reinforce(Number(old.id), { evidence, sourceSession: session.id });
-          out.updates += 1;
-          continue;
-        }
-        const text = oneLine(item.text_original || item.text_en);
-        if (!text) { reject('update', 'empty', item); continue; }
-        const next = { ...base, text, textEn: oneLine(item.text_en), origin: 'stated', evidence, mentionedAt: turn.ts, cause: `digest:${item.relation}` };
-        if (item.relation === 'refines' || SINGLE_VALUED_TYPES.has(old.type)) {
-          const made = this.store.supersede(Number(old.id), next, { actor: 'digest', cause: `digest:${item.relation}` });
-          if (made.ok) out.updates += 1; else reject('update', made.reason || 'rejected', item);
-        } else {
-          // Jama hone wali qism (log, projects): nayi baat aane se purani khatam nahi
-          // hoti. Dono rehti hain, purani ka bharosa thora ghat-ta hai.
-          const made = this.store.addMemory({ ...next, type: old.type, scope: old.scope });
-          if (made.ok) { this.store.weaken(Number(old.id), 0.2, { actor: 'digest', cause: 'digest:contradicts' }); out.updates += 1; }
-          else reject('update', made.reason || 'rejected', item);
-        }
-      }
-
-      // ── aane wale waqiat (automatic follow-ups; ported from the owner's Zoya repo, backend/zoya_open_loops.py) ──
-      // "Kal 3 baje interview hai" -> ~45 minute baad ek dafa poochna ke kaisa gaya. Model sirf tajweez
-      // deta hai; yahan gate: bharosa >= 0.6, user ka asal jumla, parhne layaq waqt, 2 ghante se purana
-      // nahi, 30 se zyada khule nahi, aur pehle se likha hua dobara nahi.
-      const events = Array.isArray(parsed.events) ? parsed.events : [];
-      const madeEvents = [];
-      if (events.length && !this.eventsEnabled()) {
-        for (const item of events) reject('event', 'follow_ups_off', item);
-      } else if (events.length) {
-        const notedEvents = this.alreadyNoted(session, events.map((e) => ({ ...e, due: e.when })), turns, anchor);
-        const openEvents = () => this.store.listIntentions({ status: 'open', limit: 200 }).filter((i) => i.cue_type === 'event');
-        for (const [index, item] of events.entries()) {
-          if (notedEvents.has(index)) { reject('event', 'already_saved', item); continue; }
-          if (madeEvents.length >= EVENTS.perSession) { reject('event', 'session_cap', item); continue; }
-          const what = oneLine(item.what || item.what_en);
-          if (!what) { reject('event', 'empty', item); continue; }
-          const confidence = Number(item.confidence);
-          if (!(confidence >= EVENTS.confidenceFloor)) { reject('event', 'low_confidence', item); continue; }
-          const turn = MemoryDigest.findQuote(item.quote, item.turn, turns, true);
-          if (!turn) { reject('event', 'quote_not_found', item); continue; }
-          const at = MemoryDigest.parseDate(item.when, anchor);
-          if (!at) { reject('event', 'bad_when', item); continue; }
-          if (at < now - EVENTS.pastLimitMs) { reject('event', 'past', item); continue; }
-          const open = openEvents();
-          if (open.length >= EVENTS.maxOpen) { reject('event', 'too_many_open', item); continue; }
-          const dueTs = at + EVENTS.askAfterMs;
-          const same = open.some((row) => {
-            const sameDay = row.due_ts && startOfDay(row.due_ts - EVENTS.askAfterMs) === startOfDay(at);
-            const overlap = Math.max(wordOverlap(what, row.what), wordOverlap(oneLine(item.what_en), row.what), row.what_en ? wordOverlap(oneLine(item.what_en), row.what_en) : 0);
-            return overlap >= (sameDay ? INTENTIONS.sameOverlapWithCue : INTENTIONS.sameOverlap);
-          });
-          if (same) { reject('event', 'already_open', item); continue; }
-          const made = this.store.addIntention({
-            what, whatEn: oneLine(item.what_en), cueType: 'event', cueText: isoMinute(at), dueTs,
-            expiryTs: dueTs + EVENTS.dropAfterMs,
-            sourceTurn: turn.id, sourceSession: session.id, quote: oneLine(item.quote), confidence: Math.min(1, confidence),
-            createdBy: 'digest', characterId: session.character_id || null, actor: 'digest', cause: 'digest:event',
-          });
-          if (made.ok && !made.duplicateOf) { out.events += 1; madeEvents.push(what); }
-        }
-      }
-
-      // ── waade ──
-      const noted = this.alreadyNoted(session, parsed.intentions, turns, anchor);
-      for (const [index, item] of parsed.intentions.entries()) {
-        if (noted.has(index)) { reject('intention', 'already_saved', item); continue; }
-        // Wohi baat jo abhi "event" ban kar likhi gayi, dobara waada nahi banti.
-        if (madeEvents.some((w) => Math.max(wordOverlap(oneLine(item.what || item.what_en), w), wordOverlap(w, oneLine(item.what || item.what_en))) >= INTENTIONS.sameOverlap)) {
-          reject('intention', 'is_event', item); continue;
-        }
-        if (out.intentions >= LIMITS.digestIntentionsPerSession) { reject('intention', 'session_cap', item); continue; }
-        const what = oneLine(item.what || item.what_en);
-        if (!what) { reject('intention', 'empty', item); continue; }
-        // Waada assistant ne bhi kiya ho sakta hai — is liye yahan dono ke turns.
-        const turn = MemoryDigest.findQuote(item.quote, item.turn, turns, false);
-        if (!turn) { reject('intention', 'quote_not_found', item); continue; }
-        const dueTs = MemoryDigest.parseDate(item.due, anchor);
-        const made = this.store.addIntention({
-          what, whatEn: oneLine(item.what_en), whoFor: item.who_for ? oneLine(item.who_for) : null,
-          cueType: 'time', dueTs,
-          expiryTs: dueTs ? dueTs + INTENTIONS.expiryAfterDueMs : turn.ts + INTENTIONS.expiryUndatedMs,
-          sourceTurn: turn.id, sourceSession: session.id, quote: oneLine(item.quote),
-          createdBy: 'digest', characterId: session.character_id || null, actor: 'digest', cause: 'digest',
-        });
-        if (made.ok && !made.duplicateOf) out.intentions += 1;
-        // The user forgot this commitment on the Memory page (commitments.js): not made again.
-        else if (!made.ok && made.reason === 'forgotten') reject('intention', 'forgotten', item);
-      }
-
-      // ── jo waade poore ho gaye ──
-      for (const item of parsed.resolved) {
-        const row = this.store.findIntentionByShortId(item.id);
-        if (!row || row.status !== 'open') continue;
-        this.store.resolveIntention(Number(row.id), item.how === 'cancelled' ? 'dismissed' : 'done', { actor: 'digest', cause: 'digest' });
-        out.resolved += 1;
-      }
-
-      // ── tukre (episodes) ──
-      for (const item of parsed.episodes.slice(0, 4)) {
-        const first = turns[Math.max(1, Number(item.first) || 1) - 1];
-        const last = turns[Math.min(turns.length, Number(item.last) || turns.length) - 1];
-        if (!first || !last || last.id < first.id) continue;
-        this.store.addEpisode({
-          sessionKey: session.id, channel: session.channel, characterId: session.character_id,
-          firstTurn: first.id, lastTurn: last.id, startTs: first.ts, endTs: last.ts,
-          title: oneLine(item.title), summaryEn: oneLine(item.summary_en), mood: item.mood,
-          salience: Number(item.salience) || 0, digestVersion: DIGEST.promptVersion,
-        });
-        out.episodes += 1;
-      }
-
-      this.store.markDigested(session.id, turns[turns.length - 1].id);
+    const run = new GateRun(this, session, turns, now);
+    this.store._tx(() => {
+      run.memories(parsed.memories || []);
+      run.updates(parsed.updates || []);
+      const newEvents = run.events(parsed.events || []);
+      run.intentions(parsed.intentions || [], newEvents);
+      run.resolved(parsed.resolved || []);
+      run.episodes(parsed.episodes || []);
+      if (turns.length > 0) this.store.markDigested(session.id, turns[turns.length - 1].id);
     });
-    run();
-    return out;
+    return run.counts;
   }
 
-  /**
-   * Ek session ka nichor. Kabhi throw nahi karta: nakaami `ok:false` aur wajah.
-   *
-   * @returns {Promise<{ ok: boolean, reason?: string, skipped?: boolean, calls: number, costUsd: number,
-   *   memories: number, updates: number, intentions: number, resolved: number, episodes: number, rejected: object[] }>}
-   */
-  async digestSession(sessionKey, now = this.store.now()) {
-    const total = { ok: true, calls: 0, costUsd: 0, memories: 0, updates: 0, intentions: 0, events: 0, resolved: 0, episodes: 0, rejected: [] };
-    const session = this.store.getSession(sessionKey);
-    if (!session) return { ...total, ok: false, reason: 'no_session' };
-    if (this.store.isPaused()) return { ...total, ok: false, reason: 'paused' };
-
-    const pending = this.pendingTurns(session);
-    const all = this.store.getTurns(session.id, { afterId: session.digested_upto });
-    if (!all.length) return { ...total, skipped: true, reason: 'nothing_new' };
-    const lastId = all[all.length - 1].id;
-
-    // Awareness ki apni baatein user ka fact nahi bantin; aur do jumlon se kam
-    // ki baat-cheet (hello / hi) mein seekhne ko kuch nahi. Dono ko "ho gaya"
-    // mark kar dete hain taake qataar mein baar baar na aayen.
-    const userTurns = pending.filter((t) => t.speaker === 'user').length;
-    if (session.channel === 'awareness' || userTurns < DIGEST.minUserTurns) {
-      this.store.markDigested(session.id, lastId);
-      return { ...total, skipped: true, reason: session.channel === 'awareness' ? 'awareness' : 'too_small' };
+  _eventsOn() {
+    try {
+      return this.eventsEnabled() !== false;
+    } catch {
+      return true;
     }
+  }
+}
 
-    for (const turns of this.chunks(pending)) {
-      const known = this.related(turns);
-      const open = this.store.listIntentions({ status: 'open', limit: 20 });
-      let reply;
-      try {
-        reply = await this.llm({
-          system: SYSTEM_PROMPT,
-          user: this.buildUserPrompt(session, turns, known, open, now),
-          maxOutputTokens: 1800,
-        });
-      } catch (err) {
-        return { ...total, ok: false, reason: `llm:${err && err.code ? err.code : (err && err.message) || 'error'}` };
+// One pass of the gate over a parsed reply. Holds the counters and the refusal list.
+class GateRun {
+  constructor(digest, session, turns, now) {
+    this.digest = digest;
+    this.store = digest.store;
+    this.session = session;
+    this.turns = turns;
+    this.now = now;
+    this.anchor = turns.length ? turns[0].ts : now;
+    this.counts = { rejected: [] };
+    for (const name of LISTS) this.counts[name] = 0;
+    // Fields every write of this run carries.
+    this.stamp = { actor: 'digest', createdBy: 'digest', promptVersion: DIGEST.promptVersion, sourceSession: session.id };
+  }
+
+  refuse(kind, why, item) {
+    this.counts.rejected.push({ kind, why, text: sampleOf(item || {}) });
+  }
+
+  userLine(item) {
+    return MemoryDigest.findQuote(item.quote, item.turn, this.turns, true);
+  }
+
+  memories(items) {
+    let written = 0;
+    for (const item of items) {
+      const text = flat(item.text_original) || flat(item.text_en);
+      const stated = item.origin === 'stated';
+      let proof = null;
+      const failed = firstFailure([
+        ['session_cap', () => written < LIMITS.digestMemoriesPerSession],
+        ['empty', () => Boolean(text)],
+        ['bad_type', () => C.MEMORY_TYPES.includes(item.type)],
+        ['quote_not_found', () => Boolean(proof = this.userLine(item))],
+        ['external_inferred', () => stated || !this.session.external_content],
+        ['sensitive_inferred', () => stated || item.sensitivity !== 'sensitive'],
+        ['question_not_fact', () => !ABOUT_THE_TALK.test(flat(item.text_en))],
+      ]);
+      if (failed) { this.refuse('memory', failed, item); continue; }
+      const res = this.store.addMemory(this._memoryFields(item, text, stated, proof));
+      if (!okResult(res)) { this.refuse('memory', reasonOf(res), item); continue; }
+      written += 1;
+      this.counts.memories += 1;
+    }
+  }
+
+  _memoryFields(item, text, stated, proof) {
+    const eventStart = MemoryDigest.parseDate(item.event_date, this.anchor);
+    const feeling = Number(item.emotion);
+    const explicit = item.explicit === true;
+    let subjectKey;
+    if (typeof item.subject_key === 'string') subjectKey = item.subject_key;
+    else if (typeof item.subjectKey === 'string') subjectKey = item.subjectKey;
+    return {
+      ...this.stamp,
+      cause: 'digest',
+      text,
+      textEn: flat(item.text_en),
+      type: item.type,
+      scope: 'user',
+      origin: stated ? 'stated' : 'inferred',
+      sensitivity: item.sensitivity === 'sensitive' ? 'sensitive' : 'normal',
+      mentionedAt: proof.ts,
+      eventStart,
+      sourceRef: `turn:${proof.id}`,
+      evidence: [{ quote: flat(item.quote), turnId: proof.id }],
+      subjectKey,
+      entities: Array.isArray(item.entities) ? item.entities.slice(0, 6) : [],
+      triggers: explicit && Array.isArray(item.triggers) ? item.triggers.slice(0, 3) : [],
+      salience: {
+        emotion: Number.isFinite(feeling) ? Math.max(0, Math.min(1, feeling)) : 0,
+        future: eventStart != null && eventStart > this.now ? 1 : 0,
+        explicit: explicit ? 1 : 0,
+      },
+    };
+  }
+
+  updates(items) {
+    const { store } = this;
+    for (const item of items) {
+      const target = store.findMemoryByShortId(String(item.id || ''));
+      if (!target) { this.refuse('update', 'unknown_id', item); continue; }
+      const proof = this.userLine(item);
+      if (!proof) { this.refuse('update', 'quote_not_found', item); continue; }
+      const evidence = [{ quote: flat(item.quote), turnId: proof.id }];
+      if (item.relation === 'same') {
+        store.reinforce(target.id, { sourceSession: this.session.id, evidence });
+        this.counts.updates += 1;
+        continue;
       }
-      total.calls += 1;
-      total.costUsd += Number.isFinite(reply && reply.costUsd) ? reply.costUsd : DIGEST.fallbackCostUsd;
-      const parsed = MemoryDigest.parse(reply && reply.text);
-      if (!parsed) return { ...total, ok: false, reason: 'bad_json' };
-      const res = this.apply(session, turns, parsed, now);
-      for (const k of ['memories', 'updates', 'intentions', 'events', 'resolved', 'episodes']) total[k] += res[k];
-      total.rejected.push(...res.rejected);
+      const text = flat(item.text_original) || flat(item.text_en);
+      if (!text) { this.refuse('update', 'empty', item); continue; }
+      const kind = item.relation === 'refines' ? 'refines' : 'contradicts';
+      const why = `digest:${kind}`;
+      const replacement = { ...this.stamp, cause: why, origin: 'stated', text, textEn: flat(item.text_en), mentionedAt: proof.ts, evidence };
+      let res;
+      if (kind === 'refines' || C.SINGLE_VALUED_TYPES.has(target.type)) {
+        res = store.supersede(target.id, replacement, { cause: why, actor: 'digest' });
+      } else {
+        // A contradiction of a many-valued fact: keep both, trust the old one less.
+        res = store.addMemory({ ...replacement, scope: target.scope, type: target.type });
+        if (okResult(res)) store.weaken(target.id, 0.2, { cause: 'digest:contradicts', actor: 'digest' });
+      }
+      if (okResult(res)) this.counts.updates += 1;
+      else this.refuse('update', reasonOf(res), item);
     }
-    // Agar aakhri turns khud-kaar the (jo pending mein nahi the) to nishan wahan tak le jao.
-    this.store.markDigested(session.id, lastId);
-    return total;
+  }
+
+  // Returns the "what" of every event written, so intentions can skip repeats of them.
+  events(items) {
+    const written = [];
+    if (items.length === 0) return written;
+    if (!this.digest._eventsOn()) {
+      items.forEach((item) => this.refuse('event', 'follow_ups_off', item));
+      return written;
+    }
+    const { store, now } = this;
+    const savedByVoice = this.digest.alreadyNoted(this.session, items, this.turns, this.anchor);
+    items.forEach((item, idx) => {
+      const what = flat(item.what);
+      let proof = null;
+      let at = null;
+      let openOnes = [];
+      const failed = firstFailure([
+        ['already_saved', () => !savedByVoice.has(idx)],
+        ['session_cap', () => written.length < EVENTS.perSession],
+        ['empty', () => Boolean(what)],
+        ['low_confidence', () => Number(item.confidence) >= EVENTS.confidenceFloor],
+        ['quote_not_found', () => Boolean(proof = this.userLine(item))],
+        ['bad_when', () => (at = MemoryDigest.parseDate(item.when, this.anchor)) != null],
+        ['past', () => at >= now - EVENTS.pastLimitMs],
+        ['too_many_open', () => (openOnes = store.listIntentions({ limit: 1000, status: 'open' }).filter((r) => r.cue_type === 'event')).length < EVENTS.maxOpen],
+        ['already_open', () => !openOnes.some((r) => {
+          const sameDay = r.due_ts != null && startOfDay(r.due_ts - EVENTS.askAfterMs) === startOfDay(at);
+          return wordOverlap(what, r.what) >= (sameDay ? INTENTIONS.sameOverlapWithCue : INTENTIONS.sameOverlap);
+        })],
+      ]);
+      if (failed) { this.refuse('event', failed, item); return; }
+      // Asked about a while after it happens; dropped if it is never asked.
+      const askAt = at + EVENTS.askAfterMs;
+      const res = store.addIntention({
+        actor: 'digest',
+        createdBy: 'digest',
+        cause: 'digest:event',
+        cueType: 'event',
+        cueText: minuteStamp(at),
+        dueTs: askAt,
+        expiryTs: askAt + EVENTS.dropAfterMs,
+        confidence: Math.min(1, Number(item.confidence)),
+        what,
+        whatEn: flat(item.what_en),
+        quote: flat(item.quote),
+        sourceTurn: proof.id,
+        sourceSession: this.session.id,
+        characterId: this.session.character_id || null,
+      });
+      if (res && res.ok) {
+        if (!res.duplicateOf) {
+          written.push(what);
+          this.counts.events += 1;
+        }
+      } else if (res) {
+        this.refuse('event', res.reason || 'rejected', item);
+      }
+    });
+    return written;
+  }
+
+  intentions(items, newEvents) {
+    const { store } = this;
+    const savedByVoice = items.length ? this.digest.alreadyNoted(this.session, items, this.turns, this.anchor) : new Set();
+    let written = 0;
+    items.forEach((item, idx) => {
+      const what = flat(item.what);
+      let proof = null;
+      const failed = firstFailure([
+        ['already_saved', () => !savedByVoice.has(idx)],
+        ['is_event', () => !what || !newEvents.some((e) => wordOverlap(what, e) >= INTENTIONS.sameOverlap)],
+        ['session_cap', () => written < LIMITS.digestIntentionsPerSession],
+        ['empty', () => Boolean(what)],
+        // The assistant's own promises count, so any speaker's line is accepted here.
+        ['quote_not_found', () => Boolean(proof = MemoryDigest.findQuote(item.quote, item.turn, this.turns, false))],
+      ]);
+      if (failed) { this.refuse('intention', failed, item); return; }
+      const due = MemoryDigest.parseDate(item.due, this.anchor);
+      const expiry = due == null ? proof.ts + INTENTIONS.expiryUndatedMs : due + INTENTIONS.expiryAfterDueMs;
+      const res = store.addIntention({
+        actor: 'digest',
+        createdBy: 'digest',
+        cause: 'digest',
+        cueType: 'time',
+        dueTs: due,
+        expiryTs: expiry,
+        what,
+        whatEn: flat(item.what_en),
+        whoFor: item.who_for ? flat(item.who_for) : null,
+        quote: flat(item.quote),
+        sourceTurn: proof.id,
+        sourceSession: this.session.id,
+        characterId: this.session.character_id || null,
+      });
+      if (!okResult(res)) { this.refuse('intention', reasonOf(res), item); return; }
+      if (!res.duplicateOf) {
+        written += 1;
+        this.counts.intentions += 1;
+      }
+    });
+  }
+
+  resolved(items) {
+    for (const item of items) {
+      const row = this.store.findIntentionByShortId(String(item.id || ''));
+      if (!row || row.status !== 'open') continue;
+      const outcome = item.how === 'cancelled' ? 'dismissed' : 'done';
+      if (okResult(this.store.resolveIntention(row.id, outcome, { cause: 'digest', actor: 'digest' }))) this.counts.resolved += 1;
+    }
+  }
+
+  episodes(items) {
+    const n = this.turns.length;
+    const lineNo = (v, fallback) => (v != null && Number.isInteger(Number(v)) ? Number(v) : fallback);
+    for (const item of items.slice(0, 4)) {
+      const from = Math.max(1, lineNo(item.first, 1));
+      const to = Math.min(n, lineNo(item.last, n));
+      const head = this.turns[from - 1];
+      const tail = this.turns[to - 1];
+      if (!head || !tail || to < from) continue;
+      this.store.addEpisode({
+        digestVersion: DIGEST.promptVersion,
+        sessionKey: this.session.id,
+        channel: this.session.channel,
+        characterId: this.session.character_id || null,
+        firstTurn: head.id,
+        startTs: head.ts,
+        lastTurn: tail.id,
+        endTs: tail.ts,
+        title: item.title,
+        summaryEn: item.summary_en,
+        salience: item.salience,
+        mood: item.mood,
+      });
+      this.counts.episodes += 1;
+    }
   }
 }
 
