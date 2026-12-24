@@ -19,8 +19,11 @@ const MIN_SEGMENT_MS = 0.75 * M; // shorter app stretches are dropped from the d
 const LIMIT = { entries: 600, appName: 60, title: 110, days: 8, appsPerDay: 16, notableMs: 5 * M };
 
 // Password managers: their window titles are never written down.
-const PRIVATE_APPS = new Set('1password bitwarden dashlane enpass keepass keepassxc lastpass nordpass'.split(' '));
-const PRIVATE_TITLE = /\b(?:in(?:private|cognito)|private (?:browsing|window))\b/i;
+// jarvis-voice/jarvis_voice/desktop.py keeps the same list for screenshots; tests/test_screens.py checks both agree.
+const PRIVATE_APPS = new Set(['nordpass', 'lastpass', 'keepassxc', 'keepass', 'enpass', 'dashlane', 'bitwarden', '1password']);
+// Window titles that mark a private browser window.
+const privateWindowWords = 'inprivate|incognito|private browsing|private window';
+const PRIVATE_TITLE = new RegExp(`\\b(?:${privateWindowWords})\\b`, 'i');
 
 const toMinutes = (ms) => Math.round(ms / M);
 const pad2 = (n) => (n < 10 ? `0${n}` : `${n}`);
