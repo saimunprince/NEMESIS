@@ -433,7 +433,7 @@ function writeAuth(obj) { keyStore.writeObject(authFile(), obj); return obj; }
 function localAccount() {
   const cur = readAuth();
   if (cur && cur.email) return cur;
-  const email = String(process.env.AXE_LOCAL_EMAIL || `${os.userInfo().username}@local`).toLowerCase();
+  const email = String((!app.isPackaged && process.env.AXE_LOCAL_EMAIL) || `${os.userInfo().username}@local`).toLowerCase();
   return writeAuth({ email, approved: true, authenticatedAt: Date.now(), local: true });
 }
 function accessEnvelope() {
