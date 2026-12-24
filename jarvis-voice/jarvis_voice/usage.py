@@ -37,6 +37,7 @@ neither is counted in `unpriced_calls`.
 from __future__ import annotations
 
 import json
+import math
 import re
 import threading
 import time
@@ -127,7 +128,8 @@ def record(provider: Any, model: Any, *, kind: Any = "voice_turn", ok: bool = Tr
     ts = time.time() if now is None else float(now)
     kind = str(kind or "")
     entry = {
-        "ts": round(ts, 3),
+        # Cut, not rounded, to the millisecond: a rounded-up stamp could lie past a read made in the same clock tick.
+        "ts": math.floor(ts * 1000) / 1000,
         "provider": _name(provider).lower(),
         "model": _name(model),
         "kind": kind if kind in KINDS else "other",
