@@ -1,833 +1,813 @@
-// Desktop Presence ka Windows helper — EK PowerShell, andar compiled C#.
+'use strict';
+// Written from docs/cleanroom/services-b.md (clean-room, 24 Dec 2026).
 //
-// ════════════════════════════════════════════════════════════════════════════
-//  YE KYA KARTA HAI
-// ════════════════════════════════════════════════════════════════════════════
-//
-//  Do kaam, jo Electron khud nahi kar sakta:
-//
-//   1. Living wallpaper: hamari wallpaper window ko desktop ke icons ke PEECHE
-//      lagana (wallpaper ki satah par). Ye wohi tareeqa hai jo Lively /
-//      Wallpaper Engine istemal karte hain: Progman ko 0x052C bhej kar
-//      wallpaper ki WorkerW banwao, phir apni window us ke neeche jor do.
-//
-//      Windows 11 24H2 se dhancha badla hai ("raised desktop"): WorkerW ab
-//      Progman ke ANDAR (child) hai aur icons wali SHELLDLL_DefView bhi. Wahan
-//      window ko WS_CHILD bana kar Progman ka bachcha banate hain aur icons ki
-//      satah (DefView) ke theek neeche rakhte hain; WorkerW sab se neeche.
-//      Purane Windows par: top-level WorkerW ka bachcha. Dono raaste neeche hain;
-//      kaunsa chale ye Progman ka WS_EX_NOREDIRECTIONBITMAP batata hai
-//      (Lively ka bhi yehi pehchan ka tareeqa hai).
-//
-//   2. Screen ki halat, har second: koi full-screen app (game, movie,
-//      presentation) chal rahi hai? (SHQueryUserNotificationState — wohi jo
-//      Windows notifications rokne ke liye dekhta hai.) Aur primary screen ka
-//      desktop kisi bari (maximized / poori) window ke peeche to nahi? Pehle par
-//      overlay chhupta hai; doosre par wallpaper ka rendering ruk jata hai (jo
-//      nazar hi nahi aa raha us par GPU kyun jale).
-//
-//   3. Koi DOOSRI app (Zoom / Meet / Teams) mic le rahi hai? Windows ke audio system
-//      (Core Audio) se: har chalte mic (capture device) ke "sessions" mein koi ACTIVE
-//      session jo hamari apni exe / sidecars ("mic-ignore" hukm) ka nahi. Chup Jarvis
-//      meeting / screen share mein na aaye. Sirf parhta hai, mic khud nahi kholta.
-//      (Registry ki ConsentStore fehrist naye Windows par taaza nahi hoti — 13 Nov
-//      is PC par 2 Nov ke baad koi entry nahi thi, is liye wo raasta chhora.)
-//
-//  Sirf TABDEELI par ek JSON line likhta hai. Parent ka pid is liye ke Electron
-//  mare (crash / Task Manager) to ye bhi khud nikal jaye.
-//
-// ── IS SCRIPT MEIN BACKSLASH, BACKTICK AUR DOLLAR-BRACE NAHI HAIN ───────────
-//
-//  Ye JS ka template literal hai (dekho awareness-focus-watch.js — wahi sabaq).
-//  JSON ka quote/backslash C# mein `(char)34` / `(char)92` se banta hai.
+// Windows only. Runs one long-lived PowerShell process hosting a small compiled C# helper that
+// does what Electron cannot: parent the living-wallpaper window behind the desktop icons, and
+// report (only on a change) whether a full-screen app runs, whether the desktop is covered on
+// every screen, and whether some other program is capturing from a microphone.
 
-const { spawn } = require('child_process');
+const { EventEmitter } = require('events');
 const fs = require('fs');
 const path = require('path');
-const { EventEmitter } = require('events');
+const childProcess = require('child_process');
 
+const READY_TIMEOUT_MS = 20000;
+const REPLY_TIMEOUT_MS = 6000;
+const KILL_AFTER_QUIT_MS = 800;
+const RESTART_STEP_MS = 3000;
+const MAX_RESTARTS = 3;
+const LONG_RUN_MS = 10 * 60 * 1000;
+const STDERR_KEEP = 2000;
+const MIC_RULES_MAX = 32;
+
+// The helper. It sits in a JS template string, so it must hold no backslash, no backtick and no
+// dollar-brace: C# builds the JSON quote and the path separator from char codes 34 and 92.
 const PRESENCE_HELPER_PS1 = `param([int]$ParentPid = 0)
 $ErrorActionPreference = 'Stop'
-Add-Type -TypeDefinition @'
+$helperCode = @'
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Globalization;
+using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
 
-// ── Core Audio (mic ke sessions) — sirf wohi methods jo chahiye, vtable ki tarteeb mein ──
-[ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")] class JarvisMMDeviceEnumerator { }
+// Core Audio, read only: which capture endpoints have live sessions, and whose they are.
+// Only the vtable slots that are called are named; the rest keep their place as fillers.
+[Guid("A95664D2-9614-4F35-A746-DE8DB63617E6")]
+[InterfaceType(1), ComImport]
+interface IJpEndpoints { [PreserveSig] int EnumAudioEndpoints(int direction, int wanted, out IJpEndpointList found); }
 
-[ComImport, Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-interface IJarvisMMDeviceEnumerator
-{
-    [PreserveSig] int EnumAudioEndpoints(int dataFlow, int stateMask, out IJarvisMMDeviceCollection devices);
+[Guid("0BD7A1BE-7A1A-44DB-8397-CC5392387B5E")]
+[InterfaceType(1), ComImport]
+interface IJpEndpointList { [PreserveSig] int GetCount(out int total); [PreserveSig] int Item(int nth, out IJpEndpoint one); }
+
+[Guid("D666063F-1587-4E43-81F1-B948E807363F")]
+[InterfaceType(1), ComImport]
+interface IJpEndpoint { [PreserveSig] int Activate(ref Guid want, int where, IntPtr extra, [MarshalAs(UnmanagedType.IUnknown)] out object got); }
+
+[Guid("77AA99A0-1BD6-484F-8BC7-2C654C9A9B6F")]
+[InterfaceType(1), ComImport]
+interface IJpSessions { [PreserveSig] int FillerA(); [PreserveSig] int FillerB(); [PreserveSig] int GetSessionEnumerator(out IJpSessionList found); }
+
+[Guid("E2F5BB11-0570-40CA-ACDD-3AA01277DEE8")]
+[InterfaceType(1), ComImport]
+interface IJpSessionList { [PreserveSig] int GetCount(out int total); [PreserveSig] int GetSession(int nth, out IJpSession one); }
+
+[Guid("BFB7FF88-7239-4FC9-8FA2-07C950BE9C6D")]
+[InterfaceType(1), ComImport]
+interface IJpSession {
+  [PreserveSig] int GetState(out int phase);
+  [PreserveSig] int F1(); [PreserveSig] int F2(); [PreserveSig] int F3(); [PreserveSig] int F4(); [PreserveSig] int F5();
+  [PreserveSig] int F6(); [PreserveSig] int F7(); [PreserveSig] int F8(); [PreserveSig] int F9(); [PreserveSig] int F10();
+  [PreserveSig] int GetProcessId(out uint owner);
 }
 
-[ComImport, Guid("0BD7A1BE-7A1A-44DB-8397-CC5392387B5E"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-interface IJarvisMMDeviceCollection
+public static class JarvisPresenceHelper
 {
-    [PreserveSig] int GetCount(out int count);
-    [PreserveSig] int Item(int index, out IJarvisMMDevice device);
-}
+  [StructLayout(LayoutKind.Sequential)] public struct Box { public int Left; public int Top; public int Right; public int Bottom; }
+  [StructLayout(LayoutKind.Sequential)] public struct Spot { public int X; public int Y; }
+  [StructLayout(LayoutKind.Sequential)] public struct MonitorData { public int Size; public Box Whole; public Box Work; public int Flags; }
 
-[ComImport, Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-interface IJarvisMMDevice
-{
-    [PreserveSig] int Activate(ref Guid iid, int clsCtx, IntPtr activationParams, [MarshalAs(UnmanagedType.IUnknown)] out object iface);
-}
+  delegate bool WindowVisitor(IntPtr hwnd, IntPtr data);
+  delegate bool MonitorVisitor(IntPtr monitor, IntPtr dc, ref Box area, IntPtr data);
 
-[ComImport, Guid("77AA99A0-1BD6-484F-8BC7-2C654C9A9B6F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-interface IJarvisAudioSessionManager2
-{
-    [PreserveSig] int GetAudioSessionControl(IntPtr sessionGuid, int flags, out IntPtr control);
-    [PreserveSig] int GetSimpleAudioVolume(IntPtr sessionGuid, int flags, out IntPtr volume);
-    [PreserveSig] int GetSessionEnumerator(out IJarvisAudioSessionEnumerator sessions);
-}
+  const string U32 = "user32.dll";
+  const string K32 = "kernel32.dll";
+  const CharSet Wide = CharSet.Unicode;
 
-[ComImport, Guid("E2F5BB11-0570-40CA-ACDD-3AA01277DEE8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-interface IJarvisAudioSessionEnumerator
-{
-    [PreserveSig] int GetCount(out int count);
-    [PreserveSig] int GetSession(int index, [MarshalAs(UnmanagedType.IUnknown)] out object session);
-}
+  // window lookup
+  [DllImport(U32, CharSet = Wide)] extern static IntPtr FindWindow(string klass, string caption);
+  [DllImport(U32, CharSet = Wide)] extern static IntPtr FindWindowEx(IntPtr within, IntPtr behind, string klass, string caption);
+  [DllImport(U32, CharSet = Wide)] extern static int GetClassName(IntPtr w, StringBuilder into, int room);
+  [DllImport(U32)] extern static bool EnumWindows(WindowVisitor each, IntPtr tag);
+  [DllImport(U32)] extern static IntPtr GetAncestor(IntPtr w, uint which);
+  [DllImport(U32)] extern static bool IsWindow(IntPtr w);
+  [DllImport(U32)] extern static bool IsWindowVisible(IntPtr w);
+  [DllImport(U32)] extern static bool IsIconic(IntPtr w);
+  // window shape and family
+  [DllImport(U32, EntryPoint = "GetWindowLongPtrW")] extern static IntPtr ReadLong(IntPtr w, int slot);
+  [DllImport(U32, EntryPoint = "SetWindowLongPtrW")] extern static IntPtr WriteLong(IntPtr w, int slot, IntPtr bits);
+  [DllImport(U32)] extern static IntPtr SetParent(IntPtr kid, IntPtr adopter);
+  [DllImport(U32)] extern static bool SetWindowPos(IntPtr w, IntPtr order, int px, int py, int cx, int cy, uint how);
+  [DllImport(U32)] extern static bool GetClientRect(IntPtr w, out Box inner);
+  [DllImport(U32)] extern static bool GetWindowRect(IntPtr w, out Box outer);
+  [DllImport(U32)] extern static bool ClientToScreen(IntPtr w, ref Spot at);
+  [DllImport(U32)] extern static bool ScreenToClient(IntPtr w, ref Spot at);
+  [DllImport(U32)] extern static bool SetLayeredWindowAttributes(IntPtr w, uint tint, byte opacity, uint how);
+  [DllImport(U32)] extern static bool RedrawWindow(IntPtr w, IntPtr part, IntPtr shape, uint how);
+  [DllImport(U32)] extern static IntPtr SendMessageTimeout(IntPtr w, uint code, IntPtr lo, IntPtr hi, uint how, uint wait, out IntPtr answer);
+  // screens
+  [DllImport(U32)] extern static bool EnumDisplayMonitors(IntPtr surface, IntPtr limit, MonitorVisitor each, IntPtr tag);
+  [DllImport(U32)] extern static bool GetMonitorInfo(IntPtr screenHandle, ref MonitorData facts);
+  [DllImport(U32)] extern static int GetSystemMetrics(int metric);
+  [DllImport(U32)] extern static IntPtr SetThreadDpiAwarenessContext(IntPtr mode);
+  [DllImport("shell32.dll")] extern static int SHQueryUserNotificationState(out int mood);
+  [DllImport("dwmapi.dll")] extern static int DwmGetWindowAttribute(IntPtr w, int what, out int flag, int bytes);
+  // processes
+  [DllImport(K32)] extern static IntPtr OpenProcess(uint rights, bool pass, uint who);
+  [DllImport(K32, CharSet = Wide)] extern static bool QueryFullProcessImageName(IntPtr proc, int style, StringBuilder into, ref int room);
+  [DllImport(K32)] extern static bool CloseHandle(IntPtr any);
 
-[ComImport, Guid("BFB7FF88-7239-4FC9-8FA2-07C950BE9C6D"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-interface IJarvisAudioSessionControl2
-{
-    [PreserveSig] int GetState(out int state);
-    [PreserveSig] int GetDisplayName(out IntPtr name);
-    [PreserveSig] int SetDisplayName(IntPtr name, IntPtr ctx);
-    [PreserveSig] int GetIconPath(out IntPtr path);
-    [PreserveSig] int SetIconPath(IntPtr path, IntPtr ctx);
-    [PreserveSig] int GetGroupingParam(out Guid group);
-    [PreserveSig] int SetGroupingParam(ref Guid group, IntPtr ctx);
-    [PreserveSig] int RegisterAudioSessionNotification(IntPtr client);
-    [PreserveSig] int UnregisterAudioSessionNotification(IntPtr client);
-    [PreserveSig] int GetSessionIdentifier(out IntPtr id);
-    [PreserveSig] int GetSessionInstanceIdentifier(out IntPtr id);
-    [PreserveSig] int GetProcessId(out uint pid);
-}
+  const uint KEEP_PLACE = 0x0001 | 0x0002 | 0x0010;
+  const uint MOVE_ONLY = 0x0004 | 0x0010;
+  const int StyleSlot = -16;
+  const int ExStyleSlot = -20;
+  const uint SpawnWorker = 0x052C;
+  const long FrameBits = 0x80000000L | 0x00C00000L | 0x00040000L;
+  const long ChildBit = 0x40000000L;
+  const long LayeredBit = 0x80000L;
+  const long NoRedirectBit = 0x00200000L;
+  const long IgnoredExBits = 0x80L | 0x20L | 0x08000000L;
+  static readonly char Quote = (char)34;
+  static readonly char Slash = (char)92;
+  static readonly string[] ShellClasses = new string[] { "Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd" };
 
-public static class JarvisPresence
-{
-    delegate bool EnumProc(IntPtr hWnd, IntPtr lParam);
-    delegate bool MonitorProc(IntPtr monitor, IntPtr hdc, ref RECT rect, IntPtr data);
+  static readonly object Gate = new object();
+  static readonly Queue<string> Inbox = new Queue<string>();
+  static readonly AutoResetEvent Wake = new AutoResetEvent(false);
+  static volatile bool InputDone;
+  static TextWriter Output;
+  static List<string> MicRules = new List<string>();
+  static Dictionary<uint, string> ImageCache = new Dictionary<uint, string>();
+  static int MicChecks;
+  static IJpEndpoints Endpoints;
+  static IntPtr WallpaperParent = IntPtr.Zero;
+  static uint OwnPid;
 
-    [StructLayout(LayoutKind.Sequential)] struct RECT { public int Left; public int Top; public int Right; public int Bottom; }
-    [StructLayout(LayoutKind.Sequential)] struct POINT { public int X; public int Y; }
-    [StructLayout(LayoutKind.Sequential)] struct MONITORINFO { public int cbSize; public RECT rcMonitor; public RECT rcWork; public uint dwFlags; }
+  public static void Run(int parentPid)
+  {
+    try { SetThreadDpiAwarenessContext(new IntPtr(-4)); } catch (Exception) { }
+    OwnPid = (uint)Process.GetCurrentProcess().Id;
+    StreamWriter writer = new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false));
+    writer.AutoFlush = true;
+    Output = writer;
+    Thread reader = new Thread(ReadCommands);
+    reader.IsBackground = true;
+    reader.Start();
+    Emit(Json("ev", "ready"));
 
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindow(string cls, string name);
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string cls, string name);
-    [DllImport("user32.dll")] static extern IntPtr SendMessageTimeout(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam, uint flags, uint timeout, out IntPtr result);
-    [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc proc, IntPtr lParam);
-    [DllImport("user32.dll")] static extern IntPtr SetParent(IntPtr child, IntPtr parent);
-    [DllImport("user32.dll")] static extern IntPtr GetParent(IntPtr hWnd);
-    [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr hWnd, int index);
-    [DllImport("user32.dll")] static extern int SetWindowLong(IntPtr hWnd, int index, int value);
-    [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr hWnd, IntPtr after, int x, int y, int cx, int cy, uint flags);
-    [DllImport("user32.dll")] static extern bool SetLayeredWindowAttributes(IntPtr hWnd, uint key, byte alpha, uint flags);
-    [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr hWnd, uint cmd);
-    [DllImport("user32.dll")] static extern bool IsWindow(IntPtr hWnd);
-    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr hWnd);
-    [DllImport("user32.dll")] static extern bool IsIconic(IntPtr hWnd);
-    [DllImport("user32.dll")] static extern bool ScreenToClient(IntPtr hWnd, ref POINT p);
-    [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr hWnd, out RECT r);
-    [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr hWnd, out RECT r);
-    [DllImport("user32.dll")] static extern bool ClientToScreen(IntPtr hWnd, ref POINT p);
-    [DllImport("user32.dll")] static extern bool GetMonitorInfo(IntPtr mon, ref MONITORINFO info);
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr hWnd, StringBuilder s, int n);
-    [DllImport("user32.dll")] static extern bool RedrawWindow(IntPtr hWnd, IntPtr rect, IntPtr rgn, uint flags);
-    [DllImport("user32.dll")] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr ctx);
-    [DllImport("user32.dll")] static extern int GetSystemMetrics(int index);
-    [DllImport("user32.dll")] static extern bool EnumDisplayMonitors(IntPtr hdc, IntPtr clip, MonitorProc proc, IntPtr data);
-    [DllImport("shell32.dll")] static extern int SHQueryUserNotificationState(out int state);
-    [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr hWnd, int attr, out int value, int size);
-
-    const int GWL_STYLE = -16;
-    const int GWL_EXSTYLE = -20;
-    const int WS_CHILD = 0x40000000;
-    const int WS_POPUP = unchecked((int)0x80000000);
-    const int WS_CAPTION = 0x00C00000;
-    const int WS_THICKFRAME = 0x00040000;
-    const int WS_EX_LAYERED = 0x00080000;
-    const int WS_EX_TRANSPARENT = 0x00000020;
-    const int WS_EX_TOOLWINDOW = 0x00000080;
-    const int WS_EX_NOACTIVATE = 0x08000000;
-    const int WS_EX_NOREDIRECTIONBITMAP = 0x00200000;
-    const uint SWP_NOSIZE = 0x0001;
-    const uint SWP_NOMOVE = 0x0002;
-    const uint SWP_NOZORDER = 0x0004;
-    const uint SWP_NOACTIVATE = 0x0010;
-    const uint SWP_FRAMECHANGED = 0x0020;
-    const uint SWP_SHOWWINDOW = 0x0040;
-    const uint GW_HWNDLAST = 1;
-    const uint GW_CHILD = 5;
-    const uint LWA_ALPHA = 2;
-    const uint RDW_INVALIDATE = 0x0001;
-    const uint RDW_ERASE = 0x0004;
-    const uint RDW_ALLCHILDREN = 0x0080;
-    const uint RDW_UPDATENOW = 0x0100;
-    static readonly IntPtr HWND_BOTTOM = new IntPtr(1);
-
-    static readonly char Q = (char)34;
-    static readonly char B = (char)92;
-    static readonly object WriteLock = new object();
-    static int ParentPid = 0;
-
-    static void Dpi()
+    bool full = false, covered = false, mic = false;
+    int rounds = 0;
+    while (true)
     {
-        // Per-monitor v2: saare naap asli pixels mein (Electron ki window bhi yehi hai).
-        try { SetThreadDpiAwarenessContext(new IntPtr(-4)); } catch { /* older Windows without per-monitor v2: keep the default DPI mode */ }
+      bool forced = false;
+      while (true)
+      {
+        string line = null;
+        lock (Gate) { if (Inbox.Count > 0) line = Inbox.Dequeue(); }
+        if (line == null) break;
+        int verdict = Obey(line);
+        if (verdict < 0) return;
+        if (verdict > 0) forced = true;
+      }
+      if (InputDone) { lock (Gate) { if (Inbox.Count == 0) return; } continue; }
+      rounds++;
+      if (parentPid > 0 && rounds % 5 == 0 && !StillRunning(parentPid)) return;
+
+      bool nowFull = SafeFullScreen();
+      bool nowCovered = nowFull || SafeCovered();
+      bool nowMic = SafeMic();
+      if (forced || nowFull != full || nowCovered != covered || nowMic != mic)
+      {
+        full = nowFull; covered = nowCovered; mic = nowMic;
+        Emit(Json("ev", "screen", "fullscreen", full, "covered", covered, "mic", mic));
+      }
+      Wake.WaitOne(1000);
     }
-
-    static string Esc(string s)
-    {
-        if (s == null) return "";
-        StringBuilder sb = new StringBuilder(s.Length + 8);
-        foreach (char c in s)
-        {
-            if (c == Q) { sb.Append(B); sb.Append(Q); }
-            else if (c == B) { sb.Append(B); sb.Append(B); }
-            else if (c < 32) sb.Append(' ');
-            else sb.Append(c);
-        }
-        return sb.ToString();
-    }
-
-    static string S(string name, string value) { return Q + name + Q + ":" + Q + Esc(value) + Q; }
-    static string N(string name, long value) { return Q + name + Q + ":" + value; }
-    static string Bo(string name, bool value) { return Q + name + Q + ":" + (value ? "true" : "false"); }
-
-    static void Emit(string body)
-    {
-        lock (WriteLock)
-        {
-            Console.Out.WriteLine("{" + body + "}");
-            Console.Out.Flush();
-        }
-    }
-
-    static string ClassOf(IntPtr h)
-    {
-        StringBuilder sb = new StringBuilder(128);
-        GetClassName(h, sb, 128);
-        return sb.ToString();
-    }
-
-    static bool Alive(int pid)
-    {
-        try { using (Process p = Process.GetProcessById(pid)) { return !p.HasExited; } }
-        catch { return false; }
-    }
-
-    // ── Wallpaper ki satah dhoondna ─────────────────────────────────────────
-
-    class Desktop
-    {
-        public IntPtr Progman;
-        public IntPtr DefView;
-        public IntPtr WorkerW;
-        public bool Raised;
-    }
-
-    static Desktop Find()
-    {
-        Desktop d = new Desktop();
-        d.Progman = FindWindow("Progman", null);
-        if (d.Progman == IntPtr.Zero) return d;
-        IntPtr ignored;
-        // Wallpaper ki WorkerW banwao (Windows ise wallpaper badalne ki animation ke liye bhi banata hai).
-        SendMessageTimeout(d.Progman, 0x052C, new IntPtr(0xD), new IntPtr(1), 0, 1000, out ignored);
-        d.Raised = (GetWindowLong(d.Progman, GWL_EXSTYLE) & WS_EX_NOREDIRECTIONBITMAP) != 0;
-        if (d.Raised)
-        {
-            d.DefView = FindWindowEx(d.Progman, IntPtr.Zero, "SHELLDLL_DefView", null);
-            d.WorkerW = FindWindowEx(d.Progman, IntPtr.Zero, "WorkerW", null);
-            if (d.WorkerW != IntPtr.Zero) return d;
-            // Raised ka nishan mila magar andar WorkerW nahi — purane tareeqe se dekho.
-            d.Raised = false;
-        }
-        IntPtr host = IntPtr.Zero;
-        EnumWindows(delegate (IntPtr h, IntPtr l)
-        {
-            IntPtr dv = FindWindowEx(h, IntPtr.Zero, "SHELLDLL_DefView", null);
-            if (dv != IntPtr.Zero) { host = h; d.DefView = dv; return false; }
-            return true;
-        }, IntPtr.Zero);
-        if (host != IntPtr.Zero) d.WorkerW = FindWindowEx(IntPtr.Zero, host, "WorkerW", null);
-        return d;
-    }
-
-    static IntPtr ParentFor(Desktop d)
-    {
-        if (d.Raised) return d.Progman;
-        return d.WorkerW != IntPtr.Zero ? d.WorkerW : d.Progman;
-    }
-
-    // Saari screens par ek saath (virtual screen), parent ke andar ke naap mein:
-    // ek hi manzar, aur character jis screen par bhi ho roshni wahin.
-    static string Place(IntPtr hwnd, IntPtr parent)
-    {
-        int vx = GetSystemMetrics(76), vy = GetSystemMetrics(77);
-        int w = GetSystemMetrics(78), h = GetSystemMetrics(79);
-        POINT p = new POINT();
-        p.X = vx;
-        p.Y = vy;
-        ScreenToClient(parent, ref p);
-        SetWindowPos(hwnd, IntPtr.Zero, p.X, p.Y, w, h, SWP_NOACTIVATE | SWP_NOZORDER | SWP_SHOWWINDOW);
-        // Check what is really drawn: a frame left over from Electron's window (or Windows'
-        // own inset) shrinks the client area, and the user's wallpaper peeks out along the
-        // right and bottom edges. Measure the client area on screen and grow the window by
-        // exactly the missing part, once.
-        RECT c;
-        POINT at = new POINT();
-        if (!GetClientRect(hwnd, out c) || !ClientToScreen(hwnd, ref at)) return "";
-        int dl = at.X - vx, dt = at.Y - vy;
-        int dr = (vx + w) - (at.X + c.Right), db = (vy + h) - (at.Y + c.Bottom);
-        if (dl == 0 && dt == 0 && dr == 0 && db == 0) return "";
-        SetWindowPos(hwnd, IntPtr.Zero, p.X - dl, p.Y - dt, w + dl + dr, h + dt + db, SWP_NOACTIVATE | SWP_NOZORDER);
-        return dl + "," + dt + "," + dr + "," + db;
-    }
-
-    static void Attach(string id, IntPtr hwnd)
-    {
-        try
-        {
-            if (!IsWindow(hwnd)) { Emit(S("ev", "attach") + "," + S("id", id) + "," + Bo("ok", false) + "," + S("error", "no_window")); return; }
-            Desktop d = Find();
-            if (d.Progman == IntPtr.Zero) { Emit(S("ev", "attach") + "," + S("id", id) + "," + Bo("ok", false) + "," + S("error", "no_progman")); return; }
-            IntPtr parent = ParentFor(d);
-
-            int style = GetWindowLong(hwnd, GWL_STYLE);
-            style = (style & ~WS_POPUP & ~WS_CAPTION & ~WS_THICKFRAME) | WS_CHILD;
-            SetWindowLong(hwnd, GWL_STYLE, style);
-
-            if (d.Raised)
-            {
-                // Raised desktop par bachchi window layered ho to hi composition mein aati hai.
-                // Pehle se layered ho (Electron ki setOpacity) to us ki shaffafi na chhero —
-                // Electron khud aahista dikhata hai.
-                int ex = GetWindowLong(hwnd, GWL_EXSTYLE);
-                if ((ex & WS_EX_LAYERED) == 0)
-                {
-                    SetWindowLong(hwnd, GWL_EXSTYLE, ex | WS_EX_LAYERED);
-                    SetLayeredWindowAttributes(hwnd, 0, 255, LWA_ALPHA);
-                }
-            }
-
-            SetParent(hwnd, parent);
-
-            if (d.Raised)
-            {
-                // Icons ki satah ke theek neeche; Windows ki apni wallpaper (WorkerW) sab se neeche.
-                if (d.DefView != IntPtr.Zero) SetWindowPos(hwnd, d.DefView, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
-                if (d.WorkerW != IntPtr.Zero && GetWindow(GetWindow(d.Progman, GW_CHILD), GW_HWNDLAST) != d.WorkerW)
-                    SetWindowPos(d.WorkerW, HWND_BOTTOM, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
-            }
-
-            SetWindowPos(hwnd, IntPtr.Zero, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
-            string inset = Place(hwnd, parent);
-
-            bool ok = GetParent(hwnd) == parent;
-            Emit(S("ev", "attach") + "," + S("id", id) + "," + Bo("ok", ok) + "," + S("mode", d.Raised ? "raised" : "classic") + "," + S("inset", inset)
-                + "," + N("parent", parent.ToInt64()) + (ok ? "" : "," + S("error", "set_parent_failed")));
-        }
-        catch (Exception e)
-        {
-            Emit(S("ev", "attach") + "," + S("id", id) + "," + Bo("ok", false) + "," + S("error", e.Message));
-        }
-    }
-
-    static void Replace(string id, IntPtr hwnd)
-    {
-        try
-        {
-            IntPtr parent = GetParent(hwnd);
-            if (!IsWindow(hwnd) || parent == IntPtr.Zero) { Emit(S("ev", "place") + "," + S("id", id) + "," + Bo("ok", false)); return; }
-            Place(hwnd, parent);
-            Emit(S("ev", "place") + "," + S("id", id) + "," + Bo("ok", true));
-        }
-        catch (Exception e)
-        {
-            Emit(S("ev", "place") + "," + S("id", id) + "," + Bo("ok", false) + "," + S("error", e.Message));
-        }
-    }
-
-    // Purane Windows par hamari window hatne ke baad WorkerW ko dobara rangwana.
-    static void Refresh(string id)
-    {
-        try
-        {
-            Desktop d = Find();
-            IntPtr target = ParentFor(d);
-            if (target != IntPtr.Zero) RedrawWindow(target, IntPtr.Zero, IntPtr.Zero, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN | RDW_UPDATENOW);
-        }
-        catch { /* the redraw is cosmetic; the desktop repaints by itself on the next change */ }
-        Emit(S("ev", "refresh") + "," + S("id", id) + "," + Bo("ok", true));
-    }
-
-    // ── Screen ki halat ─────────────────────────────────────────────────────
-
-    static bool Fullscreen()
-    {
-        try
-        {
-            int state;
-            if (SHQueryUserNotificationState(out state) != 0) return false;
-            // 2 = full-screen app, 3 = D3D full-screen (game), 4 = presentation.
-            return state == 2 || state == 3 || state == 4;
-        }
-        catch { return false; }
-    }
-
-    // Har screen ka desktop kisi bari (maximized / poori) window ke peeche hai?
-    // Sab dhaki hon tabhi "covered" — ek bhi khuli ho to wallpaper nazar aata hai.
-    static bool Covered()
-    {
-        List<RECT> works = new List<RECT>();
-        EnumDisplayMonitors(IntPtr.Zero, IntPtr.Zero, delegate (IntPtr mon, IntPtr hdc, ref RECT rc, IntPtr data)
-        {
-            MONITORINFO info = new MONITORINFO();
-            info.cbSize = Marshal.SizeOf(typeof(MONITORINFO));
-            if (GetMonitorInfo(mon, ref info)) works.Add(info.rcWork);
-            return true;
-        }, IntPtr.Zero);
-        if (works.Count == 0) return false;
-        bool[] hidden = new bool[works.Count];
-        int left = works.Count;
-        EnumWindows(delegate (IntPtr h, IntPtr l)
-        {
-            if (!IsWindowVisible(h) || IsIconic(h)) return true;
-            int ex = GetWindowLong(h, GWL_EXSTYLE);
-            if ((ex & (WS_EX_TOOLWINDOW | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE)) != 0) return true;
-            int cloaked;
-            if (DwmGetWindowAttribute(h, 14, out cloaked, 4) == 0 && cloaked != 0) return true;
-            string cls = ClassOf(h);
-            if (cls == "Progman" || cls == "WorkerW" || cls == "Shell_TrayWnd" || cls == "Shell_SecondaryTrayWnd") return true;
-            RECT r;
-            if (!GetWindowRect(h, out r)) return true;
-            for (int i = 0; i < works.Count; i++)
-            {
-                if (hidden[i]) continue;
-                RECT work = works[i];
-                long area = (long)(work.Right - work.Left) * (work.Bottom - work.Top);
-                if (area <= 0) { hidden[i] = true; left--; continue; }
-                long w = Math.Min(r.Right, work.Right) - Math.Max(r.Left, work.Left);
-                long hh = Math.Min(r.Bottom, work.Bottom) - Math.Max(r.Top, work.Top);
-                if (w <= 0 || hh <= 0) continue;
-                if (w * hh >= area * 9 / 10) { hidden[i] = true; left--; }
-            }
-            return left > 0;
-        }, IntPtr.Zero);
-        return left <= 0;
-    }
-
-    // ── Doosri app ka mic (meeting) ─────────────────────────────────────────
-
-    [DllImport("kernel32.dll")] static extern IntPtr OpenProcess(uint access, bool inherit, uint pid);
-    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern bool QueryFullProcessImageName(IntPtr process, int flags, StringBuilder name, ref int size);
-    [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr handle);
-
-    const int E_CAPTURE = 1;
-    const int DEVICE_STATE_ACTIVE = 1;
-    const int CLSCTX_ALL = 23;
-    const int SESSION_ACTIVE = 1;
-    const uint PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
-    static readonly Guid IID_SESSION_MANAGER2 = new Guid("77AA99A0-1BD6-484F-8BC7-2C654C9A9B6F");
-
-    // Chhote huroof, raasta '#' se (C:#Program Files#...). '*' se shuru = sirf aakhir milao.
-    static volatile string[] MicIgnore = new string[0];
-    static IJarvisMMDeviceEnumerator Devices;
-    static Dictionary<uint, string> PathCache = new Dictionary<uint, string>();
-
-    static string ProcessKey(uint pid)
-    {
-        string cached;
-        if (PathCache.TryGetValue(pid, out cached)) return cached;
-        string key = null;
-        IntPtr h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid);
-        if (h != IntPtr.Zero)
-        {
-            try
-            {
-                StringBuilder sb = new StringBuilder(1024);
-                int size = sb.Capacity;
-                if (QueryFullProcessImageName(h, 0, sb, ref size)) key = sb.ToString().Replace((char)92, '#').Replace('/', '#').ToLowerInvariant();
-            }
-            finally { CloseHandle(h); }
-        }
-        if (PathCache.Count > 256) PathCache.Clear();
-        PathCache[pid] = key;
-        return key;
-    }
-
-    static bool MicIgnored(string key)
-    {
-        string[] rules = MicIgnore;
-        foreach (string rule in rules)
-        {
-            if (string.IsNullOrEmpty(rule)) continue;
-            if (rule[0] == '*') { if (key.EndsWith(rule.Substring(1))) return true; }
-            else if (key.StartsWith(rule)) return true;
-        }
-        return false;
-    }
-
-    static void Release(object o)
-    {
-        try { if (o != null && Marshal.IsComObject(o)) Marshal.ReleaseComObject(o); } catch { /* releasing a COM object that is already gone needs no action */ }
-    }
-
-    // Kisi chalte mic par koi doosri app ka ACTIVE session? Raasta na parh sakein (ooncha
-    // process) to nahi ginte — shak mein floating chhupane se behtar dikhana.
-    static int MicCalls = 0;
-
-    static bool MicBusy()
-    {
-        IJarvisMMDeviceCollection list = null;
-        // Pid dobara istemal hote hain — raaste ki yaad har minute taazi.
-        if (++MicCalls % 60 == 0) PathCache.Clear();
-        try
-        {
-            if (Devices == null) Devices = (IJarvisMMDeviceEnumerator)new JarvisMMDeviceEnumerator();
-            if (Devices.EnumAudioEndpoints(E_CAPTURE, DEVICE_STATE_ACTIVE, out list) != 0 || list == null) return false;
-            int count;
-            if (list.GetCount(out count) != 0) return false;
-            for (int i = 0; i < count; i++)
-            {
-                IJarvisMMDevice device = null;
-                object raw = null;
-                IJarvisAudioSessionEnumerator sessions = null;
-                try
-                {
-                    if (list.Item(i, out device) != 0 || device == null) continue;
-                    Guid iid = IID_SESSION_MANAGER2;
-                    if (device.Activate(ref iid, CLSCTX_ALL, IntPtr.Zero, out raw) != 0 || raw == null) continue;
-                    IJarvisAudioSessionManager2 manager = (IJarvisAudioSessionManager2)raw;
-                    if (manager.GetSessionEnumerator(out sessions) != 0 || sessions == null) continue;
-                    int n;
-                    if (sessions.GetCount(out n) != 0) continue;
-                    for (int j = 0; j < n; j++)
-                    {
-                        object one = null;
-                        try
-                        {
-                            if (sessions.GetSession(j, out one) != 0 || one == null) continue;
-                            IJarvisAudioSessionControl2 control = (IJarvisAudioSessionControl2)one;
-                            int state;
-                            if (control.GetState(out state) != 0 || state != SESSION_ACTIVE) continue;
-                            uint pid;
-                            if (control.GetProcessId(out pid) != 0 || pid == 0) continue;
-                            string key = ProcessKey(pid);
-                            if (key == null || MicIgnored(key)) continue;
-                            return true;
-                        }
-                        catch { /* a session that cannot be read (elevated process) is not counted, as noted above MicCalls */ }
-                        finally { Release(one); }
-                    }
-                }
-                catch { /* a device that cannot be read is skipped; the next device is still checked */ }
-                finally { Release(sessions); Release(raw); Release(device); }
-            }
-        }
-        catch
-        {
-            Release(Devices);
-            Devices = null;
-        }
-        finally { Release(list); }
-        return false;
-    }
-
-    // ── Hukm (stdin): "attach <id> <hwnd>", "place <id> <hwnd>", "refresh <id>", "probe", "mic-ignore a|b", "quit" ──
-
-    static volatile bool Probe = false;
-
-    static void Reader()
-    {
-        Dpi();
-        while (true)
-        {
-            string line;
-            try { line = Console.In.ReadLine(); } catch { line = null; }
-            if (line == null) { Environment.Exit(0); return; }
-            if (line.StartsWith("mic-ignore"))
-            {
-                string rest = line.Length > 11 ? line.Substring(11).Trim() : "";
-                MicIgnore = rest.Length > 0 ? rest.ToLowerInvariant().Split('|') : new string[0];
-                Probe = true;
-                continue;
-            }
-            string[] parts = line.Trim().Split(' ');
-            if (parts.Length == 0) continue;
-            string cmd = parts[0];
-            try
-            {
-                if (cmd == "quit") { Environment.Exit(0); return; }
-                if (cmd == "probe") { Probe = true; continue; }
-                if (cmd == "refresh" && parts.Length >= 2) { Refresh(parts[1]); continue; }
-                if ((cmd == "attach" || cmd == "place") && parts.Length >= 3)
-                {
-                    IntPtr hwnd = new IntPtr(long.Parse(parts[2]));
-                    if (cmd == "attach") Attach(parts[1], hwnd); else Replace(parts[1], hwnd);
-                }
-            }
-            catch (Exception e)
-            {
-                Emit(S("ev", "error") + "," + S("message", e.Message));
-            }
-        }
-    }
-
-    public static void Run(int parentPid)
-    {
-        Console.OutputEncoding = new UTF8Encoding(false);
-        ParentPid = parentPid;
-        Dpi();
-        Thread reader = new Thread(Reader);
-        reader.IsBackground = true;
-        reader.Start();
-        Emit(S("ev", "ready"));
-        string last = null;
-        int loop = 0;
-        while (true)
-        {
-            if (parentPid > 0 && loop % 5 == 0 && !Alive(parentPid)) return;
-            loop++;
-            bool fs = Fullscreen();
-            bool cov = fs || Covered();
-            bool mic = MicBusy();
-            string cur = (fs ? "1" : "0") + (cov ? "1" : "0") + (mic ? "1" : "0");
-            if (cur != last || Probe)
-            {
-                Probe = false;
-                last = cur;
-                Emit(S("ev", "screen") + "," + Bo("fullscreen", fs) + "," + Bo("covered", cov) + "," + Bo("mic", mic));
-            }
-            Thread.Sleep(1000);
-        }
-    }
-}
-'@
-[JarvisPresence]::Run($ParentPid)
-`;
-
-const READY_TIMEOUT_MS = 20_000;
-const REPLY_TIMEOUT_MS = 6_000;
-const MAX_RESTARTS = 3;
-
-/**
- * Helper process ka maalik. Sirf Windows. Jab tak koi `acquire()` kiye hue hai
- * (overlay dikh raha hai, ya living wallpaper on hai) tab tak chalta hai;
- * aakhri `release()` par band.
- *
- * Events: 'screen' { fullscreen, covered, mic }, 'exit'.
- */
-class PresenceNative extends EventEmitter {
-  /** @param {{ dir: string }} opts  helper ki script yahan likhi jati hai. */
-  constructor({ dir }) {
-    super();
-    this.dir = dir;
-    this.child = null;
-    this.readyPromise = null;
-    this.users = new Set();
-    this.pending = new Map();
-    this.nextId = 1;
-    this.screen = { fullscreen: false, covered: false, mic: false };
-    /** Hamari apni exe / sidecars — ye mic lein to "meeting" nahi (desktop-presence.js ownMicPaths). */
-    this.micIgnore = [];
-    this.restarts = 0;
-    this.startedAt = 0;
   }
 
+  static void ReadCommands()
+  {
+    try
+    {
+      StreamReader input = new StreamReader(Console.OpenStandardInput(), new UTF8Encoding(false));
+      string line;
+      while ((line = input.ReadLine()) != null)
+      {
+        line = line.Trim();
+        if (line.Length == 0) continue;
+        lock (Gate) { Inbox.Enqueue(line); }
+        Wake.Set();
+      }
+    }
+    catch (Exception) { }
+    InputDone = true;
+    Wake.Set();
+  }
+
+  // 1 = send a status line now, 0 = nothing more, -1 = leave.
+  static int Obey(string line)
+  {
+    string[] parts = line.Split(new char[] { ' ' }, 3);
+    string verb = parts[0];
+    string id = parts.Length > 1 ? parts[1] : "";
+    string arg = parts.Length > 2 ? parts[2] : "";
+    try
+    {
+      switch (verb)
+      {
+        case "attach": Emit(Attach(id, arg)); return 0;
+        case "place": Emit(Place(id, arg)); return 0;
+        case "refresh": Repaint(); Emit(Json("ev", "refresh", "id", id, "ok", true)); return 0;
+        case "probe": return 1;
+        case "mic-ignore": SetRules(line.Length > 10 ? line.Substring(10) : ""); return 1;
+        case "quit": return -1;
+        default: return 0;
+      }
+    }
+    catch (Exception e)
+    {
+      Emit(Json("ev", "error", "message", e.Message));
+      return 0;
+    }
+  }
+
+  static void SetRules(string text)
+  {
+    List<string> rules = new List<string>();
+    foreach (string piece in text.Split('|'))
+    {
+      string rule = piece.Trim().ToLowerInvariant();
+      if (rule.Length > 0) rules.Add(rule);
+    }
+    MicRules = rules;
+  }
+
+  static bool StillRunning(int pid)
+  {
+    try { using (Process p = Process.GetProcessById(pid)) { return !p.HasExited; } }
+    catch (ArgumentException) { return false; }
+    catch (Exception) { return true; }
+  }
+
+  static bool SafeFullScreen()
+  {
+    try { int state; if (SHQueryUserNotificationState(out state) != 0) return false; return state == 2 || state == 3 || state == 4; }
+    catch (Exception) { return false; }
+  }
+
+  static bool SafeCovered() { try { return EveryScreenCovered(); } catch (Exception) { return false; } }
+  static bool SafeMic() { try { return SomeoneRecording(); } catch (Exception) { return false; } }
+
+  static long AreaOf(Box b) { return Math.Max(0L, (long)(b.Right - b.Left)) * Math.Max(0L, (long)(b.Bottom - b.Top)); }
+
+  static long Shared(Box a, Box b)
+  {
+    long w = Math.Min(a.Right, b.Right) - Math.Max(a.Left, b.Left);
+    long h = Math.Min(a.Bottom, b.Bottom) - Math.Max(a.Top, b.Top);
+    return (w > 0 && h > 0) ? w * h : 0;
+  }
+
+  static string ClassOf(IntPtr hwnd)
+  {
+    StringBuilder sb = new StringBuilder(256);
+    GetClassName(hwnd, sb, sb.Capacity);
+    return sb.ToString();
+  }
+
+  static bool Blocks(IntPtr hwnd)
+  {
+    if (!IsWindowVisible(hwnd) || IsIconic(hwnd)) return false;
+    int cloaked;
+    if (DwmGetWindowAttribute(hwnd, 14, out cloaked, 4) == 0 && cloaked != 0) return false;
+    if ((ReadLong(hwnd, ExStyleSlot).ToInt64() & IgnoredExBits) != 0) return false;
+    string cls = ClassOf(hwnd);
+    foreach (string shell in ShellClasses) if (cls == shell) return false;
+    return true;
+  }
+
+  static bool EveryScreenCovered()
+  {
+    List<Box> areas = new List<Box>();
+    EnumDisplayMonitors(IntPtr.Zero, IntPtr.Zero, delegate (IntPtr m, IntPtr dc, ref Box b, IntPtr d)
+    {
+      MonitorData info = new MonitorData();
+      info.Size = Marshal.SizeOf(typeof(MonitorData));
+      if (GetMonitorInfo(m, ref info)) areas.Add(info.Work);
+      return true;
+    }, IntPtr.Zero);
+    if (areas.Count == 0) return false;
+    bool[] hidden = new bool[areas.Count];
+    int open = areas.Count;
+    EnumWindows(delegate (IntPtr hwnd, IntPtr d)
+    {
+      if (!Blocks(hwnd)) return true;
+      Box rect;
+      if (!GetWindowRect(hwnd, out rect)) return true;
+      for (int i = 0; i < areas.Count; i++)
+      {
+        if (hidden[i]) continue;
+        if (Shared(rect, areas[i]) * 10 >= AreaOf(areas[i]) * 9) { hidden[i] = true; open--; }
+      }
+      return open > 0;
+    }, IntPtr.Zero);
+    return open == 0;
+  }
+
+  static string ImageOf(uint pid)
+  {
+    string known;
+    if (ImageCache.TryGetValue(pid, out known)) return known;
+    string found = null;
+    IntPtr handle = OpenProcess(0x1000, false, pid);
+    if (handle != IntPtr.Zero)
+    {
+      try
+      {
+        StringBuilder sb = new StringBuilder(1024);
+        int size = sb.Capacity;
+        if (QueryFullProcessImageName(handle, 0, sb, ref size))
+          found = sb.ToString().ToLowerInvariant().Replace(Slash, '#').Replace('/', '#');
+      }
+      finally { CloseHandle(handle); }
+    }
+    ImageCache[pid] = found;
+    return found;
+  }
+
+  static bool Ignored(string image)
+  {
+    foreach (string rule in MicRules)
+    {
+      if (rule.StartsWith("*", StringComparison.Ordinal)) { if (image.EndsWith(rule.Substring(1), StringComparison.Ordinal)) return true; }
+      else if (image.StartsWith(rule, StringComparison.Ordinal)) return true;
+    }
+    return false;
+  }
+
+  static void Drop(object com) { if (com != null) { try { Marshal.ReleaseComObject(com); } catch (Exception) { } } }
+
+  static bool SomeoneRecording()
+  {
+    MicChecks++;
+    if (MicChecks % 60 == 0 || ImageCache.Count > 256) ImageCache.Clear();
+    if (Endpoints == null)
+      Endpoints = (IJpEndpoints)Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")));
+    IJpEndpointList list;
+    if (Endpoints.EnumAudioEndpoints(1, 1, out list) != 0 || list == null) return false;
+    try
+    {
+      int count;
+      list.GetCount(out count);
+      for (int i = 0; i < count; i++)
+      {
+        IJpEndpoint device;
+        if (list.Item(i, out device) != 0 || device == null) continue;
+        try { if (EndpointInUse(device)) return true; }
+        finally { Drop(device); }
+      }
+    }
+    finally { Drop(list); }
+    return false;
+  }
+
+  static bool EndpointInUse(IJpEndpoint device)
+  {
+    Guid iid = typeof(IJpSessions).GUID;
+    object made;
+    if (device.Activate(ref iid, 23, IntPtr.Zero, out made) != 0 || made == null) return false;
+    IJpSessions manager = (IJpSessions)made;
+    IJpSessionList sessions = null;
+    try
+    {
+      if (manager.GetSessionEnumerator(out sessions) != 0 || sessions == null) return false;
+      int count;
+      sessions.GetCount(out count);
+      for (int i = 0; i < count; i++)
+      {
+        IJpSession one;
+        if (sessions.GetSession(i, out one) != 0 || one == null) continue;
+        try
+        {
+          int state;
+          if (one.GetState(out state) != 0 || state != 1) continue;
+          uint pid;
+          one.GetProcessId(out pid);
+          if (pid == 0 || pid == OwnPid) continue;
+          string image = ImageOf(pid);
+          if (image != null && !Ignored(image)) return true;
+        }
+        finally { Drop(one); }
+      }
+    }
+    finally { Drop(sessions); Drop(manager); }
+    return false;
+  }
+
+  static IntPtr HandleFrom(string text)
+  {
+    ulong value;
+    if (!ulong.TryParse((text ?? "").Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out value)) return IntPtr.Zero;
+    return new IntPtr((long)value);
+  }
+
+  static IntPtr IconsHost()
+  {
+    IntPtr host = IntPtr.Zero;
+    EnumWindows(delegate (IntPtr hwnd, IntPtr d)
+    {
+      if (FindWindowEx(hwnd, IntPtr.Zero, "SHELLDLL_DefView", null) == IntPtr.Zero) return true;
+      host = hwnd;
+      return false;
+    }, IntPtr.Zero);
+    return host;
+  }
+
+  static string Attach(string id, string arg)
+  {
+    try
+    {
+      IntPtr win = HandleFrom(arg);
+      if (win == IntPtr.Zero || !IsWindow(win)) return Json("ev", "attach", "id", id, "ok", false, "error", "no_window");
+      IntPtr progman = FindWindow("Progman", null);
+      if (progman == IntPtr.Zero) return Json("ev", "attach", "id", id, "ok", false, "error", "no_progman");
+      IntPtr unused;
+      // Ask Progman to create the wallpaper WorkerW (message 0x052C, wParam 13, lParam 1).
+      SendMessageTimeout(progman, SpawnWorker, (IntPtr)13, (IntPtr)1, 0, 1000, out unused);
+
+      long style = ReadLong(win, StyleSlot).ToInt64() & ~FrameBits;
+      bool raisedDesktop = (ReadLong(progman, ExStyleSlot).ToInt64() & NoRedirectBit) != 0;
+      IntPtr innerWorker = raisedDesktop ? FindWindowEx(progman, IntPtr.Zero, "WorkerW", null) : IntPtr.Zero;
+      IntPtr parent;
+      string mode;
+      if (innerWorker != IntPtr.Zero)
+      {
+        mode = "raised";
+        parent = progman;
+        WriteLong(win, StyleSlot, (IntPtr)(style | ChildBit));
+        long extra = ReadLong(win, ExStyleSlot).ToInt64();
+        if ((extra & LayeredBit) == 0)
+        {
+          WriteLong(win, ExStyleSlot, (IntPtr)(extra | LayeredBit));
+          SetLayeredWindowAttributes(win, 0, 255, 2);
+        }
+        SetParent(win, parent);
+        IntPtr icons = FindWindowEx(progman, IntPtr.Zero, "SHELLDLL_DefView", null);
+        if (icons != IntPtr.Zero) SetWindowPos(win, icons, 0, 0, 0, 0, KEEP_PLACE);
+        SetWindowPos(innerWorker, new IntPtr(1), 0, 0, 0, 0, KEEP_PLACE);
+      }
+      else
+      {
+        mode = "classic";
+        IntPtr host = IconsHost();
+        parent = host != IntPtr.Zero ? FindWindowEx(IntPtr.Zero, host, "WorkerW", null) : IntPtr.Zero;
+        if (parent == IntPtr.Zero) parent = progman;
+        WriteLong(win, StyleSlot, (IntPtr)style);
+        SetParent(win, parent);
+      }
+      WallpaperParent = parent;
+      string inset = Stretch(win, parent);
+      bool ok = GetAncestor(win, 1) == parent;
+      if (!ok) return Json("ev", "attach", "id", id, "ok", false, "mode", mode, "inset", inset, "parent", parent.ToInt64(), "error", "set_parent_failed");
+      return Json("ev", "attach", "id", id, "ok", true, "mode", mode, "inset", inset, "parent", parent.ToInt64());
+    }
+    catch (Exception e)
+    {
+      return Json("ev", "attach", "id", id, "ok", false, "error", e.Message);
+    }
+  }
+
+  // Cover the whole virtual screen inside the parent; grow once by any edge the client misses.
+  static string Stretch(IntPtr win, IntPtr parent)
+  {
+    // SM_XVIRTUALSCREEN .. SM_CYVIRTUALSCREEN are 76 .. 79.
+    int[] v = new int[4];
+    for (int k = 0; k < 4; k++) v[k] = GetSystemMetrics(76 + k);
+    int vx = v[0], vy = v[1], vw = v[2], vh = v[3];
+    Spot origin = new Spot();
+    origin.X = vx; origin.Y = vy;
+    ScreenToClient(parent, ref origin);
+    SetWindowPos(win, IntPtr.Zero, origin.X, origin.Y, vw, vh, MOVE_ONLY | 0x0020);
+    Box client;
+    GetClientRect(win, out client);
+    Spot corner = new Spot();
+    ClientToScreen(win, ref corner);
+    int left = Math.Max(0, corner.X - vx);
+    int top = Math.Max(0, corner.Y - vy);
+    int right = Math.Max(0, (vx + vw) - (corner.X + client.Right));
+    int bottom = Math.Max(0, (vy + vh) - (corner.Y + client.Bottom));
+    if (left + top + right + bottom == 0) return "";
+    SetWindowPos(win, IntPtr.Zero, origin.X - left, origin.Y - top, vw + left + right, vh + top + bottom, MOVE_ONLY);
+    return left + "," + top + "," + right + "," + bottom;
+  }
+
+  static string Place(string id, string arg)
+  {
+    IntPtr win = HandleFrom(arg);
+    if (win == IntPtr.Zero || !IsWindow(win)) return Json("ev", "place", "id", id, "ok", false, "error", "no_window");
+    Stretch(win, GetAncestor(win, 1));
+    return Json("ev", "place", "id", id, "ok", true);
+  }
+
+  static void Repaint()
+  {
+    if (WallpaperParent != IntPtr.Zero && IsWindow(WallpaperParent))
+      RedrawWindow(WallpaperParent, IntPtr.Zero, IntPtr.Zero, 0x0001 | 0x0004 | 0x0080 | 0x0100);
+  }
+
+  static string Text(string s)
+  {
+    StringBuilder sb = new StringBuilder();
+    sb.Append(Quote);
+    foreach (char c in s ?? "")
+    {
+      if (c == Quote || c == Slash) { sb.Append(Slash); sb.Append(c); }
+      else if (c < ' ') sb.Append(' ');
+      else sb.Append(c);
+    }
+    sb.Append(Quote);
+    return sb.ToString();
+  }
+
+  static string Json(params object[] pairs)
+  {
+    StringBuilder sb = new StringBuilder("{");
+    for (int i = 0; i + 1 < pairs.Length; i += 2)
+    {
+      if (i > 0) sb.Append(',');
+      sb.Append(Text((string)pairs[i])).Append(':');
+      object v = pairs[i + 1];
+      if (v is bool) sb.Append((bool)v ? "true" : "false");
+      else if (v is int || v is long) sb.Append(Convert.ToString(v, CultureInfo.InvariantCulture));
+      else sb.Append(Text(Convert.ToString(v, CultureInfo.InvariantCulture)));
+    }
+    return sb.Append('}').ToString();
+  }
+
+  static void Emit(string line) { lock (Gate) { Output.WriteLine(line); } }
+}
+'@
+Add-Type -Language CSharp -TypeDefinition $helperCode
+[JarvisPresenceHelper]::Run($ParentPid)
+`;
+
+/** Electron's native window handle (a little-endian byte buffer) as decimal text for the helper. */
+function hwndToString(handle) {
+  if (!Buffer.isBuffer(handle)) return String(handle || '0');
+  const size = handle.length;
+  if (size < 4) return '0';
+  return size < 8 ? handle.readUInt32LE(0).toString() : handle.readBigUInt64LE(0).toString();
+}
+
+/** Mic-ignore rules as the helper wants them: one line, `|` separated, lower case, capped. */
+function tidyRules(input) {
+  const kept = [];
+  for (const raw of Array.isArray(input) ? input : []) {
+    if (kept.length === MIC_RULES_MAX) break;
+    const one = (raw === null || raw === undefined ? '' : String(raw)).replace(/[|\r\n]/g, '').trim().toLowerCase();
+    if (one !== '') kept.push(one);
+  }
+  return kept;
+}
+
+const lastLines = (text, count) => String(text).split(/\r?\n/).map((s) => s.trim()).filter((s) => s !== '').slice(-count);
+const refusal = (error) => (error === undefined ? { ok: false } : { ok: false, error });
+const calm = () => ({ fullscreen: false, covered: false, mic: false });
+const later = (fn, ms) => { const t = setTimeout(fn, ms); if (typeof t.unref === 'function') t.unref(); return t; };
+
+class PresenceNative extends EventEmitter {
+  /** Whether the helper can run here. A static read at call time, so tests can replace it. */
   static supported() {
     return process.platform === 'win32';
   }
 
-  /** `who` = koi naam ('overlay', 'wallpaper'). Helper chalu ho jata hai. */
+  constructor({ dir } = {}) {
+    super();
+    Object.assign(this, {
+      users: new Set(),
+      pending: new Map(),
+      screen: calm(),
+      micIgnore: [],
+      nextId: 1,
+      restarts: 0,
+      startedAt: 0,
+      child: null,
+      readyPromise: null,
+      dir,
+    });
+    this._boot = null; // { ok, fail } of the start that is waiting for "ready"
+    this._errText = '';
+  }
+
+  /** A user (for example 'overlay' or 'wallpaper') needs the helper. Resolves true once it is ready. */
   acquire(who) {
     if (!PresenceNative.supported()) return Promise.resolve(false);
-    this.users.add(who);
-    return this._ensure().then(() => true, () => false);
+    this.users.add(String(who));
+    return this._start().then(() => true, () => false);
   }
 
+  /** That user is done; the last one out stops the helper. */
   release(who) {
-    this.users.delete(who);
-    if (this.users.size === 0) this.stop();
+    this.users.delete(String(who));
+    if (!this.users.size) this.stop();
   }
 
-  /** Wallpaper window ko icons ke peeche lagao. hwnd = getNativeWindowHandle() ka Buffer. */
-  async attach(hwndBuffer) {
-    await this._ensure();
-    return this._request('attach', hwndToString(hwndBuffer));
+  attach(hwndBuffer) {
+    if (!PresenceNative.supported()) return Promise.resolve(refusal('unsupported'));
+    return this._start().then(
+      () => this._request('attach', hwndToString(hwndBuffer)),
+      (err) => refusal((err && err.message) || 'helper_down'),
+    );
   }
 
-  /** Display badla: dobara primary screen par bichhao. */
-  async place(hwndBuffer) {
-    if (!this.child) return { ok: false };
-    return this._request('place', hwndToString(hwndBuffer));
+  place(hwndBuffer) {
+    return this.child ? this._request('place', hwndToString(hwndBuffer)) : Promise.resolve(refusal());
   }
 
-  /** Window hatne ke baad (purana Windows) desktop dobara rangwao. */
-  async refresh() {
-    if (!this.child) return { ok: false };
-    return this._request('refresh', '');
+  refresh() {
+    return this.child ? this._request('refresh') : Promise.resolve(refusal());
   }
 
+  /** Ask for a status line now, changed or not. */
   probe() {
     this._write('probe');
   }
 
-  /** Mic ki jaanch mein apni exe na gino. Helper dobara uthe to bhi yehi fehrist (ready par). */
   setMicIgnore(list) {
-    this.micIgnore = (Array.isArray(list) ? list : [])
-      .map((item) => String(item || '').replace(/[|\r\n]/g, '').trim().toLowerCase())
-      .filter(Boolean)
-      .slice(0, 32);
-    this._write(`mic-ignore ${this.micIgnore.join('|')}`);
+    this.micIgnore = tidyRules(list);
+    this._write(this._micLine());
   }
 
   stop() {
-    const child = this.child;
+    const proc = this.child;
+    const boot = this._boot;
     this.child = null;
     this.readyPromise = null;
-    this.screen = { fullscreen: false, covered: false, mic: false };
-    for (const [, entry] of this.pending) entry.resolve({ ok: false, error: 'stopped' });
-    this.pending.clear();
-    if (!child) return;
-    try { child.stdin.write('quit\n'); } catch { /* ja chuka */ }
-    setTimeout(() => { try { child.kill(); } catch { /* ja chuka */ } }, 800).unref?.();
+    this._boot = null;
+    this.screen = calm();
+    this._answerAll('stopped');
+    if (boot) boot.fail(new Error('presence helper stopped'));
+    if (!proc) return;
+    try { proc.stdin.write('quit\n'); } catch { /* it may be gone already */ }
+    later(() => { try { proc.kill(); } catch { /* gone */ } }, KILL_AFTER_QUIT_MS);
   }
 
-  // ── Andar ka kaam ─────────────────────────────────────────────────────────
+  // ---- the helper process ---------------------------------------------------------------------
 
-  _ensure() {
+  _micLine() {
+    return 'mic-ignore ' + this.micIgnore.join('|');
+  }
+
+  _start() {
     if (this.readyPromise) return this.readyPromise;
-    this.readyPromise = new Promise((resolve, reject) => {
-      let scriptPath;
-      try {
-        fs.mkdirSync(this.dir, { recursive: true });
-        scriptPath = path.join(this.dir, 'presence-helper.ps1');
-        fs.writeFileSync(scriptPath, PRESENCE_HELPER_PS1, 'utf8');
-      } catch (err) {
-        reject(err);
-        return;
-      }
-      let child;
-      try {
-        child = spawn('powershell.exe', [
-          '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
-          '-File', scriptPath, '-ParentPid', String(process.pid),
-        ], { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
-      } catch (err) {
-        reject(err);
-        return;
-      }
-      this.child = child;
-      this.startedAt = Date.now();
-      const timer = setTimeout(() => reject(new Error('presence helper did not start')), READY_TIMEOUT_MS);
-      let buffer = '';
-      child.stdout.setEncoding('utf8');
-      child.stdout.on('data', (chunk) => {
-        buffer += chunk;
-        const lines = buffer.split(/\r?\n/);
-        buffer = lines.pop() || '';
-        for (const raw of lines) {
-          const line = raw.replace(/^﻿/, '').trim();
-          if (!line) continue;
-          let msg;
-          try { msg = JSON.parse(line); } catch { continue; }
-          if (msg.ev === 'ready') {
-            clearTimeout(timer);
-            if (this.micIgnore.length) this._write(`mic-ignore ${this.micIgnore.join('|')}`);
-            resolve();
-            continue;
-          }
-          this._onMessage(msg);
-        }
-      });
-      let stderr = '';
-      child.stderr.setEncoding('utf8');
-      child.stderr.on('data', (chunk) => { stderr = (stderr + chunk).slice(-2000); });
-      child.stdin.on('error', () => { /* process ja chuka — exit sambhalta hai */ });
-      child.on('error', () => { /* exit sambhalta hai */ });
-      child.once('exit', (code) => {
-        clearTimeout(timer);
-        if (this.child !== child) return;
-        this.child = null;
-        this.readyPromise = null;
-        for (const [, entry] of this.pending) entry.resolve({ ok: false, error: 'helper_exit' });
-        this.pending.clear();
-        this.screen = { fullscreen: false, covered: false, mic: false };
-        if (stderr.trim()) console.warn('[Presence] helper stderr:', stderr.trim().split(/\r?\n/).slice(-3).join(' | '));
-        reject(new Error(`presence helper exited (${code})`));
-        this.emit('exit');
-        // Koi abhi bhi chahta hai to dobara — magar loop nahi.
-        if (this.users.size === 0) return;
-        if (Date.now() - this.startedAt > 10 * 60 * 1000) this.restarts = 0;
-        if (this.restarts >= MAX_RESTARTS) {
-          console.warn('[Presence] helper keeps stopping — not starting it again.');
-          return;
-        }
-        this.restarts += 1;
-        setTimeout(() => { if (this.users.size > 0) this._ensure().catch(() => {}); }, 3000 * this.restarts).unref?.();
-      });
+    let boot = null;
+    const started = new Promise((resolve, reject) => {
+      let settled = false;
+      const finish = (fn, value) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(boot.deadline);
+        if (this._boot === boot) this._boot = null;
+        fn(value);
+      };
+      boot = { ok: () => finish(resolve, true), fail: (err) => finish(reject, err), deadline: null };
     });
-    // Rejection ko yahan pakar lo — bulane wala apna .catch lagata hai.
-    this.readyPromise.catch(() => { this.readyPromise = null; });
-    return this.readyPromise;
+    this.readyPromise = started;
+    this._boot = boot;
+    // A start that failed is forgotten, so the next acquire tries again.
+    started.catch(() => { if (this.readyPromise === started) this.readyPromise = null; });
+
+    let proc;
+    try {
+      fs.mkdirSync(this.dir, { recursive: true });
+      const scriptPath = path.join(this.dir, 'presence-helper.ps1');
+      fs.writeFileSync(scriptPath, PRESENCE_HELPER_PS1, 'utf8');
+      const argv = ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', scriptPath];
+      argv.push('-ParentPid', String(process.pid));
+      proc = childProcess.spawn('powershell.exe', argv, { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+    } catch (err) {
+      boot.fail(err);
+      return started;
+    }
+    this.child = proc;
+    this._errText = '';
+    this._listen(proc, boot);
+    boot.deadline = later(() => {
+      boot.fail(new Error('presence helper did not start'));
+      if (this.child === proc) { try { proc.kill(); } catch { /* gone */ } }
+    }, READY_TIMEOUT_MS);
+    return started;
   }
 
-  _onMessage(msg) {
-    if (msg.ev === 'screen') {
-      const next = { fullscreen: Boolean(msg.fullscreen), covered: Boolean(msg.covered), mic: Boolean(msg.mic) };
-      this.screen = next;
-      this.emit('screen', next);
+  _listen(proc, boot) {
+    let partial = '';
+    const out = proc.stdout;
+    if (out) {
+      if (typeof out.setEncoding === 'function') out.setEncoding('utf8');
+      out.on('data', (piece) => {
+        const parts = (partial + piece).split('\n');
+        partial = parts.pop();
+        parts.forEach((line) => this._heard(proc, line, boot));
+      });
+    }
+    if (proc.stderr) {
+      proc.stderr.on('data', (piece) => { this._errText = (this._errText + piece).slice(-STDERR_KEEP); });
+    }
+    if (proc.stdin && typeof proc.stdin.on === 'function') proc.stdin.on('error', () => {});
+    proc.on('error', () => {});
+    proc.on('exit', (code) => this._ended(proc, code, boot));
+  }
+
+  _heard(proc, line, boot) {
+    if (proc !== this.child) return;
+    const text = String(line).replace(/^\uFEFF/, '').trim();
+    if (text[0] !== '{') return;
+    let note = null;
+    try { note = JSON.parse(text); } catch { return; }
+    if (!note || typeof note !== 'object') return;
+    switch (note.ev) {
+      case 'ready':
+        this.startedAt = Date.now();
+        boot.ok();
+        if (this.micIgnore.length > 0) this._write(this._micLine());
+        return;
+      case 'screen':
+        this.screen = { fullscreen: !!note.fullscreen, covered: !!note.covered, mic: !!note.mic };
+        this.emit('screen', { ...this.screen });
+        return;
+      case 'error':
+        console.warn('[Presence] helper:', note.message);
+        return;
+      default: {
+        const entry = typeof note.id === 'string' ? this.pending.get(note.id) : undefined;
+        if (!entry) return;
+        this.pending.delete(note.id);
+        clearTimeout(entry.timer);
+        entry.resolve(note);
+      }
+    }
+  }
+
+  _ended(proc, code, boot) {
+    if (proc !== this.child) return;
+    this.child = null;
+    this.readyPromise = null;
+    this.screen = calm();
+    this._answerAll('helper_exit');
+    const errLines = lastLines(this._errText, 3);
+    if (errLines.length) console.warn('[Presence] helper stderr: ' + errLines.join(' | '));
+    boot.fail(new Error('presence helper exited (' + code + ')'));
+    this.emit('exit', code);
+    if (this.users.size) this._planRestart();
+  }
+
+  _planRestart() {
+    const ranLong = this.startedAt > 0 && Date.now() - this.startedAt > LONG_RUN_MS;
+    if (ranLong) this.restarts = 0;
+    if (this.restarts >= MAX_RESTARTS) {
+      console.warn('[Presence] helper keeps stopping — not starting it again.');
+      this.stop();
       return;
     }
-    if (msg.ev === 'error') {
-      console.warn('[Presence] helper:', msg.message);
-      return;
-    }
-    if (msg.id && this.pending.has(msg.id)) {
-      const entry = this.pending.get(msg.id);
-      this.pending.delete(msg.id);
+    this.restarts++;
+    later(() => {
+      if (this.users.size && !this.child) this._start().catch(() => {});
+    }, this.restarts * RESTART_STEP_MS);
+  }
+
+  /** Send `<cmd> <id> [arg]` and wait for the line carrying that id. */
+  _request(cmd, arg) {
+    const id = 'r' + this.nextId++;
+    const line = [cmd, id].concat(arg === undefined || arg === null || arg === '' ? [] : [arg]).join(' ');
+    return new Promise((resolve) => {
+      const entry = {
+        resolve,
+        timer: later(() => {
+          if (this.pending.get(id) !== entry) return;
+          this.pending.delete(id);
+          resolve(refusal('timeout'));
+        }, REPLY_TIMEOUT_MS),
+      };
+      this.pending.set(id, entry);
+      if (this._write(line)) return;
       clearTimeout(entry.timer);
-      entry.resolve(msg);
-    }
+      this.pending.delete(id);
+      resolve(refusal('helper_down'));
+    });
   }
 
   _write(line) {
-    const child = this.child;
-    if (!child || !child.stdin || !child.stdin.writable) return false;
-    try { child.stdin.write(line + '\n'); return true; } catch { return false; }
+    const pipe = this.child && this.child.stdin;
+    if (!pipe || pipe.writable === false) return false;
+    try {
+      pipe.write(line + '\n');
+    } catch {
+      return false;
+    }
+    return true;
   }
 
-  _request(cmd, arg) {
-    const id = `r${this.nextId++}`;
-    return new Promise((resolve) => {
-      const timer = setTimeout(() => {
-        this.pending.delete(id);
-        resolve({ ok: false, error: 'timeout' });
-      }, REPLY_TIMEOUT_MS);
-      this.pending.set(id, { resolve, timer });
-      if (!this._write(arg ? `${cmd} ${id} ${arg}` : `${cmd} ${id}`)) {
-        clearTimeout(timer);
-        this.pending.delete(id);
-        resolve({ ok: false, error: 'helper_down' });
-      }
+  _answerAll(error) {
+    const all = Array.from(this.pending.values());
+    this.pending.clear();
+    all.forEach((entry) => {
+      clearTimeout(entry.timer);
+      entry.resolve(refusal(error));
     });
   }
-}
-
-/** getNativeWindowHandle() ka Buffer → HWND ka adad (string). */
-function hwndToString(buffer) {
-  if (!Buffer.isBuffer(buffer)) return String(buffer || '0');
-  if (buffer.length >= 8) return buffer.readBigUInt64LE(0).toString();
-  return String(buffer.readUInt32LE(0));
 }
 
 module.exports = { PresenceNative, PRESENCE_HELPER_PS1, hwndToString };

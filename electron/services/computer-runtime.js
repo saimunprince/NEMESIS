@@ -1,101 +1,64 @@
-// ═══════════════════════════════════════════════════════════════
-//  Jarvis Computer runtime — screen ke HUD ka Python
+'use strict';
+// Written from docs/cleanroom/services-b.md (clean-room, 24 Dec 2026).
 //
-//  Screen ka glow + HUD (jarvis-computer/overlay_hud.py, computer-overlay.js)
-//  is venv ke Python par chalta hai. Engines ke process tree maarna
-//  (killProcessTree) bhi yahin hai.
-//
-//  Packaged app:  resources/computer-runtime/venv   (tools/setup-runtimes.js)
-//  Dev machine:   wahi folder repo ke andar (pnpm engines:setup), ya
-//                 JARVIS_COMPUTER_PYTHON.
-//
-//  venv bundled CPython (python-runtime/) par bana hai. Us ka pyvenv.cfg
-//  `home` absolute path hai — pehli dafa chalne par python-runtime.js usay
-//  theek karta hai.
-// ═══════════════════════════════════════════════════════════════
+// Where the Python and the script of the on-screen HUD live, and one helper that ends an engine
+// together with every process it started (a venv python.exe on Windows is only a launcher for
+// the real interpreter, so killing the spawned pid alone would leave the real one running).
 
-const fs = require('fs');
-const path = require('path');
-const { venvLaunch } = require('./python-runtime');
+const { existsSync } = require('fs');
+const { join } = require('path');
+const pyRuntime = require('./python-runtime');
 
-const isWindows = process.platform === 'win32';
-const REPO_ROOT = path.join(__dirname, '..', '..');
+const IS_WIN = process.platform === 'win32';
+const PROJECT = join(__dirname, '..', '..');
 
-function candidates(list) {
-    for (const p of list) {
-        try {
-            if (p && fs.existsSync(p)) return p;
-        } catch { /* agla */ }
-    }
-    return null;
+/** First of `<resources>/<rel>` (packaged app) and `<project>/<rel>` that exists, else null. */
+function locate(...rel) {
+  const homes = process.resourcesPath ? [process.resourcesPath, PROJECT] : [PROJECT];
+  for (const home of homes) {
+    const where = join(home, ...rel);
+    if (existsSync(where)) return where;
+  }
+  return null;
 }
 
-/** Bundled computer-runtime ka root (ya null). */
-function findComputerRuntimeRoot() {
-    return candidates([
-        process.resourcesPath ? path.join(process.resourcesPath, 'computer-runtime') : null,
-        path.join(REPO_ROOT, 'computer-runtime'),
-    ]);
-}
-
-/**
- * HUD ka Python KAISE chalana hai (python-runtime.js venvLaunch):
- * { python, env, mode, problem } — `python` null = nahi mila.
- * Spawn hamesha `pythonSpawnEnv(baseEnv, launch)` ke environment ke saath.
- */
 function resolveLaunch() {
-    const override = process.env.JARVIS_COMPUTER_PYTHON;
-    if (override && fs.existsSync(override)) {
-        return { python: override, env: {}, mode: 'override', problem: null };
-    }
-    const root = findComputerRuntimeRoot();
-    const bundled = root ? venvLaunch(root, 'Computer Runtime') : null;
-    if (bundled && bundled.python) return bundled;
-    return { python: null, env: {}, mode: null, problem: bundled ? bundled.problem : 'computer-runtime folder not found' };
+  const pinned = process.env.JARVIS_COMPUTER_PYTHON;
+  if (pinned && existsSync(pinned)) return { mode: 'override', python: pinned, env: {}, problem: null };
+
+  const runtimeDir = locate('computer-runtime');
+  const viaVenv = runtimeDir ? pyRuntime.venvLaunch(runtimeDir, 'Computer Runtime') : null;
+  if (viaVenv && viaVenv.python) return viaVenv;
+  const problem = (viaVenv && viaVenv.problem) || 'computer-runtime folder not found';
+  return { mode: null, python: null, env: {}, problem };
 }
 
-/** overlay_hud.py — packaged mein resources ke andar, dev mein repo mein. */
-function resolveOverlayScript() {
-    return candidates([
-        process.resourcesPath ? path.join(process.resourcesPath, 'jarvis-computer', 'overlay_hud.py') : null,
-        path.join(REPO_ROOT, 'jarvis-computer', 'overlay_hud.py'),
-    ]);
-}
+const resolveOverlayScript = () => locate('jarvis-computer', 'overlay_hud.py');
 
 /**
- * Poora process TREE maaro — sirf wo pid nahi jo hum ne spawn kiya.
- *
- * Ye ehtiyat nahi, zaroorat hai: `venv\Scripts\python.exe` (uv trampoline)
- * KHUD interpreter nahi hai — wo `python-runtime\python\python.exe` ko CHILD
- * bana kar chalata hai. Yani har engine/overlay do PID hota hai, aur Node ka
- * `child.kill()` sirf UPAR wale (trampoline) ko maarta hai. Asli Python —
- * jis ke paas mouse, keyboard aur agent hai — zinda bach jata aur app band
- * hone ke baad bhi background mein chalta rehta.
- *
- * `sync: true` sirf app ke band hone ke raaste par: wahan async kill kabhi
- * chalta hi nahi, app pehle nikal jati hai.
+ * End `pid` and everything it started. Pass `{ sync: true }` on the quit path, where async work
+ * never gets to run. True when the kill was sent; false when there was nothing to do or it threw
+ * (the process is then usually gone already).
  */
 function killProcessTree(pid, { sync = false } = {}) {
-    if (!pid) return false;
-    try {
-        if (isWindows) {
-            const { execFileSync, spawn } = require('child_process');
-            const args = ['/PID', String(pid), '/T', '/F'];
-            if (sync) execFileSync('taskkill', args, { stdio: 'ignore', timeout: 5000, windowsHide: true });
-            else spawn('taskkill', args, { stdio: 'ignore', windowsHide: true }).on('error', () => { /* ja chuka */ });
-        } else {
-            // POSIX: the engines are not group leaders, so the family is read from the process
-            // table and every member is killed (process-tree.js).
-            if (!require('./process-tree').killTreePosix(pid)) return false;
-        }
-        return true;
-    } catch {
-        return false;   // pehle hi mar chuka — yehi aam soorat hai
+  if (!pid) return false;
+  try {
+    if (!IS_WIN) {
+      const ok = require('./process-tree').killTreePosix(pid);
+      return ok !== false;
     }
+    const childProcess = require('child_process');
+    const taskkillArgs = ['/PID', `${pid}`, '/T', '/F'];
+    const quiet = { stdio: 'ignore', windowsHide: true };
+    if (sync) {
+      childProcess.execFileSync('taskkill', taskkillArgs, { ...quiet, timeout: 5000 });
+      return true;
+    }
+    childProcess.spawn('taskkill', taskkillArgs, quiet).on('error', () => {});
+    return true;
+  } catch {
+    return false;
+  }
 }
 
-module.exports = {
-    resolveLaunch,
-    resolveOverlayScript,
-    killProcessTree,
-};
+module.exports = { killProcessTree, resolveOverlayScript, resolveLaunch };
