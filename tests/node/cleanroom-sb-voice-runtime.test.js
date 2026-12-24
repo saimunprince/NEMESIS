@@ -51,7 +51,7 @@ test('describeRuntime explains a missing Python with the way to fix it', () => {
     if (d.python) return; // this machine has a voice runtime: nothing to explain
     assert.equal(d.ok, false);
     const line = d.missing[0];
-    assert.match(line, /^Python \(voice-runtime\): .+\. Run `npm run build:voice-runtime`, or set JARVIS_VOICE_PYTHON\. In dev these were also checked: /);
+    assert.match(line, /^Python \(voice-runtime\): .+\. Run `npm run engines:setup`, or set JARVIS_VOICE_PYTHON\. In dev these were also checked: /);
   });
 });
 
@@ -76,4 +76,26 @@ test('readShippedBytecode: only a complete marker for this very Python', () => {
   assert.equal(vr.readShippedBytecode(make(good, null)), null);
   assert.equal(vr.readShippedBytecode(make(good, 'version = 3.11.9\n')), null, 'another Python version');
   assert.equal(vr.readShippedBytecode(make(good, 'home = x\n  version = 3.12.1\n')), null, 'the line must start the row');
+});
+
+test('the fix the voice-runtime error names is a real npm script (owner finding 3)', () => {
+  const py = require('../../electron/services/python-runtime');
+  const realLaunch = py.venvLaunch;
+  const hadRes = Object.prototype.hasOwnProperty.call(process, 'resourcesPath');
+  const oldRes = process.resourcesPath;
+  py.venvLaunch = () => ({ python: null, venvPython: null, problem: 'test: no venv' });
+  process.resourcesPath = root; // a shipped app with no runtime: no dev fallback
+  try {
+    withEnv('JARVIS_VOICE_PYTHON', undefined, () => {
+      const d = vr.describeRuntime();
+      if (d.python) return; // the platform layer refused the engine before the venv step
+      const named = /`npm run ([\w:-]+)`/.exec(d.missing[0]);
+      assert.ok(named, d.missing[0]);
+      const scripts = require('../../package.json').scripts;
+      assert.ok(Object.hasOwn(scripts, named[1]), `package.json has no script ${named[1]}`);
+    });
+  } finally {
+    py.venvLaunch = realLaunch;
+    if (hadRes) process.resourcesPath = oldRes; else delete process.resourcesPath;
+  }
 });

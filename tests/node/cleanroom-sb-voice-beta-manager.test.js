@@ -244,3 +244,27 @@ test('screen sharing stopped: a notice with the engine text or the default sente
   await quietly(() => mgr._onScreenShare({ message: 'The portal said no.' }));
   assert.equal(notices[1].body, 'The portal said no.');
 });
+
+test('engine HTTP uses the injected fetch when given; global fetch stays the default (owner finding 6)', async () => {
+  const calls = [];
+  const fetchImpl = async (url, init) => { calls.push({ url, init }); return { status: 200, text: async () => '{"ok":true}' }; };
+  const { mgr } = manager({ fetchImpl });
+  Object.assign(mgr, { child: {}, port: 4321, token: 'test-token' });
+  try {
+    const r = await mgr._request('GET', '/beta/health');
+    assert.deepEqual(r, { status: 200, data: { ok: true } });
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].url, 'http://127.0.0.1:4321/beta/health');
+    assert.equal(calls[0].init.method, 'GET');
+  } finally { mgr.child = null; }
+
+  const realFetch = global.fetch;
+  const seen = [];
+  global.fetch = async (url) => { seen.push(url); return { status: 204, text: async () => '' }; };
+  const { mgr: plain } = manager();
+  Object.assign(plain, { child: {}, port: 4322, token: 'test-token' });
+  try {
+    assert.deepEqual(await plain._request('POST', '/beta/hangup'), { status: 204, data: {} });
+    assert.deepEqual(seen, ['http://127.0.0.1:4322/beta/hangup']);
+  } finally { plain.child = null; global.fetch = realFetch; }
+});

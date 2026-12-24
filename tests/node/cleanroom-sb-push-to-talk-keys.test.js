@@ -93,3 +93,17 @@ test('xdgTrigger spells the portal form, or gives nothing for an unknown key', (
   assert.equal(xdgTrigger({ code: 'IntlRo' }), '');
   assert.equal(xdgTrigger(null), '');
 });
+
+test('every shortcut on the blocked list really answers blocked (owner finding 7)', () => {
+  const { BLOCKED_SHORTCUTS } = keys;
+  assert.ok(Array.isArray(BLOCKED_SHORTCUTS) && BLOCKED_SHORTCUTS.length > 0);
+  for (const id of BLOCKED_SHORTCUTS) {
+    const parts = id.split('+');
+    const r = validateShortcut({ code: parts.pop(), mods: parts });
+    assert.equal(r.code, 'blocked', id);
+  }
+  // Each kind of shortcut that used to be listed but never matched keeps its earlier answer.
+  assert.equal(validateShortcut({ code: 'Tab', mods: ['alt'] }).code, 'bad_key'); // key not in the table
+  assert.equal(validateShortcut({ code: 'Delete', mods: ['ctrl', 'alt'] }).code, 'bad_key');
+  assert.equal(validateShortcut({ code: 'KeyD', mods: ['win'] }).code, 'needs_two'); // letter with one modifier
+});

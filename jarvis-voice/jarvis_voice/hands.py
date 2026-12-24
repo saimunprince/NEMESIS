@@ -590,10 +590,17 @@ class Hands:
         left, top, wide, high = (int(_user32.GetSystemMetrics(n)) for n in (76, 77, 78, 79))
         return left, top, max(1, wide), max(1, high)
 
-    # ── keys held by the user, the window in front (Windows only) ────────────
+    # ── keys held by the user, the window in front ───────────────────────────
 
     def _held_modifiers(self, ours=()):
-        if self._desk is not None or not IS_WINDOWS:
+        if self._desk is not None:
+            # A desk that can read the physical key state offers held_modifiers(ours); the others cannot.
+            read = getattr(self._desk, "held_modifiers", None)
+            try:
+                return str(read(ours) or "") if callable(read) else ""
+            except Exception:  # noqa: BLE001 - an unreadable key state types as before
+                return ""
+        if not IS_WINDOWS:
             return ""
         mine = {side for code in ours for side in _SIDES_OF.get(code, (code,))}
         names = [label for label, pair in _HELD_SIDES
@@ -863,6 +870,7 @@ class Hands:
         """Keyable characters one by one (a short rest every few), anything else inserted as one run."""
         from jarvis_voice.linux_hands import keyable
 
+        self._modifier_guard()
         pos, typed = 0, 0
         end = len(text)
         while pos < end:
@@ -880,6 +888,9 @@ class Hands:
             typed += 1
             if typed % _DESK_BURST_CHARS == 0:
                 self._pause(_TYPE_GAP_SECS)
+                down = self._held_modifiers() if self.style.modifier_guard and pos < end else ""
+                if down:
+                    raise TypingCut(f"{down} went down on the keyboard while typing", pos, end)
 
     @staticmethod
     def _records_for(ch):

@@ -75,6 +75,7 @@ INTERRUPT_WAIT_SECS = 5.0       # emergency-stop.js counts on this bound for the
 NO_OUTPUT_SECS = 90.0           # nothing at all from the CLI this long after a line = no answer
 GIVE_UP_WAIT_SECS = 8.0         # how long a give-up waits for the stuck CLI to stop
 CUE_READY_WAIT_SECS = 15.0      # a cue waits this long for the process to be ready
+SEND_RETRY_SECS = 0.5           # a failed send is tried once more after this rest
 HOLD_LINE_SECS = 4.0            # silent this long after their line = one short hold line
 HOLD_LINE_GAP_SECS = 25.0       # never two hold lines closer than this
 PROGRESS_SECS = 20.0            # silent work this long = a progress line
@@ -846,7 +847,27 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
         try:
             await client.query(text)
         except Exception as exc:
-            await self._send_failed(exc)
+            if not await self._send_again(client, text, exc):
+                await self._send_failed(exc)
+                return False
+        return True
+
+    async def _send_again(self, client: Any, text: str, exc: BaseException) -> bool:
+        """One more try after a failed send, unless the emergency stop holds or the turn has ended."""
+        from jarvis_voice import hands
+
+        def gone() -> bool:
+            return self._closed or hands.stop_latched() or self._client is None or not self._working
+
+        if gone():
+            return False
+        logger.warning(f"brain: the line did not go ({type(exc).__name__}) — trying once more")
+        await asyncio.sleep(_this.SEND_RETRY_SECS)
+        if gone():
+            return False
+        try:
+            await client.query(text)
+        except Exception:  # noqa: BLE001 - the first error is the one reported
             return False
         return True
 

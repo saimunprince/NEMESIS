@@ -58,14 +58,11 @@ const MOD_ORDER = ['ctrl', 'alt', 'shift', 'win'];
 const MOD_BIT = { alt: 1, ctrl: 2, shift: 4, win: 8 };
 const modLabel = (m) => m[0].toUpperCase() + m.slice(1);
 
-// Shortcuts Windows itself owns (written as normalised modifiers + code).
-const RESERVED = new Set([
-  ...['KeyD', 'KeyE', 'KeyL', 'KeyR'].map((k) => `win+${k}`),
-  'ctrl+alt+Delete',
-  'alt+Tab',
-  'ctrl+F4',
-  'alt+F4',
-]);
+// Shortcuts Windows itself owns (written as normalised modifiers + code). Only ones the earlier rules
+// let through are listed: Tab and Delete are not in the key table, and a letter with only Win is
+// already refused as needs_two, so listing them here would never be reached.
+const BLOCKED_SHORTCUTS = Object.freeze(['ctrl+F4', 'alt+F4']);
+const RESERVED = new Set(BLOCKED_SHORTCUTS);
 
 // Lower-case, drop unknown names and repeats, and sort into MOD_ORDER.
 function cleanMods(mods) {
@@ -154,6 +151,7 @@ function xdgTrigger(shortcut) {
 module.exports = {
   MESSAGES,
   KEYS,
+  BLOCKED_SHORTCUTS,
   validateShortcut,
   sameShortcut,
   xdgTrigger,
