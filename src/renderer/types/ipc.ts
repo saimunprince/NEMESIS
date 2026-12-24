@@ -1069,7 +1069,7 @@ export type LegalDoc = 'privacy' | 'terms' | 'eula';
 
 export interface DataEraseInfo {
   ok: true;
-  targets: { kind: 'dir' | 'contents' | 'harness-reminders'; path: string }[];
+  targets: { kind: 'dir' | 'contents' | 'harness-reminders' | 'file' | 'data-entries'; path: string }[];
   token: string;
   lastErase: { at: number; left: string[] } | null;
 }

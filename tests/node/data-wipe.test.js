@@ -97,6 +97,110 @@ test('a harness file that is not the harness shape is left alone', (t) => {
   assert.equal(fs.readFileSync(file, 'utf8'), '[1,2,3]');
 });
 
+// ── BL-05: the leftovers the first version missed ──
+
+test('BL-05: the old "axe" profile and a renamed leftover of it are erased; other apps are not', (t) => {
+  const { dirs } = sandbox(t);
+  const put = (p) => { fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, 'x'); };
+  put(path.join(dirs.appDataDir, 'axe', 'secret_key.json'));
+  put(path.join(dirs.appDataDir, 'axe.migrated-20261201', 'chats.json'));
+  put(path.join(dirs.appDataDir, 'axes-tool', 'keep.txt'));
+  wipe.requestWipe(dirs.userDataDir);
+  const r = wipe.runPendingWipe(dirs, { log: quiet });
+  assert.deepEqual(r.failed, []);
+  assert.equal(fs.existsSync(path.join(dirs.appDataDir, 'axe')), false);
+  assert.equal(fs.existsSync(path.join(dirs.appDataDir, 'axe.migrated-20261201')), false);
+  assert.ok(fs.existsSync(path.join(dirs.appDataDir, 'axes-tool', 'keep.txt')));
+  assert.ok(fs.existsSync(path.join(dirs.appDataDir, 'SomeOtherApp', 'data.txt')));
+});
+
+test('BL-05: the Linux screen-hands token file is erased (and its folder when empty)', (t) => {
+  const { dirs, root } = sandbox(t);
+  const token = path.join(root, 'state', 'jarvis', 'screen-hands.token');
+  fs.mkdirSync(path.dirname(token), { recursive: true });
+  fs.writeFileSync(token, 'not-a-real-token');
+  const neighbour = path.join(root, 'state', 'other-app.state');
+  fs.writeFileSync(neighbour, 'x');
+  wipe.requestWipe(dirs.userDataDir);
+  const r = wipe.runPendingWipe({ ...dirs, extraFiles: [token] }, { log: quiet });
+  assert.deepEqual(r.failed, []);
+  assert.equal(fs.existsSync(token), false);
+  assert.equal(fs.existsSync(path.dirname(token)), false);
+  assert.ok(fs.existsSync(neighbour));
+});
+
+test('BL-05: a JARVIS_DATA_DIR folder loses only what Jarvis writes there; anything else stays', (t) => {
+  const { dirs, root } = sandbox(t);
+  const custom = path.join(root, 'portable-data');
+  const put = (p) => { fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, 'x'); };
+  for (const p of ['SOUL.md', 'MEMORY.md', 'usage/usage-2026-12.jsonl', 'tasks/t1/task.json', 'research/history/r.json', 'agents/a.md', 'skills/s/SKILL.md', 'cache/models.json', 'effort/e.jsonl', 'screen-timing/s.json']) put(path.join(custom, p));
+  wipe.requestWipe(dirs.userDataDir);
+  let r = wipe.runPendingWipe({ ...dirs, dataDirOverride: custom }, { log: quiet });
+  assert.deepEqual(r.failed, []);
+  // Only Jarvis's entries were there: the folder itself goes too.
+  assert.equal(fs.existsSync(custom), false);
+  // A folder that also holds the user's own files keeps them (and stays).
+  put(path.join(custom, 'usage', 'u.jsonl'));
+  put(path.join(custom, 'my-thesis.docx'));
+  wipe.requestWipe(dirs.userDataDir);
+  r = wipe.runPendingWipe({ ...dirs, dataDirOverride: custom }, { log: quiet });
+  assert.equal(fs.existsSync(path.join(custom, 'usage')), false);
+  assert.ok(fs.existsSync(path.join(custom, 'my-thesis.docx')));
+});
+
+test('BL-05: a JARVIS_DATA_DIR that is a drive root, the home or the Documents folder is never emptied', (t) => {
+  const { dirs } = sandbox(t);
+  for (const bad of [path.parse(dirs.homeDir).root, dirs.homeDir, dirs.documentsDir, dirs.appDataDir, 'relative/path']) {
+    assert.equal(wipe.safeDataOverride(bad, dirs), '', bad);
+  }
+});
+
+test('BL-05: the saved-key store entry is removed through the given remover; a failure is listed, never thrown', (t) => {
+  const { dirs } = sandbox(t);
+  let calls = 0;
+  wipe.requestWipe(dirs.userDataDir);
+  let r = wipe.runPendingWipe(dirs, { log: quiet, removeKey: () => { calls += 1; return { ok: true }; } });
+  assert.equal(calls, 1);
+  assert.deepEqual(r.failed, []);
+  wipe.requestWipe(dirs.userDataDir);
+  r = wipe.runPendingWipe(dirs, { log: quiet, removeKey: () => { throw new Error('no keyring'); } });
+  assert.deepEqual(r.failed.map((f) => f.path), ['saved-key-store-entry']);
+  wipe.requestWipe(dirs.userDataDir);
+  r = wipe.runPendingWipe(dirs, { log: quiet, removeKey: () => ({ ok: false, code: 'denied' }) });
+  assert.deepEqual(r.failed, [{ path: 'saved-key-store-entry', code: 'denied' }]);
+});
+
+test('BL-05: a test profile (no appData given) never touches the old axe folder', (t) => {
+  const { dirs } = sandbox(t, 'jarvis-smoke');
+  const axe = path.join(dirs.appDataDir, 'axe', 'secret_key.json');
+  fs.mkdirSync(path.dirname(axe), { recursive: true });
+  fs.writeFileSync(axe, 'x');
+  wipe.requestWipe(dirs.userDataDir);
+  wipe.runPendingWipe({ userDataDir: dirs.userDataDir, appDataDir: '', documentsDir: '', homeDir: '' }, { log: quiet });
+  assert.ok(fs.existsSync(axe));
+});
+
+test('BL-05: platform layer: the token path exists only on Linux; the key remover asks the right store', () => {
+  const extras = require('../../electron/platform/wipe-extras');
+  assert.equal(extras.screenHandsTokenFile({ platform: 'win32', env: {}, homeDir: '/h' }), '');
+  assert.equal(extras.screenHandsTokenFile({ platform: 'darwin', env: {}, homeDir: '/h' }), '');
+  assert.equal(extras.screenHandsTokenFile({ platform: 'linux', env: {}, homeDir: '/h' }).replace(/\\/g, '/'), '/h/.local/state/jarvis/screen-hands.token');
+  assert.equal(extras.screenHandsTokenFile({ platform: 'linux', env: { XDG_STATE_HOME: '/s' }, homeDir: '/h' }).replace(/\\/g, '/'), '/s/jarvis/screen-hands.token');
+  const seen = [];
+  const spawn = (cmd, args) => { seen.push([cmd, ...args]); return { status: 0 }; };
+  assert.deepEqual(extras.removeSafeStorageKey({ appName: 'Jarvis', platform: 'win32', spawn }), { ok: true, skipped: 'in_profile' });
+  assert.equal(seen.length, 0);
+  assert.equal(extras.removeSafeStorageKey({ appName: 'Jarvis', platform: 'darwin', spawn }).ok, true);
+  assert.deepEqual(seen.pop(), ['security', 'delete-generic-password', '-s', 'Jarvis Safe Storage']);
+  assert.equal(extras.removeSafeStorageKey({ appName: 'Jarvis', platform: 'linux', spawn }).ok, true);
+  assert.deepEqual(seen.pop(), ['secret-tool', 'clear', 'xdg:schema', 'chrome_libsecret_os_crypt_password_v2', 'application', 'jarvis']);
+  // "Not found" (nothing stored) is fine; a missing tool is reported.
+  assert.equal(extras.removeSafeStorageKey({ appName: 'Jarvis', platform: 'darwin', spawn: () => ({ status: 44 }) }).ok, true);
+  assert.equal(extras.removeSafeStorageKey({ appName: 'Jarvis', platform: 'linux', spawn: () => ({ error: Object.assign(new Error('x'), { code: 'ENOENT' }) }) }).code, 'tool_missing');
+  // A name with odd characters is refused, not passed on.
+  assert.equal(extras.removeSafeStorageKey({ appName: 'J"; rm', platform: 'darwin', spawn }).ok, false);
+});
+
 // ── the IPC: three confirmations, Face Lock, People ──
 
 function handlers(t, over = {}) {

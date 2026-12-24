@@ -113,12 +113,16 @@ try {
   // only its own folder, never the shared Documents / appData folders.
   try {
     const real = USER_DATA_NAME === 'jarvis';
+    const extras = require('./platform/wipe-extras');
+    const home = real ? app.getPath('home') : '';
     require('./services/data-wipe').runPendingWipe({
       userDataDir: target,
       appDataDir: real ? app.getPath('appData') : '',
       documentsDir: real ? app.getPath('documents') : '',
-      homeDir: real ? app.getPath('home') : '',
-    });
+      homeDir: home,
+      extraFiles: real ? [extras.screenHandsTokenFile({ homeDir: home })].filter(Boolean) : [],
+      dataDirOverride: real ? process.env.JARVIS_DATA_DIR || '' : '',
+    }, { removeKey: real ? () => extras.removeSafeStorageKey({ appName: APP_NAME }) : undefined });
   } catch (err) { console.warn('[Main] data erase failed:', err?.message || err); }
 } catch (err) {
   console.warn('[Main] Could not pin userData directory:', err?.message || err);
@@ -1345,7 +1349,10 @@ function registerMainHandlers() {
     openPath: (p) => shell.openPath(p),
     dirs: () => {
       const real = USER_DATA_NAME === 'jarvis';
-      return { userDataDir: USER_DATA, appDataDir: real ? app.getPath('appData') : '', documentsDir: real ? app.getPath('documents') : '', homeDir: real ? app.getPath('home') : '' };
+      if (!real) return { userDataDir: USER_DATA, appDataDir: '', documentsDir: '', homeDir: '' };
+      const home = app.getPath('home');
+      const token = require('./platform/wipe-extras').screenHandsTokenFile({ homeDir: home });
+      return { userDataDir: USER_DATA, appDataDir: app.getPath('appData'), documentsDir: app.getPath('documents'), homeDir: home, extraFiles: token ? [token] : [], dataDirOverride: process.env.JARVIS_DATA_DIR || '' };
     },
     isLocked: () => Boolean(services.faceLock?.isLocked?.()),
     peopleGate: () => require('./services/identity/ipc-gate').mayRun({ getService: () => services.identity, action: 'manage_people', name: 'data:erase-all' }),

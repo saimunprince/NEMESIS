@@ -21,7 +21,15 @@
  *   - Documents/Jarvis Data (persona, memory notes, custom skills, research reports, task records,
  *     usage counts);
  *   - the reminders in the brain's harness file <home>/.claude/scheduled_tasks.json (the list is
- *     emptied; the file's other fields are kept), see INS-05.
+ *     emptied; the file's other fields are kept), see INS-05;
+ *   - the pre-rename profile <appData>/axe and a renamed leftover of it (axe.migrated-*), which a
+ *     failed move can leave behind (main/bootstrap/legacy-profile.js);
+ *   - extra files the platform layer names (the Linux screen-hands portal token);
+ *   - a JARVIS_DATA_DIR folder (portable installs): only the entries Jarvis writes there (DATA_ENTRIES);
+ *     the folder itself goes only when nothing else is left in it. A root, the home, Documents or
+ *     appData is never accepted as that folder (safeDataOverride);
+ *   - the OS key-store entry of the app's saved-key encryption (macOS Keychain, Linux Secret
+ *     Service), through the remover main passes (platform/wipe-extras.js).
  *
  * Not deleted, and said so on screen: anything stored in the online account (notes and to-dos sync,
  * feedback, payment claims) - that needs the account to be deleted by support - and files the user
@@ -40,14 +48,52 @@ const RESULT = 'erase-result.json';
 /** The word the page asks the user to type; main checks it too. */
 const CONFIRM_TOKEN = 'erase-all-my-data';
 
-/** @param {{ userDataDir: string, appDataDir: string, documentsDir: string, homeDir: string }} dirs */
-function wipeTargets({ userDataDir, appDataDir, documentsDir, homeDir }) {
+/** What Jarvis (app and engine) writes into its data folder; nothing else there is touched. */
+const DATA_ENTRIES = ['SOUL.md', 'MEMORY.md', 'skills', 'research', 'usage', 'tasks', 'agents', 'cache', 'effort', 'screen-timing'];
+const LEGACY_PROFILE = 'axe';
+const LEGACY_LEFTOVER = /^axe\.migrated-[\w-]{1,40}$/;
+
+const same = (a, b) => path.resolve(a).toLowerCase() === path.resolve(b).toLowerCase();
+
+/**
+ * A JARVIS_DATA_DIR value that is safe to empty of Jarvis's entries, or ''. Refused: a relative
+ * path, a drive / file-system root, and the home, Documents, appData or profile folders themselves
+ * (or a folder above one of them).
+ */
+function safeDataOverride(value, { userDataDir, appDataDir, documentsDir, homeDir } = {}) {
+  const raw = String(value || '').trim();
+  if (!raw || !path.isAbsolute(raw)) return '';
+  const dir = path.resolve(raw);
+  if (dir === path.parse(dir).root) return '';
+  for (const guard of [homeDir, documentsDir, appDataDir, userDataDir]) {
+    if (!guard) continue;
+    const g = path.resolve(guard);
+    const rel = path.relative(dir, g);
+    // dir is the guard itself, or holds it.
+    if (same(dir, g) || (rel && !rel.startsWith('..') && !path.isAbsolute(rel))) return '';
+  }
+  if (documentsDir && same(dir, path.join(documentsDir, 'Jarvis Data'))) return ''; // removed whole already
+  return dir;
+}
+
+/** @param {{ userDataDir: string, appDataDir: string, documentsDir: string, homeDir: string, extraFiles?: string[], dataDirOverride?: string }} dirs */
+function wipeTargets(dirs) {
+  const { userDataDir, appDataDir, documentsDir, homeDir, extraFiles, dataDirOverride } = dirs;
   const out = [];
   if (appDataDir) {
     out.push({ kind: 'dir', path: path.join(appDataDir, 'Jarvis', 'Memory') });
     out.push({ kind: 'dir', path: path.join(appDataDir, 'Jarvis', 'Faces') });
+    out.push({ kind: 'dir', path: path.join(appDataDir, LEGACY_PROFILE) });
+    let names = [];
+    try { names = fs.readdirSync(appDataDir); } catch { names = []; }
+    for (const name of names) if (LEGACY_LEFTOVER.test(name)) out.push({ kind: 'dir', path: path.join(appDataDir, name) });
   }
   if (documentsDir) out.push({ kind: 'dir', path: path.join(documentsDir, 'Jarvis Data') });
+  const override = safeDataOverride(dataDirOverride, dirs);
+  if (override) out.push({ kind: 'data-entries', path: override });
+  for (const file of Array.isArray(extraFiles) ? extraFiles : []) {
+    if (typeof file === 'string' && file && path.isAbsolute(file)) out.push({ kind: 'file', path: file });
+  }
   if (homeDir) out.push({ kind: 'harness-reminders', path: path.join(homeDir, '.claude', 'scheduled_tasks.json') });
   // Last: the profile's own contents (the folder itself stays, so the app can start in it).
   if (userDataDir) out.push({ kind: 'contents', path: userDataDir });
@@ -107,12 +153,23 @@ function clearHarnessReminders(file, failed) {
  * Runs the wipe when the marker is there. Synchronous: it runs before the app opens anything.
  * @returns {{ ran: false } | { ran: true, failed: {path:string, code:string}[] }}
  */
-function runPendingWipe(dirs, { log = console, now = Date.now() } = {}) {
+function removeIfEmpty(dir) {
+  try { fs.rmdirSync(dir); } catch { /* not empty, or gone: either way left as it is */ }
+}
+
+function runPendingWipe(dirs, { log = console, now = Date.now(), removeKey } = {}) {
   const { userDataDir } = dirs;
   if (!userDataDir || !pending(userDataDir)) return { ran: false };
   const failed = [];
   for (const target of wipeTargets(dirs)) {
     if (target.kind === 'dir') removePath(target.path, failed);
+    else if (target.kind === 'file') {
+      removePath(target.path, failed);
+      removeIfEmpty(path.dirname(target.path));
+    } else if (target.kind === 'data-entries') {
+      for (const name of DATA_ENTRIES) removePath(path.join(target.path, name), failed);
+      removeIfEmpty(target.path);
+    }
     else if (target.kind === 'harness-reminders') clearHarnessReminders(target.path, failed);
     else if (target.kind === 'contents') {
       let names = [];
@@ -122,6 +179,11 @@ function runPendingWipe(dirs, { log = console, now = Date.now() } = {}) {
         removePath(path.join(target.path, name), failed);
       }
     }
+  }
+  if (typeof removeKey === 'function') {
+    let answer;
+    try { answer = removeKey(); } catch (err) { answer = { ok: false, code: (err && err.code) || 'failed' }; }
+    if (answer && answer.ok === false) failed.push({ path: 'saved-key-store-entry', code: String(answer.code || 'failed').slice(0, 40) });
   }
   // The marker goes last, and always: a file that would not go must not wipe every later start.
   try { fs.rmSync(path.join(userDataDir, MARKER), { force: true }); } catch { /* next start retries once more */ }
@@ -145,4 +207,4 @@ function takeResult(userDataDir) {
   }
 }
 
-module.exports = { wipeTargets, describeTargets, requestWipe, runPendingWipe, takeResult, pending, MARKER, CONFIRM_TOKEN };
+module.exports = { wipeTargets, describeTargets, safeDataOverride, DATA_ENTRIES, requestWipe, runPendingWipe, takeResult, pending, MARKER, CONFIRM_TOKEN };
