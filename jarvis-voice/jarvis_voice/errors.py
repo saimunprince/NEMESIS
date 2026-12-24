@@ -1,179 +1,157 @@
-"""Pipeline ki ghalti ko wo shakal dena jo app user ko dikha sake.
+"""Written from docs/cleanroom/engine-a.md (clean-room, 24 Dec 2026).
 
-Pipecat har ghalti ke saath ek qism (`ErrorCategory`) deta hai; yahan us mein
-"kis hisse mein" (sunna / dimagh / bolna) aur "kis provider par" jurta hai, aur
-ek chhota code banta hai — app usi code se apna paigham chunti hai, provider ke
-angrezi matn se nahi.
-
-    gemini_key_invalid     anthropic_no_credit     groq_rate_limit
-    gemini_daily_quota     anthropic_model_not_found     network     ...
-
-Jarvis Cloud par provider ka naam "cloud" hai aur ghaltiyan gateway ki apni hain:
-
-    cloud_signin    login qabool nahi          cloud_no_plan   plan nahi / khatam
-    cloud_limit     plan ki hadd (khud reset)  cloud_unavailable   gateway ya Google ka masla
-
-The user's own Ollama server: `ollama_unreachable` (nothing answered at its address) and
-`brain_no_answer` (any brain: a turn with no output at all within agent.NO_OUTPUT_SECS).
+Turns a Pipecat ErrorFrame into the ``jarvis-error`` message the app shows: which part failed,
+on which provider, a short code the app words for itself, whether a retry is pointless, whether
+the call has to end, and a detail line with every key masked.
 """
 
 from __future__ import annotations
 
 import re
-from typing import Any
 
-from pipecat.frames.frames import ErrorFrame
-from pipecat.services.llm_service import LLMService
-from pipecat.services.stt_service import STTService
-from pipecat.services.tts_service import TTSService
 from pipecat.utils.errors import ErrorCategory
+# The three service families decide which part of the conversation failed.
+from pipecat.services.tts_service import TTSService
+from pipecat.services.stt_service import STTService
+from pipecat.services.llm_service import LLMService
 
-from jarvis_voice.config import CLOUD_PROVIDER, Settings
+# Suffixes where trying again cannot help until the user changes something.
+PERMANENT = frozenset({
+    "unreachable", "context_too_small", "limit", "no_plan", "signin",
+    "daily_quota", "model_not_found", "no_credit", "key_missing", "key_invalid",
+})
 
-# tts_gemini.py apni ghalti ke shuru mein code likhta hai: "jarvis:gemini_rate_limit: ..."
-_CODED = re.compile(r"jarvis:([a-z_]+):\s*(.*)", re.DOTALL)
-
-_TEXT_HINTS: list[tuple[str, tuple[str, ...]]] = [
-    # Gateway (Jarvis Cloud) ke apne alfaaz — sab se pehle, kyunke un ke matn mein
-    # "limit" aur "quota" jaise lafz bhi hote hain jo neeche kisi aur maani mein hain.
-    # Plan ki hadd par gateway kaan ka socket apne code se band karta hai (4002),
-    # aur hadd ka matn "... usage limit reached, quota resets at ..." hota hai.
-    ("limit", ("usage limit reached", "jarvis_rate_limit", "daily_limit", "monthly_limit", "plan_limit")),
-    ("no_plan", ("insufficient_balance", "jarvis_billing", "plan_unavailable", "subscription_")),
-    ("signin", ("invalid_token", "account_inactive", "jarvis_auth")),
-    # Google ne hamari (gateway ki) key rad ki ya gateway adhoora laga hai: user ka qusoor nahi.
-    ("unavailable", ("prepayment credits", "voice_beta_not_ready", "upstream_not_configured", "upstream_unavailable")),
-    (
-        "key_invalid",
-        (
-            "api key not valid",
-            "api_key_invalid",
-            "invalid x-api-key",
-            "authentication_error",
-            "invalid api key",
-            "incorrect api key",
-            "invalid_api_key",
-            "unauthenticated",
-            # OpenRouter: ghalat / mitayi hui key.
-            "no auth credentials found",
-            "user not found",
-        ),
-    ),
-    # "billing" akela yahan nahi: Google ki aam rate-limit wali ghalti bhi
-    # "check your plan and billing details" kehti hai.
-    ("no_credit", ("credit balance is too low", "insufficient_quota", "insufficient credits", "payment required", "requires more credits")),
-    # A local model (Ollama) whose context window is smaller than Jarvis's prompt: retrying never helps.
-    ("context_too_small", ("exceeds the available context size", "exceeds the context window", "maximum context length", "context length exceeded", "prompt is too long")),
-    ("daily_quota", ("perday", "per day", "daily limit")),
-    ("rate_limit", ("resource_exhausted", "rate_limit", "rate limit", "too many requests", "quota")),
-    ("model_not_found", ("not_found_error", "model_not_found", "is not found for api version", "does not exist", "unknown model")),
-    ("overloaded", ("overloaded", "unavailable", "internal server error")),
-    ("network", ("getaddrinfo", "name resolution", "connection error", "connecterror", "timed out", "network is unreachable")),
-]
-
-_CATEGORY_SUFFIX = {
-    ErrorCategory.AUTHENTICATION: "key_invalid",
-    ErrorCategory.AUTHORIZATION: "key_invalid",
-    ErrorCategory.RATE_LIMIT: "rate_limit",
-    ErrorCategory.QUOTA: "no_credit",
-    ErrorCategory.CONNECTIVITY: "network",
-    ErrorCategory.SERVER: "overloaded",
-}
-
-# In par dobara koshish bekaar hai: user ko Settings mein kuch badalna hoga
-# (ya, Cloud ki hadd par, us ke khulne ka intezar).
-# "unreachable" (ollama_unreachable, agent.py): the user's own model server did not answer at
-# all — the turn fails at once instead of the CLI retrying for minutes; they turn it on or
-# switch the brain. Only ever sent coded ("jarvis:ollama_unreachable: …"), never guessed from text.
-PERMANENT = frozenset(
-    {"key_invalid", "key_missing", "no_credit", "model_not_found", "daily_quota", "signin", "no_plan", "limit", "context_too_small", "unreachable"}
-)
-# Gateway ke alfaaz sirf Jarvis Cloud par maani rakhte hain.
-_CLOUD_ONLY = frozenset({"limit", "no_plan", "signin", "unavailable"})
-
+# A few codes mapped back onto Pipecat's own categories.
 CATEGORY_OF_CODE = {
-    "key_invalid": ErrorCategory.AUTHENTICATION,
-    "key_missing": ErrorCategory.AUTHENTICATION,
-    "rate_limit": ErrorCategory.RATE_LIMIT,
     "daily_quota": ErrorCategory.QUOTA,
+    "rate_limit": ErrorCategory.RATE_LIMIT,
+    "key_missing": ErrorCategory.AUTHENTICATION,
+    "key_invalid": ErrorCategory.AUTHENTICATION,
 }
 
+# Words that only the Jarvis Cloud gateway sends; looked at first, and only for Cloud.
+_GATEWAY_HINTS = (
+    ("limit", ("plan_limit", "monthly_limit", "daily_limit", "jarvis_rate_limit", "usage limit reached")),
+    ("no_plan", ("subscription_", "plan_unavailable", "jarvis_billing", "insufficient_balance")),
+    ("signin", ("jarvis_auth", "account_inactive", "invalid_token")),
+    ("unavailable", ("upstream_unavailable", "upstream_not_configured", "voice_beta_not_ready",
+                     "prepayment credits")),
+)
 
-def _part(frame: ErrorFrame, settings: Settings) -> tuple[str, str]:
-    """(hissa, provider): ghalti kahan hui."""
-    processor = frame.processor
-    google = CLOUD_PROVIDER if settings.is_cloud else "gemini"
-    if isinstance(processor, STTService):
-        return "ears", google
-    if isinstance(processor, TTSService):
-        return "voice", google
+# Words any provider may send. The order of the groups matters: the first hit wins.
+# The word "billing" alone is not here: Google's ordinary rate-limit text contains it.
+_PROVIDER_HINTS = (
+    ("key_invalid", ("user not found", "no auth credentials found", "unauthenticated",
+                     "invalid_api_key", "incorrect api key", "invalid api key",
+                     "authentication_error", "invalid x-api-key", "api_key_invalid",
+                     "api key not valid")),
+    ("no_credit", ("requires more credits", "payment required", "insufficient credits",
+                   "insufficient_quota", "credit balance is too low")),
+    ("context_too_small", ("prompt is too long", "context length exceeded", "maximum context length",
+                           "exceeds the context window", "exceeds the available context size")),
+    ("daily_quota", ("daily limit", "per day", "perday")),
+    ("rate_limit", ("quota", "too many requests", "rate limit", "rate_limit", "resource_exhausted")),
+    ("model_not_found", ("unknown model", "does not exist", "is not found for api version",
+                         "model_not_found", "not_found_error")),
+    ("overloaded", ("internal server error", "unavailable", "overloaded")),
+    ("network", ("network is unreachable", "timed out", "connecterror", "connection error",
+                 "name resolution", "getaddrinfo")),
+)
+
+# Used only when no word matched.
+_BY_CATEGORY = {
+    ErrorCategory.SERVER: "overloaded",
+    ErrorCategory.CONNECTIVITY: "network",
+    ErrorCategory.QUOTA: "no_credit",
+    ErrorCategory.RATE_LIMIT: "rate_limit",
+    ErrorCategory.AUTHORIZATION: "key_invalid",
+    ErrorCategory.AUTHENTICATION: "key_invalid",
+}
+
+# Producers that know the failure already write "jarvis:<code>: <detail>".
+_CODED = re.compile(r"jarvis:([a-z_]+):\s?(.*)", re.DOTALL)
+
+# Longest detail line the app gets.
+_DETAIL_LIMIT = 300
+
+
+def _first_hit(lowered, groups):
+    for name, phrases in groups:
+        for phrase in phrases:
+            if phrase in lowered:
+                return name
+    return None
+
+
+def _suffix(text, category, cloud=False):
+    """The bare failure kind for provider text (also used by lessons.py)."""
+    lowered = str(text or "").lower()
+    hit = _first_hit(lowered, _GATEWAY_HINTS) if cloud else None
+    if hit is None:
+        hit = _first_hit(lowered, _PROVIDER_HINTS)
+    if hit is not None:
+        return hit
+    return "failed" if category is None else _BY_CATEGORY.get(category, "failed")
+
+
+def _code(provider, suffix):
+    return "network" if suffix == "network" else (provider or "session") + "_" + suffix
+
+
+def code_for(text, provider, *, cloud):
+    """``network`` or ``<provider>_<suffix>`` for a provider's error text."""
+    return _code(provider, _suffix(text, None, cloud))
+
+
+def is_permanent(text, *, cloud):
+    return _suffix(text, None, cloud) in PERMANENT
+
+
+def is_rate_limited(text, *, cloud):
+    return _suffix(text, None, cloud) == "rate_limit"
+
+
+def scrub(text, settings):
+    """Mask every key and the Cloud token, collapse whitespace, keep 300 characters."""
+    masked = str(text or "")
+    k = settings.keys
+    for value in (settings.cloud.token, k.openrouter, k.groq, k.anthropic, k.gemini_backup, k.gemini):
+        if value:
+            masked = masked.replace(value, "<key>")
+    return " ".join(masked.split())[:_DETAIL_LIMIT]
+
+
+def _part_of(processor, settings):
+    """(part, provider) for the processor that raised the error."""
+    speech = "cloud" if settings.is_cloud else "gemini"
+    for family, part in ((STTService, "ears"), (TTSService, "voice")):
+        if isinstance(processor, family):
+            return part, speech
     if isinstance(processor, LLMService):
         return "brain", settings.brain.provider
     return "session", ""
 
 
-def _suffix(text: str, category: ErrorCategory | None, cloud: bool = False) -> str:
-    lowered = text.lower()
-    for suffix, hints in _TEXT_HINTS:
-        if suffix in _CLOUD_ONLY and not cloud:
-            continue
-        if any(hint in lowered for hint in hints):
-            return suffix
-    return _CATEGORY_SUFFIX.get(category, "failed") if category else "failed"
-
-
-def is_permanent(text: str, *, cloud: bool) -> bool:
-    """Is ghalti par dobara jurna bekaar hai? (ghalat key, plan ki hadd, credits khatam …)
-
-    ears.py: Google ki line toote to kaan chup chaap dobara jurte hain — magar in
-    wajahon par foran ruk kar user ko saaf paigham (dobara koshish se theek nahi hoti).
-    """
-    return _suffix(text, None, cloud=cloud) in PERMANENT
-
-
-def code_for(text: str, provider: str, *, cloud: bool) -> str:
-    """Provider ke paigham se app ka code ("gemini_key_invalid", "network" …) — clip_ears.py."""
-    suffix = _suffix(text, None, cloud=cloud)
-    return "network" if suffix == "network" else f"{provider}_{suffix}"
-
-
-def is_rate_limited(text: str, *, cloud: bool) -> bool:
-    """Key ki fi-minute / ek-saath hadd (ears.py: do lines ek saath na khulein to ek ek kar ke)."""
-    return _suffix(text, None, cloud=cloud) == "rate_limit"
-
-
-def scrub(text: str, settings: Settings) -> str:
-    """Provider ke paigham se chabi hata do (kuch providers ghalti mein key dohra dete hain)."""
-    secrets = [getattr(settings.keys, name) for name in ("gemini", "gemini_backup", "anthropic", "groq", "openrouter")]
-    for key in [*secrets, settings.cloud.token]:
-        if key:
-            text = text.replace(key, "<key>")
-    return " ".join(text.split())[:300]
-
-
-def describe(frame: ErrorFrame, settings: Settings) -> dict[str, Any]:
-    """ErrorFrame -> app ke liye paigham."""
-    text = str(frame.error or "")
-    part, provider = _part(frame, settings)
-    coded = _CODED.search(text)
-    if coded:
-        code, detail = coded.group(1), coded.group(2)
-        suffix = code.split("_", 1)[1] if "_" in code else code
+def describe(frame, settings):
+    """The ``jarvis-error`` message for an ErrorFrame."""
+    part, provider = _part_of(getattr(frame, "processor", None), settings)
+    raw = str(frame.error)
+    found = _CODED.search(raw)
+    if found is None:
+        suffix = _suffix(raw, getattr(frame, "category", None), settings.is_cloud)
+        code = _code(provider, suffix)
+        detail = raw
     else:
-        suffix = _suffix(text, frame.category, cloud=settings.is_cloud)
-        code = "network" if suffix == "network" else f"{provider}_{suffix}" if provider else f"session_{suffix}"
-        detail = text
+        code = found.group(1)
+        detail = found.group(2)
+        head, underscore, tail = code.partition("_")
+        suffix = tail if underscore else head
     return {
         "type": "jarvis-error",
-        "code": code,
         "part": part,
+        "code": code,
         "provider": provider,
-        "permanent": suffix in PERMANENT,
-        # Kaan ke baghair baat-cheet chal hi nahi sakti (sunne wali service
-        # jur na saki ya toot gayi): session band, user dobara shuru kare.
-        # Dimagh ya awaaz ki lamhe bhar ki ghalti agli baat par theek ho jati hai.
-        # Agent ka dimagh ek zinda process hai: wo hi na rahe ("engine_…") to
-        # baat-cheet aage nahi chal sakti.
         "fatal": part == "ears" or code.startswith("engine_"),
+        "permanent": suffix in PERMANENT,
         "detail": scrub(detail, settings),
     }

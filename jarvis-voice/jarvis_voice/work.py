@@ -1,578 +1,597 @@
-"""Work desk — classic lane ka likha hua kaam, usi Claude Agent SDK dimagh par jo New chalata hai (agent.py).
+"""Written from docs/cleanroom/engine-a.md (clean-room, 24 Dec 2026).
 
-App ke page par classic lane chuni ho to likha hua har kaam — command, files, screen —
-yahan aata hai (src/renderer/services/workDesk.ts). Yahan ek "desk" hai: ek `AgentBrain`
-(`voice=False`) — wohi Claude Code harness, wohi pehra (safety.py), wohi screen ke haath
-(screen.py) — jo kaam karta hai aur aakhir mein chhoti si report likhta hai. Report app
-ke page tak jati hai.
+Work desks for the classic lane. Every desk on the page has a Claude Code brain of its own
+(``agent.AgentBrain`` built with ``voice=False``). The user types a task, the brain carries it out
+with the voice brain's tools and safety rules, and what it writes is shown as a short report.
 
-    page ──voice-beta:work-task──> app ──POST /work/task──> Desk ──> AgentBrain (Claude Code)
-    AgentBrain ki khabrein ──stdout {"event": "work", …}──> app ──voice-beta:work──> page
-
-Loop, tools, context, compaction, peeche ke command (`run_in_background`) — sab
-Claude Code ke apne. Yahan sirf jor hai: kaam ka shuru, beech ke qadam (screen par
-dikhane ke liye), aur khatam hone par report.
-
-Ek desk = page ka ek "haath": agla kaam usi dimagh ko jata hai
-(pichla kaam yaad rehta hai — "ab isay rename bhi kar do"). Kaam chal raha ho aur
-naya hukm aaye to wo usi kaam mein jata hai (Claude Code ki apni qatar: agle qadam
-par model dekhta hai). Itni der koi kaam na ho to dimagh band (RAM wapas); agla
-kaam naye dimagh par.
-
-Teen pehre (6 Nov 2026 — wohi kaam baar baar aaya):
-  - Chalte kaam mein wohi hukm dobara, ya sirf "karo / jari rakho": dimagh tak nahi
-    jata (`duplicate`). Warna Claude wohi kaam do teen dafa karta (email, delete).
-  - Roko jab dimagh abhi uth hi raha ho: kaam shuru hi nahi hota ("stopped").
-  - Roka hua kaam band ho raha ho aur naya hukm aaye: us ke band hone ke baad naya
-    kaam (roke hue kaam mein ghul kar "background job" nahi banta).
+The brain stays between tasks, so "now rename it too" reaches the brain that did the last task. A
+line typed while a task runs is added to that task. Three checks stop a request from running
+twice: a repeat (or a bare "continue") during a task is dropped, a stop that arrives while the
+brain is still starting cancels the task before it begins, and the very same request sent again
+just after a stop is turned down for a short time.
 """
 
 from __future__ import annotations
 
-import asyncio
 import re
 import time
-import uuid
-from typing import Any
+import asyncio
+import secrets
 
 from loguru import logger
 
-from jarvis_voice import host, logcid
-from jarvis_voice.config import ConfigError, Settings, agent_home, agent_thinking, agent_workspace, brain_access, work_missing, work_settings, work_system_prompt
+from jarvis_voice.config import ConfigError, work_settings, work_missing, brain_access
+from jarvis_voice import logcid, host
+from jarvis_voice.world import _need_object
 
-# Khali desk ka dimagh (Claude Code ka process) itni der baad band.
-IDLE_CLOSE_SECS = 15 * 60
-# Report / qadam ki lambai (app tak jane wali khabar).
+# A desk with nothing to do closes its brain after this many seconds.
+IDLE_CLOSE_SECS = 900
+# Size limits: the report, the typed task, and a step's label.
 MAX_REPORT_CHARS = 6000
 MAX_TASK_CHARS = 8000
 MAX_LABEL_CHARS = 160
-# Desk ka naam (app deti hai).
-_DESK_CHARS = 64
-# Roka hua kaam itni der mein band na ho to dimagh hi naya (naya hukm atka na rahe).
+# How long a stopped task gets to wind down before a new one replaces its brain.
 STOP_SETTLE_SECS = 10.0
-# Kaam ke aakhri qadam ke baad joda gaya hukm: Claude Code us par alag jawab shuru
-# kare (itni der ke andar) to wo usi hukm ka jawab hai, "peeche ka command" nahi.
+# A line typed during a task that the brain picks up after it finished opens a follow-up this long.
 FOLLOWUP_SECS = 30.0
+# The report of a task stopped before its brain was ready.
 STOPPED_BEFORE_START = "Stopped before it started — nothing was done on the PC."
-# User ne kaam roka: itni der wohi kaam dobara aaye to nahi chalta.
+# The same request right after a stop is refused for this long.
 RESTART_GUARD_SECS = 30.0
-WORK_INTENTS = frozenset({"task", "update"})
+# Accepted values of "intent" (anything else counts as a task).
+WORK_INTENTS = {"update", "task"}
 
+_DESK_CLOSED = "The work stopped because the desk closed."
+# The idle check runs once a minute.
+_IDLE_LOOK_SECS = 60
+_LONGEST_ID = 64
 
-def _clip(text: Any, limit: int) -> str:
-    text = str(text or "").strip()
-    return text if len(text) <= limit else text[: limit - 1].rstrip() + "…"
-
-
-# ── Dohraya hukm ─────────────────────────────────────────────────────────────
-#
-# Chalte kaam mein naya hukm tab hi dimagh tak jata hai jab us mein kuch naya ho.
-# Pehra jaan boojh kar ehtiyat wala hai: shak ho to hukm jata hai (zyada se zyada
-# Claude ek baat dobara parhta hai), kyunke asli tabdeeli ka gum hona us se bura hai.
+# Words for the repeat check: lower-case letters, digits and apostrophes.
 _WORD = re.compile(r"[a-z0-9']+")
-# Sirf "karo / jari rakho / jaldi" — kaam ke baare mein koi nayi baat nahi.
-_NUDGE_WORDS = frozenset(
-    "continue continuing keep keeping going go ahead carry on proceed resume finish finishing complete "
-    "please pls now just quickly fast faster hurry up still again same task work job it this that "
-    "the a an and to with in on of for do doing make sure ok okay yes yeah sure".split()
-)
-# "Jari rakho" wala jumla — sirf in mein "purane lafz hi dobara" ko dohraya maana jata hai.
-_CONTINUE_WORDS = frozenset("continue continuing keep carry proceed resume finish go".split())
-# Inkaar / qaid / badal: hamesha nayi baat ("not that one", "only", "instead").
-_CHANGE_WORDS = frozenset(
-    "no not don't dont never instead only except without but rather actually other another different "
-    "stop cancel undo".split()
-)
+# A word that changes the request: the line is never a repeat.
+_CHANGE_WORDS = frozenset((
+    "actually another but cancel different don't dont except instead never no not only other "
+    "rather stop undo without "
+).split())
+
+# Filler and urging words that add no new content.
+_NUDGE_WORDS = frozenset((
+    "a again ahead an and carry complete continue continuing do doing fast faster finish "
+    "finishing for go going hurry in it job just keep keeping make now of ok okay on please "
+    "pls proceed quickly resume same still sure task that the this to up with work yeah yes "
+).split())
+
+# At least one of these makes a line a "carry on" nudge.
+_CONTINUE_WORDS = frozenset((
+    "carry continue continuing finish go keep proceed resume "
+).split())
 
 
-def _words(text: str) -> list[str]:
+def _words(text):
     return _WORD.findall(str(text or "").lower())
 
 
-def _stem(word: str) -> str:
-    for suffix in ("ing", "ed", "s"):
-        if len(word) > len(suffix) + 2 and word.endswith(suffix):
-            return word[: -len(suffix)]
+def _stem(word):
+    """Strip one of -ing, -ed, -s when enough of the word is left."""
+    for tail in ("ing", "ed", "s"):
+        if len(word) > len(tail) + 2 and word.endswith(tail):
+            return word[: len(word) - len(tail)]
     return word
 
 
-def adds_nothing(text: str, said: list[str]) -> bool:
-    """Chalte kaam ke liye is hukm mein kuch naya nahi: wohi hukm dobara, ya sirf "karo / jari rakho"."""
-    words = _words(text)
-    if not words:
+def adds_nothing(text, err_text):
+    """True when ``text`` says nothing new next to the earlier lines in ``said`` (a repeat or
+    a nudge). When unsure it says False, so the line still reaches the brain."""
+    words_now = _words(text)
+    if len(words_now) == 0:
         return True
-    if any(words == _words(earlier) for earlier in said):
+    old_lines = [_words(line) for line in err_text]
+    if words_now in old_lines:
         return True
-    if any(word in _CHANGE_WORDS for word in words):
+    if not _CHANGE_WORDS.isdisjoint(words_now):
         return False
-    content = {_stem(word) for word in words if word not in _NUDGE_WORDS}
-    if not content:
+    content_stems = [_stem(w) for w in words_now if w not in _NUDGE_WORDS]
+    if len(content_stems) == 0:
         return True
-    if not any(word in _CONTINUE_WORDS for word in words):
-        # "Jari rakho" nahi kaha: purane lafz bhi hon to shayad tabdeeli hai — dimagh faisla kare.
+    if _CONTINUE_WORDS.isdisjoint(words_now):
         return False
-    known = {_stem(word) for earlier in said for word in _words(earlier)}
-    return content <= known
+    known_stems = {_stem(w) for line in old_lines for w in line}
+    return set(content_stems) <= known_stems
 
 
-def _route_key(settings: Settings) -> tuple[str, ...]:
-    """Raasta / chabi / model badle to purana dimagh is kaam ke liye nahi (naya uthta hai)."""
-    cloud = settings.cloud
+# ── Small helpers ────────────────────────────────────────────────────────────
+
+
+def _clip(text, limit):
+    """Trimmed text, cut with an ellipsis when longer than ``limit``."""
+    clipped = str(text or "").strip()
+    if len(clipped) > limit:
+        clipped = clipped[: limit - 1].rstrip() + "…"
+    return clipped
+
+
+def _desk_name(raw):
+    desk_name = str(raw or "").strip()
+    ok_name = desk_name != "" and len(desk_name) <= _LONGEST_ID and all(c.isalnum() or c in "-_" for c in desk_name)
+    if not ok_name:
+        raise ConfigError("bad_request", "desk: a short name is required (letters, digits, - _)")
+    return desk_name
+
+
+def _route_key(cfg):
+    """All that decides which brain a desk needs; when it changes (between tasks) the brain is rebuilt."""
+    cloud_cfg, skills_cfg, brain_cfg = cfg.cloud, cfg.skills, cfg.brain
     return (
-        settings.mode, settings.brain.provider, settings.brain.model, settings.brain.thinking,
-        brain_access(settings.brain, settings.keys), cloud.url, cloud.token, cloud.brain_model, settings.screen_aim,
-        # User ne skill banayi / badli / band ki: Claude Code skills session ke shuru mein
-        # parhta hai — agla kaam naye dimagh par, taaki wohi skills chalein jo Skills card mein hain.
-        ",".join(settings.skills.qualified), settings.skills.version,
-        # The approval setting is fixed per brain (agent.py hook timeout): toggling it = new brain.
-        str(getattr(settings, "approve_irreversible", False)),
-        str(getattr(settings, "approvals_mode", "full-trust")),
+        brain_access(brain_cfg, cfg.keys),
+        cfg.mode,
+        (brain_cfg.provider, brain_cfg.model, brain_cfg.thinking),
+        tuple(getattr(cloud_cfg, attr, "") for attr in ("url", "token", "brain_model")),
+        getattr(cfg, "screen_aim", ""),
+        getattr(skills_cfg, "version", ""),
+        tuple(skills_cfg.qualified) if skills_cfg.on else (),
+        getattr(cfg, "approvals_mode", "full-trust"),
+        getattr(cfg, "approve_irreversible", False),
     )
 
 
+def _swallow(done):
+    # Reading the outcome keeps asyncio from logging "exception was never retrieved".
+    if not done.cancelled():
+        done.exception()
+
+
+def _quiet_task(coro, desk_name):
+    tk = asyncio.get_running_loop().create_task(coro, name=desk_name)
+    tk.add_done_callback(_swallow)
+    return tk
+
+
 class Desk:
-    """Page ke likhe hue kaam karne wala dimagh (ek desk)."""
+    """One desk on the page: its brain and the task in hand."""
 
-    def __init__(self, desk_id: str) -> None:
+    def __init__(self, desk_id):
         self.id = desk_id
-        self.brain: Any = None
-        self._cid = ""  # correlation id of the current task (B5)
-        self._route: tuple[str, ...] | None = None
-        self._task: str = ""          # chalta kaam (app ka id)
-        self._origin = "task"         # "task" (page ne diya) | "notice" (peeche ka command khatam) | "followup" (aakhir mein joda hukm) — dono mein CLI ne khud jawab shuru kiya
-        self._run_origin = ""         # chalte turn ke kaam ka origin — "run" paigham ke liye (kaam khatam / desk band hone ke baad bhi)
-        self._steps = 0
-        self._text: list[str] = []     # aakhri tool ke baad ka text = report
-        self._before: list[str] = []   # tool se pehle ka text (report khali ho to yehi)
-        self._error = ""
-        self._error_kind = ""
-        self._tools_ok = 0             # steps of this task that worked / did not (see `turn_end`)
-        self._tools_bad = 0
-        self._last_bad = ""
-        self._jobs: dict[str, str] = {}
-        self._said: list[str] = []                 # is kaam ke hukm (pehla + beech ke) — dohrane ki pehchan
-        self._added: list[tuple[str, int]] = []    # beech mein jode hukm + us waqt tak ke qadam
-        self._stop_asked = False                   # roko aaya jab kaam abhi dimagh tak pohncha hi nahi tha
-        self._stopping = False                     # roka gaya; dimagh ke "turn khatam" ka intezar
-        self._settled = asyncio.Event()            # koi kaam nahi chal raha (roke hue kaam ka intezar isi par)
-        self._settled.set()
-        self._late_adds: tuple[float, list[str]] | None = None  # aakhri qadam ke baad jode hukm (khatam kaam ke)
-        self._stopped: tuple[float, list[str]] | None = None    # user ka roka hua aakhri kaam (waqt, hukm)
-        self._last_activity = time.monotonic()
-        self._idle: asyncio.Task[None] | None = None
-        self._lock = asyncio.Lock()
-        # Dimagh muft Gemini key par (gemini_relay.py): CLI ka "kharcha" Claude ki qeemat se
-        # andaza hai — Gemini par ghalat, is liye report mein nahi jata.
+        self.brain = None
+        self._route = None
+        # The free Gemini bridge reports a cost that means nothing.
         self._free = False
+        self._lock = asyncio.Lock()
+        # Background commands the brain has running, by id: their labels.
+        self._jobs = {}
+        self._senders = set()
+        self._watcher = None
+        self._ended = None
+        self._last_active = time.monotonic()
+        # What the user said in the task they stopped, and when.
+        self._stopped_said, self._stopped_at = [], float("-inf")
+        # Lines that arrived too late for a completed task, and when it completed.
+        self._followup, self._followup_at = [], float("-inf")
+        self._clear()
 
-    # ── Haal ────────────────────────────────────────────────────────────────
-
-    @property
-    def busy(self) -> bool:
-        return bool(self.brain is not None and not self.brain.closed and (self.brain.working or self._task))
-
-    @property
-    def _brain_working(self) -> bool:
-        return bool(self.brain is not None and not self.brain.closed and self.brain.working)
-
-    def public(self) -> dict[str, Any]:
-        return {
-            "desk": self.id,
-            "open": self.brain is not None and not self.brain.closed,
-            "busy": self.busy,
-            "task": self._task,
-            "steps": self._steps,
-            "jobs": list(self._jobs.values()),
-            # Kaam qubool, dimagh abhi uth raha hai (pehla qadam aane wala hai).
-            "starting": bool(self._task) and not self._brain_working and not self._stop_asked,
-            "stopping": self._stopping or self._stop_asked,
-        }
-
-    def _emit(self, kind: str, **fields: Any) -> None:
-        cid = getattr(self, "_cid", "")
-        if cid:
-            fields.setdefault("cid", cid)
-        host.emit("work", desk=self.id, kind=kind, **fields)
-
-    # ── Kaam ────────────────────────────────────────────────────────────────
-
-    async def submit(self, settings: Settings, text: str, task_id: str, intent: str = "task") -> dict[str, Any]:
-        """Naya kaam, ya chalte kaam mein naya hukm. Foran lautta hai; natija "work" khabron mein.
-
-        Jawab: `joined` = chalte kaam mein gaya; `duplicate` = us mein kuch naya nahi tha,
-        dimagh tak nahi bheja (kaam pehle se wohi kar raha hai). `intent` = "task" | "update".
-        """
-        async with self._lock:
-            self._last_activity = time.monotonic()
-            if self._task and self._stopping:
-                # Roka hua kaam abhi band ho raha hai: naya hukm us mein nahi — us ke baad naya kaam.
-                await self._await_stopped()
-            route = _route_key(settings)
-            brain = self.brain
-            if brain is not None and (brain.closed or (route != self._route and not self.busy)):
-                # Dimagh band ho chuka, ya raasta badla (aur kuch chal nahi raha): naya dimagh.
-                await self._close_brain()
-                brain = None
-            if brain is not None and self.busy and not self._stop_asked:
-                if adds_nothing(text, self._said):
-                    logger.info(f"Work[{self.id}]: the same instruction again during a running job — not sent to the brain")
-                    return {"ok": True, "task": self._task, "joined": True, "duplicate": True}
-                # Kaam chal raha hai: naya hukm usi kaam mein (Claude Code ki apni qatar).
-                logger.info(f"Work[{self.id}]: new instruction during a running job")
-                self._said.append(text)
-                self._added.append((text, self._steps))
-                await brain.say(text, mid_job=True)
-                return {"ok": True, "task": self._task, "joined": True}
-            stopped = self._said if (self._task and self._stop_asked) else self._recently_stopped()
-            if stopped and adds_nothing(text, stopped):
-                # User ne abhi roka tha aur ye wohi kaam hai: dobara nahi chalta (RESTART_GUARD_SECS).
-                logger.info(f"Work[{self.id}]: a stopped job came again — not run (the user had stopped it)")
-                return {"ok": False, "code": "stopped_by_user"}
-            if self._task and self._stop_asked:
-                # Shuru hone se pehle roka gaya kaam kabhi nahi chalega; ye naya kaam us ki jagah.
-                self._finish("stopped", STOPPED_BEFORE_START)
-            if brain is None:
-                # Lean mode (lean.py): how big the user's Ollama model's window is — asked once, 2 s at most.
-                from jarvis_voice import lean
-
-                await asyncio.to_thread(lean.prepare, settings)
-                brain = self._new_brain(settings)
-                self.brain = brain
-                self._route = route
-                asyncio.create_task(brain.start(), name=f"jarvis-work-start-{self.id}")
-            self._begin(task_id, "task")
-            self._said = [text]
-            self._emit("started", task=task_id, text=_clip(text, 300))
-            # The brain's turn adopts this task's correlation id (the new task copies the context).
-            with logcid.bind(self._cid):
-                logger.info(f"Work[{self.id}]: task {task_id} started")
-                asyncio.create_task(self._send(brain, text, task_id), name=f"jarvis-work-say-{self.id}")
-            self._watch_idle()
-            return {"ok": True, "task": task_id, "joined": False}
-
-    def _recently_stopped(self) -> list[str] | None:
-        """Abhi abhi user ka roka hua kaam (RESTART_GUARD_SECS ke andar) — us ke hukm."""
-        last = self._stopped
-        if last and time.monotonic() - last[0] <= RESTART_GUARD_SECS:
-            return last[1]
-        return None
-
-    async def _await_stopped(self) -> None:
-        """Roke hue kaam ke band hone ka intezar; der lage to dimagh hi naya (atka na rahe)."""
-        try:
-            await asyncio.wait_for(self._settled.wait(), timeout=STOP_SETTLE_SECS)
-        except asyncio.TimeoutError:
-            logger.warning(f"Work[{self.id}]: the stopped job did not end in {STOP_SETTLE_SECS:.0f} s — new brain")
-            await self._close_brain()
-
-    async def _send(self, brain: Any, text: str, task_id: str) -> None:
-        try:
-            await brain.wait_ready()
-            if self._task != task_id:
-                return  # dimagh uthte uthte kaam khatam (uth na saka) ya badal gaya
-            if self._stop_asked:
-                self._finish("stopped", STOPPED_BEFORE_START)
-                return
-            await brain.say(text)
-        except Exception as error:  # noqa: BLE001 — dimagh ki ghalti kaam ki nakaami ban kar app tak
-            await self._on_event("error", {"detail": f"{type(error).__name__}: {error}", "fatal": True})
-
-    def _new_brain(self, settings: Settings) -> Any:
-        from jarvis_voice import app_memory, brain_ladder, hostos, lean
-        from jarvis_voice.agent import AgentBrain, AgentConfig
-        from jarvis_voice.config import pc_facts
-        from jarvis_voice.pipeline import agent_env, build_screen
-
-        brain_settings = settings.brain
-        system_prompt = work_system_prompt(settings)
-        builtin_tools = list(settings.agent_limits.tools)
-        # Lean mode (lean.py): on a small-context Ollama model the full desk (~7k tokens without
-        # the screen, ~9k with it) leaves no room for the work — a short prompt, the shell while
-        # it fits, no screen / Glob / Grep / skills / undo, and command output kept short.
-        plan = lean.work_plan_for(
-            settings, full_prompt=system_prompt, builtin_tools=builtin_tools, shell=hostos.SHELL_TOOL,
-            facts=pc_facts(settings), screen=settings.uses_screen, undo=True, app_memory=app_memory.available(),
-        )
-        if plan is not None:
-            logger.info(f"Work[{self.id}]: lean mode — {plan.summary()}")
-            system_prompt, builtin_tools = plan.prompt, list(plan.builtin_tools)
-        skills_on = settings.skills.on and plan is None
-        config = AgentConfig(
-            model=brain_settings.model,
-            system_prompt=system_prompt,
-            env=agent_env(settings, agent_home()),
-            cwd=agent_workspace(),
-            effort=brain_settings.thinking,
-            thinking=agent_thinking(brain_settings.model, brain_settings.thinking),
-            builtin_tools=builtin_tools,
-            max_turns=settings.agent_limits.max_steps,
-            brain_label=brain_ladder.rung_label(brain_settings.provider, brain_settings.model),
-            # Text lane: report likhi jati hai, boli nahi jati.
-            voice=False,
-            persist=False,
-            # The app's memory (app_memory.py): "remember that…" goes to Jarvis's memory, never a file.
-            app_memory=True,
-            memory_card=settings.agent.memory_card,  # plan I1: memory_remember after outside content asks first
-            # User ki skills — wohi jo New ke paas hain (Claude Code ka plugin + Skill tool).
-            skills_plugin=settings.skills.plugin if skills_on else "",
-            skills=settings.skills.qualified if plan is None else [],
-            skill_permissions=settings.skills.permissions if skills_on else {},
-            skills_locked_dirs=settings.skills.locked_dirs,
-            persona_tools=list(settings.character.tools),
-            # Optional on-screen approval before irreversible actions (off by default).
-            approve_irreversible=getattr(settings, "approve_irreversible", False),
-            approvals_mode=getattr(settings, "approvals_mode", "full-trust"),
-            lean=plan,
-            # User-added MCP connectors (connectors.py): the same ones the New lane has.
-            connectors=list(getattr(settings, "connectors", []) or []) if plan is None else [],
-        )
-        self._free = not settings.is_cloud and brain_settings.provider == "gemini"
-        logger.info(f"Work[{self.id}]: new brain — {brain_settings.model} ({settings.mode}{', Gemini bridge' if self._free else ''})")
-        # Roamies plan R9 / R10 (lite.py, sight.py): Lite mode and a brain that cannot see trim the desk's tools too.
-        from jarvis_voice import lite
-
-        lite.prepare(config, brain_settings)
-        return AgentBrain(config, listener=self._on_event, screen=build_screen(settings) if plan is None and not config.lite and not config.blind else None)
-
-    def _begin(self, task_id: str, origin: str) -> None:
-        self._task = task_id
-        # Correlation id (B5): the brain turn's own when it started the work (notice / follow-up), else new.
-        self._cid = logcid.current() or logcid.new_cid("w")
-        self._origin = origin
-        self._run_origin = origin
-        self._steps = 0
-        self._text = []
-        self._before = []
-        self._error = ""
-        self._error_kind = ""
-        self._tools_ok = self._tools_bad = 0
-        self._last_bad = ""
+    def _clear(self):
+        """Forget the task in hand."""
+        self._task = self._origin = self._cid = ""
+        self._steps = self._good = self._bad = 0
+        self._last_failure = ""
+        self._error = self._error_kind = ""
+        self._before = ""
+        self._texts = []
         self._said = []
         self._added = []
-        self._stop_asked = False
         self._stopping = False
-        self._late_adds = None
-        self._settled.clear()
+        self._stop_asked = False
 
-    async def stop(self) -> bool:
-        """Chalta kaam roko (dimagh zinda rehta hai — agla kaam usi par).
+    @property
+    def busy(self):
+        return self._task != ""
 
-        Kaam qubool ho chuka magar dimagh abhi uth raha ho (pehla jumla us tak gaya hi
-        nahi): wo jumla jata hi nahi, kaam "stopped" — "koi kaam nahi chal raha" kehna
-        jhoot hota aur kaam phir bhi chal parta.
-        """
-        brain = self.brain
-        if brain is None or brain.closed:
+    def _open(self):
+        if self.brain is None:
             return False
-        if brain.working:
-            self._stopping = bool(self._task)
-            await brain.interrupt()
-            return True
-        if self._task:
-            self._stop_asked = True
-            return True
-        return False
+        return not getattr(self.brain, "closed", False)
 
-    async def close(self) -> None:
-        async with self._lock:
-            await self._close_brain()
-        if self._idle is not None:
-            self._idle.cancel()
-            self._idle = None
+    def public(self):
+        busy_now = self.brain is not None and bool(getattr(self.brain, "working", False))
+        state_view = _blank_status(self.id)
+        state_view.update(
+            stopping=self._stop_asked or self._stopping,
+            starting=self.busy and not self._stop_asked and not busy_now,
+            jobs=list(self._jobs.values()),
+            task=self._task,
+            steps=self._steps,
+            open=self._open(),
+            busy=self.busy,
+        )
+        return state_view
 
-    async def _close_brain(self) -> None:
-        brain, self.brain = self.brain, None
-        self._route = None
-        self._jobs.clear()  # peeche ke kaam dimagh ke saath gaye: un ka "job_end" ab nahi aayega
-        if brain is not None:
-            if self._task:
-                self._finish("stopped", "The work stopped because the desk closed.")
-            await brain.stop()
+    def _emit(self, kind, **extra):
+        host.emit("work", desk=self.id, kind=kind, cid=self._cid, **extra)
 
-    # ── Dimagh ki khabrein ──────────────────────────────────────────────────
+    def _begin(self, tid, origin, text=""):
+        self._clear()
+        self._task, self._origin = tid, origin
+        self._cid = logcid.current() or logcid.new_cid("w")
+        self._ended = asyncio.Event()
+        self._last_active = time.monotonic()
+        self._emit("started", task=tid, origin=origin, text=_clip(text, 300))
 
-    async def _on_event(self, event: str, data: dict[str, Any]) -> None:
-        self._last_activity = time.monotonic()
-        if event in ("tool_start", "text", "reply_start") and not self._task:
-            # Koi kaam nahi chal raha magar dimagh ne khud jawab shuru kiya. Do wajahein:
-            #   - pichle kaam ke aakhri qadam ke BAAD joda gaya hukm — Claude Code ne us
-            #     par alag jawab shuru kiya ("followup", wohi hukm saath);
-            #   - peeche wala command khatam hua (Claude Code ki task-notification, "notice").
-            late, self._late_adds = self._late_adds, None
-            if late and time.monotonic() - late[0] <= FOLLOWUP_SECS:
-                origin, text = "followup", " / ".join(late[1])
-            else:
-                origin, text = "notice", ""
-            self._begin(f"{origin}-{uuid.uuid4().hex[:10]}", origin)
-            self._said = [text] if text else []
-            self._emit("started", task=self._task, origin=origin, text=_clip(text, 300))
-        if event == "tool_start" and self._stopping and self.brain is not None:
-            # Roko ke baad bhi naya qadam (roko CLI tak turn shuru hone se pehle pohncha): dobara roko.
-            asyncio.create_task(self.brain.interrupt(), name=f"jarvis-work-restop-{self.id}")
-        if event == "tool_start":
-            self._steps += 1
-            if self._text:
-                self._before = self._text
-                self._text = []
-            self._emit("step", task=self._task, step=self._steps, label=_clip(data.get("label"), MAX_LABEL_CHARS), tool=str(data.get("tool") or ""))
-        elif event == "tool_end":
-            if data.get("ok") is False:
-                self._tools_bad += 1
-                self._last_bad = _clip(data.get("output"), 300)
-                self._emit("step_failed", task=self._task, step=self._steps, output=_clip(data.get("output"), 400))
-            else:
-                self._tools_ok += 1
-        elif event == "text":
-            self._text.append(str(data.get("text") or ""))
-        elif event == "job_start":
-            self._jobs[str(data.get("id") or "")] = _clip(data.get("label"), MAX_LABEL_CHARS)
-            self._emit("job", task=self._task, status="started", label=_clip(data.get("label"), MAX_LABEL_CHARS), running=len(self._jobs))
-        elif event == "job_end":
-            self._jobs.pop(str(data.get("id") or ""), None)
-            self._emit("job", task=self._task, status=str(data.get("status") or ""), label=_clip(data.get("label"), MAX_LABEL_CHARS), running=len(self._jobs))
-        elif event == "error":
-            self._error = _clip(data.get("detail"), 600)
-            self._error_kind = str(data.get("kind") or data.get("subtype") or "")
-            if data.get("fatal"):
-                # Dimagh uth na saka / toot gaya: kaam nakaam, agla kaam naye dimagh par.
-                logger.warning(f"Work[{self.id}]: brain error — {self._error[:200]}")
-                if self._task:
-                    self._finish("failed", "")
-                brain = self.brain
-                self.brain = None
-                self._route = None
-                self._jobs.clear()
-                if brain is not None:
-                    asyncio.create_task(brain.stop(), name=f"jarvis-work-close-{self.id}")
-        elif event == "run":
-            # Kaam ka hisaab (sirf ginti + tool ke naam, agent.py `_run_end`) — `turn_end` se
-            # pehle aata hai. Desk band ho to `_finish` pehle chal chuka hota hai: is liye origin
-            # `_run_origin` se (`_task` khali ho chuka). Main process → admin ka Product Insights.
-            host.emit("run", **{**data, "origin": self._run_origin or "notice"})
-            self._run_origin = ""
-        elif event == "turn_end":
-            self._run_origin = ""
-            aborted = bool(data.get("aborted"))
-            # Every step it tried failed and none worked (live, 14 Dec 2026, Linux: the command tool
-            # could not start its sandbox, twice, and the task was still reported "completed" while
-            # nothing had been opened): that is a failed task, with the last step's own words as why.
-            if not aborted and not self._error and self._task and self._tools_bad and not self._tools_ok:
-                self._error = _clip(f"None of the {self._tools_bad} steps worked. The last one said: {self._last_bad or 'no reason given'}", 600)
-                self._error_kind = "tools_failed"
-            status = "stopped" if aborted else ("failed" if self._error else "completed")
-            self._finish(status, "", cost=None if self._free else data.get("cost_usd"))
+    def _done_event(self, status, cost, fallback):
+        report_src = "".join(self._texts).strip() or self._before.strip() or fallback
+        done_fields = {"status": status, "report": _clip(report_src, MAX_REPORT_CHARS)}
+        done_fields.update(jobs=list(self._jobs.values()), steps=self._steps, origin=self._origin, task=self._task)
+        if self._error:
+            done_fields.update(error=self._error, error_kind=self._error_kind)
+        if cost is not None and not self._free:
+            done_fields["cost_usd"] = cost
+        return done_fields
 
-    def _finish(self, status: str, fallback: str, *, cost: Any = None) -> None:
+    def _finish(self, status, *, cost=None, fallback=""):
         if not self._task:
             return
-        report = "".join(self._text).strip() or "".join(self._before).strip() or fallback
-        payload: dict[str, Any] = {
-            "task": self._task,
-            "origin": self._origin,
-            "status": status,
-            "report": _clip(report, MAX_REPORT_CHARS),
-            "steps": self._steps,
-            "jobs": list(self._jobs.values()),
-        }
-        if self._error:
-            payload["error"] = self._error
-            payload["error_kind"] = self._error_kind
-        if isinstance(cost, (int, float)):
-            payload["cost_usd"] = cost
-        logger.bind(cid=getattr(self, "_cid", "") or "-").info(f"Work[{self.id}]: job {status} — {self._steps} step(s)")
-        self._emit("done", **payload)
-        # Aakhri qadam ke baad jode hukm: shayad Claude Code un par alag jawab shuru kare.
-        late = [text for text, at_step in self._added if at_step >= self._steps]
-        # User ka roka hua kaam: thori der wohi hukm dobara aaye to chalta nahi (RESTART_GUARD_SECS).
-        self._stopped = (time.monotonic(), list(self._said)) if status == "stopped" and self._said else None
-        self._task = ""
-        self._text = []
-        self._before = []
-        self._error = ""
-        self._error_kind = ""
-        self._tools_ok = self._tools_bad = 0
-        self._last_bad = ""
-        self._said = []
-        self._added = []
-        self._stop_asked = False
-        self._stopping = False
-        self._late_adds = (time.monotonic(), late) if late and status == "completed" else None
-        self._settled.set()
+        self._emit("done", **self._done_event(status, cost, fallback))
+        logger.info(f"Work[{self.id}] task {self._task} ended {status} ({self._steps} steps)")
+        t_now = time.monotonic()
+        if status == "stopped":
+            self._stopped_said = list(self._said)
+            self._stopped_at = t_now
+        # Lines added at or after the last step were never acted on.
+        unheard = [line for line, step in self._added if step >= self._steps]
+        self._followup = unheard if status == "completed" else []
+        if status == "completed":
+            self._followup_at = t_now
+        ended_evt = self._ended
+        self._clear()
+        self._last_active = t_now
+        if ended_evt is not None:
+            ended_evt.set()
 
-    # ── Khali desk ──────────────────────────────────────────────────────────
+    def _new_brain(self, cfg):
+        """Build (not start) a brain for these settings."""
+        from jarvis_voice.config import work_system_prompt, agent_workspace, agent_thinking, agent_home
+        from jarvis_voice import pipeline, lite, lean, hostos, brain_ladder, agent
 
-    def _watch_idle(self) -> None:
-        if self._idle is None or self._idle.done():
-            self._idle = asyncio.create_task(self._idle_loop(), name=f"jarvis-work-idle-{self.id}")
+        brain_cfg = cfg.brain
+        lim = cfg.agent_limits
+        text = work_system_prompt(cfg)
+        builtin = list(lim.tools)
+        lean_plan = lean.work_plan_for(cfg, screen=cfg.uses_screen, shell=hostos.SHELL_TOOL,
+                                  builtin_tools=builtin, full_prompt=text)
+        if lean_plan is not None:
+            logger.info(f"Work[{self.id}] runs lean: {lean_plan.summary()}")
+            text, builtin = lean_plan.prompt, list(lean_plan.builtin_tools)
+        full_mode = lean_plan is None
+        skills_cfg = cfg.skills
+        with_skills = full_mode and skills_cfg.on
+        agent_cfg = agent.AgentConfig(
+            voice=False,
+            persist=False,
+            app_memory=True,
+            lean=lean_plan,
+            model=brain_cfg.model,
+            effort=brain_cfg.thinking,
+            thinking=agent_thinking(brain_cfg.model, brain_cfg.thinking),
+            brain_label=brain_ladder.rung_label(brain_cfg.provider, brain_cfg.model),
+            system_prompt=text,
+            builtin_tools=builtin,
+            max_turns=lim.max_steps,
+            cwd=agent_workspace(),
+            env=pipeline.agent_env(cfg, agent_home()),
+            memory_card=cfg.agent.memory_card,
+            persona_tools=list(cfg.character.tools),
+            skills=list(skills_cfg.qualified) if with_skills else [],
+            skills_plugin=skills_cfg.plugin if with_skills else "",
+            skill_permissions=dict(skills_cfg.permissions) if with_skills else {},
+            skills_locked_dirs=list(skills_cfg.locked_dirs) if full_mode else [],
+            connectors=list(getattr(cfg, "connectors", []) or []) if full_mode else [],
+            approvals_mode=getattr(cfg, "approvals_mode", "full-trust"),
+            approve_irreversible=getattr(cfg, "approve_irreversible", False),
+        )
+        lite.prepare(agent_cfg, brain_cfg)
+        hands = full_mode and not (agent_cfg.lite or agent_cfg.blind)
+        screen_ctl = pipeline.build_screen(cfg) if hands else None
+        new_brain = None
 
-    async def _idle_loop(self) -> None:
-        while True:
-            await asyncio.sleep(60)
-            brain = self.brain
-            if brain is None or brain.closed:
+        async def listener(done_fields, data):
+            # A brain this desk let go of may still speak while it shuts down; it is not heard.
+            if new_brain is not None and new_brain is self.brain:
+                await self._on_event(done_fields, data or {})
+
+        new_brain = agent.AgentBrain(agent_cfg, screen=screen_ctl, listener=listener)
+        return new_brain
+
+    async def _drop_brain(self, *, wait):
+        """Let go of the brain: a running task ends stopped and its jobs are forgotten."""
+        prev_brain = self.brain
+        if self._task:
+            self._finish("stopped", fallback=_DESK_CLOSED)
+        self._jobs.clear()
+        self.brain, self._route = None, None
+        for send_job in list(self._senders):
+            send_job.cancel()
+        if prev_brain is None:
+            return
+        if not wait:
+            _quiet_task(prev_brain.stop(), f"jarvis-work-close-{self.id}")
+            return
+        try:
+            await prev_brain.stop()
+        except Exception as exc:  # noqa: BLE001
+            logger.debug(f"Work[{self.id}]: stopping the old brain went wrong: {exc!r}")
+
+    async def submit(self, cfg, text, tid, intent="task"):
+        async with self._lock:
+            return await self._submit(cfg, text, tid, intent)
+
+    async def _settle_stopped(self):
+        """Wait for a task the user stopped to end; a brain that will not end is replaced."""
+        if not (self._task and self._stopping and self._ended is not None):
+            return
+        try:
+            await asyncio.wait_for(self._ended.wait(), timeout=STOP_SETTLE_SECS)
+        except asyncio.TimeoutError:
+            logger.warning(f"Work[{self.id}]: stopped task still running; replacing the brain")
+            await self._drop_brain(wait=True)
+
+    def _stale(self, route):
+        if self.brain is None:
+            return False
+        if getattr(self.brain, "closed", False):
+            return True
+        return not self._task and route != self._route
+
+    def _stopped_lines(self):
+        """The lines of the task the user just stopped, if the restart guard applies; else None."""
+        if self._task and self._stop_asked:
+            return self._said
+        if time.monotonic() - self._stopped_at <= RESTART_GUARD_SECS:
+            return self._stopped_said
+        return None
+
+    async def _join(self, text):
+        cur_task = self._task
+        if adds_nothing(text, self._said):
+            return {"ok": True, "task": cur_task, "joined": True, "duplicate": True}
+        self._said.append(text)
+        self._added.append((text, self._steps))
+        await self.brain.say(text, mid_job=True)
+        return {"ok": True, "task": cur_task, "joined": True}
+
+    async def _ensure_brain(self, cfg, route):
+        if self.brain is not None:
+            return
+        from jarvis_voice import lean
+
+        await asyncio.to_thread(lean.prepare, cfg)
+        self.brain = self._new_brain(cfg)
+        self._route = route
+        self._free = cfg.brain.provider == "gemini" and not cfg.is_cloud
+        _quiet_task(self.brain.start(), f"jarvis-work-start-{self.id}")
+
+    async def _submit(self, cfg, text, tid, intent):
+        await self._settle_stopped()
+        route = _route_key(cfg)
+        if self._stale(route):
+            await self._drop_brain(wait=True)
+        if self._task and not self._stop_asked:
+            return await self._join(text)
+        stopped_lines = self._stopped_lines()
+        if stopped_lines is not None and adds_nothing(text, stopped_lines):
+            return {"ok": False, "code": "stopped_by_user"}
+        if self._task and self._stop_asked:
+            self._finish("stopped", fallback=STOPPED_BEFORE_START)
+        await self._ensure_brain(cfg, route)
+        self._begin(tid, "task", text)
+        self._said = [text]
+        logger.info(f"Work[{self.id}] took task {tid} [{intent}]")
+        hand_job = self._hand_over(self.brain, tid, text)
+        send_job = asyncio.get_running_loop().create_task(hand_job, name=f"jarvis-work-{self.id}")
+        send_job.add_done_callback(self._senders.discard)
+        self._senders.add(send_job)
+        self._watch_idle()
+        return {"ok": True, "task": tid, "joined": False}
+
+    async def _hand_over(self, brain_cfg, tid, text):
+        """Give the task to the brain once it is ready, unless it was stopped or replaced first."""
+        try:
+            await brain_cfg.wait_ready()
+            still_current = self._task == tid and self.brain is brain_cfg
+            if not still_current:
                 return
-            if self.busy or self._jobs:
+            if self._stop_asked:
+                self._finish("stopped", fallback=STOPPED_BEFORE_START)
+            else:
+                await brain_cfg.say(text)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:  # noqa: BLE001 - a brain that cannot take the task fails it
+            if self._task == tid and self.brain is brain_cfg:
+                err_text = f"{type(exc).__name__}: {exc}"
+                await self._on_event("error", {"fatal": True, "detail": err_text})
+
+    def _open_by_itself(self):
+        """The brain got going on its own: a late line (a follow-up) or a finished background command."""
+        recent = time.monotonic() - self._followup_at <= FOLLOWUP_SECS
+        suffix = secrets.token_hex(5)
+        if recent and self._followup:
+            late_lines = list(self._followup)
+            self._begin("followup-" + suffix, "followup", " / ".join(late_lines))
+            self._said = late_lines
+        else:
+            self._begin("notice-" + suffix, "notice")
+        self._followup = []
+        self._watch_idle()
+
+    async def _on_tool_start(self, data):
+        if self._texts:
+            self._before = "".join(self._texts)
+            self._texts = []
+        self._steps += 1
+        lbl = _clip(data.get("label"), MAX_LABEL_CHARS)
+        self._emit("step", task=self._task, step=self._steps, tool=str(data.get("tool") or ""), label=lbl)
+        if self._stopping and self.brain is not None:
+            await self.brain.interrupt()
+
+    async def _on_tool_end(self, data):
+        if data.get("ok") is not False:
+            self._good += 1
+            return
+        self._bad += 1
+        self._last_failure = str(data.get("output") or "")
+        self._emit("step_failed", task=self._task, step=self._steps, output=_clip(self._last_failure, 400))
+
+    async def _on_text(self, data):
+        self._texts.append(str(data.get("text") or ""))
+
+    async def _on_job(self, data, is_start):
+        job_id = str(data.get("id") or "")
+        lbl = str(data.get("label") or "")
+        if is_start:
+            self._jobs[job_id] = lbl
+            job_state = "started"
+        else:
+            self._jobs.pop(job_id, None)
+            job_state = str(data.get("status") or "completed")
+        self._emit("job", task=self._task, status=job_state, running=len(self._jobs), label=_clip(lbl, MAX_LABEL_CHARS))
+
+    async def _on_error(self, data):
+        self._error = _clip(data.get("detail"), 600)
+        self._error_kind = str(data.get("kind") or data.get("subtype") or "")
+        if data.get("fatal"):
+            self._finish("failed")
+            await self._drop_brain(wait=False)
+
+    async def _on_turn_end(self, data):
+        was_aborted = bool(data.get("aborted"))
+        nothing_worked = self._bad and not self._good
+        if nothing_worked and not was_aborted and not self._error:
+            last_reason = self._last_failure.strip() or "no reason given"
+            self._error = f"None of the {self._bad} steps worked. The last one said: {last_reason}"
+            self._error_kind = "tools_failed"
+        if was_aborted:
+            end_state = "stopped"
+        else:
+            end_state = "failed" if self._error else "completed"
+        self._finish(end_state, cost=data.get("cost_usd"))
+
+    async def _on_event(self, done_fields, data):
+        self._last_active = time.monotonic()
+        if not self._task and done_fields in ("tool_start", "text", "reply_start"):
+            self._open_by_itself()
+        if done_fields == "job_start" or done_fields == "job_end":
+            await self._on_job(data, done_fields == "job_start")
+        elif done_fields == "run":
+            host.emit("run", **data, origin=self._origin or "notice")
+        else:
+            on = {
+                "tool_start": self._on_tool_start,
+                "tool_end": self._on_tool_end,
+                "text": self._on_text,
+                "error": self._on_error,
+                "turn_end": self._on_turn_end,
+            }.get(done_fields)
+            if on is not None:
+                await on(data)
+
+    async def stop(self):
+        if not self._open():
+            return False
+        if not getattr(self.brain, "working", False):
+            # Still starting: the task is stopped before it begins.
+            if self._task:
+                self._stop_asked = True
+            return bool(self._task)
+        if self._task:
+            self._stopping = True
+        await self.brain.interrupt()
+        return True
+
+    async def close(self):
+        watch_job = self._watcher
+        self._watcher = None
+        if watch_job is not None and watch_job is not asyncio.current_task():
+            watch_job.cancel()
+        await self._drop_brain(wait=True)
+
+    def _watch_idle(self):
+        if self._watcher is not None and not self._watcher.done():
+            return
+        ev_loop = asyncio.get_running_loop()
+        self._watcher = ev_loop.create_task(self._idle_loop(), name=f"jarvis-work-idle-{self.id}")
+
+    async def _idle_loop(self):
+        while self.brain is not None:
+            await asyncio.sleep(_IDLE_LOOK_SECS)
+            if self.brain is None:
+                return
+            quiet_secs = time.monotonic() - self._last_active
+            if self._task or self._jobs or quiet_secs < IDLE_CLOSE_SECS:
                 continue
-            if time.monotonic() - self._last_activity >= IDLE_CLOSE_SECS:
-                logger.info(f"Work[{self.id}]: {IDLE_CLOSE_SECS // 60} min with no work — brain closed")
-                async with self._lock:
-                    if not self.busy and not self._jobs:
-                        await self._close_brain()
-                return
+            logger.info(f"Work[{self.id}] has been idle; its brain closes")
+            await self._drop_brain(wait=True)
+            return
 
 
-_desks: dict[str, Desk] = {}
+_desks = {}
 
 
-def _desk_id(raw: Any) -> str:
-    text = str(raw or "").strip()
-    if not text or len(text) > _DESK_CHARS or not all(ch.isalnum() or ch in "-_" for ch in text):
-        raise ConfigError("bad_request", "desk: a short name is required (letters, digits, - _)")
-    return text
+def _blank_status(desk_name):
+    """What a desk with no brain and no task looks like to the page."""
+    state_view = {"desk": desk_name, "task": "", "jobs": [], "steps": 0}
+    for f_ in ("open", "busy", "starting", "stopping"):
+        state_view[f_] = False
+    return state_view
 
 
-async def submit(payload: Any) -> dict[str, Any]:
-    """App ka kaam (POST /work/task): {desk, task, text, config, intent?}."""
-    if not isinstance(payload, dict):
-        raise ConfigError("bad_request", "a JSON object is required")
-    desk_id = _desk_id(payload.get("desk"))
+async def submit(payload):
+    """POST /work/task."""
+    _need_object(payload)
+    desk_name = _desk_name(payload.get("desk"))
     text = _clip(payload.get("text"), MAX_TASK_CHARS)
-    if not text:
+    if text == "":
         raise ConfigError("bad_request", "text is required")
-    task_id = str(payload.get("task") or "").strip()[:64] or f"task-{uuid.uuid4().hex[:10]}"
-    settings = work_settings(payload.get("config"))
-    missing = work_missing(settings)
-    if missing:
-        return {"ok": False, "code": missing}
-    intent = str(payload.get("intent") or "task")
-    desk = _desks.get(desk_id)
-    if desk is None:
-        desk = _desks[desk_id] = Desk(desk_id)
-    return await desk.submit(settings, text, task_id, intent if intent in WORK_INTENTS else "task")
+    asked_id = str(payload.get("task") or "").strip()[:_LONGEST_ID]
+    tid = asked_id or "task-" + secrets.token_hex(5)
+    cfg = work_settings(payload.get("config"))
+    missing_code = work_missing(cfg)
+    if missing_code:
+        return {"ok": False, "code": missing_code}
+    intent = payload.get("intent") if payload.get("intent") in WORK_INTENTS else "task"
+    d = _desks.get(desk_name)
+    if d is None:
+        d = Desk(desk_name)
+        _desks[desk_name] = d
+    return await d.submit(cfg, text, tid, intent)
 
 
-async def stop(desk_id: Any) -> bool:
-    desk = _desks.get(_desk_id(desk_id))
-    return await desk.stop() if desk is not None else False
-
-
-async def close(desk_id: Any) -> bool:
-    desk = _desks.pop(_desk_id(desk_id), None)
-    if desk is None:
+async def stop(desk_id):
+    """POST /work/stop."""
+    d = _desks.get(_desk_name(desk_id))
+    if d is None:
         return False
-    await desk.close()
-    return True
+    return await d.stop()
 
 
-def status(desk_id: Any) -> dict[str, Any]:
-    desk = _desks.get(_desk_id(desk_id))
-    return desk.public() if desk is not None else {
-        "desk": str(desk_id), "open": False, "busy": False, "task": "", "steps": 0, "jobs": [], "starting": False, "stopping": False,
-    }
+async def close(desk_id):
+    d = _desks.pop(_desk_name(desk_id), None)
+    if d is not None:
+        await d.close()
+    return d is not None
 
 
-async def close_all() -> None:
-    for desk_id in list(_desks):
-        desk = _desks.pop(desk_id, None)
-        if desk is not None:
-            await desk.close()
+def status(desk_id):
+    """POST /work/status."""
+    desk_name = _desk_name(desk_id)
+    d = _desks.get(desk_name)
+    return _blank_status(desk_name) if d is None else d.public()
+
+
+async def close_all():
+    """At shutdown: close every desk."""
+    for desk_name in list(_desks):
+        d = _desks.pop(desk_name, None)
+        if d is None:
+            continue
+        try:
+            await d.close()
+        except Exception as exc:  # noqa: BLE001
+            logger.debug(f"Work[{desk_name}]: closing at shutdown went wrong: {exc!r}")

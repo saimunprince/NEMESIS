@@ -1475,3 +1475,33 @@ Measure: `node tools/provenance/overlap.js --files …`, the same 8-word-run mea
 All thirteen are now ORIGINAL (clean-room). The contracts the spec names are kept: IPC channel names, the chat file format (`chats.json` plus `chats-archive.jsonl`, 500 chats / 5 MB), static-server path and range rules, the PowerShell helper template without backslash, backtick or `${`, and the private members that the tests and main.js reach. `desktop-presence.js` and `media-browser.js` now read `process.platform` on one line each, so their entries in `tests/node/platform-guard-allowlist.json` went from 2 and 3 to 1.
 
 Checks: `node --test "tests/node/*.test.js"` 3938 tests, 3913 passed, 0 failed, 25 skipped; `node tools/check-ipc.js` 437/437, owed 0; renderer `tsc` clean; renderer `vitest` 204 files, 2241 tests passed.
+
+## Update 24 Dec 2026: clean-room stage 2, engine-a
+
+The 14 engine-a modules in `jarvis-voice/jarvis_voice/` were deleted and written again from `docs/cleanroom/engine-a.md`, the black-box tests and the callers, without opening the old versions. Each file now starts with `Written from docs/cleanroom/engine-a.md (clean-room, 24 Dec 2026).`
+
+Overlap with the reference (`node tools/provenance/overlap.js`), first fresh draft -> final:
+
+| File | Before | After |
+|---|---|---|
+| `__init__.py` | 0.0 % | 0.0 % |
+| `loudness_guard.py` | 9.6 % | 6.9 % |
+| `cloud.py` | 51.4 % | 6.4 % |
+| `aim.py` | 52.8 % | 25.2 % |
+| `clip_ears.py` | 44.1 % | 6.5 % |
+| `life.py` | 39.2 % | 11.7 % |
+| `ears.py` | 32.8 % | 12.0 % |
+| `soul.py` | 43.2 % | 7.7 % |
+| `errors.py` | 38.0 % | 6.2 % |
+| `world.py` | 30.5 % | 7.2 % |
+| `bridge.py` | 46.8 % | 7.9 % |
+| `tts_gemini.py` | 33.6 % | 6.9 % |
+| `turns.py` | 18.8 % | 6.4 % |
+| `work.py` | 27.9 % | 6.2 % |
+
+Three files are still over the 8 % target, for reasons the spec or tests set:
+- `aim.py`: the spec fixes the exact user-facing status messages word for word. Those strings alone measure about 23 %.
+- `life.py`: the spec fixes the exact cue strings. The string floor is about 9-10 %.
+- `ears.py`: existing tests reach many private names and keyword arguments, so those names have to stay.
+
+Checks: `node tools/run-py-tests.js voice`: 5242 tests, 64 skipped. The only failure was a real-model diarize timeout under load, and test_diarize passes on its own (59 OK). `node --test "tests/node/*.test.js"`: 3848 tests, 0 fail. No cleanroom test was edited. No new `sys.platform` checks were added.

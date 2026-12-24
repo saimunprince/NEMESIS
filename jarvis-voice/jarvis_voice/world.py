@@ -1,475 +1,616 @@
-"""Your world ka brief — wohi Claude Agent SDK harness jo dono voices ka dimagh chalata hai.
+"""Written from docs/cleanroom/engine-a.md (clean-room, 24 Dec 2026).
 
-14 Nov 2026: baayan panel "Your world" ka apna alag sasta model nahi. Jo
-dimagh user ne chuna hai (Jarvis Cloud, apni Claude / OpenRouter key, ya muft Gemini
-key) wohi Claude Code harness din mein ek dafa:
+"Your world": a short daily brief. The user's chosen brain runs through the Claude Agent SDK; it
+may look at the account's memory notes (Read, Glob and Grep only) and call ``web_search``, a tool
+served inside this process that hands each query to the app. The app's main process does the
+searching, so no search key ever reaches the engine. The brain ends with a JSON brief for the app.
 
-    1. user ki yaadein khud parhta hai   (Read / Glob / Grep — SIRF yaadash ka folder)
-    2. us ke hisaab se web par dhoondta hai  (`web_search`, zyada se zyada MAX_SEARCHES)
-    3. aakhir mein ek brief likhta hai    (JSON — app use panel mein dikhati hai)
-
-    app (lib/mind/brief-harness.ts) ──POST /world/run──> yahan ──> Claude Code
-    qadam ──stdout {"event": "world", "kind": "step"}──> app  ("Reading… / Searching…")
-    search ──stdout {"event": "world", "kind": "search"}──> main process (web-search.js)
-           <──POST /world/search-result── natija (matn + sources)
-    brief ──stdout {"event": "world", "kind": "done", "text": …}──> app
-
-Ye dimagh PC par kuch nahi karta, sirf parhta aur dhoondta hai:
-  - Tools sirf Read / Glob / Grep, aur pehra (PreToolUse, fail-closed) unhein yaadash
-    ke folder se bahar nahi jane deta. PowerShell, Write, Edit — hain hi nahi.
-  - Web search app ka apna (main process: Cloud gateway ya user ki chabi) — chabiyan
-    engine tak aati hi nahi. Ginti yahin: MAX_SEARCHES ke baad search rad.
-  - `setting_sources=[]`, notebook disk par nahi (`--no-session-persistence`).
-  - Prompt app bhejti hai — wahi us ki maalik hai (src/lib/mind/brief.ts).
+Both background minds share some plumbing, which lives here and is borrowed by ``soul.py``: run
+names, the "is this path under that folder" test, the read guard, and the tally of one answer.
 """
 
 from __future__ import annotations
 
-import asyncio
 import os
 import time
-import uuid
+import asyncio
+import secrets
+import contextlib
 from dataclasses import dataclass, field
-from typing import Any
 
 from loguru import logger
+import claude_agent_sdk
 
-from jarvis_voice import bg_gate, host
-from jarvis_voice.config import ConfigError, Settings, agent_home, agent_thinking, confined_memory_dir, work_settings
 from jarvis_voice.visual import classify, route_missing
+from jarvis_voice.config import (
+    ConfigError,
+    work_settings,
+    confined_memory_dir,
+    agent_thinking,
+    agent_home,
+)
+from jarvis_voice import usage as usage_log
+from jarvis_voice import local_only, host, bg_gate
 
-# Hisaab mein ye kharcha "world" ke naam (gateway ka `x-jarvis-purpose`).
+# Purpose header for the Cloud gateway.
 PURPOSE = "world"
-# System prompt Windows ki command line par jata hai (SDK `--system-prompt`): ~32k ki hadd se neeche.
+# Size limits on the request.
 MAX_SYSTEM_CHARS = 20_000
-# User ka paigham stdin se: aaj ki tareekh, profile, yaadash ki fehrist (MEMORY.md).
 MAX_PROMPT_CHARS = 60_000
-# Ek brief mein web searches ki sakht hadd (app kam maang sakti hai, zyada nahi).
+# Most searches one brief may make.
 MAX_SEARCHES = 5
-# Qadam: chhote models ek qadam mein ek hi file parhte hain — is liye hadd khuli, aur
-# kharcha yaadon ki ginti (MAX_READS) aur searches (MAX_SEARCHES) se qaboo mein.
+# Turns and note reads for one brief.
 MAX_TURNS = 48
-# Ek brief mein yaadash ke itne tools (Read / Glob / Grep); us ke baad "ab dhoondo".
 MAX_READS = 40
-# Soch: yaadon mein se kya aham hai aur kya dhoondna hai — ye faisla "low" par kamzor hota hai.
+# How hard the brain thinks, and its longest answer.
 EFFORT = "medium"
-MAX_OUTPUT_TOKENS = 6_000
-# Poore kaam ki ghari (app ki apni ghari is se pehle bajti hai — ye aakhri pehra hai).
+MAX_OUTPUT_TOKENS = 6000
+# Clocks: the whole brief, and one search.
 RUN_TIMEOUT_SECS = 300.0
-# Ek search ka intezar (main process: Gemini 15 s + Claude 35 s ka silsila).
 SEARCH_TIMEOUT_SECS = 75.0
-# Search ka sawal: ek chhota public topic (lamba matn = yaadon ka hissa bahar jane ka khatra).
+# A query is cut to this length.
 MAX_QUERY_CHARS = 160
-MAX_SEARCH_TEXT_CHARS = 6_000
+# What the app sends back for one search.
+MAX_SEARCH_TEXT_CHARS = 6000
 MAX_SOURCES_PER_SEARCH = 10
+# Numbered sources over the whole brief, and the shown part of each link.
 MAX_SOURCES = 60
-# Dimagh ko link ka sirf itna hissa dikhta hai (pehchan ke liye); asli link app ke paas rehta hai.
 MAX_SOURCE_SHOWN_CHARS = 90
+# The brief itself.
 MAX_BRIEF_CHARS = 24_000
 MAX_MEMORY_DIR_CHARS = 1024
-_ID_CHARS = 64
 
+# Note reading tools.
 READ_TOOLS = ("Read", "Glob", "Grep")
+# The in-process MCP server and its one tool.
 SERVER = "world"
 SEARCH_TOOL = "web_search"
-SEARCH_TOOL_FULL = f"mcp__{SERVER}__{SEARCH_TOOL}"
+SEARCH_TOOL_FULL = "mcp__" + SERVER + "__" + SEARCH_TOOL
+
+# What the brain is told when a call is turned away.
 SEARCH_LIMIT_TEXT = "Search limit reached for this brief. Write the brief now from what you already found."
 READ_LIMIT_TEXT = "You have read enough of the notes. Search the web now, then write the brief."
 OUTSIDE_MEMORY = "You can only read inside the memory folder. Read the notes there, then search the web."
 NO_OTHER_TOOLS = "This brief only reads the memory folder and searches the web."
 
+# The search tool's own description and replies.
+_SEARCH_DESCRIPTION = (
+    "Search the live web for something happening in the world right now. One focused, public topic per call. "
+    "Returns a short answer and the source links."
+)
+_NO_QUERY = "query is required."
+_SEARCH_LATE = "The search did not answer in time. Carry on with what you have."
+_SEARCH_BROKEN = "The search did not work."
+_SEARCH_ABANDONED = "The brief stopped before this search finished."
+_NOTHING_FOUND = "No results found."
 
-def _clip(text: Any, limit: int) -> str:
-    text = str(text or "")
-    return text if len(text) <= limit else text[:limit]
+_LONGEST_RUN_NAME = 64
+# Whole-number usage fields copied from the result message.
+_USAGE_KEYS = ("input_tokens", "output_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")
 
 
-def _run_id(raw: Any) -> str:
-    text = str(raw or "").strip()
-    if not text or len(text) > _ID_CHARS or not all(ch.isalnum() or ch in "-_" for ch in text):
+def _need_object(body_in):
+    """Refuse a request body that is not a JSON object (a 400 for the server)."""
+    if isinstance(body_in, dict):
+        return
+    raise ConfigError("bad_request", "a JSON object is required")
+
+
+def _squash(raw_val2):
+    return " ".join(str(raw_val2 or "").split())
+
+
+def _run_name(raw_in):
+    """A run id from the app: 1-64 letters, digits, '-' or '_'. Anything else is a bad request."""
+    run_name = str(raw_in or "").strip()
+    valid = run_name and len(run_name) <= _LONGEST_RUN_NAME and all(chx.isalnum() or chx in "-_" for chx in run_name)
+    if not valid:
         raise ConfigError("bad_request", "run: a short name is required (letters, digits, - _)")
-    return text
+    return run_name
 
 
-def _memory_dir(raw: Any) -> str:
-    """App ka bheja yaadash ka folder — sirf engine ke apne memory root ka ek account folder.
-
-    Security review E-21 (residual for world): the request body cannot point the world
-    brain's Read/Glob/Grep at any folder. Same rule as soul (config.confined_memory_dir):
-    one account folder directly inside config.memory_root(), links resolved. No folder
-    asked = '' (the brief runs without memory); a folder asked but not allowed = refused.
-    """
-    if not str(raw or "").strip():
-        return ""
-    folder = confined_memory_dir(raw)
-    if not folder:
-        raise ConfigError(
-            "memory_dir_refused",
-            "memory_dir: only the app's own account memory folder is allowed",
-        )
-    return folder
+def _resolved(fs_path):
+    return os.path.normcase(os.path.realpath(str(fs_path))).rstrip("\\/")
 
 
-def _real(path: str) -> str:
-    return os.path.normcase(os.path.realpath(path)).rstrip("\\/")
-
-
-def inside(path: Any, root: str) -> bool:
-    """Ye raasta (shortcut / junction khol kar) is folder ke andar hai?"""
-    if not root or not path:
+def inside(fs_path, root_dir):
+    """True when ``path``, with links followed, is ``root`` or lies somewhere under it."""
+    if not fs_path or not root_dir:
         return False
     try:
-        target, base = _real(str(path)), _real(root)
-    except (OSError, TypeError, ValueError):
+        real_path, real_root = _resolved(fs_path), _resolved(root_dir)
+    except (TypeError, ValueError, OSError):
         return False
-    return target == base or target.startswith(base + os.sep)
+    if real_path == "" or real_root == "":
+        return False
+    return real_path == real_root or real_path.startswith(real_root + os.sep)
 
 
-def review(name: str, args: dict[str, Any], memory_dir: str, searches: int, max_searches: int, reads: int = 0) -> tuple[bool, str]:
-    """Pehra: sirf yaadash ke folder ka parhna aur (hadd ke andar) web search. (ijazat, wajah)"""
-    if name == SEARCH_TOOL_FULL:
-        return (True, "") if searches < max_searches else (False, SEARCH_LIMIT_TEXT)
-    if name not in READ_TOOLS or not memory_dir:
+def _climbs(glob_pat):
+    return ".." in glob_pat.replace("\\", "/").split("/")
+
+
+def _read_refusal(run_name, tool_args, memory_dir, outside_text):
+    """Why a Read, Glob or Grep call would leave the memory folder ('' when it stays in)."""
+    if run_name == "Read":
+        read_path = tool_args.get("file_path")
+        return "" if inside(read_path, memory_dir) else outside_text
+    mem_dir = tool_args.get("path")
+    if mem_dir and not inside(mem_dir, memory_dir):
+        return outside_text
+    if run_name != "Glob":
+        return ""
+    glob_pat = str(tool_args.get("pattern") or "")
+    return outside_text if (os.path.isabs(glob_pat) or _climbs(glob_pat)) else ""
+
+
+def _shown_name(tool_args, limit):
+    """The short label of a read step: the last part of the path or pattern."""
+    raw_path = tool_args.get("file_path") or tool_args.get("pattern") or tool_args.get("path") or ""
+    clean_path = str(raw_path).replace("\\", "/").rstrip("/")
+    return os.path.basename(clean_path)[:limit]
+
+
+def _hook_reply(ok_dir, reason=""):
+    verdict = {"permissionDecision": "allow" if ok_dir else "deny", "hookEventName": "PreToolUse"}
+    if not ok_dir:
+        verdict["permissionDecisionReason"] = reason
+    return {"hookSpecificOutput": verdict}
+
+
+def _permission(ok_dir, reason):
+    if not ok_dir:
+        return claude_agent_sdk.PermissionResultDeny(message=reason)
+    return claude_agent_sdk.PermissionResultAllow()
+
+
+def _free_bridge(conf_obj):
+    """True for a free Gemini key behind the local bridge, whose reported cost means nothing."""
+    return conf_obj.brain.provider == "gemini" and not conf_obj.is_cloud
+
+
+def _whole_numbers(raw_in):
+    if not isinstance(raw_in, dict):
+        return {}
+    return {key: raw_in[key] for key in _USAGE_KEYS if type(raw_in.get(key)) is int}
+
+
+@dataclass
+class _Answer:
+    """What one background thought produced, built up message by message."""
+
+    turns: int = 0
+    text: str = ""
+    failed: str = ""
+    detail: str = ""
+    result: object = None
+    cost: object = None
+    usage: object = None
+
+    def _fail(self, code, words):
+        if not self.failed:
+            self.failed = code
+            self.detail = words[:300]
+
+    def _assistant(self, msg, on_text):
+        self.turns += 1
+        msg_blocks = msg.content
+        text_out = "".join(b.text for b in msg_blocks if isinstance(b, claude_agent_sdk.TextBlock)).strip()
+        if msg.error:
+            if not self.failed:
+                self._fail(classify(text_out, str(msg.error)), text_out)
+            return
+        if any(isinstance(b, claude_agent_sdk.ToolUseBlock) for b in msg_blocks):
+            # It went on to use a tool: the words so far were not the answer.
+            self.text = ""
+        elif text_out:
+            self.text = text_out
+            if on_text is not None:
+                on_text()
+
+    def _result(self, msg, free_route):
+        self.result = msg
+        if msg.is_error and not self.failed:
+            err_texts = "; ".join(str(e) for e in (msg.errors or []))
+            exc_text = err_texts or str(msg.result or "") or str(msg.subtype or "")
+            self._fail(classify(exc_text), exc_text)
+        if not free_route and msg.total_cost_usd is not None:
+            self.cost = msg.total_cost_usd
+        self.usage = _whole_numbers(msg.usage) or None
+
+    def take(self, msg, free_route, on_text=None):
+        if isinstance(msg, claude_agent_sdk.AssistantMessage):
+            self._assistant(msg, on_text)
+        elif isinstance(msg, claude_agent_sdk.ResultMessage):
+            self._result(msg, free_route)
+
+
+async def _hang_up(client, tag):
+    """Disconnect the SDK client, giving it five seconds; never raises."""
+    if client is not None:
+        try:
+            await asyncio.wait_for(client.disconnect(), timeout=5)
+        except BaseException as exc:  # noqa: BLE001 - closing never fails a run
+            logger.debug(f"{tag}: disconnect went wrong: {exc!r}")
+
+
+async def _interrupt(client, tag):
+    """Ask the SDK client to stop, giving it three seconds; never raises."""
+    if client is not None:
+        try:
+            await asyncio.wait_for(client.interrupt(), timeout=3)
+        except Exception as exc:  # noqa: BLE001
+            logger.debug(f"{tag}: interrupt went wrong: {exc!r}")
+
+
+def _cancel_next_step(task):
+    """Cancel a task one loop step later. A task cancelled before its first step never runs its
+    clean-up (and so never reports), so it first gets that one step."""
+    if task is not None and not task.done():
+        asyncio.get_running_loop().call_soon(lambda: task.done() or task.cancel())
+
+
+async def _log_usage(conf_obj, result, usage_kind, permitted):
+    """Note the token numbers of a finished thought (off the event loop; never raises)."""
+    if result is None:
+        return
+    brain_cfg = conf_obj.brain
+    try:
+        await asyncio.to_thread(usage_log.record_result, brain_cfg.provider, brain_cfg.model, result, kind=usage_kind, ok=permitted)
+    except Exception as exc:  # noqa: BLE001
+        logger.debug(f"usage ({usage_kind}) not recorded: {exc!r}")
+
+
+def review(run_name, tool_args, memory_dir, searches, max_searches, reads=0):
+    """May the brief's brain make this tool call? (allowed, reason when not)."""
+    if run_name == SEARCH_TOOL_FULL:
+        if searches >= max_searches:
+            return False, SEARCH_LIMIT_TEXT
+        return True, ""
+    if not memory_dir or run_name not in READ_TOOLS:
         return False, NO_OTHER_TOOLS
     if reads >= MAX_READS:
         return False, READ_LIMIT_TEXT
-    if name == "Read":
-        return (True, "") if inside(args.get("file_path"), memory_dir) else (False, OUTSIDE_MEMORY)
-    # Glob / Grep: raasta na ho to cwd (= yaadash ka folder); ho to usi ke andar.
-    path = args.get("path")
-    if path and not inside(path, memory_dir):
-        return False, OUTSIDE_MEMORY
-    pattern = str(args.get("pattern") or "")
-    if name == "Glob" and (os.path.isabs(pattern) or ".." in pattern.replace("\\", "/").split("/")):
-        return False, OUTSIDE_MEMORY
-    return True, ""
+    refusal = _read_refusal(run_name, tool_args if isinstance(tool_args, dict) else {}, memory_dir, OUTSIDE_MEMORY)
+    return refusal == "", refusal
 
 
-def world_workspace() -> str:
-    """Yaadash ka folder na ho to dimagh ka khali cwd (us ke paas file tools hote hi nahi)."""
-    path = os.path.join(agent_home(), "world")
-    os.makedirs(path, exist_ok=True)
-    return path
-
-
-# ── Ek brief ─────────────────────────────────────────────────────────────────
+def world_workspace():
+    """``<agent home>/world``, made when missing."""
+    folder_path = os.path.join(agent_home(), "world")
+    if not os.path.isdir(folder_path):
+        os.makedirs(folder_path, exist_ok=True)
+    return folder_path
 
 
 @dataclass
 class _Run:
+    """One brief in flight."""
+
     id: str
-    memory_dir: str
-    max_searches: int
-    started: float = field(default_factory=time.monotonic)
-    client: Any = None
-    task: asyncio.Task[None] | None = None
-    stopped: bool = False
+    memory_dir: str = ""
+    max_searches: int = MAX_SEARCHES
+    # Counters.
     searches: int = 0
     reads: int = 0
     turns: int = 0
-    waiting: dict[str, asyncio.Future[dict[str, Any]]] = field(default_factory=dict)
-    # uri -> title, jis tarteeb mein search ne diye (app sirf inhi links ko asli maanti hai).
-    sources: dict[str, str] = field(default_factory=dict)
+    stopped: bool = False
+    began: float = field(default_factory=time.monotonic)
+    client: object = None
+    task: object = None
+    # Search calls waiting for the app, by call id.
+    waiting: dict = field(default_factory=dict)
+    # Link -> its number in this brief, and the numbered links in order.
+    numbers: dict = field(default_factory=dict)
+    sources: list = field(default_factory=list)
 
 
-_runs: dict[str, _Run] = {}
+_runs = {}
 
 
-def _emit(run: _Run, kind: str, **fields: Any) -> None:
-    host.emit("world", run=run.id, kind=kind, **fields)
+def _emit(brief, usage_kind, **more_opts):
+    host.emit("world", run=brief.id, kind=usage_kind, **more_opts)
 
 
-def _search_tool(run: _Run) -> Any:
-    from claude_agent_sdk import tool
-
-    async def handler(args: dict[str, Any]) -> dict[str, Any]:
-        query = " ".join(str((args or {}).get("query") or "").split())[:MAX_QUERY_CHARS]
-        if not query:
-            return {"content": [{"type": "text", "text": "query is required."}], "is_error": True}
-        if run.searches >= run.max_searches:
-            return {"content": [{"type": "text", "text": SEARCH_LIMIT_TEXT}], "is_error": True}
-        run.searches += 1
-        call_id = uuid.uuid4().hex[:16]
-        future: asyncio.Future[dict[str, Any]] = asyncio.get_running_loop().create_future()
-        run.waiting[call_id] = future
-        _emit(run, "search", id=call_id, query=query, n=run.searches)
-        try:
-            result = await asyncio.wait_for(future, SEARCH_TIMEOUT_SECS)
-        except asyncio.TimeoutError:
-            logger.warning(f"World[{run.id}]: search did not answer in {SEARCH_TIMEOUT_SECS:.0f} s")
-            result = {"ok": False, "text": "The search did not answer in time. Carry on with what you have."}
-        finally:
-            run.waiting.pop(call_id, None)
-        text = str(result.get("text") or "").strip()
-        if not result.get("ok"):
-            return {"content": [{"type": "text", "text": text or "The search did not work."}], "is_error": True}
-        # Har link ko is brief mein ek number: dimagh brief mein sirf number likhta hai
-        # ("ref": 3) — lamba link copy nahi karta (Google ke links 200+ huroof ke hote hain).
-        lines: list[str] = []
-        for source in result.get("sources") or []:
-            uri, title = str(source.get("uri") or ""), str(source.get("title") or "")
-            if not uri.startswith("https://"):
-                continue
-            if uri not in run.sources:
-                if len(run.sources) >= MAX_SOURCES:
-                    continue
-                run.sources[uri] = title
-            number = list(run.sources).index(uri) + 1
-            lines.append(f"[{number}] {title or 'source'} — {_clip(uri, MAX_SOURCE_SHOWN_CHARS)}")
-        body = text or "No results found."
-        if lines:
-            body = f"{body}\n\nSources:\n" + "\n".join(lines)
-        return {"content": [{"type": "text", "text": body}]}
-
-    return tool(
-        SEARCH_TOOL,
-        "Search the live web for something happening in the world right now. One focused, public topic per call. "
-        "Returns a short answer and the source links.",
-        {"query": str},
-    )(handler)
+def _tool_text(text, failed=False):
+    out = {"content": [{"text": text, "type": "text"}]}
+    if failed:
+        out["is_error"] = True
+    return out
 
 
-def options_for(settings: Settings, system: str, run: _Run) -> Any:
-    """Claude Code ke options: user ka dimagh, sirf parhna + web search, likhna kuch nahi."""
-    from claude_agent_sdk import ClaudeAgentOptions, HookMatcher, PermissionResultAllow, PermissionResultDeny, create_sdk_mcp_server
+def _number_for(brief, link, link_title):
+    """The number this link has in the brief (new links get the next one); None when full."""
+    num = brief.numbers.get(link)
+    if num is not None:
+        return num
+    if len(brief.sources) >= MAX_SOURCES:
+        return None
+    brief.sources.append({"uri": link, "title": link_title})
+    brief.numbers[link] = len(brief.sources)
+    return brief.numbers[link]
 
+
+def _number_sources(brief, results):
+    """Number each https source for this brief (the first number sticks) and list them."""
+    src_lines = []
+    for src in results:
+        link = str(src.get("uri") or "") if isinstance(src, dict) else ""
+        if not link.startswith("https://"):
+            continue
+        link_title = str(src.get("title") or "")
+        num_for = _number_for(brief, link, link_title)
+        if num_for is not None:
+            src_lines.append(f"[{num_for}] {link_title or 'source'} — {link[:MAX_SOURCE_SHOWN_CHARS]}")
+    return src_lines
+
+
+async def _ask_app(brief, q_text):
+    """Send one search to the app and wait for its answer (or a stand-in when it is late)."""
+    call_id = secrets.token_hex(8)
+    fut = asyncio.get_running_loop().create_future()
+    brief.waiting[call_id] = fut
+    _emit(brief, "search", id=call_id, query=q_text, n=brief.searches)
+    try:
+        return await asyncio.wait_for(fut, timeout=SEARCH_TIMEOUT_SECS)
+    except asyncio.TimeoutError:
+        return {"ok": False, "text": _SEARCH_LATE}
+    finally:
+        brief.waiting.pop(call_id, None)
+
+
+def _search_tool(brief):
+    @claude_agent_sdk.tool(SEARCH_TOOL, _SEARCH_DESCRIPTION, {"query": str})
+    async def web_search(tool_args):
+        raw_q = tool_args.get("query") if isinstance(tool_args, dict) else None
+        q_text = _squash(raw_q)[:MAX_QUERY_CHARS].rstrip()
+        if q_text == "":
+            return _tool_text(_NO_QUERY, failed=True)
+        if brief.searches >= brief.max_searches:
+            return _tool_text(SEARCH_LIMIT_TEXT, failed=True)
+        brief.searches += 1
+        answer_in = await _ask_app(brief, q_text)
+        reply_text = str(answer_in.get("text") or "")
+        if not answer_in.get("ok"):
+            return _tool_text(reply_text or _SEARCH_BROKEN, failed=True)
+        src_lines = _number_sources(brief, answer_in.get("sources") or [])
+        result_text = reply_text.strip() or _NOTHING_FOUND
+        if src_lines:
+            result_text = result_text + "\n\nSources:\n" + "\n".join(src_lines)
+        return _tool_text(result_text)
+
+    return web_search
+
+
+def _world_stderr(line):
+    logger.debug("claude[world]: " + line.rstrip()[:400])
+
+
+def options_for(conf_obj, sys_prompt, run):
+    """Claude Code options for one brief: memory read tools and web_search, behind a hook that fails closed."""
     from jarvis_voice.pipeline import agent_env
 
-    model = settings.brain.model
-    env = agent_env(settings, agent_home())
-    env["CLAUDE_CODE_MAX_OUTPUT_TOKENS"] = str(MAX_OUTPUT_TOKENS)
+    brief = run
 
-    def decide(name: str, args: dict[str, Any]) -> tuple[bool, str]:
-        allowed, reason = review(name, args, run.memory_dir, run.searches, run.max_searches, run.reads)
-        if not allowed:
-            logger.info(f"World[{run.id}]: {name} refused — {reason[:80]}")
-        elif name in READ_TOOLS:
-            run.reads += 1
-            target = str(args.get("file_path") or args.get("pattern") or "")
-            _emit(run, "step", tool="read", detail=_clip(os.path.basename(target), 80), n=run.reads)
-        return allowed, reason
+    def judge(tool_id, tool_args):
+        permitted, refusal = review(tool_id, tool_args, brief.memory_dir, brief.searches, brief.max_searches, brief.reads)
+        if permitted and tool_id in READ_TOOLS:
+            brief.reads += 1
+            label_txt = _shown_name(tool_args if isinstance(tool_args, dict) else {}, 80)
+            _emit(brief, "step", tool="read", detail=label_txt, n=brief.reads)
+        return permitted, refusal
 
-    async def pre_tool_use(input_data: Any, _tool_use_id: str | None, _context: Any) -> dict[str, Any]:
-        allowed, reason = decide(str(input_data.get("tool_name") or ""), dict(input_data.get("tool_input") or {}))
-        output: dict[str, Any] = {"hookEventName": "PreToolUse", "permissionDecision": "allow" if allowed else "deny"}
-        if not allowed:
-            output["permissionDecisionReason"] = reason
-        return {"hookSpecificOutput": output}
+    async def pre_tool_use(data, _tool_use_id, _context):
+        result_text = data if isinstance(data, dict) else {}
+        return _hook_reply(*judge(str(result_text.get("tool_name") or ""), result_text.get("tool_input") or {}))
 
-    async def can_use_tool(name: str, args: dict[str, Any], _context: Any) -> Any:
-        # Sirf wo call jis par upar wala hook faisla na de saka: wohi pehra dobara.
-        allowed, reason = decide(name, dict(args or {}))
-        return PermissionResultAllow() if allowed else PermissionResultDeny(message=reason)
+    async def can_use_tool(tool_id, tool_args, _context):
+        return _permission(*judge(tool_id, tool_args or {}))
 
-    kwargs: dict[str, Any] = dict(
-        model=model,
-        system_prompt={"type": "custom", "prompt": system, "snapshot": False},
-        # Yaadash ka folder na ho (sign out / yaadash band) to file tools hi nahi.
-        tools=list(READ_TOOLS) if run.memory_dir else [],
-        mcp_servers={SERVER: create_sdk_mcp_server(name=SERVER, version="1.0.0", tools=[_search_tool(run)])},
-        permission_mode="default",
-        can_use_tool=can_use_tool,
-        # Pehra fail-closed: hook gire to tool NAHI chalta.
-        hooks={"PreToolUse": [HookMatcher(hooks=[pre_tool_use], on_failure="block")]},
-        setting_sources=[],
-        max_turns=MAX_TURNS,
-        cwd=run.memory_dir or world_workspace(),
+    model_name = conf_obj.brain.model
+    child_env = {**agent_env(conf_obj, agent_home()), "CLAUDE_CODE_MAX_OUTPUT_TOKENS": str(MAX_OUTPUT_TOKENS)}
+    search_server = claude_agent_sdk.create_sdk_mcp_server(name=SERVER, version="1.0.0", tools=[_search_tool(brief)])
+    more_opts = {}
+    think_cfg = agent_thinking(model_name, EFFORT)
+    if think_cfg is not None:
+        more_opts["thinking"] = think_cfg
+    return claude_agent_sdk.ClaudeAgentOptions(
+        cwd=brief.memory_dir or world_workspace(),
+        env=child_env,
+        model=model_name,
         effort=EFFORT,
-        env=env,
+        max_turns=MAX_TURNS,
+        tools=list(READ_TOOLS) if brief.memory_dir else [],
+        mcp_servers={SERVER: search_server},
+        hooks={"PreToolUse": [claude_agent_sdk.HookMatcher(on_failure="block", hooks=[pre_tool_use])]},
+        can_use_tool=can_use_tool,
+        permission_mode="default",
+        setting_sources=[],
+        system_prompt={"prompt": sys_prompt, "type": "custom", "snapshot": False},
         extra_args={"no-session-persistence": None},
-        stderr=lambda line: logger.debug(f"claude[world]: {line.rstrip()[:400]}"),
+        stderr=_world_stderr,
+        **more_opts,
     )
-    thinking = agent_thinking(model, EFFORT)
-    if thinking is not None:
-        kwargs["thinking"] = thinking
-    return ClaudeAgentOptions(**kwargs)
 
 
-def _request(payload: Any) -> tuple[str, str, Settings, str, int]:
-    """App ki request: (system, prompt, settings, memory_dir, max_searches), jaanch ke saath."""
-    if not isinstance(payload, dict):
-        raise ConfigError("bad_request", "a JSON object is required")
-    system = str(payload.get("system") or "").strip()
-    if not system or len(system) > MAX_SYSTEM_CHARS:
+def _memory_dir(raw_in):
+    """The notes folder the brief may read: '' when none was given; any other folder is refused."""
+    if str(raw_in or "").strip() == "":
+        return ""
+    ok_dir = confined_memory_dir(raw_in)
+    if ok_dir:
+        return ok_dir
+    raise ConfigError("memory_dir_refused", "memory_dir: only the app's own account memory folder is allowed")
+
+
+def _search_budget(raw_in):
+    try:
+        asked_n = int(raw_in or MAX_SEARCHES)
+    except (ValueError, TypeError):
+        asked_n = MAX_SEARCHES
+    return min(MAX_SEARCHES, max(1, asked_n))
+
+
+def _request(body_in):
+    """Checked parts of a brief request: (system, prompt, settings, memory folder, search budget)."""
+    sys_text = str(body_in.get("system") or "").strip()
+    if not sys_text or len(sys_text) > MAX_SYSTEM_CHARS:
         raise ConfigError("bad_request", f"system: 1–{MAX_SYSTEM_CHARS} characters")
-    prompt = str(payload.get("prompt") or "").strip()
-    if not prompt:
+    user_text = str(body_in.get("prompt") or "").strip()
+    if not user_text:
         raise ConfigError("bad_request", "prompt is required")
-    settings = work_settings(payload.get("config"))
-    settings.brain.thinking = EFFORT
-    if settings.is_cloud:
-        settings.cloud.purpose = PURPOSE
+    conf = work_settings(body_in.get("config"))
+    conf.brain.thinking = EFFORT
+    if conf.is_cloud:
+        conf.cloud.purpose = PURPOSE
+    search_cap = _search_budget(body_in.get("max_searches"))
+    return sys_text, user_text[:MAX_PROMPT_CHARS], conf, _memory_dir(body_in.get("memory_dir")), search_cap
+
+
+def _local_only_asked(body_in):
+    conf = body_in.get("config")
+    return isinstance(conf, dict) and conf.get("local_only") is True
+
+
+async def run(body_in):
+    """POST /world/run: start one brief in the background and reply at once."""
+    _need_object(body_in)
+    run_name = _run_name(body_in.get("run"))
+    lo_refusal = local_only.world_refusal(_local_only_asked(body_in))
+    if lo_refusal is not None:
+        return lo_refusal
+    sys_text, user_text, conf, mem_dir, search_cap = _request(body_in)
+    refusal_code = route_missing(conf) or ("duplicate" if run_name in _runs else "") or bg_gate.refuse("world", conf)
+    if refusal_code:
+        return {"ok": False, "code": refusal_code}
+    for older in list(_runs):
+        await stop(older)
+    new_brief = _runs[run_name] = _Run(id=run_name, memory_dir=mem_dir, max_searches=search_cap)
+    ev_loop = asyncio.get_running_loop()
+    new_brief.task = ev_loop.create_task(_drive(new_brief, conf, sys_text, user_text), name="jarvis-world-" + run_name)
+
+    async def stop_cb():
+        return await stop(run_name)
+
+    bg_gate.job_started("world", run_name, conf, stop_cb)
+    return {"ok": True, "run": run_name, "memory": bool(mem_dir)}
+
+
+async def _converse(brief, conf_obj, sys_prompt, prompt, reply_state):
+    free_route = _free_bridge(conf_obj)
+
+    def wrote():
+        _emit(brief, "step", tool="write", detail="", n=0)
+
+    brief.client = claude_agent_sdk.ClaudeSDKClient(options=options_for(conf_obj, sys_prompt, brief))
+    await brief.client.connect()
+    _emit(brief, "started", memory=bool(brief.memory_dir))
+    async with asyncio.timeout(RUN_TIMEOUT_SECS):
+        await brief.client.query(prompt)
+        async for msg in brief.client.receive_response():
+            reply_state.take(msg, free_route, wrote)
+
+
+def _release_searches(brief):
+    """Answer every search still waiting, so no tool call hangs after the brief ends."""
+    for fut in list(brief.waiting.values()):
+        if not fut.done():
+            fut.set_result({"ok": False, "text": _SEARCH_ABANDONED})
+    brief.waiting.clear()
+
+
+async def _drive(brief, conf_obj, sys_prompt, prompt):
+    reply_state = _Answer()
+    end_state, err_code, detail = "done", "", ""
     try:
-        asked = int(payload.get("max_searches") or MAX_SEARCHES)
-    except (TypeError, ValueError):
-        asked = MAX_SEARCHES
-    return system, _clip(prompt, MAX_PROMPT_CHARS), settings, _memory_dir(payload.get("memory_dir")), max(1, min(MAX_SEARCHES, asked))
-
-
-async def run(payload: Any) -> dict[str, Any]:
-    """App ka brief (POST /world/run): {run, system, prompt, config, memory_dir?, max_searches?}. Foran lautta hai."""
-    if not isinstance(payload, dict):
-        raise ConfigError("bad_request", "a JSON object is required")
-    run_id = _run_id(payload.get("run"))
-    from jarvis_voice import local_only
-
-    sent = payload.get("config") if isinstance(payload.get("config"), dict) else {}
-    refused = local_only.world_refusal(sent.get("local_only") is True)  # Local-only mode: the brief searches the web
-    if refused is not None:
-        return refused
-    system, prompt, settings, memory_dir, max_searches = _request(payload)
-    # Dimagh ka raasta wohi jo Classic ke kaam / Visual Hub ka hai (Claude, ya muft Gemini key ka pul).
-    missing = route_missing(settings)
-    if missing:
-        return {"ok": False, "code": missing}
-    if run_id in _runs:
-        return {"ok": False, "code": "duplicate"}
-    # Local (Ollama) brain: the user's turn comes first (bg_gate.py).
-    held = bg_gate.refuse("world", settings)
-    if held:
-        return {"ok": False, "code": held}
-    # Ek waqt mein ek hi brief: naya aaye (app dobara khuli) to purana rukta hai.
-    for other in list(_runs):
-        logger.info(f"World[{other}]: a new brief came — the old one was stopped")
-        await stop(other)
-    current = _Run(id=run_id, memory_dir=memory_dir, max_searches=max_searches)
-    _runs[run_id] = current
-    current.task = asyncio.create_task(_drive(current, settings, system, prompt), name=f"jarvis-world-{run_id}")
-    bg_gate.job_started("world", run_id, settings, lambda: stop(run_id))
-    return {"ok": True, "run": run_id, "memory": bool(memory_dir)}
-
-
-async def _drive(current: _Run, settings: Settings, system: str, prompt: str) -> None:
-    from claude_agent_sdk import AssistantMessage, ClaudeSDKClient, ResultMessage
-
-    client = None
-    status, error, detail = "done", "", ""
-    final = ""       # aakhri paigham jis mein koi tool nahi = brief
-    cost: Any = None
-    result: Any = None  # the SDK's ResultMessage, for the usage log (plan I4)
-    free = not settings.is_cloud and settings.brain.provider == "gemini"
-    try:
-        client = ClaudeSDKClient(options=options_for(settings, system, current))
-        await client.connect()
-        current.client = client
-        if current.stopped:
-            raise asyncio.CancelledError
-        _emit(current, "started", memory=bool(current.memory_dir))
-        await client.query(prompt)
-        async with asyncio.timeout(RUN_TIMEOUT_SECS):
-            async for message in client.receive_response():
-                if current.stopped:
-                    raise asyncio.CancelledError
-                if isinstance(message, AssistantMessage):
-                    current.turns += 1
-                    text = "".join(str(getattr(block, "text", "") or "") for block in message.content)
-                    used_tool = any(hasattr(block, "input") and hasattr(block, "name") for block in message.content)
-                    if message.error:
-                        status, error, detail = "failed", classify(text, str(message.error)), _clip(text, 300)
-                    elif used_tool:
-                        final = ""
-                    elif text.strip():
-                        final = text
-                        _emit(current, "step", tool="write", detail="", n=0)
-                elif isinstance(message, ResultMessage):
-                    if message.is_error and status != "failed":
-                        reason = "; ".join(getattr(message, "errors", None) or []) or str(message.result or message.subtype or "")
-                        status, error, detail = "failed", classify(reason), _clip(reason, 300)
-                    if not free:
-                        cost = getattr(message, "total_cost_usd", None)
-                    result = message
-        if status == "done" and not final.strip():
-            status, error = "failed", "empty"
+        await _converse(brief, conf_obj, sys_prompt, prompt, reply_state)
+        if reply_state.failed:
+            end_state, err_code, detail = "failed", reply_state.failed, reply_state.detail
+        elif not reply_state.text:
+            end_state, err_code = "failed", "empty"
     except asyncio.CancelledError:
-        status = "stopped"
+        end_state = "stopped"
     except TimeoutError:
-        status, error = "failed", "timeout"
-    except Exception as exc:  # noqa: BLE001 — har ghalti app tak saaf code ban kar
-        text = f"{type(exc).__name__}: {exc}"
-        status, error, detail = "failed", ("engine_failed" if client is None else classify(text)), _clip(text, 300)
-        logger.error(f"World[{current.id}]: {text}")
+        if brief.stopped:
+            end_state = "stopped"
+        else:
+            end_state, err_code = "failed", "timeout"
+    except Exception as exc:  # noqa: BLE001 - every ending is reported as "done"
+        if brief.stopped:
+            end_state = "stopped"
+        else:
+            exc_text = f"{type(exc).__name__}: {exc}"
+            end_state, detail = "failed", exc_text[:300]
+            err_code = "engine_failed" if brief.client is None else classify(exc_text)
     finally:
-        _runs.pop(current.id, None)
-        bg_gate.job_ended("world", current.id)
-        if result is not None:
-            # Plan I4: the brief's model call is in the usage log too (numbers only, never its text).
-            from jarvis_voice import usage
-
-            await asyncio.to_thread(usage.record_result, settings.brain.provider, settings.brain.model, result,
-                                    kind="brief", ok=status == "done")
-        for future in current.waiting.values():
-            if not future.done():
-                future.set_result({"ok": False, "text": "The brief stopped before this search finished."})
-        current.waiting.clear()
-        ms = round((time.monotonic() - current.started) * 1000)
-        fields: dict[str, Any] = dict(
-            status=status, error=error, detail=detail,
-            text=_clip(final, MAX_BRIEF_CHARS) if status == "done" else "",
-            sources=[{"uri": uri, "title": title} for uri, title in current.sources.items()],
-            searches=current.searches, reads=current.reads, turns=current.turns, ms=ms,
-        )
-        if isinstance(cost, (int, float)):
-            fields["cost_usd"] = cost
-        _emit(current, "done", **fields)
-        logger.info(
-            f"World[{current.id}]: {status}{f' ({error})' if error else ''} — {ms} ms, "
-            f"{current.reads} memories, {current.searches} searches, {current.turns} step(s)"
-        )
-        if client is not None:
-            try:
-                await asyncio.wait_for(client.disconnect(), timeout=5)
-            except Exception as close_error:  # noqa: BLE001
-                logger.debug(f"World: while closing the brain: {close_error}")
+        brief.turns = reply_state.turns
+        _runs.pop(brief.id, None)
+        bg_gate.job_ended("world", brief.id)
+        _release_searches(brief)
+    await _report(brief, conf_obj, reply_state, end_state, err_code, detail)
+    await _hang_up(brief.client, f"World[{brief.id}]")
 
 
-def search_result(payload: Any) -> bool:
-    """Main process ka search ka natija (POST /world/search-result). False = koi intezar mein nahi."""
-    if not isinstance(payload, dict):
-        raise ConfigError("bad_request", "a JSON object is required")
-    current = _runs.get(_run_id(payload.get("run")))
-    future = current.waiting.get(str(payload.get("id") or "")) if current is not None else None
-    if future is None or future.done():
-        return False
-    raw = payload.get("sources")
-    sources = [
-        {"uri": _clip(item.get("uri"), 2000), "title": " ".join(_clip(item.get("title"), 160).split())}
-        for item in (raw if isinstance(raw, list) else [])[:MAX_SOURCES_PER_SEARCH]
-        if isinstance(item, dict)
+async def _report(brief, conf_obj, reply_state, end_state, err_code, detail):
+    await _log_usage(conf_obj, reply_state.result, "brief", end_state == "done")
+    elapsed_ms = int((time.monotonic() - brief.began) * 1000)
+    done_fields = dict(status=end_state, ms=elapsed_ms, turns=brief.turns, reads=brief.reads, searches=brief.searches)
+    done_fields.update(error=err_code, detail=detail, sources=[dict(srcd) for srcd in brief.sources])
+    done_fields["text"] = reply_state.text[:MAX_BRIEF_CHARS] if end_state == "done" else ""
+    if reply_state.cost is not None:
+        done_fields["cost_usd"] = reply_state.cost
+    _emit(brief, "done", **done_fields)
+    refusal = f" [{err_code}]" if err_code else ""
+    logger.info(
+        f"World[{brief.id}] ended {end_state}{refusal}: {brief.reads} read, {brief.searches} searched, "
+        f"{brief.turns} turns in {elapsed_ms} ms"
+    )
+
+
+def _clean_sources(raw_in):
+    if not isinstance(raw_in, list):
+        return []
+    src_items = [src for src in raw_in if isinstance(src, dict)][:MAX_SOURCES_PER_SEARCH]
+    return [
+        {"title": _squash(str(src.get("title") or "")[:160]), "uri": str(src.get("uri") or "")[:2000]}
+        for src in src_items
     ]
-    future.set_result({"ok": bool(payload.get("ok")), "text": _clip(payload.get("text"), MAX_SEARCH_TEXT_CHARS), "sources": sources})
-    return True
 
 
-async def stop(run_id: Any) -> bool:
-    """Chalta brief roko (user ne Stop dabaya, app band, ya naya brief aa gaya)."""
-    current = _runs.get(_run_id(run_id))
-    if current is None:
+def search_result(body_in):
+    """POST /world/search-result: the app's answer to one "search" event."""
+    _need_object(body_in)
+    brief = _runs.get(_run_name(body_in.get("run")))
+    fut = None if brief is None else brief.waiting.get(str(body_in.get("id") or ""))
+    if fut is None or fut.done():
         return False
-    current.stopped = True
-    client = current.client
-    if client is not None:
-        try:
-            await asyncio.wait_for(client.interrupt(), timeout=3)
-        except Exception as error:  # noqa: BLE001
-            logger.debug(f"World interrupt: {error}")
-    task = current.task
-    if task is not None and not task.done():
-        # One loop step later, not now: a task cancelled before its first step never reaches
-        # _drive's cleanup (no "done", the run stays listed). By then it has begun.
-        asyncio.get_running_loop().call_soon(lambda: None if task.done() else task.cancel())
+    fut.set_result({
+        "sources": _clean_sources(body_in.get("sources")),
+        "text": str(body_in.get("text") or "")[:MAX_SEARCH_TEXT_CHARS],
+        "ok": bool(body_in.get("ok")),
+    })
     return True
 
 
-def status() -> dict[str, Any]:
-    return {"runs": [{"run": item.id, "searches": item.searches, "reads": item.reads} for item in _runs.values()]}
+async def stop(run_id):
+    """POST /world/stop (also a newer brief or the user's turn): end a brief that is running."""
+    live_brief = _runs.get(_run_name(run_id))
+    if live_brief is not None:
+        live_brief.stopped = True
+        await _interrupt(live_brief.client, f"World[{live_brief.id}]")
+        _cancel_next_step(live_brief.task)
+    return live_brief is not None
 
 
-async def close_all() -> None:
-    for run_id in list(_runs):
-        try:
-            await stop(run_id)
-        except ConfigError:
-            pass  # cannot happen for an id taken from _runs (only a malformed id raises); never block shutdown
-    tasks = [item.task for item in list(_runs.values()) if item.task is not None]
-    if tasks:
-        await asyncio.gather(*tasks, return_exceptions=True)
+def status():
+    return {"runs": [dict(run=b.id, searches=b.searches, reads=b.reads) for b in _runs.values()]}
+
+
+async def close_all():
+    """At shutdown: stop every brief and wait for each to finish."""
+    for run_name in list(_runs):
+        with contextlib.suppress(ConfigError):
+            await stop(run_name)
+    tasks_left = [b.task for b in list(_runs.values()) if b.task is not None]
+    if tasks_left:
+        await asyncio.gather(*tasks_left, return_exceptions=True)
