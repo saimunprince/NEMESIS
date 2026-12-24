@@ -138,6 +138,9 @@ class AgentConfig:
     # Intelligence plan I14 (recall_retry.py, settings.toml [agent] recall_retry): a typed turn's `recall`
     # that finds nothing is searched once more in other words. False = as before.
     recall_retry: bool = False
+    # Production readiness (outbound.py, settings.toml [agent] outbound_guard): a call that reaches outside
+    # the PC asks first when it carries a key, an encoded block or a local file, in every approvals mode.
+    outbound_guard: bool = False
 
 
 # ── SDK ke process ka mahaul ─────────────────────────────────────────────────

@@ -243,6 +243,7 @@ class AgentLimits:
     task_token_limit: Count = 0
     workflows: Flag = False
     recall_retry: Flag = False
+    outbound_guard: Flag = False
     research_check: Flag = False
     retry_effort_raise: Flag = False
     retry_effort_measure: Flag = False

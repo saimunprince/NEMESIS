@@ -315,6 +315,7 @@ def build_agent_llm(settings: config.Settings, channel: app_bridge.AppChannel,
         "cwd": config.agent_workspace(), "session_id": notebook, "resume": resume,
         "persist": roomy, "tasks": roomy, "floor": roomy and settings.uses_floor,
         "max_turns": steps.max_steps, "recall_retry": steps.recall_retry is True,
+        "outbound_guard": getattr(steps, "outbound_guard", False) is True,
         "retry_effort": retry_effort.EffortSettings(
             measure=getattr(steps, "retry_effort_measure", True),
             raise_on=getattr(steps, "retry_effort_raise", False),

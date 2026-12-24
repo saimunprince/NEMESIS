@@ -126,6 +126,11 @@ research_check = false
 # searched once more. At most once a turn; never on a spoken turn; in Local-only mode only with a
 # local Ollama brain. Adds one model call per miss. false = off (default; measure first).
 recall_retry = false
+# Production readiness (jarvis_voice/outbound.py): a tool that reaches outside the PC (web fetch,
+# connectors, the browsers, mail, messages) asks first when its arguments carry a key, token,
+# password or card number, a long encoded block, or a file from this PC - in Full trust too.
+# Ordinary searches, pages and messages do not ask. false = off (default while it is new).
+outbound_guard = false
 # Intelligence plan I15 (jarvis_voice/retry_effort.py): a turn failed (a tool error, a claim held
 # back, work found not done, an error) or their next line says it was wrong, and that next line
 # retries it. measure = one line of counts in Jarvis Data/effort (reasons only, never words).

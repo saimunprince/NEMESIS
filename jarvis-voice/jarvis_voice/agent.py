@@ -1831,6 +1831,16 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
         if sending:
             kind = kind or sending
             question = question or safety.send_summary(name, args)
+        # Outbound-data guard (outbound.py; [agent] outbound_guard, off by default): a call that reaches
+        # outside the PC with a key, an encoded block or a local file asks, in Full trust too.
+        outgoing = ""
+        if getattr(config, "outbound_guard", False):
+            from jarvis_voice import outbound
+
+            outgoing = outbound.check(name, args)
+            if outgoing:
+                kind = kind or safety.SEND_OFF_PC
+                question = question or outbound.summary(name, outgoing)
         kind = kind or safety.irreversible(name, args, config.memory_dir)
         tainted = list(self._taint)
         if tainted:
@@ -1839,6 +1849,8 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
             action = taint.gated_action(name, args, self._safe_dirs(), tainted, self._prompt_files(), config.memory_card)
             if not action and sending:
                 action = f"send: {_clip(command, 200)}"
+            if not action and outgoing:
+                action = f"send {outgoing} off this PC ({_clip(name, 60)})"
             if action:
                 question = taint.summary(tainted, action, kind)
         if not question:
