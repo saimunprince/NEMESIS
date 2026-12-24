@@ -1589,3 +1589,188 @@ Six files already rewritten clean-room stayed above the 8 % target because their
 | `jarvis-voice/jarvis_voice/life.py` | 11.7 % | 3.5 % |
 
 Kept word for word because other code matches on them or they have twins elsewhere: the `(The voice channel has just opened` opening-cue prefix and `FIRST_GREETING_CUE` (equal to `config.GREETING_CUE`); the `prompt.md` sentences that `life.unnamed_prompt` searches for; the OpenRouter error phrases `aim.py` matches; the `connection error:` prefix `errors.py` reads; the UI-TARS query format; the skill messages shared with `skills-handlers.js` and the renderer's i18n twins (`That skill could not be found.`, the description / instructions / name / version prompts, `A skill with that name already exists.`, `There is no earlier version of this skill to go back to.`); `That picture is too large to keep (over 40 MB).` (en/bn i18n twin and the IPC handler); `Memory is not available.`; `use no tools`.
+
+## Remeasure, 24 Dec 2026
+
+Branch `worktree-agent-a2990f46f6b1e4060`, on `37af880`. Measure: the logic of `tools/provenance/overlap.js` (share of a file's words inside a run of 8 or more words found in the same order in the reference, read from the port commit `6e16a03`; under 8 % is background). Files with a same-path counterpart in `6e16a03` are compared with it. Files with no counterpart are compared with the reference file(s) they came from (column "Compared with"): the `agent.py` split (PROV-08) with `agent.py` + `agent_service.py`, the `voice-beta-manager.js` split (PROV-08) with `voice-beta-manager.js` + `voice-beta-handlers.js`, `file-content-search.js` with `system-handlers.js`, `command_rules.json` with `safety.py`, `src/renderer/index.html` with `dist/index.html`, `preload-high-risk.test.js` with `preload.js`. Scope: the 127 files of the PROV-01 list above (all still in the tree), the 18 PROV-08 split files, and the extra files named for this round. Values after the comment rewording of this branch (settings.toml, requirements.txt).
+
+Summary: **25 files are still at or over 8 % and not clean-room.** 22 of them are code now specced for a clean-room rewrite (groups below; a content sweep found 6 more files over the line, also specced, see below); 3 are functional lists or boilerplate classed low risk (`jarvis-voice/requirements.txt`, `package.json`, `src/renderer/index.html`; `settings.toml` fell to 3.0 % once its prose comments were reworded). The 6 clean-room files over 8 % (`aim.py`, `skills/library.js`, `ears.py`, `life.py`, `visual-memory/service.js`, `visual-memory/photos.js`) are over because of strings their specs fix; they are recorded in their own updates above and are not counted as derived. `key-store.js` (7.0 %) and `jarvis-computer/requirements.txt` (0.0 %), still in the PROV-01 list, are now under the line.
+
+| File | Compared with | Overlap | Status |
+| --- | --- | ---: | --- |
+| `electron/services/voice-beta/files.js` | `voice-beta-manager.js` + `voice-beta-handlers.js` | 87.5 % (457 of 522) | **still derived**: spec `voice-beta` |
+| `jarvis-voice/jarvis_voice/agent_compact.py` | `agent.py` + `agent_service.py` | 85.2 % (1414 of 1660) | **still derived**: spec `agent-parts` |
+| `electron/services/voice-beta/visual.js` | `voice-beta-manager.js` + `voice-beta-handlers.js` | 84.0 % (885 of 1053) | **still derived**: spec `voice-beta` |
+| `jarvis-voice/jarvis_voice/agent_sdk.py` | `agent.py` + `agent_service.py` | 78.6 % (191 of 243) | **still derived**: spec `agent-parts` |
+| `jarvis-voice/jarvis_voice/agent_stream.py` | `agent.py` + `agent_service.py` | 78.1 % (2366 of 3029) | **still derived**: spec `agent-parts` |
+| `electron/services/voice-beta/world.js` | `voice-beta-manager.js` + `voice-beta-handlers.js` | 72.9 % (1877 of 2575) | **still derived**: spec `voice-beta` |
+| `electron/services/voice-beta/work.js` | `voice-beta-manager.js` + `voice-beta-handlers.js` | 60.1 % (1253 of 2086) | **still derived**: spec `voice-beta` |
+| `jarvis-voice/jarvis_voice/agent_labels.py` | `agent.py` + `agent_service.py` | 56.9 % (1054 of 1854) | **still derived**: spec `agent-parts` |
+| `jarvis-voice/jarvis_voice/agent_config.py` | `agent.py` + `agent_service.py` | 54.1 % (1432 of 2647) | **still derived**: spec `agent-parts` |
+| `jarvis-voice/jarvis_voice/agent_words.py` | `agent.py` + `agent_service.py` | 50.2 % (1232 of 2452) | **still derived**: spec `agent-parts` |
+| `jarvis-voice/server.py` | same path | 49.2 % (3359 of 6830) | **still derived**: spec `server` |
+| `src/renderer/index.html` | `index.html` | 46.7 % (21 of 45) | functional list / boilerplate, low risk, lawyer to confirm |
+| `electron/services/voice-beta/shared.js` | `voice-beta-manager.js` + `voice-beta-handlers.js` | 46.6 % (2039 of 4378) | **still derived**: spec `voice-beta` |
+| `jarvis-voice/jarvis_voice/agent_runs.py` | `agent.py` + `agent_service.py` | 45.1 % (330 of 731) | **still derived**: spec `agent-parts` |
+| `electron/services/voice-beta/providers.js` | `voice-beta-manager.js` + `voice-beta-handlers.js` | 42.7 % (491 of 1149) | **still derived**: spec `voice-beta` |
+| `electron/services/voice-beta/runs.js` | `voice-beta-manager.js` + `voice-beta-handlers.js` | 41.9 % (236 of 563) | **still derived**: spec `voice-beta` |
+| `jarvis-voice/requirements.txt` | same path | 36.8 % (372 of 1012) | functional list / boilerplate, low risk, lawyer to confirm (prose comments reworded here; was 60.5 %) |
+| `electron/preload.js` | same path | 33.0 % (496 of 1501) | **still derived**: spec `preload` |
+| `jarvis-voice/jarvis_voice/agent_voice.py` | `agent.py` + `agent_service.py` | 30.2 % (588 of 1949) | **still derived**: spec `agent-parts` |
+| `electron/services/voice-beta/config.js` | `voice-beta-manager.js` + `voice-beta-handlers.js` | 29.1 % (1243 of 4278) | **still derived**: spec `voice-beta` |
+| `jarvis-voice/jarvis_voice/aim.py` | same path | 25.2 % (295 of 1171) | clean-room (over 8 %: strings its spec fixes, see its update above) |
+| `electron/services/voice-beta/screen.js` | `voice-beta-manager.js` + `voice-beta-handlers.js` | 20.5 % (235 of 1144) | **still derived**: spec `voice-beta` |
+| `electron/services/skills/library.js` | same path | 16.6 % (775 of 4661) | clean-room (over 8 %: strings its spec fixes, see its update above) |
+| `jarvis-voice/jarvis_voice/agent_gate.py` | `agent.py` + `agent_service.py` | 15.9 % (1064 of 6712) | **still derived**: spec `agent-parts` |
+| `package.json` | same path | 13.7 % (77 of 563) | functional list / boilerplate, low risk, lawyer to confirm |
+| `wake_word_bg.py` | same path | 12.6 % (523 of 4159) | **still derived**: spec `wake-word` |
+| `jarvis-voice/jarvis_voice/ears.py` | same path | 12.0 % (574 of 4772) | clean-room (over 8 %: strings its spec fixes, see its update above) |
+| `jarvis-voice/jarvis_voice/life.py` | same path | 11.7 % (274 of 2343) | clean-room (over 8 %: strings its spec fixes, see its update above) |
+| `electron/services/visual-memory/service.js` | same path | 10.5 % (136 of 1300) | clean-room (over 8 %: strings its spec fixes, see its update above) |
+| `electron/services/visual-memory/photos.js` | same path | 9.4 % (189 of 2011) | clean-room (over 8 %: strings its spec fixes, see its update above) |
+| `electron/services/file-content-search.js` | `system-handlers.js` | 8.2 % (23 of 281) | **still derived**: spec `extras` |
+| `electron/services/file-memory/migrate.js` | same path | 7.9 % (199 of 2514) | clean-room |
+| `jarvis-voice/jarvis_voice/gemini_relay.py` | same path | 7.9 % (710 of 8991) | clean-room |
+| `jarvis-voice/jarvis_voice/bridge.py` | same path | 7.9 % (56 of 710) | clean-room |
+| `electron/services/memory/context.js` | same path | 7.9 % (201 of 2552) | clean-room |
+| `jarvis-voice/jarvis_voice/floor.py` | same path | 7.8 % (333 of 4264) | clean-room |
+| `electron/services/gesture-control.js` | same path | 7.8 % (145 of 1857) | clean-room |
+| `jarvis-voice/jarvis_voice/screen.py` | same path | 7.8 % (1026 of 13208) | clean-room |
+| `electron/services/memory/db.js` | same path | 7.8 % (96 of 1238) | clean-room |
+| `jarvis-voice/jarvis_voice/pipeline.py` | same path | 7.7 % (460 of 5943) | clean-room |
+| `jarvis-voice/jarvis_voice/soul.py` | same path | 7.7 % (260 of 3365) | clean-room |
+| `electron/main/ipc/awareness-handlers.js` | same path | 7.7 % (20 of 259) | clean-room |
+| `electron/services/awareness-timeline.js` | same path | 7.7 % (106 of 1378) | clean-room |
+| `electron/services/media-finder.js` | same path | 7.7 % (246 of 3203) | clean-room |
+| `jarvis-voice/jarvis_voice/hands.py` | same path | 7.7 % (380 of 4966) | clean-room |
+| `electron/services/login-result-page.js` | same path | 7.6 % (74 of 970) | clean-room |
+| `jarvis-voice/jarvis_voice/config.py` | same path | 7.6 % (755 of 9945) | clean-room |
+| `electron/services/awareness-manager.js` | same path | 7.6 % (205 of 2714) | clean-room |
+| `electron/services/file-memory/store.js` | same path | 7.5 % (169 of 2253) | clean-room |
+| `electron/services/memory/recall-agent.js` | same path | 7.4 % (193 of 2610) | clean-room |
+| `electron/services/visual-memory/faces.js` | same path | 7.3 % (129 of 1773) | clean-room |
+| `electron/services/memory/search.js` | same path | 7.3 % (239 of 3289) | clean-room |
+| `electron/services/media-browser.js` | same path | 7.2 % (148 of 2043) | clean-room |
+| `electron/services/memory/secrets.js` | same path | 7.2 % (333 of 4639) | clean-room |
+| `jarvis-voice/jarvis_voice/world.py` | same path | 7.2 % (249 of 3470) | clean-room |
+| `electron/services/web-search.js` | same path | 7.2 % (128 of 1787) | clean-room |
+| `electron/services/file-memory/service.js` | same path | 7.2 % (60 of 838) | clean-room |
+| `electron/services/memory/normalize.js` | same path | 7.1 % (177 of 2488) | clean-room |
+| `electron/services/voice-beta-manager.js` | same path | 7.1 % (338 of 4762) | clean-room |
+| `electron/services/push-to-talk-keys.js` | same path | 7.1 % (66 of 936) | clean-room |
+| `electron/main/ipc/file-memory-handlers.js` | same path | 7.0 % (18 of 257) | clean-room |
+| `electron/services/key-store.js` | same path | 7.0 % (281 of 4013) | below 8 % (background level by this measure; no rewrite needed) |
+| `electron/services/launch-at-login.js` | same path | 7.0 % (91 of 1307) | clean-room |
+| `electron/main/ipc/system-handlers.js` | same path | 6.9 % (68 of 981) | clean-room |
+| `electron/services/chat-store.js` | same path | 6.9 % (92 of 1329) | clean-room |
+| `electron/services/memory/timefmt.js` | same path | 6.9 % (91 of 1315) | clean-room |
+| `jarvis-voice/jarvis_voice/tts_gemini.py` | same path | 6.9 % (337 of 4874) | clean-room |
+| `jarvis-voice/jarvis_voice/loudness_guard.py` | same path | 6.9 % (65 of 945) | clean-room |
+| `electron/services/facelock-manager.js` | same path | 6.9 % (80 of 1165) | clean-room |
+| `electron/services/visual-page-capture.js` | same path | 6.8 % (63 of 928) | clean-room |
+| `electron/services/memory/store.js` | same path | 6.7 % (527 of 7832) | clean-room |
+| `electron/services/awareness-focus-watch.js` | same path | 6.7 % (48 of 719) | clean-room |
+| `jarvis-voice/jarvis_voice/visual.py` | same path | 6.7 % (209 of 3132) | clean-room |
+| `electron/services/machine-id.js` | same path | 6.6 % (31 of 470) | clean-room |
+| `jarvis-computer/overlay_hud.py` | same path | 6.6 % (755 of 11476) | clean-room |
+| `jarvis-voice/jarvis_voice/schedules.py` | same path | 6.6 % (85 of 1294) | clean-room |
+| `electron/services/desktop-manager.js` | same path | 6.6 % (62 of 946) | clean-room |
+| `jarvis-voice/jarvis_voice/clip_ears.py` | same path | 6.5 % (148 of 2263) | clean-room |
+| `jarvis-voice/jarvis_voice/providers.py` | same path | 6.5 % (114 of 1754) | clean-room |
+| `electron/services/memory/digest.js` | same path | 6.5 % (216 of 3329) | clean-room |
+| `jarvis-voice/jarvis_voice/turns.py` | same path | 6.4 % (106 of 1644) | clean-room |
+| `jarvis-voice/jarvis_voice/agent.py` | same path | 6.4 % (718 of 11153) | clean-room |
+| `jarvis-voice/jarvis_voice/host.py` | same path | 6.4 % (14 of 218) | clean-room |
+| `jarvis-voice/jarvis_voice/cloud.py` | same path | 6.4 % (60 of 943) | clean-room |
+| `electron/services/push-to-talk-gesture.js` | same path | 6.2 % (25 of 404) | clean-room |
+| `jarvis-voice/jarvis_voice/work.py` | same path | 6.2 % (204 of 3305) | clean-room |
+| `jarvis-voice/jarvis_voice/errors.py` | same path | 6.2 % (48 of 780) | clean-room |
+| `electron/services/desktop-presence.js` | same path | 6.1 % (311 of 5113) | clean-room |
+| `electron/services/voice-reminders.js` | same path | 6.1 % (20 of 329) | clean-room |
+| `electron/services/python-runtime.js` | same path | 6.1 % (60 of 990) | clean-room |
+| `electron/services/weather.js` | same path | 6.1 % (52 of 858) | clean-room |
+| `electron/services/memory/consolidate.js` | same path | 6.0 % (27 of 447) | clean-room |
+| `electron/services/desktop-presence-native.js` | same path | 6.0 % (219 of 3652) | clean-room |
+| `electron/services/push-to-talk.js` | same path | 5.6 % (142 of 2519) | clean-room |
+| `jarvis-voice/jarvis_voice/agent_service.py` | same path | 5.6 % (210 of 3779) | clean-room |
+| `tests/node/preload-high-risk.test.js` | `preload.js` | 5.6 % (8 of 144) | below 8 % (background level by this measure; no rewrite needed) |
+| `electron/services/gesture-motor.js` | same path | 5.4 % (59 of 1087) | clean-room |
+| `electron/services/facelock-core.js` | same path | 5.4 % (53 of 986) | clean-room |
+| `electron/services/visual-memory/photo-codec.js` | same path | 5.3 % (45 of 850) | clean-room |
+| `electron/services/memory/jobs.js` | same path | 5.2 % (38 of 730) | clean-room |
+| `electron/main/ipc/weather-handlers.js` | same path | 5.2 % (11 of 212) | clean-room |
+| `electron/services/memory/service.js` | same path | 5.1 % (420 of 8160) | clean-room |
+| `electron/services/file-memory/official.js` | same path | 5.1 % (57 of 1124) | clean-room |
+| `electron/services/computer-overlay.js` | same path | 4.7 % (125 of 2668) | clean-room |
+| `electron/main/ipc/skills-handlers.js` | same path | 4.6 % (85 of 1858) | clean-room |
+| `electron/services/static-server.js` | same path | 4.4 % (24 of 547) | clean-room |
+| `electron/services/memory/config.js` | same path | 4.2 % (31 of 742) | clean-room |
+| `electron/main/ipc/visual-memory-handlers.js` | same path | 3.7 % (26 of 711) | clean-room |
+| `electron/services/computer-runtime.js` | same path | 3.6 % (11 of 306) | clean-room |
+| `jarvis-voice/jarvis_voice/command_rules.json` | `safety.py` | 3.4 % (92 of 2677) | shared rule data read by app and engine: spec `command-rules` so it can be re-authored |
+| `jarvis-computer/esc_guard.py` | same path | 3.2 % (42 of 1323) | clean-room |
+| `electron/services/voice-runtime.js` | same path | 3.2 % (17 of 538) | clean-room |
+| `jarvis-voice/jarvis_voice/safety.py` | same path | 3.0 % (462 of 15179) | clean-room |
+| `jarvis-voice/settings.toml` | same path | 3.0 % (81 of 2734) | functional list / boilerplate, low risk, lawyer to confirm (prose comments reworded here; was 52.8 %) |
+| `electron/main/bootstrap/jarvis-bootstrap.js` | same path | 2.8 % (8 of 285) | clean-room |
+| `electron/services/world-feed.js` | same path | 2.6 % (90 of 3501) | clean-room |
+| `electron/services/memory/lexicon.js` | same path | 2.5 % (20 of 798) | clean-room |
+| `electron/main/ipc/memory-handlers.js` | same path | 1.9 % (13 of 698) | clean-room |
+| `electron/main/ipc/world-feed-handlers.js` | same path | 1.6 % (9 of 568) | clean-room |
+| `electron/main/ipc/voice-beta-handlers.js` | same path | 1.3 % (11 of 817) | clean-room |
+| `electron/main/ipc/facelock-handlers.js` | same path | 0.0 % (0 of 406) | clean-room |
+| `electron/main/ipc/index.js` | same path | 0.0 % (0 of 288) | clean-room |
+| `electron/main/shared/paths.js` | same path | 0.0 % (0 of 131) | clean-room |
+| `electron/services/frame-guard.js` | same path | 0.0 % (0 of 280) | clean-room |
+| `electron/services/file-memory/rules.js` | same path | 0.0 % (0 of 54) | clean-room |
+| `electron/services/memory/schema.js` | same path | 0.0 % (0 of 1510) | clean-room |
+| `jarvis-computer/requirements.txt` | same path | 0.0 % (0 of 145) | below 8 % (background level by this measure; no rewrite needed) |
+| `jarvis-voice/jarvis_voice/__init__.py` | same path | 0.0 % (0 of 46) | clean-room |
+
+### Other files found by a content sweep
+
+A sweep of every tracked code file under `electron/`, `jarvis-voice/`, `jarvis-computer/`, `src/`, `tools/` and `tests/` against all reference-derived files of `6e16a03` (best single file) found these further files at or over 8 % that no list above names:
+
+| File | Best single reference file | Overlap | Status |
+| --- | --- | ---: | --- |
+| `electron/platform/adapters/macos/windows.js` | `electron/services/platform-utils.js` (REFERENCE_UNCHANGED, retired 21 Dec) | 73.7 % (193 of 262) | **still derived** (moved, not rewritten): spec `extras` |
+| `src/renderer/services/tools/labels.ts` | `jarvis-voice/jarvis_voice/agent.py` | 37.2 % (48 of 129) | **still derived**: spec `extras` |
+| `electron/services/identity/match.js` | `electron/services/facelock-core.js` | 25.5 % (226 of 888) | flagged ORIGINAL in Appendix A; over the line: spec `extras` |
+| `jarvis-voice/jarvis_voice/agent_app_tools.py` | `jarvis-voice/jarvis_voice/agent.py` | 14.0 % (375 of 2674) | flagged ORIGINAL in Appendix A; specced with `agent-parts` |
+| `jarvis-voice/jarvis_voice/input_watch.py` | `jarvis-computer/esc_guard.py` | 12.7 % (257 of 2020) | adapted from freefall (F3); over the line: spec `extras` |
+| `electron/services/memory/llm-direct.js` | `electron/services/web-search.js` | 9.8 % (140 of 1427) | flagged ORIGINAL in Appendix A; over the line: spec `extras` |
+
+Files in `6e16a03` that the port wrote itself (classed ORIGINAL in Appendices A and B, for example `electron/main.js` 16.1 %, `electron/services/local-data.js` 74.9 %, `tools/check-ipc.js`, `tools/prepare-dist.js`, `tools/setup-runtimes.js`, `README.md`, `docs/DECISIONS.md`) also show same-path overlap; that is overlap with the project's own first version, not with the reference, and is not counted. (`electron/main.js` is still not compared with the reference's bytecode strings, item J of 0.5.) A few tests and small tools sit at 8-12 % against the union of reference files because they quote channel names, SQL column lists or the fixed strings of a clean-room spec; none is over 8 % against any single file except those listed.
+
+### Decisions per remaining file
+
+**Functional lists, low risk, lawyer to confirm** (dependency names, version pins, config keys and values, script lines are facts and interfaces, not expression):
+- `jarvis-voice/requirements.txt`: the remaining 36.8 % is the pinned package list itself. Its prose header (24 lines, in the reference's Roman-Urdu wording) was rewritten in new English wording in this branch; comments only, the pins are unchanged (`tests/node/ci-config.test.js` checks them).
+- `jarvis-voice/settings.toml`: 52.8 % before, **3.0 %** after: every Roman-Urdu comment from the reference was rewritten in new English wording; keys and values are unchanged (checked: the parsed TOML is identical).
+- `package.json`: 13.7 %: name, version, description, licence, `main`, script lines and dependency pins only; no prose.
+- `src/renderer/index.html`: 46.7 % of a 45-word page: the standard Vite entry page (doctype, meta charset/viewport, `#root`, module script). Boilerplate.
+
+**Specced for a clean-room rewrite** (stage 1 done here: spec plus black-box tests that pass against the current code; a different agent rewrites the files later without reading them). Each spec lists, per module, the user-facing sentences that are *not* contracts so the implementer can reword them.
+
+| Group | Spec | Files | Black-box tests |
+| --- | --- | --- | --- |
+| agent-parts | `docs/cleanroom/agent-parts.md` | `jarvis-voice/jarvis_voice/agent_compact.py`, `agent_config.py`, `agent_gate.py`, `agent_labels.py`, `agent_runs.py`, `agent_sdk.py`, `agent_stream.py`, `agent_voice.py`, `agent_words.py`, `agent_app_tools.py` | `jarvis-voice/tests/test_cleanroom_ap_*.py`, 7 files, 109 tests |
+| voice-beta | `docs/cleanroom/voice-beta.md` | `electron/services/voice-beta/config.js`, `files.js`, `providers.js`, `runs.js`, `screen.js`, `shared.js`, `visual.js`, `work.js`, `world.js` | `tests/node/cleanroom-vb-*.test.js`, 7 files, 113 tests |
+| server | `docs/cleanroom/server.md` | `jarvis-voice/server.py` | `jarvis-voice/tests/test_cleanroom_srv_*.py`, 3 files, 72 tests |
+| preload | `docs/cleanroom/preload.md` | `electron/preload.js` | `tests/node/cleanroom-preload-bridge.test.js`, 13 tests |
+| wake-word | `docs/cleanroom/wake-word.md` | `wake_word_bg.py` | `jarvis-voice/tests/test_cleanroom_wake_protocol.py`, 28 tests |
+| command-rules | `docs/cleanroom/command-rules.md` | `jarvis-voice/jarvis_voice/command_rules.json` (read by `electron/services/command-policy.js` and `safety.py`) | `tests/node/cleanroom-rules-file.test.js` (8), `cleanroom-rules-policy.test.js` (129), `jarvis-voice/tests/test_cleanroom_rules_review.py` (12), shared cases `jarvis-voice/tests/fixtures/cleanroom_rules_cases.json` (90 deny, 34 allow); 149 tests |
+| extras | `docs/cleanroom/extras.md` | `electron/platform/adapters/macos/windows.js`, `src/renderer/services/tools/labels.ts`, `electron/services/identity/match.js`, `electron/services/file-content-search.js`, `jarvis-voice/jarvis_voice/input_watch.py`, `electron/services/memory/llm-direct.js` | `tests/node/cleanroom-extras-*.test.js` (4 files, 42), `jarvis-voice/tests/test_cleanroom_extras_input_watch.py` (19), `src/renderer/services/tools/cleanroom-labels.test.ts` (vitest, 5); 66 tests |
+
+The specs themselves were measured the same way against the reference: 0.0-3.1 % (they describe behaviour, not code).
+
+Owner findings raised by the specs (details in each spec; none fixed here, no source file changed except the two comment rewordings):
+- command-rules: macOS `security find-generic-password` / `find-internet-password` are not refused (only `dump-keychain` is); the rewrite should refuse every `find-*-password`. The file's `version` is never read (suggest fail closed on an unknown version).
+- preload: `on()` has no allowlist; one list serves both `invoke` and `send` (`app-config:sync` is on the invoke list).
+- agent-parts: People's "REFUSED FOR NOW:" refusals are not counted in the `run` event's `refused`; about 90 brain attributes shared by the mixins are declared nowhere.
+- voice-beta: `forgetSession` and `visualWarm` have no caller, so deleting a chat leaves its notebook folder; pasted attachments are cleaned only on the next upload (up to 14 days).
+- server: `/beta/live` refusals are HTTP 200 with `{ok:false}` (a contract `live.js` relies on); a non-number `/usage?days=` gets FastAPI's own 422 body.
+- wake-word: the unused online Google path (built-in test key) is still in the script; a temp keywords file briefly holds the character name.
+- extras: a window title containing `||` shifts the macOS window fields; `input_watch` on a non-Windows desktop makes the hands refuse every action; `llm-direct` stops trying other Gemini models after one empty answer.
+
+PROV-01 and PROV-08 stay open until the 29 specced files (the 28 over the line plus `command_rules.json`) are rewritten (stage 2) and re-measured.
