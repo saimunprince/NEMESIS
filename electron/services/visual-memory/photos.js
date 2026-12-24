@@ -1,10 +1,11 @@
 'use strict';
-// Written from docs/cleanroom/stores.md (clean-room, 24 Dec 2026).
+// Clean-room module, built from docs/cleanroom/stores.md (24 Dec 2026).
 //
-// The photo album. A saved picture becomes three things in the signed-in account's notes
-// folder: a re-encoded JPEG under photo-memory/, a note next to it that points at the JPEG, and
-// one MEMORY.md line marked "(photo)". Names are built here from the date and a slug of the title;
-// a taken name is never reused, and a save that breaks midway removes its own files again.
+// Photo album storage. Each saved picture leaves three traces in the signed-in account's notes
+// folder: a freshly encoded JPEG in photo-memory/, a note beside it that names the JPEG, and a
+// single MEMORY.md line ending in "(photo)". File names come from the date plus a slug of the
+// title, a name already in use is never taken twice, and a save that fails partway deletes the
+// files it had written.
 
 const path = require('path');
 const fs = require('fs');
@@ -19,26 +20,26 @@ const LONGEST_LINE = 150;
 const MARK = ' (photo)';
 const THUMB_LIMIT = 400;
 const ORIGIN = {
-  panel: 'added in the Memory panel',
-  clipboard: 'from a copied picture',
-  attachment: 'from a picture they shared',
-  camera: 'from the camera',
+  panel: 'via the Memory panel',
+  clipboard: 'from the clipboard',
+  attachment: 'from a picture shared in chat',
+  camera: 'with the camera',
 };
 const TEXT = {
-  needTitle: 'A photo memory needs a short title (what it is).',
+  needTitle: 'Give the photo memory a short title saying what it shows.',
   tooBig: 'That picture is too large to keep (over 40 MB).',
-  nothing: 'There was no picture to save.',
-  unreadable: 'That picture could not be read. JPG and PNG pictures work.',
-  crowded: 'Too many photos with that name today. Give it a different title.',
-  saveFailed: 'The photo memory could not be saved right now. Nothing was changed.',
-  notPhoto: 'That is not a photo memory.',
-  gone: 'This photo memory is gone.',
-  noPicture: 'This memory has no picture.',
-  badPicture: 'The picture could not be read.',
-  openFailed: 'This photo memory could not be opened.',
-  headless: 'This photo memory has no header and cannot be edited here.',
-  notSaved: 'It was not saved.',
-  notDeleted: 'It was not deleted.',
+  nothing: 'No picture came with the request, so nothing was saved.',
+  unreadable: 'Reading that picture failed. Use a JPG or PNG.',
+  crowded: 'Today already has too many photos under that name. Choose another title.',
+  saveFailed: 'Saving the photo memory failed just now. Nothing was changed.',
+  notPhoto: 'That item is not a photo memory.',
+  gone: 'This photo memory no longer exists.',
+  noPicture: 'No picture belongs to this memory.',
+  badPicture: 'Reading the picture failed.',
+  openFailed: 'Opening this photo memory failed.',
+  headless: 'This photo memory lacks a header, so it cannot be edited here.',
+  notSaved: 'Nothing was saved.',
+  notDeleted: 'Nothing was deleted.',
 };
 
 class PhotoError extends Error {
@@ -146,7 +147,7 @@ function noteText(base, imageFile, fields, savedAt) {
   out.push('---', `name: ${slugify(title)}`);
   out.push(`description: ${JSON.stringify(describe({ title, people, feeling }))}`);
   out.push(`image: ${imageFile}`, 'metadata:', '  type: user', '---', '');
-  out.push(`Photo memory, saved ${dayLabel(savedAt)} ${where}. The picture is \`${imageFile}\` in this same folder.`);
+  out.push(`Photo memory from ${dayLabel(savedAt)}, saved ${where}. Its picture, \`${imageFile}\`, sits next to this note.`);
   out.push('', `- What: ${title}`);
   if (people.length) out.push(`- Who: ${people.join(', ')}`);
   if (feeling) out.push(`- Feeling: ${feeling}`);
@@ -330,9 +331,14 @@ class PhotoMemory {
     };
   }
 
+  // Album entries: scanned notes that carry an image and live in photo-memory/.
   list(store) {
-    const inAlbum = (entry) => Boolean(entry.image) && entry.rel.startsWith(`${FOLDER}/`);
-    return store.scan().filter(inAlbum).map((entry) => albumEntry(store, entry));
+    const prefix = `${FOLDER}/`;
+    const entries = [];
+    for (const entry of store.scan()) {
+      if (entry.image && entry.rel.startsWith(prefix)) entries.push(albumEntry(store, entry));
+    }
+    return entries;
   }
 
   count(store) {
