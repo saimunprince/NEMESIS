@@ -1,172 +1,177 @@
-// Awareness ka window watcher — Windows par EK hamesha-chalta PowerShell.
+'use strict';
+// Written from docs/cleanroom/services-a.md (clean-room, 24 Dec 2026).
 //
-// ════════════════════════════════════════════════════════════════════════════
-//  POORA LOOP C# MEIN HAI — JAAN BUJH KAR
-// ════════════════════════════════════════════════════════════════════════════
+// Awareness's focus watcher for Windows, kept as the text of one PowerShell script. The script
+// compiles a small C# loop a single time (looping in cmdlets cost about 5.5 % of a core) and
+// prints a JSON line only when its picture changed: the foreground window and its process, the
+// apps holding the microphone right now (how a call is noticed), and whether something keeps the
+// display awake (a film, a call, a slideshow).
 //
-//  Pehle ye loop PowerShell ke cmdlets se chalta tha (Get-Process, Get-ChildItem,
-//  Get-ItemProperty har 1.5 s par). Naapne par wo ek CPU core ka ~5.5% musalsal
-//  kha raha tha — laptop ki battery par din bhar ka bojh. Ab PowerShell sirf
-//  ek dafa C# compile karta hai aur loop compiled code mein chalta hai.
-//
-//  Ye teen cheezein batata hai, aur sirf TABDEELI par ek JSON line likhta hai:
-//
-//    app/title  -> saamne wali window
-//    mic        -> kaun si apps is lamhe mic istemal kar rahi hain (call ki pehchan)
-//    display    -> koi app screen ko jagaye hue hai (video chal rahi hai, call,
-//                  presentation). Is ke baghair video dekhta hua user "uth gaya"
-//                  gina jata tha, aur mouse hilate hi Jarvis "wapas aa gaye" kehta.
-//
-// ── IS SCRIPT MEIN BACKSLASH, BACKTICK AUR DOLLAR-BRACE NAHI HAIN ───────────
-//
-//  Ye JS ka template literal hai: backslash ko JS kha jata hai aur registry ka
-//  path toot jata hai (ye ghalti pehle ho chuki hai). Is liye C# mein quote aur
-//  backslash `(char)34` / `(char)92` se bante hain, aur path tukron se jurta hai.
-//  Naya code likhte waqt bhi yehi usool rakhein.
-//
-//  Parent ka pid is liye: Electron crash ho ya Task Manager se mare to ye loop
-//  khud nikal jaye — warna ek lawaris PowerShell hamesha chalta rehta.
+// This is a JavaScript template string, so the text must not contain a backslash, a backtick or
+// a dollar-brace. The C# therefore makes its quote and backslash characters from char codes and
+// assembles the registry path from separate words.
 
 const FOCUS_WATCH_PS1 = `param([int]$ParentPid = 0, [int]$IntervalMs = 2000)
 $ErrorActionPreference = 'Stop'
+
 Add-Type -TypeDefinition @'
 using System;
-using System.Collections.Generic;
-using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
-using System.Threading;
-using Microsoft.Win32;
 
-public static class JarvisWatch
+public static class JarvisFocusLoop
 {
-    [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr hWnd, StringBuilder text, int count);
-    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint processId);
-    [DllImport("powrprof.dll")] static extern uint CallNtPowerInformation(int level, IntPtr inBuf, uint inLen, out uint state, uint outLen);
+    [DllImport("user32", EntryPoint = "GetForegroundWindow")]
+    static extern IntPtr FrontWindow();
 
-    static readonly char Q = (char)34;
-    static readonly char B = (char)92;
-    const int SystemExecutionState = 16;
-    const uint DisplayRequired = 2;
+    [DllImport("user32", EntryPoint = "GetWindowTextW", CharSet = CharSet.Unicode)]
+    static extern int ReadTitle(IntPtr window, StringBuilder into, int capacity);
 
-    static string Esc(string s)
+    [DllImport("user32", EntryPoint = "GetWindowThreadProcessId")]
+    static extern uint OwnerOf(IntPtr window, out uint pid);
+
+    [DllImport("powrprof", EntryPoint = "CallNtPowerInformation")]
+    static extern uint PowerInfo(int level, IntPtr inBuf, uint inSize, out uint outValue, uint outSize);
+
+    static readonly char DQ = (char)34;
+    static readonly char BS = (char)92;
+    static readonly System.IO.StreamWriter Out =
+        new System.IO.StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false));
+
+    // JSON string body: quote and backslash get a backslash, control characters become spaces.
+    static string Json(string raw)
     {
-        if (s == null) return "";
-        StringBuilder sb = new StringBuilder(s.Length + 8);
-        foreach (char c in s)
+        StringBuilder sb = new StringBuilder((raw ?? "").Length + 8);
+        foreach (char c in raw ?? "")
         {
-            if (c == Q) { sb.Append(B); sb.Append(Q); }
-            else if (c == B) { sb.Append(B); sb.Append(B); }
-            else if (c < 32) sb.Append(' ');
-            else sb.Append(c);
+            if (c < (char)32) { sb.Append(' '); continue; }
+            if (c == DQ || c == BS) sb.Append(BS);
+            sb.Append(c);
         }
         return sb.ToString();
     }
 
-    static string Str(string name, string value)
-    {
-        return Q + name + Q + ":" + Q + Esc(value) + Q;
-    }
+    static string Pair(string key, string text) { return DQ + key + DQ + ":" + DQ + Json(text) + DQ; }
+    static string Pair(string key, long n) { return DQ + key + DQ + ":" + n; }
+    static string Pair(string key, bool b) { return DQ + key + DQ + ":" + (b ? "true" : "false"); }
 
-    static bool Alive(int pid)
+    // A capability entry is "in use" while its LastUsedTimeStop value is 0.
+    static bool Live(Microsoft.Win32.RegistryKey parent, string child)
     {
-        try { using (Process p = Process.GetProcessById(pid)) { return !p.HasExited; } }
+        try
+        {
+            using (Microsoft.Win32.RegistryKey k = parent.OpenSubKey(child))
+            {
+                object stop = k == null ? null : k.GetValue("LastUsedTimeStop");
+                return stop != null && Convert.ToInt64(stop) == 0;
+            }
+        }
         catch { return false; }
     }
 
-    static string ProcName(uint pid)
+    static string MicHolders()
     {
-        if (pid == 0) return "";
-        try { using (Process p = Process.GetProcessById((int)pid)) { return p.ProcessName; } }
+        string sep = BS.ToString();
+        string where = "Software" + sep + "Microsoft" + sep + "Windows" + sep + "CurrentVersion" + sep
+            + "CapabilityAccessManager" + sep + "ConsentStore" + sep + "microphone";
+        System.Collections.Generic.List<string> names = new System.Collections.Generic.List<string>();
+        try
+        {
+            using (Microsoft.Win32.RegistryKey store = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(where))
+            {
+                if (store == null) return "";
+                foreach (string entry in store.GetSubKeyNames())
+                {
+                    if (entry == "NonPackaged")
+                    {
+                        using (Microsoft.Win32.RegistryKey desk = store.OpenSubKey(entry))
+                        {
+                            if (desk == null) continue;
+                            foreach (string exe in desk.GetSubKeyNames())
+                            {
+                                // Desktop apps are keyed by their path with # for separators; keep the file name.
+                                if (Live(desk, exe)) names.Add(exe.Substring(exe.LastIndexOf('#') + 1));
+                            }
+                        }
+                    }
+                    else if (Live(store, entry))
+                    {
+                        names.Add(entry); // a packaged app, by its package name
+                    }
+                }
+            }
+        }
+        catch { return ""; }
+        return string.Join("|", names.ToArray());
+    }
+
+    // Power information level 16 is the system execution state; bit 2 means a display is required.
+    static bool ScreenHeld()
+    {
+        try
+        {
+            uint flags;
+            return PowerInfo(16, IntPtr.Zero, 0, out flags, 4) == 0 && (flags & 2) != 0;
+        }
+        catch { return false; }
+    }
+
+    static bool StillThere(int pid)
+    {
+        try
+        {
+            using (System.Diagnostics.Process p = System.Diagnostics.Process.GetProcessById(pid)) return !p.HasExited;
+        }
+        catch { return false; }
+    }
+
+    static string NameOf(uint pid)
+    {
+        try
+        {
+            using (System.Diagnostics.Process p = System.Diagnostics.Process.GetProcessById((int)pid)) return p.ProcessName;
+        }
         catch { return ""; }
     }
 
-    // Windows har app ke liye LastUsedTimeStop likhta hai; 0 = abhi istemal ho raha hai.
-    static void Busy(RegistryKey root, bool nonPackaged, List<string> busy)
+    public static void Watch(int parent, int everyMs)
     {
-        if (root == null) return;
-        foreach (string name in root.GetSubKeyNames())
-        {
-            if (!nonPackaged && name == "NonPackaged") continue;
-            try
-            {
-                using (RegistryKey k = root.OpenSubKey(name))
-                {
-                    if (k == null) continue;
-                    object stop = k.GetValue("LastUsedTimeStop");
-                    if (stop == null || Convert.ToInt64(stop) != 0) continue;
-                    busy.Add(nonPackaged ? name.Substring(name.LastIndexOf('#') + 1) : name);
-                }
-            }
-            catch { /* one app entry that cannot be read (removed or locked) is skipped; the rest still count */ }
-        }
-    }
-
-    static string MicUsers()
-    {
-        List<string> busy = new List<string>();
-        try
-        {
-            string path = string.Join(B.ToString(), new string[] {
-                "Software", "Microsoft", "Windows", "CurrentVersion", "CapabilityAccessManager", "ConsentStore", "microphone" });
-            using (RegistryKey root = Registry.CurrentUser.OpenSubKey(path))
-            {
-                Busy(root, false, busy);
-                if (root != null) { using (RegistryKey np = root.OpenSubKey("NonPackaged")) { Busy(np, true, busy); } }
-            }
-        }
-        catch { /* registry not readable: report no mic users rather than stop the watch loop */ }
-        return string.Join("|", busy.ToArray());
-    }
-
-    static bool ScreenKeptAwake()
-    {
-        try
-        {
-            uint state;
-            if (CallNtPowerInformation(SystemExecutionState, IntPtr.Zero, 0, out state, 4) != 0) return false;
-            return (state & DisplayRequired) != 0;
-        }
-        catch { return false; }
-    }
-
-    public static void Run(int parentPid, int intervalMs)
-    {
-        Console.OutputEncoding = new UTF8Encoding(false);
-        string last = null;
+        Out.AutoFlush = true;
+        string last = "";
         string mic = "";
-        bool display = false;
-        uint namePid = 0;
-        string name = "";
-        int loop = 0;
-        StringBuilder title = new StringBuilder(512);
-        while (true)
+        bool awake = false;
+        for (int n = 0; ; n = (n + 1) % 12)
         {
-            if (parentPid > 0 && loop % 4 == 0 && !Alive(parentPid)) return;
-            IntPtr hwnd = GetForegroundWindow();
-            title.Length = 0;
-            GetWindowText(hwnd, title, 512);
-            uint pid;
-            GetWindowThreadProcessId(hwnd, out pid);
-            if (pid != namePid) { namePid = pid; name = ProcName(pid); }
-            if (loop % 3 == 0) { mic = MicUsers(); display = ScreenKeptAwake(); }
-            loop++;
-            string text = title.ToString();
-            string cur = pid + "|" + name + "|" + text + "|" + mic + "|" + (display ? "1" : "0");
-            if (cur != last)
+            // A crashed Electron must not leave this process behind.
+            if (parent > 0 && n % 4 == 0 && !StillThere(parent)) return;
+            if (n % 3 == 0) { mic = MicHolders(); awake = ScreenHeld(); }
+
+            IntPtr front = FrontWindow();
+            uint pid = 0;
+            string title = "";
+            if (front != IntPtr.Zero)
             {
-                last = cur;
-                Console.Out.WriteLine("{" + Str("app", name) + "," + Str("title", text) + "," + Q + "pid" + Q + ":" + pid
-                    + "," + Str("mic", mic) + "," + Q + "display" + Q + ":" + (display ? "true" : "false") + "}");
-                Console.Out.Flush();
+                StringBuilder buf = new StringBuilder(513);
+                ReadTitle(front, buf, buf.Capacity);
+                title = buf.ToString();
+                OwnerOf(front, out pid);
             }
-            Thread.Sleep(intervalMs);
+            string app = pid == 0 ? "" : NameOf(pid);
+
+            string line = "{" + string.Join(",", new string[] {
+                Pair("app", app), Pair("title", title), Pair("pid", (long)pid), Pair("mic", mic), Pair("display", awake) }) + "}";
+            if (line != last)
+            {
+                Out.WriteLine(line);
+                last = line;
+            }
+            System.Threading.Thread.Sleep(everyMs);
         }
     }
 }
 '@
-[JarvisWatch]::Run($ParentPid, $IntervalMs)
+
+[JarvisFocusLoop]::Watch($ParentPid, $IntervalMs)
 `;
 
 module.exports = { FOCUS_WATCH_PS1 };

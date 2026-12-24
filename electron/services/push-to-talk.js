@@ -1,353 +1,405 @@
-// ═══════════════════════════════════════════════════════════════════════════
-//  Push-to-talk — shortcut daba ke rakho to Jarvis sunta hai, chhodo to jawab
-// ═══════════════════════════════════════════════════════════════════════════
+'use strict';
+// Written from docs/cleanroom/services-a.md (clean-room, 24 Dec 2026).
 //
-//  Settings → AI Engine → "How Jarvis listens":
-//    conversation  (default) — Talk dabao, phir End tak har waqt sunta hai
-//    ptt                     — sirf shortcut (ya floating ka mic) dabane par
+// "How Jarvis listens" (Settings > AI Engine) is either conversation (the default) or ptt, where
+// Jarvis hears only while a shortcut or the floating mic is held down. This module stores that
+// choice and, on Windows and Linux, keeps a small helper process alive that owns a system-wide
+// shortcut and tells us about it one JSON line at a time. The microphone itself is handled in the
+// renderer (src/lib/ptt), never here.
 //
-//  Yahan sirf do kaam: (1) user ki pasand (`push-to-talk.json`), (2) Windows par
-//  poore PC ka shortcut. Mic, baat-cheet aur dono voices ka hisaab renderer mein
-//  (src/lib/ptt) — wahi voice ka maalik hai.
+//   Windows  PowerShell running a little C# class that calls RegisterHotKey; Windows swallows
+//            the key, so nothing is typed into other apps.
+//   Linux    jarvis-computer/x11_shortcut.py (an X key grab) or portal_shortcut.py (the
+//            GlobalShortcuts portal), on the system Python.
+//   macOS    no shortcut at all; the floating mic is held instead.
 //
-//  ── Shortcut KAISE pakarte hain (aur kyun aise) ─────────────────────────────
-//  Ek chhota PowerShell + C# helper Windows ka sarkari `RegisterHotKey` lagata hai
-//  — wohi API jis se Electron ka globalShortcut bana hai. Keyboard ko lagataar
-//  NAHI dekhta (GetAsyncKeyState / low-level hook nahi): wo keylogger ka tareeqa
-//  hai aur antivirus app ko pakar leta. Hold / chhorna hotkey ke auto-repeat se
-//  (push-to-talk-gesture.js). Shortcut kisi app tak nahi pohanchta (Windows
-//  usay "kha" leta hai) — is liye Space dabane se kahin space nahi likha jata.
-//
-//  Helper sirf tab chalta hai jab mode 'ptt' ho; Settings mein naya shortcut
-//  record karte waqt ruk jata hai (warna wohi shortcut record hi na hota).
-//  Mac / Linux par shortcut nahi — wahan floating ka mic daba ke rakho.
+// There is no keyboard hook and no polling, so antivirus finds nothing to complain about. While
+// Face Lock is closed only a "release" is passed on to the voice.
 
-const { BrowserWindow, ipcMain } = require('electron');
-const { spawn } = require('child_process');
 const fs = require('fs');
 const path = require('path');
+const { spawn } = require('child_process');
+const electron = require('electron');
 const { PttGesture } = require('./push-to-talk-gesture');
-const { DEFAULT_SHORTCUT, FALLBACK_SHORTCUT, LEGACY_DEFAULT_SHORTCUT, validateShortcut, sameShortcut } = require('./push-to-talk-keys');
+const keys = require('./push-to-talk-keys');
+const { current } = require('../platform');
 
-const MODES = ['conversation', 'ptt'];
-const READY_TIMEOUT_MS = 20_000;
-const MAX_RESTARTS = 3;
-// ERROR_HOTKEY_ALREADY_REGISTERED — koi aur app ye shortcut le chuka.
-const ERROR_HOTKEY_TAKEN = 1409;
-// Helper ka apna: akeli key user ke keyboard par harf likhti hai (Arabic par ` = ذ).
-const ERROR_TYPES_LETTER = -2;
-// v2 (14 Nov): shortcut sirf tab likha jata hai jab user ne khud chuna; null = default.
-const PREFS_VERSION = 2;
+const LISTEN_MODES = ['conversation', 'ptt'];
+const LINUX_HELPERS = { portal: 'portal_shortcut.py', x11: 'x11_shortcut.py' };
+const PY = '/usr/bin/python3';
+const AS_NODE = { linux: 'linux', macos: 'darwin', windows: 'win32' };
+const TIMING = {
+  readyWindowsMs: 20 * 1000,
+  readyLinuxMs: 130 * 1000, // the desktop may first ask the user about the shortcut
+  retryStepMs: 1500,
+  killDelayMs: 600,
+  retries: 3,
+};
+const KEEP_STDERR = 1500;
+const WIN_HOTKEY_TAKEN = 1409;
+const TYPES_A_LETTER = -2;
+const GESTURES = ['tap', 'release', 'hold', 'press'];
 
-// ── Helper (PowerShell + C#) ────────────────────────────────────────────────
-// Ye JS template literal hai: script mein BACKSLASH, BACKTICK aur DOLLAR-BRACE
-// nahi (desktop-presence-native.js wala sabaq). JSON ka quote `(char)34` se.
+// The Windows helper. It lives in a JavaScript template string, so it may hold no backslash,
+// no backtick and no dollar-brace; C# builds its quote character from a number instead.
 const PTT_HELPER_PS1 = `param([int]$ParentPid = 0, [int]$Mods = 0, [int]$Vk = 0, [int]$Scan = 0)
 $ErrorActionPreference = 'Stop'
+
 Add-Type -TypeDefinition @'
 using System;
 using System.Diagnostics;
+using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
 
-public static class JarvisPtt
+public static class JarvisHoldKey
 {
-    [StructLayout(LayoutKind.Sequential)] struct POINT { public int X; public int Y; }
-    [StructLayout(LayoutKind.Sequential)] struct MSG { public IntPtr hwnd; public uint message; public IntPtr wParam; public IntPtr lParam; public uint time; public POINT pt; }
+    [StructLayout(LayoutKind.Sequential)]
+    struct WinMsg { public IntPtr target; public uint id; public IntPtr wp; public IntPtr lp; public uint stamp; public int px; public int py; }
 
-    [DllImport("user32.dll", SetLastError = true)] static extern bool RegisterHotKey(IntPtr hWnd, int id, uint mods, uint vk);
-    [DllImport("user32.dll")] static extern bool UnregisterHotKey(IntPtr hWnd, int id);
-    [DllImport("user32.dll")] static extern int GetMessage(out MSG msg, IntPtr hWnd, uint min, uint max);
-    [DllImport("user32.dll")] static extern bool SystemParametersInfo(uint action, uint param, out int value, uint winIni);
-    [DllImport("user32.dll")] static extern uint MapVirtualKey(uint code, uint mapType);
-    [DllImport("user32.dll")] static extern uint MapVirtualKeyEx(uint code, uint mapType, IntPtr hkl);
-    [DllImport("user32.dll")] static extern int GetKeyboardLayoutList(int count, IntPtr[] list);
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int ToUnicodeEx(uint vk, uint scan, byte[] keyState, StringBuilder buffer, int size, uint flags, IntPtr hkl);
+    [DllImport("user32.dll", EntryPoint = "RegisterHotKey", SetLastError = true)]
+    static extern bool Bind(IntPtr owner, int slot, uint modifierBits, uint virtualKey);
 
-    const uint WM_HOTKEY = 0x0312;
-    const uint MAPVK_VK_TO_VSC = 0;
-    const uint MAPVK_VSC_TO_VK = 1;
-    // ToUnicodeEx: user ki keyboard ki halat (dead key waghera) na chhero — Windows 10 1607+.
-    const uint TU_NO_STATE_CHANGE = 4;
-    // Apna error: akeli key user ke kisi keyboard par harf / number likhti hai.
-    const int ERROR_TYPES_LETTER = -2;
-    const uint SPI_GETKEYBOARDSPEED = 0x000A;
-    const uint SPI_GETKEYBOARDDELAY = 0x0016;
-    static readonly string Q = ((char)34).ToString();
-    static readonly object WriteLock = new object();
+    [DllImport("user32.dll", EntryPoint = "GetMessage")]
+    static extern int NextMessage(out WinMsg into, IntPtr owner, uint lowest, uint highest);
 
-    static void Emit(string body)
+    [DllImport("user32.dll", EntryPoint = "SystemParametersInfo")]
+    static extern bool ReadSetting(uint what, uint unused, out int result, uint none);
+
+    [DllImport("user32.dll", EntryPoint = "GetKeyboardLayout")]
+    static extern IntPtr LayoutOf(uint threadId);
+
+    [DllImport("user32.dll", EntryPoint = "GetKeyboardLayoutList")]
+    static extern int Layouts(int room, IntPtr[] into);
+
+    [DllImport("user32.dll", EntryPoint = "MapVirtualKeyEx")]
+    static extern uint Translate(uint from, uint how, IntPtr layout);
+
+    [DllImport("user32.dll", EntryPoint = "ToUnicodeEx", CharSet = CharSet.Unicode)]
+    static extern int CharFor(uint virtualKey, uint scanCode, byte[] pressed, StringBuilder text, int room, uint options, IntPtr layout);
+
+    static readonly char Q = (char)34;
+    static StreamWriter sink;
+
+    static string Pair(string key, string raw) { return Q + key + Q + ":" + raw; }
+    static string Text(string value) { return Q + value + Q; }
+
+    static void Emit(params string[] pairs)
     {
-        lock (WriteLock)
-        {
-            Console.Out.Write("{" + body + "}");
-            Console.Out.Write((char)10);
-            Console.Out.Flush();
-        }
+        string line = "{" + string.Join(",", pairs) + "}";
+        lock (sink) { sink.WriteLine(line); }
     }
 
-    static string S(string name, string value) { return Q + name + Q + ":" + Q + value + Q; }
-    static string N(string name, long value) { return Q + name + Q + ":" + value; }
-
-    static bool Alive(int pid)
+    static void OnThread(ThreadStart body)
     {
-        try { using (Process p = Process.GetProcessById(pid)) { return !p.HasExited; } }
-        catch { return false; }
+        Thread worker = new Thread(body);
+        worker.IsBackground = true;
+        worker.Start();
     }
 
-    // Ye vk user ke kisi bhi installed keyboard (English, Arabic, Urdu...) par harf ya number likhti hai?
-    // Akeli key ke liye: RegisterHotKey usay poore PC se chheen leta — wo harf likhna hi band ho jata.
-    static string LetterOn(uint vk)
+    // Leave when our stdin closes or says quit.
+    static void UntilQuit()
     {
         try
         {
-            int count = GetKeyboardLayoutList(0, null);
-            if (count <= 0) return "";
-            IntPtr[] layouts = new IntPtr[count];
-            count = GetKeyboardLayoutList(count, layouts);
-            byte[] keyState = new byte[256];
-            for (int i = 0; i < count; i++)
+            TextReader reader = new StreamReader(Console.OpenStandardInput());
+            for (string got = reader.ReadLine(); got != null; got = reader.ReadLine())
             {
-                StringBuilder text = new StringBuilder(8);
-                uint scan = MapVirtualKeyEx(vk, MAPVK_VK_TO_VSC, layouts[i]);
-                int got = ToUnicodeEx(vk, scan, keyState, text, text.Capacity, TU_NO_STATE_CHANGE, layouts[i]);
-                for (int c = 0; c < got && c < text.Length; c++)
-                {
-                    if (char.IsLetterOrDigit(text[c])) return text[c].ToString();
-                }
+                if (got.Trim() == "quit") break;
             }
         }
-        catch { /* no readable keyboard layout: the caller gets an empty key name */ }
-        return "";
+        catch { }
+        Environment.Exit(0);
     }
 
-    public static void Run(int parentPid, uint mods, uint vk, uint scan)
+    // Leave when the app that started us is gone.
+    static void UntilParentGone(int pid)
     {
-        Console.OutputEncoding = new UTF8Encoding(false);
-        // stdin band (Electron gaya) ya "quit" → nikal jao.
-        Thread reader = new Thread(delegate ()
+        for (;;)
         {
-            try { string line; while ((line = Console.In.ReadLine()) != null) { if (line.Trim() == "quit") break; } } catch { /* stdin closed or broken means Electron is gone; exit either way on the next line */ }
-            Environment.Exit(0);
-        });
-        reader.IsBackground = true;
-        reader.Start();
-        Thread watch = new Thread(delegate ()
+            Thread.Sleep(2000);
+            bool gone = true;
+            try { using (Process owner = Process.GetProcessById(pid)) gone = owner.HasExited; }
+            catch { gone = true; }
+            if (gone) Environment.Exit(0);
+        }
+    }
+
+    // The letter or digit this key would type on any installed layout. Option 4 keeps the
+    // keyboard state untouched, so asking changes nothing for the user.
+    static string LetterOf(uint virtualKey)
+    {
+        int total = Layouts(0, null);
+        if (total < 1) return null;
+        IntPtr[] all = new IntPtr[total];
+        Layouts(total, all);
+        byte[] nothingHeld = new byte[256];
+        for (int i = 0; i < all.Length; i++)
         {
-            while (true)
-            {
-                Thread.Sleep(2000);
-                if (parentPid > 0 && !Alive(parentPid)) Environment.Exit(0);
-            }
-        });
-        watch.IsBackground = true;
-        watch.Start();
+            StringBuilder text = new StringBuilder(8);
+            uint scanCode = Translate(virtualKey, 0, all[i]);
+            int made = CharFor(virtualKey, scanCode, nothingHeld, text, text.Capacity, 4, all[i]);
+            if (made > 0 && char.IsLetterOrDigit(text[0])) return text[0].ToString();
+        }
+        return null;
+    }
 
-        // Windows ki keyboard setting: pehla repeat kab (0..3 = 250..1000 ms) aur kitni tezi (0..31 = ~2.5..30 / s).
-        int delay = 1;
-        int speed = 31;
-        try { SystemParametersInfo(SPI_GETKEYBOARDDELAY, 0, out delay, 0); } catch { /* setting not readable: keep the default delay set above */ }
-        try { SystemParametersInfo(SPI_GETKEYBOARDSPEED, 0, out speed, 0); } catch { /* setting not readable: keep the default speed set above */ }
-        if (delay < 0 || delay > 3) delay = 1;
-        if (speed < 0 || speed > 31) speed = 31;
-        int delayMs = (delay + 1) * 250;
-        int intervalMs = (int)Math.Round(1000.0 / (2.5 + speed * (27.5 / 31.0)));
+    public static void Run(int parentPid, int mods, int vk, int scan)
+    {
+        sink = new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false));
+        sink.AutoFlush = true;
+        OnThread(UntilQuit);
+        if (parentPid > 0) OnThread(delegate { UntilParentGone(parentPid); });
 
-        // Key ki JAGAH di gayi (Esc ke neeche wali): is keyboard layout par us ka asli vk lo.
+        // Keyboard repeat: delay 0..3 (default 1), speed 0..31 (default 31).
+        int got;
+        int d = 1;
+        int s = 31;
+        if (ReadSetting(22, 0, out got, 0) && got >= 0 && got <= 3) d = got;
+        if (ReadSetting(10, 0, out got, 0) && got >= 0 && got <= 31) s = got;
+        int firstRepeat = 250 * (d + 1);
+        int between = (int)Math.Round(1000.0 / (2.5 + s * 27.5 / 31.0));
+
+        // A scan code names the key by where it sits (below Esc, say) on the current layout.
+        uint target = (uint)vk;
         if (scan > 0)
         {
-            uint mapped = MapVirtualKey(scan, MAPVK_VSC_TO_VK);
-            if (mapped > 0) vk = mapped;
+            uint fromScan = Translate((uint)scan, 3, LayoutOf(0));
+            if (fromScan != 0) target = fromScan;
         }
+
         if (mods == 0)
         {
-            string letter = LetterOn(vk);
-            if (letter.Length > 0)
+            string letter = LetterOf(target);
+            if (letter != null)
             {
-                Emit(S("ev", "ready") + "," + N("ok", 0) + "," + N("error", ERROR_TYPES_LETTER) + "," + S("ch", letter));
-                Thread.Sleep(300);
-                return;
+                Emit(Pair("ev", Text("ready")), Pair("ok", "0"), Pair("error", "-2"), Pair("ch", Text(letter)));
+                Environment.Exit(0);
             }
         }
 
-        // MOD_NOREPEAT jaan boojh kar NAHI: dabi key ke repeats se hi "hold" aur "chhora" pata chalta hai.
-        bool ok = RegisterHotKey(IntPtr.Zero, 1, mods, vk);
-        int err = ok ? 0 : Marshal.GetLastWin32Error();
-        Emit(S("ev", "ready") + "," + N("ok", ok ? 1 : 0) + "," + N("error", err) + "," + N("delay", delayMs) + "," + N("interval", intervalMs));
-        if (!ok) { Thread.Sleep(300); return; }
-
-        MSG msg;
-        while (GetMessage(out msg, IntPtr.Zero, 0, 0) > 0)
+        // Registered without MOD_NOREPEAT on purpose: the repeats show the hold and its end.
+        if (!Bind(IntPtr.Zero, 1, (uint)mods, target))
         {
-            if (msg.message == WM_HOTKEY) Emit(S("ev", "hk"));
+            int why = Marshal.GetLastWin32Error();
+            Emit(Pair("ev", Text("ready")), Pair("ok", "0"), Pair("error", why.ToString()));
+            Environment.Exit(1);
         }
-        UnregisterHotKey(IntPtr.Zero, 1);
+        Emit(Pair("ev", Text("ready")), Pair("ok", "1"), Pair("error", "0"), Pair("delay", firstRepeat.ToString()), Pair("interval", between.ToString()));
+
+        WinMsg m;
+        while (NextMessage(out m, IntPtr.Zero, 0, 0) > 0)
+        {
+            if (m.id == 786) Emit(Pair("ev", Text("hk")));
+        }
     }
 }
 '@
-[JarvisPtt]::Run($ParentPid, [uint32]$Mods, [uint32]$Vk, [uint32]$Scan)
+
+[JarvisHoldKey]::Run($ParentPid, $Mods, $Vk, $Scan)
 `;
 
-// Windows: RegisterHotKey through the PowerShell helper above. Linux: the desktop's GlobalShortcuts
-// portal through jarvis-computer/portal_shortcut.py, which speaks the same line protocol.
-const supportedPlatform = (platform = process.platform) => platform === 'win32' || platform === 'linux';
-// On Linux the desktop asks the user about the shortcut the first time; that answer can take a while.
-const LINUX_READY_TIMEOUT_MS = 130_000;
-const LINUX_PYTHON = '/usr/bin/python3';
-
-// On an X11 session an X key grab (x11_shortcut.py, python-xlib) gives a real press and release; when it
-// cannot run (no python-xlib, no X display) it says `fallback` and the portal helper is tried next, which
-// some X11 desktops (KDE) also answer. On Wayland only the portal can bind a key.
-const LINUX_HELPERS = { x11: 'x11_shortcut.py', portal: 'portal_shortcut.py' };
-
-/** The helpers to try on this Linux session, in order (from the platform layer's session type). */
-function linuxBackends(desc = require('../platform').current()) {
-  return desc && desc.sessionType === 'x11' ? ['x11', 'portal'] : ['portal'];
+function supportedPlatform(platform = AS_NODE[current().os]) {
+  return ['linux', 'win32'].includes(platform);
 }
 
-function linuxHelperScript(backend = 'portal') {
-  const name = LINUX_HELPERS[backend] || LINUX_HELPERS.portal;
-  const dev = path.join(__dirname, '..', '..', 'jarvis-computer', name);
-  return fs.existsSync(dev) ? dev : path.join(process.resourcesPath || '', 'jarvis-computer', name);
+// X11 can try the key grab first; Wayland only has the portal.
+function linuxBackends(desc = current()) {
+  const order = ['portal'];
+  if (desc && desc.sessionType === 'x11') order.unshift('x11');
+  return order;
 }
 
-/** The helper's command line on Linux (no shell). */
-function linuxHelperCommand(shortcut, { pid = process.pid, backend = 'portal', script = linuxHelperScript(backend) } = {}) {
-  const trigger = require('./push-to-talk-keys').xdgTrigger(shortcut);
-  return { command: LINUX_PYTHON, args: ['-I', script, ...(trigger ? ['--trigger', trigger] : []), '--parent-pid', String(pid)] };
+function helperScriptFor(backend) {
+  const file = LINUX_HELPERS[backend] || LINUX_HELPERS.portal;
+  const candidates = [
+    path.join(__dirname, '..', '..', 'jarvis-computer', file),
+    path.join(process.resourcesPath || '', 'jarvis-computer', file),
+  ];
+  return candidates.find((p) => fs.existsSync(p)) || candidates[1];
+}
+
+function linuxHelperCommand(shortcut, { pid = process.pid, backend = 'portal', script = helperScriptFor(backend) } = {}) {
+  const args = ['-I', script];
+  const trigger = keys.xdgTrigger(shortcut);
+  if (trigger) args.push('--trigger', trigger);
+  args.push('--parent-pid', String(pid));
+  return { command: PY, args };
+}
+
+// Every helper uses the same framing: UTF-8 lines ending in LF or CR LF, a BOM at the very
+// start dropped, empty and non-JSON lines ignored, a partial line kept for the next chunk.
+function protocolReader(deliver) {
+  let pending = '';
+  let first = true;
+  return (chunk) => {
+    pending += String(chunk);
+    if (first && pending.length) {
+      first = false;
+      if (pending[0] === '\uFEFF') pending = pending.slice(1);
+    }
+    let cut = pending.indexOf('\n');
+    while (cut !== -1) {
+      const text = pending.slice(0, cut).replace(/\r$/, '').trim();
+      pending = pending.slice(cut + 1);
+      if (text) {
+        let parsed = null;
+        try {
+          parsed = JSON.parse(text);
+        } catch {
+          parsed = null;
+        }
+        if (parsed && typeof parsed === 'object') deliver(parsed);
+      }
+      cut = pending.indexOf('\n');
+    }
+  };
+}
+
+function loadChoice(file) {
+  const fallback = { mode: 'conversation', custom: null };
+  let saved;
+  try {
+    saved = JSON.parse(fs.readFileSync(file, 'utf8'));
+  } catch {
+    return fallback;
+  }
+  if (!saved || typeof saved !== 'object') return fallback;
+  const out = { ...fallback };
+  if (LISTEN_MODES.includes(saved.mode)) out.mode = saved.mode;
+  const stored = saved.shortcut;
+  if (!stored) return out;
+  // Files of version 1 always held the old default, so that value was never a real choice.
+  if (saved.v !== 2 && keys.sameShortcut(stored, keys.LEGACY_DEFAULT_SHORTCUT)) return out;
+  const verdict = keys.validateShortcut(stored);
+  if (verdict.ok) out.custom = verdict.shortcut;
+  return out;
+}
+
+function scrubPythonEnv() {
+  const env = Object.assign({}, process.env);
+  for (const name of ['VIRTUAL_ENV', 'PYTHONPATH', 'PYTHONHOME']) delete env[name];
+  return env;
+}
+
+function unrefTimer(handle) {
+  if (handle && typeof handle.unref === 'function') handle.unref();
+  return handle;
 }
 
 class PushToTalk {
-  /**
-   * @param {{ userDataDir: string, isLocked?: () => boolean }} opts
-   */
-  constructor({ userDataDir, isLocked }) {
-    this.file = path.join(userDataDir, 'push-to-talk.json');
-    this.helperDir = path.join(userDataDir, 'ptt');
-    this.isLocked = typeof isLocked === 'function' ? isLocked : () => false;
-    // Default key is PC ke keyboard par jo harf likhti hai (mila to default = Ctrl + Space). Har app start par dobara jaanch.
-    this.defaultBlocked = null;
-    this.prefs = this._load();
-    this.win = null;
-    this.ipcRegistered = false;
-
-    this.child = null;
-    this.childStopping = false;
-    this.readyTimer = null;
-    this.restarts = 0;
+  constructor({ userDataDir, isLocked } = {}) {
+    this._home = userDataDir;
+    this._prefsPath = path.join(userDataDir, 'push-to-talk.json');
+    this._lockedNow = typeof isLocked === 'function' ? isLocked : () => false;
+    const saved = loadChoice(this._prefsPath);
+    this._mode = saved.mode;
+    this._custom = saved.custom;
+    this.defaultBlockedBy = null;
     this.status = { state: 'off', error: null };
-    this.backendIndex = 0;          // Linux: which of linuxBackends() runs now
-
+    this._win = null;
+    this.child = null;
+    this.readyTimer = null;
+    this._retries = 0;
+    this.backendIndex = 0;
+    this._ipcWired = false;
     this.gesture = new PttGesture();
-    for (const type of ['press', 'hold', 'release', 'tap']) {
-      this.gesture.on(type, () => this._emit(type));
-    }
+    GESTURES.forEach((name) => this.gesture.on(name, () => this._toVoice(name)));
   }
 
-  // ── Bahar se ────────────────────────────────────────────────────────────
-
-  /** Bari window (voice ki maalik) — ishare isi ko jate hain. */
-  setWindow(win) {
-    this.win = win && !win.isDestroyed() ? win : null;
-    if (this.win) this.win.on('closed', () => { this.win = null; this._sync(); });
-    this._sync();
-  }
-
-  /** Jarvis Voice ka engine (voice-beta-manager) baat-cheet shuru karte waqt yahi poochta hai. */
   mode() {
-    return this.prefs.mode;
+    return this._mode;
   }
 
-  registerIpc() {
-    if (this.ipcRegistered) return;
-    this.ipcRegistered = true;
-    ipcMain.handle('ptt:get-state', () => this._state());
-    ipcMain.handle('ptt:set-prefs', (_event, patch) => this._setPrefs(patch));
-  }
+  // ── which shortcut ────────────────────────────────────────────────────────
 
-  shutdown() {
-    this._stopHelper();
-  }
-
-  // ── Pasand ──────────────────────────────────────────────────────────────
-
-  /** Is PC ka default: Esc ke neeche wali key — magar jis keyboard par wo harf likhe, wahan Ctrl + Space. */
   _defaultShortcut() {
-    return validateShortcut(this.defaultBlocked ? FALLBACK_SHORTCUT : DEFAULT_SHORTCUT).shortcut;
+    const pick = this.defaultBlockedBy === null ? keys.DEFAULT_SHORTCUT : keys.FALLBACK_SHORTCUT;
+    return keys.validateShortcut(pick).shortcut;
   }
 
-  /** Abhi chalne wala shortcut: user ka chuna hua, warna default. */
-  _shortcut() {
-    return this.prefs.custom || this._defaultShortcut();
+  _active() {
+    return this._custom ? this._custom : this._defaultShortcut();
   }
 
-  _load() {
+  _persist() {
+    const c = this._custom;
+    const body = { v: 2, mode: this._mode, shortcut: c ? { code: c.code, mods: c.mods.slice() } : null };
     try {
-      const raw = JSON.parse(fs.readFileSync(this.file, 'utf8'));
-      // v1 (14 Nov se pehle) har dafa shortcut likhta tha: wahan purana default (Ctrl + Alt + Space) = user ne kuch nahi chuna.
-      const oldDefault = raw.v !== PREFS_VERSION && sameShortcut(raw.shortcut, LEGACY_DEFAULT_SHORTCUT);
-      const checked = raw.shortcut && !oldDefault ? validateShortcut(raw.shortcut) : null;
-      return {
-        mode: MODES.includes(raw.mode) ? raw.mode : 'conversation',
-        custom: checked?.ok ? checked.shortcut : null,
-      };
-    } catch {
-      return { mode: 'conversation', custom: null };
-    }
-  }
-
-  _save() {
-    try {
-      fs.mkdirSync(path.dirname(this.file), { recursive: true });
-      const custom = this.prefs.custom ? { code: this.prefs.custom.code, mods: this.prefs.custom.mods } : null;
-      fs.writeFileSync(this.file, JSON.stringify({ v: PREFS_VERSION, mode: this.prefs.mode, shortcut: custom }, null, 2), 'utf8');
-    } catch (err) {
-      console.warn('[PTT] preference was not saved:', err.message);
+      fs.mkdirSync(path.dirname(this._prefsPath), { recursive: true });
+      fs.writeFileSync(this._prefsPath, JSON.stringify(body, null, 2));
+    } catch (problem) {
+      console.warn('[PTT] preference was not saved:', problem && problem.message);
     }
   }
 
   _state() {
-    const { code, mods, label } = this._shortcut();
+    const now = this._active();
     return {
-      mode: this.prefs.mode,
-      shortcut: { code, mods, label },
-      defaultLabel: this._defaultShortcut().label,
-      // Esc ke neeche wali key is PC ke keyboard par ye harf likhti hai — is liye default Ctrl + Space.
-      defaultBlockedBy: this.defaultBlocked,
+      status: Object.assign({}, this.status),
       supported: { shortcut: supportedPlatform() },
-      status: { ...this.status },
+      defaultBlockedBy: this.defaultBlockedBy,
+      defaultLabel: this._defaultShortcut().label,
+      shortcut: { label: now.label, code: now.code, mods: now.mods.slice() },
+      mode: this._mode,
     };
   }
 
   _broadcast() {
-    const state = this._state();
-    for (const win of BrowserWindow.getAllWindows()) {
-      try { if (!win.isDestroyed()) win.webContents.send('ptt:state', state); } catch { /* window ja rahi hai */ }
+    const snapshot = this._state();
+    let all = [];
+    try {
+      all = electron.BrowserWindow.getAllWindows() || [];
+    } catch {
+      all = [];
     }
+    all.forEach((w) => {
+      try {
+        if (w && !w.isDestroyed()) w.webContents.send('ptt:state', snapshot);
+      } catch {
+        /* that window is closing */
+      }
+    });
+  }
+
+  _setStatus(state, error = null) {
+    const was = this.status;
+    if (was.error === error && was.state === state) return;
+    this.status = { state, error };
+    this._broadcast();
+  }
+
+  registerIpc() {
+    if (this._ipcWired) return;
+    this._ipcWired = true;
+    electron.ipcMain.handle('ptt:get-state', () => this._state());
+    electron.ipcMain.handle('ptt:set-prefs', (_event, patch) => this._setPrefs(patch));
+  }
+
+  _refuse(code, extra) {
+    return Object.assign({ ok: false, code }, extra || {}, { state: this._state() });
   }
 
   _setPrefs(patch) {
-    if (!patch || typeof patch !== 'object') return { ok: false, code: 'bad_request', state: this._state() };
-    let changedShortcut = false;
-    if (patch.mode !== undefined) {
-      if (!MODES.includes(patch.mode)) return { ok: false, code: 'bad_mode', state: this._state() };
-      this.prefs.mode = patch.mode;
+    if (patch === null || typeof patch !== 'object') return this._refuse('bad_request');
+    const { mode, shortcut } = patch;
+    if (mode !== undefined && !LISTEN_MODES.includes(mode)) return this._refuse('bad_mode');
+    let nextCustom = this._custom;
+    if (shortcut === 'default') {
+      nextCustom = null;
+    } else if (shortcut !== undefined) {
+      const verdict = keys.validateShortcut(shortcut);
+      if (!verdict.ok) return this._refuse(verdict.code, { message: verdict.message });
+      nextCustom = verdict.shortcut;
     }
-    if (patch.shortcut !== undefined) {
-      const before = this._shortcut().label;
-      if (patch.shortcut === 'default') {
-        this.prefs.custom = null;
-      } else {
-        const checked = validateShortcut(patch.shortcut);
-        if (!checked.ok) return { ok: false, code: checked.code, message: checked.message, state: this._state() };
-        this.prefs.custom = checked.shortcut;
-      }
-      changedShortcut = this._shortcut().label !== before;
-    }
-    this._save();
-    if (changedShortcut) {
-      this.restarts = 0;
+    const before = this._active().label;
+    if (mode !== undefined) this._mode = mode;
+    this._custom = nextCustom;
+    this._persist();
+    // A different key needs a fresh helper.
+    if (before !== this._active().label) {
+      this._retries = 0;
       this._stopHelper();
     }
     this._sync();
@@ -355,176 +407,215 @@ class PushToTalk {
     return { ok: true, state: this._state() };
   }
 
-  // ── Helper ka chalna / rukna ────────────────────────────────────────────
+  // ── window and voice ──────────────────────────────────────────────────────
 
-  /** Linux: the helper now in use ('x11' or 'portal'). */
-  _linuxBackend() {
-    const list = linuxBackends();
-    return list[Math.min(this.backendIndex, list.length - 1)];
+  setWindow(win) {
+    const usable = win && !win.isDestroyed() ? win : null;
+    this._win = usable;
+    if (usable && typeof usable.on === 'function') {
+      usable.on('closed', () => {
+        if (this._win === usable) this._win = null;
+        this._sync();
+      });
+    }
+    this._sync();
   }
 
   _wanted() {
-    return supportedPlatform() && this.prefs.mode === 'ptt' && Boolean(this.win);
+    return this._mode === 'ptt' && this._win !== null && supportedPlatform();
+  }
+
+  _toVoice(type) {
+    // A locked app may have a stranger in front of it: only a release goes through.
+    if (this._lockedNow() && type !== 'release') return;
+    const w = this._win;
+    try {
+      if (w && !w.isDestroyed()) w.webContents.send('ptt:event', { type, at: Date.now() });
+    } catch {
+      /* the window is closing */
+    }
+  }
+
+  shutdown() {
+    this._stopHelper();
   }
 
   _sync() {
-    if (this._wanted()) this._startHelper();
-    else this._stopHelper();
+    if (!this._wanted()) {
+      this._stopHelper();
+      return;
+    }
+    if (this.child === null) this._startHelper();
   }
 
-  _setStatus(state, error = null) {
-    if (this.status.state === state && this.status.error === error) return;
-    this.status = { state, error };
-    this._broadcast();
+  // ── the helper process ────────────────────────────────────────────────────
+
+  // What to run on Windows, or null when the script could not be written.
+  _windowsLaunch(sc) {
+    const file = path.join(this._home, 'ptt', 'ptt-helper.ps1');
+    try {
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, PTT_HELPER_PS1, 'utf8');
+    } catch (problem) {
+      console.warn('[PTT] helper was not written:', problem && problem.message);
+      return null;
+    }
+    const args = ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', file];
+    args.push('-ParentPid', String(process.pid));
+    args.push('-Mods', String(sc.modBits), '-Vk', String(sc.vk), '-Scan', String(sc.scan || 0));
+    return { cmd: 'powershell.exe', args, opts: { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] } };
+  }
+
+  _linuxLaunch(sc) {
+    const order = linuxBackends();
+    const backend = order[Math.min(this.backendIndex, order.length - 1)];
+    const { command, args } = linuxHelperCommand(sc, { backend });
+    return { cmd: command, args, opts: { env: scrubPythonEnv(), stdio: ['pipe', 'pipe', 'pipe'] } };
   }
 
   _startHelper() {
     if (this.child) return;
-    const linux = process.platform === 'linux';
-    let script;
-    if (!linux) {
-      try {
-        fs.mkdirSync(this.helperDir, { recursive: true });
-        script = path.join(this.helperDir, 'ptt-helper.ps1');
-        fs.writeFileSync(script, PTT_HELPER_PS1, 'utf8');
-      } catch (err) {
-        console.warn('[PTT] helper was not written:', err.message);
-        this._setStatus('error', 'helper');
-        return;
-      }
-    }
-    const { modBits, vk, scan } = this._shortcut();
-    let child;
-    try {
-      if (linux) {
-        const { command, args } = linuxHelperCommand(this._shortcut(), { backend: this._linuxBackend() });
-        const env = { ...process.env };
-        for (const k of ['PYTHONHOME', 'PYTHONPATH', 'VIRTUAL_ENV']) delete env[k];
-        child = spawn(command, args, { stdio: ['pipe', 'pipe', 'pipe'], env });
-      } else {
-        child = spawn('powershell.exe', [
-          '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
-          '-File', script, '-ParentPid', String(process.pid), '-Mods', String(modBits), '-Vk', String(vk), '-Scan', String(scan || 0),
-        ], { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
-      }
-    } catch (err) {
-      console.warn('[PTT] helper did not start:', err.message);
+    const os = current().os;
+    const sc = this._active();
+    const plan = os === 'windows' ? this._windowsLaunch(sc) : this._linuxLaunch(sc);
+    if (!plan) {
       this._setStatus('error', 'helper');
       return;
     }
-    this.child = child;
-    this.childStopping = false;
-    this._setStatus('starting');
+    let proc;
+    try {
+      proc = spawn(plan.cmd, plan.args, plan.opts);
+    } catch (problem) {
+      console.warn('[PTT] helper did not start:', problem && problem.message);
+      this._setStatus('error', 'helper');
+      return;
+    }
+    this.child = proc;
+    proc.errTail = '';
+    this._setStatus('starting', null);
+
+    const waitMs = os === 'windows' ? TIMING.readyWindowsMs : TIMING.readyLinuxMs;
     this.readyTimer = setTimeout(() => {
       this.readyTimer = null;
-      if (this.child === child && this.status.state === 'starting') {
-        console.warn('[PTT] helper was not ready in time');
-        this._setStatus('error', 'helper');
-        this._stopHelper(true);
-      }
-    }, linux ? LINUX_READY_TIMEOUT_MS : READY_TIMEOUT_MS);
+      if (this.child !== proc || this.status.state !== 'starting') return;
+      console.warn('[PTT] helper did not report ready in time');
+      this._setStatus('error', 'helper');
+      this._stopHelper(true);
+    }, waitMs);
 
-    let buffer = '';
-    child.stdout.setEncoding('utf8');
-    child.stdout.on('data', (chunk) => {
-      buffer += chunk;
-      const lines = buffer.split(/\r?\n/);
-      buffer = lines.pop() || '';
-      for (const raw of lines) {
-        const line = raw.replace(/^﻿/, '').trim();
-        if (!line) continue;
-        let msg;
-        try { msg = JSON.parse(line); } catch { continue; }
-        if (this.child === child) this._onHelper(msg);
-      }
+    const feed = protocolReader((message) => {
+      if (this.child === proc) this._onHelper(message);
     });
-    let stderr = '';
-    child.stderr.setEncoding('utf8');
-    child.stderr.on('data', (chunk) => { stderr = (stderr + chunk).slice(-1500); });
-    child.stdin.on('error', () => { /* process ja chuka — exit sambhalta hai */ });
-    child.on('error', () => { /* exit sambhalta hai */ });
-    child.once('exit', (code) => {
-      if (this.readyTimer) { clearTimeout(this.readyTimer); this.readyTimer = null; }
-      if (this.child !== child) return;
-      this.child = null;
-      this.gesture.reset();
-      const intentional = this.childStopping;
-      this.childStopping = false;
-      if (intentional) return;
-      if (this.status.state === 'error') return; // shortcut kisi aur ka — dobara koshish se kuch nahi badlega
-      if (stderr.trim()) console.warn('[PTT] helper stderr:', stderr.trim().split(/\r?\n/).slice(-3).join(' | '));
-      console.warn(`[PTT] helper stopped (${code})`);
-      if (!this._wanted()) { this._setStatus('off'); return; }
-      if (this.restarts >= MAX_RESTARTS) { this._setStatus('error', 'helper'); return; }
-      this.restarts += 1;
-      this._setStatus('starting');
-      setTimeout(() => { if (this._wanted() && !this.child) this._startHelper(); }, 1500 * this.restarts).unref?.();
-    });
+    const { stdout, stderr } = proc;
+    if (stdout) {
+      if (typeof stdout.setEncoding === 'function') stdout.setEncoding('utf8');
+      stdout.on('data', feed);
+    }
+    if (stderr) {
+      if (typeof stderr.setEncoding === 'function') stderr.setEncoding('utf8');
+      stderr.on('data', (piece) => {
+        proc.errTail = (proc.errTail + String(piece)).slice(-KEEP_STDERR);
+      });
+    }
+    proc.on('error', (problem) => console.warn('[PTT] helper error:', problem && problem.message));
+    proc.on('exit', (code) => this._helperGone(proc, code));
   }
 
-  _onHelper(msg) {
-    if (msg.ev === 'ready') {
-      if (this.readyTimer) { clearTimeout(this.readyTimer); this.readyTimer = null; }
-      if (Number(msg.ok) === 1) {
-        this.gesture.setTiming(msg.delay, msg.interval);
-        this.restarts = 0;
-        this._setStatus('ready');
-      } else if (Number(msg.fallback) === 1 && this.backendIndex + 1 < linuxBackends().length) {
-        // This helper cannot run on this session (x11_shortcut.py without python-xlib): the next one is tried.
-        if (msg.why) console.warn('[PTT] shortcut helper unavailable, trying the next one:', String(msg.why).slice(0, 200));
-        this.backendIndex += 1;
-        this._stopHelper(true);
-        this._sync();
-      } else if (Number(msg.error) === ERROR_TYPES_LETTER) {
-        this._onTypesLetter(String(msg.ch || ''));
-      } else {
-        if (msg.why) console.warn('[PTT] shortcut not bound:', String(msg.why).slice(0, 200));
-        this._setStatus('error', Number(msg.error) === ERROR_HOTKEY_TAKEN ? 'taken' : 'register');
-      }
-      return;
-    }
-    if (msg.ev === 'hk') this.gesture.hotkey();
-    else if (msg.ev === 'up') this.gesture.keyUp();
+  _clearReady() {
+    clearTimeout(this.readyTimer);
+    this.readyTimer = null;
   }
 
-  /**
-   * Akeli key user ke keyboard par harf likhti hai (Arabic par Esc ke neeche = ذ) — lete to wo harf poore PC par band.
-   * Default thi → is PC par chupchaap Ctrl + Space (Settings wajah batata hai). User ne khud chuni → saaf error.
-   */
-  _onTypesLetter(ch) {
-    if (!this.prefs.custom && !this.defaultBlocked) {
-      this.defaultBlocked = ch || '?';
-      console.warn('[PTT] the default key types a letter on this keyboard — using Ctrl + Space');
-      this.restarts = 0;
-      this._stopHelper();
-      this._sync();
-      this._broadcast();
-      return;
-    }
-    this._setStatus('error', 'letter');
+  _helperGone(proc, code) {
+    if (proc !== this.child) return; // an earlier helper finishing late
+    this._clearReady();
+    this.child = null;
+    this.gesture.reset();
+    if (proc.onPurpose || this.status.state === 'error') return; // nothing a retry would fix
+    const lastLines = String(proc.errTail || '').trim().split(/\r?\n/).slice(-3);
+    if (lastLines.join('')) console.warn('[PTT] helper said:', lastLines.join(' | '));
+    console.warn(`[PTT] helper stopped (${code})`);
+    if (!this._wanted()) return this._setStatus('off', null);
+    if (this._retries >= TIMING.retries) return this._setStatus('error', 'helper');
+    this._retries += 1;
+    this._setStatus('starting', null);
+    unrefTimer(setTimeout(() => {
+      if (this.child === null && this._wanted()) this._startHelper();
+    }, this._retries * TIMING.retryStepMs));
   }
 
   _stopHelper(keepStatus = false) {
-    const child = this.child;
+    const proc = this.child;
     this.child = null;
-    if (this.readyTimer) { clearTimeout(this.readyTimer); this.readyTimer = null; }
+    this._clearReady();
     this.gesture.reset();
-    if (child) {
-      this.childStopping = true;
-      try { child.stdin.write('quit\n'); } catch { /* ja chuka */ }
-      setTimeout(() => { try { child.kill(); } catch { /* ja chuka */ } }, 600).unref?.();
+    if (proc) {
+      proc.onPurpose = true;
+      try {
+        proc.stdin.write('quit\n');
+      } catch {
+        /* its stdin is already shut */
+      }
+      unrefTimer(setTimeout(() => {
+        try {
+          proc.kill();
+        } catch {
+          /* it already left */
+        }
+      }, TIMING.killDelayMs));
     }
-    if (!keepStatus) this._setStatus(this._wanted() ? 'starting' : 'off');
+    if (keepStatus) return;
+    this._setStatus(this._wanted() ? 'starting' : 'off', null);
   }
 
-  // ── Ishara voice tak ────────────────────────────────────────────────────
+  _onHelper(msg) {
+    switch (msg.ev) {
+      case 'hk':
+        this.gesture.hotkey();
+        return;
+      case 'up':
+        this.gesture.keyUp();
+        return;
+      case 'ready':
+        break;
+      default:
+        return;
+    }
+    clearTimeout(this.readyTimer);
+    this.readyTimer = null;
+    const reason = typeof msg.why === 'string' ? msg.why.slice(0, 200) : '';
+    const code = Number(msg.error);
 
-  _emit(type) {
-    // Face Lock laga ho to koi sunna nahi (taale ke saamne koi aur ho sakta hai).
-    if (this.isLocked() && type !== 'release') return;
-    const win = this.win;
-    if (!win || win.isDestroyed()) return;
-    try { win.webContents.send('ptt:event', { type, at: Date.now() }); } catch { /* window ja rahi hai */ }
+    if (Number(msg.ok) === 1) {
+      this.gesture.setTiming(msg.delay, msg.interval);
+      this._retries = 0;
+      this._setStatus('ready', null);
+    } else if (Number(msg.fallback) === 1 && this.backendIndex < linuxBackends().length - 1) {
+      console.warn('[PTT] helper cannot run here, trying the next one:', reason);
+      this.backendIndex += 1;
+      this._stopHelper(true);
+      this._sync();
+    } else if (code === TYPES_A_LETTER) {
+      this._onLetter(msg.ch);
+    } else {
+      if (reason) console.warn('[PTT] shortcut was not registered:', reason);
+      this._setStatus('error', code === WIN_HOTKEY_TAKEN ? 'taken' : 'register');
+    }
+  }
+
+  // The default key types a letter on one of the user's layouts. Binding it would block that
+  // letter in every app, so this PC moves to the fallback shortcut (Ctrl + Space) instead.
+  _onLetter(ch) {
+    if (this._custom !== null || this.defaultBlockedBy !== null) {
+      this._setStatus('error', 'letter');
+      return;
+    }
+    this.defaultBlockedBy = typeof ch === 'string' && ch.length > 0 ? ch : '?';
+    console.warn(`[PTT] the default key types "${this.defaultBlockedBy}" here; using ${this._defaultShortcut().label}`);
+    this._retries = 0;
+    this._stopHelper();
+    this._sync();
+    this._broadcast();
   }
 }
 

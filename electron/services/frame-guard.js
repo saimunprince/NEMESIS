@@ -1,61 +1,55 @@
 'use strict';
-// ═══════════════════════════════════════════════════════════════
-//  Visual Hub ke page ka pehra (main.js `will-frame-navigate`)
+// Written from docs/cleanroom/services-a.md (clean-room, 24 Dec 2026).
 //
-//  Hub ka page (designer ka likha HTML) sandboxed srcdoc iframe mein chalta
-//  hai (src/lib/visual/frame.ts). Sandbox aur us ka CSP har cheez rokte hain
-//  siwaye ek ke — page khud ko kisi aur URL par le jaye (`location = ...`).
-//  Yahan wo bhi band: warna hub ke andar koi bhi website khul sakti, aur page
-//  apna data URL mein rakh kar bahar bhej sakta.
+// The Visual Hub renders model-written HTML in a sandboxed srcdoc iframe. Sandbox and CSP stop
+// everything but one move: the page pointing its own frame at another address. This answers
+// Electron's will-frame-navigate with "block" or "let it go".
 //
-//  Pehchan: be-naam (opaque, "null") origin wala frame jo seedha app ki window
-//  ke neeche ho, ya aise hi kisi frame ke andar. URL se pehchan nahi hoti —
-//  Electron srcdoc frame ka `url` khali deta hai.
-//
-//  APP KE APNE IFRAME MUSTASNA (Jarvis Player ka YouTube / TikTok waghera):
-//  naya iframe apni pehli navigation tak "null" origin dikhata hai (Electron 34
-//  mein naapa). Is liye pehra use bhi hub ka page samajhta tha, YouTube kabhi
-//  load hi nahi hota tha, aur player 15 s baad "YouTube is not responding"
-//  dikhata. Farq: aisi navigation app ki apni top window shuru karti hai
-//  (iframe ka `src`). Hub ka sandbox sirf `allow-scripts` hai — wo upar ki
-//  window ko chhoo nahi sakta — to top window ki shuru ki hui navigation
-//  hamesha app ki apni hai. Hub ka page jo bhi navigation kare, us ka
-//  initiator wo khud (ya us ke andar ka frame) hota hai, jo pehle ki tarah
-//  rokta hai.
-// ═══════════════════════════════════════════════════════════════
+// Electron reports an empty URL for srcdoc frames, so a hub frame is known by its opaque origin
+// (the string 'null'). The app's own embeds (the player's YouTube frame) also look opaque until
+// their first load, but that load is started by the app's top window, which the sandboxed page
+// cannot reach; so anything the top window starts is the app's own doing.
 
-/** Be-naam origin wala frame, seedha app ki window ke neeche (ya aise frame ke andar). */
+const OPAQUE_ORIGIN = 'null';
+
+// Read origin and parent of a WebFrameMain-like object; a destroyed frame throws, which means "no".
+function peek(frame) {
+  return { origin: frame.origin, up: frame.parent };
+}
+
 function isHubPageFrame(frame) {
+  if (!frame) return false;
   try {
-    if (!frame || frame.origin !== 'null') return false;
-    for (let up = frame.parent; up; up = up.parent) {
-      if (!up.parent) return true;
-      if (up.origin !== 'null') return false;
+    let here = peek(frame);
+    if (here.origin !== OPAQUE_ORIGIN || !here.up) return false;
+    // Climb: every frame between this one and the top window must be opaque as well.
+    for (let above = peek(here.up); above.up; above = peek(above.up)) {
+      if (above.origin !== OPAQUE_ORIGIN) return false;
+      here = above;
     }
-    return false;
+    return true;
   } catch {
     return false;
   }
 }
 
-/**
- * App ki apni top window. `will-navigate` pehra top frame ko app se bahar
- * jane nahi deta, to asli (be-naam nahi) origin wala top frame = app khud.
- */
 function isAppTopFrame(frame) {
+  if (!frame) return false;
   try {
-    return Boolean(frame) && !frame.parent && frame.origin !== 'null';
+    const seen = peek(frame);
+    return !seen.up && seen.origin !== OPAQUE_ORIGIN;
   } catch {
     return false;
   }
 }
 
-/** `will-frame-navigate` ka faisla: true = roko. */
 function shouldBlockFrameNavigation(event) {
-  if (!event || event.isMainFrame) return false;
-  if (String(event.url || '').startsWith('about:')) return false;
-  if (isAppTopFrame(event.initiator)) return false;
-  return isHubPageFrame(event.frame) || isHubPageFrame(event.initiator);
+  if (!event) return false;
+  const { isMainFrame, url, frame, initiator } = event;
+  if (isMainFrame) return false;
+  if (String(url || '').startsWith('about:')) return false; // about:srcdoc, about:blank
+  if (isAppTopFrame(initiator)) return false;
+  return [frame, initiator].some(isHubPageFrame);
 }
 
-module.exports = { shouldBlockFrameNavigation, isHubPageFrame, isAppTopFrame };
+module.exports = { shouldBlockFrameNavigation, isAppTopFrame, isHubPageFrame };

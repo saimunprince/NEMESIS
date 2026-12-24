@@ -1,69 +1,68 @@
-// Reminders / waqt par chalne wale kaam — Settings ki fehrist ke liye, sirf PARHNA.
+'use strict';
+// Written from docs/cleanroom/services-a.md (clean-room, 24 Dec 2026).
 //
-// Ye reminders Jarvis nahi banata: Jarvis Voice ka dimagh Claude Code harness
-// hai, aur ye us ke apne tools hain (CronCreate / CronList / CronDelete —
-// jarvis-voice/jarvis_voice/schedules.py). Harness inhein dimagh ke kaam ke
-// folder (user ka ghar) mein apni file `.claude/scheduled_tasks.json` mein
-// rakhta hai, aur waqt aane par khud chalata hai.
-//
-// App is file ko sirf PARHTI hai, taake user dekh sake abhi kya laga hua hai.
-// Likhna / mitana sirf harness ka kaam (user Jarvis se kehta hai: "wo reminder
-// hata do" → CronDelete). Is liye yahan koi write nahi — file ki shakl harness
-// ki hai, hum us ke maalik nahi.
+// Lists what the voice engine's brain has scheduled (reminders, recurring tasks), for Settings and
+// a few other readers. The brain is a Claude Code harness whose working folder is the user's home;
+// its Cron tools keep the list in ~/.claude/scheduled_tasks.json. That file is the harness's: we
+// only ever read it.
 
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
-// Harness khud is se bari file nahi parhta (CLI 2.1.318).
-const MAX_FILE_BYTES = 1024 * 1024;
-const MAX_ITEMS = 100;
-const MAX_PROMPT_CHARS = 600;
-const MAX_CRON_CHARS = 80;
+const CAP = { items: 100, idChars: 64, cronChars: 80, promptChars: 600, fileBytes: 1 << 20 };
 
-// Wohi folder jo engine dimagh ko deta hai (config.py `agent_workspace` = user ka ghar).
-const remindersFile = (home = os.homedir()) => path.join(home, '.claude', 'scheduled_tasks.json');
-
-const clip = (text, limit) => {
-  const flat = String(text).replace(/\s+/g, ' ').trim();
-  return flat.length <= limit ? flat : `${flat.slice(0, limit - 1).trimEnd()}…`;
-};
-
-function parseReminders(raw) {
-  let data;
-  try {
-    data = JSON.parse(raw);
-  } catch {
-    return [];
-  }
-  const tasks = data && typeof data === 'object' && Array.isArray(data.tasks) ? data.tasks : [];
-  const items = [];
-  for (const task of tasks) {
-    if (!task || typeof task !== 'object') continue;
-    const { id, cron, prompt, createdAt } = task;
-    if (typeof id !== 'string' || typeof cron !== 'string' || typeof prompt !== 'string') continue;
-    if (!id || id.length > 64 || !cron.trim() || cron.length > MAX_CRON_CHARS) continue;
-    items.push({
-      id,
-      cron: cron.trim().replace(/\s+/g, ' '),
-      prompt: clip(prompt, MAX_PROMPT_CHARS),
-      recurring: task.recurring === true,
-      createdAt: Number.isFinite(createdAt) && createdAt > 0 ? createdAt : 0,
-    });
-    if (items.length >= MAX_ITEMS) break;
-  }
-  return items;
+function remindersFile(home = os.homedir()) {
+  return path.join(home, '.claude', 'scheduled_tasks.json');
 }
 
-/** Lage hue reminders. File na ho / kharab ho = khali fehrist (ghalti nahi). */
-async function readReminders(home) {
-  const file = remindersFile(home);
+const oneLine = (text) => text.split(/\s+/).filter(Boolean).join(' ');
+
+function shorten(text) {
+  const flat = oneLine(text);
+  return flat.length > CAP.promptChars ? `${flat.slice(0, CAP.promptChars - 1).trimEnd()}…` : flat;
+}
+
+const isText = (v) => typeof v === 'string';
+
+function itemFrom(entry) {
+  if (entry === null || typeof entry !== 'object') return null;
+  const { id, cron, prompt, recurring, createdAt } = entry;
+  if (![id, cron, prompt].every(isText)) return null;
+  if (id.length === 0 || id.length > CAP.idChars) return null;
+  if (cron.length > CAP.cronChars || cron.trim() === '') return null;
+  const when = typeof createdAt === 'number' && Number.isFinite(createdAt) && createdAt > 0 ? createdAt : 0;
+  return { id, cron: oneLine(cron), prompt: shorten(prompt), recurring: recurring === true, createdAt: when };
+}
+
+function parseReminders(raw) {
+  let doc = null;
   try {
-    const stat = await fs.promises.stat(file);
-    if (!stat.isFile() || stat.size > MAX_FILE_BYTES) return { ok: true, items: [] };
-    return { ok: true, items: parseReminders(await fs.promises.readFile(file, 'utf8')) };
+    doc = JSON.parse(raw);
   } catch {
-    return { ok: true, items: [] };
+    doc = null;
+  }
+  const list = doc && typeof doc === 'object' ? doc.tasks : null;
+  if (!Array.isArray(list)) return [];
+  const found = [];
+  for (let i = 0; i < list.length && found.length < CAP.items; i += 1) {
+    const item = itemFrom(list[i]);
+    if (item) found.push(item);
+  }
+  return found;
+}
+
+async function readReminders(home) {
+  const nothing = { ok: true, items: [] };
+  try {
+    const where = remindersFile(home);
+    const info = await fs.promises.stat(where);
+    // The harness does not read a larger file either.
+    if (!info.isFile() || info.size > CAP.fileBytes) return nothing;
+    const text = await fs.promises.readFile(where, 'utf8');
+    return { ok: true, items: parseReminders(text) };
+  } catch {
+    return nothing;
   }
 }
 
