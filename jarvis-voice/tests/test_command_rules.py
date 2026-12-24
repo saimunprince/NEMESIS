@@ -55,6 +55,25 @@ class SharedCasesTest(unittest.TestCase):
         with self.assertRaises(OSError):
             safety._load_rules(os.path.join(HERE, "no-such-rules.json"))
 
+    def test_an_unknown_format_version_is_refused(self):
+        import tempfile
+        with open(safety._RULES_FILE, encoding="utf-8") as handle:
+            real = json.load(handle)
+        self.assertEqual(real["version"], safety._RULES_FORMAT_VERSION)
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "command_rules.json")
+            for version in (2, "1", None, True):
+                with self.subTest(version=version):
+                    with open(path, "w", encoding="utf-8") as handle:
+                        json.dump({**real, "version": version}, handle)
+                    with self.assertRaises(ValueError):
+                        safety._load_rules(path)
+
+    def test_macos_keychain_reads_are_refused(self):
+        for command in ("security find-generic-password -s x -w", "security find-internet-password -s x", "security dump-keychain"):
+            with self.subTest(command=command):
+                self.assertEqual(safety.review_powershell(command, bash=True), safety.Verdict("deny", safety.SECRET_SHELL_WHY))
+
 
 @unittest.skipUnless(hostos.on_linux(), "the home and system folders checked here are Linux ones")
 class LinuxDangerousFormsTest(unittest.TestCase):

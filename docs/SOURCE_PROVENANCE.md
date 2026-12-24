@@ -1590,6 +1590,24 @@ Six files already rewritten clean-room stayed above the 8 % target because their
 
 Kept word for word because other code matches on them or they have twins elsewhere: the `(The voice channel has just opened` opening-cue prefix and `FIRST_GREETING_CUE` (equal to `config.GREETING_CUE`); the `prompt.md` sentences that `life.unnamed_prompt` searches for; the OpenRouter error phrases `aim.py` matches; the `connection error:` prefix `errors.py` reads; the UI-TARS query format; the skill messages shared with `skills-handlers.js` and the renderer's i18n twins (`That skill could not be found.`, the description / instructions / name / version prompts, `A skill with that name already exists.`, `There is no earlier version of this skill to go back to.`); `That picture is too large to keep (over 40 MB).` (en/bn i18n twin and the IPC handler); `Memory is not available.`; `use no tools`.
 
+## Update, 24 Dec 2026: clean-room rewrite of group "command-rules" (PROV-01; branch `worktree-wf_c5b19f96-5fb-4`)
+
+`jarvis-voice/jarvis_voice/command_rules.json` was deleted unread (`git rm`) as the first step and written again from `docs/cleanroom/command-rules.md`, the black-box tests and the two readers. The old file, its history, commit `6e16a03`, the appendix and remeasure text of this document and every other copy were not opened. A JSON file cannot hold a comment, so the provenance line ("written from docs/cleanroom/command-rules.md, clean-room, 24 Dec 2026") is in the spec and in the file's `about` text, which names the spec. All 26 rule ids, their order, the contract reasons and the two named reasons are kept.
+
+Overlap (the remeasure method: 8-word runs, the file against `safety.py` at `6e16a03`; only the percentages were looked at):
+
+| File | Before (at `01ce65b`) | After |
+|---|---:|---:|
+| `command_rules.json` | 3.4 % (92 of 2677) | **1.0 %** (27 of 2725) |
+
+Against the file it replaces (not the reference) the share is 27.6 %: the rule ids, the word-for-word contract reasons and the tool, switch and package names the spec lists make up most of the words of a rule file.
+
+Reader changes (original code): `electron/services/command-policy.js` `loadRules` and `jarvis_voice/safety.py` `_load_rules` refuse any `version` other than 1 (the app then falls back to `rules-missing` and refuses every command; the engine raises `ValueError`). `loadRules` and `RULES_FORMAT_VERSION` are exported for the test.
+
+Safety tightening (owner finding 1 of the spec): `posix-secrets` refuses every macOS `security find-*-password` / `find-*-keychain` and `dump-keychain`, on both sides. New cases: 3 deny + 1 allow in `jarvis-voice/tests/fixtures/cleanroom_rules_cases.json` (now 93 deny, 35 allow), 2 deny in `command_rule_cases.json`, and version/keychain tests in `tests/node/command-rules.test.js` and `jarvis-voice/tests/test_command_rules.py`. No rule was narrowed.
+
+Checks: `node --test "tests/node/*.test.js"` 4240 pass, 0 fail, 16 skipped (one load flake on the first run, `boards-handlers` pin write, passed alone and on the rerun); `node tools/run-py-tests.js voice` 5885 run, 1 fail, 64 skipped (the fail, `test_turn_watch` give-up timing, passed alone; unrelated to the rules); `node tools/run-py-tests.js computer` 315 OK; `node tools/check-ipc.js` 437 handled, 0 owed; `npx tsc -p src/renderer/tsconfig.json` clean.
+
 ## Remeasure, 24 Dec 2026
 
 Branch `worktree-agent-a2990f46f6b1e4060`, on `37af880`. Measure: the logic of `tools/provenance/overlap.js` (share of a file's words inside a run of 8 or more words found in the same order in the reference, read from the port commit `6e16a03`; under 8 % is background). Files with a same-path counterpart in `6e16a03` are compared with it. Files with no counterpart are compared with the reference file(s) they came from (column "Compared with"): the `agent.py` split (PROV-08) with `agent.py` + `agent_service.py`, the `voice-beta-manager.js` split (PROV-08) with `voice-beta-manager.js` + `voice-beta-handlers.js`, `file-content-search.js` with `system-handlers.js`, `command_rules.json` with `safety.py`, `src/renderer/index.html` with `dist/index.html`, `preload-high-risk.test.js` with `preload.js`. Scope: the 127 files of the PROV-01 list above (all still in the tree), the 18 PROV-08 split files, and the extra files named for this round. Values after the comment rewording of this branch (settings.toml, requirements.txt).

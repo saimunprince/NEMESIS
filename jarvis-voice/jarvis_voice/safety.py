@@ -152,12 +152,17 @@ GIT_REBASE = "Rewrite Git history that may already be on the server (rebase)"
 
 _RULES_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "command_rules.json")
 _RULE_FLAGS = {"i": re.IGNORECASE, "m": re.MULTILINE, "s": re.DOTALL}
+# The only rule-file format this reader knows; any other `version` is refused (fail closed).
+_RULES_FORMAT_VERSION = 1
 
 
 def _load_rules(path: str = _RULES_FILE) -> list[tuple[re.Pattern[str], str]]:
-    """Compile the shared list in its order. A missing file raises OSError (no silent empty list)."""
+    """Compile the shared list in its order. A missing file raises OSError (no silent empty list);
+    a file of another format version raises ValueError."""
     with open(path, encoding="utf-8") as handle:
         data = json.load(handle)
+    if data.get("version") != _RULES_FORMAT_VERSION or isinstance(data.get("version"), bool):
+        raise ValueError(f"unknown rule file version {data.get('version')!r}")
     worded = {"@core-folder": CORE_FOLDER_WHY, "@face-prints": FACE_PRINTS_WHY}
     compiled: list[tuple[re.Pattern[str], str]] = []
     for rule in data["rules"]:

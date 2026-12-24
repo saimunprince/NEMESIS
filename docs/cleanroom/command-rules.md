@@ -4,6 +4,15 @@ Status: stage 1 (specification) for the shared hard-deny list
 `jarvis-voice/jarvis_voice/command_rules.json` (PROV-01 follow-up, remeasure of 24 Dec 2026; see
 `docs/SOURCE_PROVENANCE.md`). Same format as `docs/cleanroom/pilot.md` and `engine-b.md`.
 
+**Stage 2 done (24 Dec 2026).** `command_rules.json` was deleted unread and written again from this
+document (clean-room, 24 Dec 2026). A JSON file cannot carry a comment, so its provenance is recorded
+here and in `docs/SOURCE_PROVENANCE.md` ("clean-room rewrite of group command-rules"). Changes to the
+contract made in stage 2: both readers now check `version` (owner finding 2, section 2), `posix-secrets`
+refuses every macOS `security find-*-password` / `find-*-keychain` and `dump-keychain` (owner finding 1),
+and the `posix-core-packages` / `posix-core-services` reasons keep the phrases "core part of this PC" and
+"core system service", which `jarvis-voice/tests/test_cov_agent_gate.py` looks for (section 5 had them
+under "Not contracts").
+
 This document says what the rule file must contain and what each rule must refuse or let through,
 so that an engineer who has never seen the current file can write a new one. It does **not** give
 the current regular expressions: write your own. Do not open the current file, its git history,
@@ -31,7 +40,7 @@ UTF-8 JSON object:
 | Key | Type | Rule |
 |---|---|---|
 | `about` | string | Free prose for maintainers (not a contract; reword freely). Should say the file is shared by the two readers, that each pattern must work in both regex engines, what an `@` reason means, and name the tests. |
-| `version` | number | `1`. Neither reader checks it today; keep `1`. |
+| `version` | number | `1`, the format number. Since stage 2 both readers refuse any other value (`command-policy.js` `loadRules` throws, so the app falls back to `rules-missing` and refuses everything; `safety._load_rules` raises `ValueError`). |
 | `rules` | array | Ordered list of rule objects. **Order matters**: both readers stop at the first rule that matches, and that rule's id/reason is reported. |
 
 Each rule object:
