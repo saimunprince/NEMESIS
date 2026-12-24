@@ -461,6 +461,8 @@ function Shell({ account }: { account: GateAccount }) {
       <a className="nx-skip" href="#nx-input">
         {t('app.skip')}
       </a>
+      {/* Production readiness A7: each home-screen part has its own boundary, so one throw never blanks the window. */}
+      <ErrorBoundary scope="home:topbar" part>
       <TopBar
         onSettings={() => openSettings('keys')}
         page={settingsOpen ? null : page}
@@ -492,7 +494,9 @@ function Shell({ account }: { account: GateAccount }) {
           </>
         }
       />
+      </ErrorBoundary>
       <div className="nx-body">
+        <ErrorBoundary scope="home:stage" part>
         <Stage
           jarvis={jarvis}
           ipc={ipc}
@@ -509,6 +513,7 @@ function Shell({ account }: { account: GateAccount }) {
           drawerOpen={drawer !== null}
           covered={settingsOpen || page !== null || pastOpen !== null}
         />
+        </ErrorBoundary>
         {/* Closed, the drawer is off the screen and out of reach of the keyboard; its parts stay mounted (the voice plays through the conversation). */}
         <aside id="nx-drawer" className="nx-drawer" data-open={drawer ? 'true' : undefined} aria-label={t('drawer.label')} {...(drawer ? {} : ({ inert: '' } as object))}>
           <div className="nx-drawer-head">
@@ -524,14 +529,19 @@ function Shell({ account }: { account: GateAccount }) {
             </button>
           </div>
           <div id="nx-drawer-chat" className="nx-drawer-pane" role="tabpanel" aria-labelledby="nx-drawer-tab-chat" data-active={drawer === 'chat' ? 'true' : undefined}>
-            <ChatPanel jarvis={jarvis} onCommand={typedCommand} dock={false} onSettings={() => openSettings('keys')} />
+            <ErrorBoundary scope="home:chat" part>
+              <ChatPanel jarvis={jarvis} onCommand={typedCommand} dock={false} onSettings={() => openSettings('keys')} />
+            </ErrorBoundary>
           </div>
           <div id="nx-drawer-system" className="nx-drawer-pane" role="tabpanel" aria-labelledby="nx-drawer-tab-system" data-active={drawer === 'system' ? 'true' : undefined}>
+            <ErrorBoundary scope="home:system" part>
             <SystemAwareness metrics={system.metrics} error={system.error} />
             <IntelligenceAwareness sub={sub} brain={dashboard.brain} tasks={dashboard.tasks} wakeWord={wakeWord} />
             <ActionTrail steps={jarvis.state.steps} />
+            </ErrorBoundary>
           </div>
           <div id="nx-drawer-work" className="nx-drawer-pane nx-left" role="tabpanel" aria-labelledby="nx-drawer-tab-work" data-active={drawer === 'work' ? 'true' : undefined}>
+            <ErrorBoundary scope="home:work" part>
             <TodoPanel todos={dashboard.todos} total={dashboard.todoTotal} onRefresh={() => void dashboard.refreshTodos()} onComplete={(id) => void dashboard.completeTodo(id)} error={dashboard.todoError} onOpen={() => openPage('todos')} />
             <TasksPanel tasks={dashboard.tasks} ipc={ipc} onTask={dashboard.applyTask} />
             <Panel id="nx-history-title" title={t('history.panel')}>
@@ -549,9 +559,12 @@ function Shell({ account }: { account: GateAccount }) {
                 }}
               />
             </Panel>
+            </ErrorBoundary>
           </div>
           <div id="nx-drawer-console" className="nx-drawer-pane nx-left" role="tabpanel" aria-labelledby="nx-drawer-tab-console" data-active={drawer === 'console' ? 'true' : undefined}>
-            <ConsolePanel ipc={ipc} active={drawer === 'console'} />
+            <ErrorBoundary scope="home:console" part>
+              <ConsolePanel ipc={ipc} active={drawer === 'console'} />
+            </ErrorBoundary>
           </div>
         </aside>
       </div>
@@ -611,12 +624,14 @@ function Shell({ account }: { account: GateAccount }) {
         </ErrorBoundary>
       )}
       {setup && (
+        <ErrorBoundary scope="home:onboarding" part>
         <Onboarding hidden={settingsOpen} ipc={ipc} rerun={setup === 'rerun'} settingsRound={settingsRound} suggestedName={account.name} onDone={() => {
           const first = setup === 'first';
           setSetup(null);
           // A new user does not know where the tour lives yet: it starts once, straight after setup.
           if (first && !reducedMotion()) startTour();
         }} onOpenSettings={(section) => openSettings(section)} />
+        </ErrorBoundary>
       )}
       {launcher && <Launcher commands={commands} onClose={() => setLauncher(false)} />}
       {diagOpen && <VoiceDiagnostics read={jarvis.diagnostics} onClose={closeDiag} />}

@@ -580,6 +580,8 @@ export const bnScreens: Record<keyof typeof enScreens, string> = {
   'pageError.reload': 'পাতাটি আবার লোড করুন',
   'pageError.windowTitle': 'এই পর্দাটি চলেনি',
   'pageError.reloadWindow': 'উইন্ডো আবার লোড করুন',
+  'pageError.partTitle': 'এই অংশটি চলেনি',
+  'pageError.reloadPart': 'আবার লোড করুন',
   'stopKey.name': 'জরুরি থামানোর কী',
   'stopKey.ready': 'নিবন্ধিত',
   'stopKey.taken': 'নিবন্ধিত হয়নি',

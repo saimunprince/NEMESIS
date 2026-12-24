@@ -6956,3 +6956,12 @@ html:lang(bn) * {
   font-size: 0.85em;
   overflow-wrap: anywhere;
 }
+
+/* Production readiness A7: a home-screen part that failed (ErrorBoundary part). */
+.nx-part-failed {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 120px;
+  padding: 16px;
+}

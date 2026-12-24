@@ -35,6 +35,8 @@ interface Props {
   onClose?: () => void;
   /** The part is mounted but not on screen (Settings while closed): a failure shows nothing until it is opened. */
   hidden?: boolean;
+  /** A part of the home screen (Stage, TopBar, a drawer pane): a small in-place panel with "Load it again". */
+  part?: boolean;
   children: ReactNode;
 }
 
@@ -58,9 +60,24 @@ export class ErrorBoundary extends Component<Props, { failed: boolean; round: nu
   private retry = (): void => this.setState((state) => ({ failed: false, round: state.round + 1 }));
 
   render(): ReactNode {
-    const { onClose, hidden, children } = this.props;
+    const { onClose, hidden, part, scope, children } = this.props;
     if (!this.state.failed) return <Fragment key={this.state.round}>{children}</Fragment>;
     if (hidden) return null;
+    if (part)
+      return (
+        <div className="nx-part-failed" role="alert" data-failed="part" data-scope={scope.replace(/[^\w:-]/g, '_').slice(0, 40)}>
+          <div className="nx-empty">
+            <p className="nx-empty-title">{t('pageError.partTitle')}</p>
+            <p className="nx-empty-body">{t('pageError.body')}</p>
+            <p>
+              <button type="button" className="nx-btn" onClick={this.retry}>
+                <Icon name="refresh" size={15} />
+                {t('pageError.reloadPart')}
+              </button>
+            </p>
+          </div>
+        </div>
+      );
     if (onClose)
       return (
         <PageShell id="nx-page-failed" title={t('pageError.title')} icon="alert" onClose={onClose}>

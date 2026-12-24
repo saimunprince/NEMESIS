@@ -590,6 +590,8 @@ export const enScreens = {
   'pageError.reload': 'Reload this page',
   'pageError.windowTitle': 'This screen failed',
   'pageError.reloadWindow': 'Reload the window',
+  'pageError.partTitle': 'This part failed',
+  'pageError.reloadPart': 'Load it again',
   'stopKey.name': 'Emergency stop key',
   'stopKey.ready': 'Registered',
   'stopKey.taken': 'Not registered',
