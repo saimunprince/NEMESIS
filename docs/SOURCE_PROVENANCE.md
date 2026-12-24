@@ -1574,3 +1574,18 @@ Other spec findings fixed: `visual` no longer calls `bg_gate.job_ended` twice fo
 
 Prompt fixture: `tests/fixtures/prompt_surface_nt.txt` was re-approved with 14 new lines for 13 old ones (of about 98): the Bengali-script rule, the screen-tools / Jarvis-tools / Visual Hub lines, the nine screen rules and the summary sentence, all re-worded; headings, tool lists and structure are unchanged. The POSIX fixture must be refreshed once on Linux (`UPDATE_PROMPT_SURFACE=1`). Platform guard: the allowlist entries for `config.py` (3), `floor.py` (1) and `safety.py` (2) were removed (those files now use `hostos`); `hands.py` keeps its one `os.name` line.
 
+
+## Update, 24 Dec 2026: clean-room follow-up, spec-mandated wording replaced (PROV-01; branch `worktree-agent-a065bcb2b2fc2ddab`)
+
+Six files already rewritten clean-room stayed above the 8 % target because their specs required some user-facing sentences word for word. Those sentences (status, error and refusal messages, opening cues, prompt fact lines, permission labels, log lines and comments) now have our own wording with the same meaning, placeholders and format tokens. Some code was restructured too (helpers split out, different control flow), with no change in behaviour. The specs (`docs/cleanroom/stores.md`, `docs/cleanroom/engine-a.md`) and our own tests now pin the new wording. The old file versions were not read; only `tools/provenance/overlap.js` percentages were used.
+
+| File | Before | After |
+|---|---|---|
+| `electron/services/skills/library.js` | 16.6 % | 6.7 % |
+| `electron/services/visual-memory/service.js` | 10.5 % | 3.3 % |
+| `electron/services/visual-memory/photos.js` | 9.4 % | 6.2 % |
+| `jarvis-voice/jarvis_voice/aim.py` | 25.2 % | 5.5 % |
+| `jarvis-voice/jarvis_voice/ears.py` | 12.0 % | 6.6 % |
+| `jarvis-voice/jarvis_voice/life.py` | 11.7 % | 3.5 % |
+
+Kept word for word because other code matches on them or they have twins elsewhere: the `(The voice channel has just opened` opening-cue prefix and `FIRST_GREETING_CUE` (equal to `config.GREETING_CUE`); the `prompt.md` sentences that `life.unnamed_prompt` searches for; the OpenRouter error phrases `aim.py` matches; the `connection error:` prefix `errors.py` reads; the UI-TARS query format; the skill messages shared with `skills-handlers.js` and the renderer's i18n twins (`That skill could not be found.`, the description / instructions / name / version prompts, `A skill with that name already exists.`, `There is no earlier version of this skill to go back to.`); `That picture is too large to keep (over 40 MB).` (en/bn i18n twin and the IPC handler); `Memory is not available.`; `use no tools`.

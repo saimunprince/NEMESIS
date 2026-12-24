@@ -77,7 +77,7 @@ test('unknown permission → problem listed, not usable', () => {
   writeSkill(skillsDir, 'odd', 'permissions: [web, root_access]\n');
   const skill = lib.read('odd');
   assert.strictEqual(skill.usable, false);
-  assert.ok(skill.problems.some((p) => /root_access/.test(p) && /does not know/.test(p)), skill.problems.join(' | '));
+  assert.ok(skill.problems.some((p) => /root_access/.test(p) && /unknown to Jarvis/.test(p)), skill.problems.join(' | '));
   assert.deepStrictEqual(skill.permissions, ['web']);
   // Not passed to the engine.
   assert.deepStrictEqual(lib.forEngine().names, []);
@@ -88,7 +88,7 @@ test('permissions of the wrong type → problem', () => {
   writeSkill(skillsDir, 'bad-type', 'permissions:\n  web: true\n');
   const skill = lib.read('bad-type');
   assert.strictEqual(skill.usable, false);
-  assert.ok(skill.problems.some((p) => /permissions must be a list/.test(p)));
+  assert.ok(skill.problems.some((p) => /should list words taken from/.test(p)));
 });
 
 test('platform mismatch → not usable with a clear reason', () => {
@@ -96,7 +96,7 @@ test('platform mismatch → not usable with a clear reason', () => {
   writeSkill(skillsDir, 'mac-only', 'requires:\n  platforms: [macos, linux]\n');
   const skill = lib.read('mac-only');
   assert.strictEqual(skill.usable, false);
-  assert.ok(skill.problems.some((p) => p === 'It only works on macOS, Linux, and this computer runs Windows.'), skill.problems.join(' | '));
+  assert.ok(skill.problems.some((p) => p === 'It supports only macOS, Linux, but this computer runs Windows.'), skill.problems.join(' | '));
   const { lib: linuxLib, skillsDir: d2 } = makeLib({ platform: 'linux' });
   writeSkill(d2, 'mac-only', 'requires:\n  platforms: [macos, linux]\n');
   assert.strictEqual(linuxLib.read('mac-only').usable, true);
@@ -118,7 +118,7 @@ test('requires.app newer than the app → not usable; older/equal → fine; bad 
   writeSkill(skillsDir, 'listy', 'requires: [a, b]\n');
   const future = lib.read('future');
   assert.strictEqual(future.usable, false);
-  assert.ok(future.problems.some((p) => /needs Jarvis 2\.0\.0 or newer \(this is 1\.4\.0\)/.test(p)));
+  assert.ok(future.problems.some((p) => /requires Jarvis 2\.0\.0 or later, and this copy is 1\.4\.0/.test(p)));
   assert.strictEqual(lib.read('same').usable, true);
   assert.strictEqual(lib.read('same').requires.app, '1.4.0');
   assert.strictEqual(lib.read('junk').usable, false);
@@ -254,11 +254,11 @@ test('buildSaveDialog text', () => {
   assert.doesNotMatch(plain.detail, /permission/);
   const web = buildSaveDialog({ name: 'x', description: 'D', body: 'B', addedPermissions: ['web'] });
   assert.strictEqual(web.message, 'Save skill "x" with new permissions?');
-  assert.match(web.detail, /new permissions:\n• use the internet \(web\)/);
+  assert.match(web.detail, /new permissions:\n• go on the internet \(web\)/);
   assert.doesNotMatch(web.detail, /run commands/);
   const risky = buildSaveDialog({ name: 'x', description: 'D', body: 'B', addedPermissions: ['write_files', 'shell'] });
-  assert.match(risky.detail, /change or create files \(write_files\)/);
-  assert.match(risky.detail, /run commands on this PC \(shell\)/);
+  assert.match(risky.detail, /create or edit files \(write_files\)/);
+  assert.match(risky.detail, /run commands on this computer \(shell\)/);
   assert.match(risky.detail, /Only save if you trust it/);
 });
 

@@ -702,6 +702,29 @@ def _read_toml(path: Path) -> dict[str, Any]:
         return tomllib.load(stream)
 
 
+_TYPE_WARNED: set[str] = set()
+
+
+def _same_kind(default: Any, value: Any) -> bool:
+    """Whether a settings.toml value has the type of the setting's default (an int may stand for a float)."""
+    if default is None:
+        return True
+    if isinstance(default, bool) or isinstance(value, bool):
+        return isinstance(default, bool) and isinstance(value, bool)
+    if isinstance(default, float):
+        return isinstance(value, (int, float))
+    if isinstance(default, (list, tuple)):
+        return isinstance(value, (list, tuple))
+    return isinstance(value, type(default))
+
+
+def _warn_file_type(name: str, value: Any, default: Any) -> None:
+    if name in _TYPE_WARNED:
+        return
+    _TYPE_WARNED.add(name)
+    logger.warning(f"settings.toml: {name} should be {type(default).__name__}, not {type(value).__name__} — using {default!r}")
+
+
 def _fill_section(settings: Settings, section: str, values: Any) -> None:
     attribute = _FILE_SECTIONS.get(section)
     if attribute is None:
@@ -711,6 +734,10 @@ def _fill_section(settings: Settings, section: str, values: Any) -> None:
     for key, value in (values or {}).items() if isinstance(values, dict) else ():
         if key not in settable:
             raise _file_problem(f"'{key}' is not a setting in [{section}]")
+        default = getattr(part, key)
+        if not _same_kind(default, value):
+            _warn_file_type(f"{section}.{key}", value, default)
+            continue
         setattr(part, key, value)
 
 

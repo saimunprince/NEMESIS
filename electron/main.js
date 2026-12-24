@@ -1832,6 +1832,8 @@ function buildServices() {
 
   services.presence = new DesktopPresence({ userDataDir, loadPage, isLocked, openMain: revealMain });
   services.presence.registerIpc();
+  // While the screen HUD shows Jarvis working the screen, the floating window lets clicks through.
+  if (services.overlay) services.presence.watchScreenAgent(services.overlay);
   // Plan R5: answer cards beside the floating orb (while it is on screen) or the mouse; off by default.
   try {
     const { AnswerCards } = require('./services/answer-cards');

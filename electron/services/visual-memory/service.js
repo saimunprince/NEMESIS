@@ -1,10 +1,10 @@
 'use strict';
-// Written from docs/cleanroom/stores.md (clean-room, 24 Dec 2026).
+// Clean-room module, built from docs/cleanroom/stores.md (24 Dec 2026).
 //
-// One main-process entry point for two features: the photo album and face recognition of the
-// owner. Album pictures are written through the notes service, so they follow the same account,
-// path rules and atomic writes as every note. Face numbers live apart, in the Faces folder.
-// Accepted picture sources: raw bytes or base64 from the renderer, a file on this PC, the clipboard.
+// Main-process front door for the photo album and for recognising the owner's face. Album
+// pictures go through the notes service, so account, path checks and atomic writing are the same
+// as for any note; face vectors are kept separately under Faces. A picture can arrive as bytes or
+// base64 from the renderer, as a file on this computer, or from the clipboard.
 
 const path = require('path');
 const fs = require('fs');
@@ -15,29 +15,34 @@ const faceFile = require('./faces');
 const PICTURE_TYPES = /\.(?:bmp|gif|webp|png|jpe?g)$/i;
 const SAY = {
   noMemory: 'Memory is not available.',
-  signIn: 'Memory is not available until they sign in to Jarvis.',
+  signIn: 'They need to sign in to Jarvis before Memory can be used.',
   tooLarge: 'That picture is too large to keep (over 40 MB).',
-  noData: 'There was no picture to save.',
-  emptyClipboard: 'There is no picture on the clipboard. Copy a picture first.',
+  noData: 'No picture came with the request, so nothing was saved.',
+  emptyClipboard: 'The clipboard holds no picture. Copy one first.',
   badPath: 'That picture path is not usable.',
-  wrongType: 'That file is not a picture Jarvis can keep (JPG or PNG).',
-  forbidden: 'That file cannot be used.',
-  notFound: 'That picture was not found on this PC.',
-  notFile: 'That is not a picture file.',
-  cannotOpen: 'That picture could not be opened.',
-  noFacePhoto: 'No face photo.',
-  badFacePhoto: 'The face photo could not be read.',
+  wrongType: 'Jarvis keeps JPG or PNG pictures only, and that file is neither.',
+  forbidden: 'Using that file is not allowed.',
+  notFound: 'No picture exists at that path on this computer.',
+  notFile: 'That path does not point to a picture file.',
+  cannotOpen: 'Opening that picture failed.',
+  noFacePhoto: 'There is no face photo yet.',
+  badFacePhoto: 'Reading the face photo failed.',
 };
 
-// Buffer stays as it is; a base64 string (optionally a data: URL) becomes its bytes; else null.
+// Picture bytes from what the renderer sent: a Buffer is used as is, base64 text (a data: URL
+// prefix allowed) is decoded, and anything else, or an empty result, gives null.
 function bytesFrom(data) {
   if (Buffer.isBuffer(data)) return data;
   if (typeof data !== 'string') return null;
-  const comma = data.startsWith('data:') ? data.indexOf(',') : -1;
-  const payload = comma >= 0 ? data.slice(comma + 1) : data;
-  if (/[^A-Za-z0-9+/=\s]/.test(payload.slice(0, 200))) return null;
-  const decoded = Buffer.from(payload, 'base64');
-  return decoded.length > 0 ? decoded : null;
+  let b64 = data;
+  if (data.startsWith('data:')) {
+    const cut = data.indexOf(',');
+    if (cut >= 0) b64 = data.slice(cut + 1);
+  }
+  const head = b64.slice(0, 200);
+  if (/[^A-Za-z0-9+/=\s]/.test(head)) return null; // not base64: refuse rather than decode junk
+  const bytes = Buffer.from(b64, 'base64');
+  return bytes.length ? bytes : null;
 }
 
 // A refusal carries a sentence for the user; anything else is a real fault.
@@ -250,10 +255,9 @@ class VisualMemoryService {
     const known = result.status && result.status.self;
     const who = (known && known.name) || trimmed(name) || '';
     const fallbackStory = who
-      ? `${who}'s own face, taken with the webcam so Jarvis knows how ${who} looks.`
-      : 'Their own face, taken with the webcam so Jarvis knows how they look.';
-    let fallbackTitle = 'My face';
-    if (who) fallbackTitle = `${who}'s face`;
+      ? `${who}'s own face, captured by the webcam so Jarvis can recognise ${who}.`
+      : 'Their own face, captured by the webcam so Jarvis can recognise them.';
+    const fallbackTitle = who ? `${who}'s face` : 'My face';
 
     const saved = await this.photos.save(target, {
       source: 'camera',
@@ -267,14 +271,15 @@ class VisualMemoryService {
     return saved.path.replace(/^\/memories\//, '');
   }
 
+  // The owner's enrolled face picture as a small data URL.
   facePhoto(side) {
-    const file = this.faces.photoPath('self');
-    if (!file || !fs.existsSync(file)) return { ok: false, text: SAY.noFacePhoto };
+    const photo = this.faces.photoPath('self');
+    if (!photo || !fs.existsSync(photo)) return { ok: false, text: SAY.noFacePhoto };
+    let thumb = null;
     try {
-      const small = codec.thumbnailDataUrl(fs.readFileSync(file), { side, nativeImage: this._nativeImage });
-      if (small.ok) return { ok: true, dataUrl: small.dataUrl };
-    } catch { /* answered below */ }
-    return { ok: false, text: SAY.badFacePhoto };
+      thumb = codec.thumbnailDataUrl(fs.readFileSync(photo), { nativeImage: this._nativeImage, side });
+    } catch { thumb = null; }
+    return thumb && thumb.ok ? { ok: true, dataUrl: thumb.dataUrl } : { ok: false, text: SAY.badFacePhoto };
   }
 
   identify(frames) {

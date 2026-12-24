@@ -107,7 +107,7 @@ test('save: picture, note and index line, with the exact note text and reply', a
     `  modified: ${new Date(SAVED).toISOString()}`,
     '---',
     '',
-    `Photo memory, saved 23 Nov 2026 from the camera. The picture is \`${BASE}.jpg\` in this same folder.`,
+    `Photo memory from 23 Nov 2026, saved with the camera. Its picture, \`${BASE}.jpg\`, sits next to this note.`,
     '',
     "- What: Ammi's 60th birthday",
     '- Who: Ammi, Abbu',
@@ -130,37 +130,37 @@ test('save: the same title on the same day gets "-2"; sources and the plain note
   assert.equal(second.path, `/memories/photo-memory/${BASE}-2.md`);
   const text = fs.readFileSync(path.join(store.dir, 'photo-memory', `${BASE}-2.md`), 'utf8');
   assert.match(text, /description: "Photo of Ammi's 60th birthday"\n/);
-  assert.match(text, /saved 23 Nov 2026 added in the Memory panel\./, 'an unknown source counts as the panel');
+  assert.match(text, /from 23 Nov 2026, saved via the Memory panel\./, 'an unknown source counts as the panel');
   assert.match(text, /- What: Ammi's 60th birthday\n$/, 'no Who, Feeling or story lines when empty');
-  const texts = { attachment: 'from a picture they shared', clipboard: 'from a copied picture', panel: 'added in the Memory panel' };
+  const texts = { attachment: 'from a picture shared in chat', clipboard: 'from the clipboard', panel: 'via the Memory panel' };
   for (const [source, words] of Object.entries(texts)) {
     const r = await photos.save(store, { image: Buffer.from('x'), title: `t ${source}`, source });
-    assert.match(fs.readFileSync(path.join(store.dir, 'photo-memory', `2026-11-23-t-${source}.md`), 'utf8'), new RegExp(`saved 23 Nov 2026 ${words}\\.`), r.text);
+    assert.match(fs.readFileSync(path.join(store.dir, 'photo-memory', `2026-11-23-t-${source}.md`), 'utf8'), new RegExp(`from 23 Nov 2026, saved ${words}\\.`), r.text);
   }
   const ppl = await photos.save(store, { image: Buffer.from('x'), title: 'Crowd', people: Array.from({ length: 15 }, (_, i) => `P${i}`) });
   assert.match(fs.readFileSync(path.join(store.dir, 'photo-memory', '2026-11-23-crowd.md'), 'utf8'), /- Who: P0, P1, P2, P3, P4, P5, P6, P7, P8, P9, P10, P11\n/, ppl.text);
 });
 
 test('save: refusals; nothing is written', async (t) => {
-  const reasons = { too_big: 'That picture is too large to keep (over 40 MB).', empty: 'There was no picture to save.', unreadable: 'That picture could not be read. JPG and PNG pictures work.', encode_failed: 'That picture could not be read. JPG and PNG pictures work.' };
+  const reasons = { too_big: 'That picture is too large to keep (over 40 MB).', empty: 'No picture came with the request, so nothing was saved.', unreadable: 'Reading that picture failed. Use a JPG or PNG.', encode_failed: 'Reading that picture failed. Use a JPG or PNG.' };
   for (const [reason, text] of Object.entries(reasons)) {
     const { store, photos } = setup(t, { encode: () => ({ ok: false, reason }) });
     assert.deepEqual(await photos.save(store, { image: Buffer.from('x'), title: 'x' }), { ok: false, text });
     assert.equal(fs.existsSync(path.join(store.dir, 'photo-memory')), false);
   }
   const { store, photos, codec } = setup(t);
-  assert.deepEqual(await photos.save(store, { image: Buffer.from('x'), title: '  \n ' }), { ok: false, text: 'A photo memory needs a short title (what it is).' });
-  assert.deepEqual(await photos.save(store, null), { ok: false, text: 'A photo memory needs a short title (what it is).' });
+  assert.deepEqual(await photos.save(store, { image: Buffer.from('x'), title: '  \n ' }), { ok: false, text: 'Give the photo memory a short title saying what it shows.' });
+  assert.deepEqual(await photos.save(store, null), { ok: false, text: 'Give the photo memory a short title saying what it shows.' });
   assert.equal(codec.calls.encode, 0, 'the title is checked before the picture');
   const nothing = setup(t, { encode: () => null });
-  assert.deepEqual(await nothing.photos.save(nothing.store, { image: Buffer.from('x'), title: 'x' }), { ok: false, text: 'That picture could not be read. JPG and PNG pictures work.' });
+  assert.deepEqual(await nothing.photos.save(nothing.store, { image: Buffer.from('x'), title: 'x' }), { ok: false, text: 'Reading that picture failed. Use a JPG or PNG.' });
 });
 
 test('save: a failure half way removes what was written', async (t) => {
   const { store, photos, logs } = setup(t);
   fs.mkdirSync(store.indexPath); // the index cannot be written
   const res = await photos.save(store, input);
-  assert.deepEqual(res, { ok: false, text: 'The photo memory could not be saved right now. Nothing was changed.' });
+  assert.deepEqual(res, { ok: false, text: 'Saving the photo memory failed just now. Nothing was changed.' });
   assert.deepEqual(fs.readdirSync(path.join(store.dir, 'photo-memory')), []);
   assert.equal(logs.at(-1)[0], 'error');
   assert.match(logs.at(-1)[1], /^\[PhotoMemory\] save failed: /);
@@ -206,18 +206,18 @@ test('thumbnail: checked path, cached by picture and side until the picture chan
   photos.thumbnail(store, rel, 240);
   assert.equal(codec.calls.thumbnail.length, 3, 'a changed picture is read again');
 
-  const notPhoto = { ok: false, text: 'That is not a photo memory.' };
+  const notPhoto = { ok: false, text: 'That item is not a photo memory.' };
   for (const bad of ['photo-memory/../x.md', 'other/x.md', `photo-memory/${BASE}.jpg`, 'photo-memory/Upper.md', 'photo-memory/a b.md', '']) {
     assert.deepEqual(photos.thumbnail(store, bad), notPhoto, bad);
   }
-  assert.deepEqual(photos.thumbnail(store, 'photo-memory/gone.md'), { ok: false, text: 'This photo memory is gone.' });
+  assert.deepEqual(photos.thumbnail(store, 'photo-memory/gone.md'), { ok: false, text: 'This photo memory no longer exists.' });
   fs.writeFileSync(path.join(store.dir, 'photo-memory', 'bare.md'), '---\ndescription: d\n---\n');
-  assert.deepEqual(photos.thumbnail(store, 'photo-memory/bare.md'), { ok: false, text: 'This memory has no picture.' });
+  assert.deepEqual(photos.thumbnail(store, 'photo-memory/bare.md'), { ok: false, text: 'No picture belongs to this memory.' });
   fs.unlinkSync(jpg);
-  assert.deepEqual(photos.thumbnail(store, rel, 100), { ok: false, text: 'The picture could not be read.' });
+  assert.deepEqual(photos.thumbnail(store, rel, 100), { ok: false, text: 'Reading the picture failed.' });
   const broken = setup(t, { thumb: () => ({ ok: false }) });
   await broken.photos.save(broken.store, input);
-  assert.deepEqual(broken.photos.thumbnail(broken.store, rel), { ok: false, text: 'The picture could not be read.' });
+  assert.deepEqual(broken.photos.thumbnail(broken.store, rel), { ok: false, text: 'Reading the picture failed.' });
 });
 
 test('open: the big picture (1600) and the note body', async (t) => {
@@ -229,7 +229,7 @@ test('open: the big picture (1600) and the note body', async (t) => {
   assert.equal(res.path, `/memories/${rel}`);
   assert.equal(res.title, 'ammis-60th-birthday');
   assert.equal(res.description, "Photo of Ammi's 60th birthday with Ammi, Abbu — happy");
-  assert.ok(res.body.startsWith('Photo memory, saved 23 Nov 2026'));
+  assert.ok(res.body.startsWith('Photo memory from 23 Nov 2026'));
   assert.ok(res.body.endsWith('Then songs.\n'));
   assert.ok(res.dataUrl.endsWith('#1600'));
   assert.equal(res.missing, false);
@@ -238,8 +238,8 @@ test('open: the big picture (1600) and the note body', async (t) => {
   const gone = photos.open(store, rel);
   assert.equal(gone.dataUrl, '');
   assert.equal(gone.missing, true);
-  assert.deepEqual(photos.open(store, 'x.md'), { ok: false, text: 'That is not a photo memory.' });
-  assert.deepEqual(photos.open(store, 'photo-memory/none.md'), { ok: false, text: 'This photo memory is gone.' });
+  assert.deepEqual(photos.open(store, 'x.md'), { ok: false, text: 'That item is not a photo memory.' });
+  assert.deepEqual(photos.open(store, 'photo-memory/none.md'), { ok: false, text: 'This photo memory no longer exists.' });
 });
 
 test('update: new description and story; the index line follows the description', async (t) => {
@@ -265,9 +265,9 @@ test('update: new description and story; the index line follows the description'
   assert.match(fs.readFileSync(file, 'utf8'), /---\n\n- What: Ammi's birthday\n\nStory\.\n$/, 'no body: the story stays');
 
   fs.writeFileSync(path.join(store.dir, 'photo-memory', 'bare.md'), 'no header');
-  assert.deepEqual(await photos.update(store, 'photo-memory/bare.md', { body: 'x' }), { ok: false, text: 'This photo memory has no header and cannot be edited here.' });
-  assert.deepEqual(await photos.update(store, 'nope.md', { body: 'x' }), { ok: false, text: 'That is not a photo memory.' });
-  assert.deepEqual(await photos.update(store, 'photo-memory/none.md', { body: 'x' }), { ok: false, text: 'This photo memory is gone.' });
+  assert.deepEqual(await photos.update(store, 'photo-memory/bare.md', { body: 'x' }), { ok: false, text: 'This photo memory lacks a header, so it cannot be edited here.' });
+  assert.deepEqual(await photos.update(store, 'nope.md', { body: 'x' }), { ok: false, text: 'That item is not a photo memory.' });
+  assert.deepEqual(await photos.update(store, 'photo-memory/none.md', { body: 'x' }), { ok: false, text: 'This photo memory no longer exists.' });
 });
 
 test('forget: picture, note and index line; a note already gone still takes its picture', async (t) => {
@@ -287,10 +287,10 @@ test('forget: picture, note and index line; a note already gone still takes its 
   assert.deepEqual(fs.readdirSync(path.join(store.dir, 'photo-memory')), []);
   assert.equal(fs.readFileSync(store.indexPath, 'utf8'), '');
   assert.deepEqual(await photos.forget(store, 'photo-memory/never.md'), { ok: true, text: 'Forgotten.' });
-  assert.deepEqual(await photos.forget(store, '../x.md'), { ok: false, text: 'That is not a photo memory.' });
+  assert.deepEqual(await photos.forget(store, '../x.md'), { ok: false, text: 'That item is not a photo memory.' });
 });
 
 test('noteText: the note before the stamp', () => {
   const text = noteText('2026-01-02-x', '2026-01-02-x.jpg', { title: 'X', people: [], feeling: '', story: '', source: 'clipboard' }, new Date(2026, 0, 2).getTime());
-  assert.equal(text, '---\nname: x\ndescription: "Photo of X"\nimage: 2026-01-02-x.jpg\nmetadata:\n  type: user\n---\n\nPhoto memory, saved 2 Jan 2026 from a copied picture. The picture is `2026-01-02-x.jpg` in this same folder.\n\n- What: X\n');
+  assert.equal(text, '---\nname: x\ndescription: "Photo of X"\nimage: 2026-01-02-x.jpg\nmetadata:\n  type: user\n---\n\nPhoto memory from 2 Jan 2026, saved from the clipboard. Its picture, `2026-01-02-x.jpg`, sits next to this note.\n\n- What: X\n');
 });

@@ -140,8 +140,8 @@ test('validate: library problems come through with exit code 1', () => {
   const folder = writeSkill(dir, 'bad-one', '---\nname: bad-one\ndescription: "x"\npermissions: [root]\nmodel: opus\n---\n\nDo it.\n');
   const r = run(['validate', folder]);
   assert.equal(r.code, 1);
-  assert.match(r.out, /PROBLEM .*permission Jarvis does not know/);
-  assert.match(r.out, /PROBLEM .*own AI model/);
+  assert.match(r.out, /PROBLEM .*permission unknown to Jarvis/);
+  assert.match(r.out, /PROBLEM .*chooses an AI model itself/);
   assert.match(r.out, /FAIL/);
 });
 
@@ -175,11 +175,11 @@ test('validate: requires.app and --platform use the library rules', () => {
   const folder = writeSkill(dir, 'mac-only', '---\ndescription: "d"\nrequires:\n  app: 9.0.0\n  platforms: [macos]\n---\n\nSteps.\n');
   const old = run(['validate', folder, '--app-version', '1.0.0']);
   assert.equal(old.code, 1);
-  assert.match(old.out, /needs Jarvis 9\.0\.0 or newer/);
-  assert.doesNotMatch(old.out, /only works on/, 'no platform check unless asked');
+  assert.match(old.out, /requires Jarvis 9\.0\.0 or later/);
+  assert.doesNotMatch(old.out, /supports only/, 'no platform check unless asked');
   const win = run(['validate', folder, '--app-version', '9.1.0', '--platform', 'windows']);
   assert.equal(win.code, 1);
-  assert.match(win.out, /only works on macOS/);
+  assert.match(win.out, /supports only macOS/);
   assert.equal(run(['validate', folder, '--app-version', '9.1.0', '--platform', 'macos']).code, 0);
   assert.equal(run(['validate', folder, '--platform', 'amiga']).code, 2);
 });

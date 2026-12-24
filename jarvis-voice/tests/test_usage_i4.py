@@ -374,6 +374,36 @@ class VisualUsageTests(UsageDir, test_cov2_visual.VisualCase):
         await self.draw(self.answer(), kind="meeting", config=self.local_config(summary_local=True))
         self.assertEqual(self.Client.made[0].options.model, "claude-sonnet-5-5")
 
+    async def test_the_background_gate_knows_the_main_brain_job_after_the_local_one_failed(self) -> None:
+        """Owner finding (engine-b, visual I10): while the main brain writes the follow-up, bg_gate must
+        count the visual job as running, and every start is matched by exactly one end."""
+        self.use_usage_dir()
+        started, ended, open_at_attempt = [], [], []
+        real_start, real_end, real_attempt = visual.bg_gate.job_started, visual.bg_gate.job_ended, visual._Job.attempt
+
+        def on_start(kind, run_id, settings, stop):
+            started.append((kind, run_id, settings.brain.provider))
+            real_start(kind, run_id, settings, stop)
+
+        def on_end(kind, run_id):
+            ended.append((kind, run_id))
+            real_end(kind, run_id)
+
+        async def attempt(job, *args, **kwargs):
+            open_at_attempt.append(len(started) - len(ended))
+            return await real_attempt(job, *args, **kwargs)
+
+        self.Client.scripts.append([RuntimeError("local brain fell over")])
+        with mock.patch.object(visual.bg_gate, "job_started", on_start), \
+                mock.patch.object(visual.bg_gate, "job_ended", on_end), \
+                mock.patch.object(visual._Job, "attempt", attempt):
+            await self.draw(self.answer(), kind="meeting", config=self.local_config(summary_local=True))
+        self.assertEqual([c.options.model for c in self.Client.made][:2], ["qwen3:8b", "claude-sonnet-5-5"])
+        self.assertEqual(open_at_attempt, [1, 1], "a visual job is known to bg_gate during both attempts")
+        self.assertEqual(len(started), 2)
+        self.assertEqual(len(ended), 2)
+        self.assertEqual(started[1][2], "anthropic")
+
     def test_only_a_local_brain_is_ever_chosen(self) -> None:
         cloud_spare = SimpleNamespace(
             summary_local=True, is_cloud=False, keys=Keys(anthropic="a", openrouter="o"),

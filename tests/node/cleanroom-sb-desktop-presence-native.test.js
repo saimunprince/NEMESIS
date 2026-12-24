@@ -164,3 +164,25 @@ test('a request with no helper answers helper_down at once', async () => {
   assert.deepEqual(await p._request('refresh', ''), { ok: false, error: 'helper_down' });
   assert.equal(p.pending.size, 0);
 });
+
+test('a helper that never says ready within 20 s is killed, and the next acquire starts only one new helper (owner finding 2)', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  try {
+    setPlatform('win32');
+    const p = new PresenceNative({ dir: tmp() });
+    const before = spawns.length;
+    const first = p.acquire('overlay');
+    const stuck = spawns.at(-1).child;
+    t.mock.timers.tick(20000);
+    assert.equal(await first, false);
+    assert.equal(stuck.killed, 1, 'the silent helper is killed, not left running');
+    stuck.emit('exit', 1);
+    await tick();
+    const second = p.acquire('overlay');
+    assert.equal(spawns.length, before + 2);
+    assert.equal(spawns.at(-1).child.killed, 0);
+    spawns.at(-1).child.say({ ev: 'ready' });
+    assert.equal(await second, true);
+    p.stop();
+  } finally { setPlatform(realPlatform); t.mock.timers.reset(); }
+});

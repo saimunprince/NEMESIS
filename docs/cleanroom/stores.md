@@ -1008,7 +1008,7 @@ metadata:
   type: user
 ---
 
-Photo memory, saved <D Mon YYYY> <source text>. The picture is `<base>.jpg` in this same folder.
+Photo memory from <D Mon YYYY>, saved <source text>. Its picture, `<base>.jpg`, sits next to this note.
 
 - What: <title>
 - Who: <people joined ', '>           (only when there are people)
@@ -1017,8 +1017,8 @@ Photo memory, saved <D Mon YYYY> <source text>. The picture is `<base>.jpg` in t
 <story>                               (blank line + story, only when set)
 ```
 
-Source texts: `camera` → `from the camera`, `attachment` → `from a picture they shared`,
-`clipboard` → `from a copied picture`, `panel` → `added in the Memory panel`. The saved file is
+Source texts: `camera` → `with the camera`, `attachment` → `from a picture shared in chat`,
+`clipboard` → `from the clipboard`, `panel` → `via the Memory panel`. The saved file is
 `stampNote(noteText(…), { now: savedAt })` (no session id), so `node_type: memory` is inserted
 before `type: user` and `modified:` after it.
 
@@ -1060,7 +1060,7 @@ Methods (every `store` is a `FileMemory`):
   (tab and newline stay), runs of spaces and tabs become one space, trim, cut to `max`.
 - `oneLine(value, max)`: `clean(value, 2 × max)`, all whitespace runs → one space, trim, cut to
   `max`.
-- `title` = `oneLine(title, 90)`; empty → `PhotoError('A photo memory needs a short title (what it is).')`.
+- `title` = `oneLine(title, 90)`; empty → `PhotoError('Give the photo memory a short title saying what it shows.')`.
 - `people`: an array, or a string split on commas; each `oneLine(p, 60)`, empty dropped, first 12
   kept, then duplicates removed.
 - `story`: CRLF/CR → LF, `clean(…, 4000)`, three or more newlines → two.
@@ -1095,7 +1095,7 @@ Methods (every `store` is a `FileMemory`):
 
 A `rel` from the renderer or a note: `\` → `/`, a leading `/memories/` or `memories/` removed. It
 must match `^photo-memory/[a-z0-9][a-z0-9-]{0,120}\.(md|jpg)$` and, for every method here, end in
-`.md`. Otherwise `PhotoError('That is not a photo memory.')`. Every real path is made through
+`.md`. Otherwise `PhotoError('That item is not a photo memory.')`. Every real path is made through
 `store.resolve('/memories/<rel>')`, so the store's path rules apply on top.
 
 A note's picture: its `image:` value (trimmed) must match `IMAGE_NAME`; the picture is that name in
@@ -1107,11 +1107,11 @@ Runs in the store's queue (`_serial`).
 
 1. Clean the input (title error → `{ ok:false, text }`), checked before the picture.
 2. `encode(input.image)`. Failure (or no result) → `too_big`: `That picture is too large to keep (over 40 MB).`;
-   `empty`: `There was no picture to save.`; anything else: `That picture could not be read. JPG and PNG pictures work.`
+   `empty`: `No picture came with the request, so nothing was saved.`; anything else: `Reading that picture failed. Use a JPG or PNG.`
 3. `savedAt = now()`. Base = `<local YYYY-MM-DD>-<slugify(title)>`; the first free of `base`,
    `base-2` … `base-999` where neither `<b>.md` nor `<b>.jpg` exists in `photo-memory/` (no file of
    anyone is ever overwritten). None free →
-   `PhotoError('Too many photos with that name today. Give it a different title.')`.
+   `PhotoError('Today already has too many photos under that name. Choose another title.')`.
 4. Create `photo-memory/`. Write the JPEG atomically (`encoded.jpeg`), then the stamped note
    atomically, then `store.appendIndexLines([indexLine(<note rel>, fields)])`.
 5. Emit on the store `{ op:'create', path:'/memories/photo-memory/<base>.md' }`; log `info`,
@@ -1121,7 +1121,7 @@ Runs in the store's queue (`_serial`).
 If anything fails after step 3 starts, every file written so far is deleted again (newest first).
 A `PhotoError` or `MemoryError` → `{ ok:false, text: <message> }`; any other error logs `error`,
 `[PhotoMemory] save failed: <error code or message>` and returns
-`{ ok:false, text: 'The photo memory could not be saved right now. Nothing was changed.' }`.
+`{ ok:false, text: 'Saving the photo memory failed just now. Nothing was changed.' }`.
 
 ### `list(store)` and `count(store)`
 
@@ -1133,26 +1133,26 @@ the original title. `count` = the list length, 0 on any error.
 
 ### `thumbnail(store, rel, side)`
 
-- Bad `rel` → `That is not a photo memory.`; note missing → `This photo memory is gone.`; no valid
-  `image:` → `This memory has no picture.`.
+- Bad `rel` → `That item is not a photo memory.`; note missing → `This photo memory no longer exists.`; no valid
+  `image:` → `No picture belongs to this memory.`.
 - Cached by `<picture rel>|<side or 0>` together with the picture's mtime: an unchanged picture
   is not decoded again. More than 400 cached entries → the cache is cleared before adding.
-- `codec.thumbnail(<picture bytes>, side)`; failure → `The picture could not be read.`. Any other
-  error (picture missing, unreadable) → `The picture could not be read.`.
+- `codec.thumbnail(<picture bytes>, side)`; failure → `Reading the picture failed.`. Any other
+  error (picture missing, unreadable) → `Reading the picture failed.`.
 
 ### `open(store, rel)`
 
 Bad `rel` / missing note as above. `dataUrl` = `codec.thumbnail(<bytes>, 1600).dataUrl` when the
 picture exists and that succeeds, else `''`. Returns
 `{ ok:true, path:'/memories/<rel>', title: <name>, description, body: <text after the frontmatter, leading newlines removed>, dataUrl, missing: !dataUrl }`.
-Other errors → `This photo memory could not be opened.`.
+Other errors → `Opening this photo memory failed.`.
 
 ### `update(store, rel, { description, body })`
 
 Queued. Changes only the one-line description and the note text; name, picture and type stay.
 
 1. Bad `rel` / missing note as above. A note without frontmatter →
-   `PhotoError('This photo memory has no header and cannot be edited here.')`.
+   `PhotoError('This photo memory lacks a header, so it cannot be edited here.')`.
 2. New description = `oneLine(description, 300)` when `description` is not `undefined` (an empty
    result means "no change").
 3. New body = the old body when `body` is `undefined`; otherwise `\n` + `clean(<body with CRLF/CR → LF>, 12000)`
@@ -1167,15 +1167,15 @@ Queued. Changes only the one-line description and the note text; name, picture a
    This line is what the brain sees every conversation.
 7. Emit `{ op:'update', path }`, return `{ ok:true, text:'Saved.' }`.
 
-Errors: a `PhotoError` message, else `It was not saved.`.
+Errors: a `PhotoError` message, else `Nothing was saved.`.
 
 ### `forget(store, rel)`
 
-Queued. Bad `rel` → `That is not a photo memory.`. If the note exists, read its picture. Delete
+Queued. Bad `rel` → `That item is not a photo memory.`. If the note exists, read its picture. Delete
 the note's picture, the picture with the note's own name (`<same>.jpg`, even when the note is
 already gone) and the note; a missing file is fine, other errors fail. `store.removePointers(rel)`,
 drop cached thumbnails of that picture, emit `{ op:'delete', path }`, return
-`{ ok:true, text:'Forgotten.' }`. Errors: a `PhotoError` message, else `It was not deleted.`.
+`{ ok:true, text:'Forgotten.' }`. Errors: a `PhotoError` message, else `Nothing was deleted.`.
 
 ### Security / privacy
 
@@ -1433,18 +1433,18 @@ The `reason` key is present (value `undefined`) when ok.
 `image` (anything not an object counts as `{}`):
 
 1. `clipboard === true`: `await clipboard.readImage()`; no clipboard, a throw, nothing, or an
-   empty image → `There is no picture on the clipboard. Copy a picture first.`; else the image's
+   empty image → `The clipboard holds no picture. Copy one first.`; else the image's
    `toPNG()` bytes.
 2. Else a non-empty string `path` (trimmed): not absolute or containing NUL →
    `That picture path is not usable.`; not ending `.jpg .jpeg .png .webp .gif .bmp` (any case) →
-   `That file is not a picture Jarvis can keep (JPG or PNG).`; inside the Faces folder (resolved
-   paths compared in lower case) → `That file cannot be used.`; cannot be stat'ed →
-   `That picture was not found on this PC.`; not a regular file → `That is not a picture file.`;
+   `Jarvis keeps JPG or PNG pictures only, and that file is neither.`; inside the Faces folder (resolved
+   paths compared in lower case) → `Using that file is not allowed.`; cannot be stat'ed →
+   `No picture exists at that path on this computer.`; not a regular file → `That path does not point to a picture file.`;
    larger than 40 MB → `That picture is too large to keep (over 40 MB).`; read error →
-   `That picture could not be opened.`.
+   `Opening that picture failed.`.
 3. Else `bytesFrom(data)` (for a string: after an optional `data:…,` prefix, the first 200
    characters must be base64 characters or whitespace; decoding to nothing is `null`): none →
-   `There was no picture to save.`; larger than 40 MB → the too-large text.
+   `No picture came with the request, so nothing was saved.`; larger than 40 MB → the too-large text.
 
 Failures are `{ ok:false, text }`.
 
@@ -1452,7 +1452,7 @@ Failures are `{ ok:false, text }`.
 
 - `savePhoto({ image, title, story, people, feeling, source } = {})`: get the store after the
   migration (`fileMemory` missing or switched off → none; `await whenReady()`, errors ignored;
-  then `current()`). No store → `{ ok:false, text:'Memory is not available until they sign in to Jarvis.' }`.
+  then `current()`). No store → `{ ok:false, text:'They need to sign in to Jarvis before Memory can be used.' }`.
   Then the picture source, then `photos.save(store, { image: bytes, title, story, people, feeling, source })`.
 - `listPhotos()`: no store → `{ ok:false, reason:'signed_out', photos:[] }`; else
   `{ ok:true, photos: photos.list(store) }`; an error logs `warn`, `[PhotoMemory] list failed: <message>`
@@ -1475,17 +1475,17 @@ Failures are `{ ok:false, text }`.
      forget it first: one face photo per day; another day keeps the old one so change over time is
      remembered. From `memory` (onboarding's "Day 1" picture) take trimmed non-empty `title`,
      `story`, `feeling`. Save with `title` = given or `<name>'s face` or `My face`; `story` = given
-     or `<name>'s own face, taken with the webcam so Jarvis knows how <name> looks.` (no name:
-     `Their own face, taken with the webcam so Jarvis knows how they look.`); `people` = `[name]`
+     or `<name>'s own face, captured by the webcam so Jarvis can recognise <name>.` (no name:
+     `Their own face, captured by the webcam so Jarvis can recognise them.`); `people` = `[name]`
      only when a title was given and there is a name; `feeling` when given; `source: 'camera'`.
      `name` here = the stored self name, else the given name, else `''`. The album entry is the
      saved note's rel (`photo-memory/….md`), or `''`. A throw logs `warn`,
      `[Faces] the photo was not added to the album: <code or 'error'>`.
   5. If there is an album entry, `faces.setMemory('self', rel)`.
   6. Return `{ ...res, album: <true if an entry was made>, status: await faces.status() }`.
-- `facePhoto(side)`: no file at `faces.photoPath('self')` → `{ ok:false, text:'No face photo.' }`;
+- `facePhoto(side)`: no file at `faces.photoPath('self')` → `{ ok:false, text:'There is no face photo yet.' }`;
   else `thumbnailDataUrl(<bytes>, { side })` → `{ ok:true, dataUrl }`, otherwise (or on a throw)
-  `{ ok:false, text:'The face photo could not be read.' }`.
+  `{ ok:false, text:'Reading the face photo failed.' }`.
 - `identify(frames)` → `faces.identify(frames)`; `forgetFace()` → `faces.forget()` (everyone);
   `renameFace(name)` → `faces.rename('self', name)`. Album photos are memories and stay when the
   face is forgotten.
@@ -1528,7 +1528,7 @@ Documents/Jarvis Data/skills/history/<name>/    earlier versions (caller's histo
   <YYYYMMDDTHHMMSSmmmZ>-<NNN>.md                a version that can be undone to
   <…>-<NNN>.undone.md                           what an undo replaced
 <userData>/skills-plugin/                       the plugin folder (caller's pluginDir)
-  .claude-plugin/plugin.json                    {"name":"jarvis","description":"Skills the user saved in Jarvis."}
+  .claude-plugin/plugin.json                    {"name":"jarvis","description":"Skills the user keeps in Jarvis."}
   skills  → junction to the skills folder
 ```
 
@@ -1680,34 +1680,34 @@ Methods: `skillsDir()`, `list()`, `read(name)`, `save(fields)`, `previous(name)`
   with `requires` = `{ app, platforms, programs?, keys? }`. `clip(t, n)` below = whitespace
   collapsed, over `n` → first `n − 1` trimmed + `…`. Exact texts:
   - A `version` that is not a string or number, or does not parse → warning
-    `Its version "<clip(value or its type, 40)>" is not like 1.2.0, so it counts as 0.0.0.` (the
+    `The version "<clip(value or its type, 40)>" is not in the 1.2.0 form, so 0.0.0 is assumed.` (the
     version is then `0.0.0`; old builds wrote `version: 1.0`, so this never blocks).
-  - Invalid permissions → problem `Its permissions must be a list of words from: <PERMISSIONS joined ', '>. Fix the permissions line in SKILL.md.`
-  - Unknown permissions → `It asks for a permission Jarvis does not know ("<a>", "<b>"). Allowed: <list>. Fix the permissions line in SKILL.md.` (each `clip(…, 40)`).
-  - `requires` present but not a plain object → `Its "requires" setting must have an app version, platforms, programs and/or keys. Fix it in SKILL.md.`
+  - Invalid permissions → problem `The permissions line in SKILL.md should list words taken from: <PERMISSIONS joined ', '>. Correct it there.`
+  - Unknown permissions → `It requests a permission unknown to Jarvis ("<a>", "<b>"). Valid ones: <list>. Correct the permissions line in SKILL.md.` (each `clip(…, 40)`).
+  - `requires` present but not a plain object → `The "requires" setting in SKILL.md should hold an app version, platforms, programs and/or keys. Correct it there.`
   - `requires.app` (optional leading `>=` and spaces) not a version →
-    `It needs Jarvis "<clip(value, 40)>", which is not a version like 1.2.0. Fix it in SKILL.md.`;
-    newer than a parseable `appVersion` → `It needs Jarvis <x.y.z> or newer (this is <appVersion>). Update Jarvis to use it.`
+    `It names Jarvis "<clip(value, 40)>" as a requirement, but that is not a version in the 1.2.0 form. Correct it in SKILL.md.`;
+    newer than a parseable `appVersion` → `It requires Jarvis <x.y.z> or later, and this copy is <appVersion>. Update Jarvis first.`
   - Platforms (`requires.platforms`, else `requires.platform`): invalid or unknown →
-    `Its platform list has something Jarvis does not know[ ("<a>", …)]. Use windows, macos or linux.`
+    `Jarvis does not recognise an entry in its platform list[ ("<a>", …)]. Write windows, macos or linux.`
     (each `clip(…, 30)`); a known list without the current `platform` (when `platform` is set) →
-    `It only works on <display names joined ', '>, and this computer runs <display name or platform>.`
-  - Bad programs list → `Its "programs" list must be program names like git or ffmpeg. Fix it in SKILL.md.`;
-    bad keys list → `Its "keys" list must be names like OPENAI_API_KEY. Fix it in SKILL.md.`
-  - Missing programs (`hasProgram` false) → `It needs <names joined ', '>, which is not installed on this computer. Install it, then reopen Skills.`;
-    missing keys → `It needs the key <names>, which is not set. Add it, then reopen Skills.`
+    `It supports only <display names joined ', '>, but this computer runs <display name or platform>.`
+  - Bad programs list → `The "programs" list should hold program names such as git or ffmpeg. Correct it in SKILL.md.`;
+    bad keys list → `The "keys" list should hold names such as OPENAI_API_KEY. Correct it in SKILL.md.`
+  - Missing programs (`hasProgram` false) → `It depends on <names joined ', '>, and that is missing from this computer. Install it and open Skills again.`;
+    missing keys → `It depends on the key <names>, which has no value yet. Set it and open Skills again.`
 - `checkManifestInput({ version, permissions, requires })` (editor input; `''` means ok):
   `The version must look like 1.2.0.` (a non-empty version that is not a parseable string);
-  `Permissions must be a list of: <list>.`; `Unknown permission: <names joined ', '>. Use: <list>.`;
-  `"Requires" must have an app version and/or platforms.`;
-  `The minimum Jarvis version must look like 1.2.0.`; `Platforms must be windows, macos or linux.`;
-  `Programs must be names like git or ffmpeg.`; `Keys must be names like OPENAI_API_KEY.`
+  `List permissions using only: <list>.`; `Not a known permission: <names joined ', '>. Choose from: <list>.`;
+  `"Requires" should hold an app version and/or platforms.`;
+  `The minimum Jarvis version must look like 1.2.0.`; `Allowed platforms are windows, macos and linux.`;
+  `Programs should be names such as git or ffmpeg.`; `Keys should be names such as OPENAI_API_KEY.`
 - `cleanRequires(requires)` → `{ app?, platforms?, programs?, keys? }` with only the valid,
   non-empty parts (app formatted, platforms mapped), or `null` when nothing is left.
 - `describePermission(name)` → `<label> (<name>)`, or the name itself when unknown. Labels:
-  read_files `read your files`; write_files `change or create files`; shell `run commands on this PC`;
-  web `use the internet`; screen `see your screen`; memory `use what it remembers about you`;
-  messages `read or send messages`; devices `read sensors and switch pins on boards on USB`;
+  read_files `open and read your files`; write_files `create or edit files`; shell `run commands on this computer`;
+  web `go on the internet`; screen `look at your screen`; memory `use what it knows about you`;
+  messages `read or send your messages`; devices `read sensors and switch pins on USB boards`;
   none `use no tools`.
 
 ### `skillsDir()`, `list()`, `read(name)`
@@ -1715,7 +1715,7 @@ Methods: `skillsDir()`, `list()`, `read(name)`, `save(fields)`, `previous(name)`
 - `skillsDir()`: the caller's folder, created if missing.
 - `list()`: first the repair step (below), then every non-hidden folder that holds a regular
   `SKILL.md`, as skill objects sorted by name (`localeCompare`). A folder that cannot be read logs
-  `warn`, `[Skills] Folder could not be read: <message>` and gives `[]`.
+  `warn`, `[Skills] cannot list the skills folder: <message>` and gives `[]`.
 - Skill object: `{ name: <folder>, hasPrevious, description, whenToUse, enabled, usable, problems, version, permissions, permissionsDeclared, needsConfirmation, requires, warnings, origin, filePath, modifiedAt: <round(mtimeMs)>, size }`.
   `description`/`whenToUse` = the frontmatter values as trimmed strings (numbers and booleans as
   text, anything else `''`). `usable` = enabled and no problems. `hasPrevious` = a kept version
@@ -1723,18 +1723,18 @@ Methods: `skillsDir()`, `list()`, `read(name)`, `save(fields)`, `previous(name)`
   `url` is kept only when it starts `https://` (any case), cut to 500, and `installedAt` is a finite
   number or 0 (an unreadable marker still means "from the web").
 - Problems, in this order, with exact texts:
-  1. Folder name not valid → `Its name must be lowercase letters, numbers and hyphens (up to 64), like weekly-report. Open it and save to fix the name.`
-  2. `SKILL.md` over 512 KB (524,288 bytes) → `SKILL.md is over 512 KB. Move long reference material into separate files in the skill folder.` (the file is not read).
-     Otherwise no frontmatter → `SKILL.md needs a settings block at the top (between two --- lines) with a name and a description. Open it and save to add one.`;
-     a frontmatter error → `The settings block at the top of SKILL.md could not be read (<clip(error, 140)>). Open it and save to rewrite it.`
+  1. Folder name not valid → `The folder name may only use lowercase letters, digits and hyphens (64 at most), e.g. weekly-report. Open and save it to correct the name.`
+  2. `SKILL.md` over 512 KB (524,288 bytes) → `SKILL.md is larger than 512 KB. Put long reference material in separate files inside the skill folder.` (the file is not read).
+     Otherwise no frontmatter → `SKILL.md has no settings block at the top (a name and a description between two --- lines). Open and save it to add one.`;
+     a frontmatter error → `The settings block at the top of SKILL.md is unreadable (<clip(error, 140)>). Open and save it to write it again.`
   3. Only when the file was read without error: no description → `Add a description, so the assistant knows when to use it.`;
      an empty body → `Add instructions: the steps the assistant should follow.`
-  4. For each key present (any value), in this order: `hooks` → `It runs its own commands (hooks), which Jarvis does not allow. Open it and save to remove them.`;
-     `model` → `It picks its own AI model instead of your voice settings. Open it and save to remove that line.`;
-     `effort` → `It sets its own thinking level instead of your voice settings. Open it and save to remove that line.`;
-     `context` → `It asks to run in a separate helper, which Jarvis does not do. Open it and save to remove that line.`;
-     `agent` → `It asks for a separate helper agent, which Jarvis does not do. Open it and save to remove that line.`
-  5. `disable-model-invocation: true` → `It is set to manual only, so the assistant never picks it. Open it and save to turn that off.`
+  4. For each key present (any value), in this order: `hooks` → `It wants to run commands of its own (hooks), and Jarvis does not permit that. Open and save it to strip them out.`;
+     `model` → `It chooses an AI model itself rather than following your voice settings. Open and save it to strip that line out.`;
+     `effort` → `It sets a thinking level itself rather than following your voice settings. Open and save it to strip that line out.`;
+     `context` → `It wants to run inside a separate helper, which Jarvis does not support. Open and save it to strip that line out.`;
+     `agent` → `It wants a separate helper agent, which Jarvis does not support. Open and save it to strip that line out.`
+  5. `disable-model-invocation: true` → `It is marked manual-only, so the assistant never chooses it. Open and save it to switch that off.`
   6. The manifest problems.
 - `enabled` = `.state.json` missing, unreadable JSON, or its `enabled` is not `false`.
 - `read(name)`: not a plain child name, or no skill → `null`. Else the skill object plus
@@ -1752,7 +1752,7 @@ Methods: `skillsDir()`, `list()`, `read(name)`, `save(fields)`, `previous(name)`
    `<skills folder>/../.states/core-<file name without .md>.json` is readable JSON, write
    `{"enabled":<its enabled !== false>}` to `<slug>/.state.json` and delete the old file. Log
    `info`, `[Skills] <file> → <slug>/SKILL.md`. Errors log
-   `warn`, `[Skills] could not move <file> into a folder: <message>`.
+   `warn`, `[Skills] <file> stays loose (move into its own folder failed): <message>`.
 2. Folders (non-hidden, with `SKILL.md`): a folder whose name is not valid is renamed to
    `slugify(folder) || slugify(<frontmatter name>)` when that is valid and different: a change of
    case only goes through a temporary `<slug>.rename-<6 hex>` name; otherwise only when the target
@@ -1761,8 +1761,8 @@ Methods: `skillsDir()`, `list()`, `read(name)`, `save(fields)`, `previous(name)`
    the block parses as old form and either the strict YAML failed, the strict `description`
    differs from the old-form one, or the strict `name` is not the folder name: rewrite with
    `renderSkill({ name: <folder>, description: <old-form description>, extra: <the other old-form keys>, body })`
-   and log `info`, `[Skills] <folder>: frontmatter rewritten as clean YAML (Claude Code compatible)`.
-   A clean file is left byte for byte. Errors log `warn`, `[Skills] <folder> could not be repaired: <message>`.
+   and log `info`, `[Skills] <folder>: old-style header converted to strict YAML frontmatter`.
+   A clean file is left byte for byte. Errors log `warn`, `[Skills] repair of <folder> failed: <message>`.
    A second listing changes nothing.
 
 ### `save({ name, description, whenToUse, body, originalName, version, permissions, requires } = {})`
@@ -1771,13 +1771,13 @@ Checks in order (exact texts, `{ ok:false, error }`):
 
 1. `slugify(name)` not valid → `Give the skill a name with letters or numbers, like weekly-report.`
 2. Trimmed description empty → `Add a description, so the assistant knows when to use it.`;
-   longer than 1024 → `Keep the description under 1024 characters.`
-3. Trimmed when-to-use longer than 500 → `Keep "When to use" under 500 characters.`
+   longer than 1024 → `The description must stay under 1024 characters.`
+3. Trimmed when-to-use longer than 500 → `"When to use" must stay under 500 characters.`
 4. Body blank → `Add instructions: the steps the assistant should follow.`; longer than 200,000
-   characters → `The instructions are too long. Move reference material into separate files in the skill folder.`
+   characters → `The instructions are too long. Put reference material in separate files inside the skill folder.`
 5. `checkManifestInput` error text.
 6. `originalName` given but not a plain child name → `That skill could not be found.`; its folder
-   missing → `That skill could not be found. It may have been deleted.`
+   missing → `That skill could not be found. Perhaps it was deleted.`
 7. Renaming (`originalName` ≠ slug): a case-only change goes through a temporary name; otherwise
    an existing target → `A skill with that name already exists.`. A new skill (no
    `originalName`) whose folder exists → the same text.
@@ -1801,8 +1801,8 @@ Return `{ ok:true, skill: <skill object> }`.
   `20261223T100000123Z-000.md`, `NNN` the first free 3-digit counter for that time). Valid version
   names match `^\d{8}T\d{9}Z-\d{3}\.md$`. What an undo replaced is kept as `<…>-<NNN>.undone.md`.
   Only the newest 10 of each kind are kept. A failure logs
-  `warn`, `[Skills] An earlier version of <name> could not be kept: <message>`; a failed history
-  move logs `warn`, `[Skills] Earlier versions of <from> could not follow the new name: <message>`.
+  `warn`, `[Skills] history copy of <name> not written: <message>`; a failed history
+  move logs `warn`, `[Skills] history of <from> stayed under the old name: <message>`.
 - `previous(name)` → the newest version `{ file, text, description, body }` (body without leading
   newlines), or `null`.
 - `undo(name)`: not a plain child name or no `SKILL.md` → `That skill could not be found.`; no
@@ -1822,13 +1822,13 @@ Return `{ ok:true, skill: <skill object> }`.
 - `markOrigin(name, { url = '', sha256 = '', installedAt = Date.now() } = {})`: plain child name
   with `SKILL.md`, else `That skill could not be found.`. Writes atomically
   `JSON.stringify({ kind:'web', url: <cut 500>, sha256: <cut 64>, installedAt }) + '\n'`.
-  A write error → `Where the skill came from could not be saved: <message>`. An edited web skill
+  A write error → `Could not record where the skill came from: <message>`. An edited web skill
   keeps its mark (saving never removes `.source.json`).
 
 ### `ensurePlugin()`, `forEngine()`
 
 - `ensurePlugin()`: no `pluginDir` → `null`. Create `<pluginDir>/.claude-plugin/` and write
-  `plugin.json` = `JSON.stringify({ name:'jarvis', description:'Skills the user saved in Jarvis.' }, null, 2) + '\n'`
+  `plugin.json` = `JSON.stringify({ name:'jarvis', description:'Skills the user keeps in Jarvis.' }, null, 2) + '\n'`
   (only when different). Then `<pluginDir>/skills`:
   - a real folder (not a link) → log `warn`, `[Skills] <path> is a real folder, not a junction — skills are off`
     and return `null` (never deleted);
@@ -1836,7 +1836,7 @@ Return `{ ok:true, skill: <skill object> }`.
     separators removed, without case on Windows) → done;
   - a link elsewhere → remove only the link;
   - create the link (`junction` on Windows, `dir` elsewhere).
-  Return `pluginDir`. Any error logs `warn`, `[Skills] plugin folder could not be created: <message>`
+  Return `pluginDir`. Any error logs `warn`, `[Skills] plugin folder setup failed: <message>`
   and returns `null`. The plugin folder never holds hooks, MCP servers or agents.
 - `forEngine()`: `usable` = the usable skills of `list()`; `ensurePlugin()` (null → return `null`).
   Returns `{ plugin, dir: skillsDir(), names: <usable names, list order>, version, permissions }`

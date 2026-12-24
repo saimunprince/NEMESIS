@@ -263,6 +263,44 @@ class DeskHandsTests(unittest.TestCase):
         self.assertEqual(h._held_modifiers(), "")
         self.assertEqual(h._front(), 0)
 
+    def test_a_desk_that_reads_held_keys_gets_the_modifier_guard(self) -> None:
+        """Owner finding: the held-Ctrl guard existed only on Windows. A desk that can read key state says so."""
+        desk = FakeDesk()
+        desk.held = "Ctrl"
+        desk.held_modifiers = lambda ours=(): desk.held
+        h, _ = make(desk)
+        self.assertEqual(h._held_modifiers(), "Ctrl")
+        with self.assertRaises(HandsError):
+            h.type_text("w")
+        with self.assertRaises(HandsError):
+            h.press([["w"]])
+        self.assertFalse([c for c in desk.calls if c[0] in ("char", "key")], "nothing was typed while Ctrl was held")
+        desk.held = ""
+        h.type_text("w")
+        self.assertIn(("char", "w"), desk.calls)
+
+    def test_a_modifier_going_down_mid_typing_on_a_desk_cuts_the_typing(self) -> None:
+        desk = FakeDesk()
+        reads = iter(["", "", "Ctrl"])  # the start guard reads twice, then the first burst
+        desk.held_modifiers = lambda ours=(): next(reads, "Ctrl")
+        h, _ = make(desk)
+        with self.assertRaises(TypingCut):
+            h.type_text("w" * (hands._DESK_BURST_CHARS * 3))
+        typed = [c for c in desk.calls if c[0] == "char"]
+        self.assertEqual(len(typed), hands._DESK_BURST_CHARS)
+
+    def test_a_desk_whose_key_read_fails_types_as_before(self) -> None:
+        desk = FakeDesk()
+
+        def broken(ours=()):
+            raise OSError("no key state here")
+
+        desk.held_modifiers = broken
+        h, _ = make(desk)
+        self.assertEqual(h._held_modifiers(), "")
+        h.type_text("w")
+        self.assertIn(("char", "w"), desk.calls)
+
     def test_configure_sets_the_style(self) -> None:
         h, _ = make()
         style = InputStyle(one_by_one=True, gap_secs=0.02, modifier_guard=False, window_lock=False)

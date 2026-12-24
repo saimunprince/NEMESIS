@@ -324,7 +324,7 @@ test('install dialog names the source, the untrusted rule, what it may do and wh
   assert.match(message, /Install skill "weekly-report" from the web\?/);
   assert.match(detail, /From: https:\/\/raw\.githubusercontent\.com\/a\/b\/main\/SKILL\.md/);
   assert.match(detail, /untrusted/);
-  assert.match(detail, /run commands on this PC \(shell\)/);
+  assert.match(detail, /run commands on this computer \(shell\)/);
   assert.match(detail, /Only install it if you trust/);
   assert.match(detail, /Not installed from its settings: hooks/);
   assert.match(detail, /tries to change the assistant's rules/);

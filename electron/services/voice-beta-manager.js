@@ -833,7 +833,7 @@ class VoiceBetaManager {
     init.headers[engineAuth.TOKEN_HEADER] = token;
     if (body !== undefined) init.body = JSON.stringify(body);
     try {
-      const res = await fetch(`http://${ENGINE_HOST}:${port}${route}`, init);
+      const res = await this._fetch(`http://${ENGINE_HOST}:${port}${route}`, init);
       const raw = await res.text();
       let data = {};
       try { data = asObject(JSON.parse(raw)); } catch { data = {}; }

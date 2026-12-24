@@ -93,7 +93,7 @@ function liesWithin(dir, file) {
   return rel !== '' && !rel.startsWith('..') && !isAbsolute(rel);
 }
 
-const BUILD_COMMAND = '`npm run build:voice-runtime`';
+const BUILD_COMMAND = '`npm run engines:setup`';
 const HOW_TO_FIX = `Run ${BUILD_COMMAND}, or set ${OVERRIDE_VAR}.`;
 const NO_SERVER = `server.py: ${SERVER_REL.join('/')} not found.`;
 

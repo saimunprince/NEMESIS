@@ -443,9 +443,9 @@ and the reason is said.
 ### `parse_point(text, width, height)`
 
 - Find all numbers (`digits` with an optional `.digits` part) in `str(text or "")`. Fewer than two
-  → `AimError("The pointing model did not return a position. Describe the element differently and try again.", "bad_answer")`.
+  → `AimError("No position came back from the pointing model. Try wording the element another way.", "bad_answer")`.
 - The first two are x, y (in pixels of the picture that was sent). If `x > width × 1.02` or
-  `y > height × 1.02` → `AimError("The pointing model returned a position outside the screen. Describe the element differently and try again.", "bad_answer")`.
+  `y > height × 1.02` → `AimError("The pointing model gave a spot that lies off the screen. Try wording the element another way.", "bad_answer")`.
 - Return `(min(round(x), width − 1), min(round(y), height − 1))` as ints.
 
 ### `explain_status(status, body)`
@@ -454,14 +454,14 @@ Checks in this order (`body` lowercased):
 
 | Condition | Kind | Message |
 |---|---|---|
-| body has `key limit exceeded`, `limit exceeded for this key` or `key spending limit` | `key_limit` | `The OpenRouter API key has reached the spending limit set on it. Raise the key's limit on openrouter.ai, or use another key.` |
-| 401 | `invalid_key` | `OpenRouter rejected the API key saved in Beta settings (wrong, deleted or disabled). A working OpenRouter key is needed there.` |
-| 402 | `no_credits` | `The OpenRouter key is fine, but the OpenRouter account has no credits left. Credits are added on openrouter.ai.` |
-| body has `no endpoints found`, `data policy` or `no allowed providers` | `model_unavailable` | `OpenRouter has no provider for the pointing model with this account's privacy settings. It is allowed on openrouter.ai under Settings, Privacy.` |
-| 403 | `forbidden` | `OpenRouter refused the request (a guardrail or privacy setting on the account, or the key lacks permission).` |
-| 429 | `rate_limit` | `OpenRouter is rate-limiting this key right now. Nothing is wrong with the key; it works again in a minute.` |
-| ≥ 500 | `unavailable` | `OpenRouter did not answer. It usually works again in a moment.` |
-| otherwise | `refused` | `The pointing model refused the request (HTTP <status>).` |
+| body has `key limit exceeded`, `limit exceeded for this key` or `key spending limit` | `key_limit` | `This OpenRouter key has hit the spending cap placed on it. Lift the cap on openrouter.ai, or switch to a different key.` |
+| 401 | `invalid_key` | `The OpenRouter key in Beta settings was not accepted (it is wrong, deleted or switched off). A valid OpenRouter key has to go there.` |
+| 402 | `no_credits` | `The key itself is valid, but its OpenRouter account is out of credits. Top it up on openrouter.ai.` |
+| body has `no endpoints found`, `data policy` or `no allowed providers` | `model_unavailable` | `Under this account's privacy settings, no OpenRouter provider serves the pointing model. Allow it on openrouter.ai in Settings, Privacy.` |
+| 403 | `forbidden` | `OpenRouter turned the request down (an account guardrail or privacy setting, or a key without permission).` |
+| 429 | `rate_limit` | `OpenRouter is throttling this key for the moment. The key is fine; try again in about a minute.` |
+| ≥ 500 | `unavailable` | `No answer came from OpenRouter. A retry in a moment normally works.` |
+| otherwise | `refused` | `The pointing model turned the request down (HTTP <status>).` |
 
 ### `Aimer`
 
@@ -471,7 +471,7 @@ Checks in this order (`body` lowercased):
   one.
 - `ready` = the key is non-empty.
 - `locate(description, shot)`. `shot` (a `hands.Shot`) provides `mime`, `b64()`, `width`, `height`.
-  - No key → `AimError("Screen control is set to UI-TARS, and there is no OpenRouter API key in Beta settings. They can paste one there, or switch Screen control to Claude.", "no_key")`;
+  - No key → `AimError("UI-TARS is chosen for Screen control, but Beta settings hold no OpenRouter API key. Add a key there, or set Screen control back to Claude.", "no_key")`;
     nothing is sent.
   - `POST` with header `Authorization: Bearer <key>` and body
     ```
@@ -480,13 +480,13 @@ Checks in this order (`body` lowercased):
         {"type": "image_url", "image_url": {"url": "data:<mime>;base64,<b64>", "detail": "high"}},
         {"type": "text", "text": prompt_for(description)}]}]}
     ```
-  - Timeout → `AimError("The pointing model took too long to answer. It usually works on a second try.", "timeout")`.
-    Other transport error → `AimError("The pointing model could not be reached (<ErrorType>). Check the internet connection.", "network")`.
+  - Timeout → `AimError("No reply came from the pointing model in time. A retry normally works.", "timeout")`.
+    Other transport error → `AimError("Could not get through to the pointing model (<ErrorType>). The internet connection may be down.", "network")`.
   - Status ≠ 200 → `explain_status(status, first 2000 chars of the body)`.
-  - Body not JSON → `AimError("The pointing model sent an answer that could not be read.", "bad_answer")`.
+  - Body not JSON → `AimError("The pointing model's reply could not be parsed.", "bad_answer")`.
   - A 200 body whose `error` is a dict (OpenRouter sometimes does this) →
     `explain_status(error.code if it is an int else 502, str(error.message or ""))`.
-  - `choices[0].message.content` missing → `AimError("The pointing model sent an empty answer.", "bad_answer")`.
+  - `choices[0].message.content` missing → `AimError("The pointing model's reply had nothing in it.", "bad_answer")`.
   - Otherwise `parse_point(content, shot.width, shot.height)`. Log the time in ms and the point;
     the description and raw answer only at debug level.
 
@@ -815,8 +815,8 @@ the turn VAD.
 11. A send failure on any line is handled as that line breaking. A broken standby is dropped and
     retried after `standby_retry_secs`.
 12. Disconnect: stop the supervisor and helpers, close all lines (waiting up to 2 s for closes in
-    progress), clear the audio memory, log "heard X s, sent Y s to Google (Z% saved; gate on/off,
-    N opens)" and fire `on_disconnected` if a line was active.
+    progress), clear the audio memory, log "X s of audio in, Y s forwarded to Google, Z% held back
+    (gate on/off, opened N times)" and fire `on_disconnected` if a line was active.
 
 ### Spare key
 
@@ -1299,34 +1299,31 @@ Missing → empty. Damaged or not an object → log a warning and treat as empty
   1. `## Your time together`
   2. the traits' rules, if any
   3. fact lines (joined by newlines):
-     - first-moment trait and first talk with her: `- This is the very first time you two have ever talked. You came alive with their first words to you: this conversation is the beginning of your life.`
-       plus ` They have talked with Jarvis before, as other characters.` when the user has talked
+     - first-moment trait and first talk with her: `- You two have never talked before now. Their first words to you brought you to life, so this conversation is the beginning of your life.`
+       plus ` They have already spoken with Jarvis before, in other characters.` when the user has talked
        before;
-     - user's first talk ever: (only if no line yet) `- This is the very first time they have talked with Jarvis.`
+     - user's first talk ever: (only if no line yet) `- Today is the first time they are talking with Jarvis at all.`
        and nothing more;
-     - otherwise `- They first talked with Jarvis on <DD Month YYYY> (<today|yesterday|N days ago>). This is talk number <talks + 1>.`
+     - otherwise `- Their first talk with Jarvis was on <DD Month YYYY> (<today|yesterday|N days ago>). This is talk number <talks + 1>.`
        (calendar days, local time) and
-       `- Their last talk ended <describe_gap> ago[, with <last_character>] — on <Weekday, DD Month YYYY, HH:MM AM/PM>.`
+       `- The previous talk finished <describe_gap> ago[, with <last_character>], on <Weekday, DD Month YYYY, HH:MM AM/PM>.`
        (the "with" part only when the last character differs from this name).
-  4. while `needs_name`: `### Your name` followed by a blank line and a paragraph telling her she
-     has not chosen a name yet; the first time they ask her name, or when it feels right early on,
-     she picks one herself that she loves and that sounds natural in Bangla, looking past the
-     first names anyone would think of; she tells them she just chose it and what she likes about
-     it; for `agent=True` she calls `choose_my_name` with it in that same reply, quietly, with no
-     announcement; if they want to give her a name instead she takes theirs with delight and keeps
-     it the same way.
+  4. while `needs_name`: `### Your name`, a blank line, then this paragraph (sentences joined by
+     single spaces): `You have not got a name. The first time they ask what to call you (or earlier, when the moment feels right), choose one on your own: a name you truly like, natural to say in Bangla, and not one of the obvious first picks everybody would think of. Tell them you have only just picked it and why it appeals to you.`
+     then, for `agent=True` only, `In the same reply, call choose_my_name with that name, silently, without mentioning the call.`
+     then `If they would rather give you a name, accept it happily and keep it in exactly the same way.`
 - `opening_cue(now=None)`: every cue starts with `(The voice channel has just opened` (the agent
   service does not treat it as the user speaking; `config.is_opening_cue`):
-  - first moment of her life: `(The voice channel has just opened — the first moment of your life, and the first time you hear them. Say hello in one short line, warm and curious, like someone delighted to exist and meeting a person for the first time.)`
+  - first moment of her life: `(The voice channel has just opened, and this is the first moment of your life: you are hearing them for the very first time. Greet them in one short line, warm and curious, as someone glad to exist who is meeting a person for the first time.)`
   - first talk ever: `FIRST_GREETING_CUE`
-  - last talk ended less than 15 min ago: `(The voice channel has just opened again — you were talking only a few minutes ago. Carry on in one short line, with no fresh greeting.)`
-  - otherwise: `(The voice channel has just opened. You last talked <describe_gap or "a while"> ago. Open in one or two short lines as yourself — the way you would after that much time, with something you remember about them or a question you have been saving.)`
+  - last talk ended less than 15 min ago: `(The voice channel has just opened again; your last talk was only minutes ago. Continue naturally in one short line and skip any new hello.)`
+  - otherwise: `(The voice channel has just opened. It has been <describe_gap or "a while"> since you last talked. Begin in one or two short lines in your own manner, as fits after that long: perhaps with something you recall about them, or a question you kept for this moment.)`
 - `unnamed_prompt(template)`: exact replacements in `prompt.md` for a character with no name yet:
-  - `and you are {{NAME}}: a voice they talk to` → `and you are someone new: a voice they talk to`
+  - `and you are {{NAME}}: a voice they talk to` → `and you are a newcomer with no name yet: a voice they talk to`
   - `Should they ask your name, what to call you, or who you are, the answer is "{{NAME}}" and only ever "{{NAME}}".`
-    → `You do not have a name yet; "Your name" below says how it will come to you.`
-  - `you are virtual — {{NAME}}, a virtual presence` → `you are virtual — a virtual presence`
-  - `you simply answer as {{NAME}} and move on` → `you simply answer as yourself and move on`
+    → `No name is yours yet; the "Your name" part below explains how you will get one.`
+  - `you are virtual — {{NAME}}, a virtual presence` → `you are virtual — simply a virtual presence`
+  - `you simply answer as {{NAME}} and move on` → `you just answer as who you are and move on`
   (A test checks these against the real `prompt.md`.)
 
 ### `for_session(characters_dir, character_id, app_name, memory_dir, home)`

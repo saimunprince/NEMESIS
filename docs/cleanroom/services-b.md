@@ -158,8 +158,9 @@ duplicates removed, and put in the order `ctrl, alt, shift, win`. Bits: alt 0x1,
 3. `type` key: no modifier other than Shift -> `needs_modifier`; otherwise fewer than two modifiers
    in total -> `needs_two`.
 4. The id `mods.join('+') + '+' + code` (for example `alt+F4`) in the blocked set -> `blocked`. The
-   blocked set: `alt+F4`, `ctrl+F4`, `alt+Tab`, `ctrl+alt+Delete`, `win+KeyL`, `win+KeyD`, `win+KeyE`,
-   `win+KeyR`.
+   blocked set (exported as `BLOCKED_SHORTCUTS`): `ctrl+F4`, `alt+F4`. Other Windows shortcuts never
+   reach this step: `Tab` and `Delete` are not in the key table (`bad_key`) and `win+<letter>` is
+   `needs_two`.
 5. Otherwise `{ ok: true, shortcut: { code, mods, vk, scan, modBits, label } }`, where `label` is the
    modifier labels (`Ctrl`, `Alt`, `Shift`, `Win`) and the key label joined with `' + '`.
 
@@ -344,7 +345,7 @@ Null unless all hold: `<root>/bytecode.json` parses; `format === 1`; `invalidati
 `missing` collects, in this order:
 
 - No python: `Python (voice-runtime): <problem or 'bundled venv not found'>. Run \`npm run
-  build:voice-runtime\`, or set JARVIS_VOICE_PYTHON. In dev these were also checked: <lab candidates
+  engines:setup\`, or set JARVIS_VOICE_PYTHON. In dev these were also checked: <lab candidates
   joined with ' | '>` (backticks are literal characters in the message).
 - No server: `server.py: jarvis-voice/server.py not found.`
 
@@ -661,8 +662,8 @@ Methods:
 - `setEnabled(on)` -> `{ ok, code?, state }`:
   - not a boolean -> `{ ok: false, code: 'invalid', state }`; unsupported -> `code: 'unsupported'`;
   - not packaged: write `{ "enabled": on }` (pretty, 2 spaces) to the dev file (creating the folder;
-    a failure only warns `[Startup] (dev) preference was not saved:`), log `[Startup] (dev) Start with
-    Windows ON|OFF — the registry was not touched.`, return ok;
+    a failure only warns `[Startup] (dev) preference was not saved:`), log `[Startup] (dev) Start at
+    sign-in ON|OFF — nothing was written to the system.` (the same words on every OS), return ok;
   - Linux: on -> create the folder and write `autostartEntry()`; off -> remove the file (no error if
     absent). A failure -> warn `[Startup] autostart entry not written:`, `code: 'system'`. Else log
     `[Startup] Start at sign-in ON|OFF (<file>).`, ok;
@@ -1187,7 +1188,8 @@ Methods:
    <process.pid>`, `windowsHide: true`, stdio piped.
 3. Read stdout as UTF-8 lines (BOM stripped, blank and non-JSON lines ignored). `{"ev":"ready"}`
    resolves the start and resends the mic-ignore list when non-empty. No ready within 20 s rejects
-   `presence helper did not start`. Other lines go to message handling.
+   `presence helper did not start` and kills that helper (so the next acquire starts only one new
+   one). Other lines go to message handling.
 4. Keep the last 2000 characters of stderr. stdin and child errors are ignored.
 5. Exit of the current child: clear child and ready promise, resolve pending requests `{ ok: false,
    error: 'helper_exit' }`, reset screen state, warn the last 3 stderr lines `[Presence] helper
@@ -1791,7 +1793,7 @@ body: text })` when set. Nothing ever answers the desktop's question for the use
 ### Engine HTTP (`_request(method, route, body)`)
 
 No child, port or token -> throws `{ code: 'engine_stopped', message: 'Engine is not running.' }`.
-Else `fetch('http://127.0.0.1:<port><route>')` (the global fetch, not `fetchImpl`) with headers
+Else `fetch('http://127.0.0.1:<port><route>')` (`fetchImpl` when given, else the global fetch) with headers
 `content-type: application/json` and `x-jarvis-voice-token: <token>`, JSON body when given, aborted
 after 20 s; returns `{ status, data }` (`data` `{}` when not JSON). A throw becomes `{ code:
 'engine_unreachable', message }`. The engine listens on `127.0.0.1` only and checks the token on every
@@ -1890,7 +1892,30 @@ tests or main.js already rely on them), fake Electron objects, fake child proces
 temp folders. No camera or microphone is touched and no real helper process is started. They pass
 against the current code and are acceptance tests for the stage-2 rewrite.
 
-## Findings for the owner (no change made)
+## Findings for the owner
+
+Status (bug-fix pass, 24 Dec 2026): all seven are fixed or confirmed fixed, each pinned by a test.
+
+- 1 fixed: main.js calls `services.presence.watchScreenAgent(services.overlay)` right after the
+  floating window service is made (test: `cleanroom-sb-desktop-presence` "main.js hands the screen HUD
+  ..."). The took-the-mouse halt is unchanged (it is the engine's input watch, not the window).
+- 2 already fixed by the stage-2 rewrite (the timeout kills that helper); test added
+  (`cleanroom-sb-desktop-presence-native` "a helper that never says ready within 20 s is killed ...").
+- 3 fixed: the message names `npm run engines:setup` (test: `cleanroom-sb-voice-runtime` "the fix the
+  voice-runtime error names is a real npm script").
+- 4 already fixed by the rewrite (the fallbacks read the cleaned options); test added
+  (`cleanroom-sb-desktop-manager` "a null argument is \"no options\" ...").
+- 5 fixed: the dev log says `Start at sign-in ON|OFF — nothing was written to the system.` on every
+  OS (test: `cleanroom-sb-launch-at-login` "development log names no OS ...").
+- 6 fixed: `_request` uses the injected `fetchImpl` when given; the default still calls the global
+  fetch at call time, so tests that replace `global.fetch` or `_request` keep working (test:
+  `cleanroom-sb-voice-beta-manager` "engine HTTP uses the injected fetch ...").
+- 7 fixed by trimming the blocked list to the entries that can be reached (`ctrl+F4`, `alt+F4`, now
+  exported as `BLOCKED_SHORTCUTS`); every earlier answer is unchanged (`win+KeyL` stays `needs_two`,
+  `alt+Tab` and `ctrl+alt+Delete` stay `bad_key`) (test: `cleanroom-sb-push-to-talk-keys` "every
+  shortcut on the blocked list really answers blocked").
+
+The original findings, as written in stage 1:
 
 1. **The floating window never steps aside for a screen agent.** `DesktopPresence.watchScreenAgent()`
    is defined but no caller registers an agent (main.js never passes the ComputerOverlay), so the

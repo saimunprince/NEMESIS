@@ -1,44 +1,61 @@
-"""Written from docs/cleanroom/engine-a.md (clean-room, 24 Dec 2026).
+"""Clean-room module, built from docs/cleanroom/engine-a.md (24 Dec 2026).
 
-When Screen control is set to UI-TARS, the brain says in words what to click. This module sends
-that sentence with the latest screenshot to the pointing model (UI-TARS on OpenRouter, on the
-user's own key) and returns a pixel position. Every failure is plain English for the brain to
-pass on; there is no quiet fallback to another way of aiming.
+With Screen control on UI-TARS the brain names its click target in a sentence. Here that
+sentence travels, together with the newest screenshot, to a small grounding model (UI-TARS,
+reached through OpenRouter with the user's own key), and a pixel comes back. Whatever goes wrong
+is turned into a plain sentence the brain can repeat; nothing silently switches to another way
+of aiming.
 """
 
 from __future__ import annotations
 
-# Standard library first, then the two outside packages.
 import re
 import time
 from typing import Any
 
-from loguru import logger
 import httpx
+from loguru import logger
 
-# Numbers in the answer, whole or with a decimal part.
+# Whole or decimal numbers inside the model's reply.
 _NUMBER = re.compile(r"\d+(?:\.\d+)?")
-# A point may sit two per cent past the picture's edge before it counts as off screen.
+# Tolerance past the right or bottom edge (2 %) before a point is called off screen.
 _EDGE_SLACK = 1.02
 
-# Words the brain gets back when the answer cannot be used.
-_NO_POINT = "The pointing model did not return a position. Describe the element differently and try again."
-_OFF_SCREEN = "The pointing model returned a position outside the screen. Describe the element differently and try again."
-_UNREADABLE = "The pointing model sent an answer that could not be read."
-_EMPTY = "The pointing model sent an empty answer."
+# Sentences for replies we cannot use.
+_NO_POINT = "No position came back from the pointing model. Try wording the element another way."
+_OFF_SCREEN = "The pointing model gave a spot that lies off the screen. Try wording the element another way."
+_UNREADABLE = "The pointing model's reply could not be parsed."
+_EMPTY = "The pointing model's reply had nothing in it."
 
-# Words for problems before or during the request.
-_NO_KEY = ("Screen control is set to UI-TARS, and there is no OpenRouter API key in Beta settings. "
-           "They can paste one there, or switch Screen control to Claude.")
-_TOO_SLOW = "The pointing model took too long to answer. It usually works on a second try."
+# Sentences for trouble before or while asking.
+_NO_KEY = ("UI-TARS is chosen for Screen control, but Beta settings hold no OpenRouter API key. "
+           "Add a key there, or set Screen control back to Claude.")
+_TOO_SLOW = "No reply came from the pointing model in time. A retry normally works."
 
-# Phrases OpenRouter uses in its error bodies.
+# Text fragments seen in OpenRouter error bodies (matched, so kept as OpenRouter writes them).
 _KEY_LIMIT_WORDS = ("key limit exceeded", "limit exceeded for this key", "key spending limit")
 _NO_PROVIDER_WORDS = ("no endpoints found", "data policy", "no allowed providers")
 
+# kind -> sentence, for the refusals explain_status knows.
+_REFUSALS = {
+    "key_limit": ("This OpenRouter key has hit the spending cap placed on it. "
+                  "Lift the cap on openrouter.ai, or switch to a different key."),
+    "invalid_key": ("The OpenRouter key in Beta settings was not accepted (it is wrong, deleted or "
+                    "switched off). A valid OpenRouter key has to go there."),
+    "no_credits": ("The key itself is valid, but its OpenRouter account is out of credits. "
+                   "Top it up on openrouter.ai."),
+    "model_unavailable": ("Under this account's privacy settings, no OpenRouter provider serves the "
+                          "pointing model. Allow it on openrouter.ai in Settings, Privacy."),
+    "forbidden": ("OpenRouter turned the request down (an account guardrail or privacy setting, "
+                  "or a key without permission)."),
+    "rate_limit": ("OpenRouter is throttling this key for the moment. The key is fine; "
+                   "try again in about a minute."),
+    "unavailable": "No answer came from OpenRouter. A retry in a moment normally works.",
+}
+
 
 class AimError(Exception):
-    """A failed aim; ``kind`` is a name the app's issue card knows."""
+    """Aiming failed; ``kind`` is one of the names the app's issue card understands."""
 
     def __init__(self, msg_obj, kind=""):
         super().__init__(msg_obj)
@@ -46,16 +63,16 @@ class AimError(Exception):
 
 
 def prompt_for(description):
+    # The grounding model's own query format; its reply is parsed below.
     return f"Query:{description}\nOutput only the coordinate of one point in your response.\n"
 
 
 def parse_point(text, width, height):
-    """The first two numbers of the answer as a pixel inside the picture."""
+    """Take the reply's first two numbers as x and y, clamped into the picture."""
     nums = _NUMBER.findall(str(text or ""))
     if len(nums) < 2:
         raise AimError(_NO_POINT, "bad_answer")
-    x_val = float(nums[0])
-    y_val = float(nums[1])
+    x_val, y_val = float(nums[0]), float(nums[1])
     if x_val > width * _EDGE_SLACK or y_val > height * _EDGE_SLACK:
         raise AimError(_OFF_SCREEN, "bad_answer")
     return min(round(x_val), width - 1), min(round(y_val), height - 1)
@@ -65,42 +82,35 @@ def _mentions(lowered, phrases):
     return any(phrase in lowered for phrase in phrases)
 
 
-# Checked from top to bottom; the first rule that fits gives the message.
-_STATUS_RULES = (
-    (lambda err_code, lowered_body: _mentions(lowered_body, _KEY_LIMIT_WORDS), "key_limit",
-     "The OpenRouter API key has reached the spending limit set on it. "
-     "Raise the key's limit on openrouter.ai, or use another key."),
-    (lambda err_code, lowered_body: err_code == 401, "invalid_key",
-     "OpenRouter rejected the API key saved in Beta settings (wrong, deleted or disabled). "
-     "A working OpenRouter key is needed there."),
-    (lambda err_code, lowered_body: err_code == 402, "no_credits",
-     "The OpenRouter key is fine, but the OpenRouter account has no credits left. "
-     "Credits are added on openrouter.ai."),
-    (lambda err_code, lowered_body: _mentions(lowered_body, _NO_PROVIDER_WORDS), "model_unavailable",
-     "OpenRouter has no provider for the pointing model with this account's privacy settings. "
-     "It is allowed on openrouter.ai under Settings, Privacy."),
-    (lambda err_code, lowered_body: err_code == 403, "forbidden",
-     "OpenRouter refused the request (a guardrail or privacy setting on the account, "
-     "or the key lacks permission)."),
-    (lambda err_code, lowered_body: err_code == 429, "rate_limit",
-     "OpenRouter is rate-limiting this key right now. Nothing is wrong with the key; "
-     "it works again in a minute."),
-    (lambda err_code, lowered_body: err_code >= 500, "unavailable",
-     "OpenRouter did not answer. It usually works again in a moment."),
-)
+def _refusal_kind(status, lowered_body):
+    """Which refusal this is; order matters (body phrases can beat a bare status)."""
+    if _mentions(lowered_body, _KEY_LIMIT_WORDS):
+        return "key_limit"
+    if status == 401:
+        return "invalid_key"
+    if status == 402:
+        return "no_credits"
+    if _mentions(lowered_body, _NO_PROVIDER_WORDS):
+        return "model_unavailable"
+    if status == 403:
+        return "forbidden"
+    if status == 429:
+        return "rate_limit"
+    if status >= 500:
+        return "unavailable"
+    return ""
 
 
 def explain_status(status, body):
-    """An OpenRouter refusal in words the user can act on."""
-    lowered_body = str(body or "").lower()
-    for rule, kind, message_txt in _STATUS_RULES:
-        if rule(status, lowered_body):
-            return AimError(message_txt, kind)
-    return AimError(f"The pointing model refused the request (HTTP {status}).", "refused")
+    """Turn an OpenRouter refusal into an AimError the user can act on."""
+    kind = _refusal_kind(status, str(body or "").lower())
+    if kind:
+        return AimError(_REFUSALS[kind], kind)
+    return AimError(f"The pointing model turned the request down (HTTP {status}).", "refused")
 
 
 def _reply_text(payload):
-    """The model's words from a chat-completions reply, or raise in plain English."""
+    """Pull the model's words out of a chat-completions body; raise a plain sentence if absent."""
     if not isinstance(payload, dict):
         raise AimError(_EMPTY, "bad_answer")
     err_obj = payload.get("error")
@@ -108,19 +118,17 @@ def _reply_text(payload):
         err_code = err_obj.get("code")
         is_int = isinstance(err_code, int) and not isinstance(err_code, bool)
         raise explain_status(err_code if is_int else 502, str(err_obj.get("message") or ""))
-    reply_content = None
     choice_list = payload.get("choices")
-    if isinstance(choice_list, list) and choice_list and isinstance(choice_list[0], dict):
-        msg_obj = choice_list[0].get("message")
-        if isinstance(msg_obj, dict):
-            reply_content = msg_obj.get("content")
+    first = choice_list[0] if isinstance(choice_list, list) and choice_list else None
+    msg_obj = first.get("message") if isinstance(first, dict) else None
+    reply_content = msg_obj.get("content") if isinstance(msg_obj, dict) else None
     if reply_content is None:
         raise AimError(_EMPTY, "bad_answer")
     return reply_content
 
 
 class Aimer:
-    """Asks the pointing model for a position; one warm connection per conversation."""
+    """Client for the grounding model; keeps one warm connection for the conversation."""
 
     def __init__(self, *, url, key, model, timeout_secs=20.0):
         self._model = model
@@ -144,13 +152,11 @@ class Aimer:
         return cli
 
     def _request_body(self, description, shot):
-        data_url = f"data:{shot.mime};base64,{shot.b64()}"
-        content_parts = [
-            {"type": "image_url", "image_url": {"detail": "high", "url": data_url}},
-            {"type": "text", "text": prompt_for(description)},
-        ]
+        picture = {"type": "image_url",
+                   "image_url": {"detail": "high", "url": f"data:{shot.mime};base64,{shot.b64()}"}}
+        question = {"type": "text", "text": prompt_for(description)}
         return {
-            "messages": [{"content": content_parts, "role": "user"}],
+            "messages": [{"content": [picture, question], "role": "user"}],
             "model": self._model,
             "stream": False,
             "max_tokens": 128,
@@ -166,8 +172,8 @@ class Aimer:
             raise AimError(_TOO_SLOW, "timeout") from exc_timeout
         except httpx.HTTPError as exc_http:
             exc_name = type(exc_http).__name__
-            raise AimError(f"The pointing model could not be reached ({exc_name}). "
-                           "Check the internet connection.", "network") from exc_http
+            raise AimError(f"Could not get through to the pointing model ({exc_name}). "
+                           "The internet connection may be down.", "network") from exc_http
 
     async def locate(self, description, shot):
         if not self._key:
@@ -183,8 +189,8 @@ class Aimer:
         answer_text = _reply_text(payload_obj)
         xy = parse_point(answer_text, shot.width, shot.height)
         ms = round((time.monotonic() - t_start) * 1000)
-        logger.info(f"aim: point {xy} in {ms} ms")
-        logger.debug(f"aim: asked {description!r}, answer {answer_text!r}")
+        logger.info(f"aim: got {xy} after {ms} ms")
+        logger.debug(f"aim: target {description!r}, raw reply {answer_text!r}")
         return xy
 
     async def close(self):

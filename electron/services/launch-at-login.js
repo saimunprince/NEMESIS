@@ -151,7 +151,7 @@ class LaunchAtLogin {
       } catch (err) {
         this._warn('[Startup] (dev) preference was not saved:', err);
       }
-      this._info(`[Startup] (dev) Start with Windows ${onOff(on)} — the registry was not touched.`);
+      this._info(`[Startup] (dev) Start at sign-in ${onOff(on)} — nothing was written to the system.`);
       return { ok: true, state: this.getState() };
     }
 
