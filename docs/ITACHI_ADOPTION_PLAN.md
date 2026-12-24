@@ -1,6 +1,9 @@
 # ITACHI adoption plan
 
 Status: **plan only. Nothing in this document is built.** Written 24 December 2026.
+Updated the same day after a full code audit of both projects: section 11 holds the
+owner's direction, the corrections, where every Jarvis screen goes, the features
+that stay, and the repairs to do first.
 
 The owner's instruction: every interface pattern of ITACHI becomes the pattern of
 Jarvis, and every feature and skill ITACHI has must exist in Jarvis, each done in the
@@ -60,32 +63,32 @@ readers working, which a pure shader screen cannot do.
 
 | ID | ITACHI pattern | Jarvis today | Plan for Jarvis |
 |---|---|---|---|
-| U1 | Nine tones: Ice `#F5FBFF`, Mist, Faint, Cyan accent `#2494FF`, Ink `#75D1FF`, Crimson, Amber `#FFC75C`, Good `#75F5CC`, Black `#030D20`. Green only for a checked result, amber only for a warning. | `--nx-*` tokens in `src/renderer/styles/app.css`, four themes, accent that follows the character and the state. | Keep the Jarvis accent system (it is richer). Add the missing roles (ink, mist, faint, ground) as tokens and apply ITACHI's meaning rules: green means checked, amber means attention, nothing else may use them. |
-| U2 | One value 0..1 turns the whole interface from blue to gold (or red): accent, ink, glass tint, metal, text. | Per-state orb colours; the page accent follows the orb. | One CSS variable `--nx-deep` drives a colour mix on every token, so deep focus changes the whole screen in one move. Gold only. |
-| U3 | Type: Oxanium for display, titles, labels and numbers; Anek for body. Three switchable directions (Futuristic, Cinematic, Optical). Only Devanagari has its own font. | Orbitron display, Inter body, JetBrains Mono; Nirmala UI for Bangla. | Oxanium replaces Orbitron; Anek Latin for body; Anek Bangla for Bangla and Banglish names (rule 4). The three directions become a setting. Sizes and tracking as in section 3.6. |
+| U1 | Nine tones: Ice `#F5FBFF`, Mist, Faint, Cyan accent `#2494FF`, Ink `#75D1FF`, Crimson, Amber `#FFC75C`, Good `#75F5CC`, Black `#030D20`. Green only for a checked result, amber only for a warning. | **Corrected in 11.3.** `--nx-*` tokens in `src/renderer/styles/app.css`, four themes, accent that follows the character and the state. | Keep the Jarvis accent system (it is richer). Add the missing roles (ink, mist, faint, ground) as tokens and apply ITACHI's meaning rules: green means checked, amber means attention, nothing else may use them. |
+| U2 | One value 0..1 turns the whole interface from blue to gold (or red): accent, ink, glass tint, metal, text. | **Corrected in 11.3.** Per-state orb colours; the page accent follows the orb. | One CSS variable `--nx-deep` drives a colour mix on every token, so deep focus changes the whole screen in one move. Gold only. |
+| U3 | Type: Oxanium for display, titles, labels and numbers; Anek for body. Three switchable directions (Futuristic, Cinematic, Optical). Only Devanagari has its own font. | **Corrected in 11.3.** Orbitron display, Inter body, JetBrains Mono; Nirmala UI for Bangla. | Oxanium replaces Orbitron; Anek Latin for body; Anek Bangla for Bangla and Banglish names (rule 4). The three directions become a setting. Sizes and tracking as in section 3.6. |
 | U4 | Depth space: camera 1900 px away, things float 14 to 70 px in front of their glass, the nearest thing moves most with the pointer. | Flat page; depth only inside the orb canvas. | A `Depth` wrapper component sets the perspective once; children take a `z` and a parallax weight. |
 | U5 | Glass sheet: cut 45 degree corners (four on tall sheets, one on small ones), darker at the top, denser on the side it grew from, soft inner edge light, brighter near corners, faint dot grid, hot leading edge while it grows. | Rounded translucent cards with a line border. | One `Glass` component (clip-path corners, gradient fill, edge light as a masked glow, no drawn box). All cards, chips, buttons and bars use it. |
 | U6 | Glass gets denser by itself over a bright or busy desktop (it samples four thin strips round each panel). | None. | Stage 1: not needed inside the window. Stage 2 (over the desktop): sample the screen through the existing screenshot path at low rate; honour private windows. |
 | U7 | Line, arc, glow, disc, tick-band primitives with additive glow; bloom above 0.72 brightness. | Bloom only in the orb canvas. | A small SVG kit (`Line`, `Arc`, `Ticks`, `Glow`) with CSS filter glow; the orb keeps its own bloom. |
-| U8 | Motion kit: one spring with named speeds (panel 13, hover 11, glass 5, drag 14, cockpit 7, caption 9, meters 5), smootherstep, quartic ease-out, `Seat` (accelerate and stop dead), `Knock` (26 Hz ring for 0.5 s). | CSS transitions and a few hand springs. | `src/renderer/services/motion.ts` with exactly these functions and constants; every animated part uses it, so the whole app moves the same way. |
+| U8 | Motion kit: one spring with named speeds (panel 13, hover 11, glass 5, drag 14, cockpit 7, caption 9, meters 5), smootherstep, quartic ease-out, `Seat` (accelerate and stop dead), `Knock` (26 Hz ring for 0.5 s). | **Corrected in 11.3.** CSS transitions and a few hand springs. | `src/renderer/services/motion.ts` with exactly these functions and constants; every animated part uses it, so the whole app moves the same way. |
 | U9 | Picture follows sound: animation time is read from the samples actually played; one cue file is shared by sound and picture. | Sound and animation are separate. | A `cues.json` plus a sound clock in the audio service; panel, boot and deep-focus timing read it, with a wall-clock fallback when muted. |
-| U10 | Nothing draws when nothing moves; the caret does not blink; a click or hotkey that waited more than a second is dropped; a watchdog logs a silent thread. | Orb draws every frame by owner rule; frame rates lowered when unfocused. | Keep the orb moving. Everything else (frame, dial, holograms) stops redrawing when still. Add the late-click rule and a renderer watchdog line in the log. |
-| U11 | Layout in fixed pixels for a 1920 by 1080 screen; only the primary monitor. | Responsive window. | Do it better: every measure is a fraction of the stage size with a minimum, so it holds from 1280 wide to 4K and on a small laptop the side columns fold into the dock. |
+| U10 | Nothing draws when nothing moves; the caret does not blink; a click or hotkey that waited more than a second is dropped; a watchdog logs a silent thread. | **Corrected in 11.3.** Orb draws every frame by owner rule; frame rates lowered when unfocused. | Keep the orb moving. Everything else (frame, dial, holograms) stops redrawing when still. Add the late-click rule and a renderer watchdog line in the log. |
+| U11 | Layout in fixed pixels for a 1920 by 1080 screen; only the primary monitor. | **Corrected in 11.3.** Responsive window. | Do it better: every measure is a fraction of the stage size with a minimum, so it holds from 1280 wide to 4K and on a small laptop the side columns fold into the dock. |
 
 ### 3.2 The cockpit (the new home screen)
 
 | ID | ITACHI pattern | Jarvis today | Plan for Jarvis |
 |---|---|---|---|
 | U12 | Machined dark frame round the whole screen: 21 px top bar, cut corners, 32 px bottom bar, two ribs with a groove, lamps and dashes along it, a hairline 9 px inside, scales and level lines in the open space, connector lines from centre to the columns. | Top bar with page icons; plain background. | An SVG frame layer behind the content, drawn from the stage size. Lamps use the accent. The frame halves slide in from outside on open. |
-| U13 | Crown and clock: name on a trapezoid plate with two light lines, a 300 by 92 glass with the time (42 px) and "Monday, 21 December" under it, side brackets. | Clock is a small reading in the HUD ring. | Top centre block with the assistant's name (the customer's chosen name, never a fixed one), time and date in the user's language and calendar. |
-| U14 | Two status chips beside the clock: microphone state on the left; battery or core state on the right. Real state only. | A row of small status words (mic live, screen not read, cloud, mute, guest, awareness). | Left chip: microphone. Right chip: the most important one of battery, engine, cloud. The other states move into the Voice and Accounts panels so the top stays quiet. Each chip is a button that opens its panel. |
-| U15 | Dial round the eye that is a real clock: 144 fine ticks, 12 hour ticks, 60 minute ticks, an arc for minutes passed, hour and minute markers, two slow counter-turning arc sets, four cardinal ticks with dots, four corner brackets. | HUD ring with CPU, memory, storage words round the orb. | The dial replaces the readings ring (the owner already chose "no readings ring"). Readings move to the System panel. The dial leans with the pointer and scales with the orb. |
-| U16 | Left column: System status, Processor cores, Voice assistant. Right column: Today, Storage, Accounts. Panels tilt toward the centre (about 16 degrees) and by height. A panel that does not fit goes to the other column or is closed, never overlapped. | Chat drawer on the right; panels page. | Same two columns as home content. The chat drawer becomes a reading panel (U31) that opens on demand, as the owner chose. Extra Jarvis panels (People, Awareness, Routines, Smart home) can be placed by the user. |
-| U17 | Bottom dock: nine round buttons on one glass (Talk, Type, Today, System, Storage, Accounts, Deep focus, Controls, Close), each lit only when really on; hover lifts the cell and sweeps an arc; cells appear one after another. | Command bar with input, mic, camera, lane switch; page icons in the top bar. | The dock becomes the main navigation: Talk, Type, Today, System, Memory, Accounts, Deep focus, Pages, Controls. "Pages" opens the list of all Jarvis pages (notes, tasks, routines, skills, people and so on). The top page icons go away. |
-| U18 | Dark visor: a radial veil that darkens the desktop (58 % centre to 95 % rim); without it only the four edges are shaded. | Solid black background or wallpaper mode. | Inside the window: the veil sits over the chosen background or the starfield. Over the desktop (stage 2): same veil, with a switch. |
+| U13 | Crown and clock: name on a trapezoid plate with two light lines, a 300 by 92 glass with the time (42 px) and "Monday, 21 December" under it, side brackets. | **Corrected in 11.3.** Clock is a small reading in the HUD ring. | Top centre block with the assistant's name (the customer's chosen name, never a fixed one), time and date in the user's language and calendar. |
+| U14 | Two status chips beside the clock: microphone state on the left; battery or core state on the right. Real state only. | **Corrected in 11.3.** A row of small status words (mic live, screen not read, cloud, mute, guest, awareness). | Left chip: microphone. Right chip: the most important one of battery, engine, cloud. The other states move into the Voice and Accounts panels so the top stays quiet. Each chip is a button that opens its panel. |
+| U15 | Dial round the eye that is a real clock: 144 fine ticks, 12 hour ticks, 60 minute ticks, an arc for minutes passed, hour and minute markers, two slow counter-turning arc sets, four cardinal ticks with dots, four corner brackets. | **Corrected in 11.3.** HUD ring with CPU, memory, storage words round the orb. | The dial replaces the readings ring (the owner already chose "no readings ring"). Readings move to the System panel. The dial leans with the pointer and scales with the orb. |
+| U16 | Left column: System status, Processor cores, Voice assistant. Right column: Today, Storage, Accounts. Panels tilt toward the centre (about 16 degrees) and by height. A panel that does not fit goes to the other column or is closed, never overlapped. | **Corrected in 11.3.** Chat drawer on the right; panels page. | Same two columns as home content. The chat drawer becomes a reading panel (U31) that opens on demand, as the owner chose. Extra Jarvis panels (People, Awareness, Routines, Smart home) can be placed by the user. |
+| U17 | Bottom dock: nine round buttons on one glass (Talk, Type, Today, System, Storage, Accounts, Deep focus, Controls, Close), each lit only when really on; hover lifts the cell and sweeps an arc; cells appear one after another. | **Corrected in 11.3.** Command bar with input, mic, camera, lane switch; page icons in the top bar. | The dock becomes the main navigation: Talk, Type, Today, System, Memory, Accounts, Deep focus, Pages, Controls. "Pages" opens the list of all Jarvis pages (notes, tasks, routines, skills, people and so on). The top page icons go away. |
+| U18 | Dark visor: a radial veil that darkens the desktop (58 % centre to 95 % rim); without it only the four edges are shaded. | **Corrected in 11.3.** Solid black background or wallpaper mode. | Inside the window: the veil sits over the chosen background or the starfield. Over the desktop (stage 2): same veil, with a switch. |
 | U19 | Opening: all loose panels close except an approval, the "activate" sound plays, dock first, then the panels in a fixed order. Closing dismisses all with one sound. A second launch of the app opens the cockpit instead of a second copy. | App opens on home; single instance exists. | Same choreography on app start and on the cockpit hotkey. |
 | U20 | Parallax: frame, lines, clock, dock, panels and the reading panel each move a different small amount against the pointer. Off in reduced motion. | None. | Same weights through the `Depth` wrapper. |
-| U21 | The centre makes room: when a reading panel opens, the eye shrinks and steps aside; with very little room it goes small to the bottom. Only one reading panel at a time. | Orb stays; drawer covers part of it. | Same rule for the Jarvis orb, using its existing compact size. |
+| U21 | The centre makes room: when a reading panel opens, the eye shrinks and steps aside; with very little room it goes small to the bottom. Only one reading panel at a time. | **Corrected in 11.3.** Orb stays; drawer covers part of it. | Same rule for the Jarvis orb, using its existing compact size. |
 
 ### 3.3 Panel base
 
@@ -97,9 +100,9 @@ readers working, which a pure shader screen cannot do.
 | U25 | Header: title, a line drawn left to right with a bright start, an optional note or an amber "Demo data" tag. | Card titles. | Same; "Demo data" and "Preview" are mandatory wherever content is not real. |
 | U26 | Text arrives by a left-to-right wipe, rising slightly, with a glint on the leading edge. | Plain. | CSS mask wipe; off in reduced motion; never used for long body text a screen reader is reading. |
 | U27 | Hover turns a tilted panel flat to face you, thickens the glass, brightens the close mark. | Hover highlights. | Same. |
-| U28 | Drag anywhere that is not a control; the panel comes nearer, positions are saved separately for the cockpit and the free layout; other panels flow around a moved one. | Windows inside the app are fixed. | Same, saved per user profile through the existing window-state service. |
+| U28 | Drag anywhere that is not a control; the panel comes nearer, positions are saved separately for the cockpit and the free layout; other panels flow around a moved one. | **Corrected in 11.3.** Windows inside the app are fixed. | Same, saved per user profile through the existing window-state service. |
 | U29 | Buttons: small glass, three fills (idle, hover, on), rise 8 px on arrival, press sinks; optional coloured underline. | Many button styles. | One `GlassButton`; the old styles are retired page by page. |
-| U30 | Closing: contents fade 0.16 s, glass retracts 0.24 s, the panel drifts back toward the centre and is gone at 0.34 s. Auto-close times: answer `max(14, given) + length/14` s, knowledge +10 s, finished task 6 s, failed 14 s; never while hovered, held or moved. | Cards stay until closed. | Same rules, with a pin so a user can keep any panel. |
+| U30 | Closing: contents fade 0.16 s, glass retracts 0.24 s, the panel drifts back toward the centre and is gone at 0.34 s. Auto-close times: answer `max(14, given) + length/14` s, knowledge +10 s, finished task 6 s, failed 14 s; never while hovered, held or moved. | **Corrected in 11.3.** Cards stay until closed. | Same rules, with a pin so a user can keep any panel. |
 
 ### 3.4 Panel kinds
 
@@ -108,15 +111,15 @@ readers working, which a pure shader screen cannot do.
 | U31 | **Answer**: title, body up to 24 lines, source line. | Chat drawer and answer cards (`features/cards`). | Answers shown as an Answer panel; the full conversation stays one click away in the chat reading panel. |
 | U32 | **Approval**: question, detail, Approve and Decline, "or say yes or no". Survives everything. | `features/approval/ApprovalBanner.tsx`. | The banner becomes this panel; adds the approve and decline hotkeys (U58) and the rule that voice cannot approve what cannot be undone (F-G6). |
 | U33 | **Steps**: "Working on it", "Done", "Stopped at a problem", "Stopped"; rows with done dot, spinning arc for the current one, amber ring for a halt, hollow ring for waiting; ticks as it advances. | Task and agent progress in several places. | One Steps panel fed by the engine's task events and the desktop agent. |
-| U34 | **Today**: a true-scale hour rail with a "now" mark, bars for each item, leader lines to time, title and note; the first item large. | Tasks, reminders and calendar are separate pages. | New Today panel fed by tasks, reminders, calendar and routines (needs the planner, F-P1). |
-| U35 | **Knowledge**: a picture standing in front of the glass with corner brackets, name large, one line, up to five facts, source and photo credit. Also used for weather. | Answer cards with pictures; `quick-actions.js` uses Wikipedia. | New Knowledge panel; picture licence and credit rules from F-K2. |
-| U36 | **Explainer**: 820 wide, up to four pictures, tabs, cards two abreast, the card being spoken lights up and comes forward, a pointer moves from card to card. | `features/tour/Tour.tsx` (app tour), walkthrough for screen steps. | New Explainer panel plus the spoken tour (F-K3). |
-| U37 | **Research**: source cards at different depths joined by lines to the finding card; a source that does not agree gets a dashed line and a cross; "2 of 3 sources agree". The eye goes small at the bottom. | `jarvis_voice/research.py` with sources; shown as text. | New Research panel on top of the existing research tool plus the verifier pass (F-R2). |
-| U38 | **System status**: four rows with a 34-cell meter each, network down and up. | HUD readings; `system-metrics.js`, `hardware-monitor.js`. | Panel fed by the existing services; works on all three systems. |
+| U34 | **Today**: a true-scale hour rail with a "now" mark, bars for each item, leader lines to time, title and note; the first item large. | **Corrected in 11.3.** Tasks, reminders and calendar are separate pages. | New Today panel fed by tasks, reminders, calendar and routines (needs the planner, F-P1). |
+| U35 | **Knowledge**: a picture standing in front of the glass with corner brackets, name large, one line, up to five facts, source and photo credit. Also used for weather. | **Corrected in 11.3.** Answer cards with pictures; `quick-actions.js` uses Wikipedia. | New Knowledge panel; picture licence and credit rules from F-K2. |
+| U36 | **Explainer**: 820 wide, up to four pictures, tabs, cards two abreast, the card being spoken lights up and comes forward, a pointer moves from card to card. | **Corrected in 11.3.** `features/tour/Tour.tsx` (app tour), walkthrough for screen steps. | New Explainer panel plus the spoken tour (F-K3). |
+| U37 | **Research**: source cards at different depths joined by lines to the finding card; a source that does not agree gets a dashed line and a cross; "2 of 3 sources agree". The eye goes small at the bottom. | **Corrected in 11.3.** `jarvis_voice/research.py` with sources; shown as text. | New Research panel on top of the existing research tool plus the verifier pass (F-R2). |
+| U38 | **System status**: four rows with a 34-cell meter each, network down and up. | **Corrected in 11.3.** HUD readings; `system-metrics.js`, `hardware-monitor.js`. | Panel fed by the existing services; works on all three systems. |
 | U39 | **Processor cores**: a 3D field of bars, one column per core, depth is the last 15 samples, standing on a grid floor, swaying slowly. | None. | Small Three.js or CSS 3D field; per-core load added to `system-metrics.js`. |
 | U40 | **Storage**: up to eight glass columns filled to the used share, amber above 93 %. | Storage is one number. | Panel fed by a new drive list in the platform layer. |
-| U41 | **Voice assistant**: mic ring, 56 mirrored level bars from the real level history, state word, hint line. | Waveform in the command bar. | Panel shows state, level, the engine in use and the reason for any fallback. |
-| U42 | **Accounts**: two columns of rings, green when connected, "N of M connected". | Connectors page. | Panel fed by the connectors service; the state is whatever the last real request proved. |
+| U41 | **Voice assistant**: mic ring, 56 mirrored level bars from the real level history, state word, hint line. | **Corrected in 11.3.** Waveform in the command bar. | Panel shows state, level, the engine in use and the reason for any fallback. |
+| U42 | **Accounts**: two columns of rings, green when connected, "N of M connected". | **Corrected in 11.3.** Connectors page. | Panel fed by the connectors service; the state is whatever the last real request proved. |
 | U43 | **Instrument**: three concentric gauges (processor, graphics, memory) with the GPU temperature in the middle. | None. | Optional compact form of U38 for the free layout. |
 | U44 | **Controls**: show a window, preview its states, typography A/B/C, sounds, voice and motion switches. | Settings page. | A Controls panel for the look only (motion, visor, sounds, type, orb look); everything else stays in Settings. |
 
@@ -124,20 +127,20 @@ readers working, which a pure shader screen cannot do.
 
 | ID | ITACHI pattern | Jarvis today | Plan for Jarvis |
 |---|---|---|---|
-| U45 | Captions on glass strips: the user's words on one side of the eye, the assistant's on the other; under the dial in the cockpit; cut at a word with a leading ellipsis; the assistant's text reveals over 0.5 s. | Three-line subtitle under the orb. | Two strips as in ITACHI, lengths 190 and 260 characters, never over a panel. |
-| U46 | Type bar: 640 wide glass, an accent line that grows from the centre, a still caret, placeholder "Type what you need. Enter sends it, Esc closes.", history of 30 in memory only, paste turns line breaks into spaces, opening it warms the model. | Command bar always visible. | The command bar becomes this bar, opened from the dock or the hotkey; the "warm" signal goes to the engine on open. Attach, camera and lane switch move into a small row that appears with the bar. |
-| U47 | The assistant's own pointer: a small dart with a pulsing ring, a press ripple, scroll chevrons, corner brackets closing round what it works on with a label, a scan line for "looking"; it bends its path and lingers 1.8 s. | `computer-overlay.js`, `overlay-marks.js`, pointer preview setting. | Restyle the existing overlay to this language; keep the Jarvis marks that ITACHI lacks. |
-| U48 | Resting form: a 41-bar line at the top edge of the screen with a mood for idle, listening, thinking, speaking, attention, paused; a mic dot shown exactly while the mic stream is open. | Floating presence orb. | A second presence style, "line", in the presence settings. |
+| U45 | Captions on glass strips: the user's words on one side of the eye, the assistant's on the other; under the dial in the cockpit; cut at a word with a leading ellipsis; the assistant's text reveals over 0.5 s. | **Corrected in 11.3.** Three-line subtitle under the orb. | Two strips as in ITACHI, lengths 190 and 260 characters, never over a panel. |
+| U46 | Type bar: 640 wide glass, an accent line that grows from the centre, a still caret, placeholder "Type what you need. Enter sends it, Esc closes.", history of 30 in memory only, paste turns line breaks into spaces, opening it warms the model. | **Corrected in 11.3.** Command bar always visible. | The command bar becomes this bar, opened from the dock or the hotkey; the "warm" signal goes to the engine on open. Attach, camera and lane switch move into a small row that appears with the bar. |
+| U47 | The assistant's own pointer: a small dart with a pulsing ring, a press ripple, scroll chevrons, corner brackets closing round what it works on with a label, a scan line for "looking"; it bends its path and lingers 1.8 s. | **Corrected in 11.3.** `computer-overlay.js`, `overlay-marks.js`, pointer preview setting. | Restyle the existing overlay to this language; keep the Jarvis marks that ITACHI lacks. |
+| U48 | Resting form: a 41-bar line at the top edge of the screen with a mood for idle, listening, thinking, speaking, attention, paused; a mic dot shown exactly while the mic stream is open. | **Corrected in 11.3.** Floating presence orb. | A second presence style, "line", in the presence settings. |
 | U49 | Full-screen briefing: headline, clock, an hour rule with ticks and work marks, agenda columns. | Morning brief is spoken and written as text. | A briefing scene shown once a day (F-P4). |
 | U50 | Eye states: pupil size and ring behaviour per state (idle, listening, thinking, speaking); a voice ring of 96 bars; two running lights while thinking. | Holo orb and aura orb with their own states. | The Jarvis orbs stay as they are. A third look, "lens" (the MIT blue eye, written fresh for Three.js), is offered in the orb looks. The voice ring is added round every look. |
 | U51 | Deep focus: the eye grows, the screen turns gold, a twelve-line pattern assembles in three beats, spins up and locks with a flash and a ring; going back takes 0.9 s. | Thinking state only. | "Deep focus" mode with the gold shift (U2) and the golden pattern over the orb; tied to the deep-thinking path (F-C7). |
-| U52 | Start-up: parts seat one by one with knocks, ignition, the eye travels to its place, the cockpit opens; 2.9 s, skippable, once per launch; scenes that arrive meanwhile are queued. | Simple fade (owner's choice on 19 December). | Owner decision D1: keep the fade, or a short assembly (under 2 s) of the frame and dial round the orb. |
+| U52 | Start-up: parts seat one by one with knocks, ignition, the eye travels to its place, the cockpit opens; 2.9 s, skippable, once per launch; scenes that arrive meanwhile are queued. | **Corrected in 11.3.** Simple fade (owner's choice on 19 December). | Owner decision D1: keep the fade, or a short assembly (under 2 s) of the frame and dial round the orb. |
 | U53 | Shutdown: the eye shrinks to a point, a closing sound, exit after 1.9 s. | Window closes. | Short close sequence, skipped when muted or in reduced motion. |
-| U54 | Sounds: 18 in the new set (activate, advanced, cursor, dismiss, done, lattice, listen, panel, relax, research, reveal, shift, shutdown, startup, task, tick, wake, warning) and 15 in the old; all synthesised; peak under -6 dB; short ones shift pitch by up to 2.4 % each play; "done" only for a checked result; nothing plays while hidden or in a quiet mode. | A few tones and the call sounds. | A generated Jarvis sound set with the same events, built by a script in `tools/`, one set per character voice; the same rules for when each may play. |
-| U55 | Less motion: follows the system setting, can be forced; every animation has a still path; start-up and deep-focus sounds are not played. | `prefers-reduced-motion` honoured in several places. | One switch read by the motion kit, so no part can forget it. |
+| U54 | Sounds: 18 in the new set (activate, advanced, cursor, dismiss, done, lattice, listen, panel, relax, research, reveal, shift, shutdown, startup, task, tick, wake, warning) and 15 in the old; all synthesised; peak under -6 dB; short ones shift pitch by up to 2.4 % each play; "done" only for a checked result; nothing plays while hidden or in a quiet mode. | **Corrected in 11.3.** A few tones and the call sounds. | A generated Jarvis sound set with the same events, built by a script in `tools/`, one set per character voice; the same rules for when each may play. |
+| U55 | Less motion: follows the system setting, can be forced; every animation has a still path; start-up and deep-focus sounds are not played. | **Corrected in 11.3.** `prefers-reduced-motion` honoured in several places. | One switch read by the motion kit, so no part can forget it. |
 | U56 | "Preview" tag under the dial and "Preview, not real sound" whenever a shown state is a demonstration. | None. | Same, mandatory. |
 | U57 | Settings window: a flat near-black page, text navigation on the left (Start, You, AI, Offline, Voice, Connections, Permissions, Memory, Day, Behaviour, History, Usage, About), rows split by hairlines, links on the right, underline-only inputs. | Settings with many grouped sections. | Regroup the existing Jarvis settings under these thirteen headings plus People, Skills and Devices; restyle rows and inputs; no setting is removed. |
-| U58 | Hotkeys: talk, type (with a fallback when taken and the on-screen hint changing to match), cockpit, dismiss and stop speaking, approve, decline, controls, emergency stop until "resume". | Area select, cursor ask, emergency stop, push to talk, gesture stop. | Add cockpit, type, dismiss, approve and decline through the existing `HotkeySlot`; show a conflict in Settings; all rebindable. |
+| U58 | Hotkeys: talk, type (with a fallback when taken and the on-screen hint changing to match), cockpit, dismiss and stop speaking, approve, decline, controls, emergency stop until "resume". | **Corrected in 11.3.** Area select, cursor ask, emergency stop, push to talk, gesture stop. | Add cockpit, type, dismiss, approve and decline through the existing `HotkeySlot`; show a conflict in Settings; all rebindable. |
 | U59 | Old shell scenes (Mission, Knowledge, Note) and the Aperture iris with wake, open, deepen and close timings. | Not applicable. | Only the timing ideas are used (wake cue table); the look is superseded by the cockpit. |
 | U60 | Honest empty and failure texts: "The core didn't start, so nothing here is live.", "The core hasn't reported yet.", "My core isn't running, so I can't do that yet." | Various. | A pass over all Jarvis empty and error states in this voice, in English and Bangla. |
 
@@ -158,48 +161,48 @@ names what exists. "None" means new work.
 
 | ID | ITACHI feature | Jarvis today | Plan for Jarvis, and how it is better |
 |---|---|---|---|
-| C1 | About 70 commands answered with no model in under 50 ms (time, volume, media, windows, files, reminders, tasks, panels, power, screenshot, weather, keys, scroll and more), each in English, Hindi and Hinglish. | Partly: `jarvis_voice/command_rules.json`, `rules_table.py`, interface command matcher. | Bring the rule table up to ITACHI's full list. Add Bangla and Banglish to every rule (ITACHI has none), keep Hindi and Hinglish. |
+| C1 | About 70 commands answered with no model in under 50 ms (time, volume, media, windows, files, reminders, tasks, panels, power, screenshot, weather, keys, scroll and more), each in English, Hindi and Hinglish. | **Corrected in 11.3.** Partly: `jarvis_voice/command_rules.json`, `rules_table.py`, interface command matcher. | Bring the rule table up to ITACHI's full list. Add Bangla and Banglish to every rule (ITACHI has none), keep Hindi and Hinglish. |
 | C2 | Several commands in one sentence run as a step list; split only when every part is clearly a command; first failure stops and says how many were left; "continue" does the rest. | None for the fast path. | New splitter in the engine feeding the Steps panel (U33). |
-| C3 | Correction words ("no, I mean", "actually", "wait") redo the last command with the fix. | None. | Same, with Bangla forms ("na, mane"). |
+| C3 | Correction words ("no, I mean", "actually", "wait") redo the last command with the fix. | **Corrected in 11.3.** None. | Same, with Bangla forms ("na, mane"). |
 | C4 | Language detected per sentence; the reply mirrors it. | Has: language settings and Bangla replies. | Add per-sentence switching inside one conversation. |
 | C5 | A reply that claims an action when no tool ran is caught, the model is made to call a tool or a "none fits" tool, and if it still claims, the text is replaced by an honest sentence. A failed tool that the reply hides is added to the reply. | Has: `honesty.py`, `promises.py`, `verify_done.py`. | Add the "none fits" tool on the forced retry and the same check on the live voice path. |
-| C6 | Tool calls printed as text are detected, retried twice and stripped; the same call a third time is refused; at most 10 tool steps; tool results cut to 7,000 characters. | Has: `pseudo_calls.py`. | Add the third-repeat refusal and confirm the step and size caps. |
-| C7 | A "needs depth" test (thinking words, length) sends hard questions to a deep path with more tokens and reasoning; deep focus mode forces it. | Has: `agent_effort.py`, `retry_effort.py`. | Tie it to the deep focus look (U51) and add the Bangla thinking words. |
+| C6 | Tool calls printed as text are detected, retried twice and stripped; the same call a third time is refused; at most 10 tool steps; tool results cut to 7,000 characters. | **Corrected in 11.3.** Has: `pseudo_calls.py`. | Add the third-repeat refusal and confirm the step and size caps. |
+| C7 | A "needs depth" test (thinking words, length) sends hard questions to a deep path with more tokens and reasoning; deep focus mode forces it. | **Corrected in 11.3.** Has: `agent_effort.py`, `retry_effort.py`. | Tie it to the deep focus look (U51) and add the Bangla thinking words. |
 | C8 | Falling back to another model happens only before anything was done, so nothing runs twice. | Has: `brain_ladder.py`. | No change. |
-| C9 | Work that touched private things (screen, mail, chats, memory, plan) may only be thought about by a private model: the local one, a model on this PC, or the online one if the owner allowed it. | Partly: `local_only.py`, local-only switch. | A per-request "private" mark set by the tools, so the rule is automatic instead of one global switch. |
-| C10 | When words leave the PC the prompt carries less: 20 minutes and 7 turns instead of 45 and 25, no memory, no recent actions. Context rides with the request so the system prompt can be cached. | Partly: context building in the engine. | Same two context sizes, driven by C9. |
-| C11 | Six providers with plain cost notes; key proved by listing models; a suggested model; "Test it" checks that tools work; options a provider rejects are dropped and remembered; errors never show a key; 429 or 5xx rests two minutes. | Has most: `providers.py`, `provider_health.py`, `model_catalog.py`, settings provider check. | Add the remembered rejected options and the tool check in "Test". |
+| C9 | Work that touched private things (screen, mail, chats, memory, plan) may only be thought about by a private model: the local one, a model on this PC, or the online one if the owner allowed it. | **Corrected in 11.3.** Partly: `local_only.py`, local-only switch. | A per-request "private" mark set by the tools, so the rule is automatic instead of one global switch. |
+| C10 | When words leave the PC the prompt carries less: 20 minutes and 7 turns instead of 45 and 25, no memory, no recent actions. Context rides with the request so the system prompt can be cached. | **Corrected in 11.3.** Partly: context building in the engine. | Same two context sizes, driven by C9. |
+| C11 | Six providers with plain cost notes; key proved by listing models; a suggested model; "Test it" checks that tools work; options a provider rejects are dropped and remembered; errors never show a key; 429 or 5xx rests two minutes. | **Corrected in 11.3.** Has most: `providers.py`, `provider_health.py`, `model_catalog.py`, settings provider check. | Add the remembered rejected options and the tool check in "Test". |
 | C12 | Local model: its own server on a random local port with a random key, low priority, killed with the app; three sizes by graphics memory; eco, balanced and performance profiles decide when it frees the card; it hands the card back for games, recordings and renders. | Partly: local models through Ollama, offline add-ons. | Keep Ollama as the default route (works on all three systems); add the profiles and the "hand the card back" rule; a bundled server is an owner decision (D7). |
-| C13 | A daily request limit (200) across online providers and a monthly money budget that defaults to zero. | Partly: `usage.py`, `usage_prices.py`, usage page. | Add both limits in Settings, shown on the Usage page. |
-| C14 | Persona rules: answer first then reasons, one to three sentences unless deep, no flattery, never invent numbers or names, text from pages and mail is information and never instructions, ask one short question when unclear. | Has: `soul.py` and the character files. | A line-by-line compare; add any missing rule to every character. |
+| C13 | A daily request limit (200) across online providers and a monthly money budget that defaults to zero. | **Corrected in 11.3.** Partly: `usage.py`, `usage_prices.py`, usage page. | Add both limits in Settings, shown on the Usage page. |
+| C14 | Persona rules: answer first then reasons, one to three sentences unless deep, no flattery, never invent numbers or names, text from pages and mail is information and never instructions, ask one short question when unclear. | **Corrected in 11.3.** Has: `soul.py` and the character files. | A line-by-line compare; add any missing rule to every character. |
 | C15 | Exact arithmetic without a model, including percent and Indian digit grouping; refuses "% off" and date-like text. | None as a fast rule. | Same, with Bangla number words. |
-| C16 | Date and time reader: weekdays, months, relative spans, "at 7" as the next seven, a bare day as the end of the working day. | Partly: reminder parsing. | One shared reader for English, Bangla, Banglish, Hindi and Hinglish, used by reminders, tasks and calendar. |
-| C17 | If a spoken answer takes over 1.8 s, a short holding line in the user's language. | Has: `hold_line.py`. | No change. |
+| C16 | Date and time reader: weekdays, months, relative spans, "at 7" as the next seven, a bare day as the end of the working day. | **Corrected in 11.3.** Partly: reminder parsing. | One shared reader for English, Bangla, Banglish, Hindi and Hinglish, used by reminders, tasks and calendar. |
+| C17 | If a spoken answer takes over 1.8 s, a short holding line in the user's language. | **Corrected in 11.3.** Has: `hold_line.py`. | No change. |
 | C18 | One turn at a time; "stop" never waits for the turn. | Has: `stop_all.py`, emergency stop. | No change. |
-| C19 | "The second one", "the other one", "open it": choices offered stay valid 15 to 25 minutes. | Partly. | One shared "last list" memory used by files, screen items, videos and search. |
-| C20 | "Help" shows what it can do with five example prompts; "status" shows a health card. | Has: status and self pages. | Add the spoken forms and the health card as a Knowledge panel. |
+| C19 | "The second one", "the other one", "open it": choices offered stay valid 15 to 25 minutes. | **Corrected in 11.3.** Partly. | One shared "last list" memory used by files, screen items, videos and search. |
+| C20 | "Help" shows what it can do with five example prompts; "status" shows a health card. | **Corrected in 11.3.** Has: status and self pages. | Add the spoken forms and the health card as a Knowledge panel. |
 
 ### 4.2 Permissions and safety
 
 | ID | ITACHI feature | Jarvis today | Plan for Jarvis, and how it is better |
 |---|---|---|---|
-| G1 | One table of capabilities in four classes: read, can be undone, has consequences, cannot be undone. | Partly: `electron/services/safety/rules.js` (in log mode), `engine-policy.js`, `command-policy.js`, `agent_gate.py`, `approval.py`. | Finish the single table and put every Jarvis tool in one of the four classes. This is the base for everything else in this section. |
+| G1 | One table of capabilities in four classes: read, can be undone, has consequences, cannot be undone. | **Corrected in 11.3.** Partly: `electron/services/safety/rules.js` (in log mode), `engine-policy.js`, `command-policy.js`, `agent_gate.py`, `approval.py`. | Finish the single table and put every Jarvis tool in one of the four classes. This is the base for everything else in this section. |
 | G2 | Sixteen rules in a fixed order, with who asked (owner, system, model, outside) as an input. | Partly, spread over several files. | The same ordered rules in the one table, with tests for each rule. |
-| G3 | The owner's own words pre-approve an ordinary press: decided by code, never by the model; words from the last 45 seconds; nothing from outside read in this request; fewer than 15 presses. | Partly: `risky_click.py`, approval gestures. | Same four conditions. |
-| G4 | An approval belongs to the exact arguments, works once, lasts 10 minutes, identical requests are merged, and it does not survive a restart. | Partly: `approval-requests.js` ids and timeouts. | Add the argument hash and the one-use rule. |
-| G5 | Standing permissions per capability: usual, always, never; by app or site; with an end time; "always" is impossible for what cannot be undone. | Partly: blocked commands, skill permissions. | A Permissions page built on G1. |
-| G6 | A spoken "yes" cannot approve what cannot be undone; that needs the screen or the hotkey. | None. | Same. Jarvis can also require the recognised owner's voice or face, which ITACHI cannot. |
-| G7 | Three modes: observer, balanced, autonomous. | Partly: safety modes. | Map the Jarvis modes onto these three names. |
-| G8 | Emergency stop cancels waiting approvals, lets reading continue, and only the owner's "resume" ends it. | Has: `emergency-stop.js`, `stop_all.py`. | Add the cancel of waiting approvals. |
-| G9 | Action history as a chain of hashes that the database refuses to change, with a check that reports the first broken entry. | Has for the security log (`security-log.js`). | Extend the chain to every action, and show "history intact" on the History page. |
-| G10 | After outside text is read: the request is marked, built-up web addresses cannot be read and need approval to open, only addresses given word for word pass. | Has: `taint.py`, `injection-scan.js`, `url-guard.js`. | Add the "word for word address" rule. |
-| G11 | By design ITACHI cannot send mail, spend, publish, delete or run shell commands. | Jarvis can run commands and change files, behind policy and approval. | Keep the Jarvis abilities; place each in the "cannot be undone" class so it always asks. A stricter "ITACHI-like" profile is one switch. |
-| G12 | Never touches password managers, security prompts, anti-cheat, the lock screen or elevated windows; refuses password fields; cannot press its own approval keys. | Partly: `hands.py`, `risky_click.py`. | Add the protected-app list (with Linux and macOS names) and the own-hotkey refusal. |
-| G13 | Stops the moment the owner touches mouse or keyboard. | Has: `input_watch.py`. | No change. |
-| G14 | Web reader refuses private network addresses after name lookup; account calls never follow redirects. | Has: `safe-fetch.js`, `safe_fetch.py`. | Confirm the no-redirect rule on account calls. |
+| G3 | The owner's own words pre-approve an ordinary press: decided by code, never by the model; words from the last 45 seconds; nothing from outside read in this request; fewer than 15 presses. | **Corrected in 11.3.** Partly: `risky_click.py`, approval gestures. | Same four conditions. |
+| G4 | An approval belongs to the exact arguments, works once, lasts 10 minutes, identical requests are merged, and it does not survive a restart. | **Corrected in 11.3.** Partly: `approval-requests.js` ids and timeouts. | Add the argument hash and the one-use rule. |
+| G5 | Standing permissions per capability: usual, always, never; by app or site; with an end time; "always" is impossible for what cannot be undone. | **Corrected in 11.3.** Partly: blocked commands, skill permissions. | A Permissions page built on G1. |
+| G6 | A spoken "yes" cannot approve what cannot be undone; that needs the screen or the hotkey. | **Corrected in 11.3.** None. | Same. Jarvis can also require the recognised owner's voice or face, which ITACHI cannot. |
+| G7 | Three modes: observer, balanced, autonomous. | **Corrected in 11.3.** Partly: safety modes. | Map the Jarvis modes onto these three names. |
+| G8 | Emergency stop cancels waiting approvals, lets reading continue, and only the owner's "resume" ends it. | **Corrected in 11.3.** Has: `emergency-stop.js`, `stop_all.py`. | Add the cancel of waiting approvals. |
+| G9 | Action history as a chain of hashes that the database refuses to change, with a check that reports the first broken entry. | **Corrected in 11.3.** Has for the security log (`security-log.js`). | Extend the chain to every action, and show "history intact" on the History page. |
+| G10 | After outside text is read: the request is marked, built-up web addresses cannot be read and need approval to open, only addresses given word for word pass. | **Corrected in 11.3.** Has: `taint.py`, `injection-scan.js`, `url-guard.js`. | Add the "word for word address" rule. |
+| G11 | By design ITACHI cannot send mail, spend, publish, delete or run shell commands. | **Corrected in 11.3.** Jarvis can run commands and change files, behind policy and approval. | Keep the Jarvis abilities; place each in the "cannot be undone" class so it always asks. A stricter "ITACHI-like" profile is one switch. |
+| G12 | Never touches password managers, security prompts, anti-cheat, the lock screen or elevated windows; refuses password fields; cannot press its own approval keys. | **Corrected in 11.3.** Partly: `hands.py`, `risky_click.py`. | Add the protected-app list (with Linux and macOS names) and the own-hotkey refusal. |
+| G13 | Stops the moment the owner touches mouse or keyboard. | **Corrected in 11.3.** Has: `input_watch.py`. | No change. |
+| G14 | Web reader refuses private network addresses after name lookup; account calls never follow redirects. | **Corrected in 11.3.** Has: `safe-fetch.js`, `safe_fetch.py`. | Confirm the no-redirect rule on account calls. |
 | G15 | Keys encrypted for this user; never in logs, pipe or model; memory refuses to store secrets. | Has: key store, `log-redact.js`, `memory/secrets.js`. | No change. |
-| G16 | Opens files only from the owner's folders; file types that can run code are only shown in the file manager. | Has: `fs-policy.js`, `path-guard.js`. | Add the "show, do not open" rule. |
-| G17 | Never acts on its own windows; a minimised app is raised only on the owner's word. | Partly. | Same. |
+| G16 | Opens files only from the owner's folders; file types that can run code are only shown in the file manager. | **Corrected in 11.3.** Has: `fs-policy.js`, `path-guard.js`. | Add the "show, do not open" rule. |
+| G17 | Never acts on its own windows; a minimised app is raised only on the owner's word. | **Corrected in 11.3.** Partly. | Same. |
 | G18 | Settings and permissions can be changed only by the owner, never by a model. | Partly. | Mark both as owner-only capabilities in G1. |
 | G19 | Trial copies (other data folder) cannot control power. | Smoke profile exists. | Smoke and test profiles get power and input switched off by the same rule. |
 
@@ -207,12 +210,12 @@ names what exists. "None" means new work.
 
 | ID | ITACHI feature | Jarvis today | Plan for Jarvis, and how it is better |
 |---|---|---|---|
-| M1 | Every fact has who said it, how sure, where from; a model or outside source can never mark a fact confirmed; a weaker fact that contradicts a better one is kept but held back, with a notice. | Has a larger memory (`electron/services/memory/*`: digest, review, consolidate, embeddings). | Add the four certainty levels and the hold-back rule to the store. |
-| M2 | People and things linked in a small graph, walked three steps. | Partly: people, commitments. | Later; low priority. |
-| M3 | Correct and forget only by the owner; export as a readable file with replaced facts struck through. | Has: memory page, export. | Add the struck-through history to the export. |
-| M4 | Only what the owner said goes into the prompt. | Partly. | Same rule in `memory/context.js`. |
-| M5 | Daily copy of the database, newest seven kept. | Partly: `durable-save.js`, backups in several stores. | One daily backup job for all stores, with a restore button. |
-| M6 | Text fetched from a window never enters the remembered conversation. | Partly. | Same. |
+| M1 | Every fact has who said it, how sure, where from; a model or outside source can never mark a fact confirmed; a weaker fact that contradicts a better one is kept but held back, with a notice. | **Corrected in 11.3.** Has a larger memory (`electron/services/memory/*`: digest, review, consolidate, embeddings). | Add the four certainty levels and the hold-back rule to the store. |
+| M2 | People and things linked in a small graph, walked three steps. | **Corrected in 11.3.** Partly: people, commitments. | Later; low priority. |
+| M3 | Correct and forget only by the owner; export as a readable file with replaced facts struck through. | **Corrected in 11.3.** Has: memory page, export. | Add the struck-through history to the export. |
+| M4 | Only what the owner said goes into the prompt. | **Corrected in 11.3.** Partly. | Same rule in `memory/context.js`. |
+| M5 | Daily copy of the database, newest seven kept. | **Corrected in 11.3.** Partly: `durable-save.js`, backups in several stores. | One daily backup job for all stores, with a restore button. |
+| M6 | Text fetched from a window never enters the remembered conversation. | **Corrected in 11.3.** Partly. | Same. |
 | M7 | Import of past conversations from ChatGPT, Claude and Gemini export files; searchable; two tools to search and read them; archives read in memory only with a size cap. | Partly: `memory/import-any.js` imports memories, not conversations. | New conversation import with search, shown on the Memory page. |
 | M8 | Browser button that saves the open chat page as a file for import. | None. | A small extension for Chromium browsers and Firefox that hands the page straight to Jarvis on this PC, no manual import. |
 
@@ -220,19 +223,19 @@ names what exists. "None" means new work.
 
 | ID | ITACHI feature | Jarvis today | Plan for Jarvis, and how it is better |
 |---|---|---|---|
-| P1 | Tasks with time estimates, deadlines, order between tasks, who does it; estimates learn from the last twelve real sittings. | Partly: todos page, `memory/commitments.js`, follow-ups. | Extend the todo store with these fields. |
+| P1 | Tasks with time estimates, deadlines, order between tasks, who does it; estimates learn from the last twelve real sittings. | **Corrected in 11.3.** Partly: todos page, `memory/commitments.js`, follow-ups. | Extend the todo store with these fields. |
 | P2 | Planner: working hours minus calendar, a backward pass for latest start and a forward pass for real finish, and a second "if nothing is done today" pass that decides what truly must happen today. | None. | New planner module; feeds the Today panel (U34). |
-| P3 | Problems seen ahead: late, tight, waiting on someone two days, unanswered mail, unpaid, low disk, broken account. Each with what Jarvis can do and what the owner must do. | Partly: `problems.js`. | Add the planning problems to the existing problems service. |
-| P4 | One briefing a day (not again after a restart), a "work starts in ten minutes" line, an evening summary; lines rotate; a joke at most once in twenty hours and never on a serious day. | Partly: `world.py` daily brief, routines with `brief-context.js`. | One briefing built from the planner, shown as the briefing scene (U49). |
+| P3 | Problems seen ahead: late, tight, waiting on someone two days, unanswered mail, unpaid, low disk, broken account. Each with what Jarvis can do and what the owner must do. | **Corrected in 11.3.** Partly: `problems.js`. | Add the planning problems to the existing problems service. |
+| P4 | One briefing a day (not again after a restart), a "work starts in ten minutes" line, an evening summary; lines rotate; a joke at most once in twenty hours and never on a serious day. | **Corrected in 11.3.** Partly: `world.py` daily brief, routines with `brief-context.js`. | One briefing built from the planner, shown as the briefing scene (U49). |
 | P5 | Questions answered from the plan: what is next, what is blocking, how much is left, what if I move this to tomorrow, can I fit one more project by a date, what can you do for me. | None. | Fast commands on top of P2. |
 | P6 | Creator work: a video as a chain of stages (idea to analysis), upload rhythm, sponsor deals found in mail with every date and amount required to appear word for word, payments that need proof, a sponsorship sheet, video ideas scored by arithmetic on public signals. | None. | Built as "project templates"; the video template is the first one. Owner decision D3. |
-| P7 | Timers, reminders, wake-up; no time given makes a task; a reminder that came due while closed is delivered late and says so; held back while recording, shown but not spoken in a meeting or game. | Has: `os-reminders.js`, `voice-reminders.js`, `schedules.py`. | Add the late wording and the quiet-mode holds. |
-| P8 | Saved phrases: "when I say X, do A, then B"; only steps from a safe list (no blind typing, clicking or approving); run and failure counts. | Partly: routines, teach, `procedures.py`. | The phrase form on top of routines, with the safe list. |
-| P9 | Habit noticed: the same two to four openings in the same order on three days offers to save them as a phrase; only commands given to the assistant are looked at. | Partly: `nudge-learning.js`. | Same rule, offered through the attention gate. |
-| P10 | Workspace per kind of work: a list of apps opened together. | Has: workspaces. | Add the voice form "set coding workspace: ...". |
-| P11 | One gate for every unprompted word: nothing while recording, nothing in do-not-disturb or privacy, urgent only in a meeting, game or break, three interruptions an hour at most, repeats held for hours, quiet in personal time. | Partly: `notify-center.js`, `sleep-inference.js`, proactive features. | One gate that every proactive feature must pass. |
+| P7 | Timers, reminders, wake-up; no time given makes a task; a reminder that came due while closed is delivered late and says so; held back while recording, shown but not spoken in a meeting or game. | **Corrected in 11.3.** Has: `os-reminders.js`, `voice-reminders.js`, `schedules.py`. | Add the late wording and the quiet-mode holds. |
+| P8 | Saved phrases: "when I say X, do A, then B"; only steps from a safe list (no blind typing, clicking or approving); run and failure counts. | **Corrected in 11.3.** Partly: routines, teach, `procedures.py`. | The phrase form on top of routines, with the safe list. |
+| P9 | Habit noticed: the same two to four openings in the same order on three days offers to save them as a phrase; only commands given to the assistant are looked at. | **Corrected in 11.3.** Partly: `nudge-learning.js`. | Same rule, offered through the attention gate. |
+| P10 | Workspace per kind of work: a list of apps opened together. | **Corrected in 11.3.** Has: workspaces. | Add the voice form "set coding workspace: ...". |
+| P11 | One gate for every unprompted word: nothing while recording, nothing in do-not-disturb or privacy, urgent only in a meeting, game or break, three interruptions an hour at most, repeats held for hours, quiet in personal time. | **Corrected in 11.3.** Partly: `notify-center.js`, `sleep-inference.js`, proactive features. | One gate that every proactive feature must pass. |
 | P12 | Eight quiet modes: none, quiet, do not disturb, recording, meeting, gaming, privacy, break; set by voice with a duration or detected. | Partly: quiet hours, private windows. | Same eight, detected on all three systems. |
-| P13 | Activity read from the front window: work, research, entertainment, talking, game, recording, rendering, away; mixed signals stay "unknown". | Has: awareness. | Compare the lists; add the "mixed stays unknown" rule. |
+| P13 | Activity read from the front window: work, research, entertainment, talking, game, recording, rendering, away; mixed signals stay "unknown". | **Corrected in 11.3.** Has: awareness. | Compare the lists; add the "mixed stays unknown" rule. |
 | P14 | Focus keeper: off, gentle, contextual, enforced. Reminds when entertainment runs in work hours with work due; enforced mode only pauses media and minimises, never closes, and both can be undone; backs off after dismissals. | None. | New, off by default. Owner decision D4 on the enforced mode. |
 | P15 | "Take a break for fifteen minutes"; eco, balanced and performance profile by voice. | None. | Fast commands. |
 
@@ -240,37 +243,37 @@ names what exists. "None" means new work.
 
 | ID | ITACHI feature | Jarvis today | Plan for Jarvis, and how it is better |
 |---|---|---|---|
-| V1 | Live voice model with session resume, a second model as fallback, rest after a quota error, idle session closed after 50 s. | Has: `gemini_relay.py`, `live_keys.py`. | Add the idle close and the resume window. |
-| V2 | Offline chain: voice detection, Whisper large-v3-turbo, Kokoro voice, the system voice only as an announced emergency. | Partly: `offline_voice.py` (smaller Whisper), offline add-ons. | Offer the larger recogniser and Kokoro as add-ons (downloads need approval, D7). Kokoro has no Bangla voice, so Bangla keeps the current voice. |
+| V1 | Live voice model with session resume, a second model as fallback, rest after a quota error, idle session closed after 50 s. | **Corrected in 11.3.** Has: `gemini_relay.py`, `live_keys.py`. | Add the idle close and the resume window. |
+| V2 | Offline chain: voice detection, Whisper large-v3-turbo, Kokoro voice, the system voice only as an announced emergency. | **Corrected in 11.3.** Partly: `offline_voice.py` (smaller Whisper), offline add-ons. | Offer the larger recogniser and Kokoro as add-ons (downloads need approval, D7). Kokoro has no Bangla voice, so Bangla keeps the current voice. |
 | V3 | Wake word heard locally, then confirmed by the recogniser finding the name in the first four words; 1.6 s of sound from before the name is kept. | Partly: `wake-local-only.js`, wake name settings. | Add the second check and the pre-roll; tune for the customer's chosen name. |
-| V4 | Barge-in: speech while thinking cancels, speech while speaking hushes at once; more careful when the system is not cancelling echo, which is asked from the system and not assumed. | Has: `echo_guard.py`, `loudness_guard.py`. | Add the "ask the system" check per platform. |
+| V4 | Barge-in: speech while thinking cancels, speech while speaking hushes at once; more careful when the system is not cancelling echo, which is asked from the system and not assumed. | **Corrected in 11.3.** Has: `echo_guard.py`, `loudness_guard.py`. | Add the "ask the system" check per platform. |
 | V5 | Recognition starts at the first short pause and is thrown away if the sentence goes on. | None. | Same; cuts the wait before an answer. |
 | V6 | Microphone open only while listening or for the wake word; a silent speaker stream is closed after 4 s; a dropped microphone is reopened with growing waits. | Partly. | Same three rules. |
-| V7 | Optional noise removal. | None. | Add as an add-on. |
-| V8 | Speaking rules: numbers, money, times, units and years read properly; web addresses spoken as the site name only; a pronunciation list the owner can add to; hint words for the recogniser. | Partly: `speech_languages.py`, `whisper_tokens.py`. | Add the normaliser with Bangla numbers (hajar, lakh, koti) and both lists in Settings. |
-| V9 | The recogniser's silence inventions ("thanks for watching") are dropped; a wrong language guess is re-run. | Has: `garbled.py`, `unheard.py`. | Add the Bangla re-run when Hindi or Assamese is guessed. |
-| V10 | The live model may pass on commands but never approve, decline, resume, type, press keys, control power or windows; those come only from the owner's own transcript. | Partly. | Same rule in the relay. |
+| V7 | Optional noise removal. | **Corrected in 11.3.** None. | Add as an add-on. |
+| V8 | Speaking rules: numbers, money, times, units and years read properly; web addresses spoken as the site name only; a pronunciation list the owner can add to; hint words for the recogniser. | **Corrected in 11.3.** Partly: `speech_languages.py`, `whisper_tokens.py`. | Add the normaliser with Bangla numbers (hajar, lakh, koti) and both lists in Settings. |
+| V9 | The recogniser's silence inventions ("thanks for watching") are dropped; a wrong language guess is re-run. | **Corrected in 11.3.** Has: `garbled.py`, `unheard.py`. | Add the Bangla re-run when Hindi or Assamese is guessed. |
+| V10 | The live model may pass on commands but never approve, decline, resume, type, press keys, control power or windows; those come only from the owner's own transcript. | **Corrected in 11.3.** Partly. | Same rule in the relay. |
 | V11 | Time measured per stage (recognise, decide, first sound, interrupt), median and worst. | Has: `speed.py`. | Show on the Voice panel (U41). |
-| V12 | Spoken tour of an explainer: each card pointed at as its sound is reached; the owner speaking pauses it. | Partly: `walkthrough.py`. | Same, on the Explainer panel (U36). |
+| V12 | Spoken tour of an explainer: each card pointed at as its sound is reached; the owner speaking pauses it. | **Corrected in 11.3.** Partly: `walkthrough.py`. | Same, on the Explainer panel (U36). |
 | V13 | Voice test lab: wake reliability against false wakes, look-alike words, noisy speech, time from last word to first sound, barge-in timing. | Partly: `docs/VOICE_BENCHMARK.md`. | Add these as repeatable local tests. |
 
 ### 4.6 Seeing and controlling the PC
 
 | ID | ITACHI feature | Jarvis today | Plan for Jarvis, and how it is better |
 |---|---|---|---|
-| H1 | A numbered list of everything visible in a window (controls first, then recognised text); press by number or by words; hunts by scrolling up to eight screens; two equal matches become a question. | Has: `uia.py`, `element_table.py`, `sight.py`, vision. | Add the tie-becomes-question rule and number expiry. |
-| H2 | A press uses the control's own action first and a real click only as a fallback; the pointer mark arrives before the press; a change is checked for; no change is reported as "done but not confirmed". | Has: `hands.py`, `action_checks.py`. | Confirm the order and the wording. |
-| H3 | Typing in small chunks, read back, never presses Enter, refuses password fields; text with a line break always asks. | Has. | Add the line-break rule. |
+| H1 | A numbered list of everything visible in a window (controls first, then recognised text); press by number or by words; hunts by scrolling up to eight screens; two equal matches become a question. | **Corrected in 11.3.** Has: `uia.py`, `element_table.py`, `sight.py`, vision. | Add the tie-becomes-question rule and number expiry. |
+| H2 | A press uses the control's own action first and a real click only as a fallback; the pointer mark arrives before the press; a change is checked for; no change is reported as "done but not confirmed". | **Corrected in 11.3.** Has: `hands.py`, `action_checks.py`. | Confirm the order and the wording. |
+| H3 | Typing in small chunks, read back, never presses Enter, refuses password fields; text with a line break always asks. | **Corrected in 11.3.** Has. | Add the line-break rule. |
 | H4 | Scrolling without moving the owner's cursor; "scroll until X"; "keep scrolling" that stops at the end or when the owner takes over. | Partly. | Add the two spoken forms. |
 | H5 | Named shortcuts (new tab, reopen tab, go back, zoom, save, refresh). | Partly. | Fast commands per platform. |
-| H6 | Windows: front, minimise, maximise, left, right, restore, polite close that reports if the app is still open, show desktop. | Has: `windows_tools.py`, Linux and macOS desks. | Fast commands on all three systems. |
-| H7 | Open an app by a loose name (never one called "uninstall"); a known site name opens the site only when no such app is installed. | Has: `apps.py`. | Add the two rules and a site list with local sites. |
-| H8 | Find a file by description, kind, folder and day; when names mean nothing, read the first page of recent PDFs on this PC to find it; ask instead of guessing between two equal hits. | Has: `file-content-search.js`, `doc-index.js`. | Add the day words and the ask rule. |
-| H9 | Screenshot saved with a dated name, never over an old file, checked by size. | Has: `screen-shots.js`. | Confirm. |
+| H6 | Windows: front, minimise, maximise, left, right, restore, polite close that reports if the app is still open, show desktop. | **Corrected in 11.3.** Has: `windows_tools.py`, Linux and macOS desks. | Fast commands on all three systems. |
+| H7 | Open an app by a loose name (never one called "uninstall"); a known site name opens the site only when no such app is installed. | **Corrected in 11.3.** Has: `apps.py`. | Add the two rules and a site list with local sites. |
+| H8 | Find a file by description, kind, folder and day; when names mean nothing, read the first page of recent PDFs on this PC to find it; ask instead of guessing between two equal hits. | **Corrected in 11.3.** Has: `file-content-search.js`, `doc-index.js`. | Add the day words and the ask rule. |
+| H9 | Screenshot saved with a dated name, never over an old file, checked by size. | **Corrected in 11.3.** Has: `screen-shots.js`. | Confirm. |
 | H10 | Volume, play, pause, skip, seek, each checked and undoable. | Partly. | Fast commands with undo. |
 | H11 | Power: lock, sleep, restart and shut down with 40 s to cancel by voice; sign-out refused. | Partly. | Same, always asking. |
-| H12 | Play a video: newest from a favourite channel, shorts left out, the best match pressed and playback confirmed within 12 s, else an honest "cannot confirm". | Has: `media-finder.js`. | Add the favourite channel and the confirm step. |
-| H13 | Knows when a recorder, a render, a download or a call is running, and whether the microphone is in use; keeps only the site name from the browser, never the address. | Partly: awareness, recorder checks. | Complete on all three systems. |
+| H12 | Play a video: newest from a favourite channel, shorts left out, the best match pressed and playback confirmed within 12 s, else an honest "cannot confirm". | **Corrected in 11.3.** Has: `media-finder.js`. | Add the favourite channel and the confirm step. |
+| H13 | Knows when a recorder, a render, a download or a call is running, and whether the microphone is in use; keeps only the site name from the browser, never the address. | **Corrected in 11.3.** Partly: awareness, recorder checks. | Complete on all three systems. |
 | H14 | "Where is the save button": points without touching. | Has: overlay marks. | Fast command. |
 | H15 | Undo for actions (volume, windows, tasks, reminders, workspace), not only files. | Partly: `undo.py` covers file changes. | One undo stack for every undoable action. |
 
@@ -278,13 +281,13 @@ names what exists. "None" means new work.
 
 | ID | ITACHI feature | Jarvis today | Plan for Jarvis, and how it is better |
 |---|---|---|---|
-| K1 | "Who is, what is": the owner's memory first, then an encyclopedia summary of two sentences with up to five facts from a structured source. | Partly: quick actions, web search. | New look-up tool feeding the Knowledge panel (U35); Bangla encyclopedia for Bangla questions. |
-| K2 | Pictures only with a licence that allows reuse, always with author and licence shown, cached, at most two per author. | Partly: panel media. | Same rules in one picture service. |
+| K1 | "Who is, what is": the owner's memory first, then an encyclopedia summary of two sentences with up to five facts from a structured source. | **Corrected in 11.3.** Partly: quick actions, web search. | New look-up tool feeding the Knowledge panel (U35); Bangla encyclopedia for Bangla questions. |
+| K2 | Pictures only with a licence that allows reuse, always with author and licence shown, cached, at most two per author. | **Corrected in 11.3.** Partly: panel media. | Same rules in one picture service. |
 | K3 | Explainer content built only from the article: overview, up to five chapter tabs, spec tables turned into cards, a product inside a family article shown as just that member; nothing written by a model. | None. | New builder for the Explainer panel. |
-| K4 | Weather with tomorrow and rain chance only when it matters. | Has: `weather.js`. | Shown as a Knowledge panel. |
-| K5 | News, discussion, papers and code searches without keys. | Partly: `web-search.js`, `research_sources.py`. | Add the missing feeds. |
-| K6 | Research in passes: plan, gather and read, write from numbered sources only, then a strict second pass that removes every claim the sources do not state and says how many were removed; if none survive it says so; notes saved as a file. | Has: `research.py` (plan, search, verified citations), `research_history.py`. | Add the removed-claims count, the "none survived" answer and the Research panel (U37). |
-| K7 | A tool that shows a table, comparison, chart or progress as a scene, with size limits enforced in one place. | Has: answer cards with a schema. | Map card kinds to panels; keep one limit table. |
+| K4 | Weather with tomorrow and rain chance only when it matters. | **Corrected in 11.3.** Has: `weather.js`. | Shown as a Knowledge panel. |
+| K5 | News, discussion, papers and code searches without keys. | **Corrected in 11.3.** Partly: `web-search.js`, `research_sources.py`. | Add the missing feeds. |
+| K6 | Research in passes: plan, gather and read, write from numbered sources only, then a strict second pass that removes every claim the sources do not state and says how many were removed; if none survive it says so; notes saved as a file. | **Corrected in 11.3.** Has: `research.py` (plan, search, verified citations), `research_history.py`. | Add the removed-claims count, the "none survived" answer and the Research panel (U37). |
+| K7 | A tool that shows a table, comparison, chart or progress as a scene, with size limits enforced in one place. | **Corrected in 11.3.** Has: answer cards with a schema. | Map card kinds to panels; keep one limit table. |
 
 ### 4.8 Video tools
 
@@ -298,29 +301,29 @@ names what exists. "None" means new work.
 
 | ID | ITACHI feature | Jarvis today | Plan for Jarvis, and how it is better |
 |---|---|---|---|
-| N1 | Each account has a state that is whatever the last real request proved; one failure is not news; growing waits; tools exist only while connected. | Partly: connectors, mail and calendar. | One state machine for every connector. |
-| N2 | Google sign-in with the owner's own client, on this PC only, least permissions; sign-out revokes. | Has: `mail-calendar/oauth.js`. | Compare the permission list. |
-| N3 | Mail: find, read, prepare a draft, never send; replies keep their thread; header values cannot break out. | Has. | Confirm the two draft rules. |
+| N1 | Each account has a state that is whatever the last real request proved; one failure is not news; growing waits; tools exist only while connected. | **Corrected in 11.3.** Partly: connectors, mail and calendar. | One state machine for every connector. |
+| N2 | Google sign-in with the owner's own client, on this PC only, least permissions; sign-out revokes. | **Corrected in 11.3.** Has: `mail-calendar/oauth.js`. | Compare the permission list. |
+| N3 | Mail: find, read, prepare a draft, never send; replies keep their thread; header values cannot break out. | **Corrected in 11.3.** Has. | Confirm the two draft rules. |
 | N4 | Calendar read; busy times kept free by the planner. | Has. | Feed P2. |
 | N5 | Drive: find by name only. Sheets: one file it made itself, written as plain values. | None. | New, small. |
 | N6 | Own video channel figures; a scheduled video is marked done when it is seen live. | None in the app. | New connector with P6. |
 | N7 | Code host: issues and pull requests assigned to the owner. | None. | New connector. |
 | N8 | What is not supported is listed honestly. | Partly. | Same on the Accounts panel. |
 | N9 | Other assistants may read the plan and memory and add tasks through a standard tool server; off by default; nothing that acts. | None (Jarvis is only a client of such servers). | New server in `electron/services/mcp`, eight read and plan tools, off by default. |
-| N10 | Command line: ask, set keys, import, status, history, stop, resume. | Partly: `cli-commands.js`. | Complete the list. |
-| N11 | Phone away from home: an encrypted mailbox on the owner's own cloud account; the server sees only ciphertext and key fingerprints; the phone can add a task, finish one, leave a note, nothing else; pairing by a link or QR. | Has more on home Wi-Fi (phone page, calls, trusted devices) and an account channel. | Add the encrypted snapshot and inbox for away-from-home. Owner decision D5 on where it is hosted. |
+| N10 | Command line: ask, set keys, import, status, history, stop, resume. | **Corrected in 11.3.** Partly: `cli-commands.js`. | Complete the list. |
+| N11 | Phone away from home: an encrypted mailbox on the owner's own cloud account; the server sees only ciphertext and key fingerprints; the phone can add a task, finish one, leave a note, nothing else; pairing by a link or QR. | **Corrected in 11.3.** Has more on home Wi-Fi (phone page, calls, trusted devices) and an account channel. | Add the encrypted snapshot and inbox for away-from-home. Owner decision D5 on where it is hosted. |
 
 ### 4.10 Product and upkeep
 
 | ID | ITACHI feature | Jarvis today | Plan for Jarvis, and how it is better |
 |---|---|---|---|
-| S1 | In-app downloads of offline parts: exact size and hash, resume, one at a time, free-space check, remove without breaking shared pieces. | Has: `addons/download.js`, `offline-models.js`. | Compare; add the shared-piece rule. |
+| S1 | In-app downloads of offline parts: exact size and hash, resume, one at a time, free-space check, remove without breaking shared pieces. | **Corrected in 11.3.** Has: `addons/download.js`, `offline-models.js`. | Compare; add the shared-piece rule. |
 | S2 | First run in three steps (key, about you, shortcuts), shown once. | Has: onboarding. | Compare. |
-| S3 | Start with the system, quietly and resting. | Has: `launch-at-login.js`. | Add "resting" (cockpit closed). |
+| S3 | Start with the system, quietly and resting. | **Corrected in 11.3.** Has: `launch-at-login.js`. | Add "resting" (cockpit closed). |
 | S4 | Installer and uninstaller: no admin rights, only its own files and shortcuts, user data kept unless asked. | Has: packaged builds. | Compare the uninstall rules. |
 | S5 | History page grouped by action; usage per provider per month. | Partly. | With G9 and C13. |
 | S6 | Tests on a harmless practice window and a separate empty browser, never the owner's; held-out cases never used for tuning. | Partly: agent eval plan. | Add the practice window and the held-out rule. |
-| S7 | Logs written on their own thread and dropped rather than waited for. | Has: `log.js`. | Confirm in the engine. |
+| S7 | Logs written on their own thread and dropped rather than waited for. | **Corrected in 11.3.** Has: `log.js`. | Confirm in the engine. |
 | S8 | "You" settings: how to address the owner, a short self-description, city, humour on or off, favourite channel, folders to search, recording folders. | Has: profile and character settings. | Add the missing ones (humour switch, search folders, recording folders). |
 | S9 | Small tools: an icon drawn by a script, a recogniser accuracy check on spoken test lines, a packaging script, issue and pull request templates. | Partly. | Add the recogniser accuracy check for Bangla lines. |
 
@@ -358,7 +361,7 @@ with pictures, and a push. Every new switch is off until its wave is tested.
 | # | Decision | Recommended |
 |---|---|---|
 | D1 | Start-up: keep the simple fade chosen on 19 December, or a short assembly of frame and dial round the orb. | Short assembly under two seconds, skippable, fade in reduced motion. |
-| D2 | Centre of the cockpit: the Jarvis orbs, or ITACHI's blue lens eye. | Keep the Jarvis orbs; add the lens as a third look. |
+| D2 | Centre of the cockpit: the Jarvis orbs, or ITACHI's blue lens eye. | **Settled by the owner (24 December): the Jarvis orbs.** The lens is not the centre. |
 | D3 | Creator features: build exactly as ITACHI has them for videos, or as general project templates with the video one first. | General templates. |
 | D4 | Focus keeper: include the mode that pauses media and minimises a window. | Include, off by default, with its own confirmation. |
 | D5 | Phone mailbox for away-from-home: the owner's own cloud worker as in ITACHI, or the account service Jarvis already uses, with the same encryption. | The existing account service, so customers set up nothing new. |
@@ -369,7 +372,7 @@ with pictures, and a push. Every new switch is off until its wave is tested.
 
 ## 7. What is not known yet
 
-- The "Jarvis today" column is from files and headers; nothing was run for this plan.
+- The "Jarvis today" column was first written from file names and headers. Section 11.3 corrects it from a full reading of the code. Nothing was run for this plan.
 - How the 3D panel tilt reads on a small laptop screen is unknown until wave 1's picture.
 - Whether CSS 3D with many glass panels holds 60 frames on the office Linux PC is unmeasured.
 - Kokoro has no Bangla voice; a good offline Bangla voice is still to be found.
@@ -391,22 +394,22 @@ Jarvis takes ideas and rules from it, not its maturity.
 | ID | Requirement in the brief | In ITACHI 0.9.0 | Jarvis today | Plan for Jarvis |
 |---|---|---|---|---|
 | X1 | The loop: observe, understand, predict, plan, authorise, act, verify, learn. | Mostly | Has the parts in separate places. | Written into `docs/ARCHITECTURE.md` as the one loop every feature must fit. |
-| X2 | Every task carries: id, goal, trigger, priority, inputs with freshness, allowed actions, approval needs, deadline, time and cost limits, how it is checked, evidence, next step. | Partly | Partly: tasks, receipts, turn ids. | One task record shape for the engine, agents and routines. |
-| X3 | Task states: queued, planned, waiting for approval, running, verifying, succeeded, blocked, failed, cancelled; an attempt is never a success. | Partly | Partly. | The same nine states everywhere, shown in the Steps panel (U33). |
-| X4 | One id follows an event through actions, approvals and evidence. | No | Has: `logcid.py`. | Extend to approvals and history. |
+| X2 | Every task carries: id, goal, trigger, priority, inputs with freshness, allowed actions, approval needs, deadline, time and cost limits, how it is checked, evidence, next step. | Partly | **Corrected in 11.3.** Partly: tasks, receipts, turn ids. | One task record shape for the engine, agents and routines. |
+| X3 | Task states: queued, planned, waiting for approval, running, verifying, succeeded, blocked, failed, cancelled; an attempt is never a success. | Partly | **Corrected in 11.3.** Partly. | The same nine states everywhere, shown in the Steps panel (U33). |
+| X4 | One id follows an event through actions, approvals and evidence. | No | **Corrected in 11.3.** Has: `logcid.py`. | Extend to approvals and history. |
 | X5 | Work starts from events (new mail, changed deadline, calendar change, missed commitment, provider failure), filtered and held back before any model is asked; no constant polling of models. | Partly | Partly: watchers, awareness. | One event queue with filters in front of the brain. |
-| X6 | Specialist agents (management, business, research, technical, analytics, memory, execution, checking), each with a goal, tools, deadline and budget; one voice to the owner; no invented agents or progress. | No | Has: background agents and roles (`jarvis_voice/tasks`). | Add the budget and deadline fields; the rule against invented progress goes into every agent prompt. |
+| X6 | Specialist agents (management, business, research, technical, analytics, memory, execution, checking), each with a goal, tools, deadline and budget; one voice to the owner; no invented agents or progress. | No | **Corrected in 11.3.** Has: background agents and roles (`jarvis_voice/tasks`). | Add the budget and deadline fields; the rule against invented progress goes into every agent prompt. |
 | X7 | Memory records carry time zone, confirmation state, correction history; a paid invoice is separate from a promised one. | Partly | Partly. | With M1. |
 | X8 | Sync with other assistants per site and per conversation; only confirmed decisions, never brainstorming; honest manual import when nothing else is allowed. | Import only | None. | With M7 and M8, plus a per-conversation choice. |
 | X9 | Connectors show: sign-in state, what they can really read and write, last good sync, limits, cost, errors and how to recover. Failures told apart: not available, not signed in, refused, limit used up, passing fault. | Mostly | Partly. | With N1. |
 | X10 | Calendar: create and move work blocks inside an approved scope. | Read only | Has read and some write. | Add planner-made work blocks, always asked. |
 | X11 | Channel studio figures, upload preparation and scheduling; vidIQ research with a cost watch. | No | None in the app. | Later connectors behind N6; both listed honestly until built. |
 | X12 | Code host: repository state, commits, milestones, approved development actions. | Read only | None. | With N7, read first. |
-| X13 | Computer use: drag, double-click, file navigation; order of preference: official interface, browser automation, accessibility, text recognition, coordinates last. | Partly | Has all five. | State the order as a rule and test it. |
+| X13 | Computer use: drag, double-click, file navigation; order of preference: official interface, browser automation, accessibility, text recognition, coordinates last. | Partly | **Corrected in 11.3.** Has all five. | State the order as a rule and test it. |
 | X14 | Screen marks: circles, arrows, underlines, spotlight, step guidance; aligned through scaling, several monitors and moved windows; never swallow clicks. | Mostly | Has: overlay marks, draw. | With U47; add the several-monitor test. |
-| X15 | Workflows learned from approved successful runs: goal, inputs, steps by meaning not coordinates, app versions, checks, recovery; versioned, editable, tested before running alone; no secrets captured. | Phrases only | Has: teach, `procedures.py`. | Add versions and the "tested before unattended" gate. |
+| X15 | Workflows learned from approved successful runs: goal, inputs, steps by meaning not coordinates, app versions, checks, recovery; versioned, editable, tested before running alone; no secrets captured. | Phrases only | **Corrected in 11.3.** Has: teach, `procedures.py`. | Add versions and the "tested before unattended" gate. |
 | X16 | Media: motion graphics for an intro, upload preparation; never overwrite footage. | Silence and subtitles | None. | After A1 to A3, as skills. |
-| X17 | Voice order: best live voice, a second live provider, offline, emergency; verified model names, never a guessed one; unneeded paid streams closed. | Yes | Has. | Add a second live provider slot. |
+| X17 | Voice order: best live voice, a second live provider, offline, emergency; verified model names, never a guessed one; unneeded paid streams closed. | Yes | **Corrected in 11.3.** Has. | Add a second live provider slot. |
 | X18 | Voice measured with real recordings in each language; targets: interruption heard in 0.1 to 0.2 s, simple action 0.2 to 0.5 s, first sound 0.5 to 1.5 s; the owner approves the permanent voice by listening. | Lab exists | Partly. | With V13; Bangla and Banglish sample sets. |
 | X19 | Candidates to compare for offline speech and voice (several named). | Kokoro chosen | Partly. | A comparison including Bangla before choosing (links to the unknown in section 7). |
 | X20 | Controls for microphone, screen watching, volume, effects, notifications, start-up sound; presence signals in proportion. | Yes | Has. | Collected on one Controls panel (U44). |
@@ -416,9 +419,9 @@ Jarvis takes ideas and rules from it, not its maturity.
 | X24 | Four motion levels: small feedback, restrained activation, advanced change for hard work, a short mission sequence for big multi-part work. | Yes | None. | In the motion kit (U8). |
 | X25 | Start-up shows real readiness per part; an animation ending is not proof that services connected; skip, quiet start. | Yes | Partly: status. | Readiness lights on the frame during start. |
 | X26 | Sound events also for agent coordination, routing to the advanced model, error; audio and picture mismatch measured. | Mostly | None. | With U54. |
-| X27 | Cloud and phone: jobs that run while the PC is off on permitted accounts; PC work queued until it returns; heartbeats; no duplicates after sleep; phone can also give approvals. | Mailbox only | Partly: account channel, devices. | After N11; phone approvals only for what can be undone. Owner decision D10. |
+| X27 | Cloud and phone: jobs that run while the PC is off on permitted accounts; PC work queued until it returns; heartbeats; no duplicates after sleep; phone can also give approvals. | Mailbox only | **Corrected in 11.3.** Partly: account channel, devices. | After N11; phone approvals only for what can be undone. Owner decision D10. |
 | X28 | Per-app exclusion from observation; pause at once; show when the screen is being watched. | Partly | Has: private windows, screen-read sign. | Add a user list of excluded apps. |
-| X29 | Resource profiles: eco, balanced, performance, gaming, recording, heavy AI; targets of 60 frames, idle app memory under about 500 MB, measured under real loads. | Three profiles | Partly: quality levels, `docs/PERFORMANCE_BASELINE.md`. | Six profiles; measured again after the cockpit. |
+| X29 | Resource profiles: eco, balanced, performance, gaming, recording, heavy AI; targets of 60 frames, idle app memory under about 500 MB, measured under real loads. | Three profiles | **Corrected in 11.3.** Partly: quality levels, `docs/PERFORMANCE_BASELINE.md`. | Six profiles; measured again after the cockpit. |
 | X30 | A cost and limit view; when a free limit ends, fall back or pause, never charge silently; report download sizes first. | Yes | Partly. | With C13. |
 | X31 | Nineteen acceptance tests (start-up, hands-free, see-through layer, visuals, voice, routing and budget, control, memory, sponsorship, focus keeper, eye, sound and motion, cloud and phone, accounts, security, recovery, performance, long run, packaging). | Partly | Partly: QA mission, eval plan. | Rewritten for Jarvis as `docs/qa/` cases; "done" means built, joined up, tested on the target system, permission-checked, recoverable and documented. |
 | X32 | Records kept current: spec, architecture, design system, roadmap, status, decisions, integrations, security, test report, known issues, licences. Feature states from "not started" to "verified", with owner acceptance kept separate. | Yes | Has most of these docs. | Add a design system doc and a status doc with those states. |
@@ -438,25 +441,25 @@ were read; the source modules need their own pass before any port.
 
 | ID | Skydive feature | Jarvis today | Plan for Jarvis |
 |---|---|---|---|
-| K-S1 | Dry run: shows the planned actions and sends nothing; the default until the user chooses live. | Partly: teach drafts, safety rules in log mode. | A "show me first" mode for screen tasks: the plan appears in the Steps panel and the pointer shows each target without pressing. |
+| K-S1 | Dry run: shows the planned actions and sends nothing; the default until the user chooses live. | **Corrected in 11.3.** Partly: teach drafts, safety rules in log mode. | A "show me first" mode for screen tasks: the plan appears in the Steps panel and the pointer shows each target without pressing. |
 | K-S2 | Guide mode: explains and points, never acts. | Has: walkthrough, marks. | Named as a mode beside Drive and Background. |
 | K-S3 | Background mode: acts inside one app while the user's pointer stays where it is. | Partly: accessibility actions. | A mode that allows only actions that need no real pointer; refuses steps that need a confirmation. |
-| K-S4 | Check each step of a multi-step task. | Partly: workflow roles. | A switch that verifies after every step, shown as ticks in the Steps panel. |
+| K-S4 | Check each step of a multi-step task. | **Corrected in 11.3.** Partly: workflow roles. | A switch that verifies after every step, shown as ticks in the Steps panel. |
 | K-S5 | A separate checker decides risk before each action: an offline rule checker by default, an online one that may look at the frame, a local model that never receives pictures; a risk threshold and timeout. | Partly: `risky_click.py`, approval. | A pluggable checker in front of the permission table (G1); the offline one is the default. |
 | K-S6 | Plain requests skip the model ("scroll down", "next tab", "open the browser"). | Partly. | Covered by C1. |
 | K-S7 | Pictures sent only when the screen changed, reduced in size, from a short buffer; frame rate, display and size are settings. | Partly: screen timing, prefetch. | Add the changed-only gate to every screen lane. |
 | K-S8 | Private mode: only one named app is ever sent; per-app notes; apps excluded from capture. | Partly: private windows. | With X28: an allow-one-app mode and an exclude list. |
-| K-S9 | Limits per run: steps, seconds, tokens. | Has: `agent_config.py`. | Shown in Settings. |
+| K-S9 | Limits per run: steps, seconds, tokens. | **Corrected in 11.3.** Has: `agent_config.py`. | Shown in Settings. |
 | K-S10 | Run logs as local files with a replay command that prints a timing table of the last run. | Partly: usage and speed logs. | A "last run" timing table on the Status page. |
 | K-S11 | A check command for permissions, displays, keys, local servers, voice; an optional tiny test request. | Has: `doctor.js`. | Add the test request. |
 | K-S12 | A tool server that lets other assistants act on the screen (click, type, press, scroll, drag, run a task) under the same safety gate. | None. | Not in the first tool server (N9 stays read-only). Owner decision D11. |
-| K-S13 | Use a ChatGPT or Claude plan through their own command-line tools as the brain. | Has: `addons/brain-cli.js`, agent SDK. | Compare and add what is missing. |
+| K-S13 | Use a ChatGPT or Claude plan through their own command-line tools as the brain. | **Corrected in 11.3.** Has: `addons/brain-cli.js`, agent SDK. | Compare and add what is missing. |
 | K-S14 | On-device speech models with pinned hashes: two fast non-Whisper recognisers and two Whisper sizes. | Partly. | Add to the comparison in X19. |
 | K-S15 | Exact version pins for everything, because the tool sends input to the PC; secret scan, dependency audit and a coverage floor in the checks. | Partly: locked requirements, some gates. | Add the missing gates to the release checks. |
-| K-S16 | Signed update list. | Has: `update-signature.js`, `update-guard.js`. | No change. |
+| K-S16 | Signed update list. | **Corrected in 11.3.** Has: `update-signature.js`, `update-guard.js`. | No change. |
 | K-S17 | One-screen notice of what is sent, before the first picture leaves the PC. | Partly: consent for live mode. | The same notice for every screen lane. |
 | K-S18 | Esc twice stops and releases held keys. | Has: emergency stop. | Add "release held keys" to the stop. |
-| K-S19 | A scripted demo brain for trying everything with no key. | Partly: smoke gates. | A demo brain for first-run and tests. |
+| K-S19 | A scripted demo brain for trying everything with no key. | **Corrected in 11.3.** Partly: smoke gates. | A demo brain for first-run and tests. |
 
 ## 10. Additions to the order of work and decisions
 
@@ -470,3 +473,351 @@ and X28. Wave 13 takes X29 to X32 and K-S15.
 | D10 | Approvals from the phone. | Only for actions that can be undone; never for sending, paying, deleting. |
 | D11 | Letting other assistants act on the screen through Jarvis. | No for now; read and plan tools only. |
 | D12 | Reading the Skydive source modules in full before wave 11b (the clone is the owner's to make). | Yes. |
+
+## 11. Code audit of both projects (24 December) and how the merge is done
+
+Both codebases were read for this section: ITACHI in full (section 2), and NEMESIS by
+six read-only passes over the main process, the safety and account services, the
+interface, the orb and renderer services, the engine's brain, and the engine's voice
+and hands. Nothing was run and nothing was changed. Where a row in sections 3, 4, 8 or
+9 is marked "Corrected in 11.3", the text in 11.3 replaces its "Jarvis today" cell.
+
+Size of NEMESIS today, tests left out: main process 357 files and about 88,000 lines,
+interface 542 files and about 97,000 lines, engine 150 files and about 72,000 lines,
+phone page about 1,400 lines, 834 test files. ITACHI is about 11,650 lines.
+
+### 11.1 The owner's direction (24 December)
+
+| # | Direction |
+|---|---|
+| 1 | NEMESIS is Jarvis and ITACHI together. |
+| 2 | ITACHI is the lead. Where both have the same thing, ITACHI's way is the pattern. |
+| 3 | No Jarvis feature is lost. Every feature in 11.5 keeps working and gets a place in the new interface (11.4). |
+| 4 | The interface is ITACHI's cockpit. |
+| 5 | The centre is the Jarvis orb. This settles decision D2: the holo and aura orbs stay, per character; the lens eye is not the centre. |
+| 6 | Every ITACHI skill and feature exists in NEMESIS. |
+| 7 | Plan only for now. Nothing is built until the owner says go. |
+
+One reading of rule 2 is used throughout: where Jarvis is already stricter or richer
+than ITACHI (listed in 11.2), the Jarvis part stays and ITACHI's shape is put round it.
+Taking ITACHI's weaker version would break rule 3.
+
+### 11.2 Who leads in each area
+
+| Area | Pattern comes from | What stays from Jarvis | What the work is |
+|---|---|---|---|
+| Home screen, panels, dock, sound, motion | ITACHI | The orb, Bangla shaping, screen-reader paths, every page and setting | Build the cockpit round the orb; move each screen to its place in 11.4 |
+| Flow of one request | ITACHI: split, fast rule, model, permission, act, check, "done" only when checked | The larger tool set, three ways of aiming at the screen, the plain-text lane | Put ITACHI's order in front of the existing brain |
+| Permissions | ITACHI: four risk classes, ordered rules, approval bound to exact arguments, standing permissions, stopped state | Origin and taint inputs, dry run, approval only by a real click or key, People, trusted devices, the hash-chained log | Extend `electron/services/safety/rules.js` and make it the one place that decides |
+| Memory | Jarvis (already richer than ITACHI) | Evidence, confidence, supersede history, tiered backups, per-person scopes | Add ITACHI's certainty filter for the prompt, chat import, readable export |
+| The day | ITACHI (new in Jarvis) | Routines, reminders, follow-ups, awareness | New planner, briefing and attention gate on one task store |
+| Voice | Jarvis pipeline (browser audio, Bangla) | Every route, the floor rules, the guards | Add ITACHI's rules: wake check, barge-in policy, speaking rules, idle close, second route |
+| Seeing and controlling the PC | Jarvis (three systems, action checks) | All checks, three aims, marks | Add ITACHI's numbered hunt, tie question, undo, shortcut table |
+| Knowledge, research check, explainer, video tools | ITACHI (new in Jarvis) | Answer cards, info panel, web reader | New services and panels |
+| Accounts and devices | Jarvis (more connectors, phone page with calls) | Microsoft 365, smart home, MCP client, phone page | Add ITACHI's account health model, tool server, chat import, encryption for phone data |
+| Skills and fast commands | ITACHI's list, all of it | Jarvis skills library, teach, routines | Every ITACHI command becomes a Jarvis fast command or tool, in five languages |
+
+### 11.3 Corrections to the "Jarvis today" column
+
+Only rows whose cell was wrong or incomplete are listed.
+
+**Interface**
+
+| Row | What the code really has | Change to the plan |
+|---|---|---|
+| U1 | Tokens are split over `styles/app.css` and `styles/themes.css`. The names `--nx-ice`, `--nx-faint`, `--nx-good`, `--nx-warn` and `--nx-accent-ink` already exist with other meanings. The state colour `--acc` exists only inside `.nx-home`. | New tones get their own prefix; `--acc` moves to the root so side panels follow the state. |
+| U2 | One variable is not enough: colours are hex plus separate `-rgb` triplets, the accent is written inline by `services/theme.ts`, and canvas colours are computed in JavaScript. A change of accent rebuilds the orb. | One tone service sets the tokens, the triplets and the canvases; the orb gets a live `setTint` (11.6). |
+| U3 | Only Orbitron ships. Inter and JetBrains Mono are named but not bundled. The Bangla font named is a Windows font, so Linux and macOS name none. | Bundle Oxanium, Anek Latin and Anek Bangla. This also fixes Bangla on Linux and macOS. |
+| U8 | `services/motion.ts` already exists and is the reduced-motion service. There are no hand-written springs in the interface, only CSS. | The motion kit goes in a new `services/motionKit.ts`. |
+| U10 | The readings ring polls the orb's position five times a second. No late-click rule and no watchdog exist. | The dial follows the orb per frame (11.6). |
+| U11 | The smallest window is 1100 by 640, below the plan's 1280. | The cockpit needs a folded layout from 1100 wide (decision D17). |
+| U13 | The clock is in the top bar with weekday and date, already in the user's language. | Move it to the crown and reuse the same formatter. |
+| U14 | The strip has about 17 kinds of flag plus identity, awareness, quiet and the meeting badge, and its own rule that no flag is hidden for looks. | Flags stay always visible on a status rail on the frame (decision D13). |
+| U15 | The ring is always drawn, with eight to ten gauges and no switch. A system readings component is already mounted in the drawer. | Readings move to the System panel; the ring becomes the dial. |
+| U16 | The drawer has four tabs (chat, system, work, console). There is no panels page; panels live in the Visual Hub. | See 11.4. |
+| U17 | The bar also holds interpreter, hold-to-talk, attach, hang up and two stops. | Stop, Hang up and hold-to-talk get fixed places (decision D14). |
+| U18 | A vignette and a state tint already lie over the orb. There is no starfield and no chosen background; the wallpaper is a separate window. | Starfield is new work. |
+| U21 | The orb already steps aside, by an instant jump when the drawer narrows the home. Its compact form is fixed at creation and needs a rebuild. | New `setPlace` on the orb (11.6). |
+| U28 | Workspace panels are already dragged, split, swapped and maximised, with saved layouts. `window-state.js` keeps only the main window. | One panel system only: cockpit panel places are saved in the workspace layout store (decision D15). |
+| U30 | The clipboard offer, answer cards, presence replies and approvals already close by themselves. | Reuse their timers. |
+| U34 | There is no calendar page. Reminders are a read-only group in settings. To-dos and Routines are pages. | The Today panel is new; the pages stay in the Pages list. |
+| U35 | Answer cards have five kinds, none with pictures. No encyclopedia lookup exists. | Knowledge panel and lookup are both new. |
+| U36, U37 | The Explore tour (six chapters, about 22 stops) and the workspace Research panel exist and were not named. | Both are the starting points. |
+| U38 | Readings: processor total, memory, the home drive only, battery, graphics load where the driver reports it, online yes or no. Network speed is deliberately not read (too slow). | A cheaper network reading is new work. |
+| U41 | The waveform is a strip above the bar. Level data is instant values with no history. | A 56-sample level buffer is new. |
+| U42 | There is no Connectors page. Seven settings sections (connectors, mail and calendar, smart home, phone, account, Chrome control, map provider) each have their own state shape. | One account state model first (row N1), then the Accounts panel. |
+| U45, U46 | The reply line is already cut to its last 280 characters. Warming the engine on the first typed letter already exists. `#nx-input` is a fixed target used by other files. | Keep both; keep the id. |
+| U47 | The drawing is done by three Python programs, one per system. The Linux and macOS ones cannot draw soft glow. | The restyle is Python work; Linux and macOS get a plainer form. |
+| U48 | The presence window is a slim tab that opens into a card with a small orb, in three places. A microphone dot exists. Its size and "hide in calls" settings are forced to defaults. | The "line" style is one more placement. |
+| U52 | The orb already has an assembly from points, used today only for a new character. | Use it for the start-up. |
+| U54 | Eleven tones, all made at run time. No call sounds exist. "Done" plays on completion, not on a checked result. The alarm ignores mute. | As planned, plus the mute fix. |
+| U55 | One switch already exists and every canvas reads it. The gap is 23 CSS `@media` blocks that ignore the "follow the system" choice. | Smaller job than planned. |
+| U58 | `HotkeySlot` is a class inside `cursor-ask.js` with one fixed key. Only push to talk can be rebound. It is unsupported on Wayland. The interface also owns Ctrl+K, Ctrl+Shift+D, Alt+Left, F2 and the workspace keys. | A shared key registry with rebinding is new. |
+
+**Permissions and safety**
+
+| Row | What the code really has | Change to the plan |
+|---|---|---|
+| G1 | `safety/rules.js` is a full table (19 kinds, origin, taint, dry run) but in its default mode it decides almost nothing. Five other places decide: the engine's approval mode, People policy, connector trust, the smart-home allowlist and the command policy. | Add ITACHI's four classes as a field per kind, map every tool to a kind, and route all five through the table. |
+| G3 | `approval-gesture.js` proves an Approve click was real input. Nothing checks the owner's recent words. | New engine check, as planned. |
+| G4 | Single use and memory only are already true. Lifetime is 90 to 300 seconds. No argument hash, no merging. | Add the hash and merging; keep the shorter lifetime. |
+| G5 | Standing permissions exist in five unrelated stores, none with an end time. | One store with end times. |
+| G6 | A spoken "yes" cannot approve anything in Jarvis. Only a real click or key, or a signed phone request, can. The claim about the owner's voice or face was wrong: proof is a PIN or the system prompt. | Jarvis is stricter; keep it (decision D16). |
+| G7 | Three separate two-value switches. No observer mode. | Observer mode is new. |
+| G8 | Stop already cancels waiting approvals. There is no stopped state that lasts until "resume", and the global key exists only while screen control or teaching is on. | Add the lasting state and the permanent key. |
+| G9 | Correct. The log keeps about 8 MB; older history is dropped. | Decide how much history to keep. |
+| G10 | The taint mark is real. `url-guard.js` is unrelated. `injection-scan.js` only logs and has no Bangla rules. | The built-up address check is new; add Bangla rules. |
+| G12 | Field refusals exist. The app list hides windows but does not block input. No rule for elevated windows, the lock screen or Jarvis's own approval keys. The approval gesture cannot tell the owner's click from a click made by Jarvis's own screen hands. | Add all four; this is a repair (11.7). |
+| G13 | The takeover watch is off by default and Windows only. | Hand-test, switch on, add Linux and macOS. |
+| G14 | True for the web reader, mail and calendar. Account, billing and push calls follow redirects. | Refuse redirects there too. |
+| G16 | `fs-policy.js` covers only paths that come from the page. No "show, do not open" rule for runnable files. | New rule in the engine's open tools. |
+| G17 | Only Jarvis's own windows are masked. A minimised window is raised on any call. | Approval before raising. |
+
+**Memory**
+
+| Row | What the code really has | Change to the plan |
+|---|---|---|
+| M1 | Each fact already has origin, source, confidence, evidence quotes and a supersede history with dates. Gap: a model can confirm a fact in four places. | Only close that gap. |
+| M2 | Entities, aliases and memory-to-entity links exist, one hop. No entity-to-entity links. | Add the edge table and a three-step walk. |
+| M3 | The brain can forget and replace facts by itself. Export is machine JSON only. | Readable export; owner decision on the brain's forget (D18). |
+| M4 | The prompt card includes every active fact whatever its origin, and model-written summaries. | Filter by certainty. |
+| M5 | The memory database has a better backup scheme than ITACHI (7 daily, 4 weekly, 12 monthly, self-repair). Chats, notes, to-dos, workspaces, skills and teach drafts have no backup. No "restore from this backup" exists. | One daily job for all stores, plus restore. |
+| M6 | The flag that makes memory distrust outside content exists but no caller sets it. | Repair (11.7). |
+
+**The day**
+
+| Row | What the code really has | Change to the plan |
+|---|---|---|
+| P1 | Two task stores: commitments in the memory database and to-dos in a JSON file. | Pick one before extending (D19). |
+| P3 | `problems.js` is the app's own error log. It foresees nothing. | The issue predictor is all new and stays separate. |
+| P4 | Three daily-brief implementations exist. | One briefing module; retire two. |
+| P7 | The late wording exists. Every reminder is sent as urgent, so quiet hours never hold one. | Mode check before sending. |
+| P9 | `nudge-learning.js` learns which suggestions are turned down. No habit detection. | All new. |
+| P10 | A Jarvis workspace is a Visual Hub tab. It opens no desktop apps. | ITACHI's app sets are new and need another word in the interface. |
+| P11 | At least five separate attention gates; some paths pass none. | One gate that all of them call. |
+| P13 | Awareness gives app name, window title and four signals. No activity categories. | A classifier is new. |
+
+**Voice**
+
+| Row | What the code really has | Change to the plan |
+|---|---|---|
+| V1 | `gemini_relay.py` is the brain's translator, not the voice. The live voice pre-opens paid sessions and holds them up to 420 seconds. No second voice model, no idle close. | Idle close and no pre-open first (11.7). |
+| V2 | Offline: Whisper base or small, an English voice, and a Bangla voice that already exists but was never rated. | Rate the Bangla voice before looking for another. |
+| V4 | Barge-in is the pipeline library's default. Echo cancelling is requested from the browser and never checked. | Policy and check are new. |
+| V7 | Noise suppression is already requested from the browser. | Only a switch is missing. |
+| V8 | No speaking normaliser and no pronunciation list. | All new, with Bangla numbers, money and time. |
+| V9 | An outgoing garble filter and a noise guard exist. No list of invented phrases, no re-run. | New. |
+| V10 | In Live mode the model can still type and press keys after an approval each time. | Decide: drop those two or keep them. |
+| V12 | The walkthrough rings controls on the user's screen. It is not a spoken card tour. | The explainer tour is new. |
+| C17 | The hold line comes at 4.0 seconds, English and Bangla only. | Make it a setting; add Hindi and Hinglish. |
+| X17 | One voice provider, route fixed per session, no emergency voice. | A route chain with a second provider. |
+
+**Seeing and controlling the PC**
+
+| Row | What the code really has | Change to the plan |
+|---|---|---|
+| All | Screen control is off by default, and so are most of its finer switches (numbered table, pointer-free press, typing read-back, takeover watch, risky-click question). | Each needs a hand test before it is switched on. |
+| H1 | The numbered table is off and Windows-led. No scrolling hunt. A tie goes to the brain, not to the owner. | Hunt and tie question are new. |
+| H2 | A real click comes first; the pointer-free press is off. | Switch order after hand tests. |
+| H3 | Typing presses Enter for every line break. Read-back is off and Windows only. | Approval before a line break; read-back on all three systems. |
+| H6 | Windows is complete. Linux assumes GNOME keys. macOS gets the Linux backend and has never run. No "show desktop". | A macOS backend is a repair (11.7). |
+| H7 | Exact, word or part match. Uninstallers are filtered on Windows and macOS only. No "open the site when no such app" rule. | Add both. |
+| H8 | File content search was removed on 14 December. The document index is off and has no kind, folder or day filter. | "Find my file" is new. |
+| H9 | Screenshots are never saved to a file. | Save with dated name is new. |
+| H12 | YouTube search works without a key. No favourite channel, no check that playback started. | Add both. |
+| H13 | Only "in a call" and display-held are detected. Linux only for some signals. | Recorder, render, download and game detection are new. |
+
+**Knowledge, accounts, product, specification**
+
+| Row | What the code really has | Change to the plan |
+|---|---|---|
+| K1 | No encyclopedia lookup; "wikipedia" only opens the site. | New. |
+| K2 | Pictures are fetched and type-checked. No licence, author or credit. | New picture service. |
+| K4 | No rain chance and no "tomorrow". | Switch the weather source's endpoint. |
+| K5 | Every web search path needs a key or a paid plan. | Keyless feeds are new. |
+| K7 | Card kinds are table, bar, timeline, flow, quiz. Limits are kept in two hand-copied tables. | Add comparison and progress; one table. |
+| N1 | Three unrelated state models. A connector in error keeps its tools visible to the brain. | One account state with failure counts; hide tools of a broken account. |
+| N2 | Scopes are not least-permission (Microsoft asks for read, write and send). Microsoft has no revoke. | Narrow the scopes. |
+| N3 | Jarvis can send mail, approved each time. Replies do not keep their thread. | Thread headers; send stays (rule 3 of 11.1). |
+| N10 | Five flags on a second start of the app, off by default. Nothing reaches the brain. | A real command-line entry is new. |
+| N11 | The phone page is hosted and works away from home. Nothing is end-to-end encrypted: to-dos and notes are plain text in the cloud database. The phone can do more than ITACHI's (calls, photos). | Encryption is the work; the abilities stay. |
+| S1 | Hash checks exist. No resume, no free-space check, no exact size, no one-at-a-time lock. Offline archives are unpacked before their hash is checked. | Repair the order (11.7); add the rest. |
+| S3 | A quiet start that shows only the presence already exists. | No new work. |
+| S7 | Log lines are written on the main thread, one blocking write per line. | Queued writer. |
+| C9 | One global local-only switch; child processes are not covered. | Per-request mark is new. |
+| C13 | No daily limit or monthly budget exists. | New. |
+| X3, X4 | A single state list for seven sources and the "unchecked is never done" rule already exist in `self/goals.js`, but self-awareness is off. Approvals already carry an id tied to the task. | Build on these. |
+| X13 | The five lanes exist as separate tools. No order is enforced. | Add the order. |
+| X15 | Teach learns from one showing, by control name. Re-teaching the same name fails instead of making a version. | Fix with versions. |
+| X27 | No cloud jobs. Phone approval exists on the PC side with no "undoable only" limit, and in strict mode every phone "yes" would be refused. | Repair the disagreement (11.7). |
+| X29 | Quality levels are visual only. No resource profile exists. | All six profiles are new. |
+| K-S1 | A teach draft is a review of a recording, not a dry run. | Dry run is new. |
+| K-S4 | Every screen action is already checked. | Only the visible ticks are new. |
+| K-S13 | Only one assistant's command-line tool is located. | The second is new. |
+| K-S16 | `update-signature.js` is complete but nothing calls it and its key list is empty. There is no updater. | Signature check is not live; wire it when an updater is built. |
+
+**Understanding a request**
+
+| Row | What the code really has | Change to the plan |
+|---|---|---|
+| Flow | A typed line is tried against fast commands in the app; a spoken line is tried by the engine asking the app, only for lines of at most 8 words. Then one brain with a 40-step limit, a tool gate, a receipt, an undo record and a completion check. An unbacked "done" is replaced by an honest line. | ITACHI's order fits in front of this without replacing it. |
+| C1 | `command_rules.json` is a shell deny list, not commands. The fast matcher is `src/renderer/services/quickCommands.ts`: 11 kinds with 29 targets, in English, Banglish and Bangla. ITACHI has about 70. | Grow the matcher to ITACHI's full list; add Hindi and Hinglish. |
+| C3 | Correction lead-ins already exist, including "na, mane". Missing: redo the last command with a changed argument. | Smaller job. |
+| C6 | No third-repeat refusal. The step limit is 40, not 10. Five different result-size limits. | One shared limit and a repeat counter. |
+| C7 | No "needs depth" test. The effort raisers only act after a failed turn and are off. | New, with Bangla and Banglish words. |
+| C10 | Nothing built: one history size for every model. | New. |
+| C11 | Five providers plus the cloud plan. The key test does not test tools. Provider error text reaches the app unscrubbed. | Tool test; scrub. |
+| C14 | `soul.py` is a background memory writer. Persona rules are in the prompt files. "Answer first, then reasons" is missing. | Prompt lines. |
+| C16 | The engine reads no date words; the model writes the schedule. | One shared date reader. |
+| C19 | No "the second one" memory of the last list, except in media control. | New. |
+| C20 | "What can you do" exists; the self tools are off. No five-example help, no health card. | New. |
+| G11 | In the default mode (full trust) a recursive delete, an uninstall or a registry delete runs with no question unless the turn read outside content. | ITACHI's rule (always ask for what cannot be undone) replaces this default (decision D20). |
+| K6 | The research check only marks a claim "(unverified)". Nothing is removed. | Removal pass, as planned. |
+| P8 | `procedures.py` is automatic learning, off. No "when I say X". | New. |
+| X2, X6 | Background tasks already have id, goal, priority, deadline, budgets and evidence, and the limits are enforced. Their progress is unchecked self-report. | Add trigger, check method and checked progress. |
+| K-S9 | The main brain has a step limit only; no time or token limit. | Add both. |
+| K-S13 | The engine deliberately blocks the user's own assistant login and always uses a key, the relay, a local model or the gateway. | Plan-based use is an owner decision, not a small job. |
+| K-S19 | No demo brain exists. | New. |
+
+Tool count today: about 194 named tools in the full setup (11 built-in, about 62 in
+the app, about 121 in the engine), plus the user's connectors.
+
+### 11.4 Where every Jarvis screen goes in the cockpit
+
+The interface has 98 screens and parts today: 3 gates, 19 top-bar items, 17 home
+items, 4 drawer tabs, 11 full pages, 22 settings sections, 15 overlays and dialogs,
+7 separate windows. None is dropped.
+
+| Place in the cockpit | What goes there |
+|---|---|
+| Centre | The Jarvis orb, the character switch effect, the state word and captions under the dial |
+| Crown (top centre) | Assistant name (from the rename setting, never a fixed word), clock with weekday and date |
+| Status rail on the frame (new place, always visible) | Every privacy flag, the awareness flag, the quiet pill with "End now", the meeting recording badge, an identity warning, safe-mode and memory-recovery notices |
+| Left column | System panel (readings ring numbers, system tab, monitoring panel), Processor cores, Voice panel (waveform, voice diagnostics, identity chip) |
+| Right column | Today (to-do summary, reminders), Storage, Accounts (profile menu header), Awareness panel |
+| Reading panel, opened on demand | Chat, past chat, approval cards (never closed by the system), Steps (tasks and action trail), Research, clipboard offer, camera preview, meeting offer and result, drawings, health card |
+| Dock | Talk, Type (with lane switch, suggestions, attach, interpreter), Stop, Memory, Pages, Controls, Chat |
+| Pages list (large panel) | World, Notes, To-dos, Routines, Memory, Skills, Character, Status, Self (still Owner only), Thoughts, Console, History, Workspace (the Visual Hub with its browser, map, files and other panels), Billing, Feedback, Help (tour and Explore) |
+| Settings page | All 22 sections, regrouped; the old section names keep working because the brain and several links open them by name |
+| Controls panel | Theme, desktop menu, motion, orb look, quality, opening, sounds |
+| Modal layer (new place) | Sign-in, lock, first-run setup, enrol, proof and consent dialogs |
+| Keyboard palette (new place) | The launcher (Ctrl+K), with the Pages entries added |
+| Separate windows, as today | Floating Jarvis, living wallpaper, gesture ring, answer card, area select, ask box, info panel |
+
+Four things need care before any screen moves:
+
+| # | Risk | Rule for the rebuild |
+|---|---|---|
+| 1 | Three background jobs live inside visible parts: the awareness loop in its menu, Jarvis's voice player in the chat panel, meeting recording in the privacy strip. Closing the part would stop the job. | Lift each into the app shell first, each with its own test. |
+| 2 | The Jarvis Browser is a native view laid over a rectangle. It cannot tilt or take cut corners and must leave the screen when anything is drawn over it. | It stays flat inside the Workspace page; every flying panel reports itself to the browser overlay service. |
+| 3 | Both tours point at 29 places by their CSS names. | Re-script both tours in the same wave as the cockpit. |
+| 4 | 204 interface test files with 2,113 cases, mostly written against roles and visible text. | Roles and accessible names are kept even when the look changes; class names may change. |
+
+Bangla needs its own design, not a fallback: wide-spaced capital labels do not exist
+in Bengali, digits follow the interface language, line height must stay near 1.55,
+and cut corners must not clip vowel signs. Both language tables have the same 3,256
+keys and the build fails if a new word is missing in one.
+
+### 11.5 Jarvis features that stay
+
+Every item below exists today and keeps working. Many are off by default; they stay
+off until tested, but they are not removed.
+
+| Group | Features |
+|---|---|
+| People and devices | Roles, proof by PIN or system prompt, consent records, per-person memory and reminders, speaker naming, Face Lock, trusted devices with signed requests and revoke |
+| Phone | Phone page with calls and photos, push messages, task feed, phone approvals, the Android app |
+| Accounts | Sign-in gate, licence and device slots, account sync, Microsoft 365 and Google mail and calendar with approved send and add-event, ICS calendars, follow-up, snooze, VIP watch, smart home with allowlist, MCP client with per-connector trust, add-on consent cards |
+| Safety | Origin and taint rule table with dry run, approval only by a real click or key, keys never in the page, fail-closed key store, key reveal with lock check, signed undo, shell deny list for three systems, the user's own "never run" phrases, local-only mode, safe fetch, injection scan, hash-chained log, emergency stop reaching every part, "delete all my data", doctor with 34 checks, diagnostics export |
+| Memory | Evidence quotes, hard forget, validity dates, pins, per-character and per-person scopes, Bangla search, tiered backups, lessons from failures, notes folder, Your World, self-awareness (decisions, reflections, goals), Banglish glossary |
+| Day | Routines with page watch and sensor triggers, reminders that fire with the app closed, situation reminders, event follow-ups, learned sleep window, awareness diary, notification reader, meeting notes with action items |
+| Brain | Verified completion, promise nudge, tool receipts, speak-first, fallback ladder, lean and lite modes, retired-model swap, background agents, resumable research with conflict checks, workflows, work desks, interpreter mode |
+| Voice | Seamless recogniser line, push to talk, finished-sentence shortcut for Bangla and Banglish, floor sense, nothing-heard guard, garble filter, hold and progress lines in Bangla, backup-key pool, expressive voice, offline Bangla voice, speaker prints, wake word |
+| Screen and PC | Three ways of aiming with the pointing eye, all-monitor picture, the action checks, credential and unknown-box refusals, risky-click question, input watch, corner stop, private-window blackout, walkthrough that never sends input, free drawing, refusal marker with reason, "is looking" sign |
+| Web and files | Hidden web agent, Jarvis Browser, Chrome control, page-text redaction, downloads that always ask, document index, office files, media finding including TikTok and Instagram |
+| Interface | Visual Hub with workspaces, answer cards, map, Arduino boards with per-write approval, photo album, teach by showing, skills library with versions and undo, gesture control, area ask, cursor ask, floating presence, living wallpaper, quiet start, renameable assistant, four themes, two orbs with the flat fallback, Bangla interface |
+| Systems | Windows, Linux and macOS through one platform layer, including the Wayland paths |
+
+### 11.6 What the cockpit can and cannot be in this app
+
+ITACHI draws one shader sheet over the whole desktop. Jarvis is a browser-engine
+window. These parts cannot be copied; each has an honest equivalent.
+
+| ITACHI does | Why not here | What Jarvis does instead |
+|---|---|---|
+| Blurs the real desktop behind glass | A page cannot see other apps' pixels | Inside the window: normal glass. Over the desktop: one fixed dense glass |
+| Lets a click pass wherever the sheet is empty | Click-through is per window; forwarding works on Windows and macOS only | Windows and macOS: the existing hit-test pattern. Linux: several small windows |
+| One sheet across all monitors | One window is drawn at one scale | The primary display, as ITACHI also does |
+| Light brighter than white, and light added onto the desktop | The canvas is standard range; a transparent window can only be laid over | Standard bloom on a dark veil |
+| Picture timed on sound samples | The audio clock is good to 10 to 20 ms; the live voice has no position | A cue clock on the audio clock; the wall clock when muted |
+| A global key for everything on every system | Wayland gives no global keys except through a portal | The portal helper, or commands the desktop binds |
+| Sits over full-screen games | Not possible; only Windows can even detect one | Hide while a full-screen app runs |
+
+What the Jarvis orb needs so it can be the centre of the cockpit:
+
+| Need | Today | Work |
+|---|---|---|
+| Shrink and move aside when a panel opens | An instant jump; the compact form needs a rebuild | A new `setPlace` that moves the camera, so nothing is rebuilt |
+| A dial and voice ring that follow it | Position is polled five times a second | A per-frame position callback; a level history |
+| Gold for deep focus | A colour change rebuilds the orb | A live `setTint` |
+| Over the desktop | The orb draws an opaque black picture | Transparent output and a bloom that keeps transparency |
+
+### 11.7 Repairs before the merge (wave 0)
+
+Found while reading. Each is small, is independent of the new look, and makes the
+merge safer. None is fixed yet.
+
+| # | Problem | Where |
+|---|---|---|
+| R1 | The flag that makes memory distrust outside content is never set by any caller | `electron/services/memory` callers |
+| R2 | Old-memory migration is passed the wrong names, so in the live app it copies nothing | `electron/main.js` |
+| R3 | Offline speech archives are unpacked before their hash is checked | `electron/services/addons/offline-speech.js` |
+| R4 | Every log line is a blocking write on the main thread | `electron/main.js` |
+| R5 | The Approve gesture cannot tell the owner's click from a click made by Jarvis's own screen hands | `approval-gesture.js` and the engine |
+| R6 | In strict mode every phone "yes" would be refused, while the device permission says it is allowed | `safety/rules.js` |
+| R7 | Account, billing and push calls follow redirects | `cloud-account.js`, `billing.js`, `phone-push.js` |
+| R8 | A paid live voice session is opened ahead of need and held up to 420 seconds | engine voice |
+| R9 | macOS window tools get the Linux backend; Linux window tools assume one desktop | engine window tools |
+| R10 | A connector in error keeps its tools visible to the brain | `mcp/connectors.js` |
+| R11 | Outside text is tracked per turn only, and clicks are never held back by it | engine taint |
+| R12 | Tools the safety layer does not know are allowed | engine safety |
+| R13 | The three background jobs of 11.4 are lifted into the shell | interface |
+| R14 | Phone to-dos and notes bypass device trust; messages from PC to phone are unsigned | phone sync |
+| R15 | Texts that say "works on Windows only" are shown on every system | engine |
+
+Also seen, for the tidy-up at the end: about ten places decide whether an action is
+allowed, with five hand-kept tool tables that already disagree; five attention gates;
+three daily briefs; two task stores; `main.js` at 2,756 lines with 63 handlers of its
+own; the same check written in JavaScript and again in Python in several places. The
+permission wave (5) and the day wave (7) each end by removing their duplicates.
+
+### 11.8 Changes to the order of work
+
+| Wave | Change |
+|---|---|
+| 0 (new) | The repairs of 11.7. |
+| 1 | Add: the tone service of U2, the bundled fonts of U3, the Bangla label design. The sample picture shows one panel beside the Jarvis orb, in English and in Bangla. |
+| 3 | Add: the status rail, the modal layer, the fixed Stop, the orb's `setPlace` and position callback, both tours re-scripted. The old home stays behind the switch until every item of 11.4 has its place. |
+| 5 | The table becomes the one decider: four classes, every tool mapped, the default mode changed by decision D20, the stopped state, the permanent stop key. |
+| 6 | The work is in the app's matcher, not the engine: from 11 command kinds to ITACHI's full list, five languages. |
+| 7 | Starts by choosing one task store (D19) and one attention gate. |
+| 9 | Starts with idle close and the route chain; the offline Bangla voice is rated before another is sought. |
+| 12 | "Cockpit over the desktop" follows 11.6: Windows and macOS first, Linux in the plainer form. |
+| Every wave | A feature of 11.5 that the wave touches is checked by hand before the push. A compare against 11.4 and 11.5 closes the wave. |
+
+### 11.9 Decisions added by the audit
+
+D2 is settled by the owner: the Jarvis orb is the centre.
+
+| # | Decision | Recommended |
+|---|---|---|
+| D13 | Privacy flags: always visible on the frame, or inside panels that can be closed as in ITACHI. | Always visible. Jarvis's own rule is that no flag is hidden for looks. |
+| D14 | Stop, Hang up and hold-to-talk. | A fixed Stop on the dock and on the frame; the other two appear with the call or the microphone. |
+| D15 | Two panel systems (the Visual Hub and cockpit panels) or one. | One: cockpit panels use the Visual Hub's layout store. |
+| D16 | A spoken "yes" as approval, as in ITACHI. | Keep Jarvis's stricter rule; allow a spoken yes only for actions that can be undone, off by default. |
+| D17 | Smallest window. | Keep 1100 wide with a folded one-column cockpit. |
+| D18 | May the brain forget or replace a memory by itself. | Replace yes, with history kept; forget only when the owner asks. |
+| D19 | The one task store. | The memory database, with to-dos moved into it and backed up. |
+| D20 | Default permission mode. Today clean turns run everything, including deletes. | ITACHI's rule: always ask for what cannot be undone. |
+| D21 | Phone data in the cloud database is plain text. | Encrypt with a key agreed when the phone is paired. |
+| D22 | Features built but switched off (People, awareness, answer cards, document index, teach, workflows and others). | Stay off; each is hand-tested and switched on in the wave that gives it a cockpit place. |
