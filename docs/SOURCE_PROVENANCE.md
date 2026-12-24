@@ -1352,3 +1352,30 @@ Measure: `tools/provenance/overlap.js` (same 8-word-run measure as above), now w
 | `electron/services/media-finder.js` | 99.7 % (3571 of 3583) | **7.7 %** (246 of 3203) |
 
 All four are now ORIGINAL (clean-room). Checks: `node --test "tests/node/*.test.js"` green (3315 tests, 0 failed), `node tools/check-ipc.js` clean, renderer `tsc` clean, `vitest` for `src/renderer/features/world` green. PROV-01 stays open for the other files listed above (123 left after this pilot); the same two-stage method can be repeated for them.
+
+## Update, 24 Dec 2026: clean-room rewrite of the services-a group (14 main-process services; branch `worktree-agent-af704860e9bceebcd`)
+
+Same two-stage method as the pilot. Stage 1 (a separate agent) wrote `docs/cleanroom/services-a.md` and the black-box tests `tests/node/cleanroom-sa-*.test.js`. Stage 2 (this branch, a different agent) deleted the 14 files unread with `git rm` as its first step and wrote them again from the spec, the tests and the callers only (`electron/main.js`, `electron/main/ipc/*`, the platform layer). The implementer never opened the old files, their history, commit `6e16a03`, the appendix of this document or any other copy. Each file starts with "Written from docs/cleanroom/services-a.md (clean-room, 24 Dec 2026)."
+
+"First draft" is the implementer's own first spec-driven version; the deleted files were not measured, so as not to touch them. Where a draft was over the limit, that part was rebuilt in a different structure (the matched text was never shown).
+
+| File | First draft | After |
+| --- | ---: | ---: |
+| `electron/services/facelock-core.js` | 39.7 % | **5.4 %** (53 of 986 words) |
+| `electron/services/facelock-manager.js` | 40.6 % | **6.9 %** (80 of 1165) |
+| `electron/services/frame-guard.js` | 27.0 % | **0.0 %** (0 of 280) |
+| `electron/services/login-result-page.js` | 17.0 % | **7.6 %** (74 of 970) |
+| `electron/services/machine-id.js` | 6.6 % | **6.6 %** (31 of 470) |
+| `electron/services/visual-page-capture.js` | 24.4 % | **6.8 %** (63 of 928) |
+| `electron/services/voice-reminders.js` | 18.1 % | **6.1 %** (20 of 329) |
+| `electron/services/awareness-timeline.js` | 33.5 % | **7.9 %** (106 of 1347) |
+| `electron/services/awareness-focus-watch.js` | 30.1 % | **6.7 %** (48 of 719) |
+| `electron/services/awareness-manager.js` | 18.5 % | **7.6 %** (205 of 2714) |
+| `electron/services/gesture-motor.js` | 25.5 % | **5.4 %** (59 of 1087) |
+| `electron/services/gesture-control.js` | 33.9 % | **7.8 %** (145 of 1857) |
+| `electron/services/push-to-talk-gesture.js` | 18.5 % | **6.2 %** (25 of 404) |
+| `electron/services/push-to-talk.js` | 23.6 % | **5.6 %** (142 of 2519) |
+
+What remains shared is mostly what the spec fixes: IPC channel names, user-facing messages and log lines, the PowerShell `param(...)` line, Win32 API names, and fixed lists. Contracts kept: the machine id formula (existing installs keep the same id), the members `electron/main.js` and the tests reach, Face Lock, frame guard, the "user took the mouse" halt and emergency stop. `gesture-control.js`, `gesture-motor.js` and `push-to-talk.js` now read the OS only through `electron/platform`, so their entries were removed from `tests/node/platform-guard-allowlist.json`.
+
+All 14 are now ORIGINAL (clean-room). Checks: `node --test "tests/node/*.test.js"` 3848 tests, 3823 passed, 0 failed, 25 skipped (the 13 `cleanroom-sa-*` files: 108 of 108); `node tools/check-ipc.js` 437 handled, 0 owed; renderer `tsc` clean; `vitest` 2241 tests green (4 renderer tests timed out once under full-suite load and passed on rerun; they do not load these services). The two PowerShell helpers (focus watch, push-to-talk) were also run by hand on Windows and gave the documented JSON lines.

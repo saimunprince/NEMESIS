@@ -37,14 +37,6 @@
       "lines": 1,
       "reason": "Existing OS check from before the platform layer; moves behind the Platform API in migration step 4."
     },
-    "electron/services/gesture-control.js": {
-      "lines": 2,
-      "reason": "Existing OS check from before the platform layer; moves behind the Platform API in migration step 4."
-    },
-    "electron/services/gesture-motor.js": {
-      "lines": 1,
-      "reason": "Existing OS check from before the platform layer; moves behind the Platform API in migration step 4."
-    },
     "electron/services/launch-at-login.js": {
       "lines": 1,
       "reason": "Becomes the autostart adapters (7.1)."
@@ -76,10 +68,6 @@
     "electron/services/os-reminders.js": {
       "lines": 1,
       "reason": "Becomes reminders.schedule (7.1)."
-    },
-    "electron/services/push-to-talk.js": {
-      "lines": 2,
-      "reason": "Existing OS check from before the platform layer; moves behind the Platform API in migration step 4."
     },
     "electron/services/python-runtime.js": {
       "lines": 1,

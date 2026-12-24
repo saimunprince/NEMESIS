@@ -1,289 +1,268 @@
 'use strict';
-// ── Face Lock — taale ki halat, main process mein ───────────────────────────
+// Written from docs/cleanroom/services-a.md (clean-room, 24 Dec 2026).
 //
-// User ki marzi ka taala (Settings → Profile). Band ho to ye file kuch nahi
-// karti: koi camera, koi model, koi parda — app bilkul waisi jaisi pehle thi.
+// The optional app lock from Settings > Profile. While it is off this class does nothing: no
+// camera, no model, no overlay. Once set up, Jarvis opens locked, locks again whenever Windows (or
+// the desktop) locks or sleeps, and opens only after a face or PIN check decided right here in the
+// main process, so a reload or a new window cannot get round it.
 //
-// Chalu ho to:
-//   • app khulte hi taala laga hota hai (`locked` yahan hai, page mein nahi —
-//     reload, dobara launch ya nayi window se nahi khulta);
-//   • Windows lock ho ya PC so jaye to dobara lag jata hai;
-//   • khulta sirf `verifyFace` / `verifyPin` ke `ok` par hai.
-//
-// Chehre ke numbers aur PIN ka hash `face_lock.json` mein, Windows DPAPI se
-// band (bilkul `auth.json` ki tarah) — sirf yehi Windows user khol sakta hai.
-// Tasveer kabhi save nahi hoti aur kuch bhi PC se bahar nahi jata.
-//
-// Is taale ki hadd: ye APP ko band karta hai, disk ki files ko nahi. Jis ke
-// paas is Windows account ki files tak pohanch hai wo `face_lock.json` mita
-// kar taala hata sakta hai — aur yahi support ka "PIN bhool gaya" wala raasta
-// bhi hai.
+// The face numbers and the PIN hash go to face_lock.json through the key store, which encrypts
+// them; they never travel to a renderer. What it protects is the app, not the files: removing
+// face_lock.json removes the lock, and that is also the answer to a forgotten PIN.
 
-const path = require('path');
 const fs = require('fs');
-const core = require('./facelock-core');
-const defaultStore = require('./key-store');
+const path = require('path');
+const rules = require('./facelock-core');
 const platformLayer = require('../platform');
-const { secretsStatus } = require('../platform/probes/secrets');
-const { RULES: CAPABILITY_RULES } = require('../platform/capabilities');
 
 const FILE_NAME = 'face_lock.json';
+const RULE_OK = 'Implemented but not manually verified';
+
+const no = (reason) => ({ ok: false, reason });
 
 class FaceLockManager {
-  /**
-   * @param {object} opts
-   * @param {string} opts.userDataDir
-   * @param {object} [opts.store]     key-store jaisa (`readObject`, `writeObject`, `encryptionAvailable`) — test ke liye
-   * @param {() => number} [opts.now]
-   * @param {string} [opts.platform]
-   */
-  constructor({ userDataDir, store = defaultStore, now = Date.now, platform }) {
-    this.filePath = path.join(userDataDir, FILE_NAME);
-    this.store = store;
-    this.now = now;
-    // Which system this is comes from the platform layer; `platform` is for tests.
-    this.os = platform ? platformLayer.osName(platform) : platformLayer.current().os;
-    this.window = null;
-    this.listeners = new Set();
-    this.ticket = null;
-
-    this.state = this._read();
-    // Boot: taala chalu hai to laga hua hai.
-    this.locked = Boolean(this.state);
+  constructor({ userDataDir, store, now, platform } = {}) {
+    this._file = path.join(userDataDir, FILE_NAME);
+    this._store = store || require('./key-store');
+    this._clock = typeof now === 'function' ? now : Date.now;
+    this._os = platform ? platformLayer.osName(platform) : platformLayer.current().os;
+    this._win = null;
+    this._subscribers = [];
+    this._pass = null; // the single management ticket, if one is out
+    this.state = this.isSupported() ? this._load() : null;
+    this._closed = this.state !== null; // a configured lock always starts closed
   }
 
-  // ── Bahar ke liye ─────────────────────────────────────────────────────────
-
-  setWindow(win) { this.window = win || null; }
-  getWindow() { return this.window; }
-
-  /** `listener({ type: 'locked' | 'unlocked' | 'changed', reason })` */
-  onChange(listener) {
-    this.listeners.add(listener);
-    return () => this.listeners.delete(listener);
-  }
-
-  /**
-   * Only where the face numbers can be written encrypted: Windows with DPAPI, and Linux with a real
-   * keyring. A Linux desktop with no keyring gives Chromium's 'basic_text' store (a fixed password),
-   * which does not count: the numbers are never written in the plain.
-   */
-  isSupported() {
+  _load() {
     try {
-      // One rule, shared with what the app reports as its capabilities (electron/platform).
-      const secrets = secretsStatus({
-        os: this.os,
-        encryptionAvailable: () => this.store.encryptionAvailable(),
-        storageBackend: () => this.store.storageBackend?.(),
-      });
-      return CAPABILITY_RULES.faceLock({ desc: { os: this.os }, secrets }).status === 'Implemented but not manually verified';
-    } catch {
-      return false;
-    }
-  }
-
-  isEnabled() { return Boolean(this.state); }
-  isLocked() { return this.locked && Boolean(this.state); }
-
-  /** Renderer ko jo dikhta hai. Templates aur PIN ka hash is mein kabhi nahi. */
-  status() {
-    const now = this.now();
-    return {
-      supported: this.isSupported(),
-      enabled: this.isEnabled(),
-      locked: this.isLocked(),
-      templateCount: this.state ? this.state.templates.length : 0,
-      enrolledAt: this.state ? this.state.createdAt : 0,
-      attemptsLeft: core.attemptsLeft(this.state),
-      maxAttempts: core.MAX_FREE_ATTEMPTS,
-      lockoutMs: this.state ? core.lockoutRemaining(this.state, now) : 0,
-      threshold: core.MATCH_THRESHOLD,
-      pinLength: core.PIN_LENGTH,
-    };
-  }
-
-  /**
-   * Chehre se pehchan. `purpose: 'unlock'` taala kholta hai; `'manage'`
-   * Settings ke liye ek parcha (ticket) deta hai.
-   */
-  verifyFace({ embeddings, purpose } = {}) {
-    const gate = this._gate();
-    if (gate) return gate;
-    const result = core.matchProbes(embeddings, this.state.templates);
-    // Kharab input koshish nahi ginta — wo page ki ghalti hai, insaan ki nahi.
-    if (result.reason === 'bad_input') return this._reply({ ok: false, reason: 'bad_input' });
-    return this._settle(result.ok, purpose, { score: round3(result.score), reason: result.reason });
-  }
-
-  verifyPin({ pin, purpose } = {}) {
-    const gate = this._gate();
-    if (gate) return gate;
-    const ok = core.verifyPin(String(pin ?? ''), this.state.pin);
-    return this._settle(ok, purpose, { reason: ok ? 'match' : 'wrong_pin' });
-  }
-
-  /**
-   * Naya chehra + PIN. Pehli dafa (taala band) seedha; pehle se chalu ho to
-   * parcha lazmi — warna khuli app par koi bhi apna chehra daal deta.
-   */
-  async enroll({ templates, pin, ticket } = {}) {
-    if (!this.isSupported()) return { ok: false, reason: 'unsupported' };
-    if (this.state && !this._useTicket(ticket)) return { ok: false, reason: 'verify_first' };
-    const prepared = core.prepareTemplates(templates);
-    if (!prepared.ok) return { ok: false, reason: prepared.reason };
-    if (!core.isValidPin(pin)) return { ok: false, reason: 'weak_pin' };
-
-    const now = this.now();
-    const next = {
-      version: 1,
-      enabled: true,
-      templates: prepared.templates,
-      pin: core.hashPin(pin),
-      createdAt: now,
-      updatedAt: now,
-      ...core.CLEAN_ATTEMPTS,
-    };
-    // Remediation S02: 'saved' only once the file is on disk; the state changes only after that.
-    if (!(await this._writeDurable(next))) return { ok: false, reason: 'save_failed' };
-    this.state = core.sanitizeState(next);
-    // Abhi abhi maalik ne khud lagaya hai — isi session mein khula rehta hai.
-    this.locked = false;
-    this._emit('changed', 'enrolled');
-    return { ok: true, status: this.status() };
-  }
-
-  async changePin({ pin, ticket } = {}) {
-    if (!this.state) return { ok: false, reason: 'not_enabled' };
-    if (!this._useTicket(ticket)) return { ok: false, reason: 'verify_first' };
-    if (!core.isValidPin(pin)) return { ok: false, reason: 'weak_pin' };
-    const next = { ...this.state, pin: core.hashPin(pin), updatedAt: this.now() };
-    if (!(await this._writeDurable(next))) return { ok: false, reason: 'save_failed' };
-    this.state = core.sanitizeState(next);
-    this._emit('changed', 'pin');
-    return { ok: true, status: this.status() };
-  }
-
-  async disable({ ticket } = {}) {
-    if (!this.state) return { ok: true, status: this.status() };
-    if (!this._useTicket(ticket)) return { ok: false, reason: 'verify_first' };
-    // A background write of this file (a cleared attempt count after the PIN check that came just
-    // before) would otherwise put it back after the delete, and Face Lock would be on at the next start.
-    try { await require('./key-store').flush(this.filePath); } catch { /* nothing pending */ }
-    try {
-      if (fs.existsSync(this.filePath)) fs.unlinkSync(this.filePath);
-    } catch {
-      return { ok: false, reason: 'save_failed' };
-    }
-    this.state = null;
-    this.locked = false;
-    this._emit('changed', 'disabled');
-    return { ok: true, status: this.status() };
-  }
-
-  /** Taala lagao (agar chalu hai). `true` = ab laga hua hai. */
-  lock(reason = 'manual') {
-    if (!this.state) return false;
-    if (this.locked) return true;
-    this.locked = true;
-    this.ticket = null;
-    this._emit('locked', reason);
-    return true;
-  }
-
-  /** Windows lock / sleep par dobara taala. */
-  attachPowerMonitor(powerMonitor) {
-    if (!powerMonitor?.on) return;
-    powerMonitor.on('lock-screen', () => this.lock('system-lock'));
-    powerMonitor.on('suspend', () => this.lock('system-sleep'));
-  }
-
-  // ── Andar ─────────────────────────────────────────────────────────────────
-
-  /** Koshish se pehle ke pehre. Rukawat ho to jawab, warna `null`. */
-  _gate() {
-    if (!this.state) return { ok: false, reason: 'not_enabled', status: this.status() };
-    if (core.lockoutRemaining(this.state, this.now()) > 0) return this._reply({ ok: false, reason: 'lockout' });
-    return null;
-  }
-
-  _settle(ok, purpose, extra) {
-    if (!ok) {
-      this._saveAttempts(core.registerFailure(this.state, this.now()));
-      return this._reply({ ok: false, ...extra });
-    }
-    if (this.state.failCount || this.state.lockoutUntil) this._saveAttempts(core.CLEAN_ATTEMPTS);
-    if (purpose === 'manage') {
-      this.ticket = core.newTicket(this.now());
-      return this._reply({ ok: true, ...extra, ticket: this.ticket.value });
-    }
-    const wasLocked = this.locked;
-    this.locked = false;
-    if (wasLocked) this._emit('unlocked', 'verified');
-    return this._reply({ ok: true, ...extra });
-  }
-
-  _reply(body) {
-    return { ...body, status: this.status() };
-  }
-
-  _useTicket(value) {
-    const ticket = this.ticket;
-    this.ticket = null; // ek hi dafa
-    return Boolean(ticket && typeof value === 'string' && value === ticket.value && ticket.expiresAt > this.now());
-  }
-
-  _saveAttempts(attempts) {
-    const next = { ...this.state, ...attempts };
-    // Likhna nakaam ho to bhi yaad mein ginti rahe — is session mein pehra chalta rahe.
-    this._write(next);
-    this.state = next;
-  }
-
-  _read() {
-    try {
-      if (!this.isSupported()) return null;
-      return core.sanitizeState(this.store.readObject(this.filePath));
+      return rules.sanitizeState(this._store.readObject(this._file));
     } catch {
       return null;
     }
   }
 
-  _write(next) {
+  setWindow(win) {
+    this._win = win || null;
+  }
+
+  getWindow() {
+    return this._win;
+  }
+
+  onChange(listener) {
+    this._subscribers.push(listener);
+    return () => {
+      this._subscribers = this._subscribers.filter((fn) => fn !== listener);
+    };
+  }
+
+  // Only where the face numbers can be kept encrypted. The decision is the capability rule, so the
+  // app's own capability report and this switch can never disagree.
+  isSupported() {
     try {
-      this.store.writeObject(this.filePath, next);
-      return true;
-    } catch (err) {
-      console.error('[FaceLock] Could not save state:', err?.message || err);
+      const { secretsStatus } = require('../platform/probes/secrets');
+      const { RULES } = require('../platform/capabilities');
+      const keys = this._store;
+      const secrets = secretsStatus({
+        os: this._os,
+        encryptionAvailable: () => keys.encryptionAvailable(),
+        storageBackend: () => (keys.storageBackend ? keys.storageBackend() : ''),
+      });
+      return RULES.faceLock({ desc: { os: this._os }, secrets }).status === RULE_OK;
+    } catch {
       return false;
     }
   }
 
-  /** Remediation S02: true only once the file is on disk (a store without the durable call: its sync write). */
-  async _writeDurable(next) {
+  isEnabled() {
+    return this.state !== null;
+  }
+
+  isLocked() {
+    return this.state !== null && this._closed;
+  }
+
+  // Never includes the templates or the PIN hash.
+  status() {
+    const rec = this.state;
+    const on = rec !== null;
+    return {
+      enabled: on,
+      locked: this.isLocked(),
+      supported: this.isSupported(),
+      pinLength: rules.PIN_LENGTH,
+      threshold: rules.MATCH_THRESHOLD,
+      maxAttempts: rules.MAX_FREE_ATTEMPTS,
+      attemptsLeft: on ? rules.attemptsLeft(rec) : rules.MAX_FREE_ATTEMPTS,
+      lockoutMs: on ? rules.lockoutRemaining(rec, this._clock()) : 0,
+      templateCount: on ? rec.templates.length : 0,
+      enrolledAt: on ? rec.createdAt : 0,
+    };
+  }
+
+  _withStatus(reply) {
+    reply.status = this.status();
+    return reply;
+  }
+
+  // Shared front door of both checks. A refusal during a lockout is not an attempt.
+  _refusal() {
+    if (this.state === null) return this._withStatus(no('not_enabled'));
+    if (rules.lockoutRemaining(this.state, this._clock()) > 0) return this._withStatus(no('lockout'));
+    return null;
+  }
+
+  verifyFace({ embeddings, purpose } = {}) {
+    const stop = this._refusal();
+    if (stop) return stop;
+    const m = rules.matchProbes(embeddings, this.state.templates);
+    // Malformed prints come from a page bug, not from a person at the camera: never counted.
+    if (m.reason === 'bad_input') return this._withStatus(no('bad_input'));
+    return this._conclude(m.ok, purpose, { score: Math.round(m.score * 1000) / 1000, reason: m.reason });
+  }
+
+  verifyPin({ pin, purpose } = {}) {
+    const stop = this._refusal();
+    if (stop) return stop;
+    const right = rules.verifyPin(String(pin ?? ''), this.state.pin);
+    return this._conclude(right, purpose, { reason: right ? 'match' : 'wrong_pin' });
+  }
+
+  _conclude(passed, purpose, detail) {
+    const before = this.state;
+    if (!passed) {
+      this._recordCounter(rules.registerFailure(before, this._clock()));
+      return this._withStatus({ ok: false, ...detail });
+    }
+    const dirty = before.failCount !== 0 || before.lockoutUntil !== 0;
+    if (dirty) this._recordCounter(rules.CLEAN_ATTEMPTS);
+    if (purpose === 'manage') {
+      // Proof for one management action; the lock itself stays as it is.
+      this._pass = rules.newTicket(this._clock());
+      return this._withStatus({ ok: true, ...detail, ticket: this._pass.value });
+    }
+    const opened = this._closed;
+    this._closed = false;
+    if (opened) this._announce('unlocked', 'verified');
+    return this._withStatus({ ok: true, ...detail });
+  }
+
+  // Plain write. Memory is updated first, so the count holds for this run even if disk fails.
+  _recordCounter(counter) {
+    this.state = { ...this.state, failCount: counter.failCount, lockoutUntil: counter.lockoutUntil };
     try {
-      if (typeof this.store.writeObjectDurable === 'function') await this.store.writeObjectDurable(this.filePath, next);
-      else this.store.writeObject(this.filePath, next);
-      return true;
-    } catch (err) {
-      console.error('[FaceLock] Could not save state:', err?.code || err?.message || err);
+      this._store.writeObject(this._file, this.state);
+    } catch (problem) {
+      FaceLockManager._saveFailed(problem);
+    }
+  }
+
+  static _saveFailed(problem) {
+    const why = problem && (problem.code || problem.message);
+    console.error('[FaceLock] Could not save state:', why || problem);
+  }
+
+  async _persist(next) {
+    const keys = this._store;
+    try {
+      if (typeof keys.writeObjectDurable === 'function') await keys.writeObjectDurable(this._file, next);
+      else keys.writeObject(this._file, next);
+    } catch (problem) {
+      FaceLockManager._saveFailed(problem);
       return false;
     }
+    return true;
   }
 
-  _emit(type, reason) {
-    const event = { type, reason, status: this.status() };
-    for (const listener of this.listeners) {
-      try { listener(event); } catch (err) { console.error('[FaceLock] listener failed:', err?.message || err); }
-    }
-    const win = this.window;
+  // Tickets are single use: presenting one spends whatever is held, right value or not.
+  _spend(offered) {
+    const held = this._pass;
+    this._pass = null;
+    if (!held || typeof offered !== 'string') return false;
+    return offered === held.value && held.expiresAt > this._clock();
+  }
+
+  async enroll({ templates, pin, ticket } = {}) {
+    if (!this.isSupported()) return no('unsupported');
+    // First set-up needs no proof. After that, without it anyone at the open app could add a face.
+    if (this.state !== null && !this._spend(ticket)) return no('verify_first');
+    const prepared = rules.prepareTemplates(templates);
+    if (!prepared.ok) return no(prepared.reason);
+    if (!rules.isValidPin(pin)) return no('weak_pin');
+    const at = this._clock();
+    const fresh = { version: 1, enabled: true, templates: prepared.templates, pin: rules.hashPin(pin) };
+    Object.assign(fresh, { createdAt: at, updatedAt: at, ...rules.CLEAN_ATTEMPTS });
+    if (!(await this._persist(fresh))) return no('save_failed');
+    this.state = rules.sanitizeState(fresh);
+    this._closed = false; // the owner is the one sitting here
+    this._announce('changed', 'enrolled');
+    return { ok: true, status: this.status() };
+  }
+
+  async changePin({ pin, ticket } = {}) {
+    if (this.state === null) return no('not_enabled');
+    if (!this._spend(ticket)) return no('verify_first');
+    if (!rules.isValidPin(pin)) return no('weak_pin');
+    const next = { ...this.state, updatedAt: this._clock(), pin: rules.hashPin(pin) };
+    if (!(await this._persist(next))) return no('save_failed');
+    this.state = next;
+    this._announce('changed', 'pin');
+    return { ok: true, status: this.status() };
+  }
+
+  async disable({ ticket } = {}) {
+    if (this.state === null) return { ok: true, status: this.status() };
+    if (!this._spend(ticket)) return no('verify_first');
+    // A queued background write (a cleared counter, say) must land before the delete, or it
+    // would bring the file back.
     try {
-      if (win && !win.isDestroyed()) win.webContents.send('facelock:event', event);
-    } catch { /* window ja chuki */ }
+      await require('./key-store').flush(this._file);
+    } catch {
+      /* nothing queued */
+    }
+    try {
+      if (fs.existsSync(this._file)) fs.unlinkSync(this._file);
+    } catch {
+      return no('save_failed');
+    }
+    this.state = null;
+    this._closed = false;
+    this._announce('changed', 'disabled');
+    return { ok: true, status: this.status() };
+  }
+
+  lock(reason = 'manual') {
+    if (this.state === null) return false;
+    if (!this._closed) {
+      this._closed = true;
+      this._pass = null; // proof from before the lock no longer counts
+      this._announce('locked', reason);
+    }
+    return true;
+  }
+
+  attachPowerMonitor(powerMonitor) {
+    if (!powerMonitor || typeof powerMonitor.on !== 'function') return;
+    powerMonitor.on('lock-screen', () => this.lock('system-lock'));
+    powerMonitor.on('suspend', () => this.lock('system-sleep'));
+  }
+
+  _announce(type, reason) {
+    const note = { type, reason, status: this.status() };
+    this._subscribers.slice().forEach((fn) => {
+      try {
+        fn(note);
+      } catch (problem) {
+        console.error('[FaceLock] listener failed:', problem);
+      }
+    });
+    try {
+      const target = this._win;
+      if (target && !target.isDestroyed()) target.webContents.send('facelock:event', note);
+    } catch {
+      /* the window is on its way out */
+    }
   }
 }
 
-function round3(value) {
-  return Math.round(Number(value) * 1000) / 1000;
-}
-
-module.exports = { FaceLockManager, FILE_NAME };
+module.exports = { FILE_NAME, FaceLockManager };

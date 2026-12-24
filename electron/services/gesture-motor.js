@@ -1,277 +1,264 @@
-// Gesture Control ka "motor": HUD ke hukm → asli mouse / keyboard (robotjs).
-//
-// Ye file sirf hisaab hai — koi Electron nahi — taake test seedha chal sake
-// (gesture-motor.test.js). Electron wala hissa: gesture-control.js.
-//
-// Kaam:
-//   1. Cursor ko nishane tak NARMI se le jana (~60 dafa / second). Camera 10–30 frame
-//      deta hai; un ke beech cursor khud sarakta hai, is liye kamzor PC par bhi
-//      harkat hamwar lagti hai.
-//   2. Asli mouse hila → foran haath chhor do (user jeet-ta hai, haath nahi).
-//   3. Daba hua button KABHI atka na rahe: HUD chup ho jaye (crash / hang) to chhor do.
-//   4. Wheel ke kaam sirf ek pakki list se (koi bhi key renderer se nahi aa sakti).
-
 'use strict';
+// Written from docs/cleanroom/services-a.md (clean-room, 24 Dec 2026).
+//
+// Gesture Control's hands on the real mouse and keyboard, with no Electron. HUD commands come in
+// at camera speed (10 to 30 a second); the pointer is eased toward its goal about 60 times a
+// second so it glides instead of jumping. The moment the real mouse moves, control goes back to
+// the person. No button is ever left pressed, and keys come only from the fixed table below.
 
-const TICK_MS = 16;
-/** Cursor nishane ki taraf: itne ms mein ~63% raasta. Chhota = tez, bara = narm. */
-const GLIDE_TAU_MS = 34;
-/** Nishana itni der purana aur cursor pohanch gaya → ghari band (CPU zero). */
-const IDLE_STOP_MS = 250;
-/** Cursor hamari rakhi jagah se itna (DIP) hata = kisi aur ne (asli mouse) hilaya. */
+const { current } = require('../platform');
+
 const YIELD_DIP = 10;
-/** HUD se itni der koi paighaam nahi aur button daba hai → chhor do. */
 const BUTTON_WATCHDOG_MS = 1500;
 
-/** Wheel ke kaam → key (robotjs naam) + modifiers. 'command' = Windows key / Mac Cmd. */
+const STEP_MS = 16;
+const LONGEST_STEP_MS = 100;
+const EASE_MS = 34; // time constant of the glide
+const CLOSE_ENOUGH = 0.4;
+const IDLE_AFTER_TARGET_MS = 250;
+const NOTCH_LIMIT = 40;
+const WHEEL_UNIT = { linux: 1, darwin: 24, win32: 120 };
+
+// Robotjs key names. 'command' means the Windows key, Cmd or Super depending on the system.
+const MEDIA = {
+  vol_down: ['audio_vol_down', []],
+  vol_up: ['audio_vol_up', []],
+  playpause: ['audio_play', []],
+};
 const KEYS = {
-  win32: {
-    taskview: ['tab', ['command']],
-    desktop: ['d', ['command']],
-    screenshot: ['s', ['command', 'shift']],
-    back: ['left', ['alt']],
+  linux: {
+    ...MEDIA,
+    screenshot: ['printscreen', []],
+    taskview: ['command', []],
     forward: ['right', ['alt']],
-    playpause: ['audio_play', []],
-    vol_up: ['audio_vol_up', []],
-    vol_down: ['audio_vol_down', []],
+    back: ['left', ['alt']],
+    desktop: ['d', ['command']],
   },
   darwin: {
-    taskview: ['up', ['control']], // Mission Control
-    desktop: ['f11', []],
-    screenshot: ['5', ['command', 'shift']],
-    back: ['[', ['command']],
+    ...MEDIA,
     forward: [']', ['command']],
-    playpause: ['audio_play', []],
-    vol_up: ['audio_vol_up', []],
-    vol_down: ['audio_vol_down', []],
+    back: ['[', ['command']],
+    screenshot: ['5', ['command', 'shift']],
+    desktop: ['f11', []],
+    taskview: ['up', ['control']],
   },
-  // GNOME / KDE defaults. 'command' is the Super key.
-  linux: {
-    taskview: ['command', []],          // Activities overview
-    desktop: ['d', ['command']],
-    screenshot: ['printscreen', []],
-    back: ['left', ['alt']],
+  win32: {
+    ...MEDIA,
     forward: ['right', ['alt']],
-    playpause: ['audio_play', []],
-    vol_up: ['audio_vol_up', []],
-    vol_down: ['audio_vol_down', []],
+    back: ['left', ['alt']],
+    desktop: ['d', ['command']],
+    screenshot: ['s', ['command', 'shift']],
+    taskview: ['tab', ['command']],
   },
 };
 
-/** Wheel ke ek "notch" ki robotjs value: Windows = WHEEL_DELTA (120), Mac = pixel. */
-// Linux (X11): robotjs presses the wheel button once per unit, so one notch is 1 (120 would scroll 120 notches).
-const NOTCH = { win32: 120, darwin: 24, linux: 1 };
+const PLATFORM_OF_OS = { windows: 'win32', macos: 'darwin', linux: 'linux' };
+const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
+const into01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
+const limit = (v, edge) => Math.max(-edge, Math.min(edge, v));
 
 class GestureMotor {
-  /**
-   * @param {object} o
-   * @param {any} o.robot  @jitsi/robotjs (ya test ka naqli)
-   * @param {string} [o.platform]
-   * @param {(p:{x:number,y:number}) => {x:number,y:number}} [o.toPhysical] DIP → robotjs pixel
-   * @param {() => {x:number,y:number}} o.getCursor  cursor abhi kahan (DIP)
-   * @param {(p:{x:number,y:number}) => void} [o.onMove] har harkat ke baad (HUD window saath)
-   * @param {() => void} [o.onYield] asli mouse hila
-   * @param {() => number} [o.now]
-   * @param {typeof setInterval} [o.setTimer]
-   * @param {typeof clearInterval} [o.clearTimer]
-   */
-  constructor(o) {
-    this.robot = o.robot;
-    this.platform = o.platform || process.platform;
-    this.toPhysical = o.toPhysical || ((p) => p);
-    this.getCursor = o.getCursor;
-    this.onMove = o.onMove || (() => {});
-    this.onYield = o.onYield || (() => {});
-    this.now = o.now || Date.now;
-    this.setTimer = o.setTimer || setInterval;
-    this.clearTimer = o.clearTimer || clearInterval;
+  constructor(opts = {}) {
+    const { robot, platform, toPhysical, getCursor, onMove, onYield, now, setTimer, clearTimer } = opts;
+    const system = platform || PLATFORM_OF_OS[current().os];
+    this.robot = robot;
+    this._keys = KEYS[Object.prototype.hasOwnProperty.call(KEYS, system) ? system : 'win32'];
+    this._wheel = WHEEL_UNIT[system] || WHEEL_UNIT.win32;
+    this._drag = system === 'darwin'; // Mac apps only see a drag as a drag
+    this._phys = toPhysical || ((pt) => pt);
+    this._where = getCursor;
+    this._moved = onMove || (() => {});
+    this._yielded = onYield || (() => {});
+    this._clock = now || Date.now;
+    this._every = setTimer || setInterval;
+    this._stopEvery = clearTimer || clearInterval;
 
     this.display = { x: 0, y: 0, width: 1920, height: 1080 };
     this.engaged = false;
-    this.goal = null;
-    this.cur = null;
-    this.lastSet = null;
-    this.lastTick = 0;
-    this.lastGoalAt = 0;
-    this.lastHudAt = this.now();
-    this.held = new Set();
-    this.timer = null;
-    this.scrollRest = { x: 0, y: 0 };
+    this._at = null; // eased position, DIP
+    this._goal = null;
+    this._goalSince = 0;
+    this._lastPut = null; // where we last put the pointer (whole DIP)
+    this._down = [];
+    this._wheelCarry = [0, 0];
+    this._loop = null;
+    this._justStarted = false;
+    this._prevTick = 0;
+    this._heard = this._clock();
   }
 
-  /** Jis screen par control hai (DIP bounds). */
+  _robot(method, ...args) {
+    try {
+      this.robot[method](...args);
+    } catch {
+      return false;
+    }
+    return true;
+  }
+
   setDisplay(bounds) {
-    if (!bounds || !(bounds.width > 0) || !(bounds.height > 0)) return;
-    this.display = { x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height };
+    if (!bounds || !(bounds.width > 0 && bounds.height > 0)) return;
+    const { x, y, width, height } = bounds;
+    this.display = { x, y, width, height };
   }
 
-  /** HUD zinda hai (har paighaam par). */
   touch() {
-    this.lastHudAt = this.now();
+    this._heard = this._clock();
   }
 
+  // 0,0 is the screen's first pixel and 1,1 its last.
   toDip(nx, ny) {
-    const d = this.display;
-    return { x: d.x + clamp01(nx) * (d.width - 1), y: d.y + clamp01(ny) * (d.height - 1) };
+    const s = this.display;
+    return { x: s.x + into01(nx) * (s.width - 1), y: s.y + into01(ny) * (s.height - 1) };
+  }
+
+  _pointer() {
+    let got = null;
+    try {
+      got = this._where();
+    } catch {
+      got = null;
+    }
+    if (got && isNum(got.x) && isNum(got.y)) return { x: got.x, y: got.y };
+    const s = this.display;
+    return { x: s.x + s.width / 2, y: s.y + s.height / 2 };
   }
 
   engage(on) {
-    if (on) {
-      this.engaged = true;
-      this.cur = this._cursor();
-      this.goal = null;
-      this.lastSet = null;
+    if (!on) {
+      this.releaseAll();
+      this.engaged = false;
+      this._goal = null;
+      this._halt();
       return;
     }
-    this.engaged = false;
-    this.releaseAll();
-    this.goal = null;
-    this.lastSet = null;
-    this._stopTimer();
+    this.engaged = true;
+    this._at = this._pointer();
+    this._goal = null;
+    this._lastPut = null;
+    this._heard = this._clock();
   }
 
   target(nx, ny) {
-    if (!this.engaged || !finite(nx) || !finite(ny)) return;
-    this.goal = this.toDip(nx, ny);
-    this.lastGoalAt = this.now();
-    if (!this.cur) this.cur = this._cursor();
-    this._startTimer();
+    if (!this.engaged || !isNum(nx) || !isNum(ny)) return;
+    this._goal = this.toDip(nx, ny);
+    this._goalSince = this._clock();
+    this._run();
   }
 
   down(button, nx, ny) {
     if (!this.engaged || (button !== 'left' && button !== 'right')) return;
-    if (finite(nx) && finite(ny)) {
-      // Click bilkul usi jagah — narmi nahi, seedha.
-      const p = this.toDip(nx, ny);
-      this.goal = p;
-      this.cur = { ...p };
-      this._place(p);
+    if (isNum(nx) && isNum(ny)) {
+      // Press exactly where the hand points: jump there, no glide.
+      const spot = this.toDip(nx, ny);
+      this._at = { x: spot.x, y: spot.y };
+      this._put(Math.round(spot.x), Math.round(spot.y));
     }
-    try { this.robot.mouseToggle('down', button); } catch { return; }
-    this.held.add(button);
-    this._startTimer();
+    if (!this._robot('mouseToggle', 'down', button)) return;
+    if (!this._down.includes(button)) this._down.push(button);
+    this._run();
   }
 
   up(button) {
-    if (!this.held.has(button)) return;
-    this.held.delete(button);
-    try { this.robot.mouseToggle('up', button); } catch { /* */ }
+    const i = this._down.indexOf(button);
+    if (i < 0) return;
+    this._down.splice(i, 1);
+    this._robot('mouseToggle', 'up', button);
   }
 
   releaseAll() {
-    for (const b of [...this.held]) this.up(b);
+    this._down.slice().forEach((b) => this.up(b));
   }
 
-  /** dx / dy notch mein (+y = upar, +x = daayen). Aadhe notch bhi jama hote hain. */
+  // Positive dy scrolls up, positive dx scrolls right. Fractions add up across calls.
   scroll(dx, dy) {
-    if (!this.engaged || !finite(dx) || !finite(dy)) return;
-    const unit = NOTCH[this.platform] || NOTCH.win32;
-    this.scrollRest.x += clamp(dx, -40, 40) * unit;
-    this.scrollRest.y += clamp(dy, -40, 40) * unit;
-    const ix = Math.trunc(this.scrollRest.x);
-    const iy = Math.trunc(this.scrollRest.y);
-    this.scrollRest.x -= ix;
-    this.scrollRest.y -= iy;
-    if (!ix && !iy) return;
-    try { this.robot.scrollMouse(ix, iy); } catch { /* */ }
+    if (!this.engaged || !isNum(dx) || !isNum(dy)) return;
+    const carry = this._wheelCarry;
+    carry[0] += limit(dx, NOTCH_LIMIT) * this._wheel;
+    carry[1] += limit(dy, NOTCH_LIMIT) * this._wheel;
+    const whole = carry.map(Math.trunc);
+    carry[0] -= whole[0];
+    carry[1] -= whole[1];
+    if (whole[0] || whole[1]) this._robot('scrollMouse', whole[0], whole[1]);
   }
 
-  /** @returns {boolean} chala ya nahi */
   action(id) {
-    const map = KEYS[this.platform] || KEYS.win32;
-    const entry = Object.prototype.hasOwnProperty.call(map, id) ? map[id] : null;
-    if (!entry) return false;
-    const [key, mods] = entry;
-    try {
-      if (mods.length) this.robot.keyTap(key, mods);
-      else this.robot.keyTap(key);
-      return true;
-    } catch {
-      return false;
-    }
+    if (!Object.prototype.hasOwnProperty.call(this._keys, id)) return false;
+    const [key, mods] = this._keys[id];
+    return mods.length > 0 ? this._robot('keyTap', key, mods) : this._robot('keyTap', key);
   }
 
   dispose() {
     this.engage(false);
   }
 
-  // ── Ghari ──────────────────────────────────────────────────────────────────
+  _run() {
+    if (this._loop !== null) return;
+    this._justStarted = true;
+    this._loop = this._every(() => this.tick(), STEP_MS);
+  }
+
+  _halt() {
+    if (this._loop === null) return;
+    const h = this._loop;
+    this._loop = null;
+    this._stopEvery(h);
+  }
+
+  _put(x, y) {
+    const raw = this._phys({ x, y });
+    const px = Math.round(raw.x);
+    const py = Math.round(raw.y);
+    if (this._drag && this._down.length) this._robot('dragMouse', px, py, this._down[0]);
+    else this._robot('moveMouse', px, py);
+    this._lastPut = { x, y };
+    this._moved({ x, y });
+  }
 
   tick() {
-    const now = this.now();
-    const dt = this.lastTick ? Math.min(100, now - this.lastTick) : TICK_MS;
-    this.lastTick = now;
+    const t = this._clock();
+    const dt = this._justStarted ? STEP_MS : Math.min(LONGEST_STEP_MS, Math.max(0, t - this._prevTick));
+    this._justStarted = false;
+    this._prevTick = t;
+    const holding = this._down.length > 0;
 
-    // Daba button + HUD chup = chhor do (atka hua mouse button sab se bura tajurba hai).
-    if (this.held.size && now - this.lastHudAt > BUTTON_WATCHDOG_MS) this.releaseAll();
+    // The HUD went quiet with a button down (crash, hang): let go.
+    if (holding && t - this._heard > BUTTON_WATCHDOG_MS) this.releaseAll();
 
-    if (!this.engaged || !this.goal || !this.cur) {
-      if (!this.held.size) this._stopTimer();
+    if (!this.engaged || this._goal === null || this._at === null) {
+      if (this._down.length === 0) this._halt();
       return;
     }
 
-    // Asli mouse ne cursor hilaya? To user ko control do.
-    if (this.lastSet) {
-      const actual = this._cursor();
-      if (Math.hypot(actual.x - this.lastSet.x, actual.y - this.lastSet.y) > YIELD_DIP) {
+    if (this._lastPut !== null) {
+      const real = this._pointer();
+      const drift = Math.hypot(real.x - this._lastPut.x, real.y - this._lastPut.y);
+      if (drift > YIELD_DIP) {
+        // The person grabbed the mouse: hand it back immediately.
         this.engage(false);
-        this.onYield();
+        this._yielded();
         return;
       }
     }
 
-    const a = 1 - Math.exp(-dt / GLIDE_TAU_MS);
-    this.cur.x += (this.goal.x - this.cur.x) * a;
-    this.cur.y += (this.goal.y - this.cur.y) * a;
-    if (Math.abs(this.goal.x - this.cur.x) < 0.4 && Math.abs(this.goal.y - this.cur.y) < 0.4) {
-      this.cur.x = this.goal.x;
-      this.cur.y = this.goal.y;
+    const pull = 1 - Math.exp(-dt / EASE_MS);
+    const at = this._at;
+    const goal = this._goal;
+    at.x += (goal.x - at.x) * pull;
+    at.y += (goal.y - at.y) * pull;
+    const arrived = Math.abs(goal.x - at.x) <= CLOSE_ENOUGH && Math.abs(goal.y - at.y) <= CLOSE_ENOUGH;
+    if (arrived) {
+      at.x = goal.x;
+      at.y = goal.y;
     }
 
-    const rx = Math.round(this.cur.x);
-    const ry = Math.round(this.cur.y);
-    if (!this.lastSet || rx !== Math.round(this.lastSet.x) || ry !== Math.round(this.lastSet.y)) {
-      this._place({ x: rx, y: ry });
-    }
+    const wx = Math.round(at.x);
+    const wy = Math.round(at.y);
+    const prev = this._lastPut;
+    if (prev === null || prev.x !== wx || prev.y !== wy) this._put(wx, wy);
 
-    const settled = this.cur.x === this.goal.x && this.cur.y === this.goal.y;
-    if (settled && now - this.lastGoalAt > IDLE_STOP_MS && !this.held.size) this._stopTimer();
-  }
-
-  _place(p) {
-    const phys = this.toPhysical({ x: p.x, y: p.y });
-    try {
-      // Mac par button dabe hue "drag" event chahiye, warna apps drag nahi maanti.
-      if (this.platform === 'darwin' && this.held.size) this.robot.dragMouse(Math.round(phys.x), Math.round(phys.y), [...this.held][0]);
-      else this.robot.moveMouse(Math.round(phys.x), Math.round(phys.y));
-    } catch { /* */ }
-    this.lastSet = { x: p.x, y: p.y };
-    this.onMove(p);
-  }
-
-  _cursor() {
-    try {
-      const p = this.getCursor();
-      if (p && finite(p.x) && finite(p.y)) return { x: p.x, y: p.y };
-    } catch { /* */ }
-    return { x: this.display.x + this.display.width / 2, y: this.display.y + this.display.height / 2 };
-  }
-
-  _startTimer() {
-    if (this.timer) return;
-    this.lastTick = 0;
-    this.timer = this.setTimer(() => this.tick(), TICK_MS);
-  }
-
-  _stopTimer() {
-    if (!this.timer) return;
-    this.clearTimer(this.timer);
-    this.timer = null;
+    if (arrived && this._down.length === 0 && t - this._goalSince > IDLE_AFTER_TARGET_MS) this._halt();
   }
 }
 
-function finite(v) { return typeof v === 'number' && Number.isFinite(v); }
-function clamp(v, lo, hi) { return v < lo ? lo : v > hi ? hi : v; }
-function clamp01(v) { return clamp(v, 0, 1); }
-
-module.exports = { GestureMotor, KEYS, YIELD_DIP, BUTTON_WATCHDOG_MS };
+module.exports = { BUTTON_WATCHDOG_MS, GestureMotor, KEYS, YIELD_DIP };

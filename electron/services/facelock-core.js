@@ -1,254 +1,189 @@
 'use strict';
-// ── Face Lock ka hisaab — electron ke baghair, taake seedha Node mein parkha
-//    ja sake (facelock-core.test.js) ────────────────────────────────────────
+// Written from docs/cleanroom/services-a.md (clean-room, 24 Dec 2026).
 //
-// Chehre ki pehchan ke teen hisse hain aur sirf AAKHRI yahan hai:
-//
-//   1. Chehra dhoondna + zinda hone ka saboot (palak)  → renderer, camera ke paas
-//   2. Chehre ko 128 numbers mein badalna (SFace model) → renderer
-//   3. Un numbers ko save kiye hue numbers se milana    → YAHAN, main process
-//
-// Teesra hissa main process mein is liye hai ke "khol do" ka faisla wahan ho
-// jahan page ka JS nahi pohnchta. Renderer sirf numbers bhejta hai; save kiye
-// hue numbers (templates) kabhi wapas renderer ko nahi jate, aur taala sirf
-// yahan ke `ok: true` par khulta hai.
-//
-// Hadd ka sach: aam webcam mein gehrai ka sensor nahi, is liye ye ghar/office
-// ke logon ke liye taala hai, bank wala nahi. Numbers neeche isi soch se chune
-// gaye hain — sakht itne ke doosra chehra na khole, naram itne ke maalik ko
-// kharab roshni mein PIN par na jana pare.
+// The arithmetic behind Face Lock. Nothing here touches Electron, the disk or the clock: callers
+// hand in every timestamp. It compares face prints, vets an enrolment set, checks and hashes the
+// PIN, runs the failure counter with its waiting ladder, cleans what came off disk and mints the
+// short-lived tickets that management actions need.
 
-const crypto = require('crypto');
+const { randomBytes, scryptSync, timingSafeEqual } = require('crypto');
 
-const EMBEDDING_DIM = 128;
+// Numbers published to the IPC layer, the People feature and the identity bench. Do not tune.
+const NUMBERS = Object.freeze({
+  TICKET_TTL_MS: 2 * 60 * 1000,
+  PIN_LENGTH: 6,
+  MAX_FREE_ATTEMPTS: 5,
+  MIN_PROBES: 3,
+  MAX_PROBES: 8,
+  MIN_TEMPLATES: 3,
+  MAX_TEMPLATES: 12,
+  EMBEDDING_DIM: 128,
+  // SFace crosses false accept and false reject near 0.363. A stranger let in is worse than an
+  // owner asked twice, so the bar sits higher.
+  MATCH_THRESHOLD: 0.5,
+  TEMPLATE_COHERENCE_MIN: 0.3,
+  PROBE_COHERENCE_MIN: 0.45,
+});
+const WAITS = [30, 60, 300, 900].map((s) => s * 1000);
+const NO_FAILURES = Object.freeze({ failCount: 0, lockoutUntil: 0 });
 
-// Enrollment: 1 seedha + sar ghumane wale zaawiye.
-const MIN_TEMPLATES = 3;
-const MAX_TEMPLATES = 12;
+const DIM = NUMBERS.EMBEDDING_DIM;
+const CEILING_WAIT = Math.max(...WAITS);
+const GUESSABLE = ['123456', '654321', '123123', '112233', '121212'];
+// Stored-data contract: face_lock.json files on disk were hashed with exactly this.
+const KDF = { keyLen: 32, cost: { N: 1 << 14, r: 8, p: 1 } };
 
-// Ek koshish = palak se pehle aur baad ke chand frames.
-const MIN_PROBES = 3;
-const MAX_PROBES = 8;
-
-// Cosine similarity ki had. SFace ke banane walon ki "sab se sahi" had 0.363
-// hai (wahan ghalat-qabool aur ghalat-inkaar barabar hote hain). Taale ke liye
-// ghalat-qabool zyada mehnga hai, is liye had upar rakhi gayi.
-const MATCH_THRESHOLD = 0.5;
-
-// Ek hi koshish ke frames aapas mein bhi milne chahiye — warna palak kisi aur
-// ne jhapki aur chehra kisi aur ka dikhaya gaya.
-const PROBE_COHERENCE_MIN = 0.45;
-
-// Enrollment ke templates ek hi insaan ke hon (zaawiye ki wajah se thora farq
-// jaiz hai, is liye ye had naram hai).
-const TEMPLATE_COHERENCE_MIN = 0.3;
-
-const PIN_LENGTH = 6;
-const WEAK_PINS = new Set(['123456', '654321', '123123', '112233', '121212']);
-
-// 5 muft koshishein, phir har nakaami par barhta hua intezaar.
-const MAX_FREE_ATTEMPTS = 5;
-const LOCKOUT_STEPS_MS = [30_000, 60_000, 5 * 60_000, 15 * 60_000];
-
-// Settings mein "band karo / dobara scan / PIN badlo" se pehle pehchan — us ka
-// parcha itni der chalta hai.
-const TICKET_TTL_MS = 2 * 60_000;
-
-const SCRYPT = { N: 16384, r: 8, p: 1, keylen: 32 };
-
-// ── Vectors ─────────────────────────────────────────────────────────────────
-
-/** 128 numbers → unit length. Kuch bhi ghalat ho to `null`. */
 function normalizeEmbedding(raw) {
-  if (!raw || typeof raw.length !== 'number' || raw.length !== EMBEDDING_DIM) return null;
-  const out = new Array(EMBEDDING_DIM);
-  let sum = 0;
-  for (let i = 0; i < EMBEDDING_DIM; i += 1) {
-    const v = Number(raw[i]);
-    if (!Number.isFinite(v)) return null;
-    out[i] = v;
-    sum += v * v;
-  }
-  const norm = Math.sqrt(sum);
-  if (!(norm > 1e-6)) return null;
-  for (let i = 0; i < EMBEDDING_DIM; i += 1) out[i] /= norm;
-  return out;
-}
-
-function normalizeList(raw, min, max) {
-  if (!Array.isArray(raw) || raw.length < min || raw.length > max) return null;
+  const ok = raw != null && typeof raw !== 'string' && raw.length === DIM;
+  if (!ok) return null;
   const out = [];
-  for (const item of raw) {
-    const vec = normalizeEmbedding(item);
-    if (!vec) return null;
-    out.push(vec);
+  let energy = 0;
+  for (let k = 0; k < DIM; k += 1) {
+    const v = Number(raw[k]);
+    if (!Number.isFinite(v)) return null;
+    out.push(v);
+    energy += v * v;
   }
-  return out;
+  const norm = Math.sqrt(energy);
+  return norm > 1e-6 ? out.map((v) => v / norm) : null;
 }
 
-/** Dono pehle se unit length hain, is liye sirf dot product. */
 function cosine(a, b) {
-  let dot = 0;
-  for (let i = 0; i < EMBEDDING_DIM; i += 1) dot += a[i] * b[i];
-  return dot;
+  let total = 0;
+  for (let k = 0; k < DIM; k += 1) total += a[k] * b[k];
+  return total;
 }
 
-function median(values) {
-  const sorted = [...values].sort((x, y) => x - y);
-  const mid = Math.floor(sorted.length / 2);
-  return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+function unitList(items, fewest, most) {
+  if (!Array.isArray(items)) return null;
+  if (items.length < fewest || items.length > most) return null;
+  const out = items.map(normalizeEmbedding);
+  return out.every(Boolean) ? out : null;
 }
 
-function minPairwise(vectors) {
-  let min = 1;
-  for (let i = 0; i < vectors.length; i += 1) {
-    for (let j = i + 1; j < vectors.length; j += 1) {
-      min = Math.min(min, cosine(vectors[i], vectors[j]));
-    }
-  }
-  return min;
+function middleValue(values) {
+  const v = [...values].sort((p, q) => p - q);
+  const half = Math.floor(v.length / 2);
+  return v.length & 1 ? v[half] : (v[half - 1] + v[half]) / 2;
 }
 
-/**
- * Ek koshish ka faisla.
- *
- * Har frame ka score = us ka sab se qareebi template. Koshish ka score = in
- * ka median — ek acha ya ek bura frame akela faisla nahi badal sakta.
- */
-function matchProbes(rawProbes, templates, threshold = MATCH_THRESHOLD) {
-  const probes = normalizeList(rawProbes, MIN_PROBES, MAX_PROBES);
-  if (!probes) return { ok: false, score: 0, reason: 'bad_input' };
-  if (!Array.isArray(templates) || templates.length === 0) return { ok: false, score: 0, reason: 'not_enrolled' };
-
-  const perProbe = probes.map((probe) => {
-    let best = -1;
-    for (const template of templates) best = Math.max(best, cosine(probe, template));
-    return best;
+function lowestPairSimilarity(prints) {
+  let low = Infinity;
+  prints.forEach((p, i) => {
+    for (const q of prints.slice(i + 1)) low = Math.min(low, cosine(p, q));
   });
-  const score = median(perProbe);
-
-  if (minPairwise(probes) < PROBE_COHERENCE_MIN) return { ok: false, score, reason: 'incoherent' };
-  if (score < threshold) return { ok: false, score, reason: 'no_match' };
-  return { ok: true, score, reason: 'match' };
+  return low;
 }
 
-/** Enrollment ke templates: sahi shakal, sahi ginti, aur ek hi insaan. */
+const verdict = (ok, score, reason) => ({ ok, score, reason });
+
+function matchProbes(rawProbes, templates, threshold = NUMBERS.MATCH_THRESHOLD) {
+  const shots = unitList(rawProbes, NUMBERS.MIN_PROBES, NUMBERS.MAX_PROBES);
+  if (shots === null) return verdict(false, 0, 'bad_input');
+  const enrolled = Array.isArray(templates) && templates.length > 0;
+  if (!enrolled) return verdict(false, 0, 'not_enrolled');
+  // One frame cannot decide alone: the attempt is the median of each frame's best similarity.
+  const score = middleValue(shots.map((s) => Math.max(...templates.map((t) => cosine(s, t)))));
+  // The frames of one attempt must show one face, whatever the score says.
+  if (lowestPairSimilarity(shots) < NUMBERS.PROBE_COHERENCE_MIN) return verdict(false, score, 'incoherent');
+  return score >= threshold ? verdict(true, score, 'match') : verdict(false, score, 'no_match');
+}
+
 function prepareTemplates(raw) {
-  const templates = normalizeList(raw, MIN_TEMPLATES, MAX_TEMPLATES);
-  if (!templates) return { ok: false, reason: 'bad_input' };
-  // Pehla template seedhe chehre ka hai — baqi sab usi se naape jate hain.
-  for (let i = 1; i < templates.length; i += 1) {
-    if (cosine(templates[0], templates[i]) < TEMPLATE_COHERENCE_MIN) return { ok: false, reason: 'incoherent' };
-  }
-  // Disk par 6 hindse kaafi hain (float32 ki durusti se zyada).
-  return { ok: true, templates: templates.map((t) => t.map((v) => Math.round(v * 1e6) / 1e6)) };
+  const set = unitList(raw, NUMBERS.MIN_TEMPLATES, NUMBERS.MAX_TEMPLATES);
+  if (set === null) return { ok: false, reason: 'bad_input' };
+  const [straight, ...turned] = set; // the first print faces the camera
+  if (turned.some((p) => cosine(straight, p) < NUMBERS.TEMPLATE_COHERENCE_MIN)) return { ok: false, reason: 'incoherent' };
+  const six = (v) => Math.round(v * 1e6) / 1e6;
+  return { ok: true, templates: set.map((p) => p.map(six)) };
 }
-
-// ── PIN ─────────────────────────────────────────────────────────────────────
 
 function isValidPin(pin) {
-  if (typeof pin !== 'string' || !new RegExp(`^\\d{${PIN_LENGTH}}$`).test(pin)) return false;
-  if (/^(\d)\1+$/.test(pin)) return false; // 000000, 111111 …
-  return !WEAK_PINS.has(pin);
+  if (typeof pin !== 'string' || pin.length !== NUMBERS.PIN_LENGTH || !/^[0-9]+$/.test(pin)) return false;
+  if (new Set(pin).size === 1) return false; // 000000, 111111, ...
+  return !GUESSABLE.includes(pin);
 }
 
 function hashPin(pin, saltHex) {
-  const salt = saltHex ? Buffer.from(saltHex, 'hex') : crypto.randomBytes(16);
-  const hash = crypto.scryptSync(String(pin), salt, SCRYPT.keylen, { N: SCRYPT.N, r: SCRYPT.r, p: SCRYPT.p });
-  return { salt: salt.toString('hex'), hash: hash.toString('hex') };
+  const salt = typeof saltHex === 'string' ? Buffer.from(saltHex, 'hex') : randomBytes(16);
+  const derived = scryptSync(String(pin), salt, KDF.keyLen, KDF.cost);
+  return { salt: salt.toString('hex'), hash: derived.toString('hex') };
 }
 
 function verifyPin(pin, record) {
-  if (!record || typeof record.salt !== 'string' || typeof record.hash !== 'string') return false;
-  if (typeof pin !== 'string' || pin.length !== PIN_LENGTH) return false;
+  const usable = record && typeof record.salt === 'string' && typeof record.hash === 'string';
+  if (!usable || typeof pin !== 'string' || pin.length !== NUMBERS.PIN_LENGTH) return false;
   try {
     const expected = Buffer.from(record.hash, 'hex');
-    const actual = Buffer.from(hashPin(pin, record.salt).hash, 'hex');
-    return expected.length === actual.length && crypto.timingSafeEqual(expected, actual);
+    const given = Buffer.from(hashPin(pin, record.salt).hash, 'hex');
+    return given.length === expected.length && timingSafeEqual(given, expected);
   } catch {
     return false;
   }
 }
 
-// ── Nakaam koshishein ───────────────────────────────────────────────────────
+const countOf = (rec) => {
+  const n = Number(rec ? rec.failCount : 0);
+  return Number.isFinite(n) ? n : 0;
+};
 
-/** Abhi kitni der ka intezaar baqi hai (ms). 0 = koshish ki ja sakti hai. */
-function lockoutRemaining(state, now) {
-  const until = Number(state?.lockoutUntil) || 0;
-  if (until <= now) return 0;
-  // Ghari peeche ki gayi ho to intezaar sab se lambe qadam se zyada na ho.
-  return Math.min(until - now, LOCKOUT_STEPS_MS[LOCKOUT_STEPS_MS.length - 1]);
+function attemptsLeft(rec) {
+  return Math.max(0, NUMBERS.MAX_FREE_ATTEMPTS - countOf(rec));
 }
 
-function attemptsLeft(state) {
-  return Math.max(0, MAX_FREE_ATTEMPTS - (Number(state?.failCount) || 0));
+function registerFailure(rec, nowMs) {
+  const failCount = countOf(rec) + 1;
+  const over = failCount - NUMBERS.MAX_FREE_ATTEMPTS;
+  if (over < 0) return { failCount, lockoutUntil: 0 };
+  return { failCount, lockoutUntil: nowMs + WAITS[Math.min(over, WAITS.length - 1)] };
 }
 
-/** Nakaami darj karo. Nayi `{ failCount, lockoutUntil }` wapas. */
-function registerFailure(state, now) {
-  const failCount = (Number(state?.failCount) || 0) + 1;
-  let lockoutUntil = 0;
-  if (failCount >= MAX_FREE_ATTEMPTS) {
-    const step = Math.min(failCount - MAX_FREE_ATTEMPTS, LOCKOUT_STEPS_MS.length - 1);
-    lockoutUntil = now + LOCKOUT_STEPS_MS[step];
-  }
-  return { failCount, lockoutUntil };
+function lockoutRemaining(rec, nowMs) {
+  const until = Number(rec ? rec.lockoutUntil : 0);
+  if (!(until > nowMs)) return 0;
+  // A clock set backwards never stretches the wait beyond the longest rung.
+  return Math.min(CEILING_WAIT, until - nowMs);
 }
 
-const CLEAN_ATTEMPTS = Object.freeze({ failCount: 0, lockoutUntil: 0 });
+const finiteOrZero = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
 
-// ── Disk par halat ──────────────────────────────────────────────────────────
-
-/**
- * File se aayi cheez ko saaf karo. Jo bhi adhoora ya kharab ho → `null`, yani
- * "taala laga hi nahi". Jaan bujh kar: adhoori file par taala lagana maalik ko
- * apni hi app se bahar kar deta, aur file mitana waise bhi taala hata deta hai.
- */
+// Damaged or partial data reads as "Face Lock not set up": a half-written file must never shut the
+// owner out of their own app (and deleting the file is the documented way to remove the lock).
 function sanitizeState(raw) {
   if (!raw || typeof raw !== 'object' || raw.enabled !== true) return null;
-  const templates = normalizeList(raw.templates, MIN_TEMPLATES, MAX_TEMPLATES);
-  if (!templates) return null;
-  if (!raw.pin || typeof raw.pin.salt !== 'string' || typeof raw.pin.hash !== 'string') return null;
-  return {
-    version: 1,
-    enabled: true,
-    templates,
-    pin: { salt: raw.pin.salt, hash: raw.pin.hash },
-    createdAt: Number(raw.createdAt) || 0,
-    updatedAt: Number(raw.updatedAt) || 0,
-    failCount: Math.max(0, Math.floor(Number(raw.failCount) || 0)),
-    lockoutUntil: Math.max(0, Number(raw.lockoutUntil) || 0),
-  };
+  const prints = unitList(raw.templates, NUMBERS.MIN_TEMPLATES, NUMBERS.MAX_TEMPLATES);
+  const secret = raw.pin;
+  const secretOk = secret && typeof secret === 'object' && typeof secret.salt === 'string' && typeof secret.hash === 'string';
+  if (!prints || !secretOk) return null;
+  const fails = finiteOrZero(raw.failCount);
+  const until = finiteOrZero(raw.lockoutUntil);
+  const clean = { version: 1, enabled: true, templates: prints };
+  clean.pin = { hash: secret.hash, salt: secret.salt };
+  clean.failCount = Math.max(0, Math.floor(fails));
+  clean.lockoutUntil = Math.max(0, until);
+  clean.createdAt = finiteOrZero(raw.createdAt);
+  clean.updatedAt = finiteOrZero(raw.updatedAt);
+  return clean;
 }
 
-function newTicket(now) {
-  return { value: crypto.randomBytes(24).toString('hex'), expiresAt: now + TICKET_TTL_MS };
+function newTicket(nowMs) {
+  return { expiresAt: nowMs + NUMBERS.TICKET_TTL_MS, value: randomBytes(24).toString('hex') };
 }
 
 module.exports = {
-  EMBEDDING_DIM,
-  MIN_TEMPLATES,
-  MAX_TEMPLATES,
-  MIN_PROBES,
-  MAX_PROBES,
-  MATCH_THRESHOLD,
-  PROBE_COHERENCE_MIN,
-  TEMPLATE_COHERENCE_MIN,
-  PIN_LENGTH,
-  MAX_FREE_ATTEMPTS,
-  LOCKOUT_STEPS_MS,
-  TICKET_TTL_MS,
-  CLEAN_ATTEMPTS,
-  normalizeEmbedding,
-  cosine,
-  matchProbes,
-  prepareTemplates,
-  isValidPin,
-  hashPin,
-  verifyPin,
-  lockoutRemaining,
+  ...NUMBERS,
+  LOCKOUT_STEPS_MS: WAITS,
+  CLEAN_ATTEMPTS: NO_FAILURES,
   attemptsLeft,
+  cosine,
+  hashPin,
+  isValidPin,
+  lockoutRemaining,
+  matchProbes,
+  newTicket,
+  normalizeEmbedding,
+  prepareTemplates,
   registerFailure,
   sanitizeState,
-  newTicket,
+  verifyPin,
 };
