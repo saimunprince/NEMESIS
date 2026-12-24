@@ -86,6 +86,47 @@ class Say(BrainCase):
         self.assertTrue(errors[0]["detail"].startswith("agent_send_failed: RuntimeError"))
         self.assertEqual([(r["status"], r["error_kind"], r["trigger"]) for r in self.of("run")], [("failed", "agent_send_failed", "user")])
 
+    async def test_one_failed_send_is_tried_once_more_and_the_conversation_goes_on(self) -> None:
+        """Owner finding: a single transient send failure no longer ends the whole conversation."""
+        brain = await self.started()
+        client = self.client
+        real_query = client.query
+        fails = [RuntimeError("pipe busy")]
+
+        async def flaky(text: str) -> None:
+            if fails:
+                raise fails.pop()
+            await real_query(text)
+
+        client.query = flaky
+        with mock.patch.object(agent, "SEND_RETRY_SECS", 0):
+            await brain.say("hello")
+        self.assertEqual(client.queries, ["hello"])
+        self.assertTrue(brain.working)
+        self.assertEqual(self.of("error"), [])
+
+    async def test_no_second_send_while_the_emergency_stop_holds(self) -> None:
+        from jarvis_voice import hands
+
+        brain = await self.started()
+        client = self.client
+        real_query = client.query
+
+        async def stop_then_fail(text: str) -> None:
+            hands.latch_stop()
+            client.query = real_query
+            raise RuntimeError("pipe busy")
+
+        client.query = stop_then_fail
+        try:
+            with mock.patch.object(agent, "SEND_RETRY_SECS", 0):
+                await brain.say("hello")
+        finally:
+            hands.release_stop()
+        self.assertEqual(client.queries, [])
+        self.assertFalse(brain.working)
+        self.assertTrue(self.of("error")[0]["detail"].startswith("agent_send_failed: RuntimeError"))
+
     async def test_their_own_words_unlock_the_screen_not_the_engines_note(self) -> None:
         screen = FakeScreen()
         brain = await self.started(screen=screen)

@@ -136,3 +136,12 @@ test('fallback refusals: a private window, and every method failing', async () =
   const r = await quietly(() => handlers.get('desktop-screenshot')({}, {}));
   assert.deepEqual(r, { success: false, error: 'Screenshot failed: All capture methods exhausted. Last error: No screen sources found from desktopCapturer' });
 });
+
+test('a null argument is "no options": the fallback capturer still answers (owner finding 4)', async () => {
+  screenShots.captureScreens = async () => { throw new Error('broken'); };
+  screenShots.privacyRefusal = async () => null;
+  capturerSources = [{ display_id: '11', thumbnail: { toPNG: () => Buffer.from('primary') } }];
+  nextImage = { width: 1024, height: 768 };
+  const r = await quietly(() => handlers.get('desktop-screenshot')({}, null));
+  assert.equal(r.success, true, JSON.stringify(r));
+});

@@ -60,7 +60,7 @@ test('development: only a file remembers the switch; the system is never touched
   assert.deepEqual(l.setEnabled(true), { ok: true, state: { supported: true, enabled: true, blockedBySystem: false, dev: true } });
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir, 'launch-at-login.dev.json'), 'utf8')), { enabled: true });
   assert.equal(app.calls.set.length + app.calls.get.length, 0);
-  assert.ok(lines.some((m) => m.includes('(dev) Start with Windows ON — the registry was not touched.')));
+  assert.ok(lines.some((m) => m.includes('(dev) Start at sign-in ON — nothing was written to the system.')));
   assert.equal(l.setEnabled('yes').code, 'invalid');
   assert.equal(l.setEnabled(false).state.enabled, false);
 });
@@ -187,4 +187,15 @@ test('cpuBusy and waitForQuietMoment: calm, max-wait and released', async () => 
   assert.equal(r4.reason, 'released');
   assert.equal(r4.busy, null);
   assert.equal(r4.online, null);
+});
+
+test('development log names no OS: the same words on Linux and macOS (owner finding 5)', () => {
+  for (const platform of ['linux', 'darwin', 'win32']) {
+    const lines = [];
+    const l = new LaunchAtLogin({ app: fakeApp(), userDataDir: tmp(), isPackaged: false, platform, autostartDir: tmp(), env: {}, log: { log: (m) => lines.push(m), warn: () => {} } });
+    if (!l.supported()) continue;
+    l.setEnabled(false);
+    assert.ok(lines.some((m) => m.includes('(dev) Start at sign-in OFF')), `${platform}: ${lines}`);
+    assert.ok(!lines.some((m) => /Windows|registry/.test(m)), platform);
+  }
 });

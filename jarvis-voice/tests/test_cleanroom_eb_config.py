@@ -525,5 +525,41 @@ class PathsTest(_Clean):
         self.assertIn(os.path.join(str(plugin), "skills"), skills.locked_dirs)
 
 
+class FileValueTypesTest(_Clean):
+    """Owner finding: settings.toml values were set as given. A wrong type now logs once and keeps the default."""
+
+    def test_wrong_types_fall_back_to_the_default_and_log_once(self):
+        from loguru import logger
+
+        defaults = config.Settings()
+        self.write('[screen]\nmax_dim = "big"\n[brain]\nmax_tokens = true\n[session]\nidle_timeout_secs = "soon"\n[ears]\nlanguages = "en-US"\n')
+        lines: list[str] = []
+        sink = logger.add(lambda message: lines.append(str(message)), level="WARNING", format="{message}")
+        try:
+            settings = config._file_settings()
+            config._file_settings()
+        finally:
+            logger.remove(sink)
+        self.assertEqual(settings.screen_limits.max_dim, defaults.screen_limits.max_dim)
+        self.assertEqual(settings.limits.max_tokens, defaults.limits.max_tokens)
+        self.assertEqual(settings.session.idle_timeout_secs, defaults.session.idle_timeout_secs)
+        self.assertEqual(settings.ears.languages, defaults.ears.languages)
+        self.assertEqual(sum("screen.max_dim" in line for line in lines), 1, lines)
+        self.assertEqual(sum("brain.max_tokens" in line for line in lines), 1, lines)
+
+    def test_right_types_are_kept(self):
+        self.write("[screen]\nmax_dim = 1000\n[session]\nidle_timeout_secs = 60\n")
+        settings = config._file_settings()
+        self.assertEqual(settings.screen_limits.max_dim, 1000)
+        self.assertEqual(settings.session.idle_timeout_secs, 60)
+
+    def test_the_shipped_settings_file_has_no_wrong_type(self):
+        shipped = Path(__file__).resolve().parent.parent / "settings.toml"
+        self.write(shipped.read_text(encoding="utf-8"))
+        with mock.patch.object(config, "_warn_file_type") as warned:
+            config._file_settings()
+        warned.assert_not_called()
+
+
 if __name__ == "__main__":
     unittest.main()

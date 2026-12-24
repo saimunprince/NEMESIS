@@ -1366,7 +1366,10 @@ above; `[floor]`: `enabled=true`, `nudge_after_secs=8.0`, `nudge_again_secs=20.0
    propagates as `tomllib.TOMLDecodeError`); a missing file means all defaults.
 2. Unknown section → `ConfigError("bad_settings_file", "settings.toml: [<section>] is not a section")`.
 3. Unknown key, or `languages` in `[guards]` → `ConfigError("bad_settings_file", "settings.toml: '<key>' is not a setting in [<section>]")`.
-4. Values are set as given (no type checking; see owner findings).
+4. A value whose type differs from the setting's default (bool only for bool, a list for a list or
+   tuple, an int or float for a float, otherwise the default's type; a `None` default takes anything)
+   is not set: the default stays and one warning per `<section>.<key>` is logged for the process
+   (`settings.toml: <section>.<key> should be <type>, not <type> — using <default>`). Others are set as given.
 5. `guards.languages` = de-duplicated, order-kept `ears.languages + ears.clip_languages`, skipping
    blank entries, as strings.
 6. `agent_limits.tools` = `hostos.shell_tools(tools)` (PowerShell ↔ Bash swapped for this OS, one shell kept).
@@ -2412,10 +2415,11 @@ and is not `_left_at` (the hands' own move there does not count).
 **Modifier guard and window lock (Windows' own hands only).** `_held_modifiers(ours=())` reads
 `GetAsyncKeyState` high bit for 0xA0/0xA1 "Shift", 0xA2/0xA3 "Ctrl", 0xA4/0xA5 "Alt",
 0x5B/0x5C "Win", leaves out the sides of keys in `ours`, and joins unique names with `" and "`
-("Shift and Alt"); always `""` with a desk or off Windows. `_modifier_guard()` (when
+("Shift and Alt"); off Windows `""`. With a desk it returns the desk's optional
+`held_modifiers(ours)` text (`""` when the desk has no such method or it raises). `_modifier_guard()` (when
 `style.modifier_guard`): up to `round(0.5/0.05)` = 10 steps of `_pause(0.05)` waiting for no held
 modifier, then `HandsError(MODIFIER_HELD.format(keys=held))`. Runs before click, drag, scroll,
-type (Windows path) and press. `_front()` = `GetForegroundWindow()` handle (0 with a desk).
+type (both paths) and press. `_front()` = `GetForegroundWindow()` handle (0 with a desk).
 
 Line watch during typing (`style.window_lock` / `modifier_guard`): the window in front is noted
 at the start of a line; between bursts (or between characters in one-by-one mode), when not all
@@ -2466,8 +2470,10 @@ not in up/down/left/right → `HandsError(f"Unknown scroll direction {direction!
 `\r\n` and `\r` become `\n`.
 - Desk path: per character, `_check`; a "keyable" character (`linux_hands.keyable`: `\n`, `\t` or
   printable ASCII 0x20–0x7E) → `desk.char(ch)`, with `_pause(0.012)` after every 12; a run of
-  non-keyable characters → one `desk.insert(run)` then `_pause(0.012)`. No modifier guard or line
-  watch on desks.
+  non-keyable characters → one `desk.insert(run)` then `_pause(0.012)`. The modifier guard runs
+  first, and after every 12 keyable characters (while characters remain, `style.modifier_guard` on)
+  a held modifier from the desk ends typing with `TypingCut("<keys> went down on the keyboard while
+  typing", sent, total)`. No window lock on desks.
 - Windows path: modifier guard; line watch. One-by-one mode (`style.one_by_one`): each character
   in its own `SendInput` call, `_pause(style.gap_secs)` and a line check before every character
   after the first. Burst mode (default): characters are collected and sent in batches of 24 input
@@ -2501,7 +2507,7 @@ desk.py readers (`front_window`, `private_windows`, `focused_password`, optional
 | input | SendInput, tagged | portal | X11 | Quartz |
 | pictures | ImageGrab all_screens | portal live picture | desk grab | desk grab |
 | pointer known (took-the-mouse, corners) | yes | no | yes | yes |
-| modifier guard / window lock | yes | no | no | no |
+| modifier guard / window lock | yes | guard only if the desk has `held_modifiers` (none today) / no | same / no | same / no |
 | own_rects | yes | `[]` | `[]` | `[]` |
 | private windows black | desktop.cover | desk | desk | desk |
 
@@ -2692,8 +2698,11 @@ own words), speaker note (People). With the floor on, permission and the screen 
 brain rules the words were for Jarvis (`_awaiting`, `_held`); otherwise `screen.user_spoke(line)`.
 Resets per-turn state; a new user turn (not mid-job) gets a new `ClaimGuard(asked_to_remember,
 asked_to_forget)`. Arms the hold-line timer and the turn watch, starts the run record (`user`),
-checks an Ollama server first (`_server_down`), then `client.query`. A send failure → `run` failed
-`agent_send_failed`, `error {detail: "agent_send_failed: ...", fatal: True}`.
+checks an Ollama server first (`_server_down`), then `client.query`. A failed send is tried once
+more after `SEND_RETRY_SECS` (0.5 s), unless the brain is closed, the emergency stop holds
+(`hands.stop_latched()`), there is no client or the turn is no longer working (checked before and
+after the rest). When that second try fails too, or is not made → `run` failed `agent_send_failed`,
+`error {detail: "agent_send_failed: <first error>", fatal: True}`.
 
 `retry(line)`: False when line empty, no client, closed, working, or the emergency stop is latched
 (`hands.stop_latched()`); otherwise sends `UNHEARD_RETRY` as a new turn for `line`.
@@ -3928,7 +3937,29 @@ input injection. Fake keys are built by concatenation. They pass against the cur
 
 ## Owner findings
 
-Real bugs noticed while writing this spec. None was fixed (stage 1 changes no source file).
+Real bugs noticed while writing this spec. Stage 1 changed no source file.
+
+Status (bug-fix pass, 24 Dec 2026), for the four picked up then; the rest below are still open:
+
+- **Fixed: settings.toml values are type-checked.** A wrong type logs once and keeps the default
+  (`config._file_settings`, rule 4 above). Test: `test_cleanroom_eb_config.FileValueTypesTest`.
+- **Fixed through the platform layer: the held-modifier guard on desks.** `Hands._held_modifiers`
+  asks the desk's optional `held_modifiers(ours)`; desk typing runs the guard first and re-checks
+  every 12 characters. No desk implements it yet, so Linux and macOS behave as before: Wayland gives
+  no global key state at all, and on X11 (`XQueryKeymap`) and macOS (`CGEventSourceFlagsState`) the
+  read would include the hands' own synthetic Shift/Ctrl, so a desk needs to tell its own holds apart
+  before it may offer the method. Windows is unchanged. Tests:
+  `test_cleanroom_eb_hands.DeskHandsTests.test_a_desk_that_reads_held_keys_gets_the_modifier_guard`,
+  `..._a_modifier_going_down_mid_typing_on_a_desk_cuts_the_typing`, `..._a_desk_whose_key_read_fails_types_as_before`.
+- **Fixed: one failed send no longer ends the conversation.** `_send_turn` tries a failed
+  `client.query` once more (not while the emergency stop holds, or after the turn ended); only a
+  second failure is `agent_send_failed` / `fatal: True`. Tests:
+  `test_cov2_agent_turns.Say.test_one_failed_send_is_tried_once_more_and_the_conversation_goes_on`,
+  `...test_no_second_send_while_the_emergency_stop_holds`. (The restart path's resend and
+  `_answer_unheard`'s retry count are unchanged.)
+- **Already fixed by stage 2: visual I10 and bg_gate.** `hand_over` ends the local job and starts
+  the main-brain job with `job_started`, so starts and ends pair up and the job is known during the
+  follow-up. Test: `test_usage_i4.VisualUsageTests.test_the_background_gate_knows_the_main_brain_job_after_the_local_one_failed`.
 
 ### safety.py
 
