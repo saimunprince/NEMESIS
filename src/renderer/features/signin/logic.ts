@@ -17,6 +17,8 @@ export type GateView =
   | 'signin'
   /** Accounts are not set up in this build: the screen says so and offers "Continue on this PC only". */
   | 'not-configured'
+  /** The status could not be read and there is no earlier good answer: the app stays shut, with a retry. */
+  | 'unavailable'
   /** Signed in (or the gate does not apply): the app itself. */
   | 'open';
 
@@ -37,8 +39,9 @@ export function isStatus(raw: unknown): raw is Status & { signedIn: boolean } {
 }
 
 /**
- * What to show. A status that cannot be read lets the user in: the gate is about the account, not
- * a lock (Face Lock is the lock), and a broken read must not shut anybody out of their own PC.
+ * What to show. The gate fails closed (owner rule, 2026-12-09: no app screen until signed in): a
+ * status that cannot be read, with no earlier good answer, shows a retry screen, never the app.
+ * An earlier good answer stays in force over a later failed read.
  */
 export function gateView({ status, failed, localOnly }: StatusRead): GateView {
   if (isStatus(status)) {
@@ -47,7 +50,7 @@ export function gateView({ status, failed, localOnly }: StatusRead): GateView {
     if (status.configured === false) return localOnly ? 'open' : 'not-configured';
     return status.signedIn ? 'open' : 'signin';
   }
-  return failed ? 'open' : 'loading';
+  return failed ? 'unavailable' : 'loading';
 }
 
 /** The read failed in a way that asking again could fix (an answer that was not a status). */

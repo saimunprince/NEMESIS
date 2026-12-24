@@ -36,8 +36,9 @@ describe('sign-in gate logic', () => {
     expect(gateView({ status: NOT_SET_UP, failed: false, localOnly: true })).toBe('open');
     // "Continue on this PC only" counts only while there is no account server.
     expect(gateView({ status: OUT, failed: false, localOnly: true })).toBe('signin');
-    // A status that cannot be read does not lock anybody out; a smoke run goes straight in.
-    expect(gateView({ status: { ok: false, code: 'not_allowed' }, failed: true, localOnly: false })).toBe('open');
+    // A status that cannot be read keeps the app shut (owner rule: no app screen until signed in); a smoke run goes straight in.
+    expect(gateView({ status: { ok: false, code: 'not_allowed' }, failed: true, localOnly: false })).toBe('unavailable');
+    expect(gateView({ status: undefined, failed: true, localOnly: true })).toBe('unavailable');
     expect(gateView({ status: { ...OUT, smoke: true }, failed: false, localOnly: false })).toBe('open');
     // The last good answer wins over a later failed read.
     expect(gateView({ status: OUT, failed: true, localOnly: false })).toBe('signin');
@@ -95,9 +96,25 @@ describe('sign-in gate in the app', () => {
     expect(signInHeading()).toBeNull();
   });
 
-  it('a status that cannot be read lets the user in', async () => {
-    renderApp({ 'cloud-account:status': { ok: false, code: 'not_allowed', message: 'blocked' } });
+  it('a status that cannot be read keeps the app shut and offers a retry', async () => {
+    let answer: unknown = { ok: false, code: 'not_allowed', message: 'blocked' };
+    renderApp({ 'cloud-account:status': () => answer });
+    expect(await screen.findByRole('heading', { name: 'Your account could not be checked' })).toBeTruthy();
+    expect(settingsButton()).toBeNull();
+    expect(signInHeading()).toBeNull();
+    // Retry asks again; a good answer then opens the app.
+    answer = IN;
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
     expect(await screen.findByRole('button', { name: 'Settings' })).toBeTruthy();
+  });
+
+  it('a status that cannot be read: the retry screen reads in Bangla too', async () => {
+    const en = await import('./strings');
+    for (const key of ['signin.unavailableTitle', 'signin.unavailableText', 'signin.retry'] as const) {
+      expect(en.SIGNIN_EN[key]).toBeTruthy();
+      expect(en.SIGNIN_BN[key]).toBeTruthy();
+      expect(en.SIGNIN_EN[key]).not.toMatch(/Jarvis/);
+    }
   });
 
   it('a smoke run (status says smoke) goes straight in', async () => {

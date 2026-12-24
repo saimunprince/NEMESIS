@@ -64,7 +64,7 @@ export function AccountGate({ ipc, storage, reloadWaitMs = 2500, retryMs = 600, 
     }
     if (mine !== asked.current) return;
     if (!isStatus(raw)) {
-      // The last good answer stays; with none, the app opens (see gateView).
+      // The last good answer stays; with none, the app stays shut behind a retry (see gateView).
       console.warn('[Account] status could not be read:', (raw as { code?: string } | null)?.code ?? 'no answer');
       setFailed(true);
       return;
@@ -122,6 +122,28 @@ export function AccountGate({ ipc, storage, reloadWaitMs = 2500, retryMs = 600, 
           <span className="nx-spinner" aria-hidden="true" />
           {sx('signin.loading')}
         </span>
+      </div>
+    );
+  }
+  if (view === 'unavailable') {
+    return (
+      <div className="nx-onb nx-signin" role="dialog" aria-modal="true" aria-labelledby="nx-signin-unavailable-title" data-view="unavailable">
+        <div className="nx-backdrop" aria-hidden="true" />
+        <div className="nx-onb-card nx-signin-card">
+          <div className="nx-onb-body nx-signin-body">
+            <h1 id="nx-signin-unavailable-title" className="nx-onb-title">
+              {sx('signin.unavailableTitle')}
+            </h1>
+            <p className="nx-onb-text" role="alert">
+              {sx('signin.unavailableText')}
+            </p>
+            <footer className="nx-onb-foot">
+              <button type="button" className="nx-btn nx-btn-primary" onClick={() => void read()} autoFocus>
+                {sx('signin.retry')}
+              </button>
+            </footer>
+          </div>
+        </div>
       </div>
     );
   }

@@ -14,6 +14,8 @@ export function fakeBridge(answers: Record<string, Handler | unknown> = {}) {
     'voice-beta:start': { ok: true, url: 'http://127.0.0.1:7777', token: 'tok', agent: false, clip: false },
     'voice-beta:hangup': { ok: true },
     'chats:upsert': { success: true },
+    // The sign-in gate fails closed, so app-level tests start signed in unless they say otherwise.
+    'cloud-account:status': { configured: true, signedIn: true, email: 'me@example.com', userId: 'u1', phoneUrl: '' },
   };
   const table = { ...defaults, ...answers };
   const invoke = vi.fn(async (channel: string, args?: unknown) => {

@@ -31,6 +31,9 @@ export const SIGNIN_EN = {
   'signin.localTitle': 'Accounts are not set up',
   'signin.localText': 'This copy of Jarvis has no account server, so you cannot sign in. Everything stays on this PC: notes and to-dos do not sync and the phone cannot reach it.',
   'signin.localContinue': 'Continue on this PC only',
+  'signin.unavailableTitle': 'Your account could not be checked',
+  'signin.unavailableText': 'The app opens only for a signed-in account, and the account check did not answer. Nothing has been opened. Try again in a moment; if it keeps happening, restart the app.',
+  'signin.retry': 'Try again',
 } as const;
 
 export type SigninKey = keyof typeof SIGNIN_EN;
@@ -60,6 +63,9 @@ export const SIGNIN_BN: Record<SigninKey, string> = {
   'signin.localTitle': 'অ্যাকাউন্ট চালু করা নেই',
   'signin.localText': 'জার্ভিসের এই কপিতে কোনো অ্যাকাউন্ট সার্ভার নেই, তাই সাইন ইন করা যাবে না। সবকিছু এই পিসিতেই থাকবে: নোট ও করণীয় মিলবে না, ফোনও এই পিসিতে পৌঁছাতে পারবে না।',
   'signin.localContinue': 'শুধু এই পিসিতে চালিয়ে যান',
+  'signin.unavailableTitle': 'আপনার অ্যাকাউন্ট যাচাই করা গেল না',
+  'signin.unavailableText': 'অ্যাপটি শুধু সাইন ইন করা অ্যাকাউন্টের জন্য খোলে, আর অ্যাকাউন্ট যাচাই থেকে কোনো উত্তর আসেনি। কিছুই খোলা হয়নি। একটু পরে আবার চেষ্টা করুন; বারবার এমন হলে অ্যাপটি আবার চালু করুন।',
+  'signin.retry': 'আবার চেষ্টা করুন',
 };
 
 export function signinText(key: SigninKey, vars?: Record<string, string | number>): string {
