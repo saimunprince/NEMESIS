@@ -591,6 +591,17 @@ function createChromeControl({
     return status();
   }
 
+  /**
+   * The app's emergency stop (emergency-stop.js 'chrome'): every handed tab is let go, and commands
+   * already delivered to the extension but not yet answered end now as 'stopped'. Never throws.
+   */
+  function emergencyStop() {
+    const released = releaseAll('emergency_stop');
+    let cancelled = 0;
+    for (const id of [...waiting.keys()]) if (settle(id, refuse('stopped', 'Chrome control was stopped by the emergency stop.'))) cancelled += 1;
+    return { ok: true, released, cancelled };
+  }
+
   // ── Actions for the brain (engine chrome_* tools via voice-beta-manager) ──
 
   /** Runs one action. Never throws; one at a time. */
@@ -749,6 +760,7 @@ function createChromeControl({
     pair,
     unpair,
     stop,
+    emergencyStop,
     run,
     /** Main: lock / sign-out hold. */
     onLocked: () => releaseAll('locked'),

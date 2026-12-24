@@ -13,8 +13,10 @@
 //  stopAll reaches each target once:
 //    engine   the engine's screen work, its work desks, its open approval questions and its
 //             screen-holding background tasks (POST /beta/stop-all). The engine then refuses
-//             new screen input until the user's next turn (the latch in hands.py).
-//    sidecar  a computer sidecar's task, if one runs (main.js wires none today: absent = nothing to stop)
+//             new screen input until the user's next turn (the latch in hands.py). The engine part
+//             retries until the engine confirms the latch (voice-beta/screen.js emergencyStop).
+//    chrome   Chrome control: every tab the user handed over is let go and commands still waiting
+//             for the extension end (chrome-control.js emergencyStop)
 //    asks     the app's own approval questions on the banner, answered no
 //    boards   a pin write on a board on USB that waits for the board's answer is dropped
 //             (boards/service.js stopAll; docs/ARDUINO_SENSORS_PLAN.md section 4)
@@ -32,7 +34,7 @@
 // ═══════════════════════════════════════════════════════════════
 
 const ACCELERATOR = 'Control+Alt+Escape';
-const TARGETS = ['engine', 'sidecar', 'asks', 'boards', 'browser', 'workspaces', 'tasks'];
+const TARGETS = ['engine', 'chrome', 'asks', 'boards', 'browser', 'workspaces', 'tasks'];
 const HOOK_NAME = /^[a-z][a-z0-9:_-]{0,39}$/;
 const MAX_HOOKS = 32;
 const REASONS = new Set(['shortcut', 'overlay', 'floating', 'voice', 'app']);
@@ -55,7 +57,7 @@ function short(err) {
 
 /**
  * @param {object} o
- * @param {{ engine?: Function, sidecar?: Function, asks?: Function, boards?: Function, browser?: Function, workspaces?: Function, tasks?: Function }} o.targets
+ * @param {{ engine?: Function, chrome?: Function, asks?: Function, boards?: Function, browser?: Function, workspaces?: Function, tasks?: Function }} o.targets
  *   each `(reason: string) => any`; 'tasks' defaults to the hooks given to addStopHook
  *   each target is called at most once per stop; a missing one counts as "nothing to stop"
  * @param {(fields: object) => void} [o.record]   one security-log entry per stop (default: recordRisk)

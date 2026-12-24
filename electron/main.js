@@ -1524,6 +1524,8 @@ function buildServices() {
   services.emergencyStop = require('./services/emergency-stop').createEmergencyStop({
     targets: {
       engine: (reason) => services.voiceBeta?.emergencyStop?.(reason) ?? { ok: true, engine: false },
+      // Chrome control (B9): every handed tab is let go, commands waiting for the extension end.
+      chrome: (reason) => services.chromeControl?.emergencyStop?.(reason) ?? { ok: true, released: 0 },
       asks: () => services.voiceBeta?.declineOpenAsks?.() ?? { ok: true, declined: 0 },
       // A pin write on a board that waits for the board's answer is dropped (Arduino plan section 4).
       boards: () => services.boards?.stopAll?.() ?? { ok: true, cancelled: 0 },

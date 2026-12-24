@@ -8,6 +8,11 @@ const {
 } = require('./shared');
 const { supports } = require('../../platform/supports');
 
+// Emergency stop, engine part: tries and the pause before the 2nd (doubled before the 3rd).
+// 3 tries x the request time-out stays inside most stops; the stop's own 8 s cap reports the rest.
+const STOP_TRIES = 3;
+const STOP_RETRY_MS = 250;
+
 class ScreenPart {
   // ── Screen ka kaam (engine ke haath: mouse / keyboard) ────────────────────
 
@@ -89,16 +94,33 @@ class ScreenPart {
       this._endScreen('stopped');
       return { ok: true, engine: false };
     }
+    // A stop must not be lost to one dropped request: up to STOP_TRIES posts, a short pause between
+    // them, until the engine confirms its latch (new screen input refused). The engine's stop is
+    // idempotent, so asking again is safe. The emergency stop's own time cap still applies.
+    const why = clean(reason, 40) || 'app';
+    const pause = Number.isFinite(this._stopRetryMs) ? this._stopRetryMs : STOP_RETRY_MS;
+    let error = 'engine_unreachable';
+    let attempts = 0;
     try {
-      const res = await this._request('POST', '/beta/stop-all', { reason: clean(reason, 40) || 'app' });
-      if (res.status !== 200) return { ok: false, error: `engine answered ${res.status}` };
-      const d = res.data || {};
-      return {
-        ok: true, engine: true, latched: d.latched === true, hands: d.hands === true, live: d.live === true,
-        desks: Number(d.desks) || 0, approvals: Number(d.approvals) || 0, tasks: Array.isArray(d.tasks) ? d.tasks.length : 0,
-      };
-    } catch (err) {
-      return { ok: false, error: clean(err?.code || 'engine_unreachable', 40) };
+      for (let i = 0; i < STOP_TRIES; i += 1) {
+        if (i > 0) await new Promise((r) => { const t = setTimeout(r, pause * i); t.unref?.(); });
+        if (!this.child) { error = 'engine_stopped'; break; }
+        attempts += 1;
+        try {
+          const res = await this._request('POST', '/beta/stop-all', { reason: why });
+          if (res.status !== 200) { error = `engine answered ${res.status}`; continue; }
+          const d = res.data || {};
+          if (d.latched !== true) { error = 'latch_not_confirmed'; continue; }
+          return {
+            ok: true, engine: true, latched: true, hands: d.hands === true, live: d.live === true,
+            desks: Number(d.desks) || 0, approvals: Number(d.approvals) || 0, tasks: Array.isArray(d.tasks) ? d.tasks.length : 0,
+            ...(attempts > 1 ? { attempts } : {}),
+          };
+        } catch (err) {
+          error = clean(err?.code || 'engine_unreachable', 40);
+        }
+      }
+      return { ok: false, error, attempts };
     } finally {
       this._endScreen('stopped');
     }

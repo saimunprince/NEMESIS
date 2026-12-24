@@ -2,7 +2,7 @@
 // The one emergency stop (electron/services/emergency-stop.js, docs/DESKTOP_AGENT_PLAN.md section 3
 // decision 6): every source reaches every target once; the shortcut is held while anybody needs it,
 // and a shortcut another app has taken is reported, never a start-up failure. All fakes: no real
-// shortcut, no engine, no sidecar, no window.
+// shortcut, no engine, no Chrome, no window.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
@@ -38,12 +38,12 @@ function fakeShortcut({ answer = true, throws = false } = {}) {
 
 /** An emergency stop whose targets count their calls. */
 function rig({ clock = { t: 1000 }, shortcut = fakeShortcut(), targets: extra = {} } = {}) {
-  const calls = { engine: [], sidecar: [], asks: [] };
+  const calls = { engine: [], chrome: [], asks: [] };
   const records = [];
   const events = [];
   const targets = {
     engine: (reason) => { calls.engine.push(reason); return { ok: true, engine: true, latched: true }; },
-    sidecar: (reason) => { calls.sidecar.push(reason); return { ok: true, running: false }; },
+    chrome: (reason) => { calls.chrome.push(reason); return { ok: true, released: 0 }; },
     asks: (reason) => { calls.asks.push(reason); return { ok: true, declined: 0 }; },
     ...extra,
   };
@@ -55,7 +55,7 @@ function rig({ clock = { t: 1000 }, shortcut = fakeShortcut(), targets: extra = 
 }
 
 const once = (reason, { engine = true } = {}) => ({
-  engine: engine ? [reason] : [], sidecar: [reason], asks: [reason],
+  engine: engine ? [reason] : [], chrome: [reason], asks: [reason],
 });
 
 // ── Each source reaches every target once ───────────────────────────────────
@@ -132,16 +132,16 @@ test('a target that fails or never answers does not keep the others from stoppin
   const r = rig({
     targets: {
       engine: () => { throw new Error('engine unreachable'); },
-      sidecar: () => new Promise(() => {}), // hangs
+      chrome: () => new Promise(() => {}), // hangs
     },
   });
   const result = await r.stop.stopAll('shortcut');
   assert.equal(result.ok, false);
   assert.deepEqual(r.calls.asks, ['shortcut']);
   assert.equal(result.results.engine.ok, false);
-  assert.equal(result.results.sidecar.error, 'no answer in time');
-  assert.equal(r.records[0].failed, 'engine,sidecar');
-  assert.deepEqual(r.stop.status().lastStop.failed, ['engine', 'sidecar']);
+  assert.equal(result.results.chrome.error, 'no answer in time');
+  assert.equal(r.records[0].failed, 'engine,chrome');
+  assert.deepEqual(r.stop.status().lastStop.failed, ['engine', 'chrome']);
 });
 
 test('an unknown reason is recorded as "app", never as the text given', async () => {
@@ -248,4 +248,71 @@ test('app quit lets the keys go and nothing takes them again', () => {
   r.stop.hold('sidecar');
   assert.equal(r.shortcut.keys.size, 0);
   assert.equal(r.stop.status().shortcut.wanted, false);
+});
+
+// ── Production readiness (BL-04): the dead sidecar target is gone, Chrome control is a target,
+//    the engine part retries until the engine confirms its latch ─────────────────────────────
+
+test('targets: Chrome control is stopped with everything else; the dead sidecar target is gone', () => {
+  const { TARGETS } = require('../../electron/services/emergency-stop');
+  assert.ok(TARGETS.includes('chrome'));
+  assert.ok(!TARGETS.includes('sidecar'));
+  const main = fs.readFileSync(path.join(__dirname, '../../electron/main.js'), 'utf8');
+  assert.match(main, /chrome: \(reason\) => services\.chromeControl\?\.emergencyStop\?\.\(reason\)/);
+});
+
+function readyEngine(t, answers) {
+  const { mgr, hud } = engineManager(t);
+  const posted = [];
+  mgr.child = {}; mgr.port = 1; mgr.token = 'x'; mgr.state = 'ready';
+  mgr._stopRetryMs = 1;
+  mgr._request = async (method, route, body) => {
+    posted.push([method, route, body]);
+    const next = answers.shift();
+    if (next instanceof Error) throw next;
+    return next;
+  };
+  return { mgr, hud, posted };
+}
+
+test('engine stop: a failed request is retried and the confirmed answer wins', async (t) => {
+  const err = Object.assign(new Error('socket hang up'), { code: 'engine_unreachable' });
+  const { mgr, posted } = readyEngine(t, [err, { status: 503, data: {} }, { status: 200, data: { ok: true, latched: true, hands: true } }]);
+  const answer = await mgr.emergencyStop('shortcut');
+  assert.equal(posted.length, 3);
+  assert.equal(answer.ok, true);
+  assert.equal(answer.latched, true);
+  assert.equal(answer.attempts, 3);
+  mgr.child = null;
+});
+
+test('engine stop: an answer without the latch is not taken as confirmed and is asked again', async (t) => {
+  const { mgr, posted } = readyEngine(t, [{ status: 200, data: { ok: true, latched: false } }, { status: 200, data: { ok: true, latched: true } }]);
+  const answer = await mgr.emergencyStop('overlay');
+  assert.equal(posted.length, 2);
+  assert.equal(answer.ok, true);
+  assert.equal(answer.latched, true);
+  mgr.child = null;
+});
+
+test('engine stop: still failing after every try is reported as failed, never as stopped', async (t) => {
+  const err = Object.assign(new Error('refused'), { code: 'engine_unreachable' });
+  const { mgr, posted, hud } = readyEngine(t, [err, err, err, err, err]);
+  const answer = await mgr.emergencyStop('shortcut');
+  assert.equal(posted.length, 3);
+  assert.equal(answer.ok, false);
+  assert.equal(answer.attempts, 3);
+  assert.match(answer.error, /engine_unreachable/);
+  // The HUD's screen work still ends on our side.
+  assert.equal(hud.at(-1)?.event === 'task_done' || hud.some((e) => e.event === 'pointer_clear'), true);
+  mgr.child = null;
+});
+
+test('engine stop: latched but never confirmed is reported as unconfirmed (ok false)', async (t) => {
+  const { mgr, posted } = readyEngine(t, [{ status: 200, data: { latched: false } }, { status: 200, data: { latched: false } }, { status: 200, data: { latched: false } }]);
+  const answer = await mgr.emergencyStop('shortcut');
+  assert.equal(posted.length, 3);
+  assert.equal(answer.ok, false);
+  assert.equal(answer.error, 'latch_not_confirmed');
+  mgr.child = null;
 });

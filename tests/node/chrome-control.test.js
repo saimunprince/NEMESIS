@@ -446,3 +446,22 @@ test('switching off closes the channel and lets every tab go', async () => {
     await assert.rejects(extFetch()(`http://127.0.0.1:${port}/hello`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }));
   } finally { await t.done(); }
 });
+
+test('emergency stop (BL-04): every handed tab is let go, waiting commands end, logged as emergency_stop', async () => {
+  const t = await setup();
+  try {
+    await pairAndHand(t);
+    assert.equal(t.control.status().tabs.length, 1);
+    const answer = t.control.emergencyStop('shortcut');
+    assert.equal(answer.ok, true);
+    assert.equal(answer.released, 1);
+    assert.deepEqual(t.control.status().tabs, []);
+    assert.ok(t.risks.some((x) => x.what === 'release' && x.outcome === 'emergency_stop'));
+    assert.ok(await until(() => t.bridge.handed().length === 0));
+    // Nothing to release: still a clean answer.
+    assert.deepEqual(t.control.emergencyStop('shortcut'), { ok: true, released: 0, cancelled: 0 });
+    // After the stop the brain cannot act on the old tab.
+    const r = await t.control.run('read', {});
+    assert.equal(r.ok, false);
+  } finally { await t.done(); }
+});
