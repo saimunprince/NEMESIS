@@ -1774,3 +1774,13 @@ Owner findings raised by the specs (details in each spec; none fixed here, no so
 - extras: a window title containing `||` shifts the macOS window fields; `input_watch` on a non-Windows desktop makes the hands refuse every action; `llm-direct` stops trying other Gemini models after one empty answer.
 
 PROV-01 and PROV-08 stay open until the 29 specced files (the 28 over the line plus `command_rules.json`) are rewritten (stage 2) and re-measured.
+
+## Update, 24 Dec 2026: clean-room rewrite of group "preload" (PROV-01; branch `worktree-agent-abb6a7f19857c0d21`)
+
+`electron/preload.js` was removed unread (`git rm`) and written again from `docs/cleanroom/preload.md`, its black-box tests and the callers (renderer `window.electronAPI` / `window.jarvisConfig` users, `tools/check-ipc.js`, the main-side `ipcMain` handlers). The old file, its history and `6e16a03` were not opened; only the `tools/provenance/overlap.js` percentage was used. The channel list was taken from the handler side (the same scan `tools/check-ipc.js` runs): 437 channels, the same set as before, now in an arbitrary fixed order with no meaning.
+
+| File | Before | After |
+|---|---|---|
+| `electron/preload.js` | 33.0 % | 1.1 % |
+
+Behaviour change on top of the spec (owner finding O-1 closed): `electronAPI.on()` now only subscribes to named main-to-page event channels (62, the renderer's `EventMap` plus its locally typed listeners); any other channel is refused with a logged warning and a no-op unsubscribe. Tests: `tests/node/cleanroom-preload-bridge.test.js` (refusal test, `EventMap` coverage test). `node tools/check-ipc.js`: 437 / 437, owed 0, unreachable 0.

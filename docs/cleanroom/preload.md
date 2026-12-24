@@ -47,7 +47,7 @@ An object with exactly three function members (no more): `invoke`, `send`, `on`.
 |---|---|---|
 | `invoke` | `(channel, ...args) => Promise` | Channel on the list (a string, exact, case-sensitive, no trimming): returns `ipcRenderer.invoke(channel, ...args)` unchanged (same arguments, same promise result or rejection). Otherwise: returns a **rejected** promise (it must not throw synchronously) with an `Error` (section 4); `ipcRenderer.invoke` is not called. |
 | `send` | `(channel, ...args) => undefined` | Channel on the list: `ipcRenderer.send(channel, ...args)`. Otherwise: nothing is sent, nothing is thrown, the refusal is logged (section 4). Returns `undefined` either way. |
-| `on` | `(channel, callback) => unsubscribe` | Main-to-page events. **Not** checked against the list: any string channel may be listened to (listening grants no power; owner finding O-1). If `channel` is not a string or `callback` is not a function: registers nothing and returns a no-op function. Otherwise registers a listener on `ipcRenderer` that calls `callback(...args)` **without** the Electron event object, and returns a function that removes exactly that listener (`ipcRenderer.removeListener` with the same function). Two subscriptions on one channel are independent. |
+| `on` | `(channel, callback) => unsubscribe` | Main-to-page events. Checked against a separate **event list** (added at stage 2, closing owner finding O-1): only the event channels the renderer subscribes to (every `EventMap` key in `src/renderer/types/ipc.ts` plus the locally typed listeners `awareness:event`, `presence:wallpaper-*`, `ptt:state`, `voice-beta:soul`, `voice-beta:work`). An unlisted channel registers nothing, is logged, and returns a no-op function. The event list must not use the single-quoted one-per-line form of section 3.2. If `channel` is not a string or `callback` is not a function: registers nothing and returns a no-op function. Otherwise registers a listener on `ipcRenderer` that calls `callback(...args)` **without** the Electron event object, and returns a function that removes exactly that listener (`ipcRenderer.removeListener` with the same function). Two subscriptions on one channel are independent. |
 
 Allowed check: `typeof channel === 'string'` and membership in the list. A non-string (number,
 `null`, an object with a `toString`) is refused even if its string form is on the list.
@@ -131,7 +131,7 @@ None. Same file on Windows, macOS and Linux; no OS checks (the platform guard do
 - `tools/check-ipc.js` (run by `pnpm ipc:check`; also called by the clean-room test below).
 - The text-level channel checks listed in 3.2.
 - Renderer: `src/renderer/services/ipc.test.ts` (refusal message mapping).
-- New black-box tests: `tests/node/cleanroom-preload-bridge.test.js` (13 tests): list format and
+- New black-box tests: `tests/node/cleanroom-preload-bridge.test.js` (15 tests since stage 2: the event list adds a refusal test and an `EventMap` coverage test): list format and
   markers, list equals the handler set, never-list, the two globals and their order, `jarvisConfig`
   copy/freeze/fallback, `invoke` pass-through for every listed channel, refusal shape for unlisted
   and non-string channels, `send` pass/drop, `on` semantics (no event object, unsubscribe,
@@ -144,16 +144,15 @@ None. Same file on Windows, macOS and Linux; no OS checks (the platform guard do
   English).
 - The console warning's prefix and text.
 - The parenthesised tail of the refusal message beyond the three required parts.
-- Variable and helper names inside the file (`INVOKE_CHANNELS`, `isAllowed`, `blocked`,
-  `JARVIS_CONFIG` are not reached by anyone; `docs/IPC_CHANNELS.md` names `INVOKE_CHANNELS` in
-  prose only and can be updated).
+- Variable and helper names inside the file (stage 2 uses `CALLABLE` and `EVENTS`; nobody reaches
+  them; `docs/IPC_CHANNELS.md` names `CALLABLE` in prose only).
 - The order of channels in the list.
 
 ## 9. Owner findings
 
 - O-1: `on()` is open to every channel. A compromised page could listen to any main-to-page event
   (for example voice transcripts). Low risk today (no secrets are pushed that way), but a separate
-  event allowlist would close it. Not changed here.
+  event allowlist would close it. **Closed at stage 2 (24 Dec 2026):** `on()` now checks an event list (section 2.2).
 - O-2: one list serves both `invoke` and `send`. `app-config:sync` is handled with `ipcMain.on`
   (sync) yet is on the invoke list, so `invoke('app-config:sync')` passes the preload and then
   fails in Electron with its own "No handler registered" error. Harmless, but the check could know

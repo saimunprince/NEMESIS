@@ -130,7 +130,7 @@ test('send: listed channels go through, unlisted ones are dropped without throwi
   assert.strictEqual(exposed.electronAPI.send('weather:get'), undefined);
 });
 
-test('on: any channel may be listened to; the callback gets the arguments without the event', () => {
+test('on: a listed event channel is subscribed; the callback gets the arguments without the event', () => {
   const { exposed, calls, fire } = load();
   const got = [];
   const off = exposed.electronAPI.on('wake-word-detected', (...a) => got.push(a));
@@ -147,10 +147,10 @@ test('on: any channel may be listened to; the callback gets the arguments withou
 test('on: two subscriptions are independent', () => {
   const { exposed, fire } = load();
   const a = []; const b = [];
-  const offA = exposed.electronAPI.on('x:evt', (v) => a.push(v));
-  exposed.electronAPI.on('x:evt', (v) => b.push(v));
+  const offA = exposed.electronAPI.on('memory:event', (v) => a.push(v));
+  exposed.electronAPI.on('memory:event', (v) => b.push(v));
   offA();
-  fire('x:evt', 1);
+  fire('memory:event', 1);
   assert.deepStrictEqual(a, []);
   assert.deepStrictEqual(b, [1]);
 });
@@ -164,6 +164,30 @@ test('on: a bad channel or callback registers nothing and returns a no-op unsubs
   }
   assert.deepStrictEqual(calls.on, []);
   assert.deepStrictEqual(calls.removed, []);
+});
+
+test('on: only named event channels may be subscribed; anything else is refused (owner finding O-1)', () => {
+  const { exposed, calls, warnings } = load();
+  const bad = ['x:evt', 'weather:get', 'system-exec-command', 'WAKE-WORD-DETECTED', 'wake-word-detected ', '', { toString: () => 'memory:event' }];
+  for (const ch of bad) {
+    const off = exposed.electronAPI.on(ch, () => { throw new Error('must not be called'); });
+    assert.strictEqual(typeof off, 'function');
+    assert.doesNotThrow(() => off());
+  }
+  assert.deepStrictEqual(calls.on, [], 'nothing reached ipcRenderer.on');
+  assert.deepStrictEqual(calls.removed, []);
+  assert.ok(warnings.some((w) => w.includes("'x:evt'") && w.includes('blocked by preload allowlist')), 'a refusal is logged');
+});
+
+test('on: every event channel the renderer listens to is allowed', () => {
+  // Every literal channel in src/renderer/types/ipc.ts EventMap must be subscribable.
+  const types = fs.readFileSync(path.join(ROOT, 'src', 'renderer', 'types', 'ipc.ts'), 'utf8');
+  const block = types.slice(types.indexOf('export interface EventMap'));
+  const names = [...block.slice(0, block.indexOf('\n}')).matchAll(/^\s+'([a-zA-Z0-9:_-]+)'\??:/gm)].map((m) => m[1]);
+  assert.ok(names.length > 30, `parsed ${names.length}`);
+  const { exposed, calls } = load();
+  for (const ch of names) exposed.electronAPI.on(ch, () => {});
+  assert.deepStrictEqual(calls.on, names);
 });
 
 test('the preload needs only the electron module', () => {

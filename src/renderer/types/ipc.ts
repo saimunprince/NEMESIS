@@ -3,8 +3,8 @@
  *
  * Source of truth: electron/main/ipc/voice-beta-handlers.js and electron/services/voice-beta-manager.js
  * (voice-beta:*), electron/services/push-to-talk.js (ptt:*) and electron/main.js (ui:*). Every
- * channel here must also be in the preload allowlist (electron/preload.js INVOKE_CHANNELS);
- * `tools/check-ipc.js` keeps the two in step.
+ * channel here must also be in the preload allowlist (electron/preload.js CALLABLE);
+ * `tools/check-ipc.js` keeps the two in step. Every EventMap key must be on the preload's EVENTS list.
  */
 import type { GeoInvokeMap } from '../services/geo';
 
