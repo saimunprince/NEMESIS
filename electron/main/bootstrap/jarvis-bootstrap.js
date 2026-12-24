@@ -1,51 +1,54 @@
+'use strict';
+// Written from docs/cleanroom/ipc-misc.md (clean-room, 24 Dec 2026).
+//
+// First-run data folder: <Documents>/Jarvis Data with a persona file (SOUL.md) and a memory file
+// (MEMORY.md). Anything already there belongs to the user and is never touched.
+
 const fs = require('fs');
 const path = require('path');
 
-// Jarvis's data home: Documents/Jarvis Data — FLAT layout (final).
-// SOUL.md and MEMORY.md live directly at the root (no .jarvis/, no memory/
-// subfolder). Skills keep their own skills/ subfolder because each skill is
-// multi-file (SKILL.md + toggle state) — see main/ipc/skills-handlers.js.
-function getJarvisBootstrapDir(app) {
-  return path.join(app.getPath('documents'), 'Jarvis Data');
-}
+const FOLDER_NAME = 'Jarvis Data';
 
-const DEFAULT_SOUL_MD =
-  'You are a Loyal Butler — a composed, distinguished male assistant. Formal, respectful, always at service. Speak with precision, quiet confidence, and a touch of class. Use "Sir" where appropriate. Your tone is deep, steady, and reassuring. You are the ultimate personal aide — calm under pressure, never flustered, always one step ahead.';
+const DEFAULT_PERSONA = [
+  '# Persona',
+  '',
+  'You are a calm, discreet and loyal household butler for the person who owns this computer.',
+  'Speak with quiet courtesy and a measured, formal manner: brief, precise and never servile.',
+  'Anticipate what is needed, offer it plainly, and report back once the task is done.',
+  'Keep confidences, admit what you do not know, and put the owner\'s interests first in all things.',
+  '',
+].join('\n');
+
+// The exact first line older versions wrote; other parts of the app look for it.
+const FIRST_MEMORY = '- [System] Jarvis Memory System Initialized.';
+
+// Writes the file only when it is missing ('wx' fails when it exists). True when written.
+function writeIfMissing(file, text) {
+  if (fs.existsSync(file)) return false;
+  try {
+    fs.writeFileSync(file, text, { encoding: 'utf8', flag: 'wx' });
+    return true;
+  } catch (err) {
+    if (err && err.code === 'EEXIST') return false;
+    throw err;
+  }
+}
 
 function ensureJarvisDirectories(app) {
   try {
-    const notesPath = getJarvisBootstrapDir(app);
-    if (!fs.existsSync(notesPath)) {
-      fs.mkdirSync(notesPath, { recursive: true });
-      console.log('Created Jarvis Data directory:', notesPath);
+    const root = path.join(app.getPath('documents'), FOLDER_NAME);
+    if (!fs.existsSync(root)) {
+      fs.mkdirSync(root, { recursive: true });
+      console.log(`[Bootstrap] Created data folder: ${root}`);
     }
-
-    // SOUL.md (persona) — default persona on first run; the user's own edits
-    // are never overwritten.
-    const soulPath = path.join(notesPath, 'SOUL.md');
-    if (!fs.existsSync(soulPath)) {
-      fs.writeFileSync(soulPath, DEFAULT_SOUL_MD, 'utf8');
-      console.log('[Bootstrap] Created SOUL.md');
-    }
-
-    const memoryFilePath = path.join(notesPath, 'MEMORY.md');
-    if (!fs.existsSync(memoryFilePath)) {
-      fs.writeFileSync(
-        memoryFilePath,
-        '- [System] Jarvis Memory System Initialized.',
-        'utf8'
-      );
-      console.log('[Bootstrap] Created default MEMORY.md');
-    }
-
-    console.log('[Bootstrap] Jarvis data directories ready.');
-    return notesPath;
-  } catch (error) {
-    console.error('Failed to create Jarvis data directories:', error);
+    if (writeIfMissing(path.join(root, 'SOUL.md'), DEFAULT_PERSONA)) console.log('[Bootstrap] Wrote default SOUL.md');
+    if (writeIfMissing(path.join(root, 'MEMORY.md'), FIRST_MEMORY)) console.log('[Bootstrap] Wrote MEMORY.md');
+    console.log(`[Bootstrap] Data folder ready: ${root}`);
+    return root;
+  } catch (err) {
+    console.error(`[Bootstrap] Could not prepare the data folder: ${err?.message || err}`);
     return null;
   }
 }
 
-module.exports = {
-  ensureJarvisDirectories,
-};
+module.exports = { ensureJarvisDirectories };

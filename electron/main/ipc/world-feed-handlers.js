@@ -1,134 +1,128 @@
-const { app, ipcMain, nativeImage, net, shell } = require('electron');
+'use strict';
+// Written from docs/cleanroom/ipc-misc.md (clean-room, 24 Dec 2026).
+//
+// Two channels for the news tiles: one hands out the feed (and remembers which windows want its
+// updates), the other opens a story in the browser, but only a story that is in the feed itself.
+// makeThumbnail turns a downloaded picture into the small JPEG a tile shows.
+
 const path = require('path');
+const electron = require('electron');
 const { createWorldFeed } = require('../../services/world-feed');
-const { ValidationError, objectArg, urlArg } = require('./validate');
+const V = require('./validate');
 
-// A feed link is an https article URL; the feed itself only keeps ones under this length.
-const OPEN_URL_MAX = 2048;
+const REFUSED_LINK = 'Link is not in the current feed';
+const TILE = Object.freeze({ w: 260, h: 180, jpegQuality: 72 });
 
-// World Feed ("Today's Headlines" card) — apni khabrein, GDELT se.
-//
-// Purana card ek paraye site ka webview tha (upsell pop-ups) aur us se pehle
-// AI ki gharhi hui khabrein. Ab sab kuch main process mein: khabrein, cache
-// (userData/world-feed.json) aur thumbnails (chhote JPEG data: URL). Renderer
-// kabhi bahar ka content load nahi karta, sirf ye do channel:
-//
-//   world-feed:get   { force? }  → { ok, items, fetchedAt, stale, refreshing,
-//                                    attribution, attributionUrl, error? }
-//   world-feed:open  url         → { ok } — sirf wohi link jo is waqt feed
-//                                    mein hai, system browser mein
-//
-// Peeche wala refresh khatam ho to jis window ne `get` kiya tha usay
-// `world-feed:updated` (wohi shakl + `changed`) bheja jata hai.
+function shortReason(err) {
+  return String((err && err.message) || err || '').slice(0, 200) || 'unknown error';
+}
 
-const THUMB_WIDTH = 260; // 2x — high-DPI screens par bhi saaf (card mein 65×45 dikhta hai)
-const THUMB_HEIGHT = 180;
-const THUMB_QUALITY = 72;
+// Electron's own network stack when there is one (proxy settings, Local-only guard); plain fetch otherwise.
+function fetchThroughNet(url, init) {
+  const viaElectron = electron.net && electron.net.fetch;
+  if (typeof viaElectron === 'function') {
+    try { return electron.net.fetch(url, init); } catch { /* use the global one */ }
+  }
+  return globalThis.fetch(url, init);
+}
 
-let feed = null;
-// Jin windows ne khabrein maangi — refresh khatam hone par inhi ko update.
-const subscribers = new Set();
+// The centre of the picture, cut to the tile's 13:9 shape.
+function centreCut(size) {
+  const want = TILE.w / TILE.h;
+  const w = size.width / size.height > want ? Math.max(1, Math.round(size.height * want)) : size.width;
+  const h = size.width / size.height > want ? size.height : Math.max(1, Math.round(size.width / want));
+  return { width: w, height: h, x: Math.floor((size.width - w) / 2), y: Math.floor((size.height - h) / 2) };
+}
 
-const errorText = (err) => String((err && err.message) || err || 'unknown error').slice(0, 200);
+function usable(img) {
+  return Boolean(img) && !img.isEmpty();
+}
 
-/** Buffer (JPEG/PNG) → beech se 13:9 kaata, 260×180 JPEG data URL. Na bane to null. */
 function makeThumbnail(buffer) {
-  const img = nativeImage.createFromBuffer(buffer);
-  if (img.isEmpty()) return null;
-  const { width, height } = img.getSize();
-  if (!width || !height) return null;
-  const ratio = THUMB_WIDTH / THUMB_HEIGHT;
-  let cropW = width;
-  let cropH = height;
-  if (width / height > ratio) cropW = Math.max(1, Math.round(height * ratio));
-  else cropH = Math.max(1, Math.round(width / ratio));
-  const cropped = img.crop({
-    x: Math.floor((width - cropW) / 2),
-    y: Math.floor((height - cropH) / 2),
-    width: cropW,
-    height: cropH,
-  });
-  if (cropped.isEmpty()) return null;
-  const small = cropped.resize({ width: THUMB_WIDTH, height: THUMB_HEIGHT, quality: 'good' });
-  if (small.isEmpty()) return null;
-  const jpeg = small.toJPEG(THUMB_QUALITY);
-  if (!jpeg || !jpeg.length) return null;
-  return `data:image/jpeg;base64,${jpeg.toString('base64')}`;
+  const source = electron.nativeImage.createFromBuffer(buffer);
+  if (!usable(source)) return null;
+  const size = source.getSize();
+  if (!size.width || !size.height) return null;
+  const middle = source.crop(centreCut(size));
+  if (!usable(middle)) return null;
+  const tile = middle.resize({ quality: 'good', height: TILE.h, width: TILE.w });
+  if (!usable(tile)) return null;
+  const bytes = tile.toJPEG(TILE.jpegQuality);
+  return bytes && bytes.length ? 'data:image/jpeg;base64,' + bytes.toString('base64') : null;
 }
 
-// Electron ka network (system proxy maanta hai); na chale to Node ka fetch.
-function fetchImpl(url, init) {
-  if (net && typeof net.fetch === 'function') {
+// Windows that asked for the feed get its later updates, until they close.
+const watchers = new Set();
+
+function tellWatchers(payload) {
+  watchers.forEach((wc) => {
+    let gone = true;
     try {
-      return net.fetch(url, init);
-    } catch { /* neeche Node ka fetch */ }
-  }
-  return fetch(url, init);
-}
-
-function broadcast(payload) {
-  for (const wc of subscribers) {
-    try {
-      if (!wc || wc.isDestroyed()) {
-        subscribers.delete(wc);
-        continue;
-      }
-      wc.send('world-feed:updated', payload);
-    } catch {
-      subscribers.delete(wc);
-    }
-  }
-}
-
-// Pehli dafa maangne par bante hai (app ready ho chuki hoti hai, userData pakka).
-function getFeed() {
-  if (feed) return feed;
-  feed = createWorldFeed({
-    cacheFile: path.join(app.getPath('userData'), 'world-feed.json'),
-    fetchImpl,
-    makeThumbnail,
-    logger: console,
+      gone = wc.isDestroyed();
+      if (!gone) wc.send('world-feed:updated', payload);
+    } catch { gone = true; }
+    if (gone) watchers.delete(wc);
   });
-  feed.onUpdate(broadcast);
-  return feed;
 }
 
-function subscribe(sender) {
-  if (!sender || subscribers.has(sender)) return;
-  try {
-    if (sender.isDestroyed()) return;
-    subscribers.add(sender);
-    sender.once('destroyed', () => subscribers.delete(sender));
-  } catch { /* koi baat nahi */ }
+function watch(wc) {
+  if (!wc || watchers.has(wc)) return;
+  if (typeof wc.isDestroyed === 'function' && wc.isDestroyed()) return;
+  watchers.add(wc);
+  if (typeof wc.once === 'function') wc.once('destroyed', () => watchers.delete(wc));
+}
+
+let service = null;
+
+function feedService() {
+  if (!service) {
+    service = createWorldFeed({
+      logger: console,
+      makeThumbnail,
+      fetchImpl: fetchThroughNet,
+      cacheFile: path.join(electron.app.getPath('userData'), 'world-feed.json'),
+    });
+    service.onUpdate(tellWatchers);
+  }
+  return service;
 }
 
 function registerWorldFeedHandlers() {
-  ipcMain.handle('world-feed:get', async (event, args) => {
+  const { ipcMain } = electron;
+
+  ipcMain.handle('world-feed:get', async (event, raw) => {
+    let options;
     try {
-      const force = Boolean(objectArg(args, { depth: 1 }).force);
-      subscribe(event.sender);
-      return await getFeed().get({ force });
+      options = V.objectArg(raw, { depth: 1 });
     } catch (err) {
-      if (err instanceof ValidationError) return { ok: false, error: 'Invalid request' };
-      console.warn('[WorldFeed] get failed:', errorText(err));
-      return { ok: false, error: errorText(err) };
+      return { ok: false, error: err instanceof V.ValidationError ? 'Invalid request' : shortReason(err) };
+    }
+    try {
+      watch(event && event.sender);
+      return await feedService().get({ force: Boolean(options.force) });
+    } catch (err) {
+      console.warn('[WorldFeed] could not get the feed:', shortReason(err));
+      return { ok: false, error: shortReason(err) };
     }
   });
 
   ipcMain.handle('world-feed:open', async (_event, url) => {
+    let link = null;
     try {
-      // https only, no credentials, length capped — then it must be a link in the current feed.
-      urlArg(url, { field: 'url', max: OPEN_URL_MAX, httpsOnly: true });
-      if (!getFeed().open(url)) {
-        return { ok: false, error: 'Link is not in the current feed' };
-      }
-      await shell.openExternal(url);
-      return { ok: true };
-    } catch (err) {
-      if (err instanceof ValidationError) return { ok: false, error: 'Link is not in the current feed' };
-      console.warn('[WorldFeed] open failed:', errorText(err));
-      return { ok: false, error: errorText(err) };
+      link = V.urlArg(url, { field: 'url', max: 2048, httpsOnly: true });
+    } catch { /* refused below */ }
+    let listed = false;
+    if (link) {
+      try { listed = feedService().open(link) === true; } catch { listed = false; }
     }
+    if (!listed) return { ok: false, error: REFUSED_LINK };
+    try {
+      await electron.shell.openExternal(link);
+    } catch (err) {
+      console.warn('[WorldFeed] could not open the story:', shortReason(err));
+      return { ok: false, error: shortReason(err) };
+    }
+    return { ok: true };
   });
 }
 

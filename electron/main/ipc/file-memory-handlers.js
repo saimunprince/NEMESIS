@@ -1,44 +1,52 @@
-const { shell } = require('electron');
-const { ValidationError, objectArg, clip } = require('./validate');
-
-// Nayi yaadash (ek folder, Claude Code wala tareeqa) ke IPC handlers.
+'use strict';
+// Written from docs/cleanroom/ipc-misc.md (clean-room, 24 Dec 2026).
 //
-// Memory page renderer se isi darwaze se aata hai. Sab aakhir mein ek hi
-// FileMemoryService tak pohnchte hain, is liye likhne wala hamesha ek rehta hai.
-//
-// Har jawab ek object hai aur koi handler throw nahi karta: yaadash band ho ya
-// user sign in na ho to `{ ok:false, enabled:false, reason }`.
+// The memory notes kept as plain files. People's memory scope can swap the store per person, so the
+// store is asked for again on every request.
 
-const str = clip;
+const electron = require('electron');
+const V = require('./validate');
 
-function registerFileMemoryHandlers({ getFileMemoryService }) {
-  const { ipcMain } = require('electron');
+const LIMITS = Object.freeze({ path: 512, text: 65536 });
 
-  const service = () => (typeof getFileMemoryService === 'function' ? getFileMemoryService() : null);
+const failure = (err) => ({ ok: false, reason: 'error', text: String((err && err.message) || err).slice(0, 200) });
 
-  const call = (fn) => async (_event, payload) => {
-    const svc = service();
-    if (!svc) return { ok: false, enabled: false, reason: 'not_initialised' };
-    try {
-      return await fn(svc, objectArg(payload, { depth: 2 }));
-    } catch (err) {
-      if (err instanceof ValidationError) {
-        return { ok: false, reason: 'bad_input', text: `Error: invalid input (${err.field}: ${err.code}).` };
+function registerFileMemoryHandlers({ getFileMemoryService } = {}) {
+  const store = () => (typeof getFileMemoryService === 'function' ? getFileMemoryService() : null);
+
+  function guarded(work) {
+    return async (_event, raw) => {
+      const files = store();
+      if (!files) return { ok: false, enabled: false, reason: 'not_initialised' };
+      let input;
+      try {
+        input = V.objectArg(raw, { depth: 2 });
+      } catch (err) {
+        if (!(err instanceof V.ValidationError)) return failure(err);
+        return { ok: false, reason: 'bad_input', text: 'Error: invalid input (' + err.field + ': ' + err.code + ').' };
       }
-      return { ok: false, reason: 'error', text: String(err && err.message ? err.message : err).slice(0, 200) };
-    }
-  };
+      try {
+        return await work(files, input);
+      } catch (err) {
+        return failure(err);
+      }
+    };
+  }
 
-  // Memory page.
-  ipcMain.handle('file-memory:list', call((svc) => svc.list()));
-  ipcMain.handle('file-memory:read', call((svc, p) => svc.read(str(p.path, 512))));
-  ipcMain.handle('file-memory:save', call((svc, p) => svc.save(str(p.path, 512), str(p.text, 64 * 1024))));
-  ipcMain.handle('file-memory:delete', call((svc, p) => svc.remove(str(p.path, 512))));
-  ipcMain.handle('file-memory:open-folder', call(async (svc) => {
-    const dir = svc.folder();
-    if (!dir) return { ok: false, reason: 'signed_out' };
-    const error = await shell.openPath(dir);
-    return error ? { ok: false, reason: 'open_failed', text: error } : { ok: true };
+  const pathIn = (input) => V.clip(input.path, LIMITS.path);
+  const handle = (channel, fn) => electron.ipcMain.handle(channel, fn);
+
+  handle('file-memory:list', guarded((files) => files.list()));
+  handle('file-memory:read', guarded((files, input) => files.read(pathIn(input))));
+  handle('file-memory:save', guarded((files, input) => files.save(pathIn(input), V.clip(input.text, LIMITS.text))));
+  handle('file-memory:delete', guarded((files, input) => files.remove(pathIn(input))));
+  handle('file-memory:open-folder', guarded(async (files) => {
+    const where = files.folder();
+    if (!where) return { ok: false, reason: 'signed_out' };
+    const complaint = await electron.shell.openPath(where);
+    return typeof complaint === 'string' && complaint.length
+      ? { ok: false, reason: 'open_failed', text: complaint }
+      : { ok: true };
   }));
 }
 

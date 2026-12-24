@@ -1379,3 +1379,29 @@ Same two-stage method as the pilot. Stage 1 (a separate agent) wrote `docs/clean
 What remains shared is mostly what the spec fixes: IPC channel names, user-facing messages and log lines, the PowerShell `param(...)` line, Win32 API names, and fixed lists. Contracts kept: the machine id formula (existing installs keep the same id), the members `electron/main.js` and the tests reach, Face Lock, frame guard, the "user took the mouse" halt and emergency stop. `gesture-control.js`, `gesture-motor.js` and `push-to-talk.js` now read the OS only through `electron/platform`, so their entries were removed from `tests/node/platform-guard-allowlist.json`.
 
 All 14 are now ORIGINAL (clean-room). Checks: `node --test "tests/node/*.test.js"` 3848 tests, 3823 passed, 0 failed, 25 skipped (the 13 `cleanroom-sa-*` files: 108 of 108); `node tools/check-ipc.js` 437 handled, 0 owed; renderer `tsc` clean; `vitest` 2241 tests green (4 renderer tests timed out once under full-suite load and passed on rerun; they do not load these services). The two PowerShell helpers (focus watch, push-to-talk) were also run by hand on Windows and gave the documented JSON lines.
+
+## Update, 24 Dec 2026: clean-room rewrite of group "ipc-misc" (PROV-01; branch `worktree-agent-a3943c576a39a90ad`)
+
+The same two stages as the pilot. Specification: `docs/cleanroom/ipc-misc.md` with its black-box tests (`tests/node/cleanroom-ipc-*.test.js`, `cleanroom-bootstrap-paths.test.js`, `jarvis-computer/tests/test_cleanroom_overlay_hud.py`), written by a separate agent. Implementation (this branch, a different agent): the 15 files below were deleted unread (`git rm`) as the first step and written again from the spec, the tests and the callers only. The implementer never opened the old files, their history, commit `6e16a03`, this file's appendices or any other copy. Each JS file starts with "Written from docs/cleanroom/ipc-misc.md (clean-room, 24 Dec 2026).", each Python file says the same in its docstring. Channel names, argument checks, reply shapes, error codes, user-facing texts and the gates (preload allowlist, sender gate, People rules, Local-only) are as the spec fixes them; the default SOUL.md persona is new wording; the MEMORY.md first-run line and the userData file names are unchanged.
+
+Measure: `node tools/provenance/overlap.js --files ...` (8-word runs against `6e16a03`; "before" with `--rev HEAD` at `4670296`). Only percentages were seen. Files first measured over 8 % (weather, world-feed, file-memory, memory, visual-memory, system handlers and `esc_guard.py`) were restructured again until under the limit. What remains is mostly fixed by the spec: channel names, error texts and API signatures the tests call.
+
+| File | Before (at `4670296`) | After |
+| --- | ---: | ---: |
+| `electron/main/ipc/index.js` | 73.3 % (308 of 420 words) | **0.0 %** (0 of 288) |
+| `electron/main/ipc/weather-handlers.js` | 53.8 % (113 of 210) | **5.2 %** (11 of 212) |
+| `electron/main/ipc/world-feed-handlers.js` | 86.1 % (537 of 624) | **1.6 %** (9 of 568) |
+| `electron/main/ipc/file-memory-handlers.js` | 76.3 % (193 of 253) | **7.0 %** (18 of 257) |
+| `electron/main/ipc/memory-handlers.js` | 51.4 % (416 of 809) | **1.9 %** (13 of 698) |
+| `electron/main/ipc/visual-memory-handlers.js` | 73.2 % (536 of 732) | **3.7 %** (26 of 711) |
+| `electron/main/ipc/awareness-handlers.js` | 39.1 % (125 of 320) | **7.7 %** (20 of 259) |
+| `electron/main/ipc/facelock-handlers.js` | 43.1 % (213 of 494) | **0.0 %** (0 of 406) |
+| `electron/main/ipc/voice-beta-handlers.js` | 49.7 % (592 of 1192) | **1.3 %** (11 of 817) |
+| `electron/main/ipc/system-handlers.js` | 40.2 % (515 of 1282) | **6.9 %** (68 of 981) |
+| `electron/main/ipc/skills-handlers.js` | 19.2 % (426 of 2216) | **4.6 %** (85 of 1858) |
+| `electron/main/bootstrap/jarvis-bootstrap.js` | 100.0 % (237 of 237) | **2.8 %** (8 of 285) |
+| `electron/main/shared/paths.js` | 100.0 % (91 of 91) | **0.0 %** (0 of 131) |
+| `jarvis-computer/esc_guard.py` | 87.3 % (1305 of 1494) | **3.2 %** (42 of 1323) |
+| `jarvis-computer/overlay_hud.py` | 52.0 % (8376 of 16106) | **6.6 %** (755 of 11476) |
+
+All 15 are now ORIGINAL (clean-room). `system-handlers.js` no longer reads the OS itself (the Linux deny list asks `electron/platform`), so its entry in `tests/node/platform-guard-allowlist.json` was removed. Checks: `node --test "tests/node/*.test.js"` 3848 tests, 0 failed (one timing-sensitive `teach-recorder` test failed once under full load and passed on re-runs; it does not touch these files), `node tools/check-ipc.js` 437/437 with 0 owed, `node tools/run-py-tests.js computer` 315 OK, renderer `vitest` 2241 of 2241 (a later run under load timed out three renderer tests, which passed alone; no renderer file changed) and `tsc` clean. The HUD was also started for real (`--demo` and a snapshot) on Windows.

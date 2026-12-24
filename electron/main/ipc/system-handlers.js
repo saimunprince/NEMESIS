@@ -1,209 +1,221 @@
-const { app, BrowserWindow, dialog, ipcMain, nativeImage, Notification } = require('electron');
-const fs = require('fs');
-const path = require('path');
-const os = require('os');
-// mime-types pehli zaroorat par load hota hai —
-// ye file boot par register hoti hai (dekho electron/main.js ka upar wala note).
-const mime = { lookup: (file) => require('mime-types').lookup(file) };
+'use strict';
+// Written from docs/cleanroom/ipc-misc.md (clean-room, 24 Dec 2026).
+//
+// System channels: Visual Hub pictures written to Downloads, the chat box's file chooser, the
+// clipboard, and desktop notices. Also builds the read policy for the user's files, which the
+// notes and document index channels share.
 
-const { createPaths } = require('../shared/paths');
-// Least-privilege rules for the channels below (docs/SECURITY_REVIEW_ELECTRON.md E-04/05/07/13/14/15/24).
-// The renderer can be steered by a prompt-injected model, so every path / URL / PID it sends is checked here.
-const {
-  createFsPolicy, filterImportedFolders,
-} = require('../../services/fs-policy');
-// Argument shape / size checks (docs/IPC_CHANNELS.md): wrong input never reaches a service.
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const electron = require('electron');
+const { createFsPolicy, filterImportedFolders } = require('../../services/fs-policy');
 const checks = require('./channel-checks');
 
-const MAX_PICKED_FILES = 5; // pick-and-read-files (the chat box takes 5 attachments)
+const MAX_PICKED = 5;
+const MAX_PICKED_BYTES = 50 * 1024 * 1024;
+const BASE_KINDS = ['jpg', 'png', 'jpeg', 'webp', 'pdf', 'doc', 'docx', 'txt', 'mp3', 'wav', 'mpeg'];
+const MORE_KINDS = ['csv', 'tsv', 'xlsx', 'pptx', 'm4a', 'ogg'];
+const ICON_TYPES = new Set(['.png', '.jpg', '.jpeg', '.ico', '.bmp', '.gif']);
+const LINUX_PRIVATE = ['.local/share/keyrings', '.local/share/kwalletd', '.mozilla', '.var', 'snap', '.gnupg', '.pki', '.cache'];
+
+function folderOf(app, name) {
+  try { return app.getPath(name); } catch { return null; }
+}
+
+function importedFolders(paths) {
+  try {
+    const parsed = JSON.parse(fs.readFileSync(paths.getFolderConfigPath(), 'utf8'));
+    const list = Array.isArray(parsed) ? parsed : (parsed && Array.isArray(parsed.folders) ? parsed.folders : []);
+    return filterImportedFolders(list);
+  } catch {
+    return [];
+  }
+}
+
+function mountSource() {
+  try { return require('../../platform/drives').localMountSource(); } catch { return null; }
+}
+
+function onLinux() {
+  try { return require('../../platform').current().os === 'linux'; } catch { return false; }
+}
 
 function buildFsPolicy(app, paths) {
-  const userDir = (name) => { try { return app.getPath(name); } catch { return null; } };
   const home = os.homedir();
-  return createFsPolicy({
-    // The user's own folders (read roots; the policy's name for them is historical).
-    writeRoots: ['documents', 'desktop', 'downloads', 'pictures', 'music', 'videos'].map(userDir),
-    // Reads may also come from anywhere in the user profile (show_visual's source_file is any
-    // file the user names) — minus the deny list below.
-    readRoots: [home],
-    // Owner decision: Visual Hub may also READ from this PC's own local / removable drives
-    // (D:\, E:\ ...). Network and CD drives, system folders, any AppData and secrets stay refused.
-    localDrives: true,
-    // Linux names no drive letters: the same owner decision covers the drives the user mounted
-    // (/media/<user>, /run/media/<user>, /mnt), listed by the platform layer. null on Windows.
-    localMounts: (() => { try { return require('../../platform/drives').localMountSource(); } catch { return null; } })(),
-    // The app's keys and settings, and every other app's data (browser cookies / passwords).
-    denyRoots: [
-      userDir('userData'), userDir('appData'), path.join(home, 'AppData'), path.join(home, 'Library'),
-      // Linux: other apps' data and the desktop's password stores (appData above is ~/.config).
-      ...(process.platform === 'linux'
-        ? ['.local/share/keyrings', '.local/share/kwalletd', '.mozilla', '.var', 'snap', '.gnupg', '.pki', '.cache'].map((name) => path.join(home, name))
-        : []),
-    ],
-    // Folders the user imported in Your World (an older build's list, still on disk). Read-only.
-    extraReadRoots: () => {
-      try {
-        return filterImportedFolders(JSON.parse(fs.readFileSync(paths.getFolderConfigPath(), 'utf8')));
-      } catch {
-        return [];
-      }
-    },
-  });
+  const userFolders = ['documents', 'desktop', 'downloads', 'pictures', 'music', 'videos'].map((n) => folderOf(app, n));
+  const deny = [folderOf(app, 'userData'), folderOf(app, 'appData'), path.join(home, 'AppData'), path.join(home, 'Library')];
+  if (onLinux()) for (const rel of LINUX_PRIVATE) deny.push(path.join(home, rel));
+  const policy = { localDrives: true, readRoots: [home], writeRoots: userFolders };
+  policy.denyRoots = deny;
+  policy.extraReadRoots = () => importedFolders(paths);
+  policy.localMounts = mountSource();
+  return createFsPolicy(policy);
+}
+
+function readPolicy() {
+  const { createPaths } = require('../shared/paths');
+  return buildFsPolicy(electron.app, createPaths(electron.app));
+}
+
+function errorMessage(err) {
+  return String(err?.message || err || 'error');
+}
+
+async function intoDownloads(fileName, png) {
+  const target = path.join(electron.app.getPath('downloads'), fileName);
+  await fs.promises.writeFile(target, png);
+  return target;
+}
+
+// A short file-name part from the page's title: letters, digits, '_' and '-', spaces as '-'.
+function titleSlug(title) {
+  const kept = String(title || '').toLowerCase().replace(/[^\w\s-]/g, '').trim();
+  return kept.replace(/\s+/g, '-').slice(0, 48);
+}
+
+async function captureArea(event, raw) {
+  try {
+    const rect = checks.captureRect(raw);
+    const zoom = Number(event.sender.getZoomFactor?.()) || 1;
+    const area = {
+      x: Math.max(0, Math.round(rect.x * zoom)),
+      y: Math.max(0, Math.round(rect.y * zoom)),
+      width: Math.round(rect.width * zoom),
+      height: Math.round(rect.height * zoom),
+    };
+    if (!(area.width > 0) || !(area.height > 0)) return { success: false, error: 'invalid_area' };
+    const shot = await event.sender.capturePage(area);
+    if (!shot || shot.isEmpty()) return { success: false, error: 'empty_capture' };
+    const saved = await intoDownloads(`jarvis_visual_${Date.now()}.png`, shot.toPNG());
+    return { success: true, path: saved };
+  } catch (err) {
+    return { success: false, error: errorMessage(err) };
+  }
+}
+
+async function captureWholePage(_event, raw) {
+  try {
+    const args = checks.capturePageArgs(raw);
+    const { captureVisualPage } = require('../../services/visual-page-capture');
+    const shot = await captureVisualPage({ html: args.html, width: args.width, height: args.height });
+    const slug = titleSlug(args.title);
+    const name = slug ? `jarvis_visual_${slug}_${Date.now()}.png` : `jarvis_visual_${Date.now()}.png`;
+    const saved = await intoDownloads(name, shot.png);
+    return { success: true, path: saved, width: shot.width, height: shot.height };
+  } catch (err) {
+    console.error(`[VisualHub] full-page capture failed: ${errorMessage(err)}`);
+    return { success: false, error: errorMessage(err) };
+  }
+}
+
+function ownerWindow(event) {
+  try {
+    const find = electron.BrowserWindow.fromWebContents;
+    return typeof find === 'function' ? find(event?.sender) || null : null;
+  } catch {
+    return null;
+  }
+}
+
+async function pickFiles(event, raw) {
+  const more = Boolean(raw && typeof raw === 'object' && raw.more === true);
+  const options = {
+    properties: ['openFile', 'multiSelections'],
+    filters: [{ name: 'Multimodal Files', extensions: more ? [...BASE_KINDS, ...MORE_KINDS] : BASE_KINDS.slice() }],
+  };
+  const owner = ownerWindow(event);
+  const result = owner ? await electron.dialog.showOpenDialog(owner, options) : await electron.dialog.showOpenDialog(options);
+  if (!result || result.canceled || !Array.isArray(result.filePaths)) return [];
+
+  const mime = require('mime-types');
+  const out = [];
+  for (const full of result.filePaths.slice(0, MAX_PICKED)) {
+    try {
+      const info = await fs.promises.stat(full);
+      if (!info.isFile() || info.size > MAX_PICKED_BYTES) continue;
+      const name = path.basename(full);
+      const mimeType = mime.lookup(name) || 'application/octet-stream';
+      const data = mimeType.startsWith('image/') ? (await fs.promises.readFile(full)).toString('base64') : '';
+      out.push({ name, data, mimeType, path: full });
+    } catch (err) {
+      console.warn(`[Files] skipped a picked file (${err?.code || 'error'})`);
+    }
+  }
+  return out;
+}
+
+function clipboardHelper() {
+  return require('../../services/clipboard-compat').createClipboard(electron);
+}
+
+async function readClipboard() {
+  try {
+    const board = clipboardHelper();
+    const reply = { text: await board.readText() };
+    reply.html = (await board.readHTML()) || '';
+    const pic = await board.readImage();
+    reply.image = pic && !pic.isEmpty() ? pic.toDataURL() : null;
+    return reply;
+  } catch (err) {
+    return { error: errorMessage(err) };
+  }
+}
+
+async function writeClipboard(_event, raw) {
+  try {
+    const wanted = checks.clipboardArgs(raw);
+    const board = clipboardHelper();
+    const rich = Boolean(wanted.html || wanted.image);
+    if (rich) {
+      const png = wanted.image ? electron.nativeImage.createFromDataURL(wanted.image).toPNG() : undefined;
+      await board.writeRich({ html: wanted.html, png, text: wanted.text });
+    } else if (wanted.text !== undefined) {
+      await board.writeText(wanted.text);
+    }
+    return { success: true };
+  } catch (err) {
+    return { error: errorMessage(err) };
+  }
+}
+
+// An icon is shown only for a picture file the read policy allows (a UNC path would make
+// Windows contact another machine just to draw the notice).
+function usableIcon(icon) {
+  if (!icon) return undefined;
+  try {
+    if (!ICON_TYPES.has(path.extname(icon).toLowerCase())) return undefined;
+    const seen = readPolicy().check(icon, 'read');
+    if (!seen || !seen.exists || seen.isDir) return undefined;
+    return seen.path || icon;
+  } catch {
+    return undefined;
+  }
+}
+
+async function notify(_event, raw) {
+  try {
+    const notice = checks.notificationArgs(raw);
+    const { named } = require('../../services/assistant-name');
+    const shown = { body: notice.body || '' };
+    shown.title = named(notice.title || 'Jarvis');
+    const icon = usableIcon(notice.icon);
+    if (icon) shown.icon = icon;
+    new electron.Notification(shown).show();
+    return { success: true };
+  } catch (err) {
+    return { error: errorMessage(err) };
+  }
 }
 
 function registerSystemHandlers() {
-  const paths = createPaths(app);
-  const fsPolicy = buildFsPolicy(app, paths);
-
-  // Visual Hub: jo hissa screen par hai us ki PNG, Downloads mein.
-  //
-  // Renderer sirf dabbe ki jagah (CSS px) bhejta hai; tasveer main process
-  // khud leta hai. Is se renderer ko DOM → image wali koi library nahi
-  // chahiye, aur canvas (globe) bhi waise hi aata hai jaisa dikhta hai.
-  ipcMain.handle('visual-hub-capture', async (event, payload) => {
-    try {
-      const rect = checks.captureRect(payload);
-      const contents = event.sender;
-      // capturePage DIP mein naapta hai; app ka zoom (0.65–1.25) CSS px ko badal deta hai.
-      const zoom = contents.getZoomFactor() || 1;
-      const area = {
-        x: Math.max(0, Math.round(Number(rect?.x) * zoom)),
-        y: Math.max(0, Math.round(Number(rect?.y) * zoom)),
-        width: Math.round(Number(rect?.width) * zoom),
-        height: Math.round(Number(rect?.height) * zoom),
-      };
-      if (!(area.width > 0 && area.height > 0)) return { success: false, error: 'invalid_area' };
-      const image = await contents.capturePage(area);
-      if (image.isEmpty()) return { success: false, error: 'empty_capture' };
-      const filePath = path.join(app.getPath('downloads'), `jarvis_visual_${Date.now()}.png`);
-      fs.writeFileSync(filePath, image.toPNG());
-      return { success: true, path: filePath };
-    } catch (error) {
-      return { success: false, error: error.message };
-    }
-  });
-
-  // Visual Hub: designer ke page ki POORI tasveer (upar se neeche tak), Downloads mein.
-  //
-  // Upar wala handler sirf wohi leta hai jo screen par nazar aa raha ho; lamba
-  // page us mein adhoora aata tha. Ye page ko ek chhupi hui window mein dobara
-  // laga kar poora utaarta hai (services/visual-page-capture.js — hifazat ke
-  // taale bhi wahin).
-  ipcMain.handle('visual-hub-capture-page', async (_event, payload) => {
-    try {
-      const { captureVisualPage } = require('../../services/visual-page-capture');
-      payload = checks.capturePageArgs(payload);
-      const shot = await captureVisualPage({ html: payload?.html, width: payload?.width, height: payload?.height });
-      const slug = String(payload?.title || '').replace(/[^\w\s-]/g, '').trim().replace(/\s+/g, '-').slice(0, 48).toLowerCase();
-      const filePath = path.join(app.getPath('downloads'), `jarvis_visual_${slug ? `${slug}_` : ''}${Date.now()}.png`);
-      await fs.promises.writeFile(filePath, shot.png);
-      return { success: true, path: filePath, width: shot.width, height: shot.height };
-    } catch (error) {
-      console.error('[VisualHub] full-page capture failed:', error.message);
-      return { success: false, error: error.message };
-    }
-  });
-
-  // Chat box ka "Attach files": dimagh (Claude Agent SDK) har file apne raaste se
-  // kholta hai, is liye sirf tasveer ka `data` (base64) parha jata hai (chat box ka
-  // preview / stage-files); baqi files sirf raaste ke saath. Ek dafa mein zyada se
-  // zyada 5 files (chat box ki hadd).
-  //
-  // `more` (plan I11, the chat box while the voice setting "attachedFiles" is on): tables, workbooks and
-  // slide decks too, and two more sound kinds — the engine reads them (jarvis_voice/attached.py).
-  ipcMain.handle('pick-and-read-files', async (event, opts) => {
-    const more = Boolean(opts && opts.more === true);
-    const multimodal = { name: 'Multimodal Files', extensions: ['jpg', 'png', 'jpeg', 'webp', 'pdf', 'doc', 'docx', 'txt', 'mp3', 'wav', 'mpeg', ...(more ? ['csv', 'tsv', 'xlsx', 'pptx', 'm4a', 'ogg'] : [])] };
-    const options = {
-      properties: ['openFile', 'multiSelections'],
-      filters: [multimodal],
-    };
-    let parent = null;
-    try { parent = event && event.sender ? BrowserWindow.fromWebContents(event.sender) : null; } catch { parent = null; }
-    const { canceled, filePaths } = parent ? await dialog.showOpenDialog(parent, options) : await dialog.showOpenDialog(options);
-
-    if (canceled || !Array.isArray(filePaths)) return [];
-
-    const results = [];
-    for (const filePath of filePaths.slice(0, MAX_PICKED_FILES)) {
-      // Ek kharab file (band, hata di gayi) poori pick ko nakaam nahi karti.
-      try {
-        const stats = await fs.promises.stat(filePath);
-        if (!stats.isFile() || stats.size > 50 * 1024 * 1024) continue;
-
-        const mimeType = mime.lookup(filePath) || 'application/octet-stream';
-        results.push({
-          name: path.basename(filePath),
-          data: /^image\//i.test(mimeType) ? (await fs.promises.readFile(filePath)).toString('base64') : '',
-          mimeType,
-          path: filePath,
-        });
-      } catch (err) {
-        console.warn('[File-Picker] skipped a file that could not be read:', err && err.code ? err.code : 'error');
-      }
-    }
-    return results;
-  });
-
-  const clip = require('../../services/clipboard-compat').createClipboard(require('electron'));
-  ipcMain.handle('clipboard-read', async () => {
-    try {
-      // Electron 45: the clipboard is async and has no readHTML / readImage (clipboard-compat.js).
-      const image = await clip.readImage();
-      return {
-        text: await clip.readText(),
-        html: await clip.readHTML(),
-        image: image.isEmpty() ? null : image.toDataURL(),
-      };
-    } catch (error) {
-      return { error: error.message };
-    }
-  });
-
-  ipcMain.handle('clipboard-write', async (_event, payload) => {
-    try {
-      const { text, html, image } = checks.clipboardArgs(payload);
-      const png = image ? nativeImage.createFromDataURL(image).toPNG() : null;
-      if (html || png) await clip.writeRich({ text, html, png });
-      else if (text) await clip.writeText(text);
-      return { success: true };
-    } catch (error) {
-      return { error: error.message };
-    }
-  });
-
-  // Legacy uncompressed screenshot (Deprecated/Removed)
-  // Use 'desktop-screenshot' from desktop-manager instead for AI-optimized capture.
-
-  // 'get-screen-sources' jaan bujh kar hata diya gaya hai. Screen share
-  // feature band hai, aur ye handler renderer ko poori screen/window ki
-  // list dene ka wahid raasta tha. Computer-use agent ka screenshot
-  // desktop-manager.js se aata hai — us par koi asar nahi.
-
-  ipcMain.handle('send-notification', async (_event, payload) => {
-    try {
-      const { title, body, icon } = checks.notificationArgs(payload);
-      // E-15: an icon path is only used when it is a local image the read policy allows
-      // (a UNC icon would make Windows connect to that host). The bundle never sends one today.
-      let safeIcon;
-      if (typeof icon === 'string' && icon) {
-        try {
-          const checked = fsPolicy.check(icon, 'read');
-          if (checked.exists && !checked.isDir && /\.(png|jpe?g|ico|bmp|gif)$/i.test(checked.path)) safeIcon = checked.path;
-        } catch { /* ignored: shown without an icon */ }
-      }
-      const notification = new Notification({
-        title: require('../../services/assistant-name').named(title || 'Jarvis'),
-        body: body || '',
-        icon: safeIcon,
-      });
-      notification.show();
-      return { success: true };
-    } catch (error) {
-      return { error: error.message };
-    }
-  });
+  const { ipcMain } = electron;
+  ipcMain.handle('visual-hub-capture', captureArea);
+  ipcMain.handle('visual-hub-capture-page', captureWholePage);
+  ipcMain.handle('pick-and-read-files', pickFiles);
+  ipcMain.handle('clipboard-read', readClipboard);
+  ipcMain.handle('clipboard-write', writeClipboard);
+  ipcMain.handle('send-notification', notify);
 }
 
-// buildFsPolicy: the same read rules for the document index (doc-index-handlers.js).
 module.exports = { registerSystemHandlers, buildFsPolicy };

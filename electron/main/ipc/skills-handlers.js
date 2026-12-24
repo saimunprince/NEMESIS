@@ -1,103 +1,59 @@
-const { app, ipcMain, shell, dialog } = require('electron');
+'use strict';
+// Written from docs/cleanroom/ipc-misc.md (clean-room, 24 Dec 2026).
+//
+// skills-* channels: the user's own skills (folders with a SKILL.md) and installing one from the
+// web. Changing a skill is held while the app is behind Face Lock or signed out, and every save
+// that changes something, every undo and every install is confirmed in a native dialog the page
+// cannot click for the user.
+
 const path = require('path');
+const electron = require('electron');
+const V = require('./validate');
 const {
   SkillsLibrary, slugify, parsePermissions, parseVersion, checkManifestInput, cleanRequires,
-  describePermission, CONFIRM_PERMISSIONS,
+  describePermission, CONFIRM_PERMISSIONS, DEFAULT_VERSION,
 } = require('../../services/skills/library');
 
-// Every skill in Jarvis is user-authored, and they all live in ONE folder.
-//
-// That path is load-bearing: skills written by earlier versions of the app are
-// already sitting there on real installs, so it must never move. The Claude brain
-// reads it through a Claude Code plugin whose `skills/` is a junction to this
-// folder (services/skills/library.js).
-function getCustomSkillsDir() {
-  return path.join(app.getPath('documents'), 'Jarvis Data', 'skills', 'custom');
-}
+const MAX_SAVE_BODY_BYTES = 200 * 1024;
+const HELD = Object.freeze({ error: 'Jarvis is locked or signed out.', code: 'locked' });
+const HELD_INSTALL = Object.freeze({ ok: false, code: 'locked' });
+
+// ── folders and the shared library ─────────────────────────────────────────
+
+const dataRoot = () => path.join(electron.app.getPath('documents'), 'Jarvis Data', 'skills');
+const getCustomSkillsDir = () => path.join(dataRoot(), 'custom');
+const historyDir = () => path.join(dataRoot(), 'history');
 
 let library = null;
-
-/** One library for the IPC handlers and the voice engine (voice-beta-manager `setSkills`). */
 function getSkillsLibrary() {
   if (!library) {
     library = new SkillsLibrary({
       skillsDir: getCustomSkillsDir,
-      // App-private: only the plugin manifest and the junction live here — never hooks or servers.
-      pluginDir: path.join(app.getPath('userData'), 'skills-plugin'),
-      trash: (folder) => shell.trashItem(folder),
+      pluginDir: path.join(electron.app.getPath('userData'), 'skills-plugin'),
+      trash: (folder) => electron.shell.trashItem(folder),
       log: (level, message) => (level === 'warn' ? console.warn(message) : console.log(message)),
-      appVersion: app.getVersion(),
-      // Plan D4: earlier versions, next to the skills folder but outside it.
-      historyDir: () => path.join(app.getPath('documents'), 'Jarvis Data', 'skills', 'history'),
+      appVersion: electron.app.getVersion(),
+      historyDir,
     });
   }
   return library;
 }
 
-const nameFrom = (args) => String(args?.name || '');
+// ── the hold (Face Lock or signed out) ─────────────────────────────────────
 
-// A saved skill is loaded by the Claude agent later, so a save the user did not ask for is a
-// lasting prompt injection. Every save that changes something is confirmed in a native dialog
-// (main process, the page cannot click it). The dialog can be swapped for tests.
-const MAX_SAVE_BODY_BYTES = 200 * 1024;
-const PREVIEW_CHARS = 400;
-
-/** Same text as the library writes it (renderSkill), so "no change" means no change on disk. */
-const normalizeBody = (text) => String(text || '').replace(/\r\n/g, '\n').replace(/^\n+/, '').replace(/\s+$/, '');
-
-/** Type and size checks before anything is asked or written. Returns an error string or ''. */
-function checkSaveArgs(args) {
-  if (!args || typeof args !== 'object') return 'Nothing to save.';
-  if (typeof args.name !== 'string' || !args.name.trim()) return 'Give the skill a name.';
-  if (typeof args.description !== 'string') return 'Add a description, so the assistant knows when to use it.';
-  if (args.whenToUse != null && typeof args.whenToUse !== 'string') return '"When to use" must be text.';
-  if (typeof args.content !== 'string') return 'Add instructions: the steps the assistant should follow.';
-  if (Buffer.byteLength(args.content, 'utf8') > MAX_SAVE_BODY_BYTES) return 'The instructions are too long (over 200 KB). Move reference material into separate files in the skill folder.';
-  if (args.originalName != null && typeof args.originalName !== 'string') return 'That skill could not be found.';
-  // Manifest fields (optional): bad version / unknown permission / bad requires is refused before the dialog.
-  return checkManifestInput({ version: args.version, permissions: args.permissions, requires: args.requires });
+let windowMayAct = null;
+function setSkillsGate(fn) {
+  windowMayAct = typeof fn === 'function' ? fn : null;
+}
+function isHeld() {
+  if (!windowMayAct) return false;
+  try { return !windowMayAct(); } catch { return true; }
 }
 
-const sameList = (a, b) => a.length === b.length && a.every((item, i) => item === b[i]);
-const requiresKey = (req) => {
-  const clean = cleanRequires(req) || {};
-  return JSON.stringify({ app: clean.app || '', platforms: [...(clean.platforms || [])].sort() });
-};
+// ── native dialogs ─────────────────────────────────────────────────────────
 
-/**
- * Permissions before and after this save. Before = what the stored skill declares (none for a
- * new skill). After = what the save sends, or the stored list when it sends none.
- */
-function permissionChange(lib, args) {
-  const from = String(args.originalName || '');
-  const stored = from ? lib.read(from) : null;
-  const before = stored ? stored.permissions || [] : [];
-  const after = args.permissions !== undefined ? parsePermissions(args.permissions).known : before;
-  return { before, after, added: after.filter((p) => !before.includes(p)) };
-}
-
-/** True when the save would write back exactly what the skill already holds (same folder, same text). */
-function isUnchangedSave(lib, args) {
-  const slug = slugify(args.name);
-  const from = String(args.originalName || '');
-  if (!from || from !== slug) return false;
-  const existing = lib.read(slug);
-  if (!existing) return false;
-  if (args.permissions !== undefined && !sameList(parsePermissions(args.permissions).known, existing.permissions || [])) return false;
-  if (args.version !== undefined) {
-    const v = args.version ? parseVersion(args.version) : null;
-    const wanted = v ? `${v.major}.${v.minor}.${v.patch}${v.pre ? `-${v.pre}` : ''}` : '0.0.0';
-    if (wanted !== existing.version) return false;
-  }
-  if (args.requires !== undefined && requiresKey(args.requires) !== requiresKey(existing.requires)) return false;
-  return String(existing.description || '').trim() === String(args.description || '').trim()
-    && String(existing.whenToUse || '').trim() === String(args.whenToUse || '').trim()
-    && normalizeBody(existing.body) === normalizeBody(args.content);
-}
-
-function mainWindowForDialog() {
+function mainWindow() {
   try {
-    // Lazy: index.js requires this file, so it is only read once both are loaded.
     const win = require('./index').getMainWindow();
     return win && !win.isDestroyed() ? win : null;
   } catch {
@@ -105,72 +61,181 @@ function mainWindowForDialog() {
   }
 }
 
-/**
- * Dialog text (pure, tested). When the save adds permissions, the text names each new one,
- * and says so plainly when one of them lets the skill run commands or change files.
- */
-function buildSaveDialog({ name, description, body, addedPermissions, undo }) {
-  const text = String(body || '');
-  const preview = text.length > PREVIEW_CHARS ? `${text.slice(0, PREVIEW_CHARS)}…` : text;
-  const added = Array.isArray(addedPermissions) ? addedPermissions : [];
-  let permissionText = '';
-  if (added.length) {
-    permissionText = `This save gives the skill new permissions:\n${added.map((p) => `• ${describePermission(p)}`).join('\n')}\n\n`;
-    if (added.some((p) => CONFIRM_PERMISSIONS.has(p))) {
-      permissionText += 'It will be able to run commands or change files on this PC. Only save if you trust it.\n\n';
-    }
-  }
-  if (undo) {
-    return {
-      message: `Put back the earlier version of skill "${name}"?`,
-      detail: `The assistant will use this earlier version from now on. The current text is kept, so nothing is lost.\n\n${description}\n\n${preview}`,
-    };
-  }
-  return {
-    message: added.length ? `Save skill "${name}" with new permissions?` : `Save skill "${name}"?`,
-    detail: `${permissionText}The assistant will be able to use this skill from now on.\n\n${description}\n\n${preview}`,
-  };
+async function askNative(options) {
+  const parent = mainWindow();
+  const answer = parent
+    ? await electron.dialog.showMessageBox(parent, options)
+    : await electron.dialog.showMessageBox(options);
+  return Boolean(answer) && answer.response === 0;
 }
 
-/** The real dialog. Resolves true only on an explicit "Save". */
-async function nativeConfirmSave(info) {
+const preview = (body, limit) => {
+  const text = String(body || '');
+  return text.length > limit ? `${text.slice(0, limit)}…` : text;
+};
+
+function buildSaveDialog({ name, description, body, addedPermissions, undo } = {}) {
+  const sections = [];
+  let message;
+  if (undo) {
+    message = `Put back the earlier version of skill "${name}"?`;
+    sections.push('From now on the assistant will use the earlier version. The current text is kept, so you can change it again later.');
+  } else {
+    const added = Array.isArray(addedPermissions) ? addedPermissions : [];
+    message = added.length ? `Save skill "${name}" with new permissions?` : `Save skill "${name}"?`;
+    if (added.length) {
+      sections.push(['This save gives the skill new permissions:', ...added.map((p) => `• ${describePermission(p)}`)].join('\n'));
+      if (added.some((p) => CONFIRM_PERMISSIONS.has(p))) {
+        sections.push('With these it will be able to run commands or change files on this PC. Only save if you trust it.');
+      }
+    }
+    sections.push('After saving, the assistant can use this skill from now on.');
+  }
+  sections.push(String(description || ''));
+  sections.push(preview(body, 400));
+  return { message, detail: sections.join('\n\n') };
+}
+
+async function nativeSaveConfirm(info) {
   const { message, detail } = buildSaveDialog(info);
-  const options = {
-    type: info.addedPermissions && info.addedPermissions.length ? 'warning' : 'question',
-    buttons: [info.undo ? 'Put back' : 'Save', 'Cancel'],
+  const growing = Array.isArray(info.addedPermissions) && info.addedPermissions.length > 0;
+  return askNative({
+    type: growing ? 'warning' : 'question',
+    buttons: info.undo ? ['Put back', 'Cancel'] : ['Save', 'Cancel'],
     defaultId: 1,
     cancelId: 1,
     noLink: true,
     title: info.undo ? 'Undo skill change' : 'Save skill',
     message,
     detail,
-  };
-  const win = mainWindowForDialog();
-  const { response } = win ? await dialog.showMessageBox(win, options) : await dialog.showMessageBox(options);
-  return response === 0;
+  });
 }
 
-let confirmSave = nativeConfirmSave;
-/** Tests (or a different UI) can replace the confirmation. null puts the native dialog back. */
-function setSkillSaveConfirm(fn) { confirmSave = typeof fn === 'function' ? fn : nativeConfirmSave; }
+let saveConfirm = nativeSaveConfirm;
+function setSkillSaveConfirm(fn) {
+  saveConfirm = typeof fn === 'function' ? fn : nativeSaveConfirm;
+}
 
-/** The whole `skills-save` flow, without ipcMain, so it can be tested. */
-async function saveSkill(lib, args, confirm = confirmSave) {
+const FLAG_WORDS = {
+  override: "tries to change the assistant's rules",
+  exfiltration: 'asks to send data somewhere',
+  invisible: 'has hidden characters',
+};
+
+function buildInstallDialog({ name, description, whenToUse, body, source, permissions, dropped, flags } = {}) {
+  const { named } = require('../../services/assistant-name');
+  const perms = Array.isArray(permissions) ? permissions : [];
+  const parts = [
+    `From: ${source}`,
+    'This skill comes from the web, so its text is treated as untrusted and it can never approve an action by itself. '
+      + 'While it is turned on, commands, file changes, background tasks and schedules ask you first in every chat.',
+  ];
+  if (perms.length) {
+    let block = ['It says it may:', ...perms.map((p) => `• ${describePermission(p)}`)].join('\n');
+    if (perms.some((p) => CONFIRM_PERMISSIONS.has(p))) block += '\nOnly install it if you trust where it comes from.';
+    parts.push(block);
+  } else {
+    parts.push('It does not say which tools it needs, so it is not limited to any.');
+  }
+  if (Array.isArray(dropped) && dropped.length) parts.push(`Not installed from its settings: ${dropped.join(', ')}`);
+  const rules = [];
+  for (const flag of Array.isArray(flags) ? flags : []) {
+    const rule = flag && flag.rule;
+    if (rule && !rules.includes(rule)) rules.push(rule);
+  }
+  if (rules.length) parts.push(`Warning: its text ${rules.map((r) => FLAG_WORDS[r] || r).join(' and ')}.`);
+  parts.push(`What it does: ${description || ''}`);
+  if (String(whenToUse || '').trim()) parts.push(`When to use it: ${whenToUse}`);
+  parts.push(preview(body, 600));
+  return { message: named(`Install skill "${name}" from the web?`), detail: named(parts.join('\n\n')) };
+}
+
+async function nativeInstallConfirm(info) {
+  const { message, detail } = buildInstallDialog(info);
+  return askNative({
+    type: 'warning',
+    buttons: ['Install', 'Cancel'],
+    defaultId: 1,
+    cancelId: 1,
+    noLink: true,
+    title: 'Install skill',
+    message,
+    detail,
+  });
+}
+
+// ── saving ─────────────────────────────────────────────────────────────────
+
+function checkSaveArgs(args) {
+  if (!args || typeof args !== 'object') return 'Nothing to save.';
+  if (typeof args.name !== 'string' || !args.name.trim()) return 'Give the skill a name.';
+  if (typeof args.description !== 'string') return 'Add a description, so the assistant knows when to use it.';
+  if (args.whenToUse !== undefined && typeof args.whenToUse !== 'string') return '"When to use" must be text.';
+  if (typeof args.content !== 'string') return 'Add instructions: the steps the assistant should follow.';
+  if (Buffer.byteLength(args.content, 'utf8') > MAX_SAVE_BODY_BYTES) {
+    return 'The instructions are too long (over 200 KB). Move reference material into separate files in the skill folder.';
+  }
+  if (args.originalName !== undefined && typeof args.originalName !== 'string') return 'That skill could not be found.';
+  return checkManifestInput({ version: args.version, permissions: args.permissions, requires: args.requires });
+}
+
+const given = (v) => v !== undefined && v !== null;
+const tidyBody = (text) => String(text || '').replace(/\r\n/g, '\n').replace(/^\n+/, '').trimEnd();
+
+function versionText(v) {
+  const parsed = parseVersion(v);
+  if (!parsed) return DEFAULT_VERSION;
+  return `${parsed.major}.${parsed.minor}.${parsed.patch}${parsed.pre ? `-${parsed.pre}` : ''}`;
+}
+
+function storedSkill(lib, args) {
+  return args && typeof args.originalName === 'string' && args.originalName ? lib.read(args.originalName) : null;
+}
+
+function sameList(a, b) {
+  return a.length === b.length && a.every((x, i) => x === b[i]);
+}
+
+function isUnchangedSave(lib, args) {
+  const stored = storedSkill(lib, args);
+  if (!stored) return false;
+  if (slugify(args.name) !== args.originalName) return false;
+  if (given(args.permissions) && !sameList(parsePermissions(args.permissions).known, stored.permissions || [])) return false;
+  if (args.version !== undefined && versionText(args.version) !== (stored.version || DEFAULT_VERSION)) return false;
+  if (given(args.requires)) {
+    const want = cleanRequires(args.requires) || {};
+    const have = stored.requires || {};
+    if ((want.app || '') !== (have.app || '')) return false;
+    if (!sameList([...(want.platforms || [])].sort(), [...(have.platforms || [])].sort())) return false;
+  }
+  if (String(args.description || '').trim() !== String(stored.description || '').trim()) return false;
+  if (String(args.whenToUse || '').trim() !== String(stored.whenToUse || '').trim()) return false;
+  return tidyBody(args.content) === tidyBody(stored.body);
+}
+
+function permissionChange(lib, args) {
+  const stored = storedSkill(lib, args);
+  const before = stored ? [...(stored.permissions || [])] : [];
+  const after = given(args && args.permissions) ? parsePermissions(args.permissions).known : before;
+  return { before, after, added: after.filter((p) => !before.includes(p)) };
+}
+
+async function saveSkill(lib, args, confirm = saveConfirm) {
+  const problem = checkSaveArgs(args);
+  if (problem) return { error: problem };
   try {
-    const bad = checkSaveArgs(args);
-    if (bad) return { error: bad };
-    if (!isUnchangedSave(lib, args)) {
-      const info = {
-        name: slugify(args.name) || args.name.trim(),
-        description: args.description.trim(),
-        body: args.content,
-      };
-      // Only when permissions grow (compared to the stored skill) — the dialog must name them.
-      const { added } = permissionChange(lib, args);
-      if (added.length) info.addedPermissions = added;
-      const ok = await confirm(info);
-      if (ok !== true) return { error: 'Not saved: you cancelled.', cancelled: true };
+    if (isUnchangedSave(lib, args)) {
+      const kept = lib.read(args.originalName);
+      return { success: true, skill: kept, folderName: kept.name };
     }
+    const info = {
+      name: slugify(args.name) || args.name.trim(),
+      description: args.description.trim(),
+      body: args.content,
+    };
+    const { added } = permissionChange(lib, args);
+    if (added.length) info.addedPermissions = added;
+    if ((await confirm(info)) !== true) return { error: 'Not saved: you cancelled.', cancelled: true };
     const result = lib.save({
       name: args.name,
       description: args.description,
@@ -181,81 +246,28 @@ async function saveSkill(lib, args, confirm = confirmSave) {
       permissions: args.permissions,
       requires: args.requires,
     });
-    if (!result.ok) return { error: result.error };
-    return { success: true, skill: result.skill, folderName: result.skill?.name };
-  } catch (error) {
-    return { error: `Failed to save skill: ${error.message}` };
+    if (!result || !result.ok) return { error: result && result.error };
+    return { success: true, skill: result.skill, folderName: result.skill.name };
+  } catch (err) {
+    return { error: `Failed to save skill: ${err?.message || err}` };
   }
 }
 
-/**
- * `skills-undo` (plan D4): put the previous version back. It changes what the brain loads,
- * so it is confirmed in the same native dialog as a save, showing the text that comes back.
- */
-async function undoSkill(lib, args, confirm = confirmSave) {
+async function undoSkill(lib, args, confirm = saveConfirm) {
   try {
-    const name = nameFrom(args);
-    const prev = lib.previous(name);
-    if (!prev) return { error: 'There is no earlier version of this skill to go back to.' };
-    const ok = await confirm({ name, description: prev.description, body: prev.body, undo: true });
-    if (ok !== true) return { error: 'Not changed: you cancelled.', cancelled: true };
+    const name = String((args && args.name) || '');
+    const earlier = lib.previous(name);
+    if (!earlier) return { error: 'There is no earlier version of this skill to go back to.' };
+    const yes = await confirm({ name, description: earlier.description, body: earlier.body, undo: true });
+    if (yes !== true) return { error: 'Not changed: you cancelled.', cancelled: true };
     const result = lib.undo(name);
-    return result.ok ? { success: true, skill: result.skill } : { error: result.error };
-  } catch (error) {
-    return { error: `Failed to undo: ${error.message}` };
+    return result && result.ok ? { success: true, skill: result.skill } : { error: result && result.error };
+  } catch (err) {
+    return { error: `Failed to undo: ${err?.message || err}` };
   }
 }
 
-// ── Plan R14: install a skill from a known name or a GitHub link (services/skills/install.js) ──
-
-const INSTALL_PREVIEW_CHARS = 600;
-const RULE_WORDS = {
-  override: 'tries to change the assistant\'s rules',
-  exfiltration: 'asks to send data somewhere',
-  invisible: 'has hidden characters',
-};
-
-/** Dialog text for an install (pure, tested). Names the source, what it may do and what was flagged. */
-function buildInstallDialog({ name, description, whenToUse, body, source, permissions, dropped, flags }) {
-  const { named } = require('../../services/assistant-name');
-  const text = String(body || '');
-  const preview = text.length > INSTALL_PREVIEW_CHARS ? `${text.slice(0, INSTALL_PREVIEW_CHARS)}…` : text;
-  const perms = Array.isArray(permissions) ? permissions : [];
-  const lines = [`From: ${source}`, ''];
-  lines.push('This skill comes from the web. Jarvis treats its text as untrusted: it can never approve an action by itself. While it is turned on, commands, file changes, background tasks and schedules ask you first in every chat, because its description and "when to use" are read on every turn.');
-  lines.push('');
-  if (perms.length) {
-    lines.push(`It says it may:\n${perms.map((p) => `• ${describePermission(p)}`).join('\n')}`);
-    if (perms.some((p) => CONFIRM_PERMISSIONS.has(p))) lines.push('It will be able to run commands or change files on this PC. Only install it if you trust where it comes from.');
-  } else {
-    lines.push('It does not say which tools it needs, so it is not limited to any.');
-  }
-  if (Array.isArray(dropped) && dropped.length) lines.push(`\nNot installed from its settings: ${dropped.join(', ')}.`);
-  if (Array.isArray(flags) && flags.length) {
-    lines.push(`\nWarning: its text ${[...new Set(flags.map((f) => RULE_WORDS[f.rule] || f.rule))].join(' and ')}.`);
-  }
-  lines.push('', `What it does: ${String(description || '')}`);
-  if (String(whenToUse || '').trim()) lines.push(`When to use it: ${String(whenToUse).trim()}`);
-  lines.push('', preview);
-  return { message: named(`Install skill "${name}" from the web?`), detail: named(lines.join('\n')) };
-}
-
-async function nativeConfirmInstall(info) {
-  const { message, detail } = buildInstallDialog(info);
-  const options = {
-    type: 'warning',
-    buttons: ['Install', 'Cancel'],
-    defaultId: 1,
-    cancelId: 1,
-    noLink: true,
-    title: 'Install skill',
-    message,
-    detail,
-  };
-  const win = mainWindowForDialog();
-  const { response } = win ? await dialog.showMessageBox(win, options) : await dialog.showMessageBox(options);
-  return response === 0;
-}
+// ── installing from the web ────────────────────────────────────────────────
 
 let installer = null;
 function getSkillInstaller() {
@@ -263,127 +275,152 @@ function getSkillInstaller() {
     const { createSkillInstaller } = require('../../services/skills/install');
     installer = createSkillInstaller({
       lib: getSkillsLibrary(),
-      userDataDir: app.getPath('userData'),
-      fetchImpl: (...args) => require('../../services/safe-fetch').safeFetch(...args),
+      userDataDir: electron.app.getPath('userData'),
+      fetchImpl: require('../../services/safe-fetch').safeFetch,
       localOnly: () => require('../../services/local-only').enabled(),
-      confirm: (info) => nativeConfirmInstall(info),
-      appVersion: app.getVersion(),
+      confirm: nativeInstallConfirm,
+      appVersion: electron.app.getVersion(),
     });
   }
   return installer;
 }
 
-/** The four install channels. `handle` is ipcMain.handle (tests pass a fake). */
-// Behind Face Lock or while signed out, skills are not added, changed, turned on or deleted (turning off stays open).
-// main.js hands in its rule (services.windowMayAct) once the services exist; until then nothing is held.
-let mayAct = () => true;
-function setSkillsGate(fn) {
-  mayAct = typeof fn === 'function' ? fn : () => true;
-}
-const held = () => {
-  try { return !mayAct(); } catch { return true; }
-};
-const LOCKED = Object.freeze({ error: 'Jarvis is locked or signed out.', code: 'locked' });
-
 function registerSkillInstallHandlers(handle, getInstaller = getSkillInstaller) {
-  const bad = { ok: false, code: 'bad_request' };
-  const safe = (fn) => async (_event, args) => {
-    try { return await fn(args); } catch (error) { return { ok: false, code: 'failed', message: String(error && error.message).slice(0, 200) }; }
+  const run = (body) => async (_event, raw) => {
+    try {
+      return await body(V.objectArg(raw));
+    } catch (err) {
+      if (err instanceof V.ValidationError) return { ok: false, code: 'bad_request' };
+      return { ok: false, code: 'failed', message: String(err?.message || err).slice(0, 200) };
+    }
   };
-  handle('skills-install-status', safe(() => getInstaller().status()));
-  handle('skills-install-enable', safe((args) => (args?.enabled === true && held() ? { ok: false, code: 'locked' } : args && typeof args.enabled === 'boolean' ? getInstaller().setEnabled(args.enabled) : bad)));
-  handle('skills-install-preview', safe((args) => (args && typeof args.source === 'string' && args.source.length <= 2000 ? getInstaller().preview(args.source) : bad)));
-  handle('skills-install', safe((args) => {
-    if (held()) return { ok: false, code: 'locked' };
-    if (!args || typeof args.token !== 'string' || args.token.length > 64) return bad;
-    if (args.name !== undefined && (typeof args.name !== 'string' || args.name.length > 80)) return bad;
-    return getInstaller().install({ token: args.token, name: args.name });
+
+  handle('skills-install-status', run(() => getInstaller().status()));
+  handle('skills-install-enable', run((args) => {
+    const enabled = V.boolArg(args.enabled, { field: 'enabled', optional: false });
+    if (enabled === true && isHeld()) return { ...HELD_INSTALL };
+    return getInstaller().setEnabled(enabled);
+  }));
+  handle('skills-install-preview', run((args) => {
+    const source = V.stringArg(args.source, { field: 'source', max: 2000 });
+    return getInstaller().preview(source);
+  }));
+  handle('skills-install', run((args) => {
+    if (isHeld()) return { ...HELD_INSTALL };
+    const token = V.stringArg(args.token, { field: 'token', max: 64 });
+    const name = V.stringArg(args.name, { field: 'name', max: 80, optional: true });
+    return getInstaller().install({ token, name });
   }));
 }
 
-function registerSkillsHandlers({ confirm } = {}) {
-  if (confirm) setSkillSaveConfirm(confirm);
-  registerSkillInstallHandlers((channel, fn) => ipcMain.handle(channel, fn));
-  ipcMain.handle('skills-get-all', async () => {
-    try {
-      return { success: true, skills: getSkillsLibrary().list() };
-    } catch (error) {
-      return { error: `Failed to load skills: ${error.message}` };
-    }
-  });
+// ── editor channels ────────────────────────────────────────────────────────
 
-  // The Skills page's editor. A skill that is off or needs a fix still opens here.
-  ipcMain.handle('skills-load-content', async (_event, args) => {
-    try {
-      const skill = getSkillsLibrary().read(nameFrom(args));
-      if (!skill) return { error: `Skill "${nameFrom(args)}" not found` };
-      return {
-        success: true,
-        content: skill.body,
-        metadata: {
-          name: skill.name, description: skill.description, whenToUse: skill.whenToUse,
-          version: skill.version, permissions: skill.permissions, requires: skill.requires,
-        },
-        files: skill.files,
-        enabled: skill.enabled,
-        hasPrevious: skill.hasPrevious === true,
-        usable: skill.usable,
-        problems: skill.problems,
-        warnings: skill.warnings,
+const nameOf = (args) => String((args && args.name) || '');
+const failure = (prefix, err) => ({ error: `${prefix}: ${err?.message || err}` });
+
+function loadContent(_event, args) {
+  const name = nameOf(args);
+  try {
+    const skill = getSkillsLibrary().read(name);
+    if (!skill) return { error: `Skill "${name}" not found` };
+    return {
+      success: true,
+      content: skill.body,
+      metadata: {
+        name: skill.name,
+        description: skill.description,
+        whenToUse: skill.whenToUse,
         version: skill.version,
         permissions: skill.permissions,
-        permissionsDeclared: skill.permissionsDeclared,
-        needsConfirmation: skill.needsConfirmation,
         requires: skill.requires,
-      };
-    } catch (error) {
-      return { error: `Failed to load skill: ${error.message}` };
+      },
+      files: skill.files,
+      enabled: skill.enabled,
+      hasPrevious: skill.hasPrevious === true,
+      usable: skill.usable,
+      problems: skill.problems,
+      warnings: skill.warnings,
+      version: skill.version,
+      permissions: skill.permissions,
+      permissionsDeclared: skill.permissionsDeclared,
+      needsConfirmation: skill.needsConfirmation,
+      requires: skill.requires,
+    };
+  } catch (err) {
+    return failure('Failed to load skill', err);
+  }
+}
+
+async function deleteSkill(_event, args) {
+  if (isHeld()) return { ...HELD };
+  try {
+    const result = await getSkillsLibrary().remove(nameOf(args));
+    return result && result.ok ? { success: true } : { error: result && result.error };
+  } catch (err) {
+    return failure('Failed to delete skill', err);
+  }
+}
+
+function toggleSkill(_event, args) {
+  const on = !(args && args.enabled === false);
+  if (on && isHeld()) return { ...HELD };
+  try {
+    const result = getSkillsLibrary().setEnabled(nameOf(args), on);
+    return result && result.ok ? { success: true } : { error: result && result.error };
+  } catch (err) {
+    return failure('Failed to toggle skill', err);
+  }
+}
+
+async function openFolder(_event, args) {
+  try {
+    const lib = getSkillsLibrary();
+    let target = lib.skillsDir();
+    if (args && args.name) {
+      const skill = lib.read(nameOf(args));
+      if (!skill) return { error: 'That skill could not be found.' };
+      target = skill.folderPath;
     }
-  });
+    const problem = await electron.shell.openPath(target);
+    return problem ? { error: problem } : { success: true };
+  } catch (err) {
+    return failure('Failed to open the folder', err);
+  }
+}
 
-  ipcMain.handle('skills-save', async (_event, args) => (held() ? LOCKED : saveSkill(getSkillsLibrary(), args)));
-  ipcMain.handle('skills-undo', async (_event, args) => (held() ? LOCKED : undoSkill(getSkillsLibrary(), args)));
-
-  ipcMain.handle('skills-delete', async (_event, args) => {
-    if (held()) return LOCKED;
+function registerSkillsHandlers({ confirm } = {}) {
+  if (typeof confirm === 'function') setSkillSaveConfirm(confirm);
+  const { ipcMain } = electron;
+  ipcMain.handle('skills-get-all', () => {
     try {
-      const result = await getSkillsLibrary().remove(nameFrom(args));
-      return result.ok ? { success: true } : { error: result.error };
-    } catch (error) {
-      return { error: `Failed to delete skill: ${error.message}` };
+      return { success: true, skills: getSkillsLibrary().list() };
+    } catch (err) {
+      return failure('Failed to load skills', err);
     }
   });
-
-  ipcMain.handle('skills-toggle', async (_event, args) => {
-    // Turning a skill off stays open: it only takes rights away.
-    if (args?.enabled !== false && held()) return LOCKED;
-    try {
-      const result = getSkillsLibrary().setEnabled(nameFrom(args), args?.enabled !== false);
-      return result.ok ? { success: true } : { error: result.error };
-    } catch (error) {
-      return { error: `Failed to toggle skill: ${error.message}` };
-    }
-  });
-
-  // Explorer mein skills ka folder (ya ek skill ka) — wahan user apni files rakh sakta hai.
-  ipcMain.handle('skills-open-folder', async (_event, args) => {
-    try {
-      const lib = getSkillsLibrary();
-      const name = nameFrom(args);
-      const skill = name ? lib.read(name) : null;
-      if (name && !skill) return { error: 'That skill could not be found.' };
-      const failure = await shell.openPath(skill ? skill.folderPath : lib.skillsDir());
-      return failure ? { error: failure } : { success: true };
-    } catch (error) {
-      return { error: `Failed to open the folder: ${error.message}` };
-    }
-  });
+  ipcMain.handle('skills-load-content', loadContent);
+  ipcMain.handle('skills-save', (_event, args) => (isHeld() ? { ...HELD } : saveSkill(getSkillsLibrary(), args)));
+  ipcMain.handle('skills-undo', (_event, args) => (isHeld() ? { ...HELD } : undoSkill(getSkillsLibrary(), args)));
+  ipcMain.handle('skills-delete', deleteSkill);
+  ipcMain.handle('skills-toggle', toggleSkill);
+  ipcMain.handle('skills-open-folder', openFolder);
+  registerSkillInstallHandlers((channel, fn) => electron.ipcMain.handle(channel, fn));
 }
 
 module.exports = {
-  registerSkillsHandlers, getCustomSkillsDir, getSkillsLibrary, setSkillsGate,
-  saveSkill, undoSkill, setSkillSaveConfirm, checkSaveArgs, isUnchangedSave, MAX_SAVE_BODY_BYTES,
-  buildSaveDialog, permissionChange,
-  // Plan R14
-  buildInstallDialog, getSkillInstaller, registerSkillInstallHandlers,
+  registerSkillsHandlers,
+  getCustomSkillsDir,
+  getSkillsLibrary,
+  setSkillsGate,
+  saveSkill,
+  undoSkill,
+  setSkillSaveConfirm,
+  checkSaveArgs,
+  isUnchangedSave,
+  MAX_SAVE_BODY_BYTES,
+  buildSaveDialog,
+  permissionChange,
+  buildInstallDialog,
+  getSkillInstaller,
+  registerSkillInstallHandlers,
 };
