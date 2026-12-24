@@ -358,6 +358,8 @@ with pictures, and a push. Every new switch is off until its wave is tested.
 
 ## 6. Decisions for the owner
 
+**Settled by the owner (24 December): every decision in this table follows its Recommended column**, except where a row says it was settled otherwise. Downloads named in a decision are still asked for at the time they are made.
+
 | # | Decision | Recommended |
 |---|---|---|
 | D1 | Start-up: keep the simple fade chosen on 19 December, or a short assembly of frame and dial round the orb. | Short assembly under two seconds, skippable, fade in reduced motion. |
@@ -467,6 +469,8 @@ Wave 5 also takes X2 to X4 and K-S5. Wave 6 takes K-S6. Wave 8 takes X22 to X24.
 Wave 9 takes X17 to X19 and K-S14. Wave 10 takes X8 to X12 and X27. A new wave 11b,
 "screen agent modes", takes K-S1 to K-S4, K-S7 to K-S11, K-S17 to K-S19, X13 to X15
 and X28. Wave 13 takes X29 to X32 and K-S15.
+
+**Settled by the owner (24 December): every decision in this table follows its Recommended column**, except where a row says it was settled otherwise. Downloads named in a decision are still asked for at the time they are made.
 
 | # | Decision | Recommended |
 |---|---|---|
@@ -808,6 +812,8 @@ permission wave (5) and the day wave (7) each end by removing their duplicates.
 ### 11.9 Decisions added by the audit
 
 D2 is settled by the owner: the Jarvis orb is the centre. D13, D16 and D20 were settled the same day.
+
+**Settled by the owner (24 December): every decision in this table follows its Recommended column**, except where a row says it was settled otherwise. Downloads named in a decision are still asked for at the time they are made.
 
 | # | Decision | Recommended |
 |---|---|---|
