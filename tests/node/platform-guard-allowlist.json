@@ -123,10 +123,6 @@
       "lines": 1,
       "reason": "Existing OS check from before the platform layer; moves behind the Platform API in migration step 4."
     },
-    "jarvis-voice/jarvis_voice/floor.py": {
-      "lines": 1,
-      "reason": "Existing OS check from before the platform layer; moves behind the Platform API in migration step 4."
-    },
     "jarvis-voice/jarvis_voice/hands.py": {
       "lines": 1,
       "reason": "Existing OS check from before the platform layer; moves behind the Platform API in migration step 4."

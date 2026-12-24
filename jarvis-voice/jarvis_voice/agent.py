@@ -137,6 +137,57 @@ def _error_text(message: Any) -> str:
     return text
 
 
+# Per-brain state with a plain starting value, by that value (names without their leading "_").
+# Mutable ones ([] / {} / set()) get a new container per brain.
+# A list of pairs, not a dict: False, 0 and 0.0 are equal keys.
+_STARTING_STATE = (
+    (False, """
+    awaiting cli_missing closed compact_failed compacting cue_turn cut effort_held engine_spoke
+    error_told giving_up held_attach hold_said hush_rest interrupted lean_claimed
+    lean_forget_ran lean_shrink lean_told may_continue memory_saved message_done message_thought
+    moved notice_due nudged quiet_turn recall_retried reply_open reread retry_turn settled spoke
+    stop_after_compact summarized talk_recorded tool_tried unheard used_tools user_pending
+    user_speaking working
+"""),
+    (None, """
+    client current_tool echo echo_cache effort effort_saved effort_settling held held_prefetch
+    held_words hold_timer ident_fired ident_next ident_turn pending_block point_task proc_log
+    reader recall_rephraser retry_check rotating run speak_first_seq speaker_told turn_watch
+    typed_recall watchdog
+"""),
+    ("", """
+    cid gate_buf give_up last_query last_tool lost spoken_tail stop_reason turn_line typed_line
+"""),
+    (0, """
+    ctx_call ctx_used deciding job_steps lean_spent message_seq progress_said turn_spoken
+    user_lines
+"""),
+    (0.0, """
+    compact_since drop_until first_line_at last_hold last_life last_line_at last_said
+"""),
+)
+_STARTING_CONTAINERS = {
+    list: """
+    fetched_dirs handed_back lean_news lean_reply memory_notes message_tools rung_failures taint
+""",
+    dict: """
+    active_skills checks claim_calls claim_tools jobs receipts tool_started tools
+""",
+    set: """
+    background_calls lessons_shown
+""",
+}
+
+
+def _lay_out(brain: Any) -> None:
+    for value, listed in _STARTING_STATE:
+        for name in listed.split():
+            setattr(brain, "_" + name, value)
+    for make, listed in _STARTING_CONTAINERS.items():
+        for name in listed.split():
+            setattr(brain, "_" + name, make())
+
+
 class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, VoiceMixin, RunsMixin, EffortMixin):
     """One conversation's (or one work task's) brain."""
 
@@ -168,150 +219,29 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
 
     def __init__(self, config: AgentConfig, *, listener: Listener, call_app: AppCall | None = None,
                  screen: ScreenTools | None = None) -> None:
-        self._config = config
-        self._listener = listener
-        self._call_app = call_app
-        self._screen = screen
+        _lay_out(self)
+        self._config, self._listener, self._call_app, self._screen = config, listener, call_app, screen
         guards = config.guards
         languages = tuple(getattr(guards, "languages", None) or ("bn-BD", "en-US"))
-        # Process
-        self._client: Any = None
-        self._reader: asyncio.Task | None = None
+
+        def guard_on(name: str) -> bool:
+            return getattr(guards, name, True) is not False
+
         self._ready = asyncio.Event()
-        self._closed = False
-        self._lost = ""
-        self._cli_missing = False
-        self._settled = False          # a reply came back on this notebook at least once
-        self._rotating: asyncio.Task | None = None
-        self._point_task: asyncio.Task | None = None
         self._meter = usage.CostMeter()
-        # Turn
-        self._working = False
-        self._cid = ""
-        self._run: _Run | None = None
-        self._turn_line = ""
-        self._last_query = ""
-        self._cue_turn = False
-        self._quiet_turn = False
-        self._retry_turn = False
-        self._nudged = False
-        self._reread = False
-        self._error_told = False
-        self._interrupted = False
-        self._giving_up = False
-        self._give_up = ""
-        self._rung_failures: list[str] = []
-        self._retry_check: asyncio.Task | None = None
-        self._speak_first_seq: int | None = None
-        self._hold_said = False
-        self._handed_back: list[tuple[str, dict[str, Any]]] = []
-        self._user_pending = False
-        self._notice_due = False
-        self._held_attach = False
-        # Reply and floor
-        self._reply_open = False
-        self._drop_until = 0.0
-        self._cut = False
-        self._unheard = False
-        self._user_speaking = False
-        self._spoke = False
-        self._turn_spoken = 0
-        self._spoken_tail = ""
-        self._last_said = 0.0
-        self._hush_rest = False
+        self._hold_lines = hold_line.Picker()
         self._gate = "open"
-        self._gate_buf = ""
         self._tags = SpeakTagScrubber()
-        self._awaiting = False
-        self._held: str | None = None
-        self._held_prefetch: tuple[bool, bool] | None = None
-        self._may_continue = False
-        self._held_words: list[str] | None = None
-        self._message_thought = False
-        self._stop_reason = ""
-        self._pending_block: Any = None
-        self._message_seq = 0
-        self._message_tools: list[tuple[str, str]] = []
-        self._message_done = False
         self._typed = lean.TypedRemember(forget=True)
         self._pseudo = pseudo_calls.PseudoCalls()
-        self._echo: Any = None
-        self._echo_cache: Any = None
-        self._scripts = script_guard.ScriptGuard(languages, enabled=getattr(guards, "script_filter", True) is not False)
-        self._nothing_heard = unheard.UnheardGuard(
-            enabled=getattr(guards, "unheard", True) is not False, languages=languages,
-            window_secs=float(getattr(guards, "unheard_window_secs", unheard.WINDOW_SECS) or unheard.WINDOW_SECS),
-        )
-        self._promise_nudge = getattr(guards, "promise_nudge", True) is not False
         self._claims = honesty.ClaimGuard()
-        self._claim_tools: dict[str, frozenset[str]] = {}
-        self._claim_calls: dict[str, tuple[str, dict[str, Any], frozenset[str]]] = {}
-        self._checks: dict[str, Any] = {}
-        # Tools
-        self._tools: dict[str, str] = {}
-        self._tool_started: dict[str, float] = {}
-        self._current_tool: str | None = None
-        self._last_tool = ""
-        self._used_tools = False
-        self._tool_tried = False
-        self._job_steps = 0
-        self._jobs: dict[str, str] = {}
-        self._background_calls: set[str] = set()
-        self._taint: list[str] = []
-        self._fetched_dirs: list[str] = []
-        self._typed_line = ""
-        self._active_skills: dict[str, list[str]] = {}
-        self._memory_saved = False
-        self._deciding = 0
-        self._receipts: dict[str, dict[str, Any]] = {}
-        self._moved = False
-        self._lessons_shown: set[str] = set()
-        self._proc_log: procedures.TurnLog | None = None
-        # Context ring and compact
-        self._compacting = False
-        self._compact_since = 0.0
-        self._compact_failed = False
-        self._stop_after_compact = False
-        self._summarized = False
-        self._ctx_used = 0
-        self._ctx_call = 0
+        self._promise_nudge = guard_on("promise_nudge")
+        self._scripts = script_guard.ScriptGuard(languages, enabled=guard_on("script_filter"))
+        window = float(getattr(guards, "unheard_window_secs", unheard.WINDOW_SECS) or unheard.WINDOW_SECS)
+        self._nothing_heard = unheard.UnheardGuard(enabled=guard_on("unheard"), languages=languages, window_secs=window)
         self._ctx_window, self._ctx_limit = compact_point(config.model)
-        # Memory and lean
-        self._memory_notes: list[str] = []
-        self._lean_news: list[Any] = []
-        self._lean_forget_ran = False
-        self._lean_claimed = False
-        self._typed_recall: tuple[str, str] | None = None
-        self._recall_retried = False
-        self._recall_rephraser: Any = None
-        self._lean_turns: list[Any] = list(getattr(config.lean, "history", None) or [])
-        self._lean_reply: list[str] = []
         self._lean_track = config.lean is not None
-        self._lean_told = False
-        self._lean_spent = 0
-        # People
-        self._speaker_told: Any = None
-        self._ident_next: Any = None
-        self._ident_turn: Any = None
-        self._ident_fired: Any = None
-        # Timers
-        self._watchdog: asyncio.Task | None = None
-        self._hold_timer: asyncio.Task | None = None
-        self._turn_watch: asyncio.Task | None = None
-        self._last_hold = 0.0
-        self._progress_said = 0
-        self._last_life = 0.0
-        self._hold_lines = hold_line.Picker()
-        # Talk record
-        self._user_lines = 0
-        self._first_line_at = 0.0
-        self._last_line_at = 0.0
-        self._talk_recorded = False
-        # Plan I15 (agent_effort.py)
-        self._effort: Any = None
-        self._effort_saved: Any = None
-        self._effort_held = False
-        self._effort_settling: asyncio.Task | None = None
+        self._lean_turns = list(getattr(config.lean, "history", None) or [])
         # Undo only where a built-in tool can change files or run commands, and never in lean mode.
         self._undo: Any = None
         can_change = any(name in safety.WRITE_TOOLS or name in safety.SHELL_TOOLS for name in config.builtin_tools)
@@ -325,46 +255,39 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
 
     # ── What callers read ────────────────────────────────────────────────────
 
-    @property
-    def working(self) -> bool:
-        return self._working
-
-    @property
-    def closed(self) -> bool:
-        return self._closed
-
-    @property
-    def doing_work(self) -> bool:
-        return self._working and self._used_tools
-
-    @property
-    def jobs(self) -> list[str]:
-        return list(self._jobs.values())
-
-    @property
-    def reminder_soon(self) -> bool:
-        if self._closed or schedules.CREATE_TOOL not in self._config.builtin_tools:
-            return False
-        try:
-            return bool(schedules.due_within(self._config.cwd, schedules.HOLD_SECS))
-        except Exception:
-            return False
-
-    @property
-    def on_screen(self) -> bool:
-        return self._working and self._last_tool.startswith(SCREEN_PREFIX)
+    working = property(lambda self: self._working, doc="A turn is in flight.")
+    closed = property(lambda self: self._closed, doc="stop() ran; nothing more is heard.")
+    doing_work = property(lambda self: self._working and self._used_tools, doc="This turn ran a tool.")
+    jobs = property(lambda self: list(self._jobs.values()), doc="Labels of background jobs running.")
+    on_screen = property(lambda self: self._working and self._last_tool.startswith(SCREEN_PREFIX))
 
     @property
     def resuming(self) -> bool:
-        return bool(self._config.persist and self._config.resume and self._config.session_id)
+        cfg = self._config
+        return bool(cfg.session_id and cfg.persist and cfg.resume)
+
+    @property
+    def reminder_soon(self) -> bool:
+        """A schedule fires within schedules.HOLD_SECS (a fresh notebook would miss it)."""
+        cfg = self._config
+        if self._closed or schedules.CREATE_TOOL not in cfg.builtin_tools:
+            return False
+        try:
+            due = schedules.due_within(cfg.cwd, schedules.HOLD_SECS)
+        except Exception:
+            due = None
+        return bool(due)
 
     @property
     def guiding(self) -> bool:
+        """A step-by-step walkthrough is on screen."""
+        if self._screen is None:
+            return False
         try:
             from jarvis_voice import walkthrough
 
-            active = getattr(walkthrough, "active", None)
-            return bool(active(self._screen)) if callable(active) and self._screen is not None else False
+            check = getattr(walkthrough, "active", None)
+            return callable(check) and bool(check(self._screen))
         except Exception:
             return False
 
@@ -375,69 +298,73 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
         return self._message_seq
 
     def later_tool_names(self, tool_id: str | None) -> list[str] | None:
-        """Tools after `tool_id` in the same message; None while that is not known yet."""
-        if not tool_id:
+        """Names of the calls that follow `tool_id` in its message; None until that is known."""
+        order = [pair[0] for pair in self._message_tools]
+        if not tool_id or tool_id not in order:
             return None
-        ids = [entry[0] for entry in self._message_tools]
-        if tool_id not in ids:
-            return None
-        after = [name for _id, name in self._message_tools[ids.index(tool_id) + 1:]]
-        if after or self._message_done:
-            return after
-        return None
+        rest = [pair[1] for pair in self._message_tools[order.index(tool_id) + 1:]]
+        return rest if (rest or self._message_done) else None
 
     # ── Process ──────────────────────────────────────────────────────────────
 
     async def wait_ready(self) -> None:
         await self._ready.wait()
 
-    async def start(self) -> None:
-        """Start the CLI process. Never raises: a failure is told to the listener."""
-        if self._closed:
-            self._ready.set()
-            return
-        began = time.monotonic()
-        try:
-            client = await self._open_client()
-        except Exception as exc:
-            text = f"{type(exc).__name__}: {exc}"
-            if self._resume_lost(text) and await self._start_fresh(text):
-                return
-            self._note_lost(exc)
-            self._ready.set()
-            await self._emit("error", {"detail": f"agent_start_failed: {text}", "fatal": True})
-            return
-        if self._closed:
-            await self._disconnect(client)
-            self._ready.set()
-            return
-        self._client = client
-        self._lost = ""
+    def _attach(self, client: Any) -> None:
+        """`client` becomes this brain's live process, with its own reader."""
+        self._client, self._lost = client, ""
         self._reader = asyncio.create_task(self._read(client), name="jarvis-agent-reader")
+
+    async def start(self) -> None:
+        """Bring the CLI up. A failure is reported to the listener, never raised."""
+        if not self._closed:
+            t0 = time.monotonic()
+            try:
+                client = await self._open_client()
+            except Exception as exc:
+                why = f"{type(exc).__name__}: {exc}"
+                if self._resume_lost(why) and await self._start_fresh(why):
+                    return
+                self._note_lost(exc)
+                self._ready.set()
+                await self._emit("error", {"fatal": True, "detail": "agent_start_failed: " + why})
+                return
+            if self._closed:  # stop() came while it was connecting
+                await self._disconnect(client)
+            else:
+                self._attach(client)
+                self._ready.set()
+                await self._after_start(client, int((time.monotonic() - t0) * 1000))
+                return
         self._ready.set()
-        logger.info(f"brain: ready on {self._config.model} in {round((time.monotonic() - began) * 1000)} ms")
-        await self._announce_session(resumed=self.resuming)
+
+    async def _after_start(self, client: Any, took_ms: int) -> None:
+        cfg = self._config
+        logger.info(f"brain: up on {cfg.model} after {took_ms} ms")
+        resumed = self.resuming
+        await self._announce_session(resumed=resumed)
         self._point_task = asyncio.create_task(self._learn_compact_point(client), name="jarvis-agent-compact-point")
-        if self.resuming:
+        if resumed:
             await self._read_notebook()
-        life = self._config.life
-        if life is not None and _life_flag(life, "name_from_facts") and getattr(life, "name", ""):
-            await self._emit("life", {"character": life.character_id, "name": life.name})
+        life = cfg.life
+        named = getattr(life, "name", "") if life is not None else ""
+        if named and _life_flag(life, "name_from_facts"):
+            await self._emit("life", {"character": life.character_id, "name": named})
 
     async def _open_client(self) -> Any:
-        client = _this.ClaudeSDKClient(self._options())
+        sdk_client = _this.ClaudeSDKClient(self._options())
         try:
-            await client.connect()
+            await sdk_client.connect()
+            return sdk_client
         except BaseException:
-            await self._disconnect(client)
+            await self._disconnect(sdk_client)
             raise
-        return client
 
     def _note_lost(self, exc: BaseException) -> None:
-        self._lost = f"{type(exc).__name__}: {exc}"
-        name = type(exc).__name__
-        self._cli_missing = name == "CLINotFoundError"
-        logger.error(f"brain: the brain did not start — {self._lost[:300]}")
+        kind = type(exc).__name__
+        self._cli_missing = kind == "CLINotFoundError"
+        self._lost = f"{kind}: {exc}"
+        logger.error(f"brain: no brain process — {self._lost[:300]}")
 
     async def _announce_session(self, *, resumed: bool) -> None:
         if self._config.persist and self._config.session_id:
@@ -494,9 +421,7 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
             await self._disconnect(client)
             self._ready.set()
             return True
-        self._client = client
-        self._lost = ""
-        self._reader = asyncio.create_task(self._read(client), name="jarvis-agent-reader")
+        self._attach(client)
         self._ready.set()
         await self._announce_session(resumed=False)
         if self._working and self._last_query:
@@ -592,24 +517,26 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
             if SKILL_TOOL not in tools:
                 tools.append(SKILL_TOOL)
             extra.update(skills)
-        kwargs: dict[str, Any] = dict(
-            model=config.model,
-            system_prompt={"type": "custom", "prompt": config.system_prompt, "snapshot": False},
-            tools=tools,
-            permission_mode="default",
-            can_use_tool=self._can_use_tool,
-            hooks=hooks,
-            setting_sources=[],
-            include_partial_messages=True,
-            cwd=config.cwd,
-            effort=config.effort,
-            max_turns=config.max_turns,
-            env=env,
-            stderr=self._stderr_line,
-            max_buffer_size=MAX_MESSAGE_BYTES,
-            settings=json.dumps(flags) if flags else None,
-            **extra,
-        )
+        # Keyword arguments for ClaudeAgentOptions, alphabetical. setting_sources=[]: the user's own
+        # Claude Code settings and CLAUDE.md never load; the prompt is re-sent on every resume.
+        kwargs: dict[str, Any] = {
+            "can_use_tool": self._can_use_tool,
+            "cwd": config.cwd,
+            "effort": config.effort,
+            "env": env,
+            "hooks": hooks,
+            "include_partial_messages": True,
+            "max_buffer_size": MAX_MESSAGE_BYTES,
+            "max_turns": config.max_turns,
+            "model": config.model,
+            "permission_mode": "default",
+            "setting_sources": [],
+            "settings": json.dumps(flags) if flags else None,
+            "stderr": self._stderr_line,
+            "system_prompt": {"prompt": config.system_prompt, "snapshot": False, "type": "custom"},
+            "tools": tools,
+        }
+        kwargs.update(extra)
         if config.thinking:
             kwargs["thinking"] = config.thinking
         if not config.persist:
@@ -816,7 +743,7 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
             logger.info("brain: no clear speech in their line — the brain is told not to act on it")
             parts.append(unheard.NOTE)
         news = getattr(self, "_lean_news", None)
-        if news and self._config.lean is not None:
+        if news and self._config.lean is not None and not self._memory_closed():
             self._lean_news = []
             parts.append(lean.memory_news_note(list(news)))
         card = self._card_note()
@@ -844,9 +771,6 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
                     parts.append(said)
             except Exception as exc:
                 logger.debug(f"brain: clock note skipped — {exc}")
-        speaker = self._speaker_note(same_turn=mid_job)
-        if speaker:
-            parts.append(speaker)
         return "\n\n".join(part for part in parts if part)
 
     def _card_note(self) -> str:
@@ -876,20 +800,28 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
                 self._held_attach = True
         return found or ""
 
-    async def _send_turn(self, client: Any, text: str, *, line: str, mid_job: bool) -> None:
+    async def _send_turn(self, client: Any, text: str, *, line: str, mid_job: bool) -> bool:
         """Send one prepared query as (part of) a turn. A cue or a retry is announced beforehand
         in `_next_send` (the call shape stays the same for every caller)."""
         kind, self._next_send = self._next_send, ""
         cue, retry = kind == "cue", kind == "retry"
+        speaker = self._speaker_note(same_turn=mid_job)  # People: who this is, last on every query
+        if speaker:
+            text = f"{text}\n\n{speaker}"
         self._identity_line_begins(mid_job)
         self._cue_turn = cue
         self._retry_turn = retry
         if not mid_job and not cue:
             self._nothing_heard.heard(line)
-        if self._config.floor and self._config.voice and not cue:
+        if mid_job and not cue:
+            # Their words during work: the work carries on whatever the verdict, and what the brain
+            # answers to them is spoken at once (not held back as mid-job commentary).
+            self._may_continue = True
+            self._job_steps = 0
+        if self._config.floor:
             self._awaiting = True
-            self._held = line
-            self._held_prefetch = (mid_job, retry)
+            self._held = None if cue else line
+            self._held_prefetch = None if cue else (mid_job, retry)
         else:
             self._awaiting = False
             if self._screen is not None and not cue:
@@ -910,11 +842,13 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
             self._arm_hold(line)
         self._arm_turn_watch()
         if await self._server_down():
-            return
+            return False
         try:
             await client.query(text)
         except Exception as exc:
             await self._send_failed(exc)
+            return False
+        return True
 
     def _reset_turn(self, line: str, *, cue: bool) -> None:
         self._turn_line = line
@@ -928,6 +862,8 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
         self._job_steps = 0
         self._handed_back = []
         self._speak_first_seq = None
+        self._hold_said = False
+        self._engine_spoke = False
         self._nudged = False
         self._reread = False
         self._error_told = False
@@ -980,9 +916,7 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
             self._run_begin("user")
             await self._fail_turn("brain_start_failed", self._start_failed_message(), stuck=False)
             return
-        self._client = client
-        self._lost = ""
-        self._reader = asyncio.create_task(self._read(client), name="jarvis-agent-reader")
+        self._attach(client)
         if not is_opening_cue(line):
             self._note_real_line(line)
         query = await self._build_query(line, note="", mid_job=mid_job)
@@ -1004,8 +938,8 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
         if client is None:
             return False
         self._next_send = "retry"
-        await self._send_turn(client, UNHEARD_RETRY, line=line, mid_job=False)
-        return True
+        sent = await self._send_turn(client, UNHEARD_RETRY, line=line, mid_job=False)
+        return sent is not False
 
     async def cue(self, text: str) -> bool:
         """A silence / awareness moment: speaking only, no tools."""
@@ -1023,11 +957,9 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
         client = await self._effort_restore(self._client)
         if client is None:
             return False
-        speaker = self._speaker_note()
-        query = f"{text}\n\n{speaker}" if speaker else text
         self._next_send = "cue"
-        await self._send_turn(client, query, line=text, mid_job=False)
-        return True
+        sent = await self._send_turn(client, text, line=text, mid_job=False)
+        return sent is not False
 
     async def compact_now(self) -> bool:
         if self._client is None or self._closed or self._working or self._compacting:
@@ -1038,8 +970,10 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
         self._run_begin("user")
         try:
             await self._client.query("/compact")
-        except Exception as exc:
-            await self._send_failed(exc)
+        except Exception as exc:  # nobody asked a question: the button simply did nothing
+            logger.warning(f"brain: the compact did not go — {type(exc).__name__}: {exc}")
+            self._working = False
+            await self._run_end("completed")
             return False
         return True
 
@@ -1063,42 +997,48 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
                 marker()
 
     async def barge_in(self) -> None:
-        """They started talking over the reply."""
-        if self._compacting:
+        """They began to talk while Jarvis was speaking."""
+        if not self._compacting:
+            if self._reply_open:
+                # What they talked over never reached them; their next line says so.
+                self._cut = self._unheard = True
             await self._close_reply()
+            if self._working and not self._used_tools:
+                await self.interrupt()  # plain talk is simply stopped; real work goes on
             return
-        if self._reply_open:
-            self._cut = True
-            self._unheard = True
-            await self._close_reply()
-        if self._working and not self._used_tools:
-            await self.interrupt()
+        await self._close_reply()  # a summary is being made: only the voice stops
+
+    def _hold_stop_for_compact(self) -> bool:
+        if not self._compacting:
+            return False
+        if time.monotonic() - self._compact_since >= _this.COMPACT_HOLD_MAX_SECS:
+            return False  # a compact this old is stopped at once
+        self._stop_after_compact = True
+        logger.info("brain: stop held until the running compact is over")
+        return True
 
     async def interrupt(self, *, cut_in: bool = False) -> None:
-        """Stop what runs now (their stop, the emergency stop, a cut-in)."""
-        client = self._client
-        if client is None or not self._working:
+        """Stop the running turn: their own stop, the emergency stop, or a cut-in."""
+        cli = self._client
+        if cli is None or not self._working or self._hold_stop_for_compact():
             return
-        if self._compacting and time.monotonic() - self._compact_since < _this.COMPACT_HOLD_MAX_SECS:
-            self._stop_after_compact = True
-            logger.info("brain: a stop during a compact — applied when the compact ends")
-            return
-        if self._screen is not None:
+        hands_on_screen = self._screen
+        if hands_on_screen is not None:
             if cut_in:
                 try:
                     from jarvis_voice import walkthrough
 
-                    walkthrough.cut_in(self._screen)
+                    walkthrough.cut_in(hands_on_screen)
                 except Exception as exc:
-                    logger.debug(f"brain: walkthrough cut-in — {exc}")
-            self._screen.stop()
+                    logger.debug(f"brain: cut-in note for the walkthrough failed — {exc}")
+            hands_on_screen.stop()
         self._interrupted = True
-        self._drop_until = time.monotonic() + _this.DROP_FAILSAFE_SECS
+        self._drop_until = _this.DROP_FAILSAFE_SECS + time.monotonic()
         await self._close_reply()
         try:
-            await asyncio.wait_for(client.interrupt(), _this.INTERRUPT_WAIT_SECS)
-        except Exception as exc:  # a CLI that will not answer is the watchdog's problem
-            logger.warning(f"brain: the CLI did not confirm the stop — {type(exc).__name__}: {exc}")
+            await asyncio.wait_for(cli.interrupt(), timeout=_this.INTERRUPT_WAIT_SECS)
+        except Exception as exc:  # if the CLI never answers, the watchdog deals with it
+            logger.warning(f"brain: stop not confirmed by the CLI ({type(exc).__name__}: {exc})")
 
     # ── Timers ───────────────────────────────────────────────────────────────
 
@@ -1177,7 +1117,13 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
         if not said:
             return
         self._last_hold = time.monotonic()
+        # Heard by them, so it counts as having spoken first; but it is not the brain's own reply
+        # (no promise check, no fallback block, nothing for the lean notebook).
+        spoken_before, kept_before = self._turn_spoken, len(self._lean_reply)
         await self._voice(said)
+        self._turn_spoken = spoken_before
+        del self._lean_reply[kept_before:]
+        self._engine_spoke = True
         await self._close_reply()
 
     def _arm_turn_watch(self) -> None:
@@ -1206,7 +1152,7 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
                 silent = now - max(self._last_said, now - silent - _this.TURN_TICK_SECS)
                 lifeless = now - self._last_life
                 if (silent >= _this.PROGRESS_SECS and self._progress_said < _this.PROGRESS_MAX
-                        and self._spoke and not self._user_speaking):
+                        and not self._user_speaking and not self._awaiting):
                     self._progress_said += 1
                     self._last_said = now
                     await self._engine_line("progress")
@@ -1328,9 +1274,7 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
             if self._closed:
                 await self._disconnect(new)
                 return
-            self._client = new
-            self._lost = ""
-            self._reader = asyncio.create_task(self._read(new), name="jarvis-agent-reader")
+            self._attach(new)
         finally:
             self._ready.set()
 
@@ -1401,9 +1345,7 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
                 await self._disconnect(client)
                 return True
             if client is not None:
-                self._client = client
-                self._lost = ""
-                self._reader = asyncio.create_task(self._read(client), name="jarvis-agent-reader")
+                self._attach(client)
         finally:
             self._ready.set()
             if reader is not None and reader is not asyncio.current_task():
@@ -1486,13 +1428,19 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
         plan = self._config.lean
         if plan is None or self._rotating is not None:
             return
-        overflow = bool(getattr(message, "is_error", False)) and lean.context_from_error(_error_text(message)) is not None
-        if self._ctx_used <= plan.rotate_at and not overflow:
+        if self._ctx_used <= plan.rotate_at and not self._lean_shrink:
             return
         if self._jobs or self.reminder_soon:
             return
+        self._lean_shrink = False
         self._ready.clear()
         self._rotating = asyncio.get_running_loop().create_task(self._lean_rotate(), name="jarvis-agent-lean-rotate")
+
+    def _lean_learn(self, detail: str) -> None:
+        """A lean turn failed: when the server named its real window, remember it and rotate."""
+        base = ollama_base(self._config.env)
+        if base and lean.learn_from_error(base, self._config.model, detail) is not None:
+            self._lean_shrink = True
 
     async def _lean_rotate(self) -> None:
         plan = self._config.lean
@@ -1514,9 +1462,7 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
             if self._closed:
                 await self._disconnect(client)
                 return
-            self._client = client
-            self._lost = ""
-            self._reader = asyncio.create_task(self._read(client), name="jarvis-agent-reader")
+            self._attach(client)
             logger.info("brain: lean — a fresh notebook with the latest lines")
         finally:
             self._rotating = None
@@ -1579,9 +1525,7 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
         self._settled = self._settled or not failed
         if failed and not synthetic and not self._error_told:
             if self._config.lean is not None:
-                base = ollama_base(self._config.env)
-                if base:
-                    lean.learn_from_error(base, self._config.model, text)
+                self._lean_learn(text)
             if self._resume_lost(text) and await self._start_fresh(text):
                 return
             if not aborted and await self._reread_once(text):
@@ -1613,11 +1557,14 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
                 self._screen.turn_ended(aborted)
             except Exception as exc:
                 logger.debug(f"brain: screen turn end — {exc}")
+        if self._awaiting:
+            await self._floor_decided("quiet", "other")  # the turn closed with no verdict: the moment is over
         self._clear_turn()
-        if failed and not self._error_told:
+        if failed and not aborted and not self._error_told:
             self._error_told = True
-            await self._emit("error", {"detail": text or "agent_failed", "kind": run_kind(getattr(message, "subtype", ""))})
-        if self._ctx_used or self._summarized:
+            await self._emit("error", self._result_error(message, text))
+        ring_spun, self._compacting = self._compacting, False
+        if self._ctx_used or self._summarized or ring_spun:
             await self._tell_context()
         was_working, self._working = self._working, False
         status = "stopped" if aborted else "failed" if failed else "completed"
@@ -1628,6 +1575,14 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
                                           "cost_usd": getattr(message, "total_cost_usd", None)})
         self._interrupted = False
         self._cue_turn = False
+
+    @staticmethod
+    def _result_error(message: Any, text: str) -> dict[str, Any]:
+        status = getattr(message, "api_error_status", None)
+        detail = text or "agent_failed"
+        if status is not None:
+            detail = f"{detail} (status {status})"
+        return {"detail": detail, "subtype": str(getattr(message, "subtype", "") or "")}
 
     def _observe(self, message: Any, failed: bool) -> None:
         label = self._brain_label()
@@ -1718,6 +1673,8 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
         self._awaiting = False
         self._held = None
         self._held_prefetch = None
+        self._stop_after_compact = False
+        self._may_continue = False
         self._gate = "open"
         self._gate_buf = ""
         if self._undo is not None:
@@ -1762,6 +1719,9 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
             return False, _refused(verdict.reason)
         handed = self._speak_first(name, args)
         if handed:
+            if not self._hold_said:
+                self._hold_said = True  # the engine says a short line itself, once
+                await self._engine_line("hold")
             return False, handed
         allowed, message = await self._own_permission(name, args)
         if not allowed:
@@ -1787,18 +1747,16 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
 
     def _speak_first(self, name: str, args: dict[str, Any]) -> str:
         """Voice: nothing said yet this turn and a slow tool: hand the call back once."""
-        if not self._config.voice or self._spoke or self._quick_tool(name, args):
-            return ""
-        if self._speak_first_seq is not None and self._speak_first_seq != self._message_seq:
+        if self._speak_first_seq is not None:
+            # After a hand-back: its own words in the same message, or its next message, let the
+            # call run; until then every call of that message goes back too.
+            if self._speak_first_seq != self._message_seq or self._spoke:
+                self._handed_back = []
+                return ""
+        elif not self._config.voice or self._spoke or self._engine_spoke or self._quick_tool(name, args):
             return ""
         self._speak_first_seq = self._message_seq
         self._handed_back.append((name, dict(args)))
-        if not self._hold_said:
-            self._hold_said = True
-            try:
-                asyncio.get_running_loop().create_task(self._engine_line("hold"))
-            except RuntimeError:
-                pass
         return SPEAK_FIRST
 
     async def _own_permission(self, name: str, args: dict[str, Any]) -> tuple[bool, str]:
@@ -1881,8 +1839,9 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
             ok, reason = skill_perms.allowed(name, perms, in_memory=in_memory)
             if not ok:
                 try:
-                    _this.audit("tool_denied", tool=name, reason=reason, skill=skill)
-                except Exception:
+                    _this.audit("tool_denied", tool=name, reason=reason, skill=skill,
+                                command=args.get("command"), path=_call_field(args, "file_path", "path", "notebook_path"))
+                except Exception:  # the log never changes the decision
                     pass
                 return skill_perms.denial(skill, perms, reason)
         return ""

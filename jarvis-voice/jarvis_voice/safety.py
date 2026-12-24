@@ -747,7 +747,8 @@ def _clean_path(token: str, bash: bool) -> str:
     if not text:
         return ""
     if IS_WINDOWS:
-        drive = _DRIVE_FORM.match(text)
+        # A Bash path may reach here with its slashes already flipped (the `.slashed` views).
+        drive = _DRIVE_FORM.match(text.replace("\\", "/") if bash else text)
         if drive and (bash or drive.group(2) or text.lower().startswith(("/mnt/", "/cygdrive/"))):
             text = drive.group(1) + ":" + (drive.group(2) or "\\")
         if re.match(r"^[A-Za-z]:", text):
@@ -1281,16 +1282,38 @@ def _segment_paths(segment: str, here: str, bash: bool, skip_first: bool = True)
     return paths
 
 
-def _listed(segment: str, here: str, bash: bool, core: _Core) -> list[str]:
-    """Paths an earlier pipeline piece lists (a filtered listing counts only by a core-naming wildcard)."""
+# A pipeline piece that only narrows what the piece before it listed (`Where-Object Name -like "Win*"`).
+_PURE_FILTER = re.compile(r"^(?:where-object|where|\?)(?=[\s{]|$)")
+# Wildcards a filter keeps by name: `-Filter X`, `-Include X`, `-like X` (not -Exclude / -notlike).
+_KEPT_NAME = re.compile(r"\s-(?:filter|include|[ic]?like)\s+(?:'([^']*)'|\"([^\"]*)\"|([^\s|;{}()]+))")
+
+
+def _kept_names(segment: str) -> list[str]:
+    return [next(g for g in m.groups() if g is not None).strip().lower() for m in _KEPT_NAME.finditer(segment)]
+
+
+def _listed(segment: str, here: str, bash: bool, core: _Core, before: list[str] | None = None) -> list[str]:
+    """Paths a pipeline piece hands on to the next one.
+
+    A filtered listing counts only where its wildcard can name a core folder: either the path
+    itself is a wildcard (`C:\\Win*`), or the folder listed joined with a kept name
+    (`Get-ChildItem C:\\ | Where-Object Name -like "Win*"`) is one.
+    """
     words = _words(segment)
-    paths = _segment_paths(segment, here, bash)
-    if not paths and words and _LISTING_VERB.match(words[0].lower()) and here:
-        paths = [here]
-    if _LISTING_FILTER.search(segment):
-        named = [folder for folder in core.holders]
-        return [p for p in paths if _WILD.search(p) and any(_wild_regex(p).match(f) for f in named)]
-    return paths
+    head = words[0].lower() if words else ""
+    if _PURE_FILTER.match(head):
+        paths = list(before or [])
+    else:
+        paths = _segment_paths(segment, here, bash)
+        if not paths and head and _LISTING_VERB.match(head) and here:
+            paths = [here]
+    if not _LISTING_FILTER.search(segment):
+        return paths
+    candidates = [p for p in paths if _WILD.search(p)]
+    for name in _kept_names(segment):
+        if name and "\\" not in name and "/" not in name:
+            candidates += [p.rstrip("\\") + "\\" + name for p in paths if not _WILD.search(p)]
+    return [c for c in candidates if _WILD.search(c) and any(_wild_regex(c).match(f) for f in core.holders)]
 
 
 def _delete_targets(segment: str, here: str, bash: bool, listed: list[str]) -> list[str] | None:
@@ -1326,7 +1349,7 @@ def _deletes_core(views: _Views, cwd: str, core: _Core) -> bool:
                 targets = _delete_targets(piece, here, views.bash, listed)
                 if targets is not None and any(core.deletes(t) for t in targets):
                     return True
-                listed = _listed(piece, here, views.bash, core)
+                listed = _listed(piece, here, views.bash, core, listed)
     return False
 
 
@@ -1492,7 +1515,7 @@ def _shell_writes(views: _Views, cwd: str, memory_dir: str, core: _Core) -> str:
                         bare_word = re.sub(r"^(?:\.[\\/])+", "", word)
                         if bare_word.lower().startswith(".claude"):
                             touched.append(_norm(ntpath.join(home, bare_word)))
-                listed = _listed(piece, here, views.bash, core)
+                listed = _listed(piece, here, views.bash, core, listed)
                 if any(_claude_place(t) and not (memory and _inside(t, memory)) for t in touched):
                     claude = True
     return CLAUDE_CONFIG_WHY if claude else ""
@@ -2203,8 +2226,8 @@ _FOLDER_DELETE = re.compile(
     r"|\bshutil\.rmtree\b|\brimraf\b|\b(?:rmsync|rmdirsync|promises\.rm|fs\.rm)\s*\([^)]*recursive\s*:\s*true"
 )
 _MANY_DELETE = re.compile(
-    r"(?:\bforeach-object\b|\bforeach\s*\(|\bfor\s*\(|\bwhile\b|%\s*\{)[^\n]*?(?:\b(?:remove-item|ri|del|erase|rd|rmdir|rm)\b|\.delete\()"
-    r"|\|[^\n;]*?(?:\b(?:remove-item|ri|del|erase|rd|rmdir|rm)\b|\.delete\()"
+    r"(?:\bforeach-object\b|\bforeach\s*\(|\bfor\s*\(|\bwhile\b|%\s*\{)[^\n]*?(?:\b(?:remove-item|ri|del|erase|rd|rmdir|rm)\b|(?:\.|::)delete\s*\()"
+    r"|\|[^\n;]*?(?:\b(?:remove-item|ri|del|erase|rd|rmdir|rm)\b|(?:\.|::)delete\s*\()"
     r"|\bfind\b[^\n;]*\s(?:-delete\b|-exec\s+(?:rm|shred|unlink)\b)"
 )
 _EMPTY_FILE = re.compile(

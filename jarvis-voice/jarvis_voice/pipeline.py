@@ -109,6 +109,7 @@ _FRAME_SECS = 0.02
 
 
 def _agent_mod() -> Any:
+    """agent.py, imported late: it is heavy, and it imports this module's neighbours."""
     from jarvis_voice import agent
 
     return agent
@@ -131,6 +132,8 @@ def brain_env(settings: config.Settings, brain: config.Brain) -> dict[str, str]:
 
 
 def agent_env(settings: config.Settings, home: str) -> dict[str, str]:
+    """The full environment of the session's Claude Code process: the shared base variables plus
+    the route to the main brain, or to the Jarvis Cloud gateway when the user signed in to it."""
     builders = _agent_mod()
     if not settings.is_cloud:
         reach = brain_env(settings, settings.brain)
@@ -143,7 +146,8 @@ def agent_env(settings: config.Settings, home: str) -> dict[str, str]:
 
 
 def agent_ladder(settings: config.Settings, home: str) -> list[brain_ladder.Rung]:
-    """Every configured brain, main first, ready for the CLI. Empty on Jarvis Cloud or with no spare."""
+    """Every brain the user configured, main first then the spares in order, each with its own
+    environment, ready for brain_ladder. An empty list on Jarvis Cloud or when there is no spare."""
     spares = list(getattr(settings, "fallback", None) or [])
     if not spares or settings.is_cloud:
         return []
@@ -167,6 +171,7 @@ def agent_ladder(settings: config.Settings, home: str) -> list[brain_ladder.Rung
 
 
 def parent_pid() -> int:
+    """Process id of the desktop app, handed down in an environment variable; 0 when absent or bad."""
     raw = os.environ.get("JARVIS_VOICE_PARENT_PID", "").strip()
     try:
         return int(raw)
@@ -202,6 +207,7 @@ def build_screen(settings: config.Settings) -> object:
 
 
 def _images(settings: config.Settings) -> Any:
+    """Picture-tool settings for the brain. A failure here only switches the picture tools off."""
     from jarvis_voice import images
 
     try:
@@ -215,6 +221,8 @@ def _images(settings: config.Settings) -> Any:
 
 
 def _builtin_tools(settings: config.Settings) -> list[str]:
+    """Claude Code's own tools for this brain. A local model gets a short safe subset; the
+    scheduling tools are always added so reminders keep working."""
     names = list(settings.agent_limits.tools)
     if settings.brain.provider == "ollama":
         names = [name for name in names if name in LOCAL_BUILTIN_TOOLS]
@@ -239,6 +247,9 @@ def _lean_plans(settings: config.Settings, ladder: list, full_prompt: str, tools
 
 def build_agent_llm(settings: config.Settings, channel: app_bridge.AppChannel,
                     bridge: Optional[app_bridge.ToolBridge]) -> LLMService:
+    """Assemble the agent brain for a voice session: pick the brain that is ready, build its prompt
+    once, apply lean mode for small brains, collect every AgentConfig field and wrap it all in the
+    Pipecat service. A missing agent package becomes a ConfigError the app can show."""
     try:
         from jarvis_voice.agent import AgentConfig, saved_session
         from jarvis_voice.agent_service import ClaudeAgentLLMService
@@ -362,6 +373,7 @@ def _talk_service(module: str, name: str) -> Any:
 
 
 def _anthropic_talk(settings: config.Settings, prompt: str) -> tuple[Any, Any]:
+    """Service class and settings for Claude as a talk-only brain, with its thinking budget."""
     cls = _talk_service("anthropic", "AnthropicLLMService")
     model, level, caps = settings.brain.model, settings.brain.thinking, settings.limits
     budget = config.claude_thinking(model, level)
@@ -372,6 +384,7 @@ def _anthropic_talk(settings: config.Settings, prompt: str) -> tuple[Any, Any]:
 
 
 def _gemini_talk(settings: config.Settings, prompt: str) -> tuple[Any, Any]:
+    """Service class and settings for Gemini as a talk-only brain."""
     cls = _talk_service("google", "GoogleLLMService")
     model = settings.brain.model
     budget = config.gemini_thinking(model, settings.brain.thinking)
@@ -380,6 +393,7 @@ def _gemini_talk(settings: config.Settings, prompt: str) -> tuple[Any, Any]:
 
 
 def _openrouter_talk(settings: config.Settings, prompt: str) -> tuple[Any, Any]:
+    """Service class and settings for an OpenRouter model, with its reasoning switch."""
     cls = _talk_service("openrouter", "OpenRouterLLMService")
     how = config.openrouter_reasoning(settings.brain.thinking)
     return cls, cls.Settings(extra={"extra_body": {"reasoning": how}}, system_instruction=prompt,
@@ -387,6 +401,7 @@ def _openrouter_talk(settings: config.Settings, prompt: str) -> tuple[Any, Any]:
 
 
 def _groq_talk(settings: config.Settings, prompt: str) -> tuple[Any, Any]:
+    """Service class and settings for Groq, the default for any other provider."""
     cls = _talk_service("groq", "GroqLLMService")
     effort = config.groq_reasoning(settings.brain.model, settings.brain.thinking)
     extras = {} if effort is None else {"reasoning_effort": effort}
@@ -426,6 +441,8 @@ def build_llm(settings: config.Settings, channel: Optional[app_bridge.AppChannel
 
 
 def build_stt(settings: config.Settings) -> ears.SeamlessGeminiSTTService:
+    """Streaming speech to text through Gemini, behind the noise gate; on Jarvis Cloud the gateway
+    holds the key, otherwise the user's own key and the spare key pool are used."""
     heard = settings.ears
     door = ears.GateSettings(
         preroll_secs=heard.gate_preroll_secs, hangover_secs=heard.gate_hangover_secs, start_secs=heard.gate_start_secs,
@@ -446,6 +463,7 @@ def build_stt(settings: config.Settings) -> ears.SeamlessGeminiSTTService:
 
 def build_clip_stt(settings: config.Settings, *, turn_listener: object = None,
                    notify: Optional[Callable[[dict], Awaitable[object]]] = None) -> clip_ears.ClipSTTService:
+    """Clip ears: each finished turn is sent as one recording and transcribed in one go."""
     heard = settings.ears
     limit = heard.clip_timeout_secs
     if settings.is_cloud:
@@ -458,11 +476,14 @@ def build_clip_stt(settings: config.Settings, *, turn_listener: object = None,
 
 
 def ptt_stop_strategy(user_params: Any) -> Any:
+    """The push-to-talk stop strategy in these turn rules, if there is one."""
     found = getattr(getattr(user_params, "user_turn_strategies", None), "stop", None) or []
     return next((item for item in found if isinstance(item, PushToTalkStopStrategy)), None)
 
 
 def build_speaker(settings: config.Settings, notify: Optional[Callable[[dict], Awaitable[object]]] = None) -> object:
+    """The voice that turns text into audio: the cloud voice, the plain live voice, or the
+    expressive voice that falls back to the live one."""
     who = settings.voice_name
     if settings.is_cloud:
         return jarvis_cloud.CloudSpeech(voice=who, token=settings.cloud.token, url=settings.cloud.url)
@@ -492,6 +513,7 @@ def _mouth_options(settings: config.Settings) -> dict:
 
 
 def build_tts(settings: config.Settings, notify: Optional[Callable[[dict], Awaitable[object]]] = None) -> tts_gemini.GeminiDirectedTTSService:
+    """The Pipecat text-to-speech stage around the chosen speaker."""
     voice_choice = google_tts.GeminiTTSService.Settings(voice=settings.voice_name, model=settings.voice_model)
     return tts_gemini.GeminiDirectedTTSService(speaker=build_speaker(settings, notify), settings=voice_choice,
                                                style=settings.voice.style, **_mouth_options(settings))
@@ -507,24 +529,29 @@ def choose_speech(settings: config.Settings) -> str:
 
 
 def preload_offline(language: str) -> None:
+    """Load the offline speech models for a language ahead of time."""
     from jarvis_voice import offline_voice
 
     offline_voice.preload(language)
 
 
 def build_offline_stt(settings: config.Settings) -> Any:
+    """Speech to text that never leaves the PC."""
     from jarvis_voice import offline_voice
 
     return offline_voice.OfflineSTTService(language=settings.language)
 
 
 def build_offline_tts(settings: config.Settings) -> Any:
+    """Text to speech that never leaves the PC, with the same chunking as the cloud voice."""
     from jarvis_voice import offline_voice
 
     return offline_voice.OfflineTTSService(**_mouth_options(settings))
 
 
 def build_user_params(settings: config.Settings) -> llm_response_universal.LLMUserAggregatorParams:
+    """How a user turn starts and ends: the push-to-talk key, or voice activity plus a turn
+    detector (smart turn or a plain speech timeout), and what to do with an empty turn."""
     rules = settings.turn
     detector = SileroVADAnalyzer(params=VADParams(
         stop_secs=rules.vad_stop_secs, start_secs=rules.vad_start_secs, confidence=rules.vad_confidence,
@@ -578,6 +605,7 @@ class SessionState:
     ended: bool = False
 
     def public(self) -> dict:
+        """Numbers about this session for the app's status page; never what was said."""
         view = {"id": self.id, "turns": self.turns, "seconds": round(time.time() - self.started_at)}
         view["last_latency_ms"] = self.last_latency_ms
         view["last_error"] = self.last_error
@@ -597,6 +625,7 @@ def config_received() -> None:
 
 
 def active_sessions() -> list[SessionState]:
+    """Sessions that are being built or are running, oldest first."""
     return list(_sessions.values())
 
 
@@ -655,6 +684,7 @@ def memory_note(text: str) -> bool:
 
 
 async def set_interpreter(on: bool) -> dict:
+    """Switch the interpreter (live translation) of the first session that has one on or off."""
     with_gate = [session for session in active_sessions() if getattr(session, "interpreter", None) is not None]
     if not with_gate:
         return {"ok": False, "on": False, "code": "no_session"} if on else {"ok": True, "on": False}
@@ -681,6 +711,7 @@ async def awareness_cue(text: str) -> bool:
 
 
 def _even(blob: bytes) -> bytes:
+    """Drop a trailing odd byte so 16-bit samples stay whole."""
     return blob[: len(blob) & ~1]
 
 
@@ -716,6 +747,7 @@ async def manual_turn(state: str, audio: bytes = b"", sample_rate: int = AUDIO_I
 
 
 async def _drop_connection(connection: Any) -> None:
+    """Close a WebRTC connection, ignoring errors from one that is already gone."""
     if connection is None:
         return
     try:
@@ -746,6 +778,7 @@ class _StartTimeline(base_observer.BaseObserver):
         self._done = False
 
     async def on_push_frame(self, data: Any) -> None:
+        """Watch frames until the first sign that the assistant started talking."""
         if self._done or not isinstance(getattr(data, "frame", None), BotStartedSpeakingFrame):
             return
         self._done = True
@@ -798,6 +831,7 @@ def _prepare_off_loop(settings: config.Settings) -> tuple[Any, str]:
 
 
 async def _refuse(connection: Any, why: str) -> None:
+    """Log why a session cannot start and hang up the connection."""
     logger.error(f"Voice session could not start: {why}")
     await _drop_connection(connection)
 
@@ -816,6 +850,8 @@ async def run_session(connection: Any) -> None:
         await _refuse(connection, "no key for " + ", ".join(lacking))   # names only, never values
         return
 
+    # From here on the session is visible to the HTTP helpers above (stop, compact, interpreter),
+    # and the `finally` below is the one place that tears it down again.
     state = SessionState(id=next(_numbers), settings=settings, connection=connection, config_mono=_config_at)
     _sessions[state.id] = state
     bridge: Any = None
@@ -832,6 +868,8 @@ async def run_session(connection: Any) -> None:
         if state.ended:
             return  # a newer offer arrived while this one was being prepared
 
+        # Ears and mouth: on-device models when speech must stay offline, otherwise Gemini; with clip
+        # ears each finished turn is transcribed as one recording instead of a live stream.
         state.llm = llm = build_llm(settings, channel, bridge)
         if way == "offline":
             ears_part, mouth_part = build_offline_stt(settings), build_offline_tts(settings)
@@ -876,6 +914,7 @@ async def run_session(connection: Any) -> None:
         state.worker = worker
 
         async def timed_parts(_source: Any, breakdown: Any) -> None:
+            """Per-stage timings of one turn, logged and sent to the app."""
             row = speed.record(breakdown)
             if not row:
                 return
@@ -883,16 +922,19 @@ async def run_session(connection: Any) -> None:
             await channel.send({"type": "jarvis-speed", **row})
 
         async def timed_turn(_source: Any, seconds: float) -> None:
+            """The user-to-assistant delay of one turn."""
             state.turns += 1
             state.last_latency_ms = int(round(seconds * 1000))
             await channel.send({"type": "jarvis-latency", "ms": state.last_latency_ms})
 
         async def broke(_source: Any, frame: Any) -> None:
+            """A pipeline error, described for the user and kept for the status page."""
             told = errors.describe(frame, settings)
             state.last_error = dict(told, at=int(time.time()))
             await channel.send(told)
 
         async def went_quiet(_source: Any) -> None:
+            """Long silence ends the call, unless background work or a reminder still needs the line."""
             mind = getattr(llm, "brain", None)
             if mind is not None and (getattr(mind, "jobs", None) or getattr(mind, "reminder_soon", False)):
                 logger.info(f"Session {state.id}: silence, but a job or a reminder is still due; the line stays open")
@@ -901,6 +943,7 @@ async def run_session(connection: Any) -> None:
             await worker.cancel(reason="idle timeout")
 
         async def app_joined(_source: Any, _client: Any) -> None:
+            """The app connected: start the brain and, when wanted, let it greet the user first."""
             if state.connected_at is None:
                 state.connected_at = time.monotonic()
             begin = getattr(llm, "start_brain", None)
@@ -913,8 +956,11 @@ async def run_session(connection: Any) -> None:
             await worker.queue_frames([LLMRunFrame()])
 
         async def app_left(_source: Any, _client: Any) -> None:
+            """The app hung up: stop the pipeline."""
             await worker.cancel()
 
+        # Pipecat calls these back by event name. Latency numbers feed the status page and the
+        # speed panel; errors become a message the app can show; idle and hang-up end the worker.
         for source, event, handler in (
             (latency, "on_latency_breakdown", timed_parts),
             (latency, "on_latency_measured", timed_turn),

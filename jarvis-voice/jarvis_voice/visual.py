@@ -370,7 +370,8 @@ class _Deltas:
             return
         if not outcome.wrote:
             outcome.wrote = True
-            outcome.first_ms = int(1000 * (time.monotonic() - self._t0))
+            if self.from_stream:  # a whole message at once has no "first text" moment (stays 0)
+                outcome.first_ms = int(1000 * (time.monotonic() - self._t0))
         self._buffer.append(text)
         if time.monotonic() - self._last_send >= DELTA_FLUSH_SECS:
             self.send()
@@ -517,7 +518,8 @@ class _Job:
         req, result = self.request, self.outcome
         if self.entry.stopped:
             result.mark_stopped()
-        _runs.pop(req.run, None)
+        if _runs.get(req.run) is self.entry:
+            del _runs[req.run]
         bg_gate.job_ended(PURPOSE, req.run)
         ok = result.status == "done"
         if self.local is not None:
@@ -590,6 +592,8 @@ async def stop(run_id: Any) -> bool:
     if entry is None:
         return False
     entry.stopped = True
+    # A stopped visual is no longer listed, even while its driver is still winding down.
+    del _runs[name]
     if entry.client is not None:
         try:
             await asyncio.wait_for(entry.client.interrupt(), _INTERRUPT_LIMIT)

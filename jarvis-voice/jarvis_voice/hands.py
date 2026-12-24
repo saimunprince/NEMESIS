@@ -204,7 +204,7 @@ _KEY_NAMES = """
 91 scroll_lock | A0 shift_l | A1 shift_r | A2 control_l ctrl_l | A3 control_r ctrl_r | A4 alt_l | A5 alt_r
 AD volumemute mute | AE volumedown volume_down | AF volumeup volume_up | B0 nexttrack | B1 prevtrack
 B3 playpause play_pause | BA semicolon ; | BB plus equal + = | BC comma , | BD minus - | BE period .
-BF slash / | C0 grave ` | DB bracketleft [ | DC backslash \\ | DD bracketright ]
+BF slash / | C0 grave ` | DB bracketleft [ | DC backslash \\ | DD bracketright ] | DE apostrophe '
 """
 
 

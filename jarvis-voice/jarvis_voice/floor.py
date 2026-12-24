@@ -1,18 +1,15 @@
 """Written from docs/cleanroom/engine-b.md (clean-room, 24 Dec 2026).
 
-Turn-taking sense for a microphone that stays open. Every voice in the room reaches the brain, and
-the brain (not this file) decides whether a line was meant for Jarvis. This file supplies three
-pieces of that:
+The microphone never closes, so the brain hears the whole room and must judge for itself whether
+a line was addressed to it. This module gives that judgement its inputs and reads its output:
 
-* a short `[moment: ...]` note glued to each heard line: wall clock, time since Jarvis last talked,
-  recent side talk, and a handful of PC facts;
-* the verdict at the head of each reply. `<for-me>` means talk, `<quiet:why>` means hold back. Stray
-  copies of the tag never reach the speaker, nor does a tag that is still half written;
-* `Floor.due()`, which says when a pause is the moment to call the user one more time, or to pick up
-  a line that someone else's talk drowned.
+- `Floor.heard()` builds the bracketed moment note that rides along with every heard line (clock,
+  how long since the assistant talked, recent talk aimed elsewhere, a few PC facts);
+- `open_reply()` / `settle_reply()` read the `<for-me>` or `<quiet:why>` tag a reply opens with,
+  and `SpeakTagScrubber` keeps tag debris away from the speaker;
+- `Floor.due()` spots a silence worth breaking (an unanswered question, a line drowned out).
 
-The PC facts are cheap local reads (front window, other microphone users, a display kept on by a
-video, a locked session). This module writes nothing and never touches a camera or the network.
+PC facts come from quick local, read-only probes. Nothing here writes, films or goes online.
 """
 
 from __future__ import annotations
@@ -25,122 +22,118 @@ import subprocess
 import threading
 import time
 from dataclasses import dataclass, field
-from typing import Any, Callable, Iterable, Iterator, Optional
+from typing import Any, Optional
 
 from jarvis_voice import desk, hostos
 
-Runner = Callable[[list], Optional[str]]
-ParentLookup = Callable[[int], int]
-Clock = Callable[[], float]
-MaybeSignals = Optional["Signals"]
 
-# ════════════════════════════════════════════════════════════════════════════
-# The verdict at the start of a reply
-# ════════════════════════════════════════════════════════════════════════════
+# --------------------------------------------------------------------- reply tags
 
-QUIET_TAG = "<quiet"
+TAG_LIMIT = 32  # an unclosed "<..." longer than this is no tag
 SPEAK_TAG = "<for-me>"
+QUIET_TAG = "<quiet"
+# reasons a quiet tag may give, checked in this order
 WHYS = ("aside", "self", "media", "wait", "rest")
-TAG_LIMIT = 32          # characters a tag may take before we stop waiting for its ">"
 
-_HUSH = re.compile(r"^<\s*quiet\b([^>]*)>", re.IGNORECASE)
-_TALK = re.compile(r"^<\s*for[\s_-]*me\s*/?\s*>", re.IGNORECASE)
-_TALK_ANYWHERE = re.compile(r"[<\[]\s*/?\s*for[\s_-]*me\s*/?\s*[>\]]", re.IGNORECASE)
-
-_WAIT = ("wait", "", "")
+_QUIET_HEAD = re.compile(r"^<\s*quiet\b([^>]*)>", re.IGNORECASE)
+_SPEAK_HEAD = re.compile(r"^<\s*for[\s_-]*me\s*/?\s*>", re.IGNORECASE)
+_SPEAK_ANY = re.compile(r"[<\[]\s*/?\s*for[\s_-]*me\s*/?\s*[>\]]", re.IGNORECASE)
+_UNDECIDED = ("wait", "", "")
 
 
-def _why_from(text: str) -> str:
-    lowered = text.lower()
-    return next((word for word in WHYS if word in lowered), "other")
+def _reason(blob):
+    low = blob.lower()
+    for word in WHYS:
+        if word in low:
+            return word
+    return "other"
 
 
-def open_reply(start: str) -> tuple[str, str, str]:
-    """Judge the opening of a reply. Gives (state, why, speakable text); state is wait/speak/quiet."""
-    body = start.lstrip()
-    if body == "":
-        return _WAIT
-    if body[0] != "<":
-        return ("speak", "", start)
-    end = body.find(">")
-    if end == -1:
-        # No closing bracket yet: keep waiting while it could still be a short tag.
-        if len(body) < TAG_LIMIT:
-            return _WAIT
-        if body.lower().startswith(QUIET_TAG):
-            return ("quiet", _why_from(body), "")
-        return ("speak", "", start)
-    first_tag = body[: end + 1]
-    hushed = _HUSH.match(first_tag)
-    if hushed is not None:
-        return ("quiet", _why_from(hushed.group(1)), "")
-    if _TALK.match(first_tag) is not None:
-        return ("speak", "", body[end + 1:].lstrip())
-    return ("speak", "", start)
+def open_reply(start):
+    """(state, why, text to speak) for the start of a reply; state is "wait", "speak" or "quiet"."""
+    head = start.lstrip()
+    if not head:
+        return _UNDECIDED
+    if not head.startswith("<"):
+        return "speak", "", start
+    close = head.find(">")
+    if close < 0:
+        if len(head) < TAG_LIMIT:
+            return _UNDECIDED
+        return ("quiet", _reason(head), "") if head.lower().startswith(QUIET_TAG) else ("speak", "", start)
+    tag = head[: close + 1]
+    quiet = _QUIET_HEAD.match(tag)
+    if quiet:
+        return "quiet", _reason(quiet.group(1)), ""
+    if _SPEAK_HEAD.match(tag):
+        return "speak", "", head[close + 1:].lstrip()
+    return "speak", "", start
 
 
-def settle_reply(start: str, *, at_end: bool) -> tuple[str, str, str]:
-    """Force a verdict when the reply stopped (message over, or a tool call) while still undecided."""
-    judged = open_reply(start)
-    if judged[0] != "wait":
-        return judged
-    body = start.lstrip()
-    if body == "":
+def settle_reply(start, *, at_end):
+    """A reply can stop before its tag is complete: the message ends, or the brain jumps straight
+    to a tool. There is no more text to wait for then, so this always gives a final verdict."""
+    verdict = open_reply(start)
+    if verdict[0] != "wait":
+        return verdict
+    head = start.lstrip()
+    if not head:
         return ("quiet", "other", "") if at_end else ("speak", "", "")
-    if body[:2].lower() == "<q":
-        return ("quiet", _why_from(body), "")
-    return ("speak", "", "")    # a half tag is dropped, never read aloud
+    if head[:2].lower() == "<q":
+        return "quiet", _reason(head), ""
+    return "speak", "", ""  # an unfinished tag is thrown away, not spoken
 
 
 class SpeakTagScrubber:
-    """Strips leftover `<for-me>` tags (any spelling) out of streamed text; a tag split across two
-    pieces is held back until it can be judged."""
+    """Removes `<for-me>` leftovers from streamed text, holding a possible half tag for the next piece."""
 
-    def __init__(self) -> None:
-        self._carry = ""
+    def __init__(self):
+        self._held = ""
 
     @staticmethod
-    def _maybe_tag(piece: str) -> bool:
-        return "<forme".startswith(re.sub(r"[\s_\-/]", "", piece).lower())
+    def _could_grow_into_tag(tail):
+        squashed = re.sub(r"[\s_\-/]", "", tail).lower()
+        return "<forme".startswith(squashed)
 
-    def feed(self, text: str) -> str:
-        cleaned = _TALK_ANYWHERE.sub("", self._carry + text)
-        self._carry = ""
-        open_at = cleaned.rfind("<")
-        if open_at == -1:
-            return cleaned
-        tail = cleaned[open_at:]
-        if ">" in tail or len(tail) >= TAG_LIMIT or not self._maybe_tag(tail):
-            return cleaned
-        self._carry = tail
-        return cleaned[:open_at]
+    def feed(self, text):
+        """Clean one streamed piece. What comes back is safe to speak now; a trailing fragment
+        that might still become a tag is kept back and joined to the next piece."""
+        joined = _SPEAK_ANY.sub("", self._held + text)
+        self._held = ""
+        cut = joined.rfind("<")
+        if cut < 0:
+            return joined
+        tail = joined[cut:]
+        if ">" not in tail and len(tail) < TAG_LIMIT and self._could_grow_into_tag(tail):
+            self._held = tail
+            return joined[:cut]
+        return joined
 
-    def flush(self) -> None:
-        self._carry = ""
+    def flush(self):
+        self._held = ""
 
 
-# ════════════════════════════════════════════════════════════════════════════
-# Settings and PC facts
-# ════════════════════════════════════════════════════════════════════════════
+# --------------------------------------------------------------------- limits, facts
 
 
 @dataclass
 class FloorLimits:
+    """The `[floor]` table of settings.toml. When `enabled` is false the floor never runs."""
+
     enabled: bool = True
     max_nudges: int = 2
-    # seconds of quiet after a question before the first call, then before the second
-    nudge_after_secs: float = 8.0
-    nudge_again_secs: float = 20.0
-    # seconds of quiet before offering to finish a line that side talk drowned
-    resume_after_secs: float = 5.0
-    # no cue this soon after side talk; side talk older than the memory is not mentioned
-    aside_hold_secs: float = 15.0
-    aside_memory_secs: float = 180.0
+    nudge_after_secs: float = 8.0     # quiet after a question before calling them the first time
+    nudge_again_secs: float = 20.0    # ... and before the second call
+    resume_after_secs: float = 5.0    # quiet before offering the end of a drowned line
+    aside_hold_secs: float = 15.0     # no cue this soon after talk aimed elsewhere
+    aside_memory_secs: float = 180.0  # how long such talk is still mentioned
 
 
 @dataclass
 class Signals:
-    own_window: bool = False     # Jarvis's own window is in front (title then left out)
+    """A snapshot of the PC. Any probe that fails simply leaves its fields at these defaults."""
+
+    own_window: bool = False
     app: str = ""
     title: str = ""
     locked: bool = False
@@ -148,202 +141,230 @@ class Signals:
     mic_apps: list = field(default_factory=list)
 
 
-TITLE_LIMIT = 70
-LINE_LIMIT = 160
-LINUX_KEEP_SECS = 5.0
-LINUX_TOOL_SECS = 1.5
 MAX_MIC_APPS = 4
-_APP_NAME_MAX = 40
-_MAX_ANCESTORS = 64
+TITLE_LIMIT = 70
+_NAME_CAP = 40
 
 
-def _shorten(value: Any, limit: int) -> str:
-    """Whitespace squeezed to single spaces; past `limit` the text ends in an ellipsis."""
-    squeezed = " ".join(str(value or "").split())
-    return squeezed if len(squeezed) <= limit else squeezed[: limit - 1].rstrip() + "…"
+def _clip(value, limit):
+    """Squeeze runs of whitespace; text over `limit` keeps its first limit-1 characters and an ellipsis."""
+    text = " ".join(str(value or "").split())
+    if len(text) <= limit:
+        return text
+    return text[: limit - 1].rstrip() + "…"
 
 
-def asks(line: str) -> bool:
-    """True when the closing sentence or two of `line` carry a question mark."""
-    spoken = re.sub(r"\[[^\]]*\]", " ", line or "").strip()
-    if not spoken:
+def asks(line):
+    """Does one of the last two sentences of `line` end in a question?"""
+    words = re.sub(r"\[[^\]]*\]", " ", line or "").strip()
+    if not words:
         return False
-    pieces = [p for p in re.split(r"(?<=[.!?।؟])\s+", spoken) if p.strip()]
-    ending = " ".join(pieces[-2:])
-    return any(mark in ending for mark in ("?", "؟"))
+    sentences = [s for s in re.split(r"(?<=[.!?।؟])\s+", words) if s.strip()]
+    tail = " ".join(sentences[-2:])
+    return "?" in tail or "؟" in tail
 
 
-def _first_unique(names: Iterable[str], skip: str = "") -> list[str]:
-    """Up to MAX_MIC_APPS names, case-insensitively unique, without blanks or `skip`."""
-    kept: dict[str, str] = {}
+def _distinct(names, skip=""):
+    """First few names, compared without case, skipping blanks and the name equal to `skip`."""
+    seen: dict[str, str] = {}
     for name in names:
-        key = name.lower()
-        if name and key != skip and key not in kept:
-            kept[key] = name
-            if len(kept) == MAX_MIC_APPS:
-                break
-    return list(kept.values())
+        if not name:
+            continue
+        low = name.lower()
+        if low == skip or low in seen:
+            continue
+        seen[low] = name
+        if len(seen) >= MAX_MIC_APPS:
+            break
+    return list(seen.values())
 
 
-def _program_name(path: str) -> str:
-    base = hostos.leaf(path)
-    stem, dot, _suffix = base.rpartition(".")
-    return stem if (dot and stem) else base
+def _bare_program(path):
+    """File name of an executable without its extension (chrome.exe gives chrome)."""
+    leaf = hostos.leaf(path)
+    root, dot, _ext = leaf.rpartition(".")
+    return root if dot and root else leaf
 
 
-# ── Linux: read-only desktop tools ──────────────────────────────────────────
-
-
-def run_tool(argv: list[str]) -> Optional[str]:
-    """Stdout of a quick desktop tool when it exits cleanly; None otherwise. Never raises."""
+def _guard(fn, default):
+    """Run one probe; any exception gives `default`, so one broken reading spoils nothing else."""
     try:
-        if not argv or shutil.which(argv[0]) is None:
+        return fn()
+    except Exception:
+        return default
+
+
+# Linux ---------------------------------------------------------------------------
+
+LINUX_TOOL_SECS = 1.5  # a desktop tool slower than this gives no answer
+LINUX_KEEP_SECS = 5.0  # answers reused this long
+_WALK_CAP = 64
+
+
+def run_tool(argv):
+    """Run a short read-only desktop command. The answer is its stdout when it ran and exited with
+    code 0; a missing program, an error or a slow tool all give None. Never raises."""
+    if not argv:
+        return None
+    try:
+        if not shutil.which(argv[0]):
             return None
-        finished = subprocess.run(argv, capture_output=True, text=True, stdin=subprocess.DEVNULL,
-                                  timeout=LINUX_TOOL_SECS)
+        done = subprocess.run(
+            argv, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=LINUX_TOOL_SECS
+        )
     except Exception:
         return None
-    return finished.stdout if finished.returncode == 0 else None
+    if done.returncode:
+        return None
+    return done.stdout
 
 
-def parent_of(pid: int) -> int:
-    """The parent pid as /proc reports it; 0 if it cannot be read."""
+def parent_of(pid):
+    """Read a process's parent id from its stat file under /proc; 0 when that is impossible."""
     try:
-        with open(f"/proc/{int(pid)}/stat", encoding="utf-8", errors="replace") as stat_file:
-            after_name = stat_file.read().rsplit(")", 1)[1]
-        return int(after_name.split()[1])
+        with open(f"/proc/{int(pid)}/stat", encoding="utf-8", errors="replace") as handle:
+            fields = handle.read().rsplit(")", 1)[1].split()
+        return int(fields[1])
     except Exception:
         return 0
 
 
-def is_ours(pid: int, own: set, parent: ParentLookup = parent_of) -> bool:
-    """Walk up from `pid`: True if it, or an ancestor within _MAX_ANCESTORS steps, is in `own`."""
-    step = 0
-    node = pid
-    while step < _MAX_ANCESTORS and isinstance(node, int) and node > 1:
-        if node in own:
+def is_ours(pid, own, parent=parent_of):
+    """Follow parent links from `pid` towards init. Meeting a pid from `own` (the engine, the app)
+    on the way means the process belongs to us. The walk is capped so a loop cannot hang it."""
+    current = pid
+    for _ in range(_WALK_CAP):
+        if not isinstance(current, int) or current <= 1:
+            return False
+        if current in own:
             return True
-        up = parent(node)
-        if up == node:
-            break
-        node = up
-        step += 1
+        above = parent(current)
+        if above == current:
+            return False
+        current = above
     return False
 
 
-def _yes(value: Any) -> bool:
-    return value is True or str(value).strip().lower() in {"true", "1", "yes"}
+def _truthy(value):
+    return value is True or str(value).strip().lower() in ("true", "1", "yes")
 
 
-def _pid_or_zero(value: Any) -> int:
+def _as_pid(value):
     try:
         return int(value)
     except (TypeError, ValueError):
         return 0
 
 
-def _recorder_name(props: dict, own: set, parent: ParentLookup) -> str:
-    """Name of the app behind a capture stream; "" for monitors, our own process tree, or no name."""
-    monitor = _yes(props.get("stream.capture.sink")) or str(props.get("target.object") or "").endswith(".monitor")
-    if monitor:
+def _stream_owner(props, own, parent):
+    """Who is recording in this capture stream. Speaker monitors, our own processes and
+    nameless streams give an empty name and so are left out."""
+    if _truthy(props.get("stream.capture.sink")):
         return ""
-    owner = _pid_or_zero(props.get("application.process.id"))
-    if owner and is_ours(owner, own, parent):
+    if str(props.get("target.object") or "").endswith(".monitor"):
         return ""
-    candidates = (props.get(k) for k in ("application.name", "application.process.binary", "node.name"))
-    return next((n for n in (_shorten(c, _APP_NAME_MAX) for c in candidates) if n), "")
+    pid = _as_pid(props.get("application.process.id"))
+    if pid and is_ours(pid, own, parent):
+        return ""
+    labels = (_clip(props.get(k), _NAME_CAP) for k in _NAME_KEYS)
+    return next(filter(None, labels), "")
 
 
-def _json_rows(text: str) -> Optional[list]:
-    try:
-        rows = json.loads(text)
-    except (TypeError, ValueError):
-        return None
-    return rows if isinstance(rows, list) else None
+# where a stream's program name may be found, best first
+_NAME_KEYS = ("application.name", "application.process.binary", "node.name")
 
 
-def _pactl_props(rows: list) -> Iterator[dict]:
+def _streams_pactl(rows):
+    """Live (not corked) source outputs from pactl's JSON, as property dicts."""
     for row in rows:
-        if isinstance(row, dict) and not _yes(row.get("corked")):
-            props = row.get("properties")
-            if isinstance(props, dict):
-                yield props
+        if not isinstance(row, dict) or _truthy(row.get("corked")):
+            continue
+        props = row.get("properties")
+        if isinstance(props, dict):
+            yield props
 
 
-def _pipewire_props(rows: list) -> Iterator[dict]:
+def _streams_pw(rows):
+    """Running audio input streams from a pw-dump node list, as property dicts."""
     for row in rows:
         if not isinstance(row, dict) or row.get("type") != "PipeWire:Interface:Node":
             continue
         info = row.get("info") or {}
-        if not isinstance(info, dict) or info.get("state") != "running":
+        props = info.get("props") if isinstance(info, dict) and info.get("state") == "running" else None
+        if not isinstance(props, dict):
             continue
-        props = info.get("props")
-        if (isinstance(props, dict) and props.get("media.class") == "Stream/Input/Audio"
-                and not _yes(props.get("pulse.corked"))):
+        if props.get("media.class") == "Stream/Input/Audio" and not _truthy(props.get("pulse.corked")):
             yield props
 
 
-def _names_from(text: str, pick: Callable[[list], Iterator[dict]], own: set,
-                parent: ParentLookup) -> Optional[list]:
-    rows = _json_rows(text)
-    if rows is None:
+def _recorders(text, streams, own, parent):
+    """Parse a JSON listing; None when it is not a JSON list, so the caller tries the next tool."""
+    try:
+        rows = json.loads(text)
+    except (TypeError, ValueError):
         return None
-    return _first_unique(_recorder_name(props, own, parent) for props in pick(rows))
+    if not isinstance(rows, list):
+        return None
+    return _distinct(_stream_owner(p, own, parent) for p in streams(rows))
 
 
-def mic_apps_from_pactl(text: str, own: set, parent: ParentLookup = parent_of) -> Optional[list]:
-    """Recording apps from `pactl -f json list source-outputs`; None when the text is not a JSON list."""
-    return _names_from(text, _pactl_props, own, parent)
+def mic_apps_from_pactl(text, own, parent=parent_of):
+    """Names of the other programs recording now, from pactl's source-output listing."""
+    return _recorders(text, _streams_pactl, own, parent)
 
 
-def mic_apps_from_pw_dump(text: str, own: set, parent: ParentLookup = parent_of) -> Optional[list]:
-    """Recording apps from `pw-dump`; None when the text is not a JSON list."""
-    return _names_from(text, _pipewire_props, own, parent)
+def mic_apps_from_pw_dump(text, own, parent=parent_of):
+    """Names of the other programs recording now, from a PipeWire object dump."""
+    return _recorders(text, _streams_pw, own, parent)
 
 
-def _gnome_call(service: str, method: str, *extra: str) -> list[str]:
-    """argv for a session-bus `gdbus call`; GNOME's object path mirrors the service name."""
-    return ["gdbus", "call", "--session", "--dest", service,
-            "--object-path", "/" + service.replace(".", "/"),
-            "--method", service + "." + method, *extra]
+def _bus_argv(name, method, *args):
+    """Command line for a GNOME D-Bus method call; the object path follows the bus name."""
+    path = "/" + name.replace(".", "/")
+    return ["gdbus", "call", "--session", "--dest", name, "--object-path", path, "--method", f"{name}.{method}", *args]
 
 
-_INHIBITED = _gnome_call("org.gnome.SessionManager", "IsInhibited", "8")   # flag 8: idle / blanking
-_SAVER_ACTIVE = _gnome_call("org.gnome.ScreenSaver", "GetActive")
-_SAFE_SESSION = re.compile(r"[A-Za-z0-9_.-]{1,40}")
+_ASK_INHIBIT = _bus_argv("org.gnome.SessionManager", "IsInhibited", "8")
+_ASK_SAVER = _bus_argv("org.gnome.ScreenSaver", "GetActive")
+_SESSION_ID_OK = re.compile(r"[A-Za-z0-9_.-]{1,40}")
 
 
-def screen_kept_awake(run: Runner = run_tool) -> bool:
-    reply = run(list(_INHIBITED))
-    return bool(reply) and reply.strip().startswith("(true")
+def screen_kept_awake(run=run_tool):
+    """True when something (a film, a call) asks GNOME to keep the display from idling."""
+    out = run(list(_ASK_INHIBIT))
+    return bool(out) and out.strip().startswith("(true")
 
 
-def screen_locked(run: Runner = run_tool) -> bool:
-    reply = (run(list(_SAVER_ACTIVE)) or "").strip()
-    for prefix, verdict in (("(true", True), ("(false", False)):
-        if reply.startswith(prefix):
-            return verdict
-    # No screensaver answer: ask logind, but only with a session id that looks sane.
-    session = os.environ.get("XDG_SESSION_ID", "")
-    if _SAFE_SESSION.fullmatch(session) is None:
+def screen_locked(run=run_tool):
+    """True when the GNOME screensaver says it is active. Without that answer, logind's lock
+    hint for this session is asked, but only for a session id made of plain characters."""
+    out = (run(list(_ASK_SAVER)) or "").strip()
+    if out.startswith("(true"):
+        return True
+    if out.startswith("(false"):
         return False
-    hint = run(["loginctl", "show-session", session, "-p", "LockedHint", "--value"]) or ""
-    return hint.strip() == "yes"
+    sid = os.environ.get("XDG_SESSION_ID", "")
+    if not _SESSION_ID_OK.fullmatch(sid):
+        return False
+    return (run(["loginctl", "show-session", sid, "-p", "LockedHint", "--value"]) or "").strip() == "yes"
 
 
-_MIC_SOURCES: tuple = (
+_MIC_READERS = (
     (("pactl", "-f", "json", "list", "source-outputs"), mic_apps_from_pactl),
     (("pw-dump",), mic_apps_from_pw_dump),
 )
 
 
-def mic_apps_linux(parent_pid: int, run: Runner = run_tool, parent: ParentLookup = parent_of) -> list:
-    own = {pid for pid in (os.getpid(), parent_pid) if pid}
-    for argv, parse in _MIC_SOURCES:
-        output = run(list(argv))
-        result = parse(output, own, parent) if output is not None else None
-        if result is not None:
-            return result
+def mic_apps_linux(parent_pid, run=run_tool, parent=parent_of):
+    """Try pactl first and pw-dump second; the first readable answer wins, nothing readable gives []."""
+    own = {p for p in (os.getpid(), parent_pid) if p}
+    for argv, reader in _MIC_READERS:
+        raw = run(list(argv))
+        if raw is None:
+            continue
+        names = reader(raw, own, parent)
+        if names is not None:
+            return names
     return []
 
 
@@ -351,31 +372,23 @@ _linux_kept: dict = {"at": None, "value": ([], False, False)}
 _linux_lock = threading.Lock()
 
 
-def _safely(probe: Callable[[], Any], fallback: Any) -> Any:
-    try:
-        return probe()
-    except Exception:
-        return fallback
-
-
-def linux_signals(parent_pid: int, *, run: Runner = run_tool, parent: ParentLookup = parent_of,
-                  clock: Clock = time.monotonic) -> tuple:
-    """(microphone apps, display kept awake, session locked), reused for LINUX_KEEP_SECS."""
+def linux_signals(parent_pid, *, run=run_tool, parent=parent_of, clock=time.monotonic):
+    """(mic apps, kept awake, locked); one probe per LINUX_KEEP_SECS, cached in between."""
     with _linux_lock:
-        now = clock()
-        stamp = _linux_kept.get("at")
-        if stamp is not None and now - stamp < LINUX_KEEP_SECS:
+        t = clock()
+        last = _linux_kept.get("at")
+        if last is not None and t - last < LINUX_KEEP_SECS:
             return _linux_kept["value"]
-        fresh = (
-            _safely(lambda: mic_apps_linux(parent_pid, run, parent), []),
-            _safely(lambda: screen_kept_awake(run), False),
-            _safely(lambda: screen_locked(run), False),
+        value = (
+            _guard(lambda: mic_apps_linux(parent_pid, run, parent), []),
+            _guard(lambda: screen_kept_awake(run), False),
+            _guard(lambda: screen_locked(run), False),
         )
-        _linux_kept["at"], _linux_kept["value"] = now, fresh
-        return fresh
+        _linux_kept.update(at=t, value=value)
+        return value
 
 
-# ── Windows: Win32 and the registry, bound once at import ───────────────────
+# Windows -------------------------------------------------------------------------
 
 winreg: Any = None
 _user32: Any = None
@@ -383,386 +396,449 @@ _kernel32: Any = None
 _powrprof: Any = None
 _ctypes: Any = None
 
+
+def _bind_win32():
+    """Load the three system DLLs and the registry module once, and declare the argument types
+    of the kernel calls that take handles so 64-bit values pass intact."""
+    global winreg, _user32, _kernel32, _powrprof, _ctypes
+    import ctypes
+    import winreg as registry
+    from ctypes import wintypes as wt
+
+    user, kern, power = (ctypes.WinDLL(n) for n in ("user32", "kernel32", "powrprof"))
+    user.GetForegroundWindow.restype = wt.HWND
+    signatures = {
+        "OpenProcess": ([wt.DWORD, wt.BOOL, wt.DWORD], wt.HANDLE),
+        "QueryFullProcessImageNameW": ([wt.HANDLE, wt.DWORD, wt.LPWSTR, ctypes.POINTER(wt.DWORD)], None),
+        "CloseHandle": ([wt.HANDLE], None),
+    }
+    for name, (args, result) in signatures.items():
+        fn = getattr(kern, name)
+        fn.argtypes = args
+        if result is not None:
+            fn.restype = result
+    winreg, _ctypes = registry, ctypes
+    _user32, _kernel32, _powrprof = user, kern, power
+
+
 if hostos.on_windows():
     try:
-        import ctypes as _ctypes
-        import winreg  # noqa: F811
-        from ctypes import wintypes as _w
-
-        _user32 = _ctypes.WinDLL("user32")
-        _kernel32 = _ctypes.WinDLL("kernel32")
-        _powrprof = _ctypes.WinDLL("powrprof")
-        _user32.GetForegroundWindow.restype = _w.HWND
-        _kernel32.OpenProcess.argtypes = [_w.DWORD, _w.BOOL, _w.DWORD]
-        _kernel32.OpenProcess.restype = _w.HANDLE
-        _kernel32.QueryFullProcessImageNameW.argtypes = [
-            _w.HANDLE, _w.DWORD, _w.LPWSTR, _ctypes.POINTER(_w.DWORD)]
-        _kernel32.CloseHandle.argtypes = [_w.HANDLE]
-    except Exception:   # without these DLLs we simply report fewer facts
+        _bind_win32()
+    except Exception:  # fewer facts, never a crash
         _user32 = _kernel32 = _powrprof = None
 
-_QUERY_LIMITED_INFO = 0x1000        # PROCESS_QUERY_LIMITED_INFORMATION
-_SYSTEM_EXECUTION_STATE = 16        # CallNtPowerInformation level
-_ES_DISPLAY_REQUIRED = 0x2
-_CONSENT_MIC = "\\".join(("Software", "Microsoft", "Windows", "CurrentVersion",
-                          "CapabilityAccessManager", "ConsentStore", "microphone"))
+_STAMPS = ("LastUsedTimeStart", "LastUsedTimeStop")
+_LIMITED_QUERY = 0x1000
+_EXEC_STATE_LEVEL = 16
+_DISPLAY_BIT = 0x2
+_MIC_CONSENT = "\\".join(
+    ["Software", "Microsoft", "Windows", "CurrentVersion"] + ["CapabilityAccessManager", "ConsentStore", "microphone"]
+)
 
 
-def _image_of(pid: int) -> str:
-    """Full executable path of a process, "" when it cannot be opened or named."""
-    if not pid:
-        return ""
-    proc = _kernel32.OpenProcess(_QUERY_LIMITED_INFO, False, pid)
-    if not proc:
+def _exe_path(pid):
+    """Path of the program behind a process id, or an empty string when the process cannot be
+    opened. The handle is always closed again."""
+    handle = _kernel32.OpenProcess(_LIMITED_QUERY, False, pid) if pid else 0
+    if not handle:
         return ""
     try:
-        path = _ctypes.create_unicode_buffer(1024)
-        capacity = _ctypes.c_ulong(1024)
-        ok = _kernel32.QueryFullProcessImageNameW(proc, 0, path, _ctypes.byref(capacity))
-        return path.value if ok else ""
+        buf = _ctypes.create_unicode_buffer(1024)
+        size = _ctypes.c_ulong(1024)
+        if _kernel32.QueryFullProcessImageNameW(handle, 0, buf, _ctypes.byref(size)):
+            return buf.value
+        return ""
     finally:
-        _kernel32.CloseHandle(proc)
+        _kernel32.CloseHandle(handle)
 
 
-def _win_foreground(parent_pid: int) -> tuple[str, str, bool]:
-    hwnd = _user32.GetForegroundWindow()
-    if not hwnd:
-        return ("", "", False)
-    owner = _ctypes.c_ulong(0)
-    _user32.GetWindowThreadProcessId(hwnd, _ctypes.byref(owner))
-    if parent_pid and owner.value == parent_pid:
-        return ("", "", True)
-    size = 1 + int(_user32.GetWindowTextLengthW(hwnd) or 0)
-    text = _ctypes.create_unicode_buffer(size)
-    _user32.GetWindowTextW(hwnd, text, size)
-    return (_program_name(_image_of(owner.value)), _shorten(text.value, TITLE_LIMIT), False)
+def _win_front(parent_pid):
+    """(program, caption, is ours) for the window in front. Our own window reports no caption."""
+    win = _user32.GetForegroundWindow()
+    if not win:
+        return "", "", False
+    pid = _ctypes.c_ulong(0)
+    _user32.GetWindowThreadProcessId(win, _ctypes.byref(pid))
+    if parent_pid and pid.value == parent_pid:
+        return "", "", True
+    room = int(_user32.GetWindowTextLengthW(win) or 0) + 1
+    caption = _ctypes.create_unicode_buffer(room)
+    _user32.GetWindowTextW(win, caption, room)
+    return _bare_program(_exe_path(pid.value)), _clip(caption.value, TITLE_LIMIT), False
 
 
-def _win_video() -> bool:
-    flags = _ctypes.c_ulong(0)
-    rc = _powrprof.CallNtPowerInformation(_SYSTEM_EXECUTION_STATE, None, 0,
-                                          _ctypes.byref(flags), _ctypes.sizeof(flags))
-    return rc == 0 and (flags.value & _ES_DISPLAY_REQUIRED) != 0
+def _win_video():
+    """True when some program currently requires the display to stay on."""
+    state = _ctypes.c_ulong(0)
+    status = _powrprof.CallNtPowerInformation(_EXEC_STATE_LEVEL, None, 0, _ctypes.byref(state), _ctypes.sizeof(state))
+    return status == 0 and bool(state.value & _DISPLAY_BIT)
 
 
-def _subkeys(key: Any) -> Iterator[str]:
-    position = 0
+def _child_names(key):
+    """Names of the subkeys of an open registry key, in order, until the list runs out."""
+    i = 0
     while True:
         try:
-            yield winreg.EnumKey(key, position)
+            name = winreg.EnumKey(key, i)
         except OSError:
             return
-        position += 1
+        yield name
+        i += 1
 
 
-def _recording_now(holder: Any, name: str) -> bool:
-    """A consent entry is live when it has a start time and no stop time."""
+def _live_entry(parent_key, name):
+    """A consent record is in use right now when it has a start stamp and its stop stamp is zero."""
     try:
-        with winreg.OpenKey(holder, name) as entry:
-            began = winreg.QueryValueEx(entry, "LastUsedTimeStart")[0]
-            ended = winreg.QueryValueEx(entry, "LastUsedTimeStop")[0]
+        with winreg.OpenKey(parent_key, name) as entry:
+            began, ended = (winreg.QueryValueEx(entry, stamp)[0] for stamp in _STAMPS)
     except OSError:
         return False
-    return bool(began) and ended == 0
+    return ended == 0 and bool(began)
 
 
-def _open_or_none(holder: Any, name: str) -> Any:
+def _try_open(parent_key, name):
     try:
-        return winreg.OpenKey(holder, name)
+        return winreg.OpenKey(parent_key, name)
     except OSError:
         return None
 
 
-def _win_mic_apps(parent_pid: int) -> list:
-    skip = _program_name(_image_of(parent_pid)).lower() if parent_pid else ""
-    store = _open_or_none(winreg.HKEY_CURRENT_USER, _CONSENT_MIC)
-    if store is None:
+def _store_app(name):
+    # "Publisher.App_hash" -> "App"
+    return name.split("_", 1)[0].rsplit(".", 1)[-1]
+
+
+def _win_mic_apps(parent_pid):
+    """Programs Windows says are using the microphone right now, from the privacy consent
+    store: packaged apps first, then classic desktop programs. Our own program is skipped."""
+    own = _bare_program(_exe_path(parent_pid)).lower() if parent_pid else ""
+    root = _try_open(winreg.HKEY_CURRENT_USER, _MIC_CONSENT)
+    if root is None:
         return []
-    found: list[str] = []
-    with store as mic:
-        # Store apps: "Vendor.Product_publisherid" -> "Product".
-        found += [n.split("_", 1)[0].rsplit(".", 1)[-1] for n in _subkeys(mic)
-                  if n != "NonPackaged" and _recording_now(mic, n)]
-        desktop_apps = _open_or_none(mic, "NonPackaged")
-        if desktop_apps is not None:
-            # Desktop programs: the exe path with "#" in place of the separators.
-            with desktop_apps as plain:
-                found += [_program_name(n.replace("#", "/")) for n in _subkeys(plain)
-                          if _recording_now(plain, n)]
-    return _first_unique(found, skip)
+    names: list[str] = []
+    with root as consent:
+        names.extend(_store_app(n) for n in _child_names(consent) if n != "NonPackaged" and _live_entry(consent, n))
+        classic = _try_open(consent, "NonPackaged")
+        if classic is not None:
+            with classic as programs:
+                # entries are exe paths with "#" for each separator
+                names.extend(_bare_program(n.replace("#", "/")) for n in _child_names(programs)
+                             if _live_entry(programs, n))
+    return _distinct(names, own)
 
 
-# ── putting the facts together ──────────────────────────────────────────────
+# Assembly ------------------------------------------------------------------------
 
 
-def _desk_foreground(parent_pid: int, the_desk: Any) -> tuple[str, str, bool]:
-    window = the_desk.front_window()
-    if window is None:
-        return ("", "", False)
-    if parent_pid and (getattr(window, "pid", 0) or 0) == parent_pid:
-        return ("", "", True)
-    program = hostos.leaf(getattr(window, "exe", "") or "")
-    if program.lower().endswith(".exe"):
-        program = program[:-4]
-    return (program, _shorten(getattr(window, "title", ""), TITLE_LIMIT), False)
+def _desk_foreground(parent_pid, the_desk):
+    """Front window through the desk layer, for systems without the Win32 readers."""
+    win = the_desk.front_window()
+    if win is None:
+        return "", "", False
+    if parent_pid and (getattr(win, "pid", 0) or 0) == parent_pid:
+        return "", "", True
+    exe = hostos.leaf(getattr(win, "exe", "") or "")
+    if exe.lower().endswith(".exe"):
+        exe = exe[:-4]
+    return exe, _clip(getattr(win, "title", ""), TITLE_LIMIT), False
 
 
-def _foreground(parent_pid: int) -> tuple[str, str, bool]:
+def _foreground(parent_pid):
     return _desk_foreground(parent_pid, desk.current())
 
 
-def read_signals(parent_pid: int) -> Signals:
-    """Facts about the PC right now. Never raises; a probe that fails only blanks its own fields."""
-    facts = Signals()
-    on_win32 = _user32 is not None
-    front = _safely(lambda: (_win_foreground if on_win32 else _foreground)(parent_pid), None)
+def read_signals(parent_pid):
+    """What the PC looks like now. A failing probe only leaves its own fields empty."""
+    out = Signals()
+    win32 = _user32 is not None
+    front = _guard(lambda: _win_front(parent_pid) if win32 else _foreground(parent_pid), None)
     if front is not None:
-        facts.app, facts.title, facts.own_window = front
-    if on_win32:
-        facts.mic_apps = _safely(lambda: _win_mic_apps(parent_pid), [])
-        facts.video = _safely(_win_video, False)
+        out.app, out.title, out.own_window = front
+    if win32:
+        out.mic_apps = _guard(lambda: _win_mic_apps(parent_pid), [])
+        out.video = _guard(_win_video, False)
     elif hostos.on_linux():
-        linux = _safely(lambda: linux_signals(parent_pid), None)
-        if linux is not None:
-            mic, video, locked = linux
-            facts.mic_apps, facts.video, facts.locked = list(mic), bool(video), bool(locked)
-    return facts
-
-
-def signal_parts(signals: MaybeSignals) -> list[str]:
-    if signals is None:
-        return []
-    out: list[str] = []
-    if signals.own_window:
-        out.append("on screen: your own window")
-    elif signals.app or signals.title:
-        shown = f'"{signals.title}"' if signals.title else "a window"
-        suffix = f" in {signals.app}" if signals.app else ""
-        out.append(f"on screen: {shown}{suffix}")
-    if signals.mic_apps:
-        out.append("also using the microphone: " + ", ".join(signals.mic_apps))
-    if signals.video:
-        out.append("a video or call is keeping the screen awake, so its sound may be what you heard")
-    if signals.locked:
-        out.append("the screen is locked, so they may be away from the desk")
+        got = _guard(lambda: linux_signals(parent_pid), None)
+        if got is not None:
+            out.mic_apps, out.video, out.locked = list(got[0]), bool(got[1]), bool(got[2])
     return out
 
 
-# ════════════════════════════════════════════════════════════════════════════
-# The floor
-# ════════════════════════════════════════════════════════════════════════════
+def signal_parts(signals):
+    """The PC facts as short English phrases for the moment note and for cues."""
+    if signals is None:
+        return []
+    found = []
+    shown = _window_phrase(signals)
+    if shown:
+        found.append(shown)
+    if signals.mic_apps:
+        found.append(_MIC_LEAD + ", ".join(signals.mic_apps))
+    found.extend(text for flag, text in _FLAG_PHRASES if getattr(signals, flag))
+    return found
 
+
+_MIC_LEAD = "also using the microphone: "
+# boolean facts and how the note words them, in the order they are listed
+_FLAG_PHRASES = (
+    ("video", "a video or call is keeping the screen awake, so its sound may be what you heard"),
+    ("locked", "the screen is locked, so they may be away from the desk"),
+)
+
+
+def _window_phrase(snap):
+    """`on screen: ...` for the front window; our own window is named without its caption."""
+    if snap.own_window:
+        return "on screen: your own window"
+    if not (snap.app or snap.title):
+        return ""
+    label = '"' + snap.title + '"' if snap.title else "a window"
+    return "on screen: " + label + (" in " + snap.app if snap.app else "")
+
+
+# --------------------------------------------------------------------- the floor
+
+# Offered once the line a side conversation drowned has had a quiet moment.
+RESUME = (
+    "(moment: your last line was cut off by talk that was not meant for you, and now it has been quiet for "
+    "{silence}. They did not hear the end of: \"{line}\". If it still matters, pick it back up in a sentence; "
+    "otherwise let it rest with <quiet:rest>.)"
+)
+
+# A second and last call; after it the assistant waits to be spoken to.
+NUDGE_AGAIN = (
+    "(moment: still no answer — {silence} of quiet since your last line.{between} They are probably busy or "
+    "away from the desk. A few easy words that leave it with them (\"no rush, tell me when you are free\") or "
+    "simply <quiet:rest>. After this you wait for them.)"
+)
+
+# The first, gentle call after a question went unanswered.
 NUDGE_FIRST = (
     "(moment: it has been quiet for {silence} since you asked them something — \"{line}\" — and they have "
     "not answered.{between} A person sitting with them would call them once, gently — a few words, the way "
     "you would say their name to get their attention. If something shows they are busy right now (on a "
     "call, talking with someone), let it rest with <quiet:rest> instead.)"
 )
-NUDGE_AGAIN = (
-    "(moment: still no answer — {silence} of quiet since your last line.{between} They are probably busy or "
-    "away from the desk. A few easy words that leave it with them (\"no rush, tell me when you are free\") or "
-    "simply <quiet:rest>. After this you wait for them.)"
-)
-RESUME = (
-    "(moment: your last line was cut off by talk that was not meant for you, and now it has been quiet for "
-    "{silence}. They did not hear the end of: \"{line}\". If it still matters, pick it back up in a sentence; "
-    "otherwise let it rest with <quiet:rest>.)"
-)
+
+LINE_LIMIT = 160
 BETWEEN = " In between they were talking with someone else."
 NOW = " Right now — {parts}."
 
 
-def _span(secs: float) -> str:
-    whole = max(0.0, secs)
-    for size, unit in ((3600, "h"), (60, "min")):
-        if whole >= size:
-            return f"{int(whole // size)} {unit}"
-    return f"{int(whole)} s"
+# Pieces of the moment note.
+_CUT_IN_NOTE = "they started while you were still speaking"
+_SILENT_SO_FAR = "you have not spoken yet"
+_SPOKE_AGO = "you last spoke {ago} ago"
+_ASKED_TAIL = " and asked them something"
+_ASIDE_NOTE = "just before this, {n} not meant for you (last {ago} ago) — they may still be talking with that person"
+_WAIT_NOTE = "they had asked you to wait"
+_TAG_REMINDER = "begin with <for-me> or <quiet:…>"
 
 
-def _clock_text(stamp: float) -> str:
-    # Assembled by hand: "%p" would follow the machine locale, the note must always say AM/PM.
-    tm = time.localtime(stamp)
-    suffix = "PM" if tm.tm_hour >= 12 else "AM"
-    return f"{(tm.tm_hour % 12) or 12}:{tm.tm_min:02d} {suffix}"
+def _span(secs):
+    """A rough age: whole seconds, minutes or hours, rounded down."""
+    s = max(0.0, secs)
+    if s >= 3600:
+        return f"{int(s // 3600)} h"
+    if s >= 60:
+        return f"{int(s // 60)} min"
+    return f"{int(s)} s"
+
+
+def _clock_text(stamp):
+    # Built by hand so the note says AM/PM whatever the machine locale is.
+    t = time.localtime(stamp)
+    hour = t.tm_hour % 12 or 12
+    return f"{hour}:{t.tm_min:02d} {'PM' if t.tm_hour >= 12 else 'AM'}"
 
 
 @dataclass
 class _Voice:
-    """One side of the conversation: talking now, and when its last talk ended/changed."""
     talking: bool = False
-    mark: Optional[float] = None
+    mark: Optional[float] = None  # when its talking last changed / ended
 
 
 @dataclass
 class _SideTalk:
-    """Lines judged not meant for Jarvis since it last answered."""
     count: int = 0
     last: Optional[float] = None
 
-    def clear(self) -> None:
-        self.count, self.last = 0, None
+    def clear(self):
+        self.count = 0
+        self.last = None
 
 
 class Floor:
-    """Who holds the floor in one conversation, and which pauses invite Jarvis to speak."""
+    """Turn-taking state for one conversation."""
 
-    def __init__(self, limits: FloorLimits, *, clock: Clock = time.monotonic, wall: Clock = time.time) -> None:
-        self._limits = limits
-        self._now = clock
-        self._wall = wall
-        self._me = _Voice()          # Jarvis
-        self._them = _Voice()        # the user
-        self._side = _SideTalk()
-        self._draft = ""             # the reply being spoken
-        self._finished = ""          # the last reply that finished playing
-        self._interrupted = False    # they began while Jarvis was still talking
-        self._question_open = False
-        self._typed_turn = False
-        self._told_to_wait = False
-        self._self_started = False   # next reply is Jarvis's own initiative
-        self._cue_answer = False     # next reply answers a silence cue
-        self._drowned = ""           # a line cut off by side talk
-        self._may_resume = False
-        self._calls = 0
-        self._awaiting: Optional[str] = None   # "user" or "cue": whose verdict is outstanding
+    def __init__(self, limits, *, clock=time.monotonic, wall=time.time):
+        # `clock` measures pauses, `wall` only prints the time of day; tests pass fakes for both.
+        self._limits, self._now, self._wall = limits, clock, wall
+        self._me, self._them, self._side = _Voice(), _Voice(), _SideTalk()
+        # whose verdict is outstanding: None, "user" (a heard line) or "cue" (a silence cue)
+        self._awaiting: Optional[str] = None
+        # the reply being spoken, and the last one that played to the end
+        self._draft = self._finished = ""
+        # a line the user cut off by talking to someone else, and whether to offer its end
+        self._drowned, self._may_resume = "", False
+        self._calls = 0  # nudges sent for the current open question
+        for flag in ("_interrupted", "_question_open", "_typed_turn", "_told_to_wait",
+                     "_self_started", "_cue_answer"):
+            setattr(self, flag, False)
 
     @property
-    def limits(self) -> FloorLimits:
-        return self._limits
-
-    @property
-    def pending(self) -> bool:
+    def pending(self):
+        """True while a verdict on a heard line or a cue has not come back yet."""
         return self._awaiting is not None
 
-    # ── Jarvis talking ──────────────────────────────────────────────────
+    @property
+    def limits(self):
+        """The settings this floor was built with."""
+        return self._limits
 
-    def reply_started(self) -> None:
+    # assistant side
+
+    def reply_started(self):
+        """A new reply begins; forget the text of the previous one."""
         self._draft = ""
 
-    def jarvis_text(self, text: str) -> None:
+    def jarvis_text(self, text):
+        """More text of the reply that is being spoken."""
         self._draft += text
 
-    def bot_speaking(self, speaking: bool) -> None:
+    def bot_speaking(self, speaking):
+        """The speaker started or finished a line. Finishing records the time, keeps the line, and
+        works out whether it left a question hanging (unless the user cut it off)."""
+        me = self._me
         if speaking:
-            if self._awaiting is None and not self._me.talking:
+            if not me.talking and self._awaiting is None:
                 self._interrupted = False
-            self._me.talking = True
+            me.talking = True
             return
-        if not self._me.talking:
+        if not me.talking:
             return
-        self._me.talking = False
-        self._me.mark = self._now()
+        me.talking, me.mark = False, self._now()
         self._finished = self._draft
         if self._interrupted:
-            self._drowned = self._draft
-            self._question_open = False
+            self._drowned, self._question_open = self._draft, False
         else:
-            self._question_open = (not self._self_started) and asks(self._draft)
+            self._question_open = asks(self._draft) and not self._self_started
         if not self._cue_answer:
             self._calls = 0
 
-    def initiative(self) -> None:
-        self._self_started, self._cue_answer = True, False
+    def initiative(self):
+        """The next line is the assistant's own idea, so a question in it is never chased."""
+        self._self_started = True
+        self._cue_answer = False
 
-    # ── the user talking ────────────────────────────────────────────────
+    # user side
 
-    def user_speaking(self, speaking: bool) -> None:
+    def user_speaking(self, speaking):
+        """Voice activity from the user; starting over the assistant counts as cutting in."""
         if speaking and self._me.talking:
             self._interrupted = True
-        self._them.talking = speaking
-        self._them.mark = self._now()
+        self._them.talking, self._them.mark = speaking, self._now()
 
-    def _since_jarvis(self, now: float) -> str:
+    def _last_spoke(self, now):
+        """Second part of the note: where the assistant's own talk stands."""
         if self._interrupted:
-            return "they started while you were still speaking"
+            return _CUT_IN_NOTE
         if self._me.mark is None:
-            return "you have not spoken yet"
-        text = f"you last spoke {_span(now - self._me.mark)} ago"
-        return text + " and asked them something" if self._question_open else text
+            return _SILENT_SO_FAR
+        ago = _span(now - self._me.mark)
+        return _SPOKE_AGO.format(ago=ago) + (_ASKED_TAIL if self._question_open else "")
 
-    def _recent_side_talk(self, now: float) -> Optional[str]:
-        side = self._side
-        if not side.count or side.last is None or now - side.last > self._limits.aside_memory_secs:
+    def _aside_note(self, now):
+        """Recent lines judged not for the assistant, while they are fresh enough to matter."""
+        count, last = self._side.count, self._side.last
+        if count == 0 or last is None or now - last > self._limits.aside_memory_secs:
             return None
-        lines = "1 line" if side.count == 1 else f"{side.count} lines"
-        return (f"just before this, {lines} not meant for you (last {_span(now - side.last)} ago)"
-                " — they may still be talking with that person")
+        how_many = "1 line" if count == 1 else str(count) + " lines"
+        return _ASIDE_NOTE.format(n=how_many, ago=_span(now - last))
 
-    def heard(self, signals: MaybeSignals = None, *, typed: bool = False) -> str:
-        """The moment note for a line the user just finished; the floor now awaits its verdict."""
-        self._awaiting = "user"
-        self._typed_turn = typed
+    def heard(self, signals=None, *, typed=False):
+        """Moment note for a finished user line; a verdict is now expected."""
+        self._awaiting, self._typed_turn = "user", typed
         self._self_started = self._cue_answer = False
         now = self._now()
-        bits = [_clock_text(self._wall()), self._since_jarvis(now)]
-        side = self._recent_side_talk(now)
-        if side:
-            bits.append(side)
-        if self._told_to_wait:
-            bits.append("they had asked you to wait")
-        bits += signal_parts(signals)
-        bits.append("begin with <for-me> or <quiet:…>")
-        return "[moment: " + " · ".join(bits) + "]"
+        optional = (self._aside_note(now), _WAIT_NOTE if self._told_to_wait else None)
+        note = [_clock_text(self._wall()), self._last_spoke(now)]
+        note += [bit for bit in optional if bit]
+        note += signal_parts(signals) + [_TAG_REMINDER]
+        return "[moment: " + " · ".join(note) + "]"
 
-    def decided(self, kind: str, why: str = "") -> None:
-        """The brain's verdict on whatever the floor was waiting on."""
-        origin = self._awaiting
-        self._awaiting = None
-        if origin == "cue":
+    def decided(self, kind, why=""):
+        """Apply the brain's verdict to what was pending: a cue, or the user's last line."""
+        source, self._awaiting = self._awaiting, None
+        if source == "cue":
             if kind == "speak":
                 self._cue_answer = True
-        elif origin == "user":
-            if kind == "speak":
-                self._side.clear()
-                self._told_to_wait = self._may_resume = False
-                self._drowned = ""
-            elif why == "wait":
-                self._told_to_wait = True
-                self._question_open = self._may_resume = False
-            else:
-                self._side.count += 1
-                self._side.last = self._now()
-                if self._interrupted and self._drowned:
-                    self._may_resume = True
-
-    # ── pauses ──────────────────────────────────────────────────────────
-
-    def _blocked(self, busy: bool) -> bool:
-        return (busy or self._awaiting is not None or self._told_to_wait
-                or self._me.talking or self._them.talking)
-
-    def due(self, *, busy: bool) -> Optional[str]:
-        """A cue to hand the brain when this pause calls for one, else None."""
-        if self._blocked(busy):
-            return None
-        stamps = [m for m in (self._me.mark, self._them.mark) if m is not None]
-        if not stamps:
-            return None
-        now = self._now()
-        cfg = self._limits
-        if self._side.last is not None and now - self._side.last < cfg.aside_hold_secs:
-            return None
-        quiet_for = now - max(stamps)
-        if self._may_resume and quiet_for >= cfg.resume_after_secs:
+            return
+        if source != "user":
+            return
+        if kind == "speak":
+            self._side.clear()
+            self._told_to_wait = False
             self._may_resume = False
+            self._drowned = ""
+        elif why == "wait":
+            self._told_to_wait = True
+            self._question_open = False
+            self._may_resume = False
+        else:
+            self._side.count += 1
+            self._side.last = self._now()
+            if self._interrupted and self._drowned:
+                self._may_resume = True
+
+    # silences
+
+    def _held_back(self, busy):
+        """Moments when no cue may be offered at all."""
+        return any((busy, self._awaiting is not None, self._told_to_wait, self._me.talking, self._them.talking))
+
+    def due(self, *, busy):
+        """The cue this silence calls for, if any. Offering one makes the floor wait for its verdict."""
+        quiet = None if self._held_back(busy) else self._silence()
+        if quiet is None:
+            return None
+        cue = self._resume_cue(quiet) or self._nudge_cue(quiet)
+        if cue:
             self._awaiting = "cue"
-            return RESUME.format(silence=_span(quiet_for), line=_shorten(self._drowned, LINE_LIMIT))
-        if self._typed_turn or not self._question_open or self._calls >= cfg.max_nudges:
+        return cue
+
+    def _silence(self):
+        """Seconds since anyone last made a sound, or None when it is too early to judge."""
+        stamps = [t for t in (self._me.mark, self._them.mark) if t is not None]
+        t_now = self._now()
+        aside_at = self._side.last
+        if not stamps or (aside_at is not None and t_now - aside_at < self._limits.aside_hold_secs):
             return None
-        first = self._calls == 0
-        if quiet_for < (cfg.nudge_after_secs if first else cfg.nudge_again_secs):
+        return t_now - max(stamps)
+
+    def _resume_cue(self, quiet):
+        if not self._may_resume or quiet < self._limits.resume_after_secs:
             return None
+        self._may_resume = False  # offered once only
+        return RESUME.format(line=_clip(self._drowned, LINE_LIMIT), silence=_span(quiet))
+
+    def _nudge_cue(self, quiet):
+        cfg = self._limits
+        chasing = self._question_open and not self._typed_turn
+        if not chasing or self._calls >= cfg.max_nudges:
+            return None
+        wait_for = cfg.nudge_after_secs if self._calls == 0 else cfg.nudge_again_secs
+        if quiet < wait_for:
+            return None
+        template = NUDGE_FIRST if self._calls == 0 else NUDGE_AGAIN
         self._calls += 1
-        self._awaiting = "cue"
-        return (NUDGE_FIRST if first else NUDGE_AGAIN).format(
-            silence=_span(quiet_for), line=_shorten(self._finished, LINE_LIMIT),
-            between=BETWEEN if self._side.count else "")
+        between = BETWEEN if self._side.count else ""
+        return template.format(between=between, line=_clip(self._finished, LINE_LIMIT), silence=_span(quiet))
 
     @staticmethod
-    def with_signals(cue: str, signals: MaybeSignals) -> str:
-        """Append the PC facts inside a cue's closing parenthesis."""
+    def with_signals(cue, signals):
+        """Add the current PC facts to a cue, just inside its closing bracket."""
         parts = signal_parts(signals)
-        if parts and cue.endswith(")"):
-            return cue[:-1] + NOW.format(parts="; ".join(parts)) + ")"
-        return cue
+        if not parts or not cue.endswith(")"):
+            return cue
+        return cue[:-1] + NOW.format(parts="; ".join(parts)) + ")"

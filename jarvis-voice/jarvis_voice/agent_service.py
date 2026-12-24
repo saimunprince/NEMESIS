@@ -226,7 +226,7 @@ class ClaudeAgentLLMService(LLMService):
 
     def __init__(self, *, config, channel, bridge=None, screen=None, floor=None, parent_pid: int = 0, **kwargs) -> None:
         super().__init__(settings=_llm_settings(config.model), **kwargs)
-        self._page = channel
+        self._channel = channel
         self._app_link = bridge
         self._link_closed = False
         self._room = floor
@@ -635,9 +635,9 @@ class ClaudeAgentLLMService(LLMService):
         data = data or {}
         card = _CARDS.get(event)
         if card is not None:
-            await self._page.send(_card(card, data))
+            await self._channel.send(_card(card, data))
             if event in ("job_start", "job_end"):
-                await self._page.send(self._background_card())
+                await self._channel.send(self._background_card())
             return
         if event == "text":
             words = data.get("text", "")
@@ -666,7 +666,7 @@ class ClaudeAgentLLMService(LLMService):
         if verdict != "quiet" or data.get("cue"):
             return
         self._last_line = None   # staying quiet: nothing is owed any more
-        await self._page.send({"why": why, "state": "quiet", "type": "jarvis-floor"})
+        await self._channel.send({"why": why, "state": "quiet", "type": "jarvis-floor"})
 
     def _background_card(self) -> dict:
         running = [str(job) for job in (getattr(self._brain, "jobs", None) or [])]

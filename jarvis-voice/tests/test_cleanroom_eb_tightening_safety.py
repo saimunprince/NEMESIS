@@ -59,6 +59,27 @@ class LoopbackSpellings(unittest.TestCase):
                 verdict = safety.review_tool(tool, {"url": "http://[::1]:8080/"})
                 self.assertEqual(verdict, safety.Verdict("deny", LOCAL))
 
+@unittest.skipUnless(safety.IS_WINDOWS, "Windows core folders")
+class FilteredListingThroughAPipe(unittest.TestCase):
+    """A drive listing narrowed by a later Where-Object / -Filter wildcard that names a core folder."""
+
+    def test_a_core_folder_picked_by_a_filter_piece_is_refused(self):
+        for command in (
+            'Get-ChildItem C:\\ -Directory | Where-Object Name -like "Win*" | Remove-Item -Recurse -Force',
+            "Get-ChildItem C:\\ -Filter Win* | Remove-Item -Recurse",
+            'Get-ChildItem C:\\ | ?{ $_.Name -like "Prog*" } | Remove-Item -Recurse',
+        ):
+            with self.subTest(command=command):
+                self.assertEqual(safety.review_powershell(command, "", False).action, "deny")
+
+    def test_an_ordinary_filtered_delete_is_not_refused_by_the_core_rule(self):
+        for command in (
+            'Get-ChildItem C:\\work -Directory | Where-Object Name -like "old*" | Remove-Item -Recurse',
+            "Get-ChildItem C:\\Users\\me\\Downloads -Filter *.tmp | Remove-Item",
+        ):
+            with self.subTest(command=command):
+                self.assertEqual(safety.review_powershell(command, "", False).action, "allow")
+
 
 if __name__ == "__main__":
     unittest.main()

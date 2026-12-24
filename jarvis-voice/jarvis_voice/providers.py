@@ -205,8 +205,11 @@ def _google_code(error: BaseException) -> str:
 
 
 async def _gemini_models(key: str) -> Answer:
-    options = google_types.HttpOptions(api_version="v1beta", timeout=int(TIMEOUT_SECS * 1000))  # preview models live on v1beta
-    client = genai.Client(http_options=options, api_key=key)
+    # Preview models live on v1beta only.
+    client = genai.Client(
+        api_key=key,
+        http_options=google_types.HttpOptions(timeout=int(TIMEOUT_SECS * 1000), api_version="v1beta"),
+    )
     actions: dict[str, list[str]] = {}
     labels: dict[str, str] = {}
     try:

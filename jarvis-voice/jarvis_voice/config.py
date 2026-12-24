@@ -1669,15 +1669,17 @@ _AIMING = {
         "screen. A second model finds it from that."
     ),
 }
-_AIM_PIXELS = "Say where in pixels of the latest screenshot."
+_AIM_PIXELS = "Say where as an x, y pixel in the latest screenshot."
+# The screen line as a template; tools/eval/engine/harness.py fills it for its screen cases.
+_SCREEN_HANDS = "- **Screen tools** let you see and use the screen like a person: {names}. {how}"
+_SCREEN_HOW = {"claude": _AIM_PIXELS, **_AIMING}
 
 
 def _screen_hands(settings: Any) -> str:
     if not settings.uses_screen:
         return ""
     listed = ", ".join("`" + tool + "`" for tool in SCREEN_TOOL_NAMES)
-    aiming = _AIMING.get(settings.screen_pointing, _AIM_PIXELS)
-    return f"- **Screen tools** let you see and use the screen like a person: {listed}. {aiming}"
+    return _SCREEN_HANDS.format(names=listed, how=_AIMING.get(settings.screen_pointing, _AIM_PIXELS))
 
 
 _VISUAL_HUB_LINE = (
