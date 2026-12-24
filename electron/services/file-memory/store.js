@@ -1,570 +1,512 @@
-// Jarvis ki yaadash — EK folder, Claude ki OFFICIAL memory ka tareeqa.
-//
-// ════════════════════════════════════════════════════════════════════════════
-//  YE FILE KYA HAI
-// ════════════════════════════════════════════════════════════════════════════
-//
-//   <appData>/Jarvis/Memory/<account>/
-//       MEMORY.md          fehrist — har yaad ki EK line. AI KHUD likhta hai
-//                          (Claude Code ki tarah); code sirf parhta hai, aur
-//                          sirf tab banata hai jab ye file hai hi nahi (CLI ka
-//                          "backfill", official.js).
-//       <koi bhi naam>.md  ek yaad = ek file, upar frontmatter (name /
-//                          description / metadata.type).
-//       .old-memory-backup\  .migration.json   — chhupi, AI ki pohanch se bahar.
-//
-//  Kaun is folder ko kaise chhoota hai:
-//    - New voice (Claude Agent SDK): SDK ki apni auto memory — Read / Write /
-//      Edit / Grep seedhe isi folder par (autoMemoryDirectory). Ye file us
-//      raaste mein nahi aati; sirf watcher (service.js) tabdeeli dekhta hai.
-//    - Memory page, muntaqli aur tasveer wali yaadein (visual-memory/photos.js) —
-//      hamari apni tahein; wo fehrist mein apni line khud jorte / hatate hain
-//      (AI nahi likhta). Note par mohar CLI ki tarah (official.js).
-//
-//  Code ki apni teen hifazatein (official docs ki "security considerations"):
-//    1. Raasta: sirf /memories ke andar; "..", junction/symlink, chhupi files
-//       aur Windows ke mana naam rad.
-//    2. Har likhai poori ya bilkul nahi (chhupi temp file + rename), ek qataar mein.
-//    3. File ki hadd (bohat bari file rad, kat-ti nahi).
-//
-//  Electron is file mein nahi — folder bahar se aata hai (`node --test`).
-
 'use strict';
+// Written from docs/cleanroom/stores.md (clean-room, 24 Dec 2026).
+//
+// One account's notes folder: Markdown notes with frontmatter plus MEMORY.md as the index. The
+// SDK touches this folder with its own tools; this class serves the app's layers (Memory page,
+// migration, picture memories) and guards three things: every path stays inside the folder,
+// writes are whole-or-nothing and run in one queue, and a note over the size limit is refused.
 
-const fs = require('fs');
-const path = require('path');
-const { pathKey } = require('../../platform/paths');
-const { EventEmitter } = require('events');
 const official = require('./official');
+const platformPaths = require('../../platform/paths');
+const nodePath = require('path');
+const fs = require('fs');
+const { randomInt } = require('crypto');
+const { EventEmitter } = require('events');
 
-const { INDEX_FILE, VIRTUAL_ROOT, memoryTool: T } = official;
+const { VIRTUAL_ROOT, INDEX_FILE, memoryTool: says } = official;
 
 const LIMITS = Object.freeze({
-  /** Ek file ki hadd (docs: "cap how large a file can grow"). IPC 64 KB tak hi laata hai. */
-  fileChars: 60_000,
-  /** Poore folder mein files — hifazati fuse. */
-  files: 5_000,
-  /** Raaste mein zyada se zyada itne hisse. */
-  depth: 6,
-  segmentChars: 120,
-  nameChars: 120,
+  depth: 6, // path levels inside /memories
   descriptionChars: 400,
+  nameChars: 120,
+  segmentChars: 120,
+  fileChars: 60000, // a longer note is refused, never cut
+  files: 5000, // declared for callers; not enforced here
 });
 
-// Windows ke mana naam / huroof. Chhupi (".") cheezein bhi rad: muntaqli ka
-// backup aur nishan wahin hain aur AI ko kabhi nahi chhoone.
-const RESERVED_NAME = /^(con|prn|aux|nul|com[0-9]|lpt[0-9])(\..*)?$/i;
-const BAD_CHARS = /[<>:"|?*\\]/;
-// Tasveer wali yaadein (visual-memory/photos.js): tasveer SIRF app likhti hai. Memory
-// page ki matn wali likhai in files ko nahi chhooti.
-const IMAGE_FILE = /\.(jpe?g|png|webp|gif|bmp|heic)$/i;
-/** Note ke `image:` mein sirf saada naam — usi folder ki tasveer. */
-const NOTE_IMAGE_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,150}\.(jpe?g|png|webp)$/i;
-const IMAGE_ONLY_APP = "Error: pictures in memory are saved by Jarvis itself (remember_photo). Write the story in the photo's .md note instead.";
+const IMAGE_FILE = /\.(?:heic|gif|bmp|png|webp|jpe?g)$/i;
+const PICTURE_NAME = /^[0-9A-Za-z][\w.-]{0,150}\.(?:png|webp|jpe?g)$/i;
+const RESERVED_DEVICE = /^(?:con|prn|aux|nul|com\d|lpt\d)(?:\..*)?$/i;
+const TEMP_TAG = '.tmp-';
+const STALE_TEMP_MS = 60000;
+const TYPE_CHARS = 40;
+const INDEX_LOWER = INDEX_FILE.toLowerCase();
 
-class MemoryError extends Error {}
-
-// ── Chhote madadgar ─────────────────────────────────────────────────────────
-
-const oneLine = (value, max) => {
-  const text = String(value ?? '').replace(/\s+/g, ' ').trim();
-  return text.length <= max ? text : `${text.slice(0, max - 1).trimEnd()}…`;
+const TEXT = {
+  tooDeep: (p) => `Path ${p} is nested too deep (at most ${LIMITS.depth} levels inside ${VIRTUAL_ROOT}).`,
+  badName: (p) => `Path ${p} is not a usable memory file name. Use letters, numbers and dashes, like /memories/sister-ayesha.md.`,
+  pictureRefused: "Error: pictures in memory are saved by Jarvis itself (remember_photo). Write the story in the photo's .md note instead.",
+  tooBig: (p, n) => `Error: ${p} would be ${n} characters; the limit is ${LIMITS.fileChars}. Keep each memory to one fact and move detail into separate files.`,
+  indexKept: 'The index cannot be deleted from here.',
+  indexIsIndex: 'MEMORY.md is the index',
+  saved: (p) => `Saved ${p}.`,
 };
 
-const toLf = (text) => String(text ?? '').replace(/\r\n?/g, '\n');
-
-const isControl = (code) => code < 32 || (code >= 127 && code <= 159);
-
-/** YAML ki qeemat: "JSON quotes" ya 'single quotes' utaar kar. */
-function unquote(value) {
-  const s = String(value ?? '').trim();
-  if (s.length >= 2 && s.startsWith('"') && s.endsWith('"')) {
-    try { return String(JSON.parse(s)); } catch { /* neeche saada tareeqa */ }
+class MemoryError extends Error {
+  constructor(message) {
+    super(message);
+    this.name = 'MemoryError';
   }
-  return s.replace(/^(["'])(.*)\1$/, '$2');
 }
 
-/**
- * Note ka frontmatter: upar ki `key: value` aur `metadata:` ke andar ki.
- * Na ho to bhi kaam chalta hai (Memory page ke liye pehli asal line).
- *
- * @param {string} raw
- */
-function parseNote(raw) {
-  const text = toLf(raw).replace(/^﻿/, '');
-  const match = /^---[ \t]*\n([\s\S]*?)\n---[ \t]*(?:\n|$)/.exec(text);
-  const fields = {};
-  const metadata = {};
-  let body = text;
-  if (match) {
-    body = text.slice(match[0].length);
-    let inMeta = false;
-    for (const line of match[1].split('\n')) {
-      const top = /^([A-Za-z][\w-]*)\s*:\s*(.*)$/.exec(line);
-      if (top) {
-        inMeta = top[1] === 'metadata' && top[2].trim() === '';
-        if (!inMeta) fields[top[1].toLowerCase()] = unquote(top[2]);
+const refuse = (message) => { throw new MemoryError(message); };
+const lf = (value) => String(value).replace(/\r\n?/g, '\n');
+const oneSpace = (value) => String(value).replace(/\s+/g, ' ').trim();
+const reason = (fault) => (fault && fault.message) || String(fault);
+
+function shorten(value, most) {
+  if (value.length <= most) return value;
+  return `${value.slice(0, most - 1).trimEnd()}…`;
+}
+
+function anyControl(value) {
+  return Array.from(value).some((ch) => {
+    const code = ch.codePointAt(0);
+    return code < 32 || (code >= 127 && code <= 159);
+  });
+}
+
+function unusablePart(part) {
+  if (part[0] === '.' || part.length > LIMITS.segmentChars) return true;
+  if (/[<>:"|?*\\]/.test(part) || /[. ]$/.test(part)) return true;
+  return RESERVED_DEVICE.test(part) || anyControl(part);
+}
+
+function inside(child, parent) {
+  if (child === parent) return true;
+  const withSep = parent.endsWith(nodePath.sep) ? parent : parent + nodePath.sep;
+  return child.startsWith(withSep);
+}
+
+function pause(ms) {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+
+const RETRYABLE = new Set(['EPERM', 'EBUSY', 'EACCES']);
+
+function writeAtomic(file, data) {
+  const suffix = Date.now().toString(36) + randomInt(36 ** 4).toString(36).padStart(4, '0');
+  const scratch = nodePath.join(nodePath.dirname(file), `.${nodePath.basename(file)}${TEMP_TAG}${process.pid}-${suffix}`);
+  fs.writeFileSync(scratch, data);
+  let tries = 0;
+  for (;;) {
+    try {
+      fs.renameSync(scratch, file);
+      return;
+    } catch (fault) {
+      tries += 1;
+      if (fault && RETRYABLE.has(fault.code) && tries <= 4) {
+        pause(30 * tries); // an indexer or virus scanner may hold the file for a moment
         continue;
       }
-      const nested = inMeta ? /^\s+["']?([\w-]+)["']?\s*:\s*(.*)$/.exec(line) : null;
-      if (nested) metadata[nested[1]] = unquote(nested[2]);
+      try { fs.unlinkSync(scratch); } catch { /* nothing to remove */ }
+      throw fault;
     }
   }
-  let description = fields.description || '';
-  if (!description) {
-    description = body.split('\n').map((l) => l.replace(/^[#>*\-\s]+/, '').trim()).find(Boolean) || '';
+}
+
+// --- reading a note --------------------------------------------------------------------------
+
+const HEADER = /^---[ \t]*\n([\s\S]*?)\n---[ \t]*(?:\n|$)/;
+
+function unwrap(raw) {
+  const value = raw.trim();
+  const first = value[0];
+  if (value.length < 2 || value[value.length - 1] !== first) return value;
+  if (first === '"') {
+    try {
+      const parsed = JSON.parse(value);
+      return typeof parsed === 'string' ? parsed : String(parsed);
+    } catch {
+      return value.slice(1, -1);
+    }
+  }
+  return first === "'" ? value.slice(1, -1) : value;
+}
+
+function parseNote(raw) {
+  const text = lf(raw ?? '').replace(/^\ufeff/, '');
+  const found = HEADER.exec(text);
+  const fields = {};
+  const metadata = {};
+  const body = found ? text.slice(found[0].length) : text;
+  if (found) {
+    let nested = false;
+    for (const row of found[1].split('\n')) {
+      const top = /^([A-Za-z][\w-]*)[ \t]*:(.*)$/.exec(row);
+      if (top) {
+        const key = top[1].toLowerCase();
+        fields[key] = unwrap(top[2]);
+        nested = key === 'metadata' && fields[key] === '';
+      } else if (nested && /^[ \t]/.test(row)) {
+        const sub = /^[ \t]+(["']?)([^"':]+?)\1[ \t]*:(.*)$/.exec(row);
+        if (sub) metadata[sub[2]] = unwrap(sub[3]);
+      } else if (row.trim()) {
+        nested = false;
+      }
+    }
+  }
+  let summary = oneSpace(fields.description || '');
+  if (!summary) {
+    const firstLine = body.split('\n').find((row) => row.trim()) || '';
+    summary = oneSpace(firstLine.replace(/^[#>*\-\s]+/, ''));
   }
   return {
-    name: oneLine(fields.name || '', LIMITS.nameChars),
-    description: oneLine(description, LIMITS.descriptionChars),
-    type: oneLine(metadata.type || fields.type || '', 40),
-    modified: metadata.modified || '',
     body,
-    hasHeader: Boolean(match && fields.description),
     fields,
     metadata,
+    hasHeader: Boolean(found) && String(fields.description || '').trim() !== '',
+    modified: metadata.modified || '',
+    type: shorten(oneSpace(metadata.type || fields.type || ''), TYPE_CHARS),
+    name: shorten(oneSpace(fields.name || ''), LIMITS.nameChars),
+    description: shorten(summary, LIMITS.descriptionChars),
   };
 }
 
-/** Bijli jaye ya antivirus file pakar le — file phir bhi poori ya purani, aadhi kabhi nahi. */
-function writeAtomic(file, text) {
-  // Temp file chhupi (".") — AI ki fehrist / listing mein kabhi nahi aati.
-  const tmp = path.join(path.dirname(file), `.${path.basename(file)}.tmp-${process.pid}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`);
-  fs.writeFileSync(tmp, text, 'utf8');
-  for (let attempt = 0; ; attempt += 1) {
-    try {
-      fs.renameSync(tmp, file);
-      return;
-    } catch (err) {
-      const busy = err && ['EPERM', 'EBUSY', 'EACCES'].includes(err.code);
-      if (!busy || attempt >= 4) {
-        try { fs.unlinkSync(tmp); } catch { /* pehle hi gayi */ }
-        throw err;
-      }
-      // Antivirus / indexer ne lamhe bhar ko pakri hai — thora ruk kar dobara.
-      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 30 * (attempt + 1));
-    }
+const pictureField = (fields) => {
+  const value = String((fields && fields.image) || '').trim();
+  return PICTURE_NAME.test(value) ? value : '';
+};
+
+// --- index lines -------------------------------------------------------------------------------
+
+// Every link target in a line, normalised for comparison.
+function targetsIn(line) {
+  const out = [];
+  for (const hit of String(line).matchAll(/\]\(([^)]*)\)/g)) {
+    let t = hit[1].trim();
+    if (t[0] === '<' && t.endsWith('>')) t = t.slice(1, -1).trim();
+    t = t.replace(/^\.?\//, '').replace(/^memories\//i, '');
+    out.push(t.toLowerCase());
   }
+  return out;
 }
 
-// ── Asal class ──────────────────────────────────────────────────────────────
+const pointsAt = (line, rel) => targetsIn(line).includes(String(rel).toLowerCase());
+
+// --- the store -----------------------------------------------------------------------------------
 
 class FileMemory extends EventEmitter {
-  /**
-   * @param {{ dir: string, now?: () => number, log?: (level: string, msg: string) => void }} opts
-   */
-  constructor(opts) {
+  constructor({ dir, now, log } = {}) {
     super();
-    if (!opts || !opts.dir) throw new Error('FileMemory: dir is required');
-    this.dir = path.resolve(opts.dir);
-    this.now = opts.now || (() => Date.now());
-    this.log = opts.log || (() => {});
-    /** rel → { mtimeMs, size, name, description, type, hasHeader } — har dafa poori file dobara na parhni pare. */
-    this._cache = new Map();
-    this._chain = Promise.resolve();
-    this._realRoot = null;
+    if (!dir) throw new Error('FileMemory: dir is required');
+    this.dir = nodePath.resolve(dir);
+    this.indexPath = nodePath.join(this.dir, INDEX_FILE);
+    this.now = typeof now === 'function' ? now : () => Date.now();
+    this.log = typeof log === 'function' ? log : () => {};
+    this._real = '';
+    this._tail = Promise.resolve();
+    this._seen = new Map(); // absolute path → { mtimeMs, size, note }
   }
 
-  /** Folder bana do (pehli dafa) aur purani adhoori temp files saaf karo. MEMORY.md NAHI banti. */
   ensure() {
     fs.mkdirSync(this.dir, { recursive: true });
-    this._realRoot = fs.realpathSync(this.dir);
-    try {
-      const cutoff = this.now() - 60_000;
-      for (const name of fs.readdirSync(this.dir)) {
-        if (!/\.tmp-/.test(name)) continue;
-        const file = path.join(this.dir, name);
-        try { if (fs.statSync(file).mtimeMs < cutoff) fs.unlinkSync(file); } catch { /* koi aur dekh raha hai */ }
-      }
-    } catch { /* safai zaroori nahi */ }
+    this._real = fs.realpathSync(this.dir);
+    const tooOld = this.now() - STALE_TEMP_MS;
+    let names = [];
+    try { names = fs.readdirSync(this.dir); } catch { names = []; }
+    for (const name of names.filter((n) => n.includes(TEMP_TAG))) {
+      const leftover = nodePath.join(this.dir, name);
+      try {
+        if (fs.statSync(leftover).mtimeMs < tooOld) fs.rmSync(leftover, { force: true });
+      } catch { /* leave it for next time */ }
+    }
     return this;
   }
 
-  get indexPath() {
-    return path.join(this.dir, INDEX_FILE);
+  // Runs `job` after every job queued before it; a failure does not block the next one.
+  _serial(job) {
+    const run = this._tail.then(() => job());
+    this._tail = run.then(() => undefined, () => undefined);
+    return run;
   }
 
-  // ── Raaste ────────────────────────────────────────────────────────────────
-
-  /**
-   * Model ka raasta ("/memories/ammi.md") → folder ke andar ki asal jagah.
-   * Official handler ki tarah: har raasta `/memories` se shuru, bahar jane wala rad.
-   *
-   * @param {unknown} input
-   */
   resolve(input) {
-    const raw = String(input ?? '').trim();
-    let decoded = raw;
-    try { decoded = decodeURIComponent(raw); } catch { /* "%" wala naam — jaisa hai */ }
-    const unified = decoded.replace(/\\/g, '/');
-    if (!unified.startsWith(VIRTUAL_ROOT) || (unified.length > VIRTUAL_ROOT.length && unified[VIRTUAL_ROOT.length] !== '/')) {
-      throw new MemoryError(T.mustStartWithRoot(raw));
-    }
-    const parts = unified.slice(VIRTUAL_ROOT.length).split('/').filter(Boolean);
-    if (parts.length > LIMITS.depth) throw new MemoryError(`Path ${raw} is nested too deep (at most ${LIMITS.depth} levels inside ${VIRTUAL_ROOT}).`);
-    for (const seg of parts) {
-      if (seg === '.' || seg === '..') throw new MemoryError(T.escapes(raw));
-      const bad = seg.startsWith('.') || BAD_CHARS.test(seg) || /[. ]$/.test(seg) || RESERVED_NAME.test(seg)
-        || seg.length > LIMITS.segmentChars || [...seg].some((ch) => isControl(ch.codePointAt(0)));
-      if (bad) throw new MemoryError(`Path ${raw} is not a usable memory file name. Use letters, numbers and dashes, like ${VIRTUAL_ROOT}/sister-ayesha.md.`);
-    }
+    const asGiven = String(input ?? '').trim();
+    let plain;
+    try { plain = decodeURIComponent(asGiven); } catch { plain = asGiven; }
+    plain = plain.split('\\').join('/');
+    const rooted = plain === VIRTUAL_ROOT || plain.startsWith(`${VIRTUAL_ROOT}/`);
+    if (!rooted) refuse(says.mustStartWithRoot(asGiven));
+    const parts = plain.slice(VIRTUAL_ROOT.length).split('/').filter(Boolean);
+    if (parts.length > LIMITS.depth) refuse(TEXT.tooDeep(asGiven));
+    if (parts.includes('.') || parts.includes('..')) refuse(says.escapes(asGiven));
+    if (parts.some(unusablePart)) refuse(TEXT.badName(asGiven));
+
     const rel = parts.join('/');
-    const abs = parts.length ? path.join(this.dir, ...parts) : this.dir;
-    if (abs !== this.dir && !abs.startsWith(this.dir + path.sep)) throw new MemoryError(T.escapes(raw));
-    this._assertRealInside(abs, raw);
+    const abs = rel ? nodePath.join(this.dir, ...parts) : this.dir;
+    if (!inside(abs, this.dir)) refuse(says.escapes(asGiven));
+
+    // A junction or link inside the folder must never lead out of it.
+    if (!this._real) this.ensure();
+    let probe = abs;
+    while (probe !== this.dir && !fs.existsSync(probe)) probe = nodePath.dirname(probe);
+    let real = '';
+    try { real = fs.realpathSync(probe); } catch { refuse(says.escapes(asGiven)); }
+    if (!inside(platformPaths.pathKey(real), platformPaths.pathKey(this._real))) refuse(says.escapes(asGiven));
+
     return {
-      rel,
-      abs,
-      isRoot: parts.length === 0,
-      isIndex: parts.length === 1 && parts[0].toLowerCase() === INDEX_FILE.toLowerCase(),
       virtual: rel ? `${VIRTUAL_ROOT}/${rel}` : VIRTUAL_ROOT,
+      isIndex: parts.length === 1 && parts[0].toLowerCase() === INDEX_LOWER,
+      isRoot: !rel,
+      abs,
+      rel,
     };
   }
 
-  /** Folder ke andar koi junction/symlink bahar le jaye — wo bhi rad. */
-  _assertRealInside(abs, raw) {
-    if (!this._realRoot) this.ensure();
-    let probe = abs;
-    while (!fs.existsSync(probe)) {
-      const parent = path.dirname(probe);
-      if (parent === probe) return;
-      probe = parent;
-    }
-    const real = fs.realpathSync(probe);
-    const root = this._realRoot;
-    const same = pathKey(real) === pathKey(root);
-    const under = pathKey(real).startsWith(pathKey(root) + path.sep);
-    if (!same && !under) throw new MemoryError(T.escapes(raw));
-  }
-
-  // ── Notes ki fehrist (Memory page, backfill) ─────────────────────────────
-
-  /** Sab notes (MEMORY.md ke siwa), naye pehle. Badli hui file hi dobara parhi jati hai. */
-  scan() {
-    if (!this._realRoot) this.ensure();
-    const rels = [];
-    this._walk(this.dir, '', 0, rels, (name) => /\.md$/i.test(name));
-    const seen = new Set();
-    const notes = [];
-    for (const rel of rels) {
-      if (!rel.includes('/') && rel.toLowerCase() === INDEX_FILE.toLowerCase()) continue;
-      seen.add(rel);
-      const abs = path.join(this.dir, ...rel.split('/'));
-      let stat;
-      try { stat = fs.statSync(abs); } catch { continue; }
-      let meta = this._cache.get(rel);
-      if (!meta || meta.mtimeMs !== stat.mtimeMs || meta.size !== stat.size) {
-        let raw = '';
-        try { raw = fs.readFileSync(abs, 'utf8'); } catch { continue; }
-        const parsed = parseNote(raw);
-        meta = {
-          mtimeMs: stat.mtimeMs,
-          size: stat.size,
-          name: parsed.name,
-          description: parsed.description,
-          type: parsed.type,
-          hasHeader: parsed.hasHeader,
-          image: NOTE_IMAGE_NAME.test(String(parsed.fields.image || '').trim()) ? String(parsed.fields.image).trim() : '',
-        };
-        this._cache.set(rel, meta);
-      }
-      notes.push({ rel, path: `${VIRTUAL_ROOT}/${rel}`, ...meta });
-    }
-    for (const rel of [...this._cache.keys()]) if (!seen.has(rel)) this._cache.delete(rel);
-    notes.sort((a, b) => b.mtimeMs - a.mtimeMs || a.rel.localeCompare(b.rel));
-    return notes;
-  }
-
-  /** Chhupi cheezein, symlink aur node_modules chhor kar har file (`accept` ke mutabiq). */
-  _walk(dirAbs, relPrefix, depth, out, accept = () => true) {
-    let entries;
-    try { entries = fs.readdirSync(dirAbs, { withFileTypes: true }); } catch { return; }
-    for (const entry of entries) {
-      if (entry.name.startsWith('.') || entry.isSymbolicLink() || entry.name === 'node_modules') continue;
-      const rel = relPrefix ? `${relPrefix}/${entry.name}` : entry.name;
-      if (entry.isDirectory()) {
-        if (depth + 1 < LIMITS.depth) this._walk(path.join(dirAbs, entry.name), rel, depth + 1, out, accept);
-        continue;
-      }
-      if (entry.isFile() && accept(entry.name)) out.push(rel);
-    }
-  }
-
-  // ── Fehrist (MEMORY.md) ───────────────────────────────────────────────────
-
-  /** Disk wali MEMORY.md jaisi hai ('' = nahi hai). */
-  readIndex() {
-    try { return fs.readFileSync(this.indexPath, 'utf8'); } catch { return ''; }
-  }
-
-  /**
-   * CLI ki tarah: MEMORY.md na ho magar notes hon to notes se fehrist bana do
-   * (backfill — official.js). Pehle se ho to kuch nahi.
-   * @returns {boolean} nayi bani?
-   */
-  ensureIndex() {
-    if (fs.existsSync(this.indexPath)) return false;
-    const notes = this.scan();
-    if (notes.length === 0) return false;
-    const { content } = official.backfillIndex(notes.map((n) => ({ rel: n.rel, description: n.description })));
-    if (!content) return false;
+  read(where) {
+    let spot;
+    try { spot = this.resolve(where); } catch (fault) { return { ok: false, text: fault.message }; }
+    if (spot.isRoot) return { ok: false, text: says.fileMissing(VIRTUAL_ROOT) };
+    let isFile = false;
+    try { isFile = fs.statSync(spot.abs).isFile(); } catch { isFile = false; }
+    if (!isFile) return { ok: false, text: says.notFound(spot.virtual) };
     try {
-      // "wx": beech mein kisi aur (SDK) ne bana di ho to us ki rehne do.
-      fs.writeFileSync(this.indexPath, content, { encoding: 'utf8', flag: 'wx' });
-    } catch (err) {
-      if (err && err.code !== 'EEXIST') this.log('warn', `[FileMemory] MEMORY.md was not created: ${err.message}`);
-      return false;
-    }
-    this.emit('changed', { op: 'index', path: `${VIRTUAL_ROOT}/${INDEX_FILE}` });
-    return true;
-  }
-
-  /**
-   * Hamari tahon (muntaqli, Memory page) ke liye: in notes ki line
-   * fehrist ke aakhir mein jor do — jo pehle se kahin likhe hon wo chhor kar.
-   * Line wohi shakl jo CLI ke backfill ki hai.
-   * @param {Array<{ rel: string, description?: string }>} notes
-   */
-  addPointers(notes) {
-    const current = this.readIndex();
-    const lines = [];
-    for (const note of notes || []) {
-      if (this._indexMentions(current, note.rel) || lines.some((l) => l.includes(`](${note.rel})`))) continue;
-      const line = official.backfillLine(note);
-      if (line) lines.push(line);
-    }
-    if (lines.length === 0) return 0;
-    const base = current && !current.endsWith('\n') ? `${current}\n` : current;
-    writeAtomic(this.indexPath, `${base}${lines.join('\n')}\n`);
-    return lines.length;
-  }
-
-  /** Fehrist se wo lines hata do jo is note ki taraf ishara karti hain. */
-  removePointers(rel) {
-    const current = this.readIndex();
-    if (!current) return 0;
-    const kept = [];
-    let removed = 0;
-    for (const line of current.split('\n')) {
-      if (this._lineLinks(line, rel)) { removed += 1; continue; }
-      kept.push(line);
-    }
-    if (removed > 0) writeAtomic(this.indexPath, kept.join('\n'));
-    return removed;
-  }
-
-  /**
-   * Taiyar lines fehrist ke aakhir mein (tasveer wali yaad apni line khud banati
-   * hai — "(photo)" ke saath). Jis note ki line pehle se ho wo dobara nahi.
-   * @param {string[]} lines
-   */
-  appendIndexLines(lines) {
-    const current = this.readIndex();
-    const fresh = [];
-    for (const line of lines || []) {
-      const text = String(line || '').replace(/[\r\n]+/g, ' ').trim();
-      if (!text) continue;
-      const links = [...text.matchAll(/\]\(\s*<?([^)>]+?)>?\s*\)/g)].map((m) => m[1]);
-      if (links.some((rel) => this._indexMentions(current, rel))) continue;
-      fresh.push(text);
-    }
-    if (fresh.length === 0) return 0;
-    const base = current && !current.endsWith('\n') ? `${current}\n` : current;
-    writeAtomic(this.indexPath, `${base}${fresh.join('\n')}\n`);
-    return fresh.length;
-  }
-
-  /** Note ke `image:` wali tasveer (usi folder mein) — note mitane par saath mit-ti hai. */
-  _noteImage(target) {
-    if (!/\.md$/i.test(target.abs)) return null;
-    let raw = '';
-    try { raw = fs.readFileSync(target.abs, 'utf8'); } catch { return null; }
-    const name = String(parseNote(raw).fields.image || '').trim();
-    if (!NOTE_IMAGE_NAME.test(name)) return null;
-    const rel = target.rel.includes('/') ? `${target.rel.slice(0, target.rel.lastIndexOf('/'))}/${name}` : name;
-    try {
-      const image = this.resolve(`${VIRTUAL_ROOT}/${rel}`);
-      return fs.existsSync(image.abs) ? image : null;
+      return { text: fs.readFileSync(spot.abs, 'utf8'), ok: true };
     } catch {
-      return null;
+      return { ok: false, text: says.notFound(spot.virtual) };
     }
   }
 
-  _lineLinks(line, rel) {
-    const target = String(rel || '');
-    if (!target) return false;
-    const links = [...line.matchAll(/\]\(\s*<?([^)>]+?)>?\s*\)/g)].map((m) => m[1].replace(/^\.?\//, '').replace(/^memories\//i, ''));
-    const lower = target.toLowerCase();
-    return links.some((link) => link.toLowerCase() === lower);
+  _checkSize(virtual, content) {
+    if (content.length > LIMITS.fileChars) refuse(TEXT.tooBig(virtual, content.length));
   }
 
-  _indexMentions(indexText, rel) {
-    return String(indexText || '').split('\n').some((line) => this._lineLinks(line, rel));
-  }
-
-  // ── Likhai ke madadgar ────────────────────────────────────────────────────
-
-  _serial(fn) {
-    const job = this._chain.then(fn, fn);
-    this._chain = job.catch(() => {});
-    return job;
-  }
-
-  _stat(abs) {
-    try { return fs.statSync(abs); } catch { return null; }
-  }
-
-  /** Likhne layak file ka raasta (folder ya root nahi). */
-  _fileTarget(pathArg) {
-    const target = this.resolve(pathArg);
-    if (target.isRoot) throw new MemoryError(T.fileMissing(target.virtual));
-    return target;
-  }
-
-  /** Matn wali likhai ka nishana: tasveer ki file nahi. */
-  _textTarget(pathArg) {
-    const target = this._fileTarget(pathArg);
-    if (IMAGE_FILE.test(target.abs)) throw new MemoryError(IMAGE_ONLY_APP);
-    return target;
-  }
-
-  _checkSize(text, virtual) {
-    if (text.length > LIMITS.fileChars) {
-      throw new MemoryError(`Error: ${virtual} would be ${text.length} characters; the limit is ${LIMITS.fileChars}. Keep each memory to one fact and move detail into separate files.`);
-    }
-  }
-
-  /** CLI jo likhai par karta hai: note par mohar (MEMORY.md par nahi). */
-  _prepare(target, text, ctx) {
-    return target.isIndex ? text : official.stampNote(text, { sessionId: ctx && ctx.sessionId, now: this.now() });
-  }
-
-  // ── Hamari tahein: muntaqli, Memory page ─────────────────────────────────
-
-  /**
-   * Ek saath kai notes (sirf muntaqli). Har note wohi hifazati jaanch se
-   * guzarta hai; `mtimeMs` diya ho to file ka waqt wohi rakha jata hai. Aakhir
-   * mein fehrist: na ho to CLI wala backfill, ho to naye notes ki lines.
-   *
-   * @param {Array<{ rel: string, text: string, mtimeMs?: number }>} notes
-   * @returns {Promise<{ written: number, failed: Array<{ rel: string, error: string }> }>}
-   */
-  bulkWrite(notes) {
-    return this._serial(() => {
-      let written = 0;
-      const failed = [];
-      const done = [];
-      for (const note of notes) {
-        try {
-          const target = this._fileTarget(`${VIRTUAL_ROOT}/${note.rel}`);
-          if (target.isIndex) throw new MemoryError('MEMORY.md is the index');
-          const text = toLf(note.text);
-          this._checkSize(text, target.virtual);
-          fs.mkdirSync(path.dirname(target.abs), { recursive: true });
-          writeAtomic(target.abs, text);
-          if (Number.isFinite(note.mtimeMs) && note.mtimeMs > 0) {
-            const at = new Date(note.mtimeMs);
-            try { fs.utimesSync(target.abs, at, at); } catch { /* waqt na badla to bhi note salamat */ }
-          }
-          written += 1;
-          done.push({ rel: target.rel, description: parseNote(text).description });
-        } catch (err) {
-          failed.push({ rel: note.rel, error: err.message });
-        }
+  writeNote(where, text, ctx = {}) {
+    return this._serial(async () => {
+      try {
+        const spot = this.resolve(where);
+        if (spot.isRoot) refuse(says.fileMissing(VIRTUAL_ROOT));
+        if (IMAGE_FILE.test(nodePath.basename(spot.abs))) refuse(TEXT.pictureRefused);
+        const content = lf(text ?? '');
+        this._checkSize(spot.virtual, content);
+        const isNew = !fs.existsSync(spot.abs);
+        fs.mkdirSync(nodePath.dirname(spot.abs), { recursive: true });
+        const session = ctx ? ctx.sessionId : undefined;
+        writeAtomic(spot.abs, spot.isIndex ? content : official.stampNote(content, { sessionId: session, now: this.now() }));
+        if (isNew && !spot.isIndex) this.addPointers([{ rel: spot.rel, description: parseNote(content).description }]);
+        require('../injection-scan').scanAndLog('memory_write', content, { path: spot.virtual });
+        this.emit('changed', { path: spot.virtual, op: isNew ? 'create' : 'update' });
+        return { changed: spot.virtual, text: TEXT.saved(spot.virtual), ok: true };
+      } catch (fault) {
+        return { ok: false, text: reason(fault) };
       }
-      if (written > 0) {
-        try {
-          if (!this.ensureIndex()) this.addPointers(done);
-        } catch (err) {
-          this.log('warn', `[FileMemory] the index was not built after the migration: ${err.message}`);
-        }
-        this.emit('changed', { op: 'import', count: written });
-      }
-      return { written, failed };
     });
+  }
+
+  deleteNote(where) {
+    return this._serial(async () => {
+      try {
+        const spot = this.resolve(where);
+        if (spot.isRoot) return { ok: false, text: says.fileMissing(VIRTUAL_ROOT) };
+        if (spot.isIndex) return { ok: false, text: TEXT.indexKept };
+        let present = false;
+        try { present = fs.statSync(spot.abs).isFile(); } catch { present = false; }
+        if (!present) return { ok: false, text: says.pathMissing(spot.virtual) };
+        if (/\.md$/i.test(spot.rel)) this._dropPicture(spot);
+        fs.unlinkSync(spot.abs);
+        this.removePointers(spot.rel);
+        this.emit('changed', { path: spot.virtual, op: 'delete' });
+        return { changed: spot.virtual, text: says.deleted(spot.virtual), ok: true };
+      } catch (fault) {
+        return { ok: false, text: reason(fault) };
+      }
+    });
+  }
+
+  // The picture a note names (a plain name, never a path) goes with the note.
+  _dropPicture(spot) {
+    try {
+      const picture = pictureField(parseNote(fs.readFileSync(spot.abs, 'utf8')).fields);
+      if (!picture) return;
+      const folder = nodePath.posix.dirname(spot.rel);
+      const next = this.resolve([VIRTUAL_ROOT, folder === '.' ? '' : folder, picture].filter(Boolean).join('/'));
+      if (fs.existsSync(next.abs)) fs.unlinkSync(next.abs);
+    } catch { /* the note is deleted anyway */ }
+  }
+
+  scan() {
+    const results = [];
+    const visited = new Set();
+    const visit = (folder, prefix, level) => {
+      let items;
+      try { items = fs.readdirSync(folder, { withFileTypes: true }); } catch { return; }
+      for (const item of items) {
+        if (item.name[0] === '.' || item.isSymbolicLink()) continue;
+        const full = nodePath.join(folder, item.name);
+        const rel = prefix ? `${prefix}/${item.name}` : item.name;
+        if (item.isDirectory()) {
+          if (item.name !== 'node_modules' && level + 1 < LIMITS.depth) visit(full, rel, level + 1);
+        } else if (item.isFile() && /\.md$/i.test(item.name) && !(level === 0 && item.name.toLowerCase() === INDEX_LOWER)) {
+          const entry = this._entry(full, rel);
+          if (entry) {
+            visited.add(full);
+            results.push(entry);
+          }
+        }
+      }
+    };
+    visit(this.dir, '', 0);
+    for (const known of [...this._seen.keys()]) if (!visited.has(known)) this._seen.delete(known);
+    return results.sort((x, y) => (y.mtimeMs - x.mtimeMs) || x.rel.localeCompare(y.rel));
+  }
+
+  _entry(full, rel) {
+    let info;
+    try { info = fs.statSync(full); } catch { return null; }
+    let memo = this._seen.get(full);
+    if (!memo || memo.mtimeMs !== info.mtimeMs || memo.size !== info.size) {
+      try {
+        memo = { mtimeMs: info.mtimeMs, size: info.size, note: parseNote(fs.readFileSync(full, 'utf8')) };
+      } catch { return null; }
+      this._seen.set(full, memo);
+    }
+    const n = memo.note;
+    return {
+      path: `${VIRTUAL_ROOT}/${rel}`,
+      rel,
+      size: info.size,
+      mtimeMs: info.mtimeMs,
+      image: pictureField(n.fields),
+      hasHeader: n.hasHeader,
+      type: n.type,
+      description: n.description,
+      name: n.name,
+    };
   }
 
   list() {
-    return this.scan().map((n) => ({
-      path: n.path,
-      name: n.name || n.rel.replace(/\.md$/i, ''),
-      description: n.description,
-      type: n.type,
-      updatedAt: n.mtimeMs,
-      size: n.size,
-      ...(n.image ? { image: n.image } : {}),
-    }));
-  }
-
-  /** Memory page: note ka poora matn (MEMORY.md bhi). */
-  read(pathArg) {
-    try {
-      const target = this._fileTarget(pathArg);
-      const stat = this._stat(target.abs);
-      if (!stat || !stat.isFile()) return { ok: false, text: T.notFound(target.virtual) };
-      return { ok: true, text: fs.readFileSync(target.abs, 'utf8') };
-    } catch (err) {
-      return { ok: false, text: err.message };
-    }
-  }
-
-  /**
-   * Memory page se user ne note badla (poora likh kar). CLI ki tarah mohar;
-   * naya note ho to fehrist mein us ki line.
-   */
-  writeNote(pathArg, text, ctx = {}) {
-    return this._serial(() => {
-      try {
-        const target = this._textTarget(pathArg);
-        const body = toLf(text);
-        this._checkSize(body, target.virtual);
-        const existed = fs.existsSync(target.abs);
-        fs.mkdirSync(path.dirname(target.abs), { recursive: true });
-        writeAtomic(target.abs, this._prepare(target, body, ctx));
-        if (!existed && !target.isIndex) this.addPointers([{ rel: target.rel, description: parseNote(body).description }]);
-        // Plan F4 (log-only): notes reach the brain's prompt; note override or exfiltration text.
-        require('../injection-scan').scanAndLog('memory_write', body, { path: target.virtual });
-        this.emit('changed', { op: existed ? 'update' : 'create', path: target.virtual });
-        return { ok: true, text: `Saved ${target.virtual}.`, changed: target.virtual };
-      } catch (err) {
-        return { ok: false, text: err.message };
-      }
-    });
-  }
-
-  /** Memory page se user ne note mitaya — fehrist se us ki line bhi. */
-  deleteNote(pathArg) {
-    return this._serial(() => {
-      try {
-        const target = this._fileTarget(pathArg);
-        if (target.isIndex) return { ok: false, text: 'The index cannot be deleted from here.' };
-        const stat = this._stat(target.abs);
-        if (!stat || !stat.isFile()) return { ok: false, text: T.pathMissing(target.virtual) };
-        const image = this._noteImage(target);
-        fs.unlinkSync(target.abs);
-        if (image) { try { fs.unlinkSync(image.abs); } catch { /* pehle hi gayi */ } }
-        this.removePointers(target.rel);
-        this.emit('changed', { op: 'delete', path: target.virtual });
-        return { ok: true, text: T.deleted(target.virtual), changed: target.virtual };
-      } catch (err) {
-        return { ok: false, text: err.message };
-      }
+    return this.scan().map((entry) => {
+      const out = {
+        updatedAt: entry.mtimeMs,
+        size: entry.size,
+        type: entry.type,
+        path: entry.path,
+        description: entry.description,
+        name: entry.name || entry.rel.replace(/\.md$/i, ''),
+      };
+      if (entry.image) out.image = entry.image;
+      return out;
     });
   }
 
   stats() {
-    const notes = this.scan();
-    return { notes: notes.length, bytes: notes.reduce((sum, n) => sum + n.size, 0) };
+    let bytes = 0;
+    const all = this.scan();
+    for (const entry of all) bytes += entry.size;
+    return { bytes, notes: all.length };
+  }
+
+  // --- MEMORY.md -------------------------------------------------------------------------------
+
+  readIndex() {
+    try { return fs.readFileSync(this.indexPath, 'utf8'); } catch { return ''; }
+  }
+
+  _appendLines(before, lines) {
+    if (lines.length === 0) return 0;
+    const joiner = before && !before.endsWith('\n') ? '\n' : '';
+    writeAtomic(this.indexPath, before + joiner + lines.join('\n') + '\n');
+    return lines.length;
+  }
+
+  addPointers(notes) {
+    const before = this.readIndex();
+    const rows = before.split('\n');
+    const added = [];
+    for (const note of notes || []) {
+      if (!note || !note.rel) continue;
+      const rel = String(note.rel);
+      const known = rows.some((row) => pointsAt(row, rel)) || added.some((row) => row.includes(`](${rel})`));
+      if (known) continue;
+      const line = official.backfillLine(note);
+      if (line) added.push(line);
+    }
+    return this._appendLines(before, added);
+  }
+
+  appendIndexLines(lines) {
+    const before = this.readIndex();
+    const taken = new Set(before.split('\n').flatMap(targetsIn));
+    const fresh = [];
+    for (const raw of lines || []) {
+      const line = String(raw ?? '').replace(/[\r\n]+/g, ' ').trim();
+      if (line && !targetsIn(line).some((t) => taken.has(t))) fresh.push(line);
+    }
+    return this._appendLines(before, fresh);
+  }
+
+  removePointers(rel) {
+    const before = rel ? this.readIndex() : '';
+    if (!before) return 0;
+    const rows = before.split('\n');
+    const kept = rows.filter((row) => !pointsAt(row, rel));
+    const gone = rows.length - kept.length;
+    if (gone > 0) writeAtomic(this.indexPath, kept.join('\n'));
+    return gone;
+  }
+
+  ensureIndex() {
+    if (fs.existsSync(this.indexPath)) return false;
+    const entries = this.scan();
+    if (entries.length === 0) return false;
+    const built = official.backfillIndex(entries.map(({ rel, description }) => ({ rel, description }))).content;
+    if (!built) return false;
+    try {
+      // Exclusive create: if the SDK made one meanwhile, theirs stays.
+      fs.writeFileSync(this.indexPath, built, { flag: 'wx' });
+    } catch (fault) {
+      if (!fault || fault.code !== 'EEXIST') this.log('warn', `[FileMemory] MEMORY.md was not created: ${reason(fault)}`);
+      return false;
+    }
+    this.emit('changed', { path: `${VIRTUAL_ROOT}/${INDEX_FILE}`, op: 'index' });
+    return true;
+  }
+
+  bulkWrite(notes) {
+    return this._serial(async () => {
+      const done = [];
+      const failed = [];
+      for (const note of notes || []) {
+        const asGiven = note && note.rel;
+        try {
+          const spot = this.resolve(`${VIRTUAL_ROOT}/${asGiven}`);
+          if (spot.isRoot) refuse(says.fileMissing(VIRTUAL_ROOT));
+          if (spot.isIndex) refuse(TEXT.indexIsIndex);
+          const content = lf(note.text ?? '');
+          this._checkSize(spot.virtual, content);
+          fs.mkdirSync(nodePath.dirname(spot.abs), { recursive: true });
+          writeAtomic(spot.abs, content);
+          const stamp = note.mtimeMs;
+          if (typeof stamp === 'number' && Number.isFinite(stamp) && stamp > 0) {
+            const when = new Date(stamp);
+            try { fs.utimesSync(spot.abs, when, when); } catch { /* the content is what matters */ }
+          }
+          done.push({ rel: spot.rel, description: parseNote(content).description });
+        } catch (fault) {
+          failed.push({ rel: asGiven, error: reason(fault) });
+        }
+      }
+      if (done.length) {
+        try {
+          if (!this.ensureIndex()) this.addPointers(done);
+        } catch (fault) {
+          this.log('warn', `[FileMemory] the index was not built after the migration: ${reason(fault)}`);
+        }
+        this.emit('changed', { count: done.length, op: 'import' });
+      }
+      return { failed, written: done.length };
+    });
   }
 }
 
 module.exports = {
   FileMemory,
   MemoryError,
-  parseNote,
   writeAtomic,
-  LIMITS,
+  parseNote,
+  IMAGE_FILE,
   INDEX_FILE,
   VIRTUAL_ROOT,
-  IMAGE_FILE,
+  LIMITS,
 };

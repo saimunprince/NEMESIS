@@ -1,148 +1,163 @@
-// Push-to-talk ke shortcut ki fehrist aur qaide — main process hi faisla karta hai.
+'use strict';
+// Written from docs/cleanroom/services-b.md (clean-room, 24 Dec 2026).
 //
-// Renderer sirf `KeyboardEvent.code` + modifiers bhejta hai; yahan us ka Windows
-// virtual-key aur label banta hai, aur jaancha jata hai ke shortcut user ka koi
-// zaroori kaam na chheene (Ctrl+C, typing, Alt+F4…). RegisterHotKey dabaye gaye
-// shortcut ko poore Windows se "kha" leta hai — is liye ghalat chunao = user ka
-// ek shortcut har app mein band. Pehle hi rok do.
+// Which keys the push-to-talk hotkey may use, and the checks that keep a system-wide hotkey from
+// swallowing normal typing or a shortcut Windows needs. Also the same hotkey written the way the
+// Linux GlobalShortcuts portal wants it. Pure data and functions.
 
-const MOD = { alt: 0x1, ctrl: 0x2, shift: 0x4, win: 0x8 };
+const table = {};
+function put(code, vk, label, kind, scan = 0) {
+  table[code] = Object.freeze({ vk, label, kind, scan });
+}
+
+// Function keys and a few rarely typed ones may be used alone.
+for (let n = 1; n <= 24; n += 1) put(`F${n}`, 0x6f + n, `F${n}`, 'solo');
+put('Insert', 0x2d, 'Insert', 'solo');
+put('ScrollLock', 0x91, 'Scroll Lock', 'solo');
+put('Pause', 0x13, 'Pause', 'solo');
+put('Backquote', 0xc0, '`', 'solo', 0x29); // the key under Esc; its scan code is pinned
+
+// Navigation keys, in virtual-key order from 0x20: they need Ctrl, Alt or Win.
+'Space PageUp PageDown End Home ArrowLeft ArrowUp ArrowRight ArrowDown'.split(' ').forEach((code, i) => {
+  const shown = code.replace(/^Arrow/, '').replace(/^Page(Up|Down)$/, 'Page $1');
+  put(code, 0x20 + i, shown, 'nav');
+});
+
+// Keys that type something: letters, digits, the number pad and punctuation.
+for (let c = 0x30; c <= 0x39; c += 1) put(`Digit${c - 0x30}`, c, String.fromCharCode(c), 'type');
+for (let c = 0x41; c <= 0x5a; c += 1) put(`Key${String.fromCharCode(c)}`, c, String.fromCharCode(c), 'type');
+for (let d = 0; d <= 9; d += 1) put(`Numpad${d}`, 0x60 + d, `Num ${d}`, 'type');
+const PAD_SIGNS = { Multiply: [0x6a, '*'], Add: [0x6b, '+'], Subtract: [0x6d, '-'], Decimal: [0x6e, '.'], Divide: [0x6f, '/'] };
+for (const [name, [vk, sign]] of Object.entries(PAD_SIGNS)) put(`Numpad${name}`, vk, `Num ${sign}`, 'type');
+const PUNCTUATION = [
+  [0xba, 'Semicolon', ';'], [0xbb, 'Equal', '='], [0xbc, 'Comma', ','], [0xbd, 'Minus', '-'],
+  [0xbe, 'Period', '.'], [0xbf, 'Slash', '/'], [0xdb, 'BracketLeft', '['], [0xdc, 'Backslash', '\\'],
+  [0xdd, 'BracketRight', ']'], [0xde, 'Quote', "'"],
+];
+for (const [vk, code, glyph] of PUNCTUATION) put(code, vk, glyph, 'type');
+
+const KEYS = Object.freeze(table);
+
+const frozenShortcut = (code, ...mods) => Object.freeze({ code, mods: Object.freeze(mods) });
+const DEFAULT_SHORTCUT = frozenShortcut('Backquote');
+const FALLBACK_SHORTCUT = frozenShortcut('Space', 'ctrl');
+const LEGACY_DEFAULT_SHORTCUT = frozenShortcut('Space', 'ctrl', 'alt'); // before 14 Nov
+
+// Refusal texts shown under the shortcut picker.
+const stillWorks = (what, verb) => `so ${what} ${verb} working.`;
+const MESSAGES = {};
+[
+  ['That key can\u2019t be used as a shortcut. Try the key below Esc, or Ctrl + Space.', 'bad_key'],
+  [`Add Ctrl or Alt to this key, ${stillWorks('normal typing', 'keeps')}`, 'needs_modifier'],
+  [`Use two keys with this one (for example Ctrl + Alt + K), ${stillWorks('your usual shortcuts', 'keep')}`, 'needs_two'],
+  ['Windows uses this shortcut. Pick a different one.', 'blocked'],
+].forEach(([text, id]) => { MESSAGES[id] = text; });
+
+// Modifiers in their canonical order; the bit is what RegisterHotKey expects.
 const MOD_ORDER = ['ctrl', 'alt', 'shift', 'win'];
-const MOD_LABEL = { ctrl: 'Ctrl', alt: 'Alt', shift: 'Shift', win: 'Win' };
+const MOD_BIT = { alt: 1, ctrl: 2, shift: 4, win: 8 };
+const modLabel = (m) => m[0].toUpperCase() + m.slice(1);
 
-/**
- * code → { vk, label, kind, scan }. kind: 'solo' = akela bhi chalega; 'nav' = ek modifier kaafi; 'type' = likhne wali key.
- * scan (sirf kuch keys): key ki JAGAH (scan code). Helper isi se user ke keyboard layout ka asli vk nikalta hai —
- * warna UK layout par 0xC0 = apostrophe ki key, aur poore PC se ' likhna band ho jata.
- */
-const KEYS = (() => {
-  const table = {};
-  const add = (code, vk, label, kind, scan = 0) => { table[code] = { vk, label, kind, scan }; };
-  for (let i = 0; i < 26; i += 1) {
-    const ch = String.fromCharCode(65 + i);
-    add(`Key${ch}`, 0x41 + i, ch, 'type');
-  }
-  for (let i = 0; i <= 9; i += 1) add(`Digit${i}`, 0x30 + i, String(i), 'type');
-  for (let i = 1; i <= 24; i += 1) add(`F${i}`, 0x6f + i, `F${i}`, 'solo');
-  add('Pause', 0x13, 'Pause', 'solo');
-  add('ScrollLock', 0x91, 'Scroll Lock', 'solo');
-  add('Insert', 0x2d, 'Insert', 'solo');
-  add('Space', 0x20, 'Space', 'nav');
-  add('Home', 0x24, 'Home', 'nav');
-  add('End', 0x23, 'End', 'nav');
-  add('PageUp', 0x21, 'Page Up', 'nav');
-  add('PageDown', 0x22, 'Page Down', 'nav');
-  add('ArrowUp', 0x26, 'Up', 'nav');
-  add('ArrowDown', 0x28, 'Down', 'nav');
-  add('ArrowLeft', 0x25, 'Left', 'nav');
-  add('ArrowRight', 0x27, 'Right', 'nav');
-  for (let i = 0; i <= 9; i += 1) add(`Numpad${i}`, 0x60 + i, `Num ${i}`, 'type');
-  add('NumpadMultiply', 0x6a, 'Num *', 'type');
-  add('NumpadAdd', 0x6b, 'Num +', 'type');
-  add('NumpadSubtract', 0x6d, 'Num -', 'type');
-  add('NumpadDecimal', 0x6e, 'Num .', 'type');
-  add('NumpadDivide', 0x6f, 'Num /', 'type');
-  // Esc ke neeche wali key: US par ` likhti hai, aam log kabhi nahi likhte — akeli push-to-talk (default).
-  // Jis keyboard par ye koi HARF likhe (Arabic = ذ), helper usay nahi leta (push-to-talk.js dekho).
-  add('Backquote', 0xc0, '`', 'solo', 0x29);
-  add('Minus', 0xbd, '-', 'type');
-  add('Equal', 0xbb, '=', 'type');
-  add('BracketLeft', 0xdb, '[', 'type');
-  add('BracketRight', 0xdd, ']', 'type');
-  add('Backslash', 0xdc, '\\', 'type');
-  add('Semicolon', 0xba, ';', 'type');
-  add('Quote', 0xde, "'", 'type');
-  add('Comma', 0xbc, ',', 'type');
-  add('Period', 0xbe, '.', 'type');
-  add('Slash', 0xbf, '/', 'type');
-  return Object.freeze(table);
-})();
-
-/**
- * Default: EK key — Esc ke neeche wali (14 Nov: "single key, daba ke rakho = suno, chhodo = bhejo").
- * Letter (jaise M) nahi ho sakta: RegisterHotKey wo harf poore PC se chheen leta, typing band.
- * Caps Lock bhi nahi: asli test mein hotkey chali lekin har dabane par Caps on/off hota.
- */
-const DEFAULT_SHORTCUT = Object.freeze({ code: 'Backquote', mods: [] });
-
-/**
- * Jis PC ke keyboard par default key koi harf likhti ho (Arabic layout par ذ), wahan ye.
- * 14 Nov: "keys 2 hi hon, 3 unpractical" — do keys, haath ki sab se natural pakar
- * (chhoti ungli Ctrl, angootha Space). Kami: VS Code ka autocomplete, Chinese/Japanese IME ka on/off.
- * Alt + Space NAHI (Windows menu, ChatGPT). Wispr Flow jaisi apps modifier combos leti hain
- * (user ka Wispr = Shift + Caps Lock) — ` aur Ctrl + Space un se nahi takrate.
- */
-const FALLBACK_SHORTCUT = Object.freeze({ code: 'Space', mods: ['ctrl'] });
-
-/** 14 Nov se pehle ka default — purani pasand ki file mein ye mile to user ne kuch nahi chuna tha. */
-const LEGACY_DEFAULT_SHORTCUT = Object.freeze({ code: 'Space', mods: ['ctrl', 'alt'] });
-
-/** Ye kabhi nahi — Windows / har app ka bunyadi kaam. */
-const BLOCKED = new Set([
-  'alt+F4', 'ctrl+F4', 'alt+Tab', 'ctrl+alt+Delete', 'win+KeyL', 'win+KeyD', 'win+KeyE', 'win+KeyR',
+// Shortcuts Windows itself owns (written as normalised modifiers + code).
+const RESERVED = new Set([
+  ...['KeyD', 'KeyE', 'KeyL', 'KeyR'].map((k) => `win+${k}`),
+  'ctrl+alt+Delete',
+  'alt+Tab',
+  'ctrl+F4',
+  'alt+F4',
 ]);
 
-const MESSAGES = {
-  bad_key: 'That key can’t be used as a shortcut. Try the key below Esc, or Ctrl + Space.',
-  needs_modifier: 'Add Ctrl or Alt to this key, so normal typing keeps working.',
-  needs_two: 'Use two keys with this one (for example Ctrl + Alt + K), so your usual shortcuts keep working.',
-  blocked: 'Windows uses this shortcut. Pick a different one.',
-};
+// Lower-case, drop unknown names and repeats, and sort into MOD_ORDER.
+function cleanMods(mods) {
+  const lowered = (Array.isArray(mods) ? mods : []).map((m) => String(m).toLowerCase());
+  return MOD_ORDER.filter((name) => lowered.includes(name));
+}
 
-const normalizeMods = (mods) => {
-  const set = new Set((Array.isArray(mods) ? mods : []).map((m) => String(m).toLowerCase()).filter((m) => MOD[m] !== undefined));
-  return MOD_ORDER.filter((m) => set.has(m));
-};
+const refuse = (why) => ({ ok: false, code: why, message: MESSAGES[why] });
 
-/**
- * Renderer ka bheja hua shortcut jaancho.
- * @returns {{ ok: true, shortcut: { code: string, mods: string[], vk: number, modBits: number, label: string } } | { ok: false, code: string, message: string }}
- */
-function validateShortcut(input) {
-  const code = String(input?.code || '');
-  const key = KEYS[code];
-  if (!key) return { ok: false, code: 'bad_key', message: MESSAGES.bad_key };
-  const mods = normalizeMods(input?.mods);
-  const strong = mods.filter((m) => m !== 'shift');
-  if (key.kind === 'nav' && strong.length === 0) return { ok: false, code: 'needs_modifier', message: MESSAGES.needs_modifier };
-  // Likhne wali key: Ctrl+C / Alt+F (menu) jaise aam shortcuts bachane ke liye do modifiers (Shift akela nahi ginta).
-  if (key.kind === 'type' && (strong.length === 0 || mods.length < 2)) {
-    return { ok: false, code: strong.length === 0 ? 'needs_modifier' : 'needs_two', message: strong.length === 0 ? MESSAGES.needs_modifier : MESSAGES.needs_two };
+// Which rule a key breaks with these (already cleaned) modifiers, or null when none.
+function ruleBroken(key, code, mods) {
+  const nonShift = mods.some((m) => m !== 'shift');
+  switch (key.kind) {
+    case 'nav':
+      if (!nonShift) return 'needs_modifier';
+      break;
+    case 'type':
+      if (!nonShift) return 'needs_modifier';
+      if (mods.length < 2) return 'needs_two';
+      break;
+    default:
+      break;
   }
-  const id = [...mods, code].join('+');
-  if (BLOCKED.has(id)) return { ok: false, code: 'blocked', message: MESSAGES.blocked };
-  const modBits = mods.reduce((bits, m) => bits | MOD[m], 0);
-  return {
-    ok: true,
-    shortcut: { code, mods, vk: key.vk, scan: key.scan, modBits, label: [...mods.map((m) => MOD_LABEL[m]), key.label].join(' + ') },
-  };
+  return RESERVED.has(mods.concat(code).join('+')) ? 'blocked' : null;
 }
 
-/** Do shortcut ek hi hain? (pasand ki file purani ho ya naye, dono par chale) */
-const sameShortcut = (a, b) => Boolean(a && b) && a.code === b.code && normalizeMods(a.mods).join('+') === normalizeMods(b.mods).join('+');
+function validateShortcut(input) {
+  const code = typeof input?.code === 'string' ? input.code : '';
+  if (!Object.hasOwn(KEYS, code)) return refuse('bad_key');
+  const key = KEYS[code];
+  const mods = cleanMods(input.mods);
+  const broken = ruleBroken(key, code, mods);
+  if (broken) return refuse(broken);
 
-// ── Linux: the same shortcut in the GlobalShortcuts portal's spelling ────────
-// "CTRL+ALT+space": modifier names in capitals, then an XKB key name
-// (https://specifications.freedesktop.org/shortcuts-spec/latest/).
-const XDG_MOD = { ctrl: 'CTRL', alt: 'ALT', shift: 'SHIFT', win: 'LOGO', meta: 'LOGO', super: 'LOGO' };
-const XDG_KEY = {
-  Space: 'space', Backquote: 'grave', Tab: 'Tab', Enter: 'Return', Escape: 'Escape', Backspace: 'BackSpace', Delete: 'Delete', Insert: 'Insert',
-  Home: 'Home', End: 'End', PageUp: 'Page_Up', PageDown: 'Page_Down', ArrowLeft: 'Left', ArrowRight: 'Right', ArrowUp: 'Up', ArrowDown: 'Down',
-  Minus: 'minus', Equal: 'equal', BracketLeft: 'bracketleft', BracketRight: 'bracketright', Backslash: 'backslash', Semicolon: 'semicolon',
-  Quote: 'apostrophe', Comma: 'comma', Period: 'period', Slash: 'slash', CapsLock: 'Caps_Lock', Pause: 'Pause', ScrollLock: 'Scroll_Lock',
+  const modBits = mods.reduce((bits, m) => bits | MOD_BIT[m], 0);
+  const label = mods.map(modLabel).concat(key.label).join(' + ');
+  const { vk, scan } = key;
+  return { ok: true, shortcut: { code, mods, vk, scan, modBits, label } };
+}
+
+function sameShortcut(x, y) {
+  return Boolean(x && y) && x.code === y.code
+    && String(cleanMods(x.mods)) === String(cleanMods(y.mods));
+}
+
+// ---- Linux portal spelling ----
+
+const PORTAL_MOD = { super: 'LOGO', meta: 'LOGO', win: 'LOGO', shift: 'SHIFT', alt: 'ALT', ctrl: 'CTRL' };
+
+// Portal (xkb keysym) names. Most are the code itself or the code in lower case; the rest differ.
+const KEYSYM_AS_CODE = new Set(['End', 'Home', 'Insert', 'Delete', 'Escape', 'Tab', 'Pause']);
+const KEYSYM_LOWER = new Set(['Space', 'Minus', 'Equal', 'BracketLeft', 'BracketRight', 'Backslash',
+  'Semicolon', 'Comma', 'Period', 'Slash']);
+const KEYSYM_OTHER = {
+  Backquote: 'grave', Quote: 'apostrophe', Enter: 'Return', Backspace: 'BackSpace',
+  CapsLock: 'Caps_Lock', ScrollLock: 'Scroll_Lock', PageUp: 'Page_Up', PageDown: 'Page_Down',
 };
 
-/** '' when the key has no known name: the desktop's dialog then lets the user pick the keys. */
-function xdgTrigger(shortcut) {
-  const code = String(shortcut?.code || '');
-  let key = XDG_KEY[code] || '';
-  if (!key && /^Key[A-Z]$/.test(code)) key = code.slice(3).toLowerCase();
-  if (!key && /^Digit[0-9]$/.test(code)) key = code.slice(5);
-  if (!key && /^F([1-9]|1[0-9]|2[0-4])$/.test(code)) key = code;
-  if (!key && /^Numpad[0-9]$/.test(code)) key = `KP_${code.slice(6)}`;
-  if (!key) return '';
-  const mods = (Array.isArray(shortcut?.mods) ? shortcut.mods : []).map((m) => XDG_MOD[String(m).toLowerCase()]).filter(Boolean);
-  return [...mods, key].join('+');
+function portalKeyName(code) {
+  if (KEYSYM_AS_CODE.has(code)) return code;
+  if (KEYSYM_LOWER.has(code)) return code.toLowerCase();
+  if (Object.hasOwn(KEYSYM_OTHER, code)) return KEYSYM_OTHER[code];
+  const arrow = /^Arrow(Up|Down|Left|Right)$/.exec(code);
+  if (arrow) return arrow[1];
+  let m = /^Key([A-Z])$/.exec(code);
+  if (m) return m[1].toLowerCase();
+  m = /^Digit([0-9])$/.exec(code);
+  if (m) return m[1];
+  m = /^F([0-9]{1,2})$/.exec(code);
+  if (m && Number(m[1]) >= 1 && Number(m[1]) <= 24) return code;
+  m = /^Numpad([0-9])$/.exec(code);
+  if (m) return `KP_${m[1]}`;
+  return '';
 }
 
-module.exports = { KEYS, DEFAULT_SHORTCUT, FALLBACK_SHORTCUT, LEGACY_DEFAULT_SHORTCUT, validateShortcut, sameShortcut, xdgTrigger, MESSAGES };
+function xdgTrigger(shortcut) {
+  const keysym = typeof shortcut?.code === 'string' ? portalKeyName(shortcut.code) : '';
+  if (!keysym) return '';
+  const given = Array.isArray(shortcut.mods) ? shortcut.mods : [];
+  const prefix = given
+    .map((m) => (typeof m === 'string' ? PORTAL_MOD[m.toLowerCase()] : null))
+    .filter(Boolean);
+  return [...prefix, keysym].join('+');
+}
+
+module.exports = {
+  MESSAGES,
+  KEYS,
+  validateShortcut,
+  sameShortcut,
+  xdgTrigger,
+  DEFAULT_SHORTCUT,
+  LEGACY_DEFAULT_SHORTCUT,
+  FALLBACK_SHORTCUT,
+};

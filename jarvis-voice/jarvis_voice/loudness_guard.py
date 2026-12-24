@@ -1,152 +1,160 @@
-"""`loudness` (Pipecat ka awaaz naapne wala C++ hissa) Windows rok de to bhi engine chale.
+"""Written from docs/cleanroom/engine-a.md (clean-room, 24 Dec 2026).
 
-Pipecat (pipecat/audio/utils.py) shuru mein hi `import loudness` karta hai: VAD
-(user bol raha hai ya chup) aur RTVI isi se awaaz ka level naapte hain (ITU-R
-BS.1770, LUFS). Ye ek chhoti C++ DLL hai, na us par signature hai na wo zyada
-logon ke paas hai. Windows 11 ka Smart App Control (On) aisi file ko "An
-Application Control policy has blocked this file" keh kar rok deta hai, aur
-poora engine uthte hi gir jata hai ("Jarvis Voice could not start").
-
-15 Nov 2026: dev ka venv (pip se bana) isi wajah se ruka. Installer ki laai hui
-file par Windows ka bharose ka nishan hota hai, is liye installed app mein wohi
-file chali. Lekin ye nishan har raaste par pakka nahi (update, doosri machine,
-build ka verify, runtime dobara banana).
-
-`install()` pehle asal DLL aazmata hai. Wo ruk jaye to `sys.modules["loudness"]`
-mein yahi hisaab numpy mein rakh deta hai: wohi BS.1770 (K-weighting, 400 ms ke
-block, 75% overlap, -70 LUFS aur -10 LU ke gate). selftest dono ko milata hai.
-Pipecat ka code nahi badalta.
+Pipecat imports the native ``loudness`` package as soon as it loads. On Windows, Smart App
+Control can refuse to load that DLL, and the whole engine would then fail to start. ``install()``
+puts a numpy version of ``integrated_loudness`` (ITU-R BS.1770-4, in LUFS) under the module name
+``loudness`` when the native one cannot be imported. Pipecat itself is left untouched.
 """
 
 from __future__ import annotations
 
-import math
 import sys
 import types
-from functools import lru_cache
+import math
 
 import numpy as np
 
-BLOCK_SECS = 0.4  # BS.1770 ka gating block
-STEP_SECS = 0.1  # 75% overlap
+# Gating blocks of 400 ms, a new one every 100 ms.
+BLOCK_SECS = 0.4
+STEP_SECS = 0.1
+# Blocks under -70 LUFS never count; then blocks 10 LU under the first average are dropped.
 ABSOLUTE_GATE_LUFS = -70.0
 RELATIVE_GATE_LU = -10.0
-# BS.1770 ke channel weights (L, R, C, Ls, Rs). Pipecat sirf mono bhejta hai.
+# Left, right, centre, then the two surround channels.
 CHANNEL_WEIGHTS = (1.0, 1.0, 1.0, 1.41, 1.41)
 
-_fallback_reason: str | None = None
+# Set when this process put the stand-in in place.
+_fallback_reason = None
+
+# Analog prototype of the K-weighting pre-filter (the values libebur128 uses).
+_SHELF_F0 = 1681.974450955533
+_SHELF_GAIN_DB = 3.999843853973347
+_SHELF_Q = 0.7071752369554196
+_HIGHPASS_F0 = 38.13547087602444
+_HIGHPASS_Q = 0.5003270373238773
+
+# Impulse responses are cut where they have died away below this level.
+_IR_FLOOR = 1e-12
+_ir_cache = {}
 
 
-def _k_weighting(rate: int) -> tuple[tuple[tuple[float, float, float], tuple[float, float, float]], ...]:
-    """K-weighting ke do filter (high-shelf, phir high-pass), har sample rate ke liye.
-
-    BS.1770 ke analog prototype se (libebur128 wale adad). 48 kHz par ye
-    standard ke chhape hue coefficients hi dete hain.
-    """
-    f0, gain_db, q = 1681.974450955533, 3.999843853973347, 0.7071752369554196
-    k = math.tan(math.pi * f0 / rate)
-    vh = 10.0 ** (gain_db / 20.0)
-    vb = vh ** 0.4996667741545416
-    a0 = 1.0 + k / q + k * k
-    shelf = (
-        ((vh + vb * k / q + k * k) / a0, 2.0 * (k * k - vh) / a0, (vh - vb * k / q + k * k) / a0),
-        (1.0, 2.0 * (k * k - 1.0) / a0, (1.0 - k / q + k * k) / a0),
-    )
-    f0, q = 38.13547087602444, 0.5003270373238773
-    k = math.tan(math.pi * f0 / rate)
-    a0 = 1.0 + k / q + k * k
-    high_pass = (
-        (1.0, -2.0, 1.0),
-        (1.0, 2.0 * (k * k - 1.0) / a0, (1.0 - k / q + k * k) / a0),
-    )
-    return shelf, high_pass
+def install():
+    """Make ``import loudness`` work. True = native library in use, False = numpy stand-in."""
+    global _fallback_reason
+    present = sys.modules.get("loudness")
+    if present is not None:
+        return getattr(present, "__jarvis_fallback__", False) is not True
+    try:
+        import loudness  # noqa: F401
+    except (ImportError, OSError) as error:
+        stand_in = types.ModuleType("loudness", "numpy BS.1770 loudness used when the native DLL is blocked.")
+        stand_in.__jarvis_fallback__ = True
+        stand_in.integrated_loudness = integrated_loudness
+        sys.modules["loudness"] = stand_in
+        _fallback_reason = str(error)
+        return False
+    return True
 
 
-@lru_cache(maxsize=8)
-def _k_weighting_spectrum(rate: int, length: int, nfft: int) -> np.ndarray:
-    """Filter ka impulse response (pehle `length` samples) ka FFT.
-
-    Har sample par Python loop sirf ek dafa (har rate/lambai ke liye), phir
-    filter FFT se lagta hai: zero se shuru hone wale IIR filter ke barabar,
-    lekin numpy ki raftar se (VAD ise har 30 ms par bulata hai).
-    """
-    response = [0.0] * length
-    response[0] = 1.0
-    for (b0, b1, b2), (_, a1, a2) in _k_weighting(rate):
-        x1 = x2 = y1 = y2 = 0.0
-        for i, x in enumerate(response):
-            y = b0 * x + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2
-            x2, x1, y2, y1 = x1, x, y1, y
-            response[i] = y
-    return np.fft.rfft(np.asarray(response), nfft)
+def fallback_reason():
+    """Why the stand-in was installed by this process, or None."""
+    return _fallback_reason
 
 
-def integrated_loudness(data, rate) -> float:
-    """`loudness.integrated_loudness` ka badal: integrated loudness (LUFS), BS.1770.
+def _k_weighting(rate):
+    """The two K-weighting biquads for this sample rate, each as (b, a) coefficient lists."""
+    k = math.tan(math.pi * _SHELF_F0 / rate)
+    v_high = 10.0 ** (_SHELF_GAIN_DB / 20.0)
+    v_band = v_high ** 0.4996667741545416
+    norm = 1.0 + k / _SHELF_Q + k * k
+    shelf_b = [(v_high + v_band * k / _SHELF_Q + k * k) / norm,
+               2.0 * (k * k - v_high) / norm,
+               (v_high - v_band * k / _SHELF_Q + k * k) / norm]
+    shelf_a = [1.0, 2.0 * (k * k - 1.0) / norm, (1.0 - k / _SHELF_Q + k * k) / norm]
 
-    `data`: (samples,) ya (samples, channels), float, -1..1. Gate se neeche ki
-    awaaz par `-inf`. 400 ms se chhoti awaaz par ValueError (asal ki tarah).
-    """
+    k = math.tan(math.pi * _HIGHPASS_F0 / rate)
+    norm = 1.0 + k / _HIGHPASS_Q + k * k
+    high_b = [1.0, -2.0, 1.0]
+    high_a = [1.0, 2.0 * (k * k - 1.0) / norm, (1.0 - k / _HIGHPASS_Q + k * k) / norm]
+    return (shelf_b, shelf_a), (high_b, high_a)
+
+
+def _impulse_response(rate):
+    """Impulse response of both filters in a row, computed once per sample rate."""
+    cached = _ir_cache.get(rate)
+    if cached is not None:
+        return cached
+    (sb, sa), (hb, ha) = _k_weighting(rate)
+    b = np.convolve(sb, hb)
+    a = np.convolve(sa, ha)
+    order = len(a) - 1
+    limit = max(rate * 4, 4096)
+    out = []
+    past_x = [0.0] * (order + 1)
+    past_y = [0.0] * order
+    quiet_run = 0
+    for n in range(limit):
+        past_x = [1.0 if n == 0 else 0.0] + past_x[:-1]
+        y = sum(b[i] * past_x[i] for i in range(order + 1)) - sum(a[i + 1] * past_y[i] for i in range(order))
+        past_y = [y] + past_y[:-1]
+        out.append(y)
+        quiet_run = quiet_run + 1 if abs(y) < _IR_FLOOR else 0
+        if n > 64 and quiet_run >= 64:
+            break
+    response = np.asarray(out, dtype=np.float64)
+    _ir_cache[rate] = response
+    return response
+
+
+def _k_filter(samples, rate):
+    """Apply K-weighting from zero state, by FFT convolution (equal to the IIR filter)."""
+    response = _impulse_response(rate)
+    count = samples.shape[0]
+    size = count + len(response) - 1
+    fft_size = 1 << max(0, (size - 1).bit_length())
+    spectrum = np.fft.rfft(response, fft_size)
+    signal = np.fft.rfft(samples, fft_size, axis=0)
+    filtered = np.fft.irfft(signal * spectrum[:, None], fft_size, axis=0)
+    return filtered[:count]
+
+
+def integrated_loudness(data, rate):
+    """BS.1770 integrated loudness of float samples (-1..1) in LUFS."""
     rate = int(rate)
     if rate <= 0:
-        raise ValueError(f"Sample rate must be positive, got {rate}.")
-    samples = np.asarray(data, dtype=np.float64)
-    if samples.ndim == 1:
-        samples = samples[:, None]
-    if samples.ndim != 2 or samples.shape[1] < 1:
-        raise ValueError("Audio must be shaped (samples,) or (samples, channels).")
-    length, channels = samples.shape
+        raise ValueError("sample rate must be positive")
+    audio = np.asarray(data, dtype=np.float64)
+    if audio.ndim == 1:
+        audio = audio[:, None]
+    if audio.ndim != 2 or audio.shape[1] == 0:
+        raise ValueError("audio must be shaped (samples,) or (samples, channels)")
+    channels = audio.shape[1]
     if channels > len(CHANNEL_WEIGHTS):
-        raise ValueError(f"At most {len(CHANNEL_WEIGHTS)} channels are supported, got {channels}.")
+        raise ValueError("at most five channels are supported")
     block = int(round(BLOCK_SECS * rate))
-    step = max(1, int(round(STEP_SECS * rate)))
-    if length < block:
-        raise ValueError("Audio must be at least one gating block (400 ms) long.")
+    if audio.shape[0] < block:
+        raise ValueError("audio is shorter than one gating block")
 
-    nfft = 2 * length
-    spectrum = _k_weighting_spectrum(rate, length, nfft)
-    weighted = np.fft.irfft(np.fft.rfft(samples, nfft, axis=0) * spectrum[:, None], nfft, axis=0)[:length]
-
-    energy = np.concatenate([np.zeros((1, channels)), np.cumsum(weighted * weighted, axis=0)])
-    starts = np.arange(0, length - block + 1, step)
-    mean_square = (energy[starts + block] - energy[starts]) / block  # (blocks, channels)
-    power = mean_square @ np.asarray(CHANNEL_WEIGHTS[:channels])
+    weighted = _k_filter(audio, rate)
+    step = int(round(STEP_SECS * rate))
+    starts = range(0, audio.shape[0] - block + 1, step)
+    squares = weighted * weighted
+    # Running sum makes every block's mean square one subtraction.
+    running = np.vstack([np.zeros((1, channels)), np.cumsum(squares, axis=0)])
+    first = np.fromiter(starts, dtype=np.int64)
+    per_channel = (running[first + block] - running[first]) / block
+    gains = np.asarray(CHANNEL_WEIGHTS[:channels])
+    power = per_channel @ gains
 
     with np.errstate(divide="ignore"):
-        block_lufs = -0.691 + 10.0 * np.log10(power)
-        keep = block_lufs > ABSOLUTE_GATE_LUFS
-        if not keep.any():
-            return float("-inf")
-        relative_gate = -0.691 + 10.0 * np.log10(power[keep].mean()) + RELATIVE_GATE_LU
-        keep &= block_lufs > relative_gate
-        if not keep.any():
-            return float("-inf")
-        return float(-0.691 + 10.0 * np.log10(power[keep].mean()))
-
-
-def install() -> bool:
-    """Pipecat se PEHLE bulao. True = asal DLL chali; False = numpy wala badal laga.
-
-    Dobara bulane par kuch nahi badalta.
-    """
-    global _fallback_reason
-    current = sys.modules.get("loudness")
-    if current is not None:
-        return not getattr(current, "__jarvis_fallback__", False)
-    try:
-        import loudness  # noqa: F401  (C++ DLL: Smart App Control yahin rokta hai)
-
-        return True
-    except (ImportError, OSError) as err:
-        module = types.ModuleType("loudness")
-        module.__doc__ = "Jarvis: numpy BS.1770 fallback (the native loudness DLL could not load)."
-        module.__jarvis_fallback__ = True
-        module.integrated_loudness = integrated_loudness
-        sys.modules["loudness"] = module
-        _fallback_reason = str(err)
-        return False
-
-
-def fallback_reason() -> str | None:
-    """Asal DLL kyun nahi chali (log ke liye). Chal gayi ho to None."""
-    return _fallback_reason
+        loudness = -0.691 + 10.0 * np.log10(power)
+    kept = power[loudness > ABSOLUTE_GATE_LUFS]
+    if kept.size == 0:
+        return float("-inf")
+    threshold = -0.691 + 10.0 * math.log10(float(np.mean(kept))) + RELATIVE_GATE_LU
+    with np.errstate(divide="ignore"):
+        kept_loudness = -0.691 + 10.0 * np.log10(kept)
+    final = kept[kept_loudness > threshold]
+    if final.size == 0:
+        return float("-inf")
+    return float(-0.691 + 10.0 * math.log10(float(np.mean(final))))

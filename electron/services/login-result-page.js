@@ -1,254 +1,162 @@
-// Google sign-in ke baad browser mein dikhne wala safha (localhost callback).
+'use strict';
+// Written from docs/cleanroom/services-a.md (clean-room, 24 Dec 2026).
 //
-// (17 Oct 2026) Pehle yahan ek saada sunehri "Success!" card tha: app ki
-// theme se bilkul alag, aur user browser mein hi atak jata tha. Onboarding app
-// mein chal rahi hoti thi aur wo browser takta rehta tha. Ab:
-//
-//   - onboarding ka andhera neela aur Barlow, magar saada: logo, ek jumla, aur
-//     ek bhara hua chamakta button — "Back to Jarvis app" — jo app ko saamne
-//     lata hai (main.js → bringAppForward). Pehli shakl (bara chakra, jaali,
-//     HUD kone) zyada lagi; safhe ka ek hi kaam hai, wo button (17 Oct 2026).
-//
-// Kuch khud-ba-khud NAHI hota: na app khud saamne koodti hai, na tab band
-// hota hai. Faisla user ke haath mein (17 Oct 2026) — kabhi user link
-// copy kar ke doosre browser mein login karta hai, kabhi network dheema hota
-// hai; achanak koodti app ya ghaib hota tab ulajhata hai. Tab user khud band
-// karta hai; safha bas batata hai ke ab kar sakte hain.
-//
-// Fonts aur logo safhe ke andar (data: URL): browser ko kahin aur se kuch nahi
-// lana parta, aur internet na ho tab bhi wohi shakl rehti hai.
+// What the browser tab shows on the localhost callback once a Google sign-in is over: a single
+// message in the onboarding look (deep blue, Barlow type). Fonts and logo are inlined as data:
+// URLs, so the tab fetches nothing. It takes no action by itself: it neither closes nor pulls the
+// app to the front.
 
 const fs = require('fs');
 const path = require('path');
 
-const escapeHtml = (s) => String(s).replace(/[&<>"']/g, (c) => (
-  { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]
-));
+const ENTITY_OF = new Map([['<', '&lt;'], ['>', '&gt;'], ['"', '&quot;'], ["'", '&#39;'], ['&', '&amp;']]);
 
-// Dev mein `public/`, bani hui app mein `dist/` (Vite public ko wahan copy karta hai).
-const ASSET_ROOTS = [
-  path.join(__dirname, '..', '..', 'public'),
-  path.join(__dirname, '..', '..', 'dist'),
-];
+function escapeHtml(s) {
+  let out = '';
+  for (const ch of String(s)) out += ENTITY_OF.get(ch) || ch;
+  return out;
+}
 
-const readBase64 = (rel) => {
-  for (const root of ASSET_ROOTS) {
-    try { return fs.readFileSync(path.join(root, rel)).toString('base64'); } catch { /* agli jagah */ }
+// public/ in a checkout, dist/ in a packaged build. A file found in neither is simply left out.
+const LOOKUP = ['public', 'dist'].map((dir) => path.resolve(__dirname, '..', '..', dir));
+
+function dataUrl(rel, type) {
+  for (const base of LOOKUP) {
+    let bytes = null;
+    try {
+      bytes = fs.readFileSync(path.join(base, ...rel.split('/')));
+    } catch {
+      bytes = null;
+    }
+    if (bytes) return `data:${type};base64,${bytes.toString('base64')}`;
   }
   return '';
-};
+}
 
-let assets = null;
-const loadAssets = () => {
-  if (assets) return assets;
-  const face = (family, weight, file) => {
-    const data = readBase64(`onboarding/fonts/${file}`);
-    return data
-      ? `@font-face{font-family:"${family}";font-weight:${weight};font-display:swap;src:url(data:font/woff2;base64,${data}) format("woff2");}`
-      : '';
-  };
-  const logo = readBase64('logo_withoutbackground.png');
-  assets = {
-    fonts: [
-      face('OB Condensed', 500, 'barlow-condensed-latin-500-normal.woff2'),
-      face('OB Condensed', 600, 'barlow-condensed-latin-600-normal.woff2'),
-      face('OB Sans', 400, 'barlow-latin-400-normal.woff2'),
-      face('OB Sans', 500, 'barlow-latin-500-normal.woff2'),
-    ].join('\n'),
-    logo: logo ? `data:image/png;base64,${logo}` : '',
-  };
-  return assets;
-};
+// [css family name, weight, file stem under onboarding/fonts]
+const FACES = [
+  ['OB Condensed', 500, 'barlow-condensed-latin-500-normal'],
+  ['OB Condensed', 600, 'barlow-condensed-latin-600-normal'],
+  ['OB Sans', 400, 'barlow-latin-400-normal'],
+  ['OB Sans', 500, 'barlow-latin-500-normal'],
+];
 
-// Teen halatein:
-//   ok   — sign-in ho gaya
-//   fail — nahi hua (wajah `message` mein)
-//   done — safha dobara khula (refresh) jab sign-in pehle hi nipat chuka
-const COPY = {
-  ok: { title: 'Signed in · Jarvis', heading: "You're signed in", note: 'You can close this tab after that.' },
-  fail: { title: 'Sign-in failed · Jarvis', heading: "Sign-in didn't work", note: 'You can close this tab after that.' },
-  done: { title: 'Jarvis', heading: 'This page is finished', note: 'You can close this tab.' },
-};
+let kit; // read once per process
 
-const BADGE = {
-  ok: '<svg viewBox="0 0 16 16"><path d="M4 8.4l2.6 2.6L12 5.6" /></svg>',
-  fail: '<svg viewBox="0 0 16 16"><path d="M8 4.5v4.5M8 11.6v.1" /></svg>',
-};
-
-const ARROW = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10h11M11 5.5l4.5 4.5-4.5 4.5" /></svg>';
-
-/**
- * @param {{ kind: 'ok'|'fail'|'done', message?: string, email?: string, nonce?: string }} opts
- * `nonce`: "Back to Jarvis app" isi ke saath app se baat karta hai. Na ho to button nahi.
- */
-const loginResultPage = ({ kind, message = '', email = '', nonce = '' }) => {
-  const copy = COPY[kind] || COPY.done;
-  const { fonts, logo } = loadAssets();
-  const bad = kind === 'fail';
-
-  let sub;
-  if (kind === 'ok') {
-    sub = email
-      ? `<i class="badge">${BADGE.ok}</i><span>${escapeHtml(email)}</span>`
-      : '<i class="badge">' + BADGE.ok + '</i><span>Your account is connected.</span>';
-  } else if (bad) {
-    sub = `<i class="badge">${BADGE.fail}</i><span>${escapeHtml(message || 'Something went wrong.')}</span>`;
-  } else {
-    sub = '<span>Go back to the Jarvis app to continue.</span>';
-  }
-
-  const action = nonce
-    ? `<button type="button" id="back" class="btn"><span>Back to Jarvis app</span>${ARROW}</button>
-    <p class="note" id="note">${copy.note}</p>`
-    : `<p class="note" id="note">Go back to the Jarvis app. ${copy.note}</p>`;
-
-  return `<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>${copy.title}</title>
-${logo ? `<link rel="icon" type="image/png" href="${logo}" />` : ''}
-<style>
-${fonts}
-:root {
-  --a: 95 225 255;
-  --tone: ${bad ? '255 107 116' : '69 240 168'};
-  --ink: 242 250 253;
-  --text: 182 202 213;
-  --dim: 124 148 162;
-  --display: "OB Condensed", "Barlow Condensed", "Arial Narrow", "Segoe UI", sans-serif;
-  --sans: "OB Sans", "Barlow", "Segoe UI", system-ui, sans-serif;
-}
-* { box-sizing: border-box; }
-html, body { height: 100%; margin: 0; }
-body {
-  min-height: 100vh;
-  display: grid;
-  place-items: center;
-  padding: 32px 24px;
-  background: radial-gradient(circle at 50% 58%, rgb(var(--a) / 0.07), transparent 40%), #02060a;
-  color: rgb(var(--text));
-  font-family: var(--sans);
-  -webkit-font-smoothing: antialiased;
-}
-main {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  max-width: 460px;
-  text-align: center;
-  animation: settle 500ms cubic-bezier(0.16, 1, 0.3, 1) both;
-}
-.logo { width: 34px; height: 34px; object-fit: contain; opacity: 0.9; margin-bottom: 26px; }
-h1 {
-  margin: 0;
-  font: 500 clamp(34px, 5vw, 46px)/1.1 var(--display);
-  letter-spacing: 0.01em;
-  color: rgb(var(--ink));
-}
-.sub {
-  display: inline-flex;
-  align-items: flex-start;
-  gap: 9px;
-  margin: 14px 0 0;
-  font-size: 16px;
-  line-height: 1.5;
-  color: rgb(var(--text) / 0.9);
-  text-align: left;
-  overflow-wrap: anywhere;
-}
-.badge {
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 20px;
-  height: 20px;
-  margin-top: 2px;
-  border-radius: 50%;
-  background: rgb(var(--tone) / 0.16);
-}
-.badge svg {
-  width: 13px;
-  height: 13px;
-  fill: none;
-  stroke: rgb(var(--tone));
-  stroke-width: 2.2;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-/* Safhe ka ek hi kaam: bhara hua, chamakta, sab se pehle nazar aane wala. */
-.btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 12px;
-  margin-top: 40px;
-  padding: 19px 34px 18px 38px;
-  border: 0;
-  background: rgb(var(--a));
-  color: #02060a;
-  font: 600 18px/1 var(--display);
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  cursor: pointer;
-  box-shadow: 0 0 0 1px rgb(var(--a)), 0 12px 44px rgb(var(--a) / 0.34);
-  transition: background 150ms, box-shadow 150ms, transform 150ms;
-}
-.btn svg {
-  width: 20px;
-  height: 20px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 2;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  transition: transform 150ms;
-}
-.btn:hover:not(:disabled) {
-  background: rgb(160 238 255);
-  box-shadow: 0 0 0 1px rgb(160 238 255), 0 14px 54px rgb(var(--a) / 0.5);
-  transform: translateY(-1px);
-}
-.btn:hover:not(:disabled) svg { transform: translateX(3px); }
-.btn:active:not(:disabled) { transform: translateY(0); }
-.btn:focus-visible { outline: 2px solid rgb(var(--ink)); outline-offset: 4px; }
-.btn:disabled { opacity: 0.6; cursor: default; }
-.note { margin: 16px 0 0; font-size: 13px; line-height: 1.5; color: rgb(var(--dim)); }
-.note.is-done { color: rgb(69 240 168 / 0.9); }
-@keyframes settle { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
-@media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { animation-duration: 1ms !important; transition-duration: 1ms !important; }
-}
-</style>
-</head>
-<body>
-  <main>
-    ${logo ? `<img class="logo" src="${logo}" alt="Jarvis" />` : ''}
-    <h1>${copy.heading}</h1>
-    <p class="sub">${sub}</p>
-    ${action}
-  </main>
-${nonce ? `<script>
-(() => {
-  const btn = document.getElementById('back');
-  const note = document.getElementById('note');
-  btn.addEventListener('click', async () => {
-    btn.disabled = true;
-    try {
-      const res = await fetch('/return?n=' + ${JSON.stringify(encodeURIComponent(nonce))}, { method: 'POST' });
-      if (!res.ok) throw new Error('not ok');
-      note.textContent = 'Jarvis is open. You can close this tab now.';
-      note.classList.add('is-done');
-    } catch (e) {
-      note.textContent = 'Please open the Jarvis app from your taskbar or Dock.';
-    } finally {
-      setTimeout(() => { btn.disabled = false; }, 1500);
+function loadKit() {
+  if (!kit) {
+    const css = [];
+    for (const [family, weight, stem] of FACES) {
+      const src = dataUrl(`onboarding/fonts/${stem}.woff2`, 'font/woff2');
+      if (src) css.push(`@font-face{src:url(${src}) format('woff2');font-weight:${weight};font-family:'${family}';font-display:swap}`);
     }
-  });
-})();
-</script>` : ''}
-</body>
-</html>`;
+    kit = { faceCss: css.join('\n'), logo: dataUrl('logo_withoutbackground.png', 'image/png') };
+  }
+  return kit;
+}
+
+const svg = (body) => `<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">${body}</svg>`;
+const GLYPH = {
+  tick: svg('<path stroke-width="2.4" d="M5 12.5l4.5 4.5L19 7.5"/>'),
+  bang: svg('<path stroke-width="2.4" d="M12 7v6M12 16.5v.5"/>'),
+  next: svg('<path stroke-width="2.2" d="M5 12h13M13 6l6 6-6 6"/>'),
 };
 
-module.exports = { loginResultPage, escapeHtml };
+const AFTER_SIGN_IN = 'You can close this tab after that.';
+
+function viewFor(kind, message, email) {
+  switch (kind) {
+    case 'ok':
+      return {
+        title: 'Signed in · Jarvis',
+        h1: "You're signed in",
+        line: email ? `<i class="dot good">${GLYPH.tick}</i>${escapeHtml(email)}` : 'Your account is connected.',
+        closing: AFTER_SIGN_IN,
+      };
+    case 'fail':
+      return {
+        title: 'Sign-in failed · Jarvis',
+        h1: "Sign-in didn't work",
+        line: `<i class="dot bad">${GLYPH.bang}</i>${escapeHtml(message || 'Something went wrong.')}`,
+        closing: AFTER_SIGN_IN,
+      };
+    default: // 'done': the tab was opened again after the sign-in had finished
+      return {
+        title: 'Jarvis',
+        h1: 'This page is finished',
+        line: 'Go back to the Jarvis app to continue.',
+        closing: 'You can close this tab.',
+      };
+  }
+}
+
+const LOOK = `
+:root{color-scheme:dark;--cyan:95 225 255;--green:120 235 170;--red:255 107 116}
+body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;
+background:#02060a radial-gradient(ellipse at 50% 25%,rgb(var(--cyan)/.09),transparent 65%);
+color:#d6e8f1;font:16px/1.5 'OB Sans',system-ui,sans-serif}
+.card{width:min(440px,100% - 40px);text-align:center;animation:enter .45s ease-out}
+.mark{display:block;margin:0 auto 16px;width:72px;height:72px;object-fit:contain}
+h1{font:600 34px/1.15 'OB Condensed',system-ui,sans-serif;letter-spacing:.02em;margin:0 0 10px}
+.line{margin:0;color:#9fbccb;display:flex;justify-content:center;align-items:center;gap:8px;overflow-wrap:anywhere}
+.dot{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:999px;font-style:normal}
+.dot.good{color:rgb(var(--green));background:rgb(var(--green)/.15)}
+.dot.bad{color:rgb(var(--red));background:rgb(var(--red)/.15)}
+.btn{margin-top:24px;padding:11px 20px;border:none;border-radius:8px;cursor:pointer;display:inline-flex;gap:8px;align-items:center;
+background:rgb(var(--cyan));color:#031821;font:600 15px 'OB Condensed',system-ui,sans-serif;text-transform:uppercase;letter-spacing:.08em}
+.btn[disabled]{opacity:.55;cursor:default}
+.note{margin-top:20px;color:#6b8999;font-size:14px}
+.note.is-done{color:rgb(var(--green))}
+@keyframes enter{from{opacity:0;transform:translateY(6px)}}
+@media (prefers-reduced-motion:reduce){.card{animation:none}}`;
+
+function returnScript(nonce) {
+  // The nonce only ever enters as a JSON string of its URL-encoded form.
+  const n = JSON.stringify(encodeURIComponent(nonce));
+  return [
+    '<script>',
+    "var backBtn = document.getElementById('back'), noteEl = document.getElementById('note');",
+    "var NOT_OPENED = 'Please open the Jarvis app from your taskbar or Dock.';",
+    'function settle(text, done) {',
+    '  noteEl.textContent = text;',
+    "  if (done) noteEl.classList.add('is-done');",
+    '  setTimeout(function () { backBtn.disabled = false; }, 1500);',
+    '}',
+    'backBtn.onclick = function () {',
+    '  backBtn.disabled = true;',
+    `  fetch('/return?n=' + ${n}, { method: 'POST' }).then(function (r) {`,
+    "    if (r.ok) settle('Jarvis is open. You can close this tab now.', true);",
+    '    else settle(NOT_OPENED, false);',
+    '  }, function () { settle(NOT_OPENED, false); });',
+    '};',
+    '</script>',
+  ].join('\n');
+}
+
+function loginResultPage({ kind, message = '', email = '', nonce = '' } = {}) {
+  const v = viewFor(kind, message, email);
+  const { faceCss, logo } = loadKit();
+  const parts = [
+    '<!doctype html>',
+    '<html lang="en"><head>',
+    '<meta charset="utf-8">',
+    '<meta content="width=device-width,initial-scale=1" name="viewport">',
+    `<title>${v.title}</title>`,
+  ];
+  if (logo) parts.push(`<link href="${logo}" type="image/png" rel="icon">`);
+  parts.push(`<style>${faceCss}${LOOK}</style>`, '</head><body><main class="card">');
+  if (logo) parts.push(`<img class="mark" alt="Jarvis" src="${logo}">`);
+  parts.push(`<h1>${v.h1}</h1>`, `<p class="line">${v.line}</p>`);
+  if (nonce) {
+    parts.push(`<button type="button" id="back" class="btn">Back to Jarvis app ${GLYPH.next}</button>`);
+    parts.push(`<p class="note" id="note">${v.closing}</p>`);
+  } else {
+    parts.push(`<p class="note" id="note">Go back to the Jarvis app. ${v.closing}</p>`);
+  }
+  parts.push('</main>');
+  if (nonce) parts.push(returnScript(nonce));
+  parts.push('</body></html>', '');
+  return parts.join('\n');
+}
+
+module.exports = { escapeHtml, loginResultPage };

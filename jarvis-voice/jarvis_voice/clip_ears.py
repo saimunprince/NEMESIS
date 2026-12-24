@@ -1,485 +1,478 @@
-"""Push-to-talk ke kaan: har baari ki POORI clip, ek dafa likhwai.
+"""Written from docs/cleanroom/engine-a.md (clean-room, 24 Dec 2026).
 
-Aam baat-cheet ("Conversation") mein kaan Google ki Live line hain (ears.py):
-user kab bolna shuru / band kare, ye pata nahi — line hamesha khuli rehti hai.
-Push-to-talk mein baari ki shuru aur khatam app batati hai (key daba / chhodi,
-`/beta/turn` -> pipeline.manual_turn -> ProposedUser*SpeakingFrame). To:
+Ears for push-to-talk. While the talk key is held, the audio is collected; on release it is
+packed small (Opus if this PC can write it, WAV if not) and sent for a single transcription,
+either to the Cloud gateway or to Google on the user's own Gemini key. Nothing is connected
+between presses.
 
-    key dabi     -> yahan clip record hone lagti hai (mic ki awaaz + judne se
-                    pehle ki awaaz jo app ne yaad rakhi thi)
-    key chhodi   -> clip band (thori `grace_secs` mohlat: raaste mein atki aakhri
-                    awaaz bhi aa jaye), Opus mein (~3.6 KB fi second — WAV se 9
-                    guna chhoti, upload foran) -> Google ka FILE wala model
-                    (gemini-3.5-transcribe) -> ek pakka jumla (TranscriptionFrame)
-
-Faide (14 Nov 2026: "key dabate hi foran ready, Waking ka intezar nahi"):
-  - Koi line nahi = baat-cheet "tayyar" khadi reh sakti hai (app ka standby)
-    bina kisi kharche ke. Live line khuli rakhna ping maangta hai (bill hota hai)
-    aur ~10 min par badalni padti hai.
-  - Sirf boli hui clip ka paisa.
-Naap (14 Nov, Vertex global, Opus): 3-5 s ki clip ~0.45-0.8 s mein likhi gayi;
-["ur-PK","en-US"] ke saath Roman Urdu ("mujhe kal subah 9:00 baje ..."); bina
-zubaan ke Devanagari. "Smart" mode beech ke lafz kha gaya — VERBATIM hi.
-
-Raaste:
-  Jarvis Cloud  -> gateway POST /v1/voice-beta/transcribe (plan, hisaab, zubaan wahan)
-  Apni key      -> seedha Google (user ki Gemini key, wohi jo Live kaan ki hai)
-
-Turn ka faisla (turns.PushToTalkStopStrategy) ko yahan se do khabrein seedhi jati
-hain: "clip likhi ja rahi hai" (chhodte hi — warna wo "khali baari" samajh kar
-band kar deta) aur "likh di" (lafz mile ya nahi — khali ho to baari foran band).
-
-Ghalti: plan / login / chabi ki (dobara koshish bekaar) = ErrorFrame (app wajah
-dikhati hai, baat-cheet band — Live kaan jaisa). Lamhe bhar ki (internet,
-Google busy) = ek dafa dobara; phir bhi na ho to baat-cheet NAHI tootti: app ko
-"jarvis-unheard" ("dobara bolo") aur baari khali.
+A refusal that will not change on a second try (key, plan, sign-in) is raised as an error frame,
+which ends the call. Anything else is tried once more; after a second miss the app shows a
+"say it again" notice (``jarvis-unheard``) and the press produces no words.
 """
 
 from __future__ import annotations
 
-import asyncio
-import base64
 import io
 import time
 import wave
-from collections.abc import AsyncGenerator, Awaitable, Callable
-from dataclasses import dataclass, field
-from typing import Any, Protocol
+import json
+import base64
+import asyncio
+import contextlib
+from typing import Protocol
 
-import httpx
 import numpy as np
+import httpx
 from loguru import logger
-from pipecat.frames.frames import (
-    Frame,
-    InputAudioRawFrame,
-    ProposedUserStartedSpeakingFrame,
-    ProposedUserStoppedSpeakingFrame,
-    TranscriptionFrame,
-)
-from pipecat.processors.frame_processor import FrameDirection
-from pipecat.services.settings import STTSettings
-from pipecat.services.stt_service import STTService
+
 from pipecat.utils.time import time_now_iso8601
+from pipecat.services.stt_service import STTService
+from pipecat.services.settings import STTSettings
+from pipecat.processors.frame_processor import FrameDirection
+from pipecat.frames.frames import (
+    TranscriptionFrame,
+    ProposedUserStoppedSpeakingFrame,
+    ProposedUserStartedSpeakingFrame,
+)
 
-from jarvis_voice import errors
 from jarvis_voice.cloud import describe_denial
+from jarvis_voice import errors
 
+# Gateway route for one clip.
 TRANSCRIBE_PATH = "/v1/voice-beta/transcribe"
+# Clips are 16 kHz, 16-bit, mono.
 SAMPLE_RATE = 16000
-
-# Chhodne ke baad itni der aur suno: WebRTC ki awaaz `/beta/turn` ke "end" se thori
-# peeche pohanch sakti hai. App pehle hi chup ka intezar kar ke "end" bhejti hai
-# (lib/ptt/controller TRAIL_SILENCE_MS), is liye ye sirf raaste ki der hai.
-GRACE_SECS = 0.12
-# Ek baari ki hadd (app ki TURN_MAX_MS 120 s + mohlat).
-MAX_CLIP_SECS = 125.0
-# Is se chhoti clip mein koi lafz nahi ho sakta.
-MIN_CLIP_SECS = 0.2
-# Poori clip ki sab se oonchi awaaz is se kam = bilkul khamoshi (mute mic, ghalti se
-# dabi key): Google ko bhejo hi mat. -56 dBFS — dheemi se dheemi baat bhi is se upar.
+# A loudest sample under this is silence (about -56 dBFS).
 SILENT_PEAK = 50
-# Gateway / Google itni der mein likh na saken to (ek dafa dobara, phir) chhor do.
-TIMEOUT_SECS = 15.0
-CONNECT_TIMEOUT_SECS = 8.0
-# Connection itni der khali rahe to agli baari shuru hote hi garam kar lo (TLS ka
-# intezar chhodne ke baad wale qeemti lamhon mein na aaye).
-REWARM_AFTER_SECS = 60.0
-KEEP_ALIVE_SECS = 300.0
+# Audio can trail the release a little; listen this much longer.
+GRACE_SECS = 0.12
+# Shorter clips are never sent.
+MIN_CLIP_SECS = 0.2
+# The app's two-minute turn plus a margin.
+MAX_CLIP_SECS = 125.0
 
-# Dobara koshish bekaar (user ko kuch karna hai) — Live kaan jaisa: app wajah dikhati hai.
-_PERMANENT_CLOUD = frozenset({"cloud_signin", "cloud_no_plan", "cloud_limit"})
+# Network: one attempt may take this long ...
+TIMEOUT_SECS = 15.0
+# ... of which this much for connecting.
+CONNECT_TIMEOUT_SECS = 8.0
+# Idle connections are kept this long by httpx,
+KEEP_ALIVE_SECS = 300.0
+# and warmed again at the next press after this much quiet.
+REWARM_AFTER_SECS = 60.0
+
+# Edge trimming works on frames of this length,
+TRIM_FRAME_SECS = 0.02
+# keeps this much around the speech,
+TRIM_MARGIN_SECS = 0.25
+# and calls a frame loud from this RMS,
+TRIM_FLOOR_RMS = 120.0
+# or from this share of the loudest frame, whichever is higher.
+TRIM_RELATIVE = 0.02
+
+# At most this many hint words go with a clip.
+_VOCABULARY_LIMIT = 24
+# Cloud answers that stop the call instead of asking the user to repeat.
+_FINAL_CLOUD_CODES = frozenset({"cloud_limit", "cloud_no_plan", "cloud_signin"})
 
 
 class ClipError(Exception):
-    """Clip likhi na ja saki. `code` app ki zubaan mein; `permanent` = dobara koshish bekaar."""
+    """Raised by a transcriber. With ``permanent`` set, a retry is pointless."""
 
-    def __init__(self, code: str, detail: str = "", *, permanent: bool = False):
+    def __init__(self, code, detail="", *, permanent=False):
         super().__init__(detail or code)
-        self.code = code
-        self.detail = detail
         self.permanent = permanent
-
-
-class ClipTranscriber(Protocol):
-    async def warm(self) -> None: ...
-
-    async def transcribe(self, audio: bytes, mime: str, vocabulary: list[str]) -> str: ...
-
-    async def close(self) -> None: ...
-
-
-# ── Awaaz ki shakl ───────────────────────────────────────────────────────────
-
-
-def pcm_to_wav(pcm: bytes, rate: int = SAMPLE_RATE) -> bytes:
-    buf = io.BytesIO()
-    with wave.open(buf, "wb") as out:
-        out.setnchannels(1)
-        out.setsampwidth(2)
-        out.setframerate(rate)
-        out.writeframes(pcm)
-    return buf.getvalue()
-
-
-def encode_clip(pcm: bytes, rate: int = SAMPLE_RATE) -> tuple[bytes, str]:
-    """PCM16 mono -> (bytes, mime). Opus (OGG) pehle — 9 guna chhota; na bane to WAV (hamesha chalta hai)."""
-    try:
-        import soundfile  # libsndfile (Opus) — runtime mein pehle se, Pipecat ke saath
-
-        samples = np.frombuffer(pcm, dtype=np.int16)
-        buf = io.BytesIO()
-        soundfile.write(buf, samples, rate, format="OGG", subtype="OPUS")
-        data = buf.getvalue()
-        if data[:4] == b"OggS":
-            return data, "audio/ogg"
-    except Exception as error:  # noqa: BLE001 — Opus na bane to bhi baari na ruke
-        logger.debug(f"Clip ears: Opus could not be made ({type(error).__name__}: {error}) — WAV")
-    return pcm_to_wav(pcm, rate), "audio/wav"
-
-
-# Shuru / aakhir ki khamoshi: app "end" se pehle ~0.9 s chup ka intezar karti hai, aur key
-# dabane ke baad bolne mein lamha lagta hai. Wo awaaz Google ko bhejna = paisa + likhai
-# ka kabhi Urdu script mein palatna (14 Nov naapa: khamoshi wali clip ek dafa Urdu script,
-# kaati hui hamesha Roman). Kinare par itni awaaz chhorte hain — pehla / aakhri lafz na kate.
-TRIM_MARGIN_SECS = 0.25
-TRIM_FRAME_SECS = 0.02
-# Kis se kam = khamoshi: clip ki sab se oonchi 20 ms ki taaqat ka itna hissa (ya kam se kam ye RMS).
-TRIM_RELATIVE = 0.02  # -34 dB: dheemi baat (sargoshi) bhi is se upar; kamre ka shor neeche
-TRIM_FLOOR_RMS = 120.0
-
-
-def trim_silence(pcm: bytes, rate: int = SAMPLE_RATE) -> bytes:
-    """Clip ke shuru aur aakhir ki khamoshi kaato (beech ki nahi), kinare par `TRIM_MARGIN_SECS` chhor kar."""
-    samples = np.frombuffer(pcm, dtype=np.int16)
-    step = max(1, int(rate * TRIM_FRAME_SECS))
-    count = len(samples) // step
-    if count < 3:
-        return pcm
-    frames = samples[: count * step].astype(np.float32).reshape(count, step)
-    rms = np.sqrt(np.mean(frames * frames, axis=1))
-    threshold = max(TRIM_FLOOR_RMS, float(rms.max()) * TRIM_RELATIVE)
-    loud = np.nonzero(rms >= threshold)[0]
-    if loud.size == 0:
-        return pcm
-    margin = int(TRIM_MARGIN_SECS / TRIM_FRAME_SECS)
-    first = max(0, int(loud[0]) - margin)
-    last = min(count, int(loud[-1]) + 1 + margin)
-    end = len(samples) if last >= count else last * step
-    return samples[first * step : end].tobytes()
-
-
-def _resample(pcm: bytes, rate: int) -> bytes:
-    """Kisi aur rate ki awaaz 16 kHz par (aam taur par sab 16 kHz hi aati hai)."""
-    if rate == SAMPLE_RATE or not pcm:
-        return pcm
-    samples = np.frombuffer(pcm, dtype=np.int16).astype(np.float32)
-    count = max(1, int(len(samples) * SAMPLE_RATE / rate))
-    out = np.interp(np.linspace(0, len(samples) - 1, count), np.arange(len(samples)), samples)
-    return out.astype(np.int16).tobytes()
-
-
-@dataclass
-class _Clip:
-    started: float
-    pcm: bytearray = field(default_factory=bytearray)
-    ending: float | None = None
-
-    def add(self, audio: bytes, rate: int) -> None:
-        if len(self.pcm) >= int(MAX_CLIP_SECS * SAMPLE_RATE) * 2:
-            return
-        self.pcm += _resample(audio, rate)
-
-    @property
-    def seconds(self) -> float:
-        return len(self.pcm) / 2 / SAMPLE_RATE
-
-    def silent(self) -> bool:
-        if not self.pcm:
-            return True
-        return int(np.abs(np.frombuffer(bytes(self.pcm), dtype=np.int16).astype(np.int32)).max()) < SILENT_PEAK
-
-
-# ── Likhne wale: Cloud aur apni key ──────────────────────────────────────────
-
-
-class CloudClipTranscriber:
-    """Jarvis Cloud ka gateway: plan, zubaan aur hisaab wahan; yahan sirf clip aur khaas lafz."""
-
-    def __init__(self, *, url: str, token: str, timeout_secs: float = TIMEOUT_SECS, transport: httpx.AsyncBaseTransport | None = None):
-        self._http = httpx.AsyncClient(
-            base_url=url,
-            headers={"Authorization": f"Bearer {token}"},
-            timeout=httpx.Timeout(timeout_secs, connect=CONNECT_TIMEOUT_SECS),
-            limits=httpx.Limits(keepalive_expiry=KEEP_ALIVE_SECS),
-            transport=transport,
-        )
-
-    async def warm(self) -> None:
-        try:
-            await self._http.get("/health")
-        except httpx.HTTPError as error:
-            logger.debug(f"Clip ears: the gateway could not be warmed ({error})")
-
-    async def transcribe(self, audio: bytes, mime: str, vocabulary: list[str]) -> str:
-        payload: dict[str, Any] = {"audio": base64.b64encode(audio).decode("ascii"), "mime": mime}
-        if vocabulary:
-            payload["vocabulary"] = vocabulary
-        try:
-            response = await self._http.post(TRANSCRIBE_PATH, json=payload)
-        except httpx.HTTPError as error:
-            raise ClipError("network", f"{type(error).__name__}: {error}"[:200]) from error
-        if response.status_code != 200:
-            if response.status_code == 404:
-                # Purana gateway (ye raasta abhi laga nahi). App ko session par hi bata
-                # diya jata hai (transcribe capability); yahan pohanchna ghalti hai.
-                raise ClipError("cloud_unavailable", "Jarvis Cloud does not have push-to-talk transcription yet.")
-            denial = describe_denial(response.status_code, response.content)
-            raise ClipError(denial.code, str(denial), permanent=denial.code in _PERMANENT_CLOUD)
-        try:
-            data = response.json()
-        except ValueError as error:
-            raise ClipError("cloud_unavailable", "Jarvis Cloud returned an unreadable transcript.") from error
-        return " ".join(str(data.get("text") or "").split())
-
-    async def close(self) -> None:
-        try:
-            await self._http.aclose()
-        except Exception:  # noqa: BLE001 — band hote waqt ki ghalti kisi kaam ki nahi
-            pass
-
-
-class DirectClipTranscriber:
-    """User ki apni Gemini key: seedha Google (wohi key jo Live kaan ki hai)."""
-
-    def __init__(self, *, api_key: str, model: str, languages: list[str], timeout_secs: float = TIMEOUT_SECS):
-        from google import genai
-        from google.genai import types
-
-        self._types = types
-        self._model = model
-        self._languages = list(languages)
-        # v1beta: google-genai 3 defaults to v1, which has no preview models.
-        self._client = genai.Client(api_key=api_key, http_options=types.HttpOptions(timeout=int(timeout_secs * 1000), api_version="v1beta"))
-
-    async def warm(self) -> None:
-        return None
-
-    async def transcribe(self, audio: bytes, mime: str, vocabulary: list[str]) -> str:
-        types = self._types
-        config = types.GenerateContentConfig(
-            audio_transcription_config=types.AudioTranscriptionConfig(
-                language_codes=self._languages or None,
-                custom_vocabulary=vocabulary or None,
-            )
-        )
-        try:
-            response = await self._client.aio.models.generate_content(
-                model=self._model,
-                contents=[types.Part.from_bytes(data=audio, mime_type=mime)],
-                config=config,
-            )
-        except Exception as error:  # noqa: BLE001 — SDK ki har ghalti ek hi raaste
-            text = f"{type(error).__name__}: {error}"
-            code = errors.code_for(text, "gemini", cloud=False)
-            raise ClipError(code, text[:300], permanent=errors.is_permanent(text, cloud=False)) from error
-        parts = []
-        for candidate in (response.candidates or [])[:1]:
-            for part in getattr(candidate.content, "parts", None) or []:
-                if part.text:
-                    parts.append(part.text)
-        return " ".join(" ".join(parts).split())
-
-    async def close(self) -> None:
-        try:
-            await self._client.aio.aclose()
-        except Exception:  # noqa: BLE001
-            pass
-
-
-# ── Pipecat ki service ───────────────────────────────────────────────────────
+        self.detail = detail
+        self.code = code
 
 
 class ClipTurnListener(Protocol):
-    """turns.PushToTalkStopStrategy — baari ka faisla clip ke intezar mein."""
+    """The push-to-talk turn strategy, told when a clip starts and when it is done."""
 
-    def clip_pending(self) -> None: ...
+    async def clip_done(self, heard): ...
 
-    async def clip_done(self, heard: bool) -> None: ...
+    def clip_pending(self): ...
+
+
+class ClipTranscriber(Protocol):
+    """Turns one encoded clip into text."""
+
+    async def transcribe(self, audio, mime, vocabulary): ...
+
+    async def close(self): ...
+
+    async def warm(self): ...
+
+
+def _int16(pcm):
+    """int16 view of the bytes (a stray odd byte at the end is skipped)."""
+    usable = len(pcm) - (len(pcm) & 1)
+    return np.frombuffer(pcm[:usable], dtype=np.int16)
+
+
+def _squash(text):
+    return " ".join(str(text or "").split())
+
+
+def pcm_to_wav(pcm, rate=SAMPLE_RATE):
+    """Wrap raw samples in a one-channel, two-byte WAV file."""
+    buffer = io.BytesIO()
+    writer = wave.open(buffer, "wb")
+    try:
+        writer.setnchannels(1)
+        writer.setsampwidth(2)
+        writer.setframerate(rate)
+        writer.writeframes(pcm)
+    finally:
+        writer.close()
+    return buffer.getvalue()
+
+
+def _try_opus(pcm, rate):
+    import soundfile
+
+    buffer = io.BytesIO()
+    soundfile.write(buffer, np.frombuffer(pcm, dtype=np.int16), rate, format="OGG", subtype="OPUS")
+    made = buffer.getvalue()
+    return made if made.startswith(b"OggS") else None
+
+
+def encode_clip(pcm, rate=SAMPLE_RATE):
+    """(bytes, mime): OGG/Opus when soundfile manages it, WAV as the fallback."""
+    try:
+        opus = _try_opus(pcm, rate)
+    except Exception as trouble:  # noqa: BLE001 - WAV always works
+        logger.debug(f"Clip ears use WAV here; Opus could not be written ({type(trouble).__name__})")
+        opus = None
+    if opus is not None:
+        return opus, "audio/ogg"
+    return pcm_to_wav(pcm, rate), "audio/wav"
+
+
+def trim_silence(pcm, rate=SAMPLE_RATE):
+    """Cut the quiet lead-in and tail; pauses inside the speech stay."""
+    width = int(rate * TRIM_FRAME_SECS)
+    samples = _int16(pcm)
+    whole = len(samples) // width if width > 0 else 0
+    if whole < 3:
+        return pcm
+    grid = samples[: whole * width].astype(np.float64).reshape(whole, width)
+    levels = np.sqrt((grid ** 2).mean(axis=1))
+    bar = max(TRIM_FLOOR_RMS, TRIM_RELATIVE * float(levels.max()))
+    loud = np.nonzero(levels >= bar)[0]
+    if len(loud) == 0:
+        return pcm
+    pad = int(round(TRIM_MARGIN_SECS / TRIM_FRAME_SECS))
+    head = max(int(loud[0]) - pad, 0)
+    tail = int(loud[-1]) + pad
+    stop = len(pcm) if tail >= whole - 1 else (tail + 1) * width * 2
+    return pcm[head * width * 2:stop]
+
+
+def _resample(pcm, rate):
+    """Bring mono int16 audio to 16 kHz by straight-line interpolation (meeting.py uses it too)."""
+    if not pcm or rate == SAMPLE_RATE:
+        return pcm
+    values = _int16(pcm).astype(np.float64)
+    n = values.size
+    if n == 0:
+        return b""
+    wanted = max(1, int(n * SAMPLE_RATE / rate))
+    spots = np.linspace(0, n - 1, wanted)
+    return np.interp(spots, np.arange(n), values).astype(np.int16).tobytes()
+
+
+class _Clip:
+    """What one press recorded, stored at 16 kHz."""
+
+    def __init__(self, started):
+        self.started = started
+        self.ending = None
+        self._buf = bytearray()
+
+    def add(self, pcm, rate):
+        free = int(MAX_CLIP_SECS * SAMPLE_RATE) * 2 - len(self._buf)
+        if pcm and free > 0:
+            self._buf += _resample(pcm, rate)[:free]
+
+    @property
+    def seconds(self):
+        return len(self._buf) / (2 * SAMPLE_RATE)
+
+    @property
+    def audio(self):
+        return bytes(self._buf)
+
+    def silent(self):
+        if len(self._buf) == 0:
+            return True
+        loudest = np.abs(_int16(bytes(self._buf)).astype(np.int32)).max()
+        return int(loudest) < SILENT_PEAK
+
+
+class CloudClipTranscriber:
+    """Sends each clip to the Cloud gateway."""
+
+    def __init__(self, *, url, token, timeout_secs=TIMEOUT_SECS, transport=None):
+        extra = {} if transport is None else {"transport": transport}
+        self._http = httpx.AsyncClient(
+            base_url=url,
+            limits=httpx.Limits(keepalive_expiry=KEEP_ALIVE_SECS),
+            timeout=httpx.Timeout(connect=CONNECT_TIMEOUT_SECS, read=timeout_secs,
+                                  write=timeout_secs, pool=timeout_secs),
+            headers={"Authorization": "Bearer " + token},
+            **extra,
+        )
+
+    async def warm(self):
+        with contextlib.suppress(Exception):
+            await self._http.get("/health")
+
+    async def transcribe(self, audio, mime, vocabulary):
+        payload = {"mime": mime, "audio": base64.b64encode(audio).decode("ascii")}
+        if vocabulary:
+            payload["vocabulary"] = list(vocabulary)
+        try:
+            reply = await self._http.post(TRANSCRIBE_PATH, json=payload)
+        except httpx.HTTPError as broken:
+            raise ClipError("network", f"{type(broken).__name__}: {broken}"[:200]) from broken
+        status = reply.status_code
+        if status == 404:
+            raise ClipError("cloud_unavailable", "Jarvis Cloud does not have push-to-talk transcription yet.")
+        if status != 200:
+            denial = describe_denial(status, reply.content)
+            final = denial.code in _FINAL_CLOUD_CODES
+            raise ClipError(denial.code, str(denial), permanent=final)
+        try:
+            parsed = json.loads(reply.content)
+        except (UnicodeDecodeError, ValueError) as bad:
+            raise ClipError("cloud_unavailable", "Jarvis Cloud returned an unreadable transcript.") from bad
+        return _squash(parsed.get("text") if isinstance(parsed, dict) else None)
+
+    async def close(self):
+        with contextlib.suppress(Exception):
+            await self._http.aclose()
+
+
+class DirectClipTranscriber:
+    """Sends each clip straight to Google with the user's Gemini key."""
+
+    def __init__(self, *, api_key, model, languages, timeout_secs=TIMEOUT_SECS):
+        from google.genai import types
+        from google import genai
+
+        wait_ms = int(timeout_secs * 1000)
+        # v1beta: the preview transcription models are only served there.
+        self._client = genai.Client(
+            http_options=types.HttpOptions(timeout=wait_ms, api_version="v1beta"),
+            api_key=api_key,
+        )
+        self._languages = list(languages)
+        self._model = model
+
+    async def warm(self):
+        return None
+
+    async def transcribe(self, audio, mime, vocabulary):
+        from google.genai import types
+
+        listen = types.AudioTranscriptionConfig(
+            custom_vocabulary=list(vocabulary) or None,
+            language_codes=self._languages or None,
+        )
+        try:
+            answer = await self._client.aio.models.generate_content(
+                config=types.GenerateContentConfig(audio_transcription_config=listen),
+                contents=[types.Part.from_bytes(mime_type=mime, data=audio)],
+                model=self._model,
+            )
+        except Exception as failure:  # noqa: BLE001
+            said = f"{type(failure).__name__}: {failure}"
+            lasting = errors.is_permanent(said, cloud=False)
+            short = said[:300]
+            raise ClipError(errors.code_for(said, "gemini", cloud=False), short, permanent=lasting) from failure
+        first = (getattr(answer, "candidates", None) or [None])[0]
+        if first is None:
+            return ""
+        parts = getattr(getattr(first, "content", None), "parts", None) or []
+        return _squash(" ".join(p.text for p in parts if getattr(p, "text", None)))
+
+    async def close(self):
+        with contextlib.suppress(Exception):
+            await self._client.aio.aclose()
 
 
 class ClipSTTService(STTService):
-    """Push-to-talk: baari ki clip record, chhodne par ek dafa likhwao (upar dekho)."""
+    """Pipecat STT service: one clip per press, one transcription per clip."""
 
-    def __init__(
-        self,
-        *,
-        transcriber: ClipTranscriber,
-        vocabulary: list[str] | None = None,
-        turn_listener: ClipTurnListener | None = None,
-        notify: Callable[[dict[str, Any]], Awaitable[Any]] | None = None,
-        grace_secs: float = GRACE_SECS,
-        timeout_secs: float = TIMEOUT_SECS,
-        **kwargs: Any,
-    ) -> None:
-        # Pipecat wants every settings field set (else an ERROR line at each session start).
-        kwargs.setdefault("settings", STTSettings(model="clip-ears", language=None))
+    def __init__(self, *, transcriber, notify=None, turn_listener=None, timeout_secs=TIMEOUT_SECS,
+                 grace_secs=GRACE_SECS, vocabulary=None, **kwargs):
+        if "settings" not in kwargs:
+            kwargs["settings"] = STTSettings(model="clip-ears", language=None)
         super().__init__(**kwargs)
-        self._transcriber = transcriber
-        self._vocabulary = [str(word) for word in (vocabulary or []) if str(word).strip()][:24]
-        self._turn_listener = turn_listener
-        self._notify = notify
-        self._grace_secs = grace_secs
-        self._timeout_secs = timeout_secs
-        self._clip: _Clip | None = None
-        # Clips ek ke baad ek likhi jati hain — jumle tarteeb se aayein.
-        self._lock = asyncio.Lock()
-        self._jobs: set[asyncio.Task] = set()
-        self._last_call = 0.0
+        hints = [str(word) for word in vocabulary or () if str(word).strip()]
+        self._vocabulary = hints[:_VOCABULARY_LIMIT]
+        # Who does the work, and who hears about it.
+        self._transcriber, self._listener, self._notify = transcriber, turn_listener, notify
+        # Waits: after the release, and per attempt.
+        self._grace_secs, self._timeout_secs = grace_secs, timeout_secs
         self.clips_done = 0
+        self._clip = None
+        self._jobs = set()
+        self._queue_lock = asyncio.Lock()
+        self._touch()
 
-    def can_generate_metrics(self) -> bool:
+    def _touch(self):
+        """Note that the transcriber was used just now (for the re-warm rule)."""
+        self._last_call = time.monotonic()
+
+    def can_generate_metrics(self):
+        # No per-chunk timings: the work happens after the turn.
         return False
 
-    # ── Pipecat ke darwaze ──
+    def _spawn(self, work, label):
+        job = self.create_task(work, label)
+        job.add_done_callback(self._jobs.discard)
+        self._jobs.add(job)
 
-    async def start(self, frame: Frame) -> None:  # type: ignore[override]
-        await super().start(frame)
-        self._spawn(self._warm(), "warm")
+    async def _drop_jobs(self):
+        running = list(self._jobs)
+        self._jobs.clear()
+        for job in running:
+            await self.cancel_task(job)
 
-    async def stop(self, frame: Frame) -> None:  # type: ignore[override]
-        await self._drop_jobs()
-        await self._transcriber.close()
-        await super().stop(frame)
-
-    async def cancel(self, frame: Frame) -> None:  # type: ignore[override]
-        await self._drop_jobs()
-        await self._transcriber.close()
-        await super().cancel(frame)
-
-    async def run_stt(self, audio: bytes) -> AsyncGenerator[Frame | None, None]:
-        # Har 20 ms ka tukra yahan nahi aata (neeche `process_audio_frame`): clip poori hone par likhai.
-        yield None
-
-    async def process_audio_frame(self, frame: InputAudioRawFrame, direction: FrameDirection) -> None:
-        clip = self._clip
-        if clip is not None and frame.audio:
-            clip.add(frame.audio, frame.sample_rate or SAMPLE_RATE)
-
-    async def process_frame(self, frame: Frame, direction: FrameDirection) -> None:
-        # Baari ke ishare aage (turn ka faisla) jane se PEHLE: "end" par turn wala
-        # pehle se jaanta ho ke clip likhi ja rahi hai.
-        if direction == FrameDirection.DOWNSTREAM:
-            if isinstance(frame, ProposedUserStartedSpeakingFrame):
-                self._begin()
-            elif isinstance(frame, ProposedUserStoppedSpeakingFrame):
-                self._end()
-        await super().process_frame(frame, direction)
-
-    # ── Clip ──
-
-    def _begin(self) -> None:
-        current = self._clip
-        if current is not None and current.ending is None:
-            return  # baari pehle se chal rahi hai (dohra "start")
-        # Pichli clip mohlat mein ho to wo apne task mein jo hai us par likhi jayegi.
-        self._clip = _Clip(started=time.monotonic())
-        if time.monotonic() - self._last_call > REWARM_AFTER_SECS:
-            # User bol raha hai: gateway tak connection abhi garam — chhodne ke baad TLS ka intezar nahi.
-            self._last_call = time.monotonic()
-            self._spawn(self._warm(), "rewarm")
-
-    def _end(self) -> None:
-        clip = self._clip
-        if clip is None or clip.ending is not None:
-            return
-        clip.ending = time.monotonic()
-        if self._turn_listener is not None:
-            self._turn_listener.clip_pending()
-        self._spawn(self._finish(clip), "clip")
-
-    async def _finish(self, clip: _Clip) -> None:
-        heard = False
-        try:
-            await asyncio.sleep(self._grace_secs)
-            if self._clip is clip:
-                self._clip = None
-            async with self._lock:
-                text = await self._transcribe(clip)
-                heard = bool(text)
-                # Pehle turn wale ko "likh di" — phir jumla: jumla pohanchte hi wo
-                # jaanta ho ke aur clip baqi nahi (foran baari band, 0.5 s ka intezar nahi).
-                if self._turn_listener is not None:
-                    await self._turn_listener.clip_done(heard)
-                    clip = None  # type: ignore[assignment]
-                if text:
-                    await self.push_frame(TranscriptionFrame(text, self._user_id, time_now_iso8601(), finalized=True))
-        except asyncio.CancelledError:
-            raise
-        except Exception as error:  # noqa: BLE001 — ek clip ki ghalti baat-cheet na gire
-            logger.exception(f"Clip ears: the clip broke — {type(error).__name__}: {error}")
-        finally:
-            if clip is not None and self._turn_listener is not None:
-                try:
-                    await self._turn_listener.clip_done(heard)
-                except Exception:  # noqa: BLE001
-                    pass
-
-    async def _transcribe(self, clip: _Clip) -> str:
-        seconds = clip.seconds
-        if seconds < MIN_CLIP_SECS or clip.silent():
-            logger.info(f"Clip ears: {seconds:.1f} s — silence, not sent to Google")
-            return ""
-        pcm = await asyncio.to_thread(trim_silence, bytes(clip.pcm))
-        audio, mime = await asyncio.to_thread(encode_clip, pcm)
-        seconds = len(pcm) / 2 / SAMPLE_RATE
-        started = time.monotonic()
-        for attempt in (1, 2):
-            try:
-                self._last_call = time.monotonic()
-                text = await asyncio.wait_for(
-                    self._transcriber.transcribe(audio, mime, self._vocabulary), timeout=self._timeout_secs
-                )
-            except (ClipError, asyncio.TimeoutError) as error:
-                failure = error if isinstance(error, ClipError) else ClipError("network", "transcription timed out")
-                if failure.permanent:
-                    logger.warning(f"Clip ears: {failure.code} — {failure.detail}")
-                    await self.push_error(f"jarvis:{failure.code}: {failure.detail}")
-                    return ""
-                if attempt == 1:
-                    logger.warning(f"Clip ears: {failure.code} ({failure.detail}) — retrying")
-                    continue
-                logger.warning(f"Clip ears: no transcript ({failure.code}) — empty turn, the user is asked to say it again")
-                await self._tell({"type": "jarvis-unheard", "code": failure.code})
-                return ""
-            self.clips_done += 1
-            logger.info(
-                f"Clip ears: {seconds:.1f} s ({len(audio) / 1024:.1f} KB {mime.split('/')[1]}) -> "
-                f"{len(text)} chars, {round((time.monotonic() - started) * 1000)} ms"
-            )
-            return text
-        return ""
-
-    async def _tell(self, data: dict[str, Any]) -> None:
-        if self._notify is None:
-            return
-        try:
-            await self._notify(data)
-        except Exception:  # noqa: BLE001 — app tak khabar na pohnche to bhi baari chale
-            pass
-
-    async def _warm(self) -> None:
-        self._last_call = time.monotonic()
+    async def _warm(self):
+        self._touch()
         try:
             await self._transcriber.warm()
-        except Exception:  # noqa: BLE001
-            pass
+        except Exception as trouble:  # noqa: BLE001
+            logger.debug(f"Clip ears could not warm the connection: {type(trouble).__name__}")
 
-    def _spawn(self, coroutine: Awaitable[Any], name: str) -> None:
-        task = self.create_task(coroutine, f"{self}::{name}")  # type: ignore[arg-type]
-        self._jobs.add(task)
-        task.add_done_callback(self._jobs.discard)
+    async def start(self, frame):
+        await super().start(frame)
+        self._spawn(self._warm(), "clip-ears-warm")
 
-    async def _drop_jobs(self) -> None:
-        for task in list(self._jobs):
-            await self.cancel_task(task)
-        self._jobs.clear()
+    async def _release_all(self):
+        await self._drop_jobs()
+        with contextlib.suppress(Exception):
+            await self._transcriber.close()
+
+    async def stop(self, frame):
+        await self._wind_down(super().stop, frame)
+
+    async def cancel(self, frame):
+        await self._wind_down(super().cancel, frame)
+
+    async def _wind_down(self, parent, frame):
+        # Our own jobs and the transcriber first, then Pipecat's part.
+        await self._release_all()
+        await parent(frame)
+
+    def _begin(self):
+        open_clip = self._clip
+        if open_clip is not None and open_clip.ending is None:
+            return  # a second "start" for the same press
+        moment = time.monotonic()
+        self._clip = _Clip(started=moment)
+        if moment - self._last_call > REWARM_AFTER_SECS:
+            self._spawn(self._warm(), "clip-ears-rewarm")
+
+    def _end(self):
+        current = self._clip
+        if current is None or current.ending is not None:
+            return
+        current.ending = time.monotonic()
+        if self._listener is not None:
+            self._listener.clip_pending()
+        self._spawn(self._finish(current), "clip-ears-clip")
+
+    async def process_frame(self, frame, direction):
+        # The turn strategy must know a clip is pending before it sees the release.
+        if direction == FrameDirection.DOWNSTREAM:
+            if isinstance(frame, ProposedUserStoppedSpeakingFrame):
+                self._end()
+            elif isinstance(frame, ProposedUserStartedSpeakingFrame):
+                self._begin()
+        await super().process_frame(frame, direction)
+
+    async def process_audio_frame(self, frame, direction):
+        recording = self._clip
+        if recording is None:
+            return
+        rate = getattr(frame, "sample_rate", None)
+        recording.add(frame.audio, rate if rate else SAMPLE_RATE)
+
+    async def run_stt(self, audio):
+        # Chunks are collected in process_audio_frame; nothing is transcribed here.
+        yield None
+
+    async def _tell_listener(self, heard):
+        if self._listener is None:
+            return
+        try:
+            await self._listener.clip_done(heard)
+        except Exception as trouble:  # noqa: BLE001
+            logger.warning(f"Clip ears: telling the turn strategy went wrong, {type(trouble).__name__}")
+
+    async def _finish(self, clip):
+        words = ""
+        try:
+            await asyncio.sleep(self._grace_secs)
+            self._detach(clip)
+            async with self._queue_lock:
+                words = await self._transcribe(clip)
+        except asyncio.CancelledError:
+            raise
+        except Exception as trouble:  # noqa: BLE001 - a broken clip never ends the call
+            logger.warning(f"Clip ears dropped one clip after {type(trouble).__name__}")
+            words = ""
+        finally:
+            await self._tell_listener(bool(words))
+        if words:
+            await self.push_frame(TranscriptionFrame(words, self._user_id, time_now_iso8601(), finalized=True))
+
+    def _detach(self, clip):
+        # A new press may already have opened its own clip; only forget ours.
+        if clip is self._clip:
+            self._clip = None
+
+    async def _attempt(self, audio, mime):
+        self._touch()
+        asked = self._transcriber.transcribe(audio, mime, self._vocabulary)
+        try:
+            return await asyncio.wait_for(asked, self._timeout_secs)
+        except asyncio.TimeoutError as slow:
+            raise ClipError("network", "transcription timed out") from slow
+
+    async def _say_unheard(self, code):
+        if self._notify is None:
+            return
+        with contextlib.suppress(Exception):
+            await self._notify({"type": "jarvis-unheard", "code": code})
+
+    async def _transcribe(self, clip):
+        length = clip.seconds
+        if length < MIN_CLIP_SECS or clip.silent():
+            logger.info(f"Clip ears: only silence in {length:.1f} s; no request made")
+            return ""
+        trimmed = await asyncio.to_thread(trim_silence, clip.audio)
+        audio, mime = await asyncio.to_thread(encode_clip, trimmed)
+        last = None
+        tries = 0
+        while tries < 2:
+            tries += 1
+            try:
+                words = await self._attempt(audio, mime)
+            except ClipError as failure:
+                if failure.permanent:
+                    shown = failure.detail or failure.code
+                    await self.push_error(f"jarvis:{failure.code}: {shown}")
+                    return ""
+                last = failure
+                continue
+            self.clips_done += 1
+            logger.info(f"Clip ears heard {len(words)} chars from {length:.1f} s ({mime}, {len(audio)} bytes)")
+            return words
+        code = "network" if last is None else last.code
+        logger.warning(f"Clip ears gave up after two tries [{code}]; the app asks for the sentence again")
+        await self._say_unheard(code)
+        return ""

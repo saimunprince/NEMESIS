@@ -1,638 +1,606 @@
-// Yaad nikalna (recall) — bina kisi AI ke, sirf is PC par.
+'use strict';
+// Written from docs/cleanroom/memory.md (clean-room, 24 Dec 2026).
 //
-// ════════════════════════════════════════════════════════════════════════════
-//  YE KAISE KAAM KARTA HAI
-// ════════════════════════════════════════════════════════════════════════════
-//
-//  Sawal aata hai ("Ali wala masla kya tha?"). Us ke kaam ke lafz nikalte hain
-//  aur kai "channels" se umeedwar aate hain:
-//
-//    yaadein (nichor)   : poore lafz · lafz ke tukre · consonant skeleton
-//                         · naam (entity) · trigger lafz
-//    asal baat-cheet    : poore lafz · tukre · skeleton
-//    waqiat (episodes)  : poore lafz · skeleton
-//
-//  Har channel apni tarteeb deta hai. RRF un tarteebon ko milata hai — wo sirf
-//  ye dekhta hai ke cheez kis NUMBER par aayi, score nahi, is liye alag alag
-//  channels ke score ka aapas mein muqabla nahi karna parta.
-//
-//  Phir DARWAZE (haan/na: mansookh? doosre character ki? hassas?) aur teen
-//  halke wazan: kitni taaza / kaam aayi (A), kitni ahem (S), kitni pakki (C).
-//
-//      Final = R x (0.5 + coverage) x (1 + 0.25·A + 0.25·S) x C
-//
-//  Formula zarb wala hai aur wazan chhote hain: mutalliq hona hamesha haavi
-//  rehta hai. Koi "ahem magar be-mauqa" yaad upar nahi aa sakti.
-//
-// ── MILA / KAMZOR / NAHI MILA ───────────────────────────────────────────────
-//
-//  RRF ka score mutlaq nahi hota, is liye "mila ya nahi" ka faisla COVERAGE par
-//  hai: sawal ke kaam ke lafzon mein se kitne top natije mein waqai mojood hain.
-//  Yehi teen haalatein model ko di jati hain taake wo "pakka", "shayad" aur
-//  "yaad nahi" mein farq kar sake — gharne ki jagah.
-//
-// ── YE FILE KYA NAHI KARTI ──────────────────────────────────────────────────
-//
-//  Koi LLM call nahi, koi network nahi, koi likhayi nahi (siwaye bulane wale ke
-//  `markUsed` ke). Is liye voice ke raaste par chalane mein koi der nahi.
+// Local recall over memory.db, with no model and no network: a question is split into
+// folded words, several full-text channels (and optionally an embedding index) propose
+// memories, conversation turns and episode summaries, the proposals are fused by reciprocal
+// rank, checked against privacy and time gates, scored by word coverage, and the result says
+// how sure the match is: FOUND, WEAK or NONE. Recall never writes to the database.
 
-const { queryTokens, skeleton, foldText, STOPWORDS } = require('./normalize');
+const { queryTokens, skeleton, foldText } = require('./normalize');
 const { synonymsOf } = require('./lexicon');
 const { SEARCH, TURN_FLAGS } = require('./config');
 const { scopesFor, parseJson, isTentative, validity } = require('./store');
 const { whenText, absoluteDate, DAY } = require('./timefmt');
 const { EMBED } = require('./embeddings');
 
-/**
- * Meaning match (embeddings.js) on the same 0..1 scale as word coverage:
- * `EMBED.weakSim` maps to "weak", `EMBED.foundSim` to "found", capped so a
- * meaning-only match never outranks a memory that has all the question's words.
- */
-function semanticCoverage(sim) {
-  if (sim == null || sim < EMBED.weakSim) return 0;
-  const span = EMBED.foundSim - EMBED.weakSim;
-  const t = span > 0 ? (sim - EMBED.weakSim) / span : 1;
-  // Capped below `SEARCH.proactiveCoverage`: meaning alone never makes Jarvis speak unasked.
-  return Math.min(0.7, SEARCH.weakCoverage + t * (SEARCH.foundCoverage - SEARCH.weakCoverage));
-}
+const TEMPORAL = Object.freeze({ past: 0.55, pastOnHistory: 0.95, upcoming: 0.85, entitySubject: 1.35, entityMention: 1.15 });
 
-/**
- * Sawal ke bharti ke lafz: "cigarette WALI BAAT", "Ali ke baare mein BATAO",
- * "YAAD hai...". Ye yaad ke baare mein hain, yaad ke andar ki cheez nahi — inhein
- * dhoondne se sirf shor aata hai. Sirf SAWAL se nikalte hain; mehfooz text waise
- * ka waisa rehta hai, is liye is list ko badalne se purana index nahi badalta.
- */
-const QUERY_FILLERS = new Set([
-  'wali', 'wala', 'wale', 'baat', 'baatein', 'cheez', 'sab', 'yaad', 'batao', 'bata', 'bataya',
-  'tell', 'remember', 'recall', 'rakhna', 'sahab', 'sahib', 'abhi', 'thing', 'things', 'something',
-].map((w) => foldText(w)));
+const FILLERS = new Set(['wali', 'wala', 'wale', 'baat', 'baatein', 'cheez', 'sab', 'yaad', 'batao', 'bata', 'bataya',
+  'tell', 'remember', 'recall', 'rakhna', 'sahab', 'sahib', 'abhi', 'thing', 'things', 'something']);
 
-/**
- * Words that make a question about the PAST ("where did I use to live",
- * "pehle kahan kaam karta tha"). Then replaced and expired facts are searched
- * too, ranked almost level with current ones, and always marked as past.
- * Single words are matched on the folded question; phrases as substrings.
- */
-const HISTORY_WORDS = new Set(['previously', 'formerly', 'before', 'earlier', 'pehle', 'pahle', 'purana', 'purani', 'purane',
-  'history', 'past', 'ago', 'former', 'originally'].map((w) => foldText(w)));
-const HISTORY_PHRASES = ['used to', 'use to', 'back then', 'no longer', 'any more', 'anymore', 'until', 'tak tha', 'karta tha', 'karti thi', 'rehta tha', 'rehti thi'];
+const HISTORY_WORDS = ['previously', 'formerly', 'before', 'earlier', 'pehle', 'pahle', 'purana', 'purani', 'purane',
+  'history', 'past', 'ago', 'former', 'originally'];
+const HISTORY_PHRASES = ['used to', 'use to', 'back then', 'no longer', 'any more', 'anymore', 'until', 'tak tha',
+  'karta tha', 'karti thi', 'rehta tha', 'rehti thi'];
+
+const ALL_KINDS = ['memory', 'turn', 'episode'];
+const HIDDEN_TURN = TURN_FLAGS.automated | TURN_FLAGS.forgotten;
+
+// ── small pure helpers ─────────────────────────────────────────────────────────────────────
+
 function isHistoryQuestion(...texts) {
-  for (const raw of texts) {
-    const f = foldText(raw || '');
-    if (!f) continue;
-    if (f.split(' ').some((w) => HISTORY_WORDS.has(w))) return true;
-    const padded = ` ${f} `;
-    if (HISTORY_PHRASES.some((p) => padded.includes(` ${foldText(p)} `))) return true;
+  for (const t of texts) {
+    if (!t) continue;
+    const padded = ` ${foldText(String(t))} `;
+    if (HISTORY_WORDS.some((w) => padded.includes(` ${w} `))) return true;
+    if (HISTORY_PHRASES.some((p) => padded.includes(` ${p} `))) return true;
   }
   return false;
 }
 
-/**
- * Score factor for a fact that is no longer (or not yet) true. Current facts
- * win; on a history question the past ones come close behind.
- */
-const TEMPORAL = {
-  past: 0.55, pastOnHistory: 0.95, upcoming: 0.85,
-  /** Memories linked to an entity named in the question. */
-  entitySubject: 1.35, entityMention: 1.15,
+function stemOf(fold) {
+  if (typeof fold !== 'string' || fold.length < 5 || !/^[a-z]+$/.test(fold)) return null;
+  const cut = fold.replace(/[aeiouy]+$/, '');
+  return cut.length >= 3 && cut !== fold ? cut : null;
+}
+
+function semanticCoverage(sim) {
+  if (sim === null || sim === undefined || !(sim >= EMBED.weakSim)) return 0;
+  const t = (sim - EMBED.weakSim) / (EMBED.foundSim - EMBED.weakSim);
+  const value = SEARCH.weakCoverage + t * (SEARCH.foundCoverage - SEARCH.weakCoverage);
+  return Math.min(0.7, Math.round(value * 1e9) / 1e9);
+}
+
+const round = (n, places) => {
+  const f = 10 ** places;
+  return Math.round(n * f) / f;
 };
 
-/** Query words plus 2- to 4-word runs of them ("sara khan") for entity name lookup. */
-function nameGrams(folds) {
-  // A single common word ("ami", "the") is never taken as a name; inside a longer name it is fine.
-  const out = new Set(folds.filter((w) => !STOPWORDS.has(w)));
-  for (let i = 0; i < folds.length; i += 1) {
-    for (let n = 2; n <= 4 && i + n <= folds.length; n += 1) out.add(folds.slice(i, i + n).join(' '));
-  }
-  return [...out];
-}
+const ftsTerm = (w) => `"${String(w).replace(/"/g, '""')}"`;
 
-/** FTS5 ke sawal mein lafz hamesha quotes mein — warna "or", "and", "-" hukm ban jate hain. */
-const quote = (term) => `"${String(term).replace(/"/g, '""')}"`;
-
-/** Roman Urdu ke lafz aakhir se badalte hain (karni / karna / karne) — aakhri vowel hata kar jar. */
-function stemOf(fold) {
-  if (fold.length < 5 || /[^a-z]/.test(fold)) return null;
-  const stem = fold.replace(/[aeiouy]+$/, '');
-  return stem.length >= 3 && stem !== fold ? stem : null;
-}
-
-/**
- * Do lafzon ke beech kitne huroof ka farq hai — `max` se zyada ho to foran ruk
- * jata hai. Naamon ki spelling ke liye: "osama" / "usama", "farhan" / "farhaan".
- */
-function editDistance(a, b, max) {
-  if (Math.abs(a.length - b.length) > max) return max + 1;
+// Levenshtein distance with an early stop once it passes `limit`.
+function editDistance(a, b, limit) {
+  if (Math.abs(a.length - b.length) > limit) return limit + 1;
   let prev = Array.from({ length: b.length + 1 }, (_, i) => i);
   for (let i = 1; i <= a.length; i += 1) {
     const cur = [i];
-    let low = cur[0];
+    let best = i;
     for (let j = 1; j <= b.length; j += 1) {
-      cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
-      if (cur[j] < low) low = cur[j];
+      const v = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      cur.push(v);
+      if (v < best) best = v;
     }
-    if (low > max) return max + 1;
+    if (best > limit) return limit + 1;
     prev = cur;
   }
   return prev[b.length];
 }
 
+// Question words: tokens of one text with fillers removed (unless nothing else is left),
+// each with its synonyms and stem.
+function wordsOf(text) {
+  if (!text || typeof text !== 'string') return [];
+  const all = queryTokens(text);
+  const kept = all.filter((t) => !FILLERS.has(t.fold));
+  const chosen = kept.length ? kept : all;
+  return chosen.map((t) => ({
+    fold: t.fold,
+    skel: t.skel || '',
+    raw: t.raw,
+    stem: stemOf(t.fold),
+    syns: synonymsOf(t.fold).map((s) => ({ fold: s.fold, skel: s.skel || skeleton(s.fold) })),
+  }));
+}
+
+// How well one question word appears in an item's folded text (0..1).
+function wordScore(w, item) {
+  const { words, skels, padded, fold } = item;
+  if (words.has(w.fold)) return 1;
+  let best = 0;
+  const bump = (v) => { if (v > best) best = v; };
+  if (w.fold.length >= 4) {
+    for (const x of words) if (x.length > w.fold.length && x.startsWith(w.fold)) { bump(0.9); break; }
+  }
+  if (best < 0.8 && w.stem) {
+    for (const x of words) if (x.startsWith(w.stem)) { bump(0.8); break; }
+  }
+  if (best < 0.8 && w.fold.length >= 4 && fold.includes(w.fold)) bump(0.8);
+  for (const s of w.syns) {
+    if (s.fold.includes(' ') ? padded.includes(` ${s.fold} `) : words.has(s.fold)) bump(0.9);
+    else if (s.skel && s.skel.length >= 4 && skels.has(s.skel)) bump(0.75);
+  }
+  const k = w.skel;
+  if (k && k.length >= 2 && skels.has(k)) {
+    bump(k.length >= 4 ? 0.85 : k.length === 3 ? 0.7 : 0.4);
+    // Same consonant frame and nearly the same spelling (osama / usama): a name written two ways.
+    if (best < 0.85) {
+      const limit = w.fold.length >= 7 ? 2 : 1;
+      for (const x of words) {
+        if (x.length >= 3 && editDistance(w.fold, x, limit) <= limit) { bump(0.85); break; }
+      }
+    }
+  }
+  return best;
+}
+
+function itemTextForms(fold, skel) {
+  const f = fold || '';
+  return {
+    fold: f,
+    padded: ` ${f} `,
+    words: new Set(f.split(' ').filter(Boolean)),
+    skels: new Set(String(skel || '').split(' ').filter(Boolean)),
+  };
+}
+
+// ACT-R style base level from the moments something was touched; 0.5 for one touch today.
+function activationOf(times, now) {
+  let sum = 0;
+  for (const t of times) {
+    if (!Number.isFinite(t)) continue;
+    const days = Math.max(1, (now - t) / DAY);
+    sum += days ** -SEARCH.activationDecay;
+  }
+  if (sum <= 0) return 0;
+  return 1 / (1 + Math.exp(-Math.log(sum)));
+}
+
+// ── the search ─────────────────────────────────────────────────────────────────────────────
+
 class MemorySearch {
-  /** @param {import('./store').MemoryStore} store */
   constructor(store) {
     this.store = store;
-    this.db = store.db;
-    /** embeddings.js `MemoryVectors`, set by the service when semantic search is on. */
     this.vectors = null;
+    this._vocabReady = null;
   }
 
-  _fts(table, match, limit) {
-    if (!match) return [];
+  // Temporary fts5vocab tables (connection-local; the main file is never changed).
+  _vocab() {
+    if (this._vocabReady !== null) return this._vocabReady;
     try {
-      return this.db.prepare(`select rowid as id from ${table} where ${table} match ? order by rank limit ?`)
-        .all(match, limit).map((r) => Number(r.id));
+      for (const t of ['turns_uni', 'turns_skel', 'memories_uni', 'memories_skel']) {
+        this.store.db.exec(`create virtual table if not exists temp.jv_${t} using fts5vocab(main, ${t}, 'row')`);
+      }
+      this._vocabReady = true;
     } catch {
-      // Ghalat shakl ka sawal (FTS syntax) talash ko nahi girata — ye channel khali.
+      this._vocabReady = false;
+    }
+    return this._vocabReady;
+  }
+
+  _docCount(tables, term, prefix = false) {
+    let n = 0;
+    for (const t of tables) {
+      const sql = prefix
+        ? `select coalesce(sum(doc), 0) as n from temp.jv_${t} where term >= ? and term < ?`
+        : `select coalesce(sum(doc), 0) as n from temp.jv_${t} where term = ?`;
+      const row = prefix ? this.store.db.prepare(sql).get(term, `${term}\uffff`) : this.store.db.prepare(sql).get(term);
+      n += Number(row && row.n) || 0;
+    }
+    return n;
+  }
+
+  // Word weights from how common each word is in the record.
+  _weigh(words) {
+    const out = new Map();
+    let usable = this._vocab();
+    let total = 0;
+    if (usable) {
+      try {
+        total = this.store.q('select count(*) as n from turns').get().n + this.store.q('select count(*) as n from memories').get().n;
+      } catch { usable = false; }
+    }
+    const rareLimit = Math.max(3, total * SEARCH.rareShare);
+    for (const w of words) {
+      if (out.has(w.fold)) continue;
+      if (!usable) { out.set(w.fold, { df: null, present: true, rare: false, raw: 1 }); continue; }
+      let df = 0;
+      try {
+        df = this._docCount(['turns_uni', 'memories_uni'], w.fold, w.fold.length >= 5);
+        for (const s of w.syns) if (!s.fold.includes(' ')) df += this._docCount(['turns_uni', 'memories_uni'], s.fold);
+        if (!df && w.skel) df = this._docCount(['turns_skel', 'memories_skel'], w.skel);
+      } catch {
+        out.set(w.fold, { df: null, present: true, rare: false, raw: 1 });
+        continue;
+      }
+      const present = df > 0;
+      const raw = total < SEARCH.idfMinDocs ? 1 : Math.log(1 + total / (1 + df));
+      out.set(w.fold, { df, present, rare: present && df <= rareLimit, raw });
+    }
+    let top = 0;
+    for (const v of out.values()) if (v.present && v.raw > top) top = v.raw;
+    if (!top) top = 1;
+    for (const v of out.values()) v.weight = v.present ? v.raw : SEARCH.absentWeight * top;
+    return out;
+  }
+
+  // One FTS channel: matching rowids in rank order, or nothing on any error.
+  _fts(table, terms) {
+    const list = [...new Set(terms.filter(Boolean))];
+    if (!list.length) return [];
+    try {
+      return this.store.db.prepare(`select rowid as id from ${table} where ${table} match ? order by rank limit ?`)
+        .all(list.join(' OR '), SEARCH.perChannel).map((r) => r.id);
+    } catch {
       return [];
     }
   }
 
-  /** Sawal ke lafzon se teeno index ke sawal banana. */
-  _matches(tokens) {
-    const uni = [];
-    const tri = [];
-    const skel = [];
-    for (const t of tokens) {
-      if (!t.fold) continue;
-      // Lambe lafz par prefix: "meeting" -> "meetings" bhi mile.
-      uni.push(t.fold.length >= 5 ? `${quote(t.fold)}*` : quote(t.fold));
-      if (t.fold.length >= 3) tri.push(quote(t.fold));
-      const stem = stemOf(t.fold);
-      if (stem) tri.push(quote(stem));
-      if (t.skel && t.skel.length >= 2) skel.push(quote(t.skel));
-      // Hum-maani lafz (lexicon.js): "salary" poocha to "tankhwa" bhi dhoondo.
-      for (const alt of t.alts || []) {
-        uni.push(quote(alt.fold));
-        if (alt.skel && alt.skel.length >= 3) skel.push(quote(alt.skel));
-      }
+  _channels(words, plan) {
+    const uniTerms = [];
+    const triTerms = [];
+    const skelTerms = [];
+    for (const w of words) {
+      uniTerms.push(w.fold.length >= 5 ? `${ftsTerm(w.fold)}*` : ftsTerm(w.fold));
+      for (const s of w.syns) uniTerms.push(ftsTerm(s.fold));
+      if (w.fold.length >= 3) triTerms.push(ftsTerm(w.fold));
+      if (w.stem && w.stem.length >= 3) triTerms.push(ftsTerm(w.stem));
+      if (w.skel && w.skel.length >= 2) skelTerms.push(ftsTerm(w.skel));
+      for (const s of w.syns) if (s.skel && s.skel.length >= 3) skelTerms.push(ftsTerm(s.skel));
     }
-    return {
-      uni: uni.join(' OR '),
-      tri: [...new Set(tri)].join(' OR '),
-      skel: [...new Set(skel)].join(' OR '),
-    };
+    const W = SEARCH.weights;
+    const lists = [];
+    if (plan.kinds.has('memory')) {
+      lists.push({ kind: 'memory', name: 'uni', weight: W.memUni, ids: this._fts('memories_uni', uniTerms) });
+      lists.push({ kind: 'memory', name: 'tri', weight: W.memTri, ids: this._fts('memories_tri', triTerms) });
+      lists.push({ kind: 'memory', name: 'skel', weight: W.memSkel, ids: this._fts('memories_skel', skelTerms) });
+      const ent = this._entityChannel(words, plan);
+      lists.push({ kind: 'memory', name: 'entity', weight: W.memEntity, ids: ent.map((h) => h.id), roles: ent });
+      lists.push({ kind: 'memory', name: 'trigger', weight: W.memTrigger, ids: this._triggerChannel(words, plan) });
+      const vec = this._vectorChannel(plan);
+      if (vec.length) lists.push({ kind: 'memory', name: 'vec', weight: EMBED.rrfWeight, ids: vec.map((v) => v.id), sims: vec });
+    }
+    if (plan.kinds.has('turn')) {
+      lists.push({ kind: 'turn', name: 'uni', weight: W.turnUni, ids: this._fts('turns_uni', uniTerms) });
+      lists.push({ kind: 'turn', name: 'tri', weight: W.turnTri, ids: this._fts('turns_tri', triTerms) });
+      lists.push({ kind: 'turn', name: 'skel', weight: W.turnSkel, ids: this._fts('turns_skel', skelTerms) });
+    }
+    if (plan.kinds.has('episode')) {
+      lists.push({ kind: 'episode', name: 'uni', weight: W.episodeUni, ids: this._fts('episodes_uni', uniTerms) });
+      lists.push({ kind: 'episode', name: 'skel', weight: W.episodeSkel, ids: this._fts('episodes_skel', skelTerms) });
+    }
+    return lists;
   }
 
-  /**
-   * Har lafz ka WAZAN: jo lafz kam jagah aata hai wo zyada batata hai. "Tanaka"
-   * ka milna "link" ke milne se kahin bara saboot hai — yehi idf hai.
-   *
-   * Jo lafz poore record mein kahin hai hi nahi (user ne doosra lafz istemal
-   * kiya: "testing" ki jagah "staging") us ka wazan bohat kam rakha jata hai:
-   * us ka na milna "ye baat nahi hui" ka saboot nahi, sirf alag lafzon ka hai.
-   *
-   * Ginti FTS5 ke apne lafz-naame (fts5vocab) se aati hai — index pehle se bana
-   * hai, is liye ye chand microsecond ka sawal hai.
-   */
-  _weigh(tokens) {
-    if (!this._vocabReady) {
-      try {
-        this.db.exec(`
-          create virtual table if not exists temp.mem_vocab_turns using fts5vocab('main', 'turns_uni', 'row');
-          create virtual table if not exists temp.mem_vocab_turns_skel using fts5vocab('main', 'turns_skel', 'row');
-          create virtual table if not exists temp.mem_vocab_mem using fts5vocab('main', 'memories_uni', 'row');
-          create virtual table if not exists temp.mem_vocab_mem_skel using fts5vocab('main', 'memories_skel', 'row');
-        `);
-        this._vocabReady = true;
-      } catch {
-        this._vocabReady = false;
+  _entityChannel(words, plan) {
+    try {
+      const folds = words.map((w) => w.fold);
+      for (const raw of plan.rawTexts) {
+        for (let size = 2; size <= 4; size += 1) {
+          for (let i = 0; i + size <= raw.length; i += 1) folds.push(raw.slice(i, i + size).join(' '));
+        }
       }
+      const ids = this.store.entitiesByAliases(folds, words.map((w) => w.skel));
+      if (!ids.length) return [];
+      return this.store.entityHits(ids, SEARCH.perChannel);
+    } catch {
+      return [];
     }
-    const total = Number(this.store.q('select (select count(*) from turns) + (select count(*) from memories) as n').get().n) || 0;
-    const df = (table, term) => {
-      if (!this._vocabReady || !term) return 0;
-      try {
-        const row = this.db.prepare(`select doc from temp.${table} where term = ?`).get(term);
-        return row ? Number(row.doc) : 0;
-      } catch { return 0; }
-    };
-    // Chhote record mein "kam-yaab" ka koi matlab nahi (har lafz ek do dafa hi
-    // aaya hota hai), is liye wahan har mojood lafz barabar hai.
-    const small = total < SEARCH.idfMinDocs;
-    const idfOf = (d) => (small ? 1 : Math.log(1 + (total - d + 0.5) / (d + 0.5)));
-    const top = idfOf(0);
-    const rareBelow = Math.max(3, total * SEARCH.rareShare);
-    return tokens.map((t) => {
-      const alts = synonymsOf(t.fold);
-      let exact = df('mem_vocab_turns', t.fold) + df('mem_vocab_mem', t.fold);
-      // Hum-maani lafz bhi isi lafz ki "mojoodgi" hain: "salary" record mein na ho
-      // magar "tankhwa" ho, to ye lafz ghair-hazir nahi.
-      for (const alt of alts) exact += df('mem_vocab_turns', alt.fold) + df('mem_vocab_mem', alt.fold);
-      const viaSkel = t.skel && t.skel.length >= 2 ? df('mem_vocab_turns_skel', t.skel) + df('mem_vocab_mem_skel', t.skel) : 0;
-      const seen = exact || viaSkel;
-      return {
-        ...t,
-        alts,
-        present: seen > 0,
-        weight: seen > 0 ? idfOf(seen) : top * SEARCH.absentWeight,
-        idf: seen > 0 ? idfOf(seen) : 0,
-        rare: seen > 0 && seen <= rareBelow,
-      };
-    });
   }
 
-  /**
-   * Sawal ke lafz is cheez mein kitne mojood hain — wazan ke saath (0..1).
-   *
-   *   coverage     wazni hissa jo mila
-   *   strong       kam se kam ek lafz PAKKA mila (poora lafz, jar, ya lamba skeleton)
-   *   matched      kitne lafz kisi na kisi tarah mile
-   *   rareMatched  koi kam-yaab lafz (naam, khaas cheez) mila
-   *
-   * Skeleton (sirf consonants) doosri script ka pul hai: lamba skeleton
-   * ("slgr" = salgirah = سالگرہ) kaafi pakka ishara hai, do huroof wala
-   * ("kl" = kal / kala / call) kamzor.
-   */
-  _coverage(tokens, fold, skel) {
-    if (!tokens.length) return { coverage: 0, strong: false, matched: 0, rareMatched: false, absent: 0 };
-    const text = String(fold || '');
-    const words = new Set(text.split(' '));
-    const skels = new Set(String(skel || '').split(' '));
+  _triggerChannel(words, plan) {
+    const wanted = new Set(words.map((w) => w.fold));
+    if (!wanted.size) return [];
+    try {
+      const rows = this.store.db.prepare(`select id, triggers from memories where status = 'active' and deleted = 0
+        and triggers != '[]' and scope in (${plan.scopes.map(() => '?').join(', ')}) order by mentioned_at desc, id desc`)
+        .all(...plan.scopes);
+      const out = [];
+      for (const r of rows) {
+        const list = parseJson(r.triggers, []);
+        if (Array.isArray(list) && list.some((t) => wanted.has(foldText(String(t))))) out.push(r.id);
+        if (out.length >= SEARCH.perChannel) break;
+      }
+      return out;
+    } catch {
+      return [];
+    }
+  }
+
+  _vectorChannel(plan) {
+    if (!this.vectors || !plan.queryVec) return [];
+    try {
+      const hits = this.vectors.nearest(plan.queryVec, { model: plan.vecModel, scopes: plan.scopes, limit: SEARCH.perChannel });
+      return Array.isArray(hits) ? hits.filter((h) => h && h.id != null) : [];
+    } catch {
+      return [];
+    }
+  }
+
+  // Load one candidate and apply its gates; null when it must not be shown.
+  _load(kind, id, plan) {
+    const s = this.store;
+    if (kind === 'memory') {
+      const m = s.getMemory(id);
+      if (!m || m.deleted) return null;
+      if (!plan.scopes.includes(m.scope)) return null;
+      if (m.status === 'retracted') return null;
+      if (m.status === 'superseded' && !plan.includePast) return null;
+      if (m.status === 'candidate' && plan.purpose !== 'answer') return null;
+      if (m.sensitivity === 'sensitive' && plan.purpose === 'proactive') return null;
+      const when = m.event_start != null ? m.event_start : m.mentioned_at;
+      if (plan.since != null && when < plan.since) return null;
+      if (plan.until != null && when > plan.until) return null;
+      const valid = validity(m, plan.now);
+      if (plan.purpose === 'proactive' && valid !== 'current') return null;
+      return { kind, id, row: m, when, valid, forms: itemTextForms(m.fold, m.skel) };
+    }
+    if (kind === 'turn') {
+      if (plan.purpose === 'proactive') return null;
+      const t = s.getTurn(id);
+      if (!t || (t.flags & HIDDEN_TURN)) return null;
+      if (plan.since != null && t.ts < plan.since) return null;
+      if (plan.until != null && t.ts > plan.until) return null;
+      return { kind, id, row: t, when: t.ts, forms: itemTextForms(t.fold, t.skel) };
+    }
+    if (plan.purpose === 'proactive') return null;
+    const e = s.getEpisode(id);
+    if (!e) return null;
+    if (plan.since != null && e.end_ts < plan.since) return null;
+    if (plan.until != null && e.start_ts > plan.until) return null;
+    return { kind, id, row: e, when: e.end_ts, forms: itemTextForms(e.fold, e.skel) };
+  }
+
+  // Word coverage of one item for one wording of the question.
+  _cover(words, weights, forms) {
+    if (!words.length) return { coverage: 0, strong: false, matched: 0, rare: false, absent: false };
     let got = 0;
     let all = 0;
     let strong = false;
     let matched = 0;
-    let rareMatched = false;
-    for (const t of tokens) {
-      let best = 0;
-      if (words.has(t.fold)) best = 1;
-      else {
-        const stem = stemOf(t.fold);
-        for (const w of words) {
-          if (t.fold.length >= 4 && w.startsWith(t.fold)) { best = Math.max(best, 0.9); break; }
-          if (stem && w.startsWith(stem)) best = Math.max(best, 0.8);
-        }
-        if (best < 0.8 && t.fold.length >= 4 && text.includes(t.fold)) best = 0.8;
-        // Hum-maani lafz ka poora milna taqreeban utna hi pakka hai jitna khud lafz ka.
-        if (best < 0.9) {
-          for (const alt of t.alts || []) {
-            if (words.has(alt.fold)) { best = 0.9; break; }
-            if (best < 0.75 && alt.skel && alt.skel.length >= 4 && skels.has(alt.skel)) best = 0.75;
-          }
-        }
-        if (best < 0.8 && t.skel && skels.has(t.skel)) {
-          const bySkel = t.skel.length >= 4 ? 0.85 : (t.skel.length === 3 ? 0.7 : 0.4);
-          best = Math.max(best, bySkel);
-          // Wohi consonants aur sirf ek do huroof ka farq = wohi lafz, alag spelling
-          // (naam aksar aise hi badalte hain: "osama" / "usama").
-          if (best < 0.85 && t.fold.length >= 4) {
-            const allow = t.fold.length >= 7 ? 2 : 1;
-            for (const w of words) {
-              if (Math.abs(w.length - t.fold.length) > allow) continue;
-              if (editDistance(w, t.fold, allow) <= allow && skeleton(w) === t.skel) { best = 0.85; break; }
-            }
-          }
-        }
-      }
-      if (best >= 0.8) strong = true;
-      if (best >= 0.4) matched += 1;
-      if (best >= 0.7 && t.rare) rareMatched = true;
-      got += t.weight * best;
-      all += t.weight;
+    let rare = false;
+    let absent = false;
+    for (const w of words) {
+      const info = weights.get(w.fold) || { weight: 1, present: true, rare: false };
+      const v = wordScore(w, forms);
+      all += info.weight;
+      got += info.weight * v;
+      if (v >= 0.8) strong = true;
+      if (v >= 0.4) matched += 1;
+      if (info.rare && v >= 0.7) rare = true;
+      if (!info.present) absent = true;
     }
-    // Wo lafz jo poore record mein kahin nahi (na khud, na hum-maani, na skeleton).
-    const absent = tokens.filter((t) => !t.present).length;
-    return { coverage: all > 0 ? got / all : 0, strong, matched, rareMatched, absent };
+    return { coverage: all ? got / all : 0, strong, matched, rare, absent, count: words.length };
   }
 
-  /** ACT-R: taaza aur baar baar kaam aane wali yaad zyada "jaagi" hoti hai. 0..1 */
-  _activation(times, now) {
-    let total = 0;
-    for (const t of times) {
-      if (!t) continue;
-      const days = Math.max(0, (now - t) / DAY) + 1;
-      total += days ** -SEARCH.activationDecay;
-    }
-    if (total <= 0) return 0;
-    // ln(total): ek taaza zikr = 0 -> 0.5; purana -> neeche; baar baar -> upar.
-    return 1 / (1 + Math.exp(-Math.log(total)));
-  }
-
-  _salience(m) {
-    const w = SEARCH.salience;
+  _salience(item) {
+    if (item.kind === 'episode') return Number(item.row.salience) || 0;
+    if (item.kind !== 'memory') return 0;
+    const m = item.row;
+    const S = SEARCH.salience;
     const u = Number(m.useful_count) || 0;
-    return w.explicit * (m.sal_explicit || 0) + w.future * (m.sal_future || 0) + w.emotion * (m.sal_emotion || 0)
-      + w.surprise * (m.sal_surprise || 0) + w.useful * (u / (1 + u));
+    return S.explicit * (m.sal_explicit || 0) + S.future * (m.sal_future || 0) + S.emotion * (m.sal_emotion || 0)
+      + S.surprise * (m.sal_surprise || 0) + S.useful * (u / (1 + u));
   }
 
-  /**
-   * @param {{
-   *   query: string, queryEn?: string,
-   *   mind?: 'voice'|'hermes'|'awareness', characterId?: string|null,
-   *   k?: number, purpose?: 'answer'|'proactive',
-   *   since?: number, until?: number, includePast?: boolean,
-   *   kinds?: Array<'memory'|'turn'|'episode'>, now?: number,
-   *   queryVec?: Float32Array|number[]|null, vecModel?: string
-   * }} input
-   *   queryVec + vecModel: the question's embedding (service.recallHybrid). Adds a
-   *   meaning channel to the fusion; without it the result is word search only.
-   * @returns {{ status: 'FOUND'|'WEAK'|'NONE', items: object[], tokens: string[], tookMs: number }}
-   */
-  recall(input) {
-    const started = Date.now();
-    const now = input.now || this.store.now();
-    const mind = input.mind || 'voice';
-    const purpose = input.purpose || 'answer';
-    const k = Math.max(1, Math.min(Number(input.k) || SEARCH.defaultK, 20));
-    const kinds = new Set(input.kinds && input.kinds.length ? input.kinds : ['memory', 'turn', 'episode']);
-    const empty = (status = 'NONE') => ({ status, items: [], tokens: [], tookMs: Date.now() - started });
-    if (this.store.isPaused()) return empty();
-
-    // Sawal apni zuban mein + (agar model ne diya) English mein. Umeedwar dono ke
-    // lafzon se dhoonde jate hain, magar "kitna mila" har shakl ka ALAG napa jata
-    // hai aur behtar wala liya jata hai: wohi sawal do zubanon mein likhne se us
-    // ke lafz dugne ho jate hain, aur ek zuban ka na milna doosri ko saza na de.
-    const meaningful = (text) => {
-      const all = queryTokens(text || '').filter((t) => t.fold);
-      const kept = all.filter((t) => !QUERY_FILLERS.has(t.fold));
-      // Sawal sirf bharti ke lafzon ka ho to unhi par chalo — khali sawal se behtar.
-      return kept.length ? kept : all;
-    };
-    const own = this._weigh(meaningful(input.query));
-    const english = this._weigh(meaningful(input.queryEn));
-    const seen = new Set();
-    const tokens = [];
-    for (const t of [...own, ...english]) {
-      if (seen.has(t.fold)) continue;
-      seen.add(t.fold);
-      tokens.push(t);
-    }
-    if (tokens.length === 0) return empty();
-    const variants = [own, english].filter((list) => list.length);
-    const coverageOf = (fold, skel) => {
-      let best = null;
-      for (const list of variants) {
-        const c = this._coverage(list, fold, skel);
-        if (!best || c.coverage > best.coverage) best = { ...c, size: list.length };
-      }
-      return best;
-    };
-
-    const match = this._matches(tokens);
-    const N = SEARCH.perChannel;
-    const W = SEARCH.weights;
-    const fused = new Map();
-    /** memory id -> 'subject' | 'mention' for memories linked to an entity named in the question. */
-    const entityRole = new Map();
-    const add = (kind, ids, weight, channel) => {
-      ids.forEach((id, rank) => {
-        const key = `${kind}:${id}`;
-        const cur = fused.get(key) || { kind, id, rrf: 0, channels: new Set() };
-        cur.rrf += weight / (SEARCH.rrfK + rank + 1);
-        cur.channels.add(channel);
-        fused.set(key, cur);
-      });
-    };
-
-    const scopes = mind === 'hermes' ? ['user'] : scopesFor(input.characterId);
-    // History question: replaced facts are searched too (always marked as past).
-    const history = purpose === 'answer' && isHistoryQuestion(input.query, input.queryEn);
-    const loadInput = history && !input.includePast ? { ...input, includePast: true } : input;
-
-    // Meaning channel: memories whose embedding is close to the question's.
-    const vecSims = new Map();
-    if (kinds.has('memory') && input.queryVec && input.vecModel && this.vectors) {
-      let hits = [];
-      try {
-        hits = this.vectors.nearest(input.queryVec, { model: input.vecModel, scopes, limit: N });
-      } catch { hits = []; }
-      hits.forEach((h) => vecSims.set(h.id, h.sim));
-      add('memory', hits.map((h) => h.id), EMBED.rrfWeight, 'vec');
-    }
-
-    if (kinds.has('memory')) {
-      add('memory', this._fts('memories_uni', match.uni, N), W.memUni, 'uni');
-      add('memory', this._fts('memories_tri', match.tri, N), W.memTri, 'tri');
-      add('memory', this._fts('memories_skel', match.skel, N), W.memSkel, 'skel');
-      // Entity names in the question: the raw question words (query tokens drop
-      // fillers and common words) and their 2-4 word runs, so "Sara Khan" is found.
-      const rawFolds = foldText([input.query, input.queryEn].filter(Boolean).join(' ')).split(' ').filter(Boolean);
-      const entityIds = this.store.entitiesByAliases(nameGrams(rawFolds), tokens.map((t) => t.skel));
-      const hits = this.store.entityHits(entityIds, N);
-      hits.forEach((h) => entityRole.set(h.id, h.role));
-      add('memory', hits.map((h) => h.id), W.memEntity, 'entity');
-      add('memory', this._triggered(tokens, scopes), W.memTrigger, 'trigger');
-    }
-    if (kinds.has('turn')) {
-      add('turn', this._fts('turns_uni', match.uni, N), W.turnUni, 'uni');
-      add('turn', this._fts('turns_tri', match.tri, N), W.turnTri, 'tri');
-      add('turn', this._fts('turns_skel', match.skel, N), W.turnSkel, 'skel');
-    }
-    if (kinds.has('episode')) {
-      add('episode', this._fts('episodes_uni', match.uni, N), W.episodeUni, 'uni');
-      add('episode', this._fts('episodes_skel', match.skel, N), W.episodeSkel, 'skel');
-    }
-    if (fused.size === 0) return { ...empty(), tokens: tokens.map((t) => t.fold) };
-
-    const maxRrf = Math.max(...[...fused.values()].map((f) => f.rrf));
-    const scored = [];
-    for (const f of fused.values()) {
-      const item = this._load(f, { now, mind, purpose, scopes, characterId: input.characterId, input: loadInput });
-      if (!item) continue;
-      const cov = coverageOf(item._fold, item._skel);
-      const triggered = f.channels.has('trigger');
-      const sim = f.kind === 'memory' ? vecSims.get(f.id) : undefined;
-      const semantic = semanticCoverage(sim);
-      let coverage = triggered ? Math.max(cov.coverage, SEARCH.foundCoverage) : cov.coverage;
-      coverage = Math.max(coverage, semantic);
-      // Meaning alone is "found" only when it is very close AND at least one of
-      // the question's words is really there; otherwise it is at most "weak".
-      const vecFound = sim != null && sim >= EMBED.foundSim && cov.matched >= 1;
-      // A meaning hit comes only through the 'vec' channel, so its fused rank (R) is small even
-      // when the meaning is close; let its similarity stand in, so a memory that answers the
-      // question is not pushed under turns that only share words like "what" or "do".
-      const R = sim != null ? Math.max(f.rrf / maxRrf, sim) : f.rrf / maxRrf;
-      item.coverage = Number(coverage.toFixed(3));
-      item.strong = cov.strong || triggered || f.channels.has('entity');
-      item.channels = [...f.channels];
-      if (sim != null) item.semantic = Number(sim.toFixed(3));
-      item._gate = {
-        // PAKKA: zyada-tar wazan mila, koi lafz pakka mila, aur (ek se zyada lafzon
-        // wale sawal mein) kam se kam do lafz mile — ek aam lafz ka ittefaq "mil gaya" nahi.
-        // Aur sawal ka koi lafz aisa na ho jo record mein kahin hai hi nahi: "Ali ke
-        // restaurant ki kitni BRANCHES hain" — Ali aur restaurant milte hain, magar
-        // "branches" kabhi kaha hi nahi gaya, to ye "pakka mila" nahi ho sakta.
-        found: triggered || vecFound || (cov.coverage >= SEARCH.foundCoverage && item.strong && cov.absent === 0 && (cov.size === 1 || cov.matched >= 2)),
-        // SHAYAD: koi kam-yaab lafz (naam, khaas cheez) mila, ya wazan ka kaafi hissa.
-        weak: cov.rareMatched || coverage >= SEARCH.weakCoverage || f.channels.has('entity'),
-        // (semantic >= weakCoverage whenever sim >= EMBED.weakSim, so a meaning hit is "weak" via coverage.)
-      };
-      // Yaadash user ke baare mein hai: us ka apna jumla assistant ke jawab se zara upar.
-      const speakerBoost = item.kind === 'turn' && item.speaker === 'user' ? SEARCH.userTurnBoost : 1;
-      // A stored memory is a checked fact; when its meaning matches, prefer it a little over raw turns.
-      const factBoost = item.kind === 'memory' && sim != null && sim >= EMBED.weakSim ? 1.1 : 1;
-      // Tarteeb mein asal wazan "sawal ka kitna hissa mila" ka hai; channels ki
-      // tarteeb (R) us ke andar farq karti hai. Sirf R par chalne se doosri script
-      // wala sahi jumla (jo sirf skeleton se milta hai) hamesha neeche reh jata tha.
-      const relevance = coverage * (SEARCH.coverageFloor + (1 - SEARCH.coverageFloor) * R);
-      // Time: a fact true now beats one that was true (or is not true yet).
-      let timeFactor = 1;
-      if (item.expired) timeFactor = history ? TEMPORAL.pastOnHistory : TEMPORAL.past;
-      else if (item.upcoming) timeFactor = TEMPORAL.upcoming;
-      // Entity: memories about someone named in the question come first.
-      const role = f.kind === 'memory' ? entityRole.get(f.id) : undefined;
-      if (role) item.entity = role;
-      const entityBoost = role === 'subject' ? TEMPORAL.entitySubject : (role ? TEMPORAL.entityMention : 1);
-      item.score = relevance * speakerBoost * factBoost * timeFactor * entityBoost
-        * (1 + SEARCH.activationWeight * item._A + SEARCH.salienceWeight * item._S) * item._C;
-      scored.push(item);
-    }
-    scored.sort((a, b) => b.score - a.score);
-
-    const ranked = this._dedupe(scored);
-    const first = ranked[0];
-    let status = 'NONE';
-    if (first) {
-      if (first._gate.found) status = 'FOUND';
-      else if (first._gate.weak) status = 'WEAK';
-    }
-    // Bina pooche bolne ke liye darwaza sakht: kamzor yaad par chup rehna behtar.
-    if (purpose === 'proactive' && !(first && first._gate.found && first.coverage >= SEARCH.proactiveCoverage)) status = 'NONE';
-
-    // WEAK par sirf wo natije jate hain jin ke paas khud koi saboot hai — warna
-    // pehle "shayad" wale natije ke peeche chaar be-taalluq jumle bhi model tak
-    // pahunch jate aur wo un mein se kuch "yaad" kar leta.
-    const kept = status === 'FOUND' || input.keepNone ? ranked : ranked.filter((it) => it._gate.weak || it._gate.found);
-    const items = kept.slice(0, k).map((it) => {
-      const { _fold, _skel, _A, _S, _C, _gate, ...rest } = it;
-      return { ...rest, score: Number(it.score.toFixed(4)) };
-    });
-
-    return {
-      status,
-      history,
-      // `keepNone` sirf nap-tol ke liye (scripts/memory-eval): NONE par bhi tarteeb
-      // dikhti hai, taake pata chale ke kami talash ki hai ya darwaze ki.
-      items: status === 'NONE' && !input.keepNone ? [] : items,
-      tokens: tokens.map((t) => t.fold),
-      tookMs: Date.now() - started,
-    };
+  _activation(item, now) {
+    if (item.kind !== 'memory') return activationOf([item.when], now);
+    const m = item.row;
+    const times = new Set([m.mentioned_at, m.recorded_at]);
+    try {
+      for (const t of this.store.activationTimes(m.id)) times.add(t);
+    } catch { /* no access log */ }
+    return activationOf([...times], now);
   }
 
-  /** Wo yaadein jin ka trigger lafz sawal mein aaya — talash ke rehm par nahi. */
-  _triggered(tokens, scopes) {
-    const folds = new Set(tokens.map((t) => t.fold));
-    const marks = scopes.map(() => '?').join(',');
-    const rows = this.db.prepare(`select id, triggers from memories where deleted = 0 and status = 'active'
-      and triggers != '[]' and scope in (${marks}) order by pinned desc, mentioned_at desc`).all(...scopes);
-    const out = [];
-    for (const r of rows) {
-      if (parseJson(r.triggers, []).some((w) => folds.has(w))) out.push(Number(r.id));
-    }
-    return out;
-  }
-
-  /** Umeedwar ko kholna aur DARWAZON se guzarna. `null` = bahar. */
-  _load(f, ctx) {
-    const { now, mind, purpose, scopes, characterId, input } = ctx;
-    if (f.kind === 'memory') {
-      const m = this.store.getMemory(f.id);
-      if (!m) return null;
-      if (!scopes.includes(m.scope)) return null;
-      if (m.status === 'retracted') return null;
-      if (m.status === 'superseded' && !input.includePast) return null;
-      // Andaza (candidate) sirf seedhe sawal par, aur kabhi bina pooche nahi.
-      if (m.status === 'candidate' && purpose !== 'answer') return null;
-      if (m.sensitivity === 'sensitive' && purpose === 'proactive') return null;
-      const when = m.event_start || m.mentioned_at;
-      if (input.since && when < input.since) return null;
-      if (input.until && when > input.until) return null;
-      const ev = this.store.q('select quote, turn_id from memory_evidence where memory_id = ? order by id limit 1').get(m.id);
-      const valid = validity(m, now);
-      // Never bring up unasked a fact that is no longer true.
-      if (purpose === 'proactive' && valid !== 'current') return null;
+  _shape(item, now) {
+    const r = item.row;
+    if (item.kind === 'memory') {
+      const ev = this.store.getEvidence(r.id)[0] || null;
+      const valid = item.valid;
       return {
-        kind: 'memory', id: Number(m.id), uid: m.uid, type: m.type,
-        text: m.text_original, textEn: m.text_en,
-        when, whenText: whenText(when, now),
-        origin: m.origin, source: m.source || 'legacy', tentative: isTentative(m),
-        status: m.status, pinned: !!m.pinned, sensitive: m.sensitivity === 'sensitive',
-        confidence: m.confidence, quote: ev ? ev.quote : '', turnId: ev ? ev.turn_id : null,
-        past: m.status === 'superseded',
-        // Schema v4 time: `expired` = no longer true (replaced or its end passed).
+        kind: 'memory',
+        id: r.id,
+        uid: r.uid,
+        type: r.type,
+        text: r.text_original,
+        textEn: r.text_en,
+        when: item.when,
+        whenText: whenText(item.when, now),
+        origin: r.origin,
+        source: r.source || 'legacy',
+        tentative: isTentative(r),
+        status: r.status,
+        pinned: Boolean(r.pinned),
+        sensitive: r.sensitivity === 'sensitive',
+        confidence: r.confidence,
+        quote: ev ? ev.quote || '' : '',
+        turnId: ev ? ev.turn_id : null,
+        past: r.status === 'superseded',
         validity: valid,
         expired: valid === 'replaced' || valid === 'expired',
         upcoming: valid === 'upcoming',
-        validFrom: m.valid_from == null ? null : Number(m.valid_from),
-        validTo: m.valid_to == null ? null : Number(m.valid_to),
-        validToText: m.valid_to == null ? '' : absoluteDate(Number(m.valid_to)),
-        validFromText: m.valid_from == null ? '' : absoluteDate(Number(m.valid_from)),
-        _fold: m.fold, _skel: m.skel,
-        _A: this._activation([m.mentioned_at, m.recorded_at, ...this.store.activationTimes(m.id)], now),
-        _S: this._salience(m),
-        _C: m.status === 'candidate' ? Math.min(m.confidence, 0.7) : m.confidence,
+        validFrom: r.valid_from == null ? null : r.valid_from,
+        validTo: r.valid_to == null ? null : r.valid_to,
+        validFromText: r.valid_from == null ? '' : absoluteDate(r.valid_from),
+        validToText: r.valid_to == null ? '' : absoluteDate(r.valid_to),
       };
     }
-    if (f.kind === 'turn') {
-      const t = this.store.getTurn(f.id);
-      if (!t) return null;
-      if (t.flags & (TURN_FLAGS.automated | TURN_FLAGS.forgotten)) return null;
-      // All the characters share one memory: another character's conversation is found too.
-      if (input.since && t.ts < input.since) return null;
-      if (input.until && t.ts > input.until) return null;
-      // Bina pooche raw baat-cheet nahi uthai jati — sirf pakki yaadein.
-      if (purpose === 'proactive') return null;
-      const window = this.store.getTurnWindow(t.id, SEARCH.turnWindow)
-        .filter((w) => !(w.flags & (TURN_FLAGS.automated | TURN_FLAGS.forgotten)))
-        .map((w) => ({ id: Number(w.id), speaker: w.speaker, text: w.text }));
+    if (item.kind === 'turn') {
+      const context = this.store.getTurnWindow(r.id, SEARCH.turnWindow)
+        .filter((t) => !(t.flags & HIDDEN_TURN))
+        .map((t) => ({ id: t.id, speaker: t.speaker, text: t.text }));
       return {
-        kind: 'turn', id: Number(t.id), text: t.text, speaker: t.speaker, channel: t.channel,
-        sessionKey: t.session_id, characterId: t.character_id,
-        when: t.ts, whenText: whenText(t.ts, now), context: window, confidence: 1,
-        _fold: t.fold, _skel: t.skel,
-        _A: this._activation([t.ts], now), _S: 0, _C: 1,
+        kind: 'turn',
+        id: r.id,
+        text: r.text,
+        speaker: r.speaker,
+        channel: r.channel,
+        sessionKey: r.session_id,
+        characterId: r.character_id,
+        when: r.ts,
+        whenText: whenText(r.ts, now),
+        context,
+        confidence: 1,
       };
     }
-    if (f.kind === 'episode') {
-      const e = this.store.getEpisode(f.id);
-      if (!e) return null;
-      if (input.since && e.end_ts < input.since) return null;
-      if (input.until && e.start_ts > input.until) return null;
-      if (purpose === 'proactive') return null;
-      return {
-        kind: 'episode', id: Number(e.id), uid: e.uid, text: e.title, summary: e.summary_en,
-        sessionKey: e.session_id, firstTurn: e.first_turn, lastTurn: e.last_turn,
-        when: e.end_ts, whenText: whenText(e.end_ts, now), confidence: 0.9,
-        _fold: e.fold, _skel: e.skel,
-        _A: this._activation([e.end_ts], now), _S: Number(e.salience) || 0, _C: 0.9,
-      };
-    }
-    return null;
+    return {
+      kind: 'episode',
+      id: r.id,
+      uid: r.uid,
+      text: r.title,
+      summary: r.summary_en,
+      sessionKey: r.session_id,
+      firstTurn: r.first_turn,
+      lastTurn: r.last_turn,
+      when: r.end_ts,
+      whenText: whenText(r.end_ts, now),
+      confidence: 0.9,
+    };
   }
 
-  /**
-   * Ek hi baat do shaklon mein na aaye: yaad aur us ka apna saboot-turn, ya ek
-   * hi baat-cheet ke aage peeche ke turns. Pehla (behtar score wala) rehta hai.
-   */
-  _dedupe(sorted) {
-    const out = [];
-    const turnsTaken = new Set();
-    for (const it of sorted) {
-      if (it.kind === 'memory') {
-        if (it.turnId) turnsTaken.add(it.turnId);
-        out.push(it);
-        continue;
-      }
-      if (it.kind === 'turn') {
-        const near = it.context.map((c) => c.id);
-        if (near.some((id) => turnsTaken.has(id))) continue;
-        near.forEach((id) => turnsTaken.add(id));
-        out.push(it);
-        continue;
-      }
-      out.push(it);
+  recall(input = {}) {
+    const started = Date.now();
+    const done = (out) => ({ ...out, tookMs: Date.now() - started });
+    const store = this.store;
+    if (store.isPaused()) return done({ status: 'NONE', items: [], tokens: [] });
+
+    const own = wordsOf(input.query);
+    const english = wordsOf(input.queryEn);
+    const seen = new Set();
+    const union = [];
+    for (const w of [...own, ...english]) {
+      if (seen.has(w.fold)) continue;
+      seen.add(w.fold);
+      union.push(w);
     }
-    return out;
+    if (!union.length) return done({ status: 'NONE', items: [], tokens: [] });
+    const tokens = union.map((w) => w.fold);
+
+    const purpose = input.purpose === 'proactive' ? 'proactive' : 'answer';
+    const history = purpose === 'answer' && isHistoryQuestion(input.query, input.queryEn);
+    const mind = input.mind || 'voice';
+    const scopes = mind === 'hermes' ? ['user'] : scopesFor(input.characterId);
+    let k = Math.floor(Number(input.k));
+    if (!Number.isFinite(k) || k <= 0) k = SEARCH.defaultK;
+    k = Math.min(20, Math.max(1, k));
+    const wantKinds = Array.isArray(input.kinds) ? input.kinds.filter((x) => ALL_KINDS.includes(x)) : [];
+    const plan = {
+      kinds: new Set(wantKinds.length ? wantKinds : ALL_KINDS),
+      purpose,
+      scopes,
+      now: Number.isFinite(input.now) ? input.now : store.now(),
+      since: Number.isFinite(input.since) ? input.since : null,
+      until: Number.isFinite(input.until) ? input.until : null,
+      includePast: Boolean(input.includePast) || history,
+      queryVec: input.queryVec || null,
+      vecModel: input.vecModel,
+      rawTexts: [input.query, input.queryEn].filter((t) => typeof t === 'string' && t)
+        .map((t) => foldText(t).split(' ').filter(Boolean)),
+    };
+    const now = plan.now;
+
+    // Fuse the channels.
+    const fused = new Map();
+    for (const list of this._channels(union, plan)) {
+      list.ids.forEach((id, i) => {
+        const key = `${list.kind}:${id}`;
+        let c = fused.get(key);
+        if (!c) { c = { kind: list.kind, id, fused: 0, channels: [] }; fused.set(key, c); }
+        c.fused += list.weight / (SEARCH.rrfK + i + 1);
+        if (!c.channels.includes(list.name)) c.channels.push(list.name);
+        if (list.roles) {
+          const role = list.roles[i] && list.roles[i].role;
+          if (role === 'subject' || !c.entity) c.entity = role;
+        }
+        if (list.sims) c.sim = Number(list.sims[i].sim) || 0;
+      });
+    }
+    if (!fused.size) return done({ status: 'NONE', history, items: [], tokens });
+
+    const weights = this._weigh(union);
+    const candidates = [];
+    let bestFused = 0;
+    for (const c of fused.values()) {
+      const item = this._load(c.kind, c.id, plan);
+      if (!item) continue;
+      Object.assign(item, c);
+      candidates.push(item);
+      if (c.fused > bestFused) bestFused = c.fused;
+    }
+
+    for (const item of candidates) {
+      const a = this._cover(own, weights, item.forms);
+      const b = this._cover(english, weights, item.forms);
+      const best = b.coverage > a.coverage ? b : a;
+      const trigger = item.channels.includes('trigger');
+      const entityHit = item.channels.includes('entity');
+      const hasSim = item.sim != null;
+      let coverage = best.coverage;
+      if (trigger) coverage = Math.max(coverage, SEARCH.foundCoverage);
+      if (hasSim) coverage = Math.max(coverage, semanticCoverage(item.sim));
+      const strong = best.strong || trigger || entityHit;
+      item.coverage = coverage;
+      item.strong = strong;
+      item.found = trigger
+        || (hasSim && item.sim >= EMBED.foundSim && best.matched >= 1)
+        || (coverage >= SEARCH.foundCoverage && strong && !best.absent && (best.count === 1 || best.matched >= 2));
+      item.weak = best.rare || coverage >= SEARCH.weakCoverage || entityHit;
+
+      let r = bestFused ? item.fused / bestFused : 0;
+      if (hasSim) r = Math.max(r, item.sim);
+      let score = coverage * (0.6 + 0.4 * r);
+      if (item.kind === 'turn' && item.row.speaker === 'user') score *= SEARCH.userTurnBoost;
+      if (hasSim && item.sim >= EMBED.weakSim) score *= 1.1;
+      if (item.kind === 'memory') {
+        if (item.valid === 'replaced' || item.valid === 'expired') score *= history ? TEMPORAL.pastOnHistory : TEMPORAL.past;
+        else if (item.valid === 'upcoming') score *= TEMPORAL.upcoming;
+        if (item.entity === 'subject') score *= TEMPORAL.entitySubject;
+        else if (item.entity === 'mention') score *= TEMPORAL.entityMention;
+      }
+      score *= 1 + SEARCH.activationWeight * this._activation(item, now) + SEARCH.salienceWeight * this._salience(item);
+      if (item.kind === 'memory') {
+        const conf = Number(item.row.confidence);
+        score *= item.row.status === 'candidate' ? Math.min(0.7, conf) : conf;
+      } else if (item.kind === 'episode') {
+        score *= 0.9;
+      }
+      item.score = score;
+    }
+    candidates.sort((x, y) => y.score - x.score);
+
+    // A memory and the turn it was learned from are never both shown; nor two turns that
+    // share a context window.
+    const shaped = new Map();
+    const reserved = new Set();
+    for (const item of candidates) {
+      if (item.kind !== 'memory') continue;
+      const out = this._shape(item, now);
+      shaped.set(item, out);
+      if (out.turnId != null) reserved.add(out.turnId);
+    }
+    const kept = [];
+    for (const item of candidates) {
+      if (item.kind === 'turn') {
+        const out = this._shape(item, now);
+        const windowIds = out.context.length ? out.context.map((t) => t.id) : [item.id];
+        if (windowIds.some((id) => reserved.has(id)) || reserved.has(item.id)) continue;
+        for (const id of windowIds) reserved.add(id);
+        shaped.set(item, out);
+      } else if (!shaped.has(item)) {
+        shaped.set(item, this._shape(item, now));
+      }
+      kept.push(item);
+    }
+
+    const top = kept[0];
+    let status = 'NONE';
+    if (top) status = top.found ? 'FOUND' : top.weak ? 'WEAK' : 'NONE';
+    if (purpose === 'proactive' && !(status === 'FOUND' && top.coverage >= SEARCH.proactiveCoverage)) status = 'NONE';
+
+    let chosen = kept;
+    if (!input.keepNone) {
+      if (status === 'NONE') chosen = [];
+      else chosen = kept.filter((i) => i.found || i.weak);
+    }
+    const items = chosen.slice(0, k).map((item) => {
+      const out = { ...shaped.get(item), coverage: round(item.coverage, 3), strong: item.strong, channels: item.channels.slice(), score: round(item.score, 4) };
+      if (item.sim != null) out.semantic = round(item.sim, 3);
+      if (item.entity && item.kind === 'memory') out.entity = item.entity;
+      return out;
+    });
+    return done({ status, history, items, tokens });
   }
 }
 

@@ -1,85 +1,33 @@
 'use strict';
-
-/**
- * User ki skills — EK folder, Claude Code ke official Agent Skills format mein.
- *
- *   Documents\Jarvis Data\skills\custom\<naam>\SKILL.md    (+ skill ki apni files)
- *
- * Har skill ek folder hai, aur folder ka naam hi skill ka naam: Claude Code plugin
- * skills ka naam folder se leta hai, SKILL.md ke `name` se nahi (naapa, CLI 2.1.318).
- * SKILL.md ke upar YAML frontmatter (`name`, `description`, `when_to_use` …), neeche
- * hidayat. Ye wohi format hai jo Claude Code / Agent SDK khud parhta hai.
- *
- * Dimagh inhein Claude ke official raaste se use karta hai:
- *
- *   Claude dimagh (New aur work desk)  jarvis-voice (Claude Agent SDK) ko `forEngine()`
- *                                    milta hai: ek plugin folder (app ke data mein) jis
- *                                    mein sirf `.claude-plugin/plugin.json` aur `skills/`
- *                                    — user ke folder ka junction (kuch copy nahi hota).
- *                                    SDK `plugins` + `skills` (sirf chalu) se uthata hai;
- *                                    model ko naam + description dikhte hain aur zaroorat
- *                                    par Skill tool poori SKILL.md kholta hai.
- *
- * Model ko sirf wo skill di jati hai jo Claude Code waqai load kar sake (`usable`):
- * frontmatter saaf YAML ho, description ho, aur aisi koi setting na ho jo Jarvis ke
- * pehre se bahar kaam kare (apne hooks, apna model …). Jo na chal sake us par saaf
- * wajah (`problems`) — chup chaap gayab nahi.
- */
+// Written from docs/cleanroom/stores.md (clean-room, 24 Dec 2026).
+//
+// The user's skills in one folder, in the Claude Code / Agent Skills layout: one folder per skill,
+// named after the skill, holding SKILL.md (YAML frontmatter + steps) and any extra files. The
+// brain reaches them through a small plugin folder whose skills/ is a junction to this folder.
+// Only skills that can really load are handed to the model; any other skill keeps a plain reason
+// ("problems") instead of silently disappearing.
 
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-// js-yaml loads on first use: this file is required at start-up, a skill is read later.
-const yaml = {
-  load: (...args) => require('js-yaml').load(...args),
-  dump: (...args) => require('js-yaml').dump(...args),
-};
 
-const SKILL_FILE = 'SKILL.md';
-const STATE_FILE = '.state.json';
-// Plan R14: where a skill came from, written by the installer (install.js). Only `kind: 'web'` today.
-// The engine reads it too: opening a skill that has it taints the turn (agent_gate.py `_skill_opened`).
-// Saving the skill in the editor keeps it: a web skill the user edits is still from the web.
-const ORIGIN_FILE = '.source.json';
-// Plugin ka naam: model ko skill "jarvis:weekly-report" dikhti hai. Engine yehi naam
-// plugin.json se parhta hai (jarvis-voice config.py `_parse_skills`).
 const PLUGIN_NAME = 'jarvis';
-// Agent Skills ka naam: chhote harf, adad, beech mein hyphen; 64 tak.
-const NAME_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
-const MAX_NAME_CHARS = 64;
-// Agent Skills: description 1,024 tak. Claude Code fehrist mein description +
-// when_to_use ko 1,536 par kaat-ta hai.
+const PLUGIN_DESCRIPTION = 'Skills the user saved in Jarvis.';
+const SKILL_FILE = 'SKILL.md';
+const ORIGIN_FILE = '.source.json';
+const STATE_FILE = '.state.json';
 const MAX_DESCRIPTION_CHARS = 1024;
 const MAX_WHEN_CHARS = 500;
+const MAX_NAME_CHARS = 64;
 const MAX_BODY_CHARS = 200000;
-const MAX_SKILL_BYTES = 512 * 1024;
-const MAX_FILES_LISTED = 50;
-// Pichle Jarvis UI ki likhi SKILL.md mein sirf yehi keys hoti thin (har ek ek line, bina quotes).
-const LEGACY_KEYS = new Set(['name', 'description', 'author', 'version', 'tags']);
-const OWN_KEYS = new Set(['name', 'description', 'when_to_use']);
+const MAX_FILE_BYTES = 512 * 1024;
+const MAX_FILES = 50;
+const FILE_DEPTH = 3;
+const HISTORY_KEEP = 10;
+const PROGRAM_MEMORY_MS = 60 * 1000;
+const DEFAULT_VERSION = '0.0.0';
 
-// Claude Code ki wo settings jo skill ko Jarvis ke pehre / user ki settings se bahar le jati hain.
-// Aisi skill model ko nahi di jati (fehrist se hi bahar = kabhi chalti nahi); user ko saaf wajah.
-// Skills card mein khol kar save karne se ye settings hat jati hain (`save`).
-const BLOCKED_KEYS = [
-  ['hooks', 'It runs its own commands (hooks), which Jarvis does not allow. Open it and save to remove them.'],
-  ['model', 'It picks its own AI model instead of your voice settings. Open it and save to remove that line.'],
-  ['effort', 'It sets its own thinking level instead of your voice settings. Open it and save to remove that line.'],
-  ['context', 'It asks to run in a separate helper, which Jarvis does not do. Open it and save to remove that line.'],
-  ['agent', 'It asks for a separate helper agent, which Jarvis does not do. Open it and save to remove that line.'],
-];
-const MANUAL_ONLY_KEY = 'disable-model-invocation';
-
-const FRONTMATTER = /^---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/;
-
-// ── Skill manifest (F1): `version`, `permissions`, `requires` in the front matter ──
-// All three are optional. A skill without `permissions` has "not declared" (empty list).
-// `none`: declared, but the skill needs no tools (the engine then allows only harmless ones).
-// Next to other words it is dropped: the other words win.
 const PERMISSIONS = ['read_files', 'write_files', 'shell', 'web', 'screen', 'memory', 'messages', 'devices', 'none'];
-const PERMISSION_SET = new Set(PERMISSIONS);
-// A skill that declares one of these is shown as needing confirmation.
-// `devices`: a skill may switch pins on a board on USB (each switch is still asked on screen).
 const CONFIRM_PERMISSIONS = new Set(['shell', 'write_files', 'devices']);
 const PERMISSION_LABELS = {
   read_files: 'read your files',
@@ -92,38 +40,174 @@ const PERMISSION_LABELS = {
   devices: 'read sensors and switch pins on boards on USB',
   none: 'use no tools',
 };
-const DEFAULT_VERSION = '0.0.0';
-// Plan D4: earlier versions of a skill. "<stamp>.md" can be undone to; "<stamp>.undone.md" is
-// what an undo replaced, kept so nothing is lost. The newest MAX_VERSIONS of each are kept.
-const MAX_VERSIONS = 10;
-const UNDONE_SUFFIX = '.undone.md';
-const VERSION_FILE = /^\d{8}T\d{9}Z-\d{3}\.md$/;
 const PLATFORM_ALIASES = {
   win32: 'win32', windows: 'win32', win: 'win32',
   darwin: 'darwin', mac: 'darwin', macos: 'darwin', osx: 'darwin',
   linux: 'linux',
 };
 const PLATFORM_NAMES = { win32: 'Windows', darwin: 'macOS', linux: 'Linux' };
-const SEMVER = /^v?(\d{1,9})(?:\.(\d{1,9}))?(?:\.(\d{1,9}))?(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$/;
+const TOOL_NAME = /^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$/;
+const VERSION_TEXT = /^v?(\d{1,9})(?:\.(\d{1,9}))?(?:\.(\d{1,9}))?(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$/;
+const VERSION_FILE = /^\d{8}T\d{9}Z-\d{3}\.md$/;
+const UNDONE_FILE = /^\d{8}T\d{9}Z-\d{3}\.undone\.md$/;
+const LEGACY_KEYS = new Set(['name', 'description', 'author', 'version', 'tags']);
+const OUTSIDE_GUARD = ['hooks', 'model', 'effort', 'context', 'agent', 'disable-model-invocation'];
+const GUARD_PROBLEMS = [
+  ['hooks', 'It runs its own commands (hooks), which Jarvis does not allow. Open it and save to remove them.'],
+  ['model', 'It picks its own AI model instead of your voice settings. Open it and save to remove that line.'],
+  ['effort', 'It sets its own thinking level instead of your voice settings. Open it and save to remove that line.'],
+  ['context', 'It asks to run in a separate helper, which Jarvis does not do. Open it and save to remove that line.'],
+  ['agent', 'It asks for a separate helper agent, which Jarvis does not do. Open it and save to remove that line.'],
+];
 
-/** "1", "1.2", "v1.2.3-beta" → { major, minor, patch, pre } ; anything else → null. */
+const NOT_FOUND = 'That skill could not be found.';
+const NEED_DESCRIPTION = 'Add a description, so the assistant knows when to use it.';
+const NEED_STEPS = 'Add instructions: the steps the assistant should follow.';
+
+// js-yaml is loaded on first use only (start-up cost, lazy-requires.test.js).
+let yamlLib = null;
+const yaml = () => yamlLib || (yamlLib = require('js-yaml'));
+
+// --- small helpers -----------------------------------------------------------------------
+
+const has = (obj, key) => Object.prototype.hasOwnProperty.call(obj, key);
+const isPlainObject = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
+
+function clip(text, n) {
+  const s = String(text).replace(/\s+/g, ' ').trim();
+  return s.length > n ? s.slice(0, n - 1).trimEnd() + '…' : s;
+}
+
+function textField(v) {
+  if (typeof v === 'string') return v.trim();
+  if (typeof v === 'number' || typeof v === 'boolean') return String(v);
+  return '';
+}
+
+function writeAtomic(file, text) {
+  const temp = `${file}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`;
+  try {
+    fs.writeFileSync(temp, text);
+    fs.renameSync(temp, file);
+  } catch (err) {
+    try { fs.rmSync(temp, { force: true }); } catch { /* nothing left to clean */ }
+    throw err;
+  }
+}
+
+function isRegularFile(p) {
+  try { return fs.statSync(p).isFile(); } catch { return false; }
+}
+
+function plainChild(name) {
+  return typeof name === 'string'
+    && name.length >= 1 && name.length <= 255
+    && name === path.basename(name)
+    && name !== '.' && name !== '..'
+    && !name.startsWith('.')
+    && !/[\\/\0]/.test(name);
+}
+
+function renameVia(from, to) {
+  if (from.toLowerCase() === to.toLowerCase() && from !== to) {
+    const hop = `${to}.rename-${crypto.randomBytes(3).toString('hex')}`;
+    fs.renameSync(from, hop);
+    fs.renameSync(hop, to);
+  } else {
+    fs.renameSync(from, to);
+  }
+}
+
+// --- names ---------------------------------------------------------------------------------
+
+function slugify(text) {
+  return String(text ?? '')
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, MAX_NAME_CHARS)
+    .replace(/-+$/, '');
+}
+
+function isValidName(name) {
+  return typeof name === 'string' && name.length >= 1 && name.length <= MAX_NAME_CHARS && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(name);
+}
+
+// --- file format ---------------------------------------------------------------------------
+
+const FRONT = /^---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/;
+
+function splitSkill(raw) {
+  const text = String(raw ?? '').replace(/^\ufeff/, '');
+  const m = FRONT.exec(text);
+  if (!m) return { block: null, body: text, data: null, error: 'missing' };
+  const block = m[1];
+  const body = text.slice(m[0].length);
+  if (!block.trim()) return { block, body, data: {}, error: null };
+  try {
+    const data = yaml().load(block);
+    if (data === null || data === undefined) return { block, body, data: {}, error: null };
+    if (!isPlainObject(data)) return { block, body, data: null, error: 'it is not a list of "key: value" settings' };
+    return { block, body, data, error: null };
+  } catch (err) {
+    return { block, body, data: null, error: String((err && (err.reason || err.message)) || 'unreadable') };
+  }
+}
+
+function stripQuotes(v) {
+  if (v.length >= 2 && (v[0] === '"' || v[0] === "'") && v[v.length - 1] === v[0]) return v.slice(1, -1);
+  return v;
+}
+
+function legacyFields(block) {
+  if (typeof block !== 'string') return null;
+  const out = {};
+  for (const line of block.split(/\r?\n/)) {
+    if (!line.trim()) continue;
+    const m = /^([A-Za-z_][\w-]*):(.*)$/.exec(line);
+    if (!m || !LEGACY_KEYS.has(m[1]) || has(out, m[1])) return null;
+    const value = m[2].trim();
+    if (m[1] === 'tags') {
+      const inner = value.replace(/^\[/, '').replace(/\]$/, '');
+      out.tags = inner.split(',').map((t) => t.trim().replace(/^["']/, '').replace(/["']$/, '')).filter(Boolean);
+    } else {
+      out[m[1]] = stripQuotes(value);
+    }
+  }
+  return out.description ? out : null;
+}
+
+function renderSkill({ name, description, whenToUse, extra, body } = {}) {
+  const data = { name, description };
+  if (whenToUse) data.when_to_use = whenToUse;
+  for (const [key, value] of Object.entries(extra || {})) {
+    if (key === 'name' || key === 'description' || key === 'when_to_use' || value === undefined) continue;
+    data[key] = value;
+  }
+  const head = yaml().dump(data, { lineWidth: -1, noRefs: true, quotingType: '"' }).trimEnd();
+  const text = String(body ?? '').replace(/\r\n/g, '\n').replace(/^\n+/, '').trimEnd();
+  return `---\n${head}\n---\n\n${text}\n`;
+}
+
+// --- manifest ------------------------------------------------------------------------------
+
 function parseVersion(text) {
-  const match = String(text == null ? '' : text).trim().match(SEMVER);
-  if (!match) return null;
-  return { major: Number(match[1]), minor: Number(match[2] || 0), patch: Number(match[3] || 0), pre: match[4] || '' };
+  if (typeof text !== 'string' && typeof text !== 'number') return null;
+  const m = VERSION_TEXT.exec(String(text).trim());
+  if (!m) return null;
+  return { major: Number(m[1]), minor: Number(m[2] || 0), patch: Number(m[3] || 0), pre: m[4] || '' };
 }
 
-function formatVersion(v) {
-  return `${v.major}.${v.minor}.${v.patch}${v.pre ? `-${v.pre}` : ''}`;
-}
+const formatVersion = (v) => `${v.major}.${v.minor}.${v.patch}${v.pre ? `-${v.pre}` : ''}`;
 
-/** -1 / 0 / 1. A pre-release sorts before its release (1.0.0-beta < 1.0.0). */
 function compareVersions(a, b) {
   const x = typeof a === 'string' ? parseVersion(a) : a;
   const y = typeof b === 'string' ? parseVersion(b) : b;
   if (!x || !y) return 0;
-  for (const key of ['major', 'minor', 'patch']) {
-    if (x[key] !== y[key]) return x[key] < y[key] ? -1 : 1;
+  for (const part of ['major', 'minor', 'patch']) {
+    if (x[part] !== y[part]) return x[part] < y[part] ? -1 : 1;
   }
   if (x.pre === y.pre) return 0;
   if (!x.pre) return 1;
@@ -131,168 +215,162 @@ function compareVersions(a, b) {
   return x.pre < y.pre ? -1 : 1;
 }
 
-/**
- * `permissions` as written (list, or "web, memory" text) → { known, unknown, invalid }.
- * `known` is in the fixed vocabulary order, without repeats.
- */
 function parsePermissions(raw) {
-  if (raw === undefined || raw === null || raw === '') return { known: [], unknown: [], invalid: false };
+  const result = { known: [], unknown: [], invalid: false };
+  if (raw === undefined || raw === null || raw === '') return result;
   let items;
   if (Array.isArray(raw)) items = raw;
-  else if (typeof raw === 'string') items = raw.split(/[,\s]+/);
-  else return { known: [], unknown: [], invalid: true };
-  const seen = new Set();
-  const unknown = [];
-  let invalid = false;
+  else if (typeof raw === 'string') items = raw.split(/[\s,]+/);
+  else return { ...result, invalid: true };
+  const known = new Set();
   for (const item of items) {
-    if (typeof item !== 'string') { invalid = true; continue; }
-    const value = item.trim().toLowerCase();
-    if (!value) continue;
-    if (PERMISSION_SET.has(value)) seen.add(value);
-    else if (!unknown.includes(item.trim())) unknown.push(item.trim());
+    if (typeof item !== 'string') { result.invalid = true; continue; }
+    const word = item.trim();
+    if (!word) continue;
+    const lower = word.toLowerCase();
+    if (PERMISSIONS.includes(lower)) known.add(lower);
+    else if (!result.unknown.includes(word)) result.unknown.push(word);
   }
-  if (seen.size > 1) seen.delete('none');
-  return { known: PERMISSIONS.filter((p) => seen.has(p)), unknown, invalid };
+  if (known.size > 1) known.delete('none');
+  result.known = PERMISSIONS.filter((p) => known.has(p));
+  return result;
 }
 
-/**
- * Pure: what a skill may do, for the app now and the engine later.
- * Takes a skill object from `list()` / `read()` or a raw front matter object.
- * `declared: false` means the skill did not say (old skills): the caller decides.
- */
 function permissionsFor(skill) {
-  const source = skill && typeof skill === 'object' ? skill : {};
-  const parsed = parsePermissions(source.permissions);
+  const p = parsePermissions(skill && skill.permissions);
   return {
-    declared: parsed.known.length > 0,
-    permissions: parsed.known,
-    unknown: parsed.unknown,
-    needsConfirmation: parsed.known.some((p) => CONFIRM_PERMISSIONS.has(p)),
+    declared: p.known.length > 0,
+    permissions: p.known,
+    unknown: p.unknown,
+    needsConfirmation: p.known.some((x) => CONFIRM_PERMISSIONS.has(x)),
   };
 }
 
-function platformList(raw) {
-  if (raw === undefined || raw === null || raw === '') return { platforms: [], unknown: [], invalid: false };
-  const items = Array.isArray(raw) ? raw : (typeof raw === 'string' ? raw.split(/[,\s]+/) : null);
-  if (!items) return { platforms: [], unknown: [], invalid: true };
-  const platforms = [];
-  const unknown = [];
+function describePermission(name) {
+  return has(PERMISSION_LABELS, name) ? `${PERMISSION_LABELS[name]} (${name})` : String(name);
+}
+
+function wordList(raw) {
+  if (Array.isArray(raw)) return raw;
+  if (typeof raw === 'string') return raw.split(/[\s,]+/).filter(Boolean);
+  return null;
+}
+
+// → { list: ['win32', …], bad: ['amiga'], invalid }
+function parsePlatforms(raw) {
+  const words = wordList(raw);
+  if (!words) return { list: [], bad: [], invalid: true };
+  const list = [];
+  const bad = [];
   let invalid = false;
-  for (const item of items) {
-    if (typeof item !== 'string') { invalid = true; continue; }
-    const value = item.trim().toLowerCase();
-    if (!value) continue;
-    const mapped = PLATFORM_ALIASES[value];
-    if (mapped) { if (!platforms.includes(mapped)) platforms.push(mapped); } else unknown.push(item.trim());
+  for (const w of words) {
+    if (typeof w !== 'string') { invalid = true; continue; }
+    const id = PLATFORM_ALIASES[w.trim().toLowerCase()];
+    if (!id) bad.push(w.trim());
+    else if (!list.includes(id)) list.push(id);
   }
-  return { platforms, unknown, invalid };
+  return { list, bad, invalid };
 }
 
-/**
- * Front matter → manifest fields + problems (skill not usable) + warnings (shown, not blocking).
- * @param {object} data       parsed front matter
- * @param {object} env        { appVersion, platform }
- */
-const REQUIRE_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$/;
-
-/** A list of program or key names from `requires.programs` / `requires.keys`. */
-function nameList(raw) {
-  if (raw === undefined || raw === null || raw === '') return { names: [], invalid: false };
-  const items = Array.isArray(raw) ? raw : typeof raw === 'string' ? raw.split(',') : null;
-  if (!items) return { names: [], invalid: true };
-  const names = [];
+// Program or key names: a list (or comma text) of safe names, or null when any is bad.
+function parseNames(raw) {
+  let items;
+  if (Array.isArray(raw)) items = raw;
+  else if (typeof raw === 'string') items = raw.split(',').map((s) => s.trim()).filter(Boolean);
+  else return null;
+  const out = [];
   for (const item of items) {
-    const name = typeof item === 'string' ? item.trim() : '';
-    if (!REQUIRE_NAME_RE.test(name)) return { names: [], invalid: true };
-    if (!names.includes(name)) names.push(name);
+    if (typeof item !== 'string' || !TOOL_NAME.test(item.trim())) return null;
+    if (!out.includes(item.trim())) out.push(item.trim());
   }
-  return { names, invalid: false };
+  return out;
 }
 
-/** Is a program on PATH? Windows adds PATHEXT endings; elsewhere the name must be executable. */
 function programOnPath(name, env = process.env) {
-  const dirs = String(env.PATH || env.Path || '').split(path.delimiter).filter(Boolean);
-  const exts = env.PATHEXT ? ['', ...String(env.PATHEXT).split(';').filter(Boolean)] : [''];
-  for (const dir of dirs) {
-    for (const ext of exts) {
-      try {
-        const file = path.join(dir, name + ext);
-        const st = fs.statSync(file);
-        if (st.isFile()) {
-          if (env.PATHEXT) return true;
-          fs.accessSync(file, fs.constants.X_OK);
-          return true;
-        }
-      } catch { /* next */ }
+  const folders = String(env.PATH || env.Path || '').split(path.delimiter).filter(Boolean);
+  const endings = env.PATHEXT ? ['', ...String(env.PATHEXT).split(';').filter(Boolean)] : [''];
+  for (const folder of folders) {
+    for (const ending of endings) {
+      const file = path.join(folder, `${name}${ending}`);
+      if (!isRegularFile(file)) continue;
+      if (env.PATHEXT) return true;
+      try { fs.accessSync(file, fs.constants.X_OK); return true; } catch { /* not runnable */ }
     }
   }
   return false;
 }
 
+const quoted = (items, n) => items.map((x) => `"${clip(x, n)}"`).join(', ');
+const listText = () => PERMISSIONS.join(', ');
+
 function parseManifest(data, { appVersion, platform, hasProgram, hasKey } = {}) {
-  const front = data && typeof data === 'object' ? data : {};
+  const d = isPlainObject(data) ? data : {};
+  const programOk = typeof hasProgram === 'function' ? hasProgram : (n) => programOnPath(n);
+  const keyOk = typeof hasKey === 'function' ? hasKey : (n) => Boolean(process.env[n]);
   const problems = [];
   const warnings = [];
 
-  // version: old Jarvis builds wrote `version: 1.0`, so a bad one is a warning, not a block.
   let version = DEFAULT_VERSION;
-  const rawVersion = front.version;
-  if (rawVersion !== undefined && rawVersion !== null && rawVersion !== '') {
-    const parsed = typeof rawVersion === 'string' || typeof rawVersion === 'number' ? parseVersion(rawVersion) : null;
+  if (d.version !== undefined && d.version !== null) {
+    const parsed = parseVersion(d.version);
     if (parsed) version = formatVersion(parsed);
-    else warnings.push(`Its version "${clip(scalar(rawVersion) || typeof rawVersion, 40)}" is not like 1.2.0, so it counts as ${DEFAULT_VERSION}.`);
+    else {
+      const shown = typeof d.version === 'string' || typeof d.version === 'number' ? String(d.version) : typeof d.version;
+      warnings.push(`Its version "${clip(shown, 40)}" is not like 1.2.0, so it counts as 0.0.0.`);
+    }
   }
 
-  const perms = parsePermissions(front.permissions);
+  const perms = parsePermissions(d.permissions);
   if (perms.invalid) {
-    problems.push(`Its permissions must be a list of words from: ${PERMISSIONS.join(', ')}. Fix the permissions line in SKILL.md.`);
+    problems.push(`Its permissions must be a list of words from: ${listText()}. Fix the permissions line in SKILL.md.`);
   }
   if (perms.unknown.length) {
-    const names = perms.unknown.map((p) => `"${clip(p, 40)}"`).join(', ');
-    problems.push(`It asks for a permission Jarvis does not know (${names}). Allowed: ${PERMISSIONS.join(', ')}. Fix the permissions line in SKILL.md.`);
+    problems.push(`It asks for a permission Jarvis does not know (${quoted(perms.unknown, 40)}). Allowed: ${listText()}. Fix the permissions line in SKILL.md.`);
   }
 
   const requires = { app: '', platforms: [] };
-  const rawRequires = front.requires;
-  if (rawRequires !== undefined && rawRequires !== null) {
-    if (typeof rawRequires !== 'object' || Array.isArray(rawRequires)) {
-      problems.push('Its "requires" setting must have an app version, platforms, programs and/or keys. Fix it in SKILL.md.');
-    } else {
-      const rawApp = rawRequires.app;
-      if (rawApp !== undefined && rawApp !== null && rawApp !== '') {
-        const text = scalar(rawApp).replace(/^>=\s*/, '');
-        const needed = parseVersion(text);
-        if (!needed) {
-          problems.push(`It needs Jarvis "${clip(scalar(rawApp), 40)}", which is not a version like 1.2.0. Fix it in SKILL.md.`);
-        } else {
-          requires.app = formatVersion(needed);
-          if (appVersion && parseVersion(appVersion) && compareVersions(appVersion, needed) < 0) {
-            problems.push(`It needs Jarvis ${requires.app} or newer (this is ${appVersion}). Update Jarvis to use it.`);
-          }
+  const r = d.requires;
+  if (r !== undefined && r !== null && !isPlainObject(r)) {
+    problems.push('Its "requires" setting must have an app version, platforms, programs and/or keys. Fix it in SKILL.md.');
+  } else if (isPlainObject(r)) {
+    if (r.app !== undefined && r.app !== null && r.app !== '') {
+      const wanted = parseVersion(String(r.app).replace(/^\s*>=\s*/, ''));
+      if (!wanted) {
+        problems.push(`It needs Jarvis "${clip(String(r.app), 40)}", which is not a version like 1.2.0. Fix it in SKILL.md.`);
+      } else {
+        requires.app = formatVersion(wanted);
+        const mine = parseVersion(appVersion);
+        if (mine && compareVersions(wanted, mine) > 0) {
+          problems.push(`It needs Jarvis ${requires.app} or newer (this is ${appVersion}). Update Jarvis to use it.`);
         }
       }
-      const plat = platformList(rawRequires.platforms !== undefined ? rawRequires.platforms : rawRequires.platform);
-      requires.platforms = plat.platforms;
-      if (plat.invalid || plat.unknown.length) {
-        const names = plat.unknown.map((p) => `"${clip(p, 30)}"`).join(', ');
-        problems.push(`Its platform list has something Jarvis does not know${names ? ` (${names})` : ''}. Use windows, macos or linux.`);
-      } else if (plat.platforms.length && platform && !plat.platforms.includes(platform)) {
-        const wanted = plat.platforms.map((p) => PLATFORM_NAMES[p]).join(', ');
-        problems.push(`It only works on ${wanted}, and this computer runs ${PLATFORM_NAMES[platform] || platform}.`);
+    }
+    const rawPlatforms = r.platforms !== undefined ? r.platforms : r.platform;
+    if (rawPlatforms !== undefined && rawPlatforms !== null) {
+      const p = parsePlatforms(rawPlatforms);
+      requires.platforms = p.list;
+      if (p.invalid || p.bad.length) {
+        problems.push(`Its platform list has something Jarvis does not know${p.bad.length ? ` (${quoted(p.bad, 30)})` : ''}. Use windows, macos or linux.`);
+      } else if (platform && p.list.length && !p.list.includes(platform)) {
+        problems.push(`It only works on ${p.list.map((x) => PLATFORM_NAMES[x]).join(', ')}, and this computer runs ${PLATFORM_NAMES[platform] || platform}.`);
       }
-      const progs = nameList(rawRequires.programs);
-      const keys = nameList(rawRequires.keys);
-      if (progs.invalid) problems.push('Its "programs" list must be program names like git or ffmpeg. Fix it in SKILL.md.');
-      if (keys.invalid) problems.push('Its "keys" list must be names like OPENAI_API_KEY. Fix it in SKILL.md.');
-      if (progs.names.length) requires.programs = progs.names;
-      if (keys.names.length) requires.keys = keys.names;
-      const missingProgs = typeof hasProgram === 'function' ? progs.names.filter((n) => !hasProgram(n)) : [];
-      if (missingProgs.length) {
-        problems.push(`It needs ${missingProgs.join(', ')}, which is not installed on this computer. Install it, then reopen Skills.`);
+    }
+    if (r.programs !== undefined) {
+      const names = parseNames(r.programs);
+      if (!names) problems.push('Its "programs" list must be program names like git or ffmpeg. Fix it in SKILL.md.');
+      else {
+        requires.programs = names;
+        const missing = names.filter((n) => !programOk(n));
+        if (missing.length) problems.push(`It needs ${missing.join(', ')}, which is not installed on this computer. Install it, then reopen Skills.`);
       }
-      const missingKeys = typeof hasKey === 'function' ? keys.names.filter((n) => !hasKey(n)) : [];
-      if (missingKeys.length) {
-        problems.push(`It needs the key ${missingKeys.join(', ')}, which is not set. Add it, then reopen Skills.`);
+    }
+    if (r.keys !== undefined) {
+      const names = parseNames(r.keys);
+      if (!names) problems.push('Its "keys" list must be names like OPENAI_API_KEY. Fix it in SKILL.md.');
+      else {
+        requires.keys = names;
+        const missing = names.filter((n) => !keyOk(n));
+        if (missing.length) problems.push(`It needs the key ${missing.join(', ')}, which is not set. Add it, then reopen Skills.`);
       }
     }
   }
@@ -301,214 +379,88 @@ function parseManifest(data, { appVersion, platform, hasProgram, hasKey } = {}) 
     version,
     permissions: perms.known,
     permissionsDeclared: perms.known.length > 0,
-    needsConfirmation: perms.known.some((p) => CONFIRM_PERMISSIONS.has(p)),
+    needsConfirmation: perms.known.some((x) => CONFIRM_PERMISSIONS.has(x)),
     requires,
     problems,
     warnings,
   };
 }
 
-/** "shell" → "run commands on this PC (shell)" for the save dialog. */
-function describePermission(name) {
-  return PERMISSION_LABELS[name] ? `${PERMISSION_LABELS[name]} (${name})` : name;
-}
-
-function defaultAppVersion() {
-  try {
-    return require('../../../package.json').version || '';
-  } catch {
-    return '';
-  }
-}
-
-function clip(text, limit) {
-  const value = String(text || '').replace(/\s+/g, ' ').trim();
-  return value.length <= limit ? value : `${value.slice(0, limit - 1).trimEnd()}…`;
-}
-
-/** Koi bhi naam → Agent Skills ka naam ("Write Weekly Report" → "write-weekly-report"). */
-function slugify(text) {
-  return String(text || '')
-    .normalize('NFKD')
-    .replace(/[̀-ͯ]/g, '')
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, MAX_NAME_CHARS)
-    .replace(/-+$/g, '');
-}
-
-function isValidName(name) {
-  return typeof name === 'string' && name.length > 0 && name.length <= MAX_NAME_CHARS && NAME_RE.test(name);
-}
-
-/** Folder ka seedha bachcha (koi `..`, slash ya chhupa naam nahi) — raasta bahar na nikle. */
-function isChildName(name) {
-  return typeof name === 'string' && name.length > 0 && name.length <= 255
-    && path.basename(name) === name && name !== '.' && name !== '..' && !name.startsWith('.')
-    && !/[\\/\0]/.test(name);
-}
-
-function scalar(value) {
-  if (typeof value === 'string') return value.trim();
-  if (typeof value === 'number' || typeof value === 'boolean') return String(value);
-  return '';
-}
-
-/** SKILL.md → { block, body, data, error }. `error: 'missing'` = frontmatter hi nahi. */
-function splitSkill(raw) {
-  const text = String(raw || '').replace(/^﻿/, '');
-  const match = text.match(FRONTMATTER);
-  if (!match) return { block: null, body: text, data: null, error: 'missing' };
-  const body = text.slice(match[0].length);
-  try {
-    const data = yaml.load(match[1]);
-    if (data === null || data === undefined) return { block: match[1], body, data: {}, error: null };
-    if (typeof data !== 'object' || Array.isArray(data)) {
-      return { block: match[1], body, data: null, error: 'it is not a list of "key: value" settings' };
-    }
-    return { block: match[1], body, data, error: null };
-  } catch (err) {
-    return { block: match[1], body, data: null, error: String((err && (err.reason || err.message)) || err) };
-  }
-}
-
-/**
- * Pichle Jarvis UI ki frontmatter, usi ke purane tareeqe se (har line `key: value`).
- * Wo UI description bina quotes ke likhta tha — ":" ya "#" wali description saaf
- * YAML nahi rehti, aur Claude Code aisi skill chup chaap chhor deta hai (naapa,
- * CLI 2.1.318). Sirf tab jab block poora usi shakl ka ho; warna null.
- */
-function legacyFields(block) {
-  if (typeof block !== 'string') return null;
-  const out = {};
-  for (const line of block.split(/\r?\n/)) {
-    if (!line.trim()) continue;
-    const colon = line.indexOf(':');
-    if (colon <= 0 || /^\s/.test(line)) return null;
-    const key = line.slice(0, colon).trim();
-    if (!LEGACY_KEYS.has(key) || Object.prototype.hasOwnProperty.call(out, key)) return null;
-    let value = line.slice(colon + 1).trim();
-    if (key === 'tags') {
-      const inner = value.startsWith('[') && value.endsWith(']') ? value.slice(1, -1) : value;
-      out.tags = inner.split(',').map((item) => item.trim().replace(/^['"]|['"]$/g, '')).filter(Boolean);
-      continue;
-    }
-    if (value.length >= 2 && ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'")))) {
-      value = value.slice(1, -1);
-    }
-    out[key] = value;
-  }
-  return Object.prototype.hasOwnProperty.call(out, 'description') ? out : null;
-}
-
-/** Saaf SKILL.md: Jarvis ki teen keys pehle, baqi user ki keys jaisi thin. */
-function renderSkill({ name, description, whenToUse, extra, body }) {
-  const data = { name, description };
-  if (whenToUse) data.when_to_use = whenToUse;
-  for (const [key, value] of Object.entries(extra || {})) {
-    if (!OWN_KEYS.has(key) && value !== undefined) data[key] = value;
-  }
-  const front = yaml.dump(data, { lineWidth: -1, noRefs: true, quotingType: '"' }).trimEnd();
-  const text = String(body || '').replace(/\r\n/g, '\n').replace(/^\n+/, '').replace(/\s+$/, '');
-  return `---\n${front}\n---\n\n${text}\n`;
-}
-
-/** Aadhi likhi file kabhi na parhi jaye (Claude Code / doosri window): pehle temp, phir rename. */
-function writeAtomic(file, content) {
-  const temp = `${file}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`;
-  fs.writeFileSync(temp, content, 'utf8');
-  try {
-    fs.renameSync(temp, file);
-  } catch (err) {
-    try { fs.unlinkSync(temp); } catch { /* temp pehle hi gayab */ }
-    throw err;
-  }
-}
-
-function readText(file) {
-  try { return fs.readFileSync(file, 'utf8'); } catch { return null; }
-}
-
-function samePath(a, b) {
-  const norm = (value) => path.resolve(String(value || '').replace(/^\\\\\?\\/, '')).replace(/[\\/]+$/, '');
-  return process.platform === 'win32' ? norm(a).toLowerCase() === norm(b).toLowerCase() : norm(a) === norm(b);
-}
-
-/** Save-time checks for the manifest fields the editor may send. Returns an error string or ''. */
 function checkManifestInput({ version, permissions, requires } = {}) {
   if (version !== undefined && version !== null && version !== '') {
     if (typeof version !== 'string' || !parseVersion(version)) return 'The version must look like 1.2.0.';
   }
-  if (permissions !== undefined && permissions !== null) {
-    const parsed = parsePermissions(permissions);
-    if (parsed.invalid) return `Permissions must be a list of: ${PERMISSIONS.join(', ')}.`;
-    if (parsed.unknown.length) return `Unknown permission: ${parsed.unknown.join(', ')}. Use: ${PERMISSIONS.join(', ')}.`;
+  if (permissions !== undefined) {
+    const p = parsePermissions(permissions);
+    if (p.invalid) return `Permissions must be a list of: ${listText()}.`;
+    if (p.unknown.length) return `Unknown permission: ${p.unknown.join(', ')}. Use: ${listText()}.`;
   }
   if (requires !== undefined && requires !== null) {
-    if (typeof requires !== 'object' || Array.isArray(requires)) return '"Requires" must have an app version and/or platforms.';
-    const app = requires.app;
-    if (app !== undefined && app !== null && app !== '' && (typeof app !== 'string' || !parseVersion(app.replace(/^>=\s*/, '')))) {
+    if (!isPlainObject(requires)) return '"Requires" must have an app version and/or platforms.';
+    const r = requires;
+    if (r.app !== undefined && r.app !== null && r.app !== '' && !parseVersion(String(r.app).replace(/^\s*>=\s*/, ''))) {
       return 'The minimum Jarvis version must look like 1.2.0.';
     }
-    const plat = platformList(requires.platforms);
-    if (plat.invalid || plat.unknown.length) return 'Platforms must be windows, macos or linux.';
-    if (nameList(requires.programs).invalid) return 'Programs must be names like git or ffmpeg.';
-    if (nameList(requires.keys).invalid) return 'Keys must be names like OPENAI_API_KEY.';
+    const rawPlatforms = r.platforms !== undefined ? r.platforms : r.platform;
+    if (rawPlatforms !== undefined && rawPlatforms !== null) {
+      const p = parsePlatforms(rawPlatforms);
+      if (p.invalid || p.bad.length) return 'Platforms must be windows, macos or linux.';
+    }
+    if (r.programs !== undefined && !parseNames(r.programs)) return 'Programs must be names like git or ffmpeg.';
+    if (r.keys !== undefined && !parseNames(r.keys)) return 'Keys must be names like OPENAI_API_KEY.';
   }
   return '';
 }
 
-/** Validated `requires` → what goes into SKILL.md, or null when it says nothing. */
 function cleanRequires(requires) {
-  if (!requires || typeof requires !== 'object') return null;
+  if (!isPlainObject(requires)) return null;
   const out = {};
-  const app = typeof requires.app === 'string' ? parseVersion(requires.app.replace(/^>=\s*/, '')) : null;
-  if (app) out.app = formatVersion(app);
-  const platforms = platformList(requires.platforms).platforms;
-  if (platforms.length) out.platforms = platforms;
-  const programs = nameList(requires.programs).names;
-  if (programs.length) out.programs = programs;
-  const keys = nameList(requires.keys).names;
-  if (keys.length) out.keys = keys;
+  if (requires.app !== undefined && requires.app !== null) {
+    const v = parseVersion(String(requires.app).replace(/^\s*>=\s*/, ''));
+    if (v) out.app = formatVersion(v);
+  }
+  const rawPlatforms = requires.platforms !== undefined ? requires.platforms : requires.platform;
+  if (rawPlatforms !== undefined && rawPlatforms !== null) {
+    const list = parsePlatforms(rawPlatforms).list;
+    if (list.length) out.platforms = list;
+  }
+  for (const key of ['programs', 'keys']) {
+    if (requires[key] === undefined) continue;
+    const names = parseNames(requires[key]);
+    if (names && names.length) out[key] = names;
+  }
   return Object.keys(out).length ? out : null;
 }
 
-/** programOnPath with a one-minute memory, so listing skills does not walk PATH every time. */
-function cachedProgramCheck() {
-  const seen = new Map();
-  return (name) => {
-    const hit = seen.get(name);
-    if (hit && Date.now() - hit.at < 60_000) return hit.ok;
-    const ok = programOnPath(name);
-    seen.set(name, { ok, at: Date.now() });
-    return ok;
-  };
+// --- the library ---------------------------------------------------------------------------
+
+function packageVersion() {
+  try { return String(require('../../../package.json').version || ''); } catch { return ''; }
 }
 
 class SkillsLibrary {
-  /**
-   * @param {object} options
-   * @param {() => string} options.skillsDir  user ka skills folder (Documents\Jarvis Data\skills\custom)
-   * @param {string} options.pluginDir        app ka plugin folder (Claude Code `plugins` ka raasta)
-   * @param {(file: string) => Promise<void>} [options.trash]  delete = Recycle Bin (Electron shell.trashItem)
-   * @param {(level: string, message: string) => void} [options.log]
-   * @param {string} [options.appVersion]  Jarvis version for `requires.app` (default: package.json)
-   * @param {string} [options.platform]    for `requires.platforms` (default: process.platform)
-   * @param {() => string} [options.historyDir]  where earlier versions of a skill are kept (plan D4).
-   *   Left out = no history. Outside the skills folder, so the brain never reads an old version.
-   */
   constructor({ skillsDir, pluginDir, trash, log, appVersion, platform, hasProgram, hasKey, historyDir } = {}) {
     if (typeof skillsDir !== 'function') throw new TypeError('skillsDir: a function is required');
     this._skillsDir = skillsDir;
     this._historyDir = typeof historyDir === 'function' ? historyDir : null;
-    this.pluginDir = pluginDir;
-    this._trash = trash || null;
-    this._log = log || (() => {});
-    this.appVersion = typeof appVersion === 'string' ? appVersion : defaultAppVersion();
-    this.platform = platform || process.platform;
-    this._hasProgram = typeof hasProgram === 'function' ? hasProgram : cachedProgramCheck();
-    this._hasKey = typeof hasKey === 'function' ? hasKey : (name) => Boolean(process.env[name]);
+    this._trash = typeof trash === 'function' ? trash : null;
+    this._log = typeof log === 'function' ? log : () => {};
+    this.pluginDir = pluginDir || '';
+    this.appVersion = appVersion === undefined ? packageVersion() : appVersion;
+    this.platform = platform === undefined ? process.platform : platform;
+    this._hasKey = typeof hasKey === 'function' ? hasKey : (n) => Boolean(process.env[n]);
+    if (typeof hasProgram === 'function') {
+      this._hasProgram = hasProgram;
+    } else {
+      const seen = new Map();
+      this._hasProgram = (name) => {
+        const hit = seen.get(name);
+        if (hit && Date.now() - hit.at < PROGRAM_MEMORY_MS) return hit.value;
+        const value = programOnPath(name);
+        seen.set(name, { at: Date.now(), value });
+        return value;
+      };
+    }
   }
 
   skillsDir() {
@@ -517,492 +469,441 @@ class SkillsLibrary {
     return dir;
   }
 
-  // ── Parhna ──────────────────────────────────────────────────────────────
+  // --- reading -----------------------------------------------------------------------------
 
-  /** Har skill (purani shakl wali pehle theek ho kar), naam ki tarteeb se. */
-  list() {
-    const root = this.skillsDir();
-    this._migrate(root);
-    let entries = [];
-    try {
-      entries = fs.readdirSync(root, { withFileTypes: true });
-    } catch (err) {
-      this._log('warn', `[Skills] Folder could not be read: ${err.message}`);
-      return [];
-    }
-    const skills = [];
-    for (const entry of entries) {
-      if (!entry.isDirectory() || entry.name.startsWith('.')) continue;
-      const skill = this._load(root, entry.name);
-      if (skill) skills.push(skill);
-    }
-    return skills.sort((a, b) => a.name.localeCompare(b.name));
+  _enabled(folder) {
+    try { return JSON.parse(fs.readFileSync(path.join(folder, STATE_FILE), 'utf8')).enabled !== false; } catch { return true; }
   }
 
-  /** Ek skill poori: fehrist wali maloomat + hidayat + folder ki doosri files. null = nahi mili. */
-  read(name) {
-    if (!isChildName(name)) return null;
-    const root = this.skillsDir();
-    const skill = this._load(root, name);
-    if (!skill) return null;
-    const raw = skill.size > MAX_SKILL_BYTES ? '' : (readText(skill.filePath) || '');
-    const parts = splitSkill(raw);
-    return {
-      ...skill,
-      body: parts.body.replace(/^(\r?\n)+/, ''),
-      files: this._files(path.join(root, name)),
-      folderPath: path.join(root, name),
-    };
+  _origin(folder) {
+    const file = path.join(folder, ORIGIN_FILE);
+    if (!fs.existsSync(file)) return null;
+    let mark = {};
+    try { mark = JSON.parse(fs.readFileSync(file, 'utf8')) || {}; } catch { mark = {}; }
+    const url = typeof mark.url === 'string' && /^https:\/\//i.test(mark.url) ? mark.url.slice(0, 500) : '';
+    const installedAt = typeof mark.installedAt === 'number' && Number.isFinite(mark.installedAt) ? mark.installedAt : 0;
+    return { kind: 'web', url, installedAt };
   }
 
-  _load(root, folder) {
+  // The skill object plus its steps, or null when the folder holds no SKILL.md.
+  _inspect(root, folder) {
     const folderPath = path.join(root, folder);
-    const file = path.join(folderPath, SKILL_FILE);
-    let stat;
-    try {
-      stat = fs.statSync(file);
-      if (!stat.isFile()) return null;
-    } catch {
-      return null;
-    }
+    const filePath = path.join(folderPath, SKILL_FILE);
+    let st;
+    try { st = fs.statSync(filePath); } catch { return null; }
+    if (!st.isFile()) return null;
+
     const problems = [];
     if (!isValidName(folder)) {
       problems.push('Its name must be lowercase letters, numbers and hyphens (up to 64), like weekly-report. Open it and save to fix the name.');
     }
-    let parts = { block: null, body: '', data: null, error: null };
-    if (stat.size > MAX_SKILL_BYTES) {
+    let data = {};
+    let body = '';
+    if (st.size > MAX_FILE_BYTES) {
       problems.push('SKILL.md is over 512 KB. Move long reference material into separate files in the skill folder.');
     } else {
-      parts = splitSkill(readText(file) || '');
+      const parts = splitSkill(fs.readFileSync(filePath, 'utf8'));
+      body = parts.body.replace(/^(\r?\n)+/, '');
       if (parts.error === 'missing') {
         problems.push('SKILL.md needs a settings block at the top (between two --- lines) with a name and a description. Open it and save to add one.');
       } else if (parts.error) {
         problems.push(`The settings block at the top of SKILL.md could not be read (${clip(parts.error, 140)}). Open it and save to rewrite it.`);
+      } else {
+        data = parts.data;
+        if (!textField(data.description)) problems.push(NEED_DESCRIPTION);
+        if (!body.trim()) problems.push(NEED_STEPS);
       }
     }
-    const data = parts.data || {};
-    const description = scalar(data.description);
-    const whenToUse = scalar(data.when_to_use);
-    if (!parts.error && stat.size <= MAX_SKILL_BYTES) {
-      if (!description) problems.push('Add a description, so the assistant knows when to use it.');
-      if (!parts.body.trim()) problems.push('Add instructions: the steps the assistant should follow.');
-    }
-    for (const [key, why] of BLOCKED_KEYS) {
-      if (Object.prototype.hasOwnProperty.call(data, key)) problems.push(why);
-    }
-    if (data[MANUAL_ONLY_KEY] === true) {
+    for (const [key, sentence] of GUARD_PROBLEMS) if (has(data, key)) problems.push(sentence);
+    if (data['disable-model-invocation'] === true) {
       problems.push('It is set to manual only, so the assistant never picks it. Open it and save to turn that off.');
     }
     const manifest = parseManifest(data, {
-        appVersion: this.appVersion, platform: this.platform, hasProgram: this._hasProgram, hasKey: this._hasKey,
-      });
+      appVersion: this.appVersion, platform: this.platform, hasProgram: this._hasProgram, hasKey: this._hasKey,
+    });
     problems.push(...manifest.problems);
+
     const enabled = this._enabled(folderPath);
-    return {
+    const skill = {
       name: folder,
-      // Plan D4: an earlier version is kept, so the change can be undone.
-      hasPrevious: this._history(folder).length > 0,
-      description,
-      whenToUse,
+      hasPrevious: this._versions(folder).length > 0,
+      description: textField(data.description),
+      whenToUse: textField(data.when_to_use),
       enabled,
       usable: enabled && problems.length === 0,
       problems,
-      // Manifest (F1). permissions [] = not declared.
       version: manifest.version,
       permissions: manifest.permissions,
       permissionsDeclared: manifest.permissionsDeclared,
       needsConfirmation: manifest.needsConfirmation,
       requires: manifest.requires,
       warnings: manifest.warnings,
-      // Plan R14: { kind: 'web', url, installedAt } for a skill installed from the web, else null.
       origin: this._origin(folderPath),
-      filePath: file,
-      modifiedAt: Math.round(stat.mtimeMs),
-      size: stat.size,
+      filePath,
+      modifiedAt: Math.round(st.mtimeMs),
+      size: st.size,
     };
+    return { skill, body, folderPath };
   }
 
-  _enabled(folderPath) {
-    const raw = readText(path.join(folderPath, STATE_FILE));
-    if (raw === null) return true;
+  // Read-only loader: the same object a list() entry has, without the repair step.
+  _load(root, folder) {
+    const found = this._inspect(root, folder);
+    return found ? found.skill : null;
+  }
+
+  list() {
+    let dir;
+    let entries;
     try {
-      return JSON.parse(raw).enabled !== false;
-    } catch {
-      return true;
-    }
-  }
-
-  /** Plan R14: the origin marker, cleaned. A marker that cannot be read still counts as from the web. */
-  _origin(folderPath) {
-    const raw = readText(path.join(folderPath, ORIGIN_FILE));
-    if (raw === null) return null;
-    let data = null;
-    try { data = JSON.parse(raw); } catch { data = null; }
-    const url = data && typeof data.url === 'string' && /^https:\/\//i.test(data.url) ? data.url.slice(0, 500) : '';
-    const installedAt = data && Number.isFinite(Number(data.installedAt)) ? Number(data.installedAt) : 0;
-    return { kind: 'web', url, installedAt };
-  }
-
-  /** Plan R14: mark a skill as installed from the web (install.js, after the user said yes). */
-  markOrigin(name, { url = '', sha256 = '', installedAt = Date.now() } = {}) {
-    if (!isChildName(name)) return { ok: false, error: 'That skill could not be found.' };
-    const folderPath = path.join(this.skillsDir(), name);
-    if (!fs.existsSync(path.join(folderPath, SKILL_FILE))) return { ok: false, error: 'That skill could not be found.' };
-    try {
-      writeAtomic(path.join(folderPath, ORIGIN_FILE), `${JSON.stringify({ kind: 'web', url: String(url).slice(0, 500), sha256: String(sha256).slice(0, 64), installedAt })}\n`);
-      return { ok: true };
+      dir = this.skillsDir();
+      this._repair(dir);
+      entries = fs.readdirSync(dir, { withFileTypes: true });
     } catch (err) {
-      return { ok: false, error: `Where the skill came from could not be saved: ${err.message}` };
+      this._log('warn', `[Skills] Folder could not be read: ${err.message}`);
+      return [];
     }
+    return entries
+      .filter((e) => e.isDirectory() && !e.name.startsWith('.'))
+      .map((e) => this._load(dir, e.name))
+      .filter(Boolean)
+      .sort((a, b) => a.name.localeCompare(b.name));
   }
 
-  /** Skill ke folder ki doosri files (model zaroorat par Read karta hai), chhota sa naqsha. */
+  read(name) {
+    if (!plainChild(name)) return null;
+    const found = this._inspect(this.skillsDir(), name);
+    if (!found) return null;
+    return { ...found.skill, body: found.body, files: this._files(found.folderPath), folderPath: found.folderPath };
+  }
+
   _files(folderPath) {
     const out = [];
     const walk = (dir, prefix, depth) => {
-      if (depth > 3 || out.length >= MAX_FILES_LISTED) return;
-      let entries = [];
-      try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
-      for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
-        if (out.length >= MAX_FILES_LISTED) return;
+      let names;
+      try { names = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+      names.sort((a, b) => a.name.localeCompare(b.name));
+      for (const entry of names) {
+        if (out.length >= MAX_FILES) return;
         if (entry.name.startsWith('.')) continue;
         const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
-        if (entry.isDirectory()) walk(path.join(dir, entry.name), rel, depth + 1);
-        else if (entry.isFile() && rel !== SKILL_FILE) out.push(rel);
+        if (entry.isDirectory()) {
+          if (depth < FILE_DEPTH) walk(path.join(dir, entry.name), rel, depth + 1);
+        } else if (entry.isFile() && !(depth === 0 && entry.name === SKILL_FILE)) {
+          out.push(rel);
+        }
       }
     };
     walk(folderPath, '', 0);
     return out;
   }
 
-  // ── Purani shakl → official shakl (ek dafa, khud) ───────────────────────
+  // --- repair of older layouts (never deletes a skill) ----------------------------------------
 
-  /**
-   * Pichle Jarvis builds ki skills ko Claude Code ke qabil banana:
-   *   1. folder ke bahar padi `.md` file → apna folder + SKILL.md (Claude Code sirf folder parhta hai)
-   *   2. ghalat folder ka naam ("My Skill") → saaf naam ("my-skill")
-   *   3. purani UI ki frontmatter (bina quotes) → saaf YAML, wohi alfaaz
-   * Kuch bhi mitaya nahi jata; jahan naya naam pehle se ho wahan kuch nahi hota.
-   */
-  _migrate(root) {
-    let entries = [];
-    try { entries = fs.readdirSync(root, { withFileTypes: true }); } catch { return; }
+  _repair(dir) {
+    const entries = fs.readdirSync(dir, { withFileTypes: true });
+
     for (const entry of entries) {
-      if (entry.name.startsWith('.')) continue;
+      if (!entry.isFile() || entry.name.startsWith('.') || !/\.md$/i.test(entry.name)) continue;
+      const file = entry.name;
       try {
-        if (entry.isFile() && entry.name.toLowerCase().endsWith('.md')) this._adoptLoose(root, entry.name);
+        const parts = splitSkill(fs.readFileSync(path.join(dir, file), 'utf8'));
+        if (parts.block === null) continue;
+        const stem = file.replace(/\.md$/i, '');
+        const declared = parts.data && typeof parts.data.name === 'string'
+          ? parts.data.name
+          : ((legacyFields(parts.block) || {}).name || '');
+        const slug = slugify(declared) || slugify(stem);
+        if (!isValidName(slug) || fs.existsSync(path.join(dir, slug))) continue;
+        fs.mkdirSync(path.join(dir, slug));
+        fs.renameSync(path.join(dir, file), path.join(dir, slug, SKILL_FILE));
+        const oldState = path.join(dir, '..', '.states', `core-${stem}.json`);
+        try {
+          const state = JSON.parse(fs.readFileSync(oldState, 'utf8'));
+          fs.writeFileSync(path.join(dir, slug, STATE_FILE), JSON.stringify({ enabled: !(state && state.enabled === false) }));
+          fs.rmSync(oldState, { force: true });
+        } catch { /* no old state */ }
+        this._log('info', `[Skills] ${file} → ${slug}/SKILL.md`);
       } catch (err) {
-        this._log('warn', `[Skills] could not move ${entry.name} into a folder: ${err.message}`);
+        this._log('warn', `[Skills] could not move ${file} into a folder: ${err.message}`);
       }
     }
-    try { entries = fs.readdirSync(root, { withFileTypes: true }); } catch { return; }
-    for (const entry of entries) {
-      if (!entry.isDirectory() || entry.name.startsWith('.')) continue;
-      let folder = entry.name;
+
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const folder = entry.name;
+      if (!entry.isDirectory() || folder.startsWith('.') || isValidName(folder)) continue;
+      const file = path.join(dir, folder, SKILL_FILE);
+      if (!isRegularFile(file)) continue;
       try {
-        if (!fs.existsSync(path.join(root, folder, SKILL_FILE))) continue;
-        if (!isValidName(folder)) folder = this._fixFolderName(root, folder) || folder;
-        this._repairLegacy(path.join(root, folder, SKILL_FILE), folder);
+        let target = slugify(folder);
+        if (!target) {
+          const parts = splitSkill(fs.readFileSync(file, 'utf8'));
+          const declared = parts.data && typeof parts.data.name === 'string' ? parts.data.name : ((legacyFields(parts.block) || {}).name || '');
+          target = slugify(declared);
+        }
+        if (!isValidName(target) || target === folder) continue;
+        const caseOnly = target.toLowerCase() === folder.toLowerCase();
+        if (!caseOnly && fs.existsSync(path.join(dir, target))) continue;
+        renameVia(path.join(dir, folder), path.join(dir, target));
+        this._log('info', `[Skills] folder "${folder}" → "${target}"`);
+      } catch (err) {
+        this._log('warn', `[Skills] folder "${folder}" could not be renamed: ${err.message}`);
+      }
+    }
+
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const folder = entry.name;
+      if (!entry.isDirectory() || folder.startsWith('.')) continue;
+      const file = path.join(dir, folder, SKILL_FILE);
+      if (!isRegularFile(file)) continue;
+      try {
+        const raw = fs.readFileSync(file, 'utf8');
+        if (raw.length > MAX_FILE_BYTES) continue;
+        const parts = splitSkill(raw);
+        if (parts.block === null) continue;
+        const old = legacyFields(parts.block);
+        if (!old) continue;
+        const strict = parts.data || {};
+        const stale = Boolean(parts.error)
+          || textField(strict.description) !== old.description
+          || strict.name !== folder;
+        if (!stale) continue;
+        const { name: _n, description, ...extra } = old;
+        writeAtomic(file, renderSkill({ name: folder, description, extra, body: parts.body }));
+        this._log('info', `[Skills] ${folder}: frontmatter rewritten as clean YAML (Claude Code compatible)`);
       } catch (err) {
         this._log('warn', `[Skills] ${folder} could not be repaired: ${err.message}`);
       }
     }
   }
 
-  _adoptLoose(root, fileName) {
-    const loose = path.join(root, fileName);
-    const raw = readText(loose);
-    if (raw === null) return;
-    const parts = splitSkill(raw);
-    const base = fileName.slice(0, -3);
-    const named = scalar(parts.data && parts.data.name) || scalar(legacyFields(parts.block)?.name);
-    const slug = slugify(named) || slugify(base);
-    if (!isValidName(slug) || fs.existsSync(path.join(root, slug))) return;
-    if (parts.error === 'missing') return; // frontmatter hi nahi: pehle bhi skill nahi thi
-    fs.mkdirSync(path.join(root, slug));
-    fs.renameSync(loose, path.join(root, slug, SKILL_FILE));
-    // Purani on/off haalat (skills\.states\core-<naam>.json) skill ke saath.
-    const oldState = path.join(root, '..', '.states', `core-${base}.json`);
-    const state = readText(oldState);
-    if (state !== null) {
-      try {
-        const enabled = JSON.parse(state).enabled !== false;
-        fs.writeFileSync(path.join(root, slug, STATE_FILE), JSON.stringify({ enabled }), 'utf8');
-        fs.unlinkSync(oldState);
-      } catch { /* haalat na mili to skill chalu (default) */ }
-    }
-    this._log('info', `[Skills] ${fileName} → ${slug}/${SKILL_FILE}`);
-  }
-
-  _fixFolderName(root, folder) {
-    const parts = splitSkill(readText(path.join(root, folder, SKILL_FILE)) || '');
-    const slug = slugify(folder) || slugify(scalar(parts.data && parts.data.name));
-    if (!isValidName(slug) || slug === folder) return null;
-    const target = path.join(root, slug);
-    if (folder.toLowerCase() === slug) {
-      // Sirf harfon ka chhota / bara (Windows par wohi folder): do qadam mein.
-      const temp = path.join(root, `${slug}.rename-${crypto.randomBytes(3).toString('hex')}`);
-      fs.renameSync(path.join(root, folder), temp);
-      fs.renameSync(temp, target);
-    } else {
-      if (fs.existsSync(target)) return null;
-      fs.renameSync(path.join(root, folder), target);
-    }
-    this._log('info', `[Skills] folder "${folder}" → "${slug}"`);
-    return slug;
-  }
-
-  _repairLegacy(file, folder) {
-    const raw = readText(file);
-    if (raw === null || raw.length > MAX_SKILL_BYTES) return;
-    const parts = splitSkill(raw);
-    const legacy = legacyFields(parts.block);
-    if (!legacy) return;
-    const strict = parts.data || {};
-    const nameDiffers = scalar(strict.name) !== folder;
-    const broken = Boolean(parts.error) || scalar(strict.description) !== legacy.description;
-    if (!broken && !nameDiffers) return;
-    const { name: _name, description, ...extra } = legacy;
-    writeAtomic(file, renderSkill({ name: folder, description, extra, body: parts.body }));
-    this._log('info', `[Skills] ${folder}: frontmatter rewritten as clean YAML (Claude Code compatible)`);
-  }
-
-  // ── Likhna ──────────────────────────────────────────────────────────────
-
-  /**
-   * Nayi skill ya purani mein tabdeeli. `originalName` = jis skill ko khola tha (naam
-   * badla to folder bhi). User ki doosri frontmatter keys (license, metadata …) jaisi thin.
-   * @returns {{ok: true, skill: object} | {ok: false, error: string}}
-   */
-  save({ name, description, whenToUse, body, originalName, version, permissions, requires } = {}) {
-    const slug = slugify(name);
-    if (!isValidName(slug)) return { ok: false, error: 'Give the skill a name with letters or numbers, like weekly-report.' };
-    const desc = String(description || '').trim();
-    if (!desc) return { ok: false, error: 'Add a description, so the assistant knows when to use it.' };
-    if (desc.length > MAX_DESCRIPTION_CHARS) return { ok: false, error: `Keep the description under ${MAX_DESCRIPTION_CHARS} characters.` };
-    const when = String(whenToUse || '').trim();
-    if (when.length > MAX_WHEN_CHARS) return { ok: false, error: `Keep "When to use" under ${MAX_WHEN_CHARS} characters.` };
-    const text = String(body || '');
-    if (!text.trim()) return { ok: false, error: 'Add instructions: the steps the assistant should follow.' };
-    if (text.length > MAX_BODY_CHARS) return { ok: false, error: 'The instructions are too long. Move reference material into separate files in the skill folder.' };
-    const manifestError = checkManifestInput({ version, permissions, requires });
-    if (manifestError) return { ok: false, error: manifestError };
-
-    const root = this.skillsDir();
-    const target = path.join(root, slug);
-    const from = originalName ? String(originalName) : '';
-    if (from && !isChildName(from)) return { ok: false, error: 'That skill could not be found.' };
-    if (from && !fs.existsSync(path.join(root, from))) return { ok: false, error: 'That skill could not be found. It may have been deleted.' };
-    // Plan D4: the text as it was before this save, kept as an earlier version below.
-    const before = from ? readText(path.join(root, from, SKILL_FILE)) : null;
-
-    if (from && from !== slug) {
-      if (from.toLowerCase() === slug) {
-        const temp = path.join(root, `${slug}.rename-${crypto.randomBytes(3).toString('hex')}`);
-        fs.renameSync(path.join(root, from), temp);
-        fs.renameSync(temp, target);
-      } else {
-        if (fs.existsSync(target)) return { ok: false, error: 'A skill with that name already exists.' };
-        fs.renameSync(path.join(root, from), target);
-      }
-    } else if (!from && fs.existsSync(target)) {
-      return { ok: false, error: 'A skill with that name already exists.' };
-    }
-    fs.mkdirSync(target, { recursive: true });
-
-    const file = path.join(target, SKILL_FILE);
-    const existing = splitSkill(readText(file) || '');
-    const extra = { ...(existing.data || legacyFields(existing.block) || {}) };
-    // Skills card mein save = Jarvis mein chalne wali skill: pehre se bahar wali settings hat jati hain.
-    for (const [key] of BLOCKED_KEYS) delete extra[key];
-    delete extra[MANUAL_ONLY_KEY];
-    // Manifest fields: only touched when the caller sends them (undefined = keep what the file has).
-    if (version !== undefined) {
-      const parsed = version === null || version === '' ? null : parseVersion(version);
-      if (parsed) extra.version = formatVersion(parsed); else delete extra.version;
-    }
-    if (permissions !== undefined) {
-      const list = parsePermissions(permissions).known;
-      if (list.length) extra.permissions = list; else delete extra.permissions;
-    }
-    if (requires !== undefined) {
-      const clean = cleanRequires(requires);
-      if (clean) extra.requires = clean; else delete extra.requires;
-    }
-    const after = renderSkill({ name: slug, description: desc, whenToUse: when, extra, body: text });
-    if (from && from !== slug) this._moveHistory(from, slug);
-    if (before !== null && before !== after) this._keepVersion(slug, before);
-    writeAtomic(file, after);
-    // Plan F4 (log-only): a skill is read into the brain's prompt; note override or exfiltration text.
-    require('../injection-scan').scanAndLog('skill_write', `${desc}\n${when}\n${text}`, { path: `skills/${slug}` });
-    return { ok: true, skill: this._load(root, slug) };
-  }
-
-  // ── Earlier versions (plan D4) ─────────────────────────────────────────
+  // --- history -------------------------------------------------------------------------------
 
   _historyFolder(name) {
-    if (!this._historyDir || !isChildName(name)) return null;
-    return path.join(this._historyDir(), name);
+    return this._historyDir ? path.join(this._historyDir(), name) : null;
   }
 
-  /** Kept versions of one skill, newest first (file names only). Undone versions are not listed. */
-  _history(name) {
-    const dir = this._historyFolder(name);
-    if (!dir) return [];
-    try {
-      return fs.readdirSync(dir).filter((f) => VERSION_FILE.test(f)).sort().reverse();
-    } catch {
-      return [];
-    }
+  _versions(name, pattern = VERSION_FILE) {
+    const folder = this._historyFolder(name);
+    if (!folder) return [];
+    try { return fs.readdirSync(folder).filter((f) => pattern.test(f)).sort(); } catch { return []; }
   }
 
-  _keepVersion(name, text, suffix = '') {
-    const dir = this._historyFolder(name);
-    if (!dir) return;
+  _keep(name, text, undone = false) {
+    const folder = this._historyFolder(name);
+    if (!folder) return;
     try {
-      fs.mkdirSync(dir, { recursive: true });
-      // Time to the millisecond plus a counter, so names sort in the order they were kept.
+      fs.mkdirSync(folder, { recursive: true });
       const stamp = new Date().toISOString().replace(/[-:.]/g, '');
-      const named = (n) => path.join(dir, `${stamp}-${String(n).padStart(3, '0')}${suffix || '.md'}`);
+      const tail = undone ? '.undone.md' : '.md';
       let n = 0;
-      while (fs.existsSync(named(n))) n += 1;
-      const file = named(n);
-      fs.writeFileSync(file, text, 'utf8');
-      // Only the newest few of each kind are kept.
-      const all = fs.readdirSync(dir).filter((f) => f.endsWith('.md'));
-      for (const kind of [(f) => VERSION_FILE.test(f), (f) => f.endsWith(UNDONE_SUFFIX)]) {
-        for (const old of all.filter(kind).sort().reverse().slice(MAX_VERSIONS)) {
-          fs.rmSync(path.join(dir, old), { force: true });
-        }
-      }
+      while (n < 1000 && fs.existsSync(path.join(folder, `${stamp}-${String(n).padStart(3, '0')}${tail}`))) n += 1;
+      writeAtomic(path.join(folder, `${stamp}-${String(n).padStart(3, '0')}${tail}`), text);
+      const kept = this._versions(name, undone ? UNDONE_FILE : VERSION_FILE);
+      for (const extra of kept.slice(0, Math.max(0, kept.length - HISTORY_KEEP))) fs.rmSync(path.join(folder, extra), { force: true });
     } catch (err) {
       this._log('warn', `[Skills] An earlier version of ${name} could not be kept: ${err.message}`);
     }
   }
 
-  _moveHistory(from, to) {
-    const a = this._historyFolder(from);
-    const b = this._historyFolder(to);
-    if (!a || !b || !fs.existsSync(a)) return;
+  previous(name) {
+    if (!plainChild(name)) return null;
+    const versions = this._versions(name);
+    if (!versions.length) return null;
+    const file = path.join(this._historyFolder(name), versions[versions.length - 1]);
     try {
-      fs.rmSync(b, { recursive: true, force: true });
-      fs.renameSync(a, b);
+      const text = fs.readFileSync(file, 'utf8');
+      const parts = splitSkill(text);
+      return {
+        file,
+        text,
+        description: textField(parts.data && parts.data.description),
+        body: parts.body.replace(/^(\r?\n)+/, ''),
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  undo(name) {
+    if (!plainChild(name)) return { ok: false, error: NOT_FOUND };
+    const dir = this.skillsDir();
+    const file = path.join(dir, name, SKILL_FILE);
+    if (!isRegularFile(file)) return { ok: false, error: NOT_FOUND };
+    const prev = this.previous(name);
+    if (!prev) return { ok: false, error: 'There is no earlier version of this skill to go back to.' };
+    this._keep(name, fs.readFileSync(file, 'utf8'), true);
+    writeAtomic(file, prev.text);
+    fs.rmSync(prev.file, { force: true });
+    require('../injection-scan').scanAndLog('skill_write', prev.text, { path: `skills/${name}` });
+    return { ok: true, skill: this._load(dir, name) };
+  }
+
+  // --- changes -------------------------------------------------------------------------------
+
+  save({ name, description, whenToUse, body, originalName, version, permissions, requires } = {}) {
+    const fail = (error) => ({ ok: false, error });
+    const slug = slugify(name);
+    if (!isValidName(slug)) return fail('Give the skill a name with letters or numbers, like weekly-report.');
+    const desc = String(description ?? '').trim();
+    if (!desc) return fail(NEED_DESCRIPTION);
+    if (desc.length > MAX_DESCRIPTION_CHARS) return fail('Keep the description under 1024 characters.');
+    const when = String(whenToUse ?? '').trim();
+    if (when.length > MAX_WHEN_CHARS) return fail('Keep "When to use" under 500 characters.');
+    const steps = String(body ?? '');
+    if (!steps.trim()) return fail(NEED_STEPS);
+    if (steps.length > MAX_BODY_CHARS) return fail('The instructions are too long. Move reference material into separate files in the skill folder.');
+    const manifestError = checkManifestInput({ version, permissions, requires });
+    if (manifestError) return fail(manifestError);
+
+    const dir = this.skillsDir();
+    const from = originalName ? originalName : '';
+    if (from) {
+      if (!plainChild(from)) return fail(NOT_FOUND);
+      if (!fs.existsSync(path.join(dir, from))) return fail('That skill could not be found. It may have been deleted.');
+    }
+    const renaming = Boolean(from) && from !== slug;
+    const caseOnly = renaming && from.toLowerCase() === slug;
+    if ((renaming && !caseOnly && fs.existsSync(path.join(dir, slug))) || (!from && fs.existsSync(path.join(dir, slug)))) {
+      return fail('A skill with that name already exists.');
+    }
+
+    if (renaming) renameVia(path.join(dir, from), path.join(dir, slug));
+    const folder = path.join(dir, slug);
+    fs.mkdirSync(folder, { recursive: true });
+    const file = path.join(folder, SKILL_FILE);
+    const oldText = isRegularFile(file) ? fs.readFileSync(file, 'utf8') : null;
+
+    let extra = {};
+    if (oldText !== null) {
+      const parts = splitSkill(oldText);
+      extra = parts.data && !parts.error ? { ...parts.data } : { ...(legacyFields(parts.block) || {}) };
+    }
+    for (const key of OUTSIDE_GUARD) delete extra[key];
+    if (version !== undefined) {
+      const v = version === null || version === '' ? null : parseVersion(version);
+      if (v) extra.version = formatVersion(v);
+      else delete extra.version;
+    }
+    if (permissions !== undefined) {
+      const known = parsePermissions(permissions).known;
+      if (known.length) extra.permissions = known;
+      else delete extra.permissions;
+    }
+    if (requires !== undefined) {
+      const clean = requires === null ? null : cleanRequires(requires);
+      if (clean) extra.requires = clean;
+      else delete extra.requires;
+    }
+    const text = renderSkill({ name: slug, description: desc, whenToUse: when, extra, body: steps });
+
+    if (renaming && this._historyDir) this._moveHistory(from, slug);
+    if (oldText !== null && oldText !== text) this._keep(slug, oldText);
+    writeAtomic(file, text);
+    require('../injection-scan').scanAndLog('skill_write', `${desc}\n${when}\n${steps}`, { path: `skills/${slug}` });
+    return { ok: true, skill: this._load(dir, slug) };
+  }
+
+  _moveHistory(from, to) {
+    try {
+      const a = this._historyFolder(from);
+      const b = this._historyFolder(to);
+      if (!fs.existsSync(a)) return;
+      if (a.toLowerCase() !== b.toLowerCase()) fs.rmSync(b, { recursive: true, force: true });
+      renameVia(a, b);
     } catch (err) {
       this._log('warn', `[Skills] Earlier versions of ${from} could not follow the new name: ${err.message}`);
     }
   }
 
-  /** The newest kept version, as the editor and the save confirmation show it. null = none. */
-  previous(name) {
-    const [newest] = this._history(name);
-    if (!newest) return null;
-    const text = readText(path.join(this._historyFolder(name), newest));
-    if (text === null) return null;
-    const parts = splitSkill(text);
-    return { file: newest, text, description: scalar((parts.data || {}).description), body: parts.body.replace(/^(\r?\n)+/, '') };
+  _skillFolder(name) {
+    if (!plainChild(name)) return null;
+    const folder = path.join(this.skillsDir(), name);
+    return isRegularFile(path.join(folder, SKILL_FILE)) ? folder : null;
   }
 
-  /**
-   * Put the newest kept version back. The text it replaces is kept too (as "undone"),
-   * so nothing is lost; a second undo goes one version further back.
-   */
-  undo(name) {
-    if (!isChildName(name)) return { ok: false, error: 'That skill could not be found.' };
-    const root = this.skillsDir();
-    const file = path.join(root, name, SKILL_FILE);
-    const current = readText(file);
-    if (current === null) return { ok: false, error: 'That skill could not be found.' };
-    const prev = this.previous(name);
-    if (!prev) return { ok: false, error: 'There is no earlier version of this skill to go back to.' };
-    this._keepVersion(name, current, UNDONE_SUFFIX);
-    writeAtomic(file, prev.text);
-    fs.rmSync(path.join(this._historyFolder(name), prev.file), { force: true });
-    require('../injection-scan').scanAndLog('skill_write', prev.text, { path: `skills/${name}` });
-    return { ok: true, skill: this._load(root, name) };
-  }
-
-  /** Skill on / off (model ki fehrist mein ho ya na ho). */
   setEnabled(name, enabled) {
-    if (!isChildName(name)) return { ok: false, error: 'That skill could not be found.' };
-    const folderPath = path.join(this.skillsDir(), name);
-    if (!fs.existsSync(path.join(folderPath, SKILL_FILE))) return { ok: false, error: 'That skill could not be found.' };
-    fs.writeFileSync(path.join(folderPath, STATE_FILE), JSON.stringify({ enabled: enabled !== false }), 'utf8');
+    const folder = this._skillFolder(name);
+    if (!folder) return { ok: false, error: NOT_FOUND };
+    fs.writeFileSync(path.join(folder, STATE_FILE), JSON.stringify({ enabled: enabled !== false }));
     return { ok: true };
   }
 
-  /** Skill ka folder Recycle Bin mein (wapas laya ja sake). */
   async remove(name) {
-    if (!isChildName(name)) return { ok: false, error: 'That skill could not be found.' };
-    const folderPath = path.join(this.skillsDir(), name);
-    if (!fs.existsSync(folderPath)) return { ok: false, error: 'That skill could not be found.' };
-    if (this._trash) {
-      await this._trash(folderPath);
-    } else {
-      fs.rmSync(folderPath, { recursive: true, force: true });
-    }
+    if (!plainChild(name)) return { ok: false, error: NOT_FOUND };
+    const folder = path.join(this.skillsDir(), name);
+    if (!fs.existsSync(folder)) return { ok: false, error: NOT_FOUND };
+    if (this._trash) await this._trash(folder);
+    else fs.rmSync(folder, { recursive: true, force: true });
     return { ok: true };
   }
 
-  // ── Claude ke dimagh ke liye (jarvis-voice) ──────────────────────────────
-
-  /**
-   * Engine ka `skills` hissa: plugin folder + chalu skills ke naam + nishan + skills
-   * ka folder (dimagh user ke kehne par nayi skill wahin likhta hai — Claude Code mein
-   * skill "save" karne ka official tareeqa: folder + SKILL.md).
-   * Koi chalne wali skill na ho to `names` khali (Skill tool nahi milta, sirf save ka raasta).
-   * null = plugin ban na saka — engine pehle jaisa.
-   */
-  forEngine() {
-    const usable = this.list().filter((skill) => skill.usable);
-    const plugin = this.ensurePlugin();
-    if (!plugin) return null;
-    const version = crypto.createHash('sha1')
-      .update(usable.map((skill) => `${skill.name}:${skill.modifiedAt}:${skill.size}`).join('|'))
-      .digest('hex')
-      .slice(0, 16);
-    // `permissions`: declared permissions per usable skill (extra key; the engine may ignore it).
-    const permissions = {};
-    for (const skill of usable) permissions[skill.name] = skill.permissions;
-    return { plugin, dir: this.skillsDir(), names: usable.map((skill) => skill.name), version, permissions };
+  markOrigin(name, { url = '', sha256 = '', installedAt = Date.now() } = {}) {
+    const folder = this._skillFolder(name);
+    if (!folder) return { ok: false, error: NOT_FOUND };
+    try {
+      const mark = { kind: 'web', url: String(url).slice(0, 500), sha256: String(sha256).slice(0, 64), installedAt };
+      writeAtomic(path.join(folder, ORIGIN_FILE), JSON.stringify(mark) + '\n');
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, error: `Where the skill came from could not be saved: ${err.message}` };
+    }
   }
 
-  /**
-   * Claude Code plugin (official layout): `.claude-plugin/plugin.json` + `skills/`
-   * — user ke skills folder ka junction. Plugin folder app ka apna hai: is mein
-   * kabhi hooks / MCP / agents nahi hote, sirf skills ka raasta.
-   * @returns {string|null} plugin folder, ya null (ban na saka)
-   */
+  // --- the brain's plugin folder ---------------------------------------------------------------
+
   ensurePlugin() {
-    const root = this.pluginDir;
-    if (!root) return null;
+    if (!this.pluginDir) return null;
     try {
+      const manifestDir = path.join(this.pluginDir, '.claude-plugin');
+      fs.mkdirSync(manifestDir, { recursive: true });
+      const manifestFile = path.join(manifestDir, 'plugin.json');
+      const manifest = JSON.stringify({ name: PLUGIN_NAME, description: PLUGIN_DESCRIPTION }, null, 2) + '\n';
+      let current = null;
+      try { current = fs.readFileSync(manifestFile, 'utf8'); } catch { current = null; }
+      if (current !== manifest) writeAtomic(manifestFile, manifest);
+
+      const link = path.join(this.pluginDir, 'skills');
       const target = this.skillsDir();
-      fs.mkdirSync(path.join(root, '.claude-plugin'), { recursive: true });
-      const manifestPath = path.join(root, '.claude-plugin', 'plugin.json');
-      const manifest = `${JSON.stringify({ name: PLUGIN_NAME, description: 'Skills the user saved in Jarvis.' }, null, 2)}\n`;
-      if (readText(manifestPath) !== manifest) writeAtomic(manifestPath, manifest);
-      const link = path.join(root, 'skills');
-      let stat = null;
-      try { stat = fs.lstatSync(link); } catch { stat = null; }
-      if (stat && !stat.isSymbolicLink()) {
-        // Asli folder (junction nahi): kisi ne khud banaya — kabhi mitaya nahi jata.
+      let st = null;
+      try { st = fs.lstatSync(link); } catch { st = null; }
+      if (st && !st.isSymbolicLink()) {
         this._log('warn', `[Skills] ${link} is a real folder, not a junction — skills are off`);
         return null;
       }
-      if (stat) {
-        let current = '';
-        try { current = fs.readlinkSync(link); } catch { current = ''; }
-        if (samePath(current, target)) return root;
-        // Sirf junction hatta hai — user ki skills nahi.
-        try { fs.unlinkSync(link); } catch { fs.rmdirSync(link); }
+      if (st) {
+        const pointsAt = path.resolve(this.pluginDir, fs.readlinkSync(link));
+        if (sameFolder(pointsAt, target)) return this.pluginDir;
+        fs.unlinkSync(link);
       }
       fs.symlinkSync(target, link, process.platform === 'win32' ? 'junction' : 'dir');
-      return root;
+      return this.pluginDir;
     } catch (err) {
       this._log('warn', `[Skills] plugin folder could not be created: ${err.message}`);
       return null;
     }
   }
+
+  forEngine() {
+    const usable = this.list().filter((s) => s.usable);
+    const plugin = this.ensurePlugin();
+    if (!plugin) return null;
+    const version = crypto.createHash('sha1')
+      .update(usable.map((s) => `${s.name}:${s.modifiedAt}:${s.size}`).join('|'))
+      .digest('hex')
+      .slice(0, 16);
+    const permissions = {};
+    for (const s of usable) permissions[s.name] = s.permissions;
+    return { plugin, dir: this.skillsDir(), names: usable.map((s) => s.name), version, permissions };
+  }
+}
+
+function sameFolder(a, b) {
+  const tidy = (p) => path.resolve(String(p).replace(/^\\\\\?\\/, '')).replace(/[\\/]+$/, '');
+  const foldCase = process.platform === 'win32';
+  const x = tidy(a);
+  const y = tidy(b);
+  return foldCase ? x.toLowerCase() === y.toLowerCase() : x === y;
 }
 
 module.exports = {
@@ -1019,7 +920,6 @@ module.exports = {
   MAX_DESCRIPTION_CHARS,
   MAX_WHEN_CHARS,
   MAX_NAME_CHARS,
-  // Manifest (F1)
   PERMISSIONS,
   CONFIRM_PERMISSIONS,
   DEFAULT_VERSION,

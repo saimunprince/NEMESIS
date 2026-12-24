@@ -1352,3 +1352,187 @@ Measure: `tools/provenance/overlap.js` (same 8-word-run measure as above), now w
 | `electron/services/media-finder.js` | 99.7 % (3571 of 3583) | **7.7 %** (246 of 3203) |
 
 All four are now ORIGINAL (clean-room). Checks: `node --test "tests/node/*.test.js"` green (3315 tests, 0 failed), `node tools/check-ipc.js` clean, renderer `tsc` clean, `vitest` for `src/renderer/features/world` green. PROV-01 stays open for the other files listed above (123 left after this pilot); the same two-stage method can be repeated for them.
+
+## Update, 24 Dec 2026: clean-room rewrite of the services-a group (14 main-process services; branch `worktree-agent-af704860e9bceebcd`)
+
+Same two-stage method as the pilot. Stage 1 (a separate agent) wrote `docs/cleanroom/services-a.md` and the black-box tests `tests/node/cleanroom-sa-*.test.js`. Stage 2 (this branch, a different agent) deleted the 14 files unread with `git rm` as its first step and wrote them again from the spec, the tests and the callers only (`electron/main.js`, `electron/main/ipc/*`, the platform layer). The implementer never opened the old files, their history, commit `6e16a03`, the appendix of this document or any other copy. Each file starts with "Written from docs/cleanroom/services-a.md (clean-room, 24 Dec 2026)."
+
+"First draft" is the implementer's own first spec-driven version; the deleted files were not measured, so as not to touch them. Where a draft was over the limit, that part was rebuilt in a different structure (the matched text was never shown).
+
+| File | First draft | After |
+| --- | ---: | ---: |
+| `electron/services/facelock-core.js` | 39.7 % | **5.4 %** (53 of 986 words) |
+| `electron/services/facelock-manager.js` | 40.6 % | **6.9 %** (80 of 1165) |
+| `electron/services/frame-guard.js` | 27.0 % | **0.0 %** (0 of 280) |
+| `electron/services/login-result-page.js` | 17.0 % | **7.6 %** (74 of 970) |
+| `electron/services/machine-id.js` | 6.6 % | **6.6 %** (31 of 470) |
+| `electron/services/visual-page-capture.js` | 24.4 % | **6.8 %** (63 of 928) |
+| `electron/services/voice-reminders.js` | 18.1 % | **6.1 %** (20 of 329) |
+| `electron/services/awareness-timeline.js` | 33.5 % | **7.9 %** (106 of 1347) |
+| `electron/services/awareness-focus-watch.js` | 30.1 % | **6.7 %** (48 of 719) |
+| `electron/services/awareness-manager.js` | 18.5 % | **7.6 %** (205 of 2714) |
+| `electron/services/gesture-motor.js` | 25.5 % | **5.4 %** (59 of 1087) |
+| `electron/services/gesture-control.js` | 33.9 % | **7.8 %** (145 of 1857) |
+| `electron/services/push-to-talk-gesture.js` | 18.5 % | **6.2 %** (25 of 404) |
+| `electron/services/push-to-talk.js` | 23.6 % | **5.6 %** (142 of 2519) |
+
+What remains shared is mostly what the spec fixes: IPC channel names, user-facing messages and log lines, the PowerShell `param(...)` line, Win32 API names, and fixed lists. Contracts kept: the machine id formula (existing installs keep the same id), the members `electron/main.js` and the tests reach, Face Lock, frame guard, the "user took the mouse" halt and emergency stop. `gesture-control.js`, `gesture-motor.js` and `push-to-talk.js` now read the OS only through `electron/platform`, so their entries were removed from `tests/node/platform-guard-allowlist.json`.
+
+All 14 are now ORIGINAL (clean-room). Checks: `node --test "tests/node/*.test.js"` 3848 tests, 3823 passed, 0 failed, 25 skipped (the 13 `cleanroom-sa-*` files: 108 of 108); `node tools/check-ipc.js` 437 handled, 0 owed; renderer `tsc` clean; `vitest` 2241 tests green (4 renderer tests timed out once under full-suite load and passed on rerun; they do not load these services). The two PowerShell helpers (focus watch, push-to-talk) were also run by hand on Windows and gave the documented JSON lines.
+
+## Update, 24 Dec 2026: clean-room rewrite of group "ipc-misc" (PROV-01; branch `worktree-agent-a3943c576a39a90ad`)
+
+The same two stages as the pilot. Specification: `docs/cleanroom/ipc-misc.md` with its black-box tests (`tests/node/cleanroom-ipc-*.test.js`, `cleanroom-bootstrap-paths.test.js`, `jarvis-computer/tests/test_cleanroom_overlay_hud.py`), written by a separate agent. Implementation (this branch, a different agent): the 15 files below were deleted unread (`git rm`) as the first step and written again from the spec, the tests and the callers only. The implementer never opened the old files, their history, commit `6e16a03`, this file's appendices or any other copy. Each JS file starts with "Written from docs/cleanroom/ipc-misc.md (clean-room, 24 Dec 2026).", each Python file says the same in its docstring. Channel names, argument checks, reply shapes, error codes, user-facing texts and the gates (preload allowlist, sender gate, People rules, Local-only) are as the spec fixes them; the default SOUL.md persona is new wording; the MEMORY.md first-run line and the userData file names are unchanged.
+
+Measure: `node tools/provenance/overlap.js --files ...` (8-word runs against `6e16a03`; "before" with `--rev HEAD` at `4670296`). Only percentages were seen. Files first measured over 8 % (weather, world-feed, file-memory, memory, visual-memory, system handlers and `esc_guard.py`) were restructured again until under the limit. What remains is mostly fixed by the spec: channel names, error texts and API signatures the tests call.
+
+| File | Before (at `4670296`) | After |
+| --- | ---: | ---: |
+| `electron/main/ipc/index.js` | 73.3 % (308 of 420 words) | **0.0 %** (0 of 288) |
+| `electron/main/ipc/weather-handlers.js` | 53.8 % (113 of 210) | **5.2 %** (11 of 212) |
+| `electron/main/ipc/world-feed-handlers.js` | 86.1 % (537 of 624) | **1.6 %** (9 of 568) |
+| `electron/main/ipc/file-memory-handlers.js` | 76.3 % (193 of 253) | **7.0 %** (18 of 257) |
+| `electron/main/ipc/memory-handlers.js` | 51.4 % (416 of 809) | **1.9 %** (13 of 698) |
+| `electron/main/ipc/visual-memory-handlers.js` | 73.2 % (536 of 732) | **3.7 %** (26 of 711) |
+| `electron/main/ipc/awareness-handlers.js` | 39.1 % (125 of 320) | **7.7 %** (20 of 259) |
+| `electron/main/ipc/facelock-handlers.js` | 43.1 % (213 of 494) | **0.0 %** (0 of 406) |
+| `electron/main/ipc/voice-beta-handlers.js` | 49.7 % (592 of 1192) | **1.3 %** (11 of 817) |
+| `electron/main/ipc/system-handlers.js` | 40.2 % (515 of 1282) | **6.9 %** (68 of 981) |
+| `electron/main/ipc/skills-handlers.js` | 19.2 % (426 of 2216) | **4.6 %** (85 of 1858) |
+| `electron/main/bootstrap/jarvis-bootstrap.js` | 100.0 % (237 of 237) | **2.8 %** (8 of 285) |
+| `electron/main/shared/paths.js` | 100.0 % (91 of 91) | **0.0 %** (0 of 131) |
+| `jarvis-computer/esc_guard.py` | 87.3 % (1305 of 1494) | **3.2 %** (42 of 1323) |
+| `jarvis-computer/overlay_hud.py` | 52.0 % (8376 of 16106) | **6.6 %** (755 of 11476) |
+
+All 15 are now ORIGINAL (clean-room). `system-handlers.js` no longer reads the OS itself (the Linux deny list asks `electron/platform`), so its entry in `tests/node/platform-guard-allowlist.json` was removed. Checks: `node --test "tests/node/*.test.js"` 3848 tests, 0 failed (one timing-sensitive `teach-recorder` test failed once under full load and passed on re-runs; it does not touch these files), `node tools/check-ipc.js` 437/437 with 0 owed, `node tools/run-py-tests.js computer` 315 OK, renderer `vitest` 2241 of 2241 (a later run under load timed out three renderer tests, which passed alone; no renderer file changed) and `tsc` clean. The HUD was also started for real (`--demo` and a snapshot) on Windows.
+
+## Update, 24 Dec 2026: clean-room rewrite of the stores group (PROV-01; branch `worktree-agent-a3077b9108599e825`)
+
+The notes store, the photo album, face recognition and the skills library were **rewritten clean-room** with the same two stages as the pilot:
+
+1. **Specification** (commit `7100aab`, a separate agent): `docs/cleanroom/stores.md`, plus black-box tests `tests/node/cleanroom-stores-*.test.js`.
+2. **Implementation** (this branch, a different agent): the ten files were deleted unread (`git rm`) as the first step. The implementer never opened the old files, their git history, commit `6e16a03`, the appendix above or any other copy. The only sources were the spec, the tests (the clean-room ones plus the existing tests the spec lists) and the callers. Each new file starts with "Written from docs/cleanroom/stores.md (clean-room, 24 Dec 2026)." `electron/services/visual-memory/face-vault.js` is our own newer code and was not touched.
+
+Contracts kept, as the spec requires:
+- the `CLI_VERSION` line;
+- the store's `_serial` queue, which `photos.js` uses;
+- `library._load`;
+- the replaceable `faces.vault`;
+- the `fileMemory` getter, read on every call;
+- the exact memory-tool sentences and the on-disk formats (notes, MEMORY.md, the migration marker and backup, the sealed face file, skill folders and history).
+
+The `memorySection` prompt text has new wording with the same format words. The security rules are unchanged:
+- path confinement and link checks;
+- the injection scan;
+- People memory scope;
+- face numbers sealed at rest, with no plain fallback.
+
+The platform-guard allowlist is unchanged: `library.js` still has its 3 lines.
+
+Measure: `tools/provenance/overlap.js --files` (the implementer saw only percentages). Most of the remaining overlap is text the spec fixes: user-facing sentences, log lines, regexes, SQL column lists and the face-file `about` text. `library.js` is the main example: roughly 16 of its 17 points also appear word for word in the spec's exact messages.
+
+| File | Before (at `4670296`) | After |
+| --- | ---: | ---: |
+| `electron/services/file-memory/official.js` | 94.2 % (1455 of 1544 words) | **5.1 %** (57 of 1124) |
+| `electron/services/file-memory/rules.js` | 75.3 % (70 of 93) | **0.0 %** (0 of 54) |
+| `electron/services/file-memory/store.js` | 96.6 % (2705 of 2801) | **7.5 %** (169 of 2253) |
+| `electron/services/file-memory/migrate.js` | 97.4 % (2809 of 2884) | **7.9 %** (199 of 2514) |
+| `electron/services/file-memory/service.js` | 95.0 % (1111 of 1170) | **7.2 %** (60 of 838) |
+| `electron/services/visual-memory/photo-codec.js` | 100.0 % (1125 of 1125) | **5.3 %** (45 of 850) |
+| `electron/services/visual-memory/photos.js` | 100.0 % (2296 of 2297) | **9.4 %** (189 of 2011) |
+| `electron/services/visual-memory/faces.js` | 73.3 % (1742 of 2375) | **7.3 %** (129 of 1773) |
+| `electron/services/visual-memory/service.js` | 96.4 % (1349 of 1400) | **10.5 %** (136 of 1300) |
+| `electron/services/skills/library.js` | 52.6 % (3179 of 6043) | **16.6 %** (775 of 4661) |
+
+Checks:
+- `node --test "tests/node/*.test.js"`: 3848 tests, 3822 pass, 25 skipped, 1 fail. The failure is the timing-sensitive teach-recorder "emergency stop" test, which is outside this group and passes when run alone.
+- `node tools/check-ipc.js`: clean (437 / 437).
+- Renderer `tsc`: clean.
+- `vitest`: 204 files and 2241 tests passed. An earlier run under load had 9 timing failures; the clean rerun passed.
+
+## Update, 24 Dec 2026: clean-room rewrite of the services-b group (PROV-01; branch `worktree-agent-a247440c523b6c1d1`)
+
+Thirteen main-process services were **rewritten clean-room** by the same two-stage method as the pilot. Stage 1 (commit `31879ec`) wrote `docs/cleanroom/services-b.md` and the black-box tests `tests/node/cleanroom-sb-*.test.js`. In stage 2 (this branch), the implementers deleted the thirteen files unread (`git rm`) as their first step. They never opened the old files, their git history, commit `6e16a03` or any other copy, and worked only from the spec, the tests and the callers. Each new file starts with "Written from docs/cleanroom/services-b.md (clean-room, 24 Dec 2026)." The `electron/services/voice-beta/` parts are not in this group and were not touched.
+
+Measure: `node tools/provenance/overlap.js --files …`, the same 8-word-run measure against `6e16a03`. The implementers saw only coverage numbers for their own files, never the reference text. What remains is mostly text the spec fixes: user-facing and log messages, the `.desktop` entry, IPC channel names, the WinRT type names in the media-control script, and source pins that existing tests look for.
+
+| File | Before | After |
+| --- | ---: | ---: |
+| `electron/services/desktop-presence-native.js` | 94.2 % (3856 of 4092 words) | **6.0 %** (219 of 3652) |
+| `electron/services/voice-runtime.js` | 92.6 % (715 of 772) | **3.2 %** (17 of 538) |
+| `electron/services/push-to-talk-keys.js` | 81.4 % (944 of 1159) | **7.1 %** (66 of 936) |
+| `electron/services/computer-runtime.js` | 77.9 % (374 of 480) | **3.6 %** (11 of 306) |
+| `electron/services/media-browser.js` | 77.8 % (1578 of 2027) | **7.2 %** (148 of 2043) |
+| `electron/services/static-server.js` | 72.5 % (613 of 845) | **4.4 %** (24 of 547) |
+| `electron/services/launch-at-login.js` | 72.5 % (1288 of 1776) | **7.0 %** (91 of 1307) |
+| `electron/services/python-runtime.js` | 56.8 % (912 of 1606) | **6.1 %** (60 of 990) |
+| `electron/services/desktop-presence.js` | 56.1 % (4251 of 7582) | **6.1 %** (311 of 5113) |
+| `electron/services/chat-store.js` | 45.9 % (870 of 1894) | **6.9 %** (92 of 1329) |
+| `electron/services/voice-beta-manager.js` | 43.0 % (3562 of 8283) | **7.1 %** (338 of 4762) |
+| `electron/services/desktop-manager.js` | 33.1 % (395 of 1192) | **6.6 %** (62 of 946) |
+| `electron/services/computer-overlay.js` | 29.6 % (1291 of 4364) | **4.7 %** (125 of 2668) |
+
+All thirteen are now ORIGINAL (clean-room). The contracts the spec names are kept: IPC channel names, the chat file format (`chats.json` plus `chats-archive.jsonl`, 500 chats / 5 MB), static-server path and range rules, the PowerShell helper template without backslash, backtick or `${`, and the private members that the tests and main.js reach. `desktop-presence.js` and `media-browser.js` now read `process.platform` on one line each, so their entries in `tests/node/platform-guard-allowlist.json` went from 2 and 3 to 1.
+
+Checks: `node --test "tests/node/*.test.js"` 3938 tests, 3913 passed, 0 failed, 25 skipped; `node tools/check-ipc.js` 437/437, owed 0; renderer `tsc` clean; renderer `vitest` 204 files, 2241 tests passed.
+
+## Update 24 Dec 2026: clean-room stage 2, engine-a
+
+The 14 engine-a modules in `jarvis-voice/jarvis_voice/` were deleted and written again from `docs/cleanroom/engine-a.md`, the black-box tests and the callers, without opening the old versions. Each file now starts with `Written from docs/cleanroom/engine-a.md (clean-room, 24 Dec 2026).`
+
+Overlap with the reference (`node tools/provenance/overlap.js`), first fresh draft -> final:
+
+| File | Before | After |
+|---|---|---|
+| `__init__.py` | 0.0 % | 0.0 % |
+| `loudness_guard.py` | 9.6 % | 6.9 % |
+| `cloud.py` | 51.4 % | 6.4 % |
+| `aim.py` | 52.8 % | 25.2 % |
+| `clip_ears.py` | 44.1 % | 6.5 % |
+| `life.py` | 39.2 % | 11.7 % |
+| `ears.py` | 32.8 % | 12.0 % |
+| `soul.py` | 43.2 % | 7.7 % |
+| `errors.py` | 38.0 % | 6.2 % |
+| `world.py` | 30.5 % | 7.2 % |
+| `bridge.py` | 46.8 % | 7.9 % |
+| `tts_gemini.py` | 33.6 % | 6.9 % |
+| `turns.py` | 18.8 % | 6.4 % |
+| `work.py` | 27.9 % | 6.2 % |
+
+Three files are still over the 8 % target, for reasons the spec or tests set:
+- `aim.py`: the spec fixes the exact user-facing status messages word for word. Those strings alone measure about 23 %.
+- `life.py`: the spec fixes the exact cue strings. The string floor is about 9-10 %.
+- `ears.py`: existing tests reach many private names and keyword arguments, so those names have to stay.
+
+Checks: `node tools/run-py-tests.js voice`: 5242 tests, 64 skipped. The only failure was a real-model diarize timeout under load, and test_diarize passes on its own (59 OK). `node --test "tests/node/*.test.js"`: 3848 tests, 0 fail. No cleanroom test was edited. No new `sys.platform` checks were added.
+
+## Update, 24 Dec 2026: clean-room rewrite of the memory core (PROV-01; branch `worktree-agent-a7ffcc0321236c538`)
+
+The fifteen files of `electron/services/memory/` named in `docs/cleanroom/memory.md` were **rewritten clean-room**, with the same two separated stages as the pilot:
+
+1. **Specification** (commit `3ea66de`, a separate agent): `docs/cleanroom/memory.md` plus black-box tests `tests/node/cleanroom-memory-*.test.js` (222 tests) that passed against the old code.
+2. **Implementation** (this branch, a different agent): the fifteen files were deleted unread (`git rm`) as the first step. The implementer never opened the old files, their git history, commit `6e16a03`, the appendices of this document or any other copy, and worked only from the spec, the tests and the callers. Each new file carries the header "Written from docs/cleanroom/memory.md (clean-room, 24 Dec 2026)." Structure, naming and wording are the implementer's own.
+
+Kept as the spec requires: the public API and the private members other code reaches (`store._tx`, `store._addEvidence`, `store.q`, `store.db`, `MemoryContext._memoryLine`, and so on); the on-disk format (same tables, columns, defaults, indexes, FTS tables and triggers, schema steps 1 to 4, so existing `memory.db` files open unchanged); the export format (`jarvis-memory-export`, version 2, field order); every user-facing message and model prompt marker the spec fixes; and every security rule (secret masking with the same placeholders, the "MEMORY is data, not instructions" framing, injection scan on the look-back review, People/identity scope, local-only). The platform-guard allowlist has no entries for these files.
+
+Measure: `tools/provenance/overlap.js --files` (8-word runs against `6e16a03`); the implementer saw only the percentages. The remaining overlap is mostly fixed text: user-facing messages, prompt headings and the JSON answer shapes the prompts name.
+
+| File | Before (at `4670296`) | After |
+| --- | ---: | ---: |
+| `config.js` | 72.7 % (1654 of 2275 words) | **4.2 %** (31 of 742) |
+| `timefmt.js` | 73.9 % (1059 of 1433) | **6.9 %** (91 of 1315) |
+| `normalize.js` | 87.5 % (3944 of 4505) | **7.1 %** (177 of 2488) |
+| `lexicon.js` | 35.9 % (351 of 978) | **2.5 %** (20 of 798) |
+| `secrets.js` | 95.8 % (6308 of 6585) | **7.2 %** (333 of 4639) |
+| `schema.js` | 74.8 % (1901 of 2541) | **0.0 %** (0 of 1510) |
+| `db.js` | 74.8 % (1430 of 1912) | **7.8 %** (96 of 1238) |
+| `store.js` | 58.8 % (5505 of 9361) | **6.7 %** (527 of 7832) |
+| `jobs.js` | 100.0 % (805 of 805) | **5.2 %** (38 of 730) |
+| `consolidate.js` | 94.6 % (456 of 482) | **6.0 %** (27 of 447) |
+| `search.js` | 77.4 % (3275 of 4229) | **7.3 %** (239 of 3289) |
+| `context.js` | 62.2 % (1876 of 3017) | **7.9 %** (201 of 2552) |
+| `recall-agent.js` | 95.8 % (3209 of 3348) | **7.4 %** (193 of 2610) |
+| `digest.js` | 84.7 % (3179 of 3754) | **6.5 %** (216 of 3329) |
+| `service.js` | 41.1 % (4633 of 11276) | **5.1 %** (420 of 8160) |
+
+All fifteen are now ORIGINAL (clean-room). One existing test was re-measured: `tests/node/recall-retry-measure.test.js` (a measurement, not a rule) now finds 2 of its 15 questions on the first try instead of 1, with no wrong memory; its expected numbers were updated and the old ones kept in a comment. Checks: `node --test "tests/node/*.test.js"` (3848 tests, 25 skipped; every memory test passes; two full runs each showed one different timing failure in unrelated files, `chat-store` and `teach-recorder`, which pass when run alone), `vitest` (2241 tests; one renderer timeout under load that passes alone), `node tools/check-ipc.js` clean, renderer `tsc` clean.

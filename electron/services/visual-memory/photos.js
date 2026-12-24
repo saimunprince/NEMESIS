@@ -1,436 +1,462 @@
-// Tasveer wali yaadein — usi yaadash ke folder ke andar, `photo-memory/` mein.
-//
-//   <account>/photo-memory/2026-11-23-ammis-birthday.jpg   tasveer (app likhti hai)
-//   <account>/photo-memory/2026-11-23-ammis-birthday.md    us ki yaad (aam note)
-//   <account>/MEMORY.md                                    "- [Ammi's birthday](photo-memory/…md) — … (photo)"
-//
-// Note bilkul aam yaad hai (Claude Code ki shakl: name / description / metadata.type),
-// bas frontmatter mein `image: <file>.jpg`. AI ko hamesha sirf fehrist ki line dikhti
-// hai; zaroorat ho to note kholta hai, aur tasveer tab hi dekhta hai jab waqai kaam ki
-// ho (Claude Code ka Read tasveer dikhata hai). Har prompt mein tasveer kabhi nahi.
-//
-// Tasveer SIRF app likhti hai: Claude Agent SDK ke Write/Edit matn likhte hain, binary
-// nahi — aur pehre (safety.py, soul.py, store.js) AI ko tasveer ki file chhoone nahi dete.
-//
-// Teen pakke usool:
-//   1. Raasta code banata hai (tareekh + naam se slug), kabhi user/AI nahi — aur phir
-//      bhi har raasta store.resolve() se guzarta hai (junction / bahar ka raasta rad).
-//   2. Kisi aur ki file kabhi nahi mit-ti / likhi jati: naam pehle se ho to "-2", "-3".
-//   3. Save poora ya bilkul nahi: tasveer → note → fehrist; beech mein ruka to jo
-//      likha wo wapas mita do.
-
 'use strict';
+// Written from docs/cleanroom/stores.md (clean-room, 24 Dec 2026).
+//
+// The photo album. A saved picture becomes three things in the signed-in account's notes
+// folder: a re-encoded JPEG under photo-memory/, a note next to it that points at the JPEG, and
+// one MEMORY.md line marked "(photo)". Names are built here from the date and a slug of the title;
+// a taken name is never reused, and a save that breaks midway removes its own files again.
 
-const fs = require('fs');
 const path = require('path');
-const { parseNote, writeAtomic, MemoryError, VIRTUAL_ROOT } = require('../file-memory/store');
+const fs = require('fs');
+const notes = require('../file-memory/store');
 const official = require('../file-memory/official');
 
 const FOLDER = 'photo-memory';
-/** Note ke `image:` mein sirf saada naam (koi "/" ya ".." nahi) — isi folder ki file. */
 const IMAGE_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,150}\.(jpe?g|png|webp)$/i;
-const PHOTO_REL = /^photo-memory\/[a-z0-9][a-z0-9-]{0,120}\.(md|jpg)$/;
-const INDEX_LINE_CHARS = 150;
-const MAX_TITLE = 90;
-const MAX_STORY = 4000;
-const MAX_PEOPLE = 12;
-const MAX_FEELING = 80;
-const SOURCES = new Set(['camera', 'attachment', 'clipboard', 'panel']);
-
-class PhotoError extends Error {}
-
-const clean = (value, max) => String(value ?? '').replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, ' ').replace(/[ \t]+/g, ' ').trim().slice(0, max);
-const oneLine = (value, max) => clean(value, max * 2).replace(/\s+/g, ' ').trim().slice(0, max);
-
-/** "Ammi's 60th birthday!" → "ammis-60th-birthday". Urdu/khali → "photo". */
-function slugify(title) {
-  const ascii = String(title || '')
-    .normalize('NFKD')
-    .replace(/[̀-ͯ]/g, '')
-    .toLowerCase()
-    .replace(/['’`]/g, '')
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, 48)
-    .replace(/-+$/g, '');
-  return ascii || 'photo';
-}
-
-function localDate(ms) {
-  const d = new Date(ms);
-  const pad = (n) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-}
-
-/** "photo-memory/2026-11-23-x.md" → us din ki aadhi raat (ms). Na ho to 0. */
-function dateFromName(rel) {
-  const m = /(?:^|\/)(\d{4})-(\d{2})-(\d{2})-/.exec(String(rel || ''));
-  if (!m) return 0;
-  const at = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])).getTime();
-  return Number.isFinite(at) ? at : 0;
-}
-
-function humanDate(ms) {
-  const d = new Date(ms);
-  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-  return `${d.getDate()} ${months[d.getMonth()]} ${d.getFullYear()}`;
-}
-
-const SOURCE_TEXT = {
-  camera: 'from the camera',
-  attachment: 'from a picture they shared',
-  clipboard: 'from a copied picture',
+const CALLER_REL = /^photo-memory\/[a-z0-9][a-z0-9-]{0,120}\.(md|jpg)$/;
+const HEADER_BLOCK = /^---[ \t]*\n[\s\S]*?\n---[ \t]*(?:\n|$)/;
+const LONGEST_LINE = 150;
+const MARK = ' (photo)';
+const THUMB_LIMIT = 400;
+const ORIGIN = {
   panel: 'added in the Memory panel',
+  clipboard: 'from a copied picture',
+  attachment: 'from a picture they shared',
+  camera: 'from the camera',
+};
+const TEXT = {
+  needTitle: 'A photo memory needs a short title (what it is).',
+  tooBig: 'That picture is too large to keep (over 40 MB).',
+  nothing: 'There was no picture to save.',
+  unreadable: 'That picture could not be read. JPG and PNG pictures work.',
+  crowded: 'Too many photos with that name today. Give it a different title.',
+  saveFailed: 'The photo memory could not be saved right now. Nothing was changed.',
+  notPhoto: 'That is not a photo memory.',
+  gone: 'This photo memory is gone.',
+  noPicture: 'This memory has no picture.',
+  badPicture: 'The picture could not be read.',
+  openFailed: 'This photo memory could not be opened.',
+  headless: 'This photo memory has no header and cannot be edited here.',
+  notSaved: 'It was not saved.',
+  notDeleted: 'It was not deleted.',
 };
 
-/** Fehrist / link ke liye: [ ] ( ) aur nayi line link tor dete hain. */
-const linkText = (text) => oneLine(text, MAX_TITLE).replace(/[[\]()]/g, '').trim();
+class PhotoError extends Error {
+  constructor(message) {
+    super(message);
+    this.name = 'PhotoError';
+  }
+}
 
-function normalizeInput(input) {
-  const title = oneLine(input.title, MAX_TITLE);
-  if (!title) throw new PhotoError('A photo memory needs a short title (what it is).');
-  const people = (Array.isArray(input.people) ? input.people : typeof input.people === 'string' ? input.people.split(',') : [])
-    .map((p) => oneLine(p, 60))
-    .filter(Boolean)
-    .slice(0, MAX_PEOPLE);
-  const source = SOURCES.has(input.source) ? input.source : 'panel';
+const shown = (fault, fallback) => (fault instanceof PhotoError ? fault.message : fallback);
+
+// ---- text tidying -------------------------------------------------------------------------
+
+const unixLines = (s) => String(s ?? '').replace(/\r\n?/g, '\n');
+
+// Control characters other than tab (9) and newline (10) count as spaces.
+const isControl = (code) => code === 127 || (code < 32 && code !== 9 && code !== 10);
+
+function clean(value, max) {
+  let out = '';
+  for (const ch of String(value ?? '')) out += isControl(ch.charCodeAt(0)) ? ' ' : ch;
+  return out.replace(/[ \t]+/g, ' ').trim().slice(0, max);
+}
+
+function oneLine(value, max) {
+  return clean(value, 2 * max).split(/\s+/).filter(Boolean).join(' ').slice(0, max);
+}
+
+function tidyFields(raw) {
+  const given = raw && typeof raw === 'object' ? raw : {};
+  const title = oneLine(given.title, 90);
+  if (!title) throw new PhotoError(TEXT.needTitle);
+  const list = Array.isArray(given.people) ? given.people : String(given.people ?? '').split(',');
+  const people = Array.from(new Set(list.map((who) => oneLine(who, 60)).filter(Boolean).slice(0, 12)));
   return {
+    source: Object.keys(ORIGIN).includes(given.source) ? given.source : 'panel',
+    feeling: oneLine(given.feeling, 80),
+    story: clean(unixLines(given.story), 4000).replace(/\n{3,}/g, '\n\n'),
+    people,
     title,
-    story: clean(String(input.story ?? '').replace(/\r\n?/g, '\n'), MAX_STORY).replace(/\n{3,}/g, '\n\n'),
-    people: [...new Set(people)],
-    feeling: oneLine(input.feeling, MAX_FEELING),
-    source,
   };
 }
 
-/** Recall ke liye ek line: kya, kis ke saath, kaisa laga. */
-function describe({ title, people, feeling }) {
+// ---- exported pure helpers ----------------------------------------------------------------
+
+const MARKS = /[\u0300-\u036f]/g;
+
+function slugify(title) {
+  let slug = String(title ?? '').normalize('NFKD');
+  slug = slug.replace(MARKS, '').toLowerCase();
+  slug = slug.replace(/[`'’]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+/, '').replace(/-+$/, '');
+  slug = slug.slice(0, 48).replace(/-+$/, '');
+  return slug === '' ? 'photo' : slug;
+}
+
+function describe(fields = {}) {
+  const { feeling = '', people = [], title } = fields;
   const parts = [`Photo of ${title}`];
-  if (people.length) parts[0] += ` with ${people.join(', ')}`;
-  if (feeling) parts.push(feeling);
-  return oneLine(parts.join(' — '), 300);
+  if (people && people.length > 0) parts.push(` with ${people.join(', ')}`);
+  if (feeling) parts.push(` — ${feeling}`);
+  return oneLine(parts.join(''), 300);
 }
 
-/** MEMORY.md ki line — `- [Title](photo-memory/x.md) — hook (photo)`, 150 huroof ke andar. */
-function indexLine(rel, { title, people = [], feeling = '', story = '', hook: given = '' }) {
-  const head = `- [${linkText(title) || 'Photo'}](${rel})`;
-  const suffix = ' (photo)';
-  let hook = given || [people.length ? `with ${people.join(', ')}` : '', feeling].filter(Boolean).join(' — ');
-  if (!hook && story) hook = story.split(/(?<=[.!?])\s/)[0];
-  hook = oneLine(hook, 200);
-  const room = INDEX_LINE_CHARS - head.length - suffix.length - 3;
-  if (!hook || room < 8) return `${head}${suffix}`;
-  const clipped = hook.length > room ? `${hook.slice(0, room - 1).trimEnd()}…` : hook;
-  return `${head} — ${clipped}${suffix}`;
+function pickHook({ hook = '', story = '', feeling = '', people = [] }) {
+  if (hook) return hook;
+  const said = [];
+  if (people && people.length > 0) said.push(`with ${people.join(', ')}`);
+  if (feeling) said.push(feeling);
+  if (said.length) return said.join(' — ');
+  return String(story || '').split(/(?<=[.!?])\s+/)[0] || '';
 }
 
-/**
- * Panel ki badli hui ek-line description → fehrist ka hook. Title link mein pehle se
- * hai, is liye shuru ka "Photo of <title>" hata do (warna title do dafa aata, aur 150
- * huroof mein jazbaat wala hissa kat jata). "Photo of Car with Ammi — khush" → "with
- * Ammi — khush". Title sirf poore lafz par hat-ta hai ("Car" → "Cartoon day" nahi chhoota).
- */
+function indexLine(rel, fields = {}) {
+  const label = oneLine(fields.title, 90).replace(/[[\]()]/g, '').trim();
+  const link = `- [${label || 'Photo'}](${rel})`;
+  let tail = oneLine(pickHook(fields), 200);
+  const space = LONGEST_LINE - link.length - MARK.length - 3;
+  if (tail === '' || space < 8) return `${link}${MARK}`;
+  if (tail.length > space) tail = `${tail.slice(0, space - 1).trimEnd()}…`;
+  return `${link} — ${tail}${MARK}`;
+}
+
 function hookFromDescription(description, title) {
-  let hook = oneLine(description, 300).replace(/^Photo of\s+/i, '');
-  const name = oneLine(title, MAX_TITLE);
-  if (name && hook.toLowerCase().startsWith(name.toLowerCase())) {
-    const rest = hook.slice(name.length);
-    if (!rest || /^[\s,.:;—–-]/.test(rest)) hook = rest.replace(/^[\s,.:;—–-]+/, '');
+  let left = oneLine(description, 300).replace(/^photo of\s*/i, '');
+  const name = oneLine(title, 90);
+  const lowered = left.toLowerCase();
+  if (name !== '' && lowered.startsWith(name.toLowerCase())) {
+    const after = left.slice(name.length);
+    const wordEnds = after.length === 0 || /^[\s,.:;—–-]/.test(after);
+    if (wordEnds) left = after.replace(/^[\s,.:;—–-]+/, '');
   }
-  return hook.trim();
+  return left.trim();
+}
+
+function dayLabel(ms) {
+  const when = new Date(ms);
+  const month = when.toLocaleString('en-US', { month: 'short' });
+  return [when.getDate(), month, when.getFullYear()].join(' ');
 }
 
 function noteText(base, imageFile, fields, savedAt) {
-  const yaml = (s) => JSON.stringify(s);
-  const lines = [
-    '---',
-    `name: ${slugify(fields.title)}`,
-    `description: ${yaml(describe(fields))}`,
-    `image: ${imageFile}`,
-    'metadata:',
-    '  type: user',
-    '---',
-    '',
-    `Photo memory, saved ${humanDate(savedAt)} ${SOURCE_TEXT[fields.source]}. The picture is \`${imageFile}\` in this same folder.`,
-    '',
-    `- What: ${fields.title}`,
-  ];
-  if (fields.people.length) lines.push(`- Who: ${fields.people.join(', ')}`);
-  if (fields.feeling) lines.push(`- Feeling: ${fields.feeling}`);
-  if (fields.story) lines.push('', fields.story);
-  return `${lines.join('\n')}\n`;
+  const { story = '', source = 'panel', people = [], feeling = '', title } = fields;
+  const where = ORIGIN[source] || ORIGIN.panel;
+  const out = [];
+  out.push('---', `name: ${slugify(title)}`);
+  out.push(`description: ${JSON.stringify(describe({ title, people, feeling }))}`);
+  out.push(`image: ${imageFile}`, 'metadata:', '  type: user', '---', '');
+  out.push(`Photo memory, saved ${dayLabel(savedAt)} ${where}. The picture is \`${imageFile}\` in this same folder.`);
+  out.push('', `- What: ${title}`);
+  if (people.length) out.push(`- Who: ${people.join(', ')}`);
+  if (feeling) out.push(`- Feeling: ${feeling}`);
+  if (story) out.push('', story);
+  return `${out.join('\n')}\n`;
 }
 
-/** Frontmatter ke baad ka hissa (note ka matn). */
 function splitNote(raw) {
-  const text = String(raw || '').replace(/\r\n?/g, '\n').replace(/^﻿/, '');
-  const match = /^---[ \t]*\n[\s\S]*?\n---[ \t]*(?:\n|$)/.exec(text);
-  return match ? { head: match[0], body: text.slice(match[0].length) } : { head: '', body: text };
+  const text = unixLines(raw).replace(/^\ufeff/, '');
+  const found = text.match(HEADER_BLOCK);
+  if (!found) return { head: '', body: text };
+  return { head: found[0], body: text.slice(found[0].length) };
 }
 
-/** Frontmatter ki ek top-level line badlo (na ho to `metadata:` se pehle jor do). */
-function setFrontmatterField(head, key, value) {
-  const line = `${key}: ${JSON.stringify(value)}`;
-  const re = new RegExp(`^${key}[ \\t]*:.*$`, 'm');
-  if (re.test(head)) return head.replace(re, line);
-  return head.replace(/^metadata[ \t]*:/m, `${line}\nmetadata:`);
+function dateFromName(rel) {
+  const hit = String(rel ?? '').match(/(?:^|\/)(\d{4})-(\d{2})-(\d{2})-/);
+  if (!hit) return 0;
+  const [, y, m, d] = hit.map(Number);
+  return new Date(y, m - 1, d).getTime();
 }
+
+// ---- small private helpers ----------------------------------------------------------------
+
+function ymd(ms) {
+  const when = new Date(ms);
+  const two = (n) => String(n).padStart(2, '0');
+  return `${when.getFullYear()}-${two(when.getMonth() + 1)}-${two(when.getDate())}`;
+}
+
+function checkRel(rel) {
+  const r = String(rel ?? '').replace(/\\/g, '/').replace(/^\/?memories\//, '');
+  if (CALLER_REL.test(r) && r.endsWith('.md')) return r;
+  throw new PhotoError(TEXT.notPhoto);
+}
+
+function unlinkIfThere(abs) {
+  try {
+    fs.unlinkSync(abs);
+  } catch (fault) {
+    if (!fault || fault.code !== 'ENOENT') throw fault;
+  }
+}
+
+const place = (store, rel) => store.resolve(`${notes.VIRTUAL_ROOT}/${rel}`);
+
+function encodeError(result) {
+  const why = result && result.reason;
+  if (why === 'too_big') return new PhotoError(TEXT.tooBig);
+  if (why === 'empty') return new PhotoError(TEXT.nothing);
+  return new PhotoError(TEXT.unreadable);
+}
+
+function setDescription(head, value) {
+  const rows = head.split('\n');
+  const fresh = `description: ${JSON.stringify(value)}`;
+  const current = rows.findIndex((row) => /^description\s*:/.test(row));
+  if (current >= 0) {
+    rows[current] = fresh;
+  } else {
+    const before = rows.findIndex((row) => /^metadata\s*:/.test(row));
+    if (before >= 0) rows.splice(before, 0, fresh);
+  }
+  return rows.join('\n');
+}
+
+// One row of list(): the picture is looked up in photo-memory/ itself.
+function albumEntry(store, entry) {
+  const row = {
+    missing: true,
+    createdAt: dateFromName(entry.rel) || entry.mtimeMs,
+    updatedAt: entry.mtimeMs,
+    description: entry.description,
+    title: entry.name,
+    image: '',
+    rel: entry.rel,
+    path: entry.path,
+  };
+  try {
+    const pic = place(store, `${FOLDER}/${entry.image}`);
+    row.image = pic.rel;
+    row.missing = !fs.existsSync(pic.abs);
+  } catch { /* stays '' and missing */ }
+  return row;
+}
+
+// ---- the album ----------------------------------------------------------------------------
 
 class PhotoMemory {
-  /**
-   * @param {{ codec: { encode: (buf: Buffer) => any, thumbnail: (buf: Buffer, side?: number) => any },
-   *   now?: () => number, log?: (level: string, msg: string) => void }} opts
-   */
-  constructor({ codec, now = () => Date.now(), log = () => {} }) {
-    this.codec = codec;
+  constructor(options = {}) {
+    const { log, now = Date.now, codec } = options;
     this.now = now;
-    this.log = log;
-    /** rel → { mtimeMs, side, dataUrl } — album har dafa dobara na bane. */
+    this.codec = codec;
     this._thumbs = new Map();
+    this.log = log instanceof Function ? log : function quiet() {};
   }
 
-  // ── Raaste ────────────────────────────────────────────────────────────────
-
-  _target(store, rel) {
-    return store.resolve(`${VIRTUAL_ROOT}/${rel}`);
-  }
-
-  /** Renderer / note se aaya raasta: sirf photo-memory ki .md (ya .jpg) — warna rad. */
-  _checkRel(rel, ext) {
-    const value = String(rel || '').replace(/\\/g, '/').replace(/^\/?memories\//, '');
-    if (!PHOTO_REL.test(value) || (ext && !value.endsWith(ext))) throw new PhotoError('That is not a photo memory.');
-    return value;
-  }
-
-  /** Note ka `image:` → usi folder ki tasveer (sirf saada naam). */
-  _imageOf(store, noteRel, parsed) {
-    const name = String(parsed.fields.image || '').trim();
-    if (!IMAGE_NAME.test(name)) return null;
-    const rel = `${path.posix.dirname(noteRel)}/${name}`;
-    try {
-      return { rel, target: this._target(store, rel) };
-    } catch {
-      return null;
-    }
-  }
-
-  /** Is naam ka koi note ya tasveer pehle se? To "-2", "-3"… (kisi ki file kabhi nahi badalti). */
-  _freeBase(store, base) {
-    for (let n = 1; n < 1000; n += 1) {
-      const candidate = n === 1 ? base : `${base}-${n}`;
-      const md = this._target(store, `${FOLDER}/${candidate}.md`);
-      const jpg = this._target(store, `${FOLDER}/${candidate}.jpg`);
-      if (!fs.existsSync(md.abs) && !fs.existsSync(jpg.abs)) return candidate;
-    }
-    throw new PhotoError('Too many photos with that name today. Give it a different title.');
-  }
-
-  // ── Save ──────────────────────────────────────────────────────────────────
-
-  /**
-   * Nayi tasveer wali yaad. `image` = koi bhi tasveer ke bytes (codec seedha karta,
-   * chhota karta aur JPEG banata hai).
-   * @param {import('../file-memory/store').FileMemory} store
-   * @param {{ image: Buffer, title: string, story?: string, people?: string[]|string, feeling?: string, source?: string }} input
-   * @returns {Promise<{ ok: boolean, text: string, path?: string, image?: string, title?: string }>}
-   */
-  save(store, input) {
-    return store._serial(() => {
-      let fields;
-      try {
-        fields = normalizeInput(input || {});
-      } catch (err) {
-        return { ok: false, text: err.message };
-      }
-      const encoded = this.codec.encode(input.image);
-      if (!encoded || !encoded.ok) {
-        const reason = encoded && encoded.reason;
-        return {
-          ok: false,
-          text: reason === 'too_big' ? 'That picture is too large to keep (over 40 MB).'
-            : reason === 'empty' ? 'There was no picture to save.'
-              : 'That picture could not be read. JPG and PNG pictures work.',
-        };
-      }
-
-      const savedAt = this.now();
-      const written = [];
-      try {
-        const base = this._freeBase(store, `${localDate(savedAt)}-${slugify(fields.title)}`);
-        const imageFile = `${base}.jpg`;
-        const jpg = this._target(store, `${FOLDER}/${imageFile}`);
-        const md = this._target(store, `${FOLDER}/${base}.md`);
-        fs.mkdirSync(path.dirname(jpg.abs), { recursive: true });
-
-        writeAtomic(jpg.abs, encoded.jpeg);
-        written.push(jpg.abs);
-        const text = official.stampNote(noteText(base, imageFile, fields, savedAt), { now: savedAt });
-        writeAtomic(md.abs, text);
-        written.push(md.abs);
-        store.appendIndexLines([indexLine(md.rel, fields)]);
-
-        store.emit('changed', { op: 'create', path: md.virtual });
-        this.log('info', `[PhotoMemory] saved ${md.rel} (${encoded.width}×${encoded.height})`);
-        return {
-          ok: true,
-          text: `Saved the photo memory "${fields.title}" (${md.virtual}).`,
-          path: md.virtual,
-          image: jpg.virtual,
-          title: fields.title,
-        };
-      } catch (err) {
-        for (const file of written.reverse()) {
-          try { fs.unlinkSync(file); } catch { /* pehle hi nahi */ }
-        }
-        if (err instanceof PhotoError || err instanceof MemoryError) return { ok: false, text: err.message };
-        this.log('error', `[PhotoMemory] save failed: ${err && err.code ? err.code : err && err.message}`);
-        return { ok: false, text: 'The photo memory could not be saved right now. Nothing was changed.' };
-      }
-    });
-  }
-
-  // ── Album ─────────────────────────────────────────────────────────────────
-
-  /** Sab tasveer wali yaadein, naye pehle. Jis note ki tasveer gayab ho wo `missing`. */
-  list(store) {
-    const notes = store.scan().filter((n) => n.rel.startsWith(`${FOLDER}/`) && n.image);
-    return notes.map((n) => {
-      let image = null;
-      try {
-        image = IMAGE_NAME.test(n.image) ? this._target(store, `${FOLDER}/${n.image}`) : null;
-      } catch { image = null; }
-      const exists = Boolean(image && fs.existsSync(image.abs));
-      return {
-        path: n.path,
-        rel: n.rel,
-        image: image ? image.rel : '',
-        title: n.name,
-        description: n.description,
-        updatedAt: n.mtimeMs,
-        createdAt: dateFromName(n.rel) || n.mtimeMs,
-        missing: !exists,
-      };
-    });
-  }
-
-  /** Album ki chhoti tasveer. */
-  thumbnail(store, rel, side) {
-    try {
-      const noteRel = this._checkRel(rel, '.md');
-      const { parsed } = this._readNote(store, noteRel);
-      const image = this._imageOf(store, noteRel, parsed);
-      if (!image) return { ok: false, text: 'This memory has no picture.' };
-      const stat = fs.statSync(image.target.abs);
-      const key = `${image.rel}|${side || 0}`;
-      const hit = this._thumbs.get(key);
-      if (hit && hit.mtimeMs === stat.mtimeMs) return { ok: true, dataUrl: hit.dataUrl };
-      const thumb = this.codec.thumbnail(fs.readFileSync(image.target.abs), side);
-      if (!thumb || !thumb.ok) return { ok: false, text: 'The picture could not be read.' };
-      if (this._thumbs.size > 400) this._thumbs.clear();
-      this._thumbs.set(key, { mtimeMs: stat.mtimeMs, dataUrl: thumb.dataUrl });
-      return { ok: true, dataUrl: thumb.dataUrl };
-    } catch (err) {
-      return { ok: false, text: err instanceof PhotoError ? err.message : 'The picture could not be read.' };
-    }
-  }
-
-  /** Bari tasveer + note (panel ka "kholo"). */
-  open(store, rel) {
-    try {
-      const noteRel = this._checkRel(rel, '.md');
-      const { raw, parsed } = this._readNote(store, noteRel);
-      const image = this._imageOf(store, noteRel, parsed);
-      let dataUrl = '';
-      if (image && fs.existsSync(image.target.abs)) {
-        const big = this.codec.thumbnail(fs.readFileSync(image.target.abs), 1600);
-        if (big && big.ok) dataUrl = big.dataUrl;
-      }
-      const { body } = splitNote(raw);
-      return { ok: true, path: `${VIRTUAL_ROOT}/${noteRel}`, title: parsed.name, description: parsed.description, body: body.replace(/^\n+/, ''), dataUrl, missing: !dataUrl };
-    } catch (err) {
-      return { ok: false, text: err instanceof PhotoError ? err.message : 'This photo memory could not be opened.' };
-    }
-  }
-
-  _readNote(store, noteRel) {
-    const target = this._target(store, noteRel);
+  // Reads one note: where it lives, its raw text, the parsed fields and its picture (or null).
+  _read(store, rel) {
+    const where = place(store, rel);
     let raw;
-    try { raw = fs.readFileSync(target.abs, 'utf8'); } catch { throw new PhotoError('This photo memory is gone.'); }
-    return { target, raw, parsed: parseNote(raw) };
+    try {
+      raw = fs.readFileSync(where.abs, 'utf8'); // a folder or a missing file both throw here
+    } catch {
+      throw new PhotoError(TEXT.gone);
+    }
+    const parsed = notes.parseNote(raw);
+    const named = String(parsed.fields.image || '').trim();
+    let pic = null;
+    if (IMAGE_NAME.test(named)) {
+      const picRel = path.posix.join(path.posix.dirname(rel), named);
+      pic = { rel: picRel, abs: place(store, picRel).abs };
+    }
+    return { where, raw, parsed, pic };
   }
 
-  /**
-   * Panel se kahani badli: frontmatter (naam, tasveer, qism) wohi, sirf ek-line
-   * description aur note ka matn. Description badli to fehrist ki line bhi nayi
-   * (wohi line AI ko har baat-cheet mein dikhti hai).
-   */
-  update(store, rel, { description, body }) {
-    return store._serial(() => {
+  _shrink(abs, side) {
+    const bytes = fs.readFileSync(abs);
+    return this.codec.thumbnail(bytes, side);
+  }
+
+  _freeBase(store, stem) {
+    for (let n = 1; n <= 999; n += 1) {
+      const name = n > 1 ? `${stem}-${n}` : stem;
+      const used = fs.existsSync(place(store, `${FOLDER}/${name}.md`).abs)
+        || fs.existsSync(place(store, `${FOLDER}/${name}.jpg`).abs);
+      if (!used) return name;
+    }
+    throw new PhotoError(TEXT.crowded);
+  }
+
+  _dropThumbs(pictureRel) {
+    const prefix = `${pictureRel}|`;
+    for (const key of Array.from(this._thumbs.keys())) {
+      if (key.startsWith(prefix)) this._thumbs.delete(key);
+    }
+  }
+
+  save(store, input) {
+    return store._serial(async () => {
+      const written = [];
+      const put = (rel, data) => {
+        const abs = place(store, rel).abs;
+        notes.writeAtomic(abs, data);
+        written.unshift(abs); // newest first, for the rollback below
+      };
       try {
-        const noteRel = this._checkRel(rel, '.md');
-        const { target, raw } = this._readNote(store, noteRel);
-        const { head, body: oldBody } = splitNote(raw);
-        if (!head) throw new PhotoError('This photo memory has no header and cannot be edited here.');
-        const nextDescription = description === undefined ? null : oneLine(description, 300);
-        const nextBody = body === undefined ? oldBody : `\n${clean(String(body).replace(/\r\n?/g, '\n'), 12_000).replace(/^\n+/, '')}\n`;
-        const nextHead = nextDescription ? setFrontmatterField(head, 'description', nextDescription) : head;
-        const text = official.stampNote(`${nextHead}${nextBody}`, { now: this.now() });
-        writeAtomic(target.abs, text);
-        if (nextDescription && nextDescription !== parseNote(raw).description) {
-          const title = (/^- What:\s*(.+)$/m.exec(nextBody) || [])[1] || parseNote(raw).name;
-          store.removePointers(noteRel);
-          store.appendIndexLines([indexLine(noteRel, { title, hook: hookFromDescription(nextDescription, title) })]);
+        return this._saveNow(store, input, put);
+      } catch (fault) {
+        for (const abs of written) {
+          try { fs.rmSync(abs, { force: true }); } catch { /* keep going */ }
         }
-        store.emit('changed', { op: 'update', path: target.virtual });
-        return { ok: true, text: 'Saved.' };
-      } catch (err) {
-        return { ok: false, text: err instanceof PhotoError ? err.message : 'It was not saved.' };
+        if (fault instanceof notes.MemoryError || fault instanceof PhotoError) return { ok: false, text: fault.message };
+        this.log('error', `[PhotoMemory] save failed: ${(fault && (fault.code || fault.message)) || 'error'}`);
+        return { ok: false, text: TEXT.saveFailed };
       }
     });
   }
 
-  /** Bhool jao: tasveer + note + fehrist ki line — teeno. */
-  forget(store, rel) {
-    return store._serial(() => {
-      try {
-        const noteRel = this._checkRel(rel, '.md');
-        const target = this._target(store, noteRel);
-        let image = null;
-        if (fs.existsSync(target.abs)) {
-          const { parsed } = this._readNote(store, noteRel);
-          image = this._imageOf(store, noteRel, parsed);
-        }
-        // Note gayab ho to bhi usi naam ki tasveer (save ke waqt dono ka ek naam).
-        const sameName = this._target(store, noteRel.replace(/\.md$/, '.jpg'));
-        for (const file of [image && image.target.abs, sameName.abs, target.abs]) {
-          if (!file) continue;
-          try { fs.unlinkSync(file); } catch (err) { if (err && err.code !== 'ENOENT') throw err; }
-        }
-        store.removePointers(noteRel);
-        for (const key of [...this._thumbs.keys()]) if (image && key.startsWith(`${image.rel}|`)) this._thumbs.delete(key);
-        store.emit('changed', { op: 'delete', path: target.virtual });
-        return { ok: true, text: 'Forgotten.' };
-      } catch (err) {
-        return { ok: false, text: err instanceof PhotoError ? err.message : 'It was not deleted.' };
-      }
-    });
+  _saveNow(store, input, put) {
+    const fields = tidyFields(input);
+    const encoded = this.codec.encode(input.image);
+    if (!encoded || !encoded.ok) throw encodeError(encoded);
+    const savedAt = this.now();
+    const base = this._freeBase(store, `${ymd(savedAt)}-${slugify(fields.title)}`);
+    const files = { note: `${FOLDER}/${base}.md`, jpeg: `${FOLDER}/${base}.jpg` };
+
+    fs.mkdirSync(place(store, FOLDER).abs, { recursive: true });
+    put(files.jpeg, encoded.jpeg);
+    put(files.note, official.stampNote(noteText(base, `${base}.jpg`, fields, savedAt), { now: savedAt }));
+    store.appendIndexLines([indexLine(files.note, fields)]);
+
+    const virtualNote = `${notes.VIRTUAL_ROOT}/${files.note}`;
+    store.emit('changed', { op: 'create', path: virtualNote });
+    this.log('info', `[PhotoMemory] saved ${files.note} (${encoded.width}×${encoded.height})`);
+    return {
+      ok: true,
+      title: fields.title,
+      path: virtualNote,
+      image: `${notes.VIRTUAL_ROOT}/${files.jpeg}`,
+      text: `Saved the photo memory "${fields.title}" (${virtualNote}).`,
+    };
+  }
+
+  list(store) {
+    const inAlbum = (entry) => Boolean(entry.image) && entry.rel.startsWith(`${FOLDER}/`);
+    return store.scan().filter(inAlbum).map((entry) => albumEntry(store, entry));
   }
 
   count(store) {
-    try { return this.list(store).length; } catch { return 0; }
+    try {
+      return this.list(store).length;
+    } catch {
+      return 0;
+    }
+  }
+
+  thumbnail(store, rel, side) {
+    let pic;
+    try {
+      ({ pic } = this._read(store, checkRel(rel)));
+      if (!pic) throw new PhotoError(TEXT.noPicture);
+    } catch (fault) {
+      return { ok: false, text: shown(fault, TEXT.badPicture) };
+    }
+    try {
+      const stamp = fs.statSync(pic.abs).mtimeMs;
+      const key = [pic.rel, side || 0].join('|');
+      const kept = this._thumbs.get(key);
+      if (kept && kept.mtime === stamp) return { ok: true, dataUrl: kept.dataUrl };
+      const small = this._shrink(pic.abs, side);
+      if (!small || !small.ok) return { ok: false, text: TEXT.badPicture };
+      if (this._thumbs.size >= THUMB_LIMIT) this._thumbs.clear();
+      this._thumbs.set(key, { dataUrl: small.dataUrl, mtime: stamp });
+      return { ok: true, dataUrl: small.dataUrl };
+    } catch {
+      return { ok: false, text: TEXT.badPicture };
+    }
+  }
+
+  open(store, rel) {
+    try {
+      const target = checkRel(rel);
+      const { raw, parsed, pic } = this._read(store, target);
+      let dataUrl = '';
+      if (pic && fs.existsSync(pic.abs)) {
+        const big = this._shrink(pic.abs, 1600);
+        if (big && big.ok) dataUrl = big.dataUrl;
+      }
+      const body = splitNote(raw).body.replace(/^\n+/, '');
+      return {
+        ok: true,
+        missing: dataUrl === '',
+        dataUrl,
+        body,
+        description: parsed.description,
+        title: parsed.name,
+        path: `${notes.VIRTUAL_ROOT}/${target}`,
+      };
+    } catch (fault) {
+      return { ok: false, text: shown(fault, TEXT.openFailed) };
+    }
+  }
+
+  // Runs work in the store's write queue; a PhotoError becomes its own text, others the fallback.
+  _queued(store, fallback, work) {
+    return store._serial(async () => {
+      try {
+        return await work();
+      } catch (fault) {
+        return { ok: false, text: shown(fault, fallback) };
+      }
+    });
+  }
+
+  update(store, rel, { description, body } = {}) {
+    return this._queued(store, TEXT.notSaved, async () => {
+      const target = checkRel(rel);
+      const { where, raw, parsed } = this._read(store, target);
+      const pieces = splitNote(raw);
+      if (pieces.head === '') throw new PhotoError(TEXT.headless);
+      const summary = description !== undefined ? oneLine(description, 300) : '';
+      const text = body !== undefined
+        ? `\n${clean(unixLines(body), 12000).replace(/^\n+/, '')}\n`
+        : pieces.body;
+      const head = summary ? setDescription(pieces.head, summary) : pieces.head;
+      notes.writeAtomic(where.abs, official.stampNote(head + text, { now: this.now() }));
+
+      if (summary && summary !== parsed.description) {
+        const whatRow = text.match(/^- What:[ \t]*(.+)$/m);
+        const title = (whatRow && whatRow[1].trim()) || parsed.name;
+        const hook = hookFromDescription(summary, title);
+        store.removePointers(target);
+        store.appendIndexLines([indexLine(target, { hook, title })]);
+      }
+      store.emit('changed', { op: 'update', path: where.virtual });
+      return { ok: true, text: 'Saved.' };
+    });
+  }
+
+  forget(store, rel) {
+    return this._queued(store, TEXT.notDeleted, async () => {
+      const target = checkRel(rel);
+      const where = place(store, target);
+      const pictures = [];
+      if (fs.existsSync(where.abs)) {
+        const own = this._read(store, target).pic;
+        if (own) pictures.push(own);
+      }
+      const twin = target.replace(/\.md$/, '.jpg');
+      pictures.push({ rel: twin, abs: place(store, twin).abs });
+      pictures.forEach((pic) => unlinkIfThere(pic.abs));
+      unlinkIfThere(where.abs);
+      store.removePointers(target);
+      pictures.forEach((pic) => this._dropThumbs(pic.rel));
+      store.emit('changed', { op: 'delete', path: where.virtual });
+      return { ok: true, text: 'Forgotten.' };
+    });
   }
 }
 
 module.exports = {
-  PhotoMemory,
-  PhotoError,
-  FOLDER,
-  IMAGE_NAME,
-  slugify,
-  indexLine,
-  hookFromDescription,
-  noteText,
-  describe,
   splitNote,
   dateFromName,
+  noteText,
+  hookFromDescription,
+  indexLine,
+  describe,
+  slugify,
+  IMAGE_NAME,
+  FOLDER,
+  PhotoError,
+  PhotoMemory,
 };

@@ -1,106 +1,131 @@
-const { ValidationError, objectArg, clip, localPathArg } = require('./validate');
-
-// Tasveer wali yaadash + "Jarvis aap ka chehra jaanta hai" — IPC darwaza
-// (services/visual-memory/service.js).
+'use strict';
+// Written from docs/cleanroom/ipc-misc.md (clean-room, 24 Dec 2026).
 //
-// Tasveerein: Memory panel ka album, aur dono voices ka `remember_photo` tool.
-// Chehra: webcam ki photo se sikhana / bhoolna sirf MAIN window se (player / browser
-// windows wohi preload baant-ti hain). Chehre ke numbers renderer se AATE hain (photo
-// se, pehchan ke liye), wapas kabhi nahi jate — jawab mein sirf naam aur score.
-// Face Lock (taala) se koi taalluq nahi.
-//
-// Koi handler throw nahi karta; har jawab ek object.
+// The photo album and the one face the assistant knows. Face numbers travel one way only, from the
+// page in; a reply never echoes them, and an error reply names a short code instead of a message
+// (a message might hold the numbers or a file path). Teaching, renaming and forgetting the face are
+// for the main window alone.
 
-const str = clip;
-/** 40 MB ki tasveer base64 mein ~54 MB. */
+const electron = require('electron');
+const V = require('./validate');
+
 const MAX_IMAGE_CHARS = 56 * 1024 * 1024;
+const PRINT_SIZE = 128;
 
-/**
- * The picture for `save`: clipboard, a local file, or base64 bytes. A file path must be an
- * absolute local path with safe syntax (no UNC / device path, no alternate data stream, no
- * "..", no reserved device name) — a UNC path would make Windows contact a remote server.
- * Too-large base64 is refused instead of silently dropped.
- */
+// The three things a page can be told about a bad request (fixed wording, see the spec).
+const SAY = Object.freeze({
+  path: 'That picture path is not usable. Use a picture file on this PC (not a network path).',
+  big: 'That picture is too large to keep (over 40 MB).',
+  other: 'That request was not valid.',
+});
+
+function side(v) {
+  const n = Number(v);
+  if (!(n > 0)) return undefined;
+  return n > 800 ? 800 : n;
+}
+
 function imageArg(raw) {
-  const src = raw && typeof raw === 'object' ? raw : {};
-  if (src.clipboard === true) return { clipboard: true };
-  if (typeof src.path === 'string' && src.path) return { path: localPathArg(src.path, { field: 'image.path', max: 1024 }) };
-  if (typeof src.data === 'string') {
-    if (src.data.length > MAX_IMAGE_CHARS) throw new ValidationError('too_large', 'image.data');
-    return { data: src.data };
+  if (!raw || typeof raw !== 'object') return {};
+  if (raw.clipboard === true) return { clipboard: true };
+  const { path: file, data } = raw;
+  if (typeof file === 'string' && file.length) return { path: V.localPathArg(file, { max: 1024, field: 'image.path' }) };
+  if (typeof data !== 'string') return {};
+  if (data.length > MAX_IMAGE_CHARS) throw new V.ValidationError('too_large', 'image.data');
+  return { data };
+}
+
+const printOk = (v) => Array.isArray(v) && v.length === PRINT_SIZE;
+const numbers = (v) => v.map(Number);
+
+function cleanTemplates(raw) {
+  return Array.isArray(raw) ? raw.slice(0, 12).filter(printOk).map(numbers) : [];
+}
+
+function cleanFrames(raw) {
+  if (!Array.isArray(raw)) return [];
+  const oneFrame = (frame) => (Array.isArray(frame) ? frame.slice(0, 4) : [])
+    .filter((f) => f && typeof f === 'object' && printOk(f.embedding))
+    .map((f) => ({ embedding: numbers(f.embedding), clear: f.clear === true }));
+  return raw.slice(0, 4).map(oneFrame);
+}
+
+const cut = (v, n) => V.clip(v, n);
+
+function whoIsIn(value) {
+  return Array.isArray(value) ? value.slice(0, 20).map((name) => cut(name, 80)) : cut(value, 800);
+}
+
+function firstMemory(value) {
+  if (value === null || typeof value !== 'object') return null;
+  const { title, story, feeling } = value;
+  return { title: cut(title, 120), story: cut(story, 1200), feeling: cut(feeling, 80) };
+}
+
+function badInputText(err) {
+  if (err.field === 'image.path') return SAY.path;
+  return err.code === 'too_large' ? SAY.big : SAY.other;
+}
+
+function errorCode(err) {
+  const code = err == null ? undefined : err.code;
+  return code === undefined || code === null ? 'error' : String(code).slice(0, 60) || 'error';
+}
+
+function registerVisualMemoryHandlers({ getVisualMemoryService, getMainWindow } = {}) {
+  const album = () => (typeof getVisualMemoryService === 'function' ? getVisualMemoryService() : null);
+
+  function isMainWindow(event) {
+    const main = typeof getMainWindow === 'function' ? getMainWindow() : null;
+    return Boolean(main) && !main.isDestroyed() && Boolean(event) && event.sender === main.webContents;
   }
-  return {};
-}
 
-/** Thumbnail / photo side in pixels: 1..800, otherwise the service default. */
-const sideArg = (value) => (Number(value) > 0 ? Math.min(800, Number(value)) : undefined);
-
-/** Chehre ke numbers: [[128]] — shakal yahin pakki, baqi jaanch faces.js mein. */
-function vectors(raw, max) {
-  if (!Array.isArray(raw)) return [];
-  return raw.slice(0, max).filter((v) => Array.isArray(v) && v.length === 128).map((v) => v.map(Number));
-}
-
-function frames(raw) {
-  if (!Array.isArray(raw)) return [];
-  return raw.slice(0, 4).map((frame) => (Array.isArray(frame) ? frame : []).slice(0, 4)
-    .filter((face) => face && Array.isArray(face.embedding) && face.embedding.length === 128)
-    .map((face) => ({ embedding: face.embedding.map(Number), clear: face.clear === true })));
-}
-
-function registerVisualMemoryHandlers({ getVisualMemoryService, getMainWindow }) {
-  const { ipcMain } = require('electron');
-
-  const call = (fn, { mainOnly = false } = {}) => async (event, payload) => {
-    const svc = typeof getVisualMemoryService === 'function' ? getVisualMemoryService() : null;
-    if (!svc) return { ok: false, reason: 'not_initialised' };
-    if (mainOnly) {
-      const win = typeof getMainWindow === 'function' ? getMainWindow() : null;
-      if (!win || win.isDestroyed() || event.sender !== win.webContents) return { ok: false, reason: 'forbidden' };
-    }
-    try {
-      return await fn(svc, objectArg(payload, { depth: 4 }));
-    } catch (err) {
-      if (err instanceof ValidationError) {
-        const text = err.field === 'image.path'
-          ? 'That picture path is not usable. Use a picture file on this PC (not a network path).'
-          : err.code === 'too_large' ? 'That picture is too large to keep (over 40 MB).' : 'That request was not valid.';
-        return { ok: false, reason: 'bad_input', text };
+  function route(run, onlyMain) {
+    return async (event, raw) => {
+      const svc = album();
+      if (!svc) return { ok: false, reason: 'not_initialised' };
+      if (onlyMain && !isMainWindow(event)) return { ok: false, reason: 'forbidden' };
+      try {
+        return await run(svc, V.objectArg(raw, { depth: 4 }));
+      } catch (err) {
+        return err instanceof V.ValidationError
+          ? { ok: false, reason: 'bad_input', text: badInputText(err) }
+          : { ok: false, reason: 'error', text: errorCode(err) };
       }
-      // Matn mein kabhi numbers nahi — sirf ghalti ka naam.
-      return { ok: false, reason: 'error', text: String(err && err.code ? err.code : 'error').slice(0, 60) };
-    }
-  };
+    };
+  }
 
-  // ── Tasveer wali yaadein ──────────────────────────────────────────────────
-  ipcMain.handle('visual-memory:photos', call((svc) => svc.listPhotos()));
-  ipcMain.handle('visual-memory:thumb', call((svc, p) => svc.thumbnail(str(p.path, 512), sideArg(p.side))));
-  ipcMain.handle('visual-memory:open', call((svc, p) => svc.openPhoto(str(p.path, 512))));
-  ipcMain.handle('visual-memory:save', call((svc, p) => svc.savePhoto({
-    image: imageArg(p.image),
-    title: str(p.title, 200),
-    story: str(p.story, 8000),
-    people: Array.isArray(p.people) ? p.people.slice(0, 20).map((x) => str(x, 80)) : str(p.people, 800),
-    feeling: str(p.feeling, 200),
-    source: str(p.source, 20),
-  })));
-  ipcMain.handle('visual-memory:forget', call((svc, p) => svc.forgetPhoto(str(p.path, 512))));
+  const open = (run) => route(run, false);
+  const mainOnly = (run) => route(run, true);
+  const handle = (channel, fn) => electron.ipcMain.handle(channel, fn);
 
-  // ── Chehra ────────────────────────────────────────────────────────────────
-  ipcMain.handle('visual-memory:face-status', call((svc) => svc.faceStatus()));
-  ipcMain.handle('visual-memory:face-identify', call((svc, p) => svc.identify(frames(p.frames))));
-  ipcMain.handle('visual-memory:face-photo', call((svc, p) => svc.facePhoto(sideArg(p.side))));
-  ipcMain.handle('visual-memory:face-enroll', call((svc, p) => svc.enrollFace({
-    templates: vectors(p.templates, 12),
-    name: str(p.name, 80),
-    photo: typeof p.photo === 'string' && p.photo.length <= MAX_IMAGE_CHARS ? p.photo : null,
-    // Onboarding ki Day 1 tasveer: album wali yaad ka apna title / kahani (ikhtiyari).
-    memory: p.memory && typeof p.memory === 'object'
-      ? { title: str(p.memory.title, 120), story: str(p.memory.story, 1200), feeling: str(p.memory.feeling, 80) }
-      : null,
-  }), { mainOnly: true }));
-  ipcMain.handle('visual-memory:face-rename', call((svc, p) => svc.renameFace(str(p.name, 80)), { mainOnly: true }));
-  ipcMain.handle('visual-memory:face-forget', call((svc) => svc.forgetFace(), { mainOnly: true }));
+  handle('visual-memory:photos', open((svc) => svc.listPhotos()));
+  handle('visual-memory:thumb', open((svc, q) => svc.thumbnail(cut(q.path, 512), side(q.side))));
+  handle('visual-memory:open', open((svc, q) => svc.openPhoto(cut(q.path, 512))));
+  handle('visual-memory:save', open((svc, q) => {
+    const photo = { image: imageArg(q.image) };
+    photo.title = cut(q.title, 200);
+    photo.story = cut(q.story, 8000);
+    photo.people = whoIsIn(q.people);
+    photo.feeling = cut(q.feeling, 200);
+    photo.source = cut(q.source, 20);
+    return svc.savePhoto(photo);
+  }));
+  handle('visual-memory:forget', open((svc, q) => svc.forgetPhoto(cut(q.path, 512))));
+  handle('visual-memory:face-status', open((svc) => svc.faceStatus()));
+  handle('visual-memory:face-identify', open((svc, q) => svc.identify(cleanFrames(q.frames))));
+  handle('visual-memory:face-photo', open((svc, q) => svc.facePhoto(side(q.side))));
+  handle('visual-memory:face-enroll', mainOnly((svc, q) => {
+    const fitsPhoto = typeof q.photo === 'string' && q.photo.length <= MAX_IMAGE_CHARS;
+    return svc.enrollFace({
+      templates: cleanTemplates(q.templates),
+      name: cut(q.name, 80),
+      photo: fitsPhoto ? q.photo : null,
+      memory: firstMemory(q.memory),
+    });
+  }));
+  handle('visual-memory:face-rename', mainOnly((svc, q) => svc.renameFace(cut(q.name, 80))));
+  handle('visual-memory:face-forget', mainOnly((svc) => svc.forgetFace()));
 }
 
 module.exports = { registerVisualMemoryHandlers, imageArg, MAX_IMAGE_CHARS };

@@ -1,113 +1,97 @@
-// Push-to-talk ka ishara: shortcut DABA KE RAKHA (hold), ek dafa DABAYA (tap), ya CHHORA (release).
+'use strict';
+// Written from docs/cleanroom/services-a.md (clean-room, 24 Dec 2026).
 //
-// Hum keyboard ko lagataar nahi dekhte (GetAsyncKeyState / hook = antivirus ki nazar
-// mein keylogger). Sirf Windows ka sarkari hotkey (RegisterHotKey, MOD_NOREPEAT ke
-// BAGHAIR) — Microsoft ke docs: "MOD_NOREPEAT na ho to keyboard ka auto-repeat kai
-// hotkey notifications deta hai". Yani key dabi rahe to Windows har ~33 ms ek
-// WM_HOTKEY bhejta hai (pehli dafa `delay` ke baad, 250–1000 ms — user ki Windows
-// setting). Isi se pata chalta hai:
-//
-//   pehla WM_HOTKEY            → 'press'   (mic foran khulta hai)
-//   `delay` ke baad dobara aaye → 'hold'    (daba ke rakha hai)
-//   phir aana band ho jaye      → 'release' (chhor diya → jawab)
-//   dobara aaya hi nahi         → 'tap'     (ek dafa dabaya → haath-free sunna)
-//
-// Naap (delay / interval) helper Windows se parh kar deta hai (SystemParametersInfo).
-// Ye file sirf hisaab hai — koi Electron nahi — taake test seedha chal sake.
+// Reads press, hold, tap and release out of a plain stream of hotkey notifications (no Electron).
+// Nothing watches the keyboard itself; antivirus would call that a keylogger. A system hotkey
+// registered without MOD_NOREPEAT fires once when the key goes down, then auto-repeats after the
+// keyboard delay (250 to 1000 ms) roughly every 33 ms. Hence: the first notice is a press, a repeat
+// turns it into a hold, silence after repeats is a release, and no repeat at all is a tap.
+// Helpers that can see the key come up (the Linux portal) call keyUp() for an exact end.
 
 const { EventEmitter } = require('events');
 
-/** Pehla repeat itni der (delay ke upar) na aaye to 'tap'. Windows kabhi zara der karta hai. */
 const FIRST_REPEAT_MARGIN_MS = 220;
-/** Repeat band hone ke baad chhorna maanne ki hadd (interval ka ~2.5 guna, is hadd ke andar). */
-const RELEASE_MIN_MS = 120;
-const RELEASE_MAX_MS = 600;
 
 class PttGesture extends EventEmitter {
-  /**
-   * @param {{ setTimer?: typeof setTimeout, clearTimer?: typeof clearTimeout }} [opts] test ke liye ghari.
-   */
   constructor({ setTimer = setTimeout, clearTimer = clearTimeout } = {}) {
     super();
-    this.setTimer = setTimer;
-    this.clearTimer = clearTimer;
+    this._arm = setTimer;
+    this._disarm = clearTimer;
+    this._waitRepeat = null; // fires when no repeat came: a tap
+    this._waitSilence = null; // fires when repeats stopped: a release
     this.delayMs = 500;
     this.intervalMs = 33;
-    this.state = 'idle'; // idle | pressed | held
-    this.firstTimer = null;
-    this.releaseTimer = null;
+    this.state = 'idle';
   }
 
-  /** Windows ki keyboard setting (helper ka "ready" paigham). */
   setTiming(delayMs, intervalMs) {
     const delay = Number(delayMs);
-    const interval = Number(intervalMs);
-    if (Number.isFinite(delay) && delay >= 100 && delay <= 2000) this.delayMs = delay;
-    if (Number.isFinite(interval) && interval >= 10 && interval <= 500) this.intervalMs = interval;
+    const every = Number(intervalMs);
+    if (delay >= 100 && delay <= 2000) this.delayMs = delay;
+    if (every >= 10 && every <= 500) this.intervalMs = every;
   }
 
+  // Two and a half repeat periods plus a little slack, kept within 120..600 ms.
   get releaseGapMs() {
-    return Math.max(RELEASE_MIN_MS, Math.min(RELEASE_MAX_MS, Math.round(this.intervalMs * 2.5 + 60)));
+    const raw = Math.round(2.5 * this.intervalMs + 60);
+    return raw < 120 ? 120 : raw > 600 ? 600 : raw;
   }
 
-  /** Ek WM_HOTKEY aaya. */
+  _cancel(which) {
+    const handle = this[which];
+    if (handle != null) this._disarm(handle);
+    this[which] = null;
+  }
+
+  _quiet() {
+    this._cancel('_waitRepeat');
+    this._cancel('_waitSilence');
+  }
+
+  // Move to a state and tell listeners, in that order (they may read .state).
+  _go(next, event) {
+    this.state = next;
+    if (event) this.emit(event);
+  }
+
   hotkey() {
-    if (this.state === 'idle') {
-      this.state = 'pressed';
-      this.emit('press');
-      this._clear();
-      this.firstTimer = this.setTimer(() => this._onNoRepeat(), this.delayMs + FIRST_REPEAT_MARGIN_MS);
-      return;
+    switch (this.state) {
+      case 'idle':
+        this._go('pressed', 'press');
+        this._quiet();
+        this._waitRepeat = this._arm(() => {
+          this._waitRepeat = null;
+          if (this.state === 'pressed') this._go('idle', 'tap');
+        }, this.delayMs + FIRST_REPEAT_MARGIN_MS);
+        return;
+      case 'pressed':
+        this._cancel('_waitRepeat');
+        this._go('held', 'hold');
+        break;
+      default:
+        break;
     }
-    if (this.state === 'pressed') {
-      this.state = 'held';
-      if (this.firstTimer) { this.clearTimer(this.firstTimer); this.firstTimer = null; }
-      this.emit('hold');
-    }
-    this._armRelease();
-  }
-
-  /**
-   * A real key-up (plan S8). Only helpers that know it send it (the Linux portal's `Deactivated`);
-   * on Windows the release is still read from the repeats stopping.
-   */
-  keyUp() {
-    const was = this.state;
-    if (was === 'idle') return;
-    this._clear();
-    this.state = 'idle';
-    this.emit(was === 'held' ? 'release' : 'tap');
-  }
-
-  /** Sab bhool jao (helper band hua, shortcut badla, taala laga). Dabi hui key = chhori hui. */
-  reset() {
-    const was = this.state;
-    this._clear();
-    this.state = 'idle';
-    if (was === 'held' || was === 'pressed') this.emit('release');
-  }
-
-  _onNoRepeat() {
-    this.firstTimer = null;
-    if (this.state !== 'pressed') return;
-    this.state = 'idle';
-    this.emit('tap');
-  }
-
-  _armRelease() {
-    if (this.releaseTimer) this.clearTimer(this.releaseTimer);
-    this.releaseTimer = this.setTimer(() => {
-      this.releaseTimer = null;
-      if (this.state !== 'held') return;
-      this.state = 'idle';
-      this.emit('release');
+    // Every repeat while held pushes the release further out.
+    this._cancel('_waitSilence');
+    this._waitSilence = this._arm(() => {
+      this._waitSilence = null;
+      if (this.state === 'held') this._go('idle', 'release');
     }, this.releaseGapMs);
   }
 
-  _clear() {
-    if (this.firstTimer) { this.clearTimer(this.firstTimer); this.firstTimer = null; }
-    if (this.releaseTimer) { this.clearTimer(this.releaseTimer); this.releaseTimer = null; }
+  keyUp() {
+    const was = this.state;
+    if (was === 'idle') return;
+    this._quiet();
+    this._go('idle', was === 'held' ? 'release' : 'tap');
+  }
+
+  reset() {
+    const was = this.state;
+    this._quiet();
+    // A key that is down when everything is reset counts as let go.
+    this._go('idle', was === 'idle' ? null : 'release');
   }
 }
 
-module.exports = { PttGesture, FIRST_REPEAT_MARGIN_MS };
+module.exports = { FIRST_REPEAT_MARGIN_MS, PttGesture };

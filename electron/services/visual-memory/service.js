@@ -1,262 +1,293 @@
-// Tasveer wali yaadash ki service — main process ka EK darwaza (visual-memory-handlers.js).
-//
-//   Tasveerein  → usi yaadash ke folder mein (photos.js), FileMemoryService ke
-//                 zariye: wohi account, wohi raaste ki hifazat, wohi atomic likhai.
-//   Chehre      → yaadash se BAHAR (faces.js): numbers saadi JSON + jis photo se
-//                 seekha (panel mein dikhti hai). Face Lock se koi taalluq nahi.
-//   Tasveer ka zariya: camera / panel (renderer bytes bhejta hai), chat ki tasveer
-//                 (renderer bytes ya PC par file ka raasta), clipboard (yahin parha jata hai).
-//
-// Electron (`nativeImage`, `clipboard`) bahar se aata hai — `node --test` mein naqli.
-
 'use strict';
+// Written from docs/cleanroom/stores.md (clean-room, 24 Dec 2026).
+//
+// One main-process entry point for two features: the photo album and face recognition of the
+// owner. Album pictures are written through the notes service, so they follow the same account,
+// path rules and atomic writes as every note. Face numbers live apart, in the Faces folder.
+// Accepted picture sources: raw bytes or base64 from the renderer, a file on this PC, the clipboard.
 
-const fs = require('fs');
 const path = require('path');
-const { PhotoMemory, dateFromName } = require('./photos');
-const { FaceStore } = require('./faces');
+const fs = require('fs');
 const codec = require('./photo-codec');
+const album = require('./photos');
+const faceFile = require('./faces');
 
-const PICTURE_FILE = /\.(jpe?g|png|webp|gif|bmp)$/i;
-/** Chehre ki photo: panel ke liye kaafi, bari nahi. */
-const FACE_PHOTO_SIDE = 1024;
+const PICTURE_TYPES = /\.(?:bmp|gif|webp|png|jpe?g)$/i;
+const SAY = {
+  noMemory: 'Memory is not available.',
+  signIn: 'Memory is not available until they sign in to Jarvis.',
+  tooLarge: 'That picture is too large to keep (over 40 MB).',
+  noData: 'There was no picture to save.',
+  emptyClipboard: 'There is no picture on the clipboard. Copy a picture first.',
+  badPath: 'That picture path is not usable.',
+  wrongType: 'That file is not a picture Jarvis can keep (JPG or PNG).',
+  forbidden: 'That file cannot be used.',
+  notFound: 'That picture was not found on this PC.',
+  notFile: 'That is not a picture file.',
+  cannotOpen: 'That picture could not be opened.',
+  noFacePhoto: 'No face photo.',
+  badFacePhoto: 'The face photo could not be read.',
+};
 
-/** Is din ki aadhi raat (ms) — photos.js ke `dateFromName` jaisa. */
-function startOfDay(ms) {
-  const d = new Date(ms);
-  return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
-}
-
-/** base64 ya data: URL → Buffer. Kuch aur = null. */
+// Buffer stays as it is; a base64 string (optionally a data: URL) becomes its bytes; else null.
 function bytesFrom(data) {
   if (Buffer.isBuffer(data)) return data;
-  if (typeof data !== 'string' || !data) return null;
+  if (typeof data !== 'string') return null;
   const comma = data.startsWith('data:') ? data.indexOf(',') : -1;
-  const b64 = comma >= 0 ? data.slice(comma + 1) : data;
-  if (!/^[A-Za-z0-9+/=\s]+$/.test(b64.slice(0, 200))) return null;
-  try {
-    const buf = Buffer.from(b64, 'base64');
-    return buf.length ? buf : null;
-  } catch {
-    return null;
-  }
+  const payload = comma >= 0 ? data.slice(comma + 1) : data;
+  if (/[^A-Za-z0-9+/=\s]/.test(payload.slice(0, 200))) return null;
+  const decoded = Buffer.from(payload, 'base64');
+  return decoded.length > 0 ? decoded : null;
 }
 
+// A refusal carries a sentence for the user; anything else is a real fault.
+class Refusal extends Error {}
+const refuse = (sentence) => { throw new Refusal(sentence); };
+
+function insideFolder(file, folder) {
+  const a = path.resolve(file).toLowerCase();
+  const b = path.resolve(folder).toLowerCase();
+  if (a === b) return true;
+  return a.startsWith(b.endsWith(path.sep) ? b : b + path.sep);
+}
+
+const trimmed = (v) => (typeof v === 'string' ? v.trim() : '');
+
 class VisualMemoryService {
-  /**
-   * @param {{
-   *   fileMemory: import('../file-memory/service').FileMemoryService,
-   *   facesRoot: string,
-   *   ownerProvider: () => string,
-   *   nativeImage: any,
-   *   clipboard?: { readImage: () => any },
-   *   now?: () => number,
-   *   log?: (level: string, msg: string) => void,
-   * }} opts
-   */
-  constructor(opts) {
-    this.fileMemory = opts.fileMemory;
-    this.nativeImage = opts.nativeImage;
-    this.clipboard = opts.clipboard || null;
-    this.log = opts.log || (() => {});
-    this.photos = new PhotoMemory({
-      codec: {
-        encode: (buf) => codec.encodeMemoryPhoto(buf, { nativeImage: this.nativeImage }),
-        thumbnail: (buf, side) => codec.thumbnailDataUrl(buf, { nativeImage: this.nativeImage, ...(side ? { side } : {}) }),
-      },
-      now: opts.now,
-      log: this.log,
+  constructor(options = {}) {
+    const { log, now = Date.now, clipboard = null, nativeImage, ownerProvider, facesRoot, fileMemory } = options;
+    // main.js swaps this for a getter (People switch), so it is read again on every call.
+    this.fileMemory = fileMemory;
+    this._log = log instanceof Function ? log : function quiet() {};
+    this._facesRoot = facesRoot;
+    this._clipboard = clipboard;
+    this._nativeImage = nativeImage;
+    this.faces = new faceFile.FaceStore({ log: this._log, now, ownerProvider, rootDir: facesRoot });
+    const shrink = (buf, side) => codec.thumbnailDataUrl(buf, side ? { side, nativeImage } : { nativeImage });
+    this.photos = new album.PhotoMemory({
+      log: this._log,
+      now,
+      codec: { thumbnail: shrink, encode: (buf) => codec.encodeMemoryPhoto(buf, { nativeImage }) },
     });
-    this.faces = new FaceStore({ rootDir: opts.facesRoot, ownerProvider: opts.ownerProvider, now: opts.now, log: this.log });
   }
 
-  _store() {
-    const svc = this.fileMemory;
-    return svc && typeof svc.current === 'function' ? svc.current() : null;
+  _notes() {
+    const service = this.fileMemory;
+    return service && service.enabled !== false ? service : null;
   }
 
-  async _readyStore() {
-    const svc = this.fileMemory;
-    if (!svc || !svc.enabled) return null;
-    try { await svc.whenReady(); } catch { /* muntaqli ka intezar zaroori nahi */ }
-    return this._store();
+  // The current account's notes store, or null; never waits.
+  _liveNotes() {
+    const service = this._notes();
+    if (!service) return null;
+    try {
+      return service.current() || null;
+    } catch {
+      return null;
+    }
   }
 
-  // ── Halat ─────────────────────────────────────────────────────────────────
+  // Same, but first lets an import of older memories finish (or time out).
+  async _settledNotes() {
+    const service = this._notes();
+    if (!service) return null;
+    await Promise.resolve().then(() => service.whenReady()).catch(() => {});
+    return this._liveNotes();
+  }
+
+  // Runs one album call against the current store, or answers that memory is not there.
+  _onNotes(call) {
+    const live = this._liveNotes();
+    return live ? call(live) : { ok: false, text: SAY.noMemory };
+  }
 
   status() {
-    const store = this._store();
-    const faces = this.faces.peekStatus(); // sync probe: what is already open, no decrypt
-    return {
-      ok: Boolean(store),
-      reason: store ? undefined : (this.fileMemory && this.fileMemory.enabled === false ? 'disabled' : 'signed_out'),
-      photos: store ? this.photos.count(store) : 0,
-      face: faces.self ? { known: true, name: faces.self.name, photo: faces.self.photo, since: faces.self.createdAt } : { known: false },
-    };
+    const live = this._liveNotes();
+    let count = 0;
+    try {
+      if (live) count = this.photos.count(live);
+    } catch { count = 0; }
+    let face = { known: false };
+    try {
+      const me = this.faces.peekStatus().self;
+      if (me) face = { known: true, name: me.name, photo: me.photo, since: me.createdAt };
+    } catch { /* unknown face */ }
+    let reason;
+    if (!live) {
+      const service = this.fileMemory;
+      reason = service && service.enabled === false ? 'disabled' : 'signed_out';
+    }
+    return { ok: live !== null, reason, photos: count, face };
   }
 
-  // ── Tasveer ka zariya ─────────────────────────────────────────────────────
+  // ---- picture sources ---------------------------------------------------------------------
 
-  /**
-   * @param {{ data?: string, path?: string, clipboard?: boolean }} image
-   * @returns {{ ok: true, bytes: Buffer } | { ok: false, text: string }}
-   */
-  async _picture(image) {
-    const src = image && typeof image === 'object' ? image : {};
-    if (src.clipboard === true) {
-      let img = null;
-      try { img = this.clipboard ? await this.clipboard.readImage() : null; } catch { img = null; }
-      if (!img || img.isEmpty()) return { ok: false, text: 'There is no picture on the clipboard. Copy a picture first.' };
-      return { ok: true, bytes: img.toPNG() };
+  async _fromClipboard() {
+    let img = null;
+    if (this._clipboard) {
+      try { img = await this._clipboard.readImage(); } catch { img = null; }
     }
-    if (typeof src.path === 'string' && src.path.trim()) {
-      const file = src.path.trim();
-      if (!path.isAbsolute(file) || file.includes('\0')) return { ok: false, text: 'That picture path is not usable.' };
-      if (!PICTURE_FILE.test(file)) return { ok: false, text: 'That file is not a picture Jarvis can keep (JPG or PNG).' };
-      // Chehron ki file (aur us ka folder) kabhi tasveer ka zariya nahi.
-      const facesRoot = path.resolve(this.faces.rootDir).toLowerCase();
-      if (path.resolve(file).toLowerCase().startsWith(facesRoot)) return { ok: false, text: 'That file cannot be used.' };
-      let stat;
-      try { stat = fs.statSync(file); } catch { return { ok: false, text: 'That picture was not found on this PC.' }; }
-      if (!stat.isFile()) return { ok: false, text: 'That is not a picture file.' };
-      if (stat.size > codec.MAX_INPUT_BYTES) return { ok: false, text: 'That picture is too large to keep (over 40 MB).' };
-      try { return { ok: true, bytes: fs.readFileSync(file) }; } catch { return { ok: false, text: 'That picture could not be opened.' }; }
-    }
-    const bytes = bytesFrom(src.data);
-    if (!bytes) return { ok: false, text: 'There was no picture to save.' };
-    if (bytes.length > codec.MAX_INPUT_BYTES) return { ok: false, text: 'That picture is too large to keep (over 40 MB).' };
-    return { ok: true, bytes };
+    if (!img || img.isEmpty()) refuse(SAY.emptyClipboard);
+    return img.toPNG();
   }
 
-  // ── Tasveer wali yaadein ──────────────────────────────────────────────────
+  _fromFile(file) {
+    if (file.includes('\0') || !path.isAbsolute(file)) refuse(SAY.badPath);
+    if (!PICTURE_TYPES.test(file)) refuse(SAY.wrongType);
+    if (this._facesRoot && insideFolder(file, this._facesRoot)) refuse(SAY.forbidden);
+    let info = null;
+    try { info = fs.statSync(file); } catch { refuse(SAY.notFound); }
+    if (!info.isFile()) refuse(SAY.notFile);
+    if (info.size > codec.MAX_INPUT_BYTES) refuse(SAY.tooLarge);
+    try {
+      return fs.readFileSync(file);
+    } catch {
+      return refuse(SAY.cannotOpen);
+    }
+  }
 
-  async savePhoto({ image, title, story, people, feeling, source } = {}) {
-    const store = await this._readyStore();
-    if (!store) return { ok: false, text: 'Memory is not available until they sign in to Jarvis.' };
-    const picture = await this._picture(image);
-    if (!picture.ok) return picture;
-    return this.photos.save(store, { image: picture.bytes, title, story, people, feeling, source });
+  _fromData(data) {
+    const raw = bytesFrom(data);
+    if (!raw) refuse(SAY.noData);
+    if (raw.length > codec.MAX_INPUT_BYTES) refuse(SAY.tooLarge);
+    return raw;
+  }
+
+  _source(image) {
+    const from = image !== null && typeof image === 'object' ? image : {};
+    if (from.clipboard === true) return this._fromClipboard();
+    const file = trimmed(from.path);
+    return file ? this._fromFile(file) : this._fromData(from.data);
+  }
+
+  // ---- album -------------------------------------------------------------------------------
+
+  async savePhoto(input = {}) {
+    const { source, feeling, people, story, title, image } = input || {};
+    const target = await this._settledNotes();
+    if (!target) return { ok: false, text: SAY.signIn };
+    let picture;
+    try {
+      picture = await this._source(image);
+    } catch (fault) {
+      if (!(fault instanceof Refusal)) throw fault;
+      return { ok: false, text: fault.message };
+    }
+    const fields = { source, feeling, people, story, title };
+    return this.photos.save(target, Object.assign({ image: picture }, fields));
   }
 
   listPhotos() {
-    const store = this._store();
-    if (!store) return { ok: false, reason: 'signed_out', photos: [] };
+    const where = this._liveNotes();
     try {
-      return { ok: true, photos: this.photos.list(store) };
-    } catch (err) {
-      this.log('warn', `[PhotoMemory] list failed: ${err && err.message}`);
+      if (where) return { ok: true, photos: this.photos.list(where) };
+    } catch (fault) {
+      this._log('warn', `[PhotoMemory] list failed: ${fault && fault.message}`);
       return { ok: false, reason: 'error', photos: [] };
     }
+    return { ok: false, reason: 'signed_out', photos: [] };
   }
 
   thumbnail(rel, side) {
-    const store = this._store();
-    return store ? this.photos.thumbnail(store, rel, side) : { ok: false, text: 'Memory is not available.' };
+    return this._onNotes((live) => this.photos.thumbnail(live, rel, side));
   }
 
   openPhoto(rel) {
-    const store = this._store();
-    return store ? this.photos.open(store, rel) : { ok: false, text: 'Memory is not available.' };
+    return this._onNotes((live) => this.photos.open(live, rel));
   }
 
-  async updatePhoto(rel, patch) {
-    const store = this._store();
-    return store ? this.photos.update(store, rel, patch || {}) : { ok: false, text: 'Memory is not available.' };
+  async updatePhoto(rel, patch = {}) {
+    return this._onNotes((live) => this.photos.update(live, rel, patch || {}));
   }
 
   async forgetPhoto(rel) {
-    const store = this._store();
-    return store ? this.photos.forget(store, rel) : { ok: false, text: 'Memory is not available.' };
+    return this._onNotes((live) => this.photos.forget(live, rel));
   }
 
-  // ── Chehra ────────────────────────────────────────────────────────────────
+  // ---- face --------------------------------------------------------------------------------
 
   async faceStatus() {
-    const s = await this.faces.status();
-    return { ok: s.ok, reason: s.reason, self: s.self };
+    const { ok, reason, self } = await this.faces.status();
+    return { ok, reason, self };
   }
 
-  /**
-   * Webcam ki photo se chehra sikhao: numbers (renderer ne usi photo se banaye) +
-   * photo (seedhi, 1024 px, JPEG — chehre ke card mein dikhti hai, Faces folder mein).
-   *
-   * Saath wohi photo album mein bhi ek tasveer wali yaad ban jati hai (23 Nov
-   * 2026: "hamari photo bhi memory ka hissa hai") — AI use sirf zaroorat par kholta
-   * hai, jaise baqi tasveerein. Ek din mein ek: usi din dobara photo = purani ki jagah
-   * nayi; alag din = nayi tasveer, purani rehti hai (waqt ke saath badlaav yaad rahe).
-   * Pehchan ke numbers phir bhi sirf Faces folder mein.
-   */
-  async enrollFace({ templates, name, photo, memory = null }) {
-    let jpeg = null;
-    const bytes = bytesFrom(photo);
-    if (bytes) {
-      const encoded = codec.encodeMemoryPhoto(bytes, { nativeImage: this.nativeImage, maxSide: FACE_PHOTO_SIDE });
-      if (!encoded.ok) return { ok: false, reason: 'bad_photo' };
-      jpeg = encoded.jpeg;
+  async enrollFace(input = {}) {
+    const { memory = null, photo, name, templates } = input || {};
+    const original = bytesFrom(photo);
+    let stored = null;
+    if (original) {
+      const resized = codec.encodeMemoryPhoto(original, { maxSide: 1024, nativeImage: this._nativeImage });
+      if (!resized.ok) return { ok: false, reason: 'bad_photo' };
+      stored = resized.jpeg;
     }
-    const previous = await this.faces.memoryOf('self');
-    const res = await this.faces.enroll({ templates, name, photo: jpeg });
-    if (!res.ok || !bytes) return res;
-    const album = await this._faceToAlbum(bytes, String(res.status?.self?.name || name || ''), previous, memory);
-    if (album) await this.faces.setMemory('self', album);
-    return { ...res, album: Boolean(album), status: await this.faces.status() };
-  }
+    const earlier = await this.faces.memoryOf('self');
+    const result = await this.faces.enroll({ photo: stored, name, templates });
+    if (!original || !result.ok) return result;
 
-  /**
-   * Chehre ki photo album mein (tasveer wali yaad). Lautata hai: note ka rel ('' = nahi bani).
-   * `memory` (onboarding ki Day 1 tasveer, 24 Nov 2026): apna title / kahani / jazba —
-   * "The day we met". Khali khane aam matn par.
-   */
-  async _faceToAlbum(bytes, name, previous, memory = null) {
-    const store = await this._readyStore();
-    if (!store) return '';
+    let entry = '';
     try {
-      // Aaj hi ki purani chehre wali photo ho to us ki jagah (ek din, ek photo).
-      if (previous && dateFromName(previous) === startOfDay(this.photos.now())) {
-        await this.photos.forget(store, previous);
-      }
-      const own = memory && typeof memory === 'object' ? memory : {};
-      const title = typeof own.title === 'string' && own.title.trim() ? own.title.trim() : '';
-      const story = typeof own.story === 'string' && own.story.trim() ? own.story.trim() : '';
-      const feeling = typeof own.feeling === 'string' && own.feeling.trim() ? own.feeling.trim() : '';
-      const res = await this.photos.save(store, {
-        image: bytes,
-        title: title || (name ? `${name}'s face` : 'My face'),
-        story: story || `${name ? `${name}'s` : 'Their'} own face, taken with the webcam so Jarvis knows how ${name || 'they'} look${name ? 's' : ''}.`,
-        people: title && name ? [name] : [],
-        ...(feeling ? { feeling } : {}),
-        source: 'camera',
-      });
-      return res.ok && res.path ? res.path.replace(/^\/memories\//, '') : '';
-    } catch (err) {
-      this.log('warn', `[Faces] the photo was not added to the album: ${err && err.code ? err.code : 'error'}`);
-      return '';
+      entry = await this._albumCopy({ bytes: original, earlier, result, name, memory });
+    } catch (fault) {
+      const code = (fault && fault.code) || 'error';
+      this._log('warn', `[Faces] the photo was not added to the album: ${code}`);
     }
+    if (entry) await this.faces.setMemory('self', entry);
+    return { ...result, album: entry !== '', status: await this.faces.status() };
   }
 
-  /** Jis photo se chehra seekha — panel ke liye data: URL. */
+  // Keeps the enrolment photo in the album too: one per day, older days stay.
+  async _albumCopy({ bytes, earlier, result, name, memory }) {
+    const target = await this._settledNotes();
+    if (!target) return '';
+    const clock = new Date(this.photos.now());
+    const startOfDay = new Date(clock.getFullYear(), clock.getMonth(), clock.getDate()).getTime();
+    if (earlier && album.dateFromName(earlier) === startOfDay) await this.photos.forget(target, earlier);
+
+    const given = memory && typeof memory === 'object' ? memory : {};
+    const caption = trimmed(given.title);
+    const tale = trimmed(given.story);
+    const mood = trimmed(given.feeling);
+    const known = result.status && result.status.self;
+    const who = (known && known.name) || trimmed(name) || '';
+    const fallbackStory = who
+      ? `${who}'s own face, taken with the webcam so Jarvis knows how ${who} looks.`
+      : 'Their own face, taken with the webcam so Jarvis knows how they look.';
+    let fallbackTitle = 'My face';
+    if (who) fallbackTitle = `${who}'s face`;
+
+    const saved = await this.photos.save(target, {
+      source: 'camera',
+      feeling: mood || undefined,
+      people: caption && who ? [who] : [],
+      story: tale || fallbackStory,
+      title: caption || fallbackTitle,
+      image: bytes,
+    });
+    if (!saved || !saved.ok) return '';
+    return saved.path.replace(/^\/memories\//, '');
+  }
+
   facePhoto(side) {
     const file = this.faces.photoPath('self');
-    if (!file || !fs.existsSync(file)) return { ok: false, text: 'No face photo.' };
+    if (!file || !fs.existsSync(file)) return { ok: false, text: SAY.noFacePhoto };
     try {
-      const thumb = codec.thumbnailDataUrl(fs.readFileSync(file), { nativeImage: this.nativeImage, ...(side ? { side } : {}) });
-      return thumb && thumb.ok ? { ok: true, dataUrl: thumb.dataUrl } : { ok: false, text: 'The face photo could not be read.' };
-    } catch {
-      return { ok: false, text: 'The face photo could not be read.' };
-    }
+      const small = codec.thumbnailDataUrl(fs.readFileSync(file), { side, nativeImage: this._nativeImage });
+      if (small.ok) return { ok: true, dataUrl: small.dataUrl };
+    } catch { /* answered below */ }
+    return { ok: false, text: SAY.badFacePhoto };
   }
 
-  async identify(frames) {
+  identify(frames) {
     return this.faces.identify(frames);
   }
 
-  async forgetFace() {
-    return this.faces.forget();
+  renameFace(name) {
+    return this.faces.rename('self', name);
   }
 
-  async renameFace(name) {
-    return this.faces.rename('self', name);
+  forgetFace() {
+    return this.faces.forget();
   }
 }
 
-module.exports = { VisualMemoryService, bytesFrom };
+module.exports = { bytesFrom, VisualMemoryService };

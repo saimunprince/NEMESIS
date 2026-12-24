@@ -1,266 +1,223 @@
-// Yaadash ki service — baqi app ke liye wahid chehra.
-//
-// ════════════════════════════════════════════════════════════════════════════
-//  JAGAH (lifetime — kabhi nahi badalni)
-// ════════════════════════════════════════════════════════════════════════════
-//
-//   %APPDATA%\Jarvis\Memory\<account>\
-//
-//  - App ke version / generation (jarvis_gen3, gen4 …) se AZAAD: userData ka
-//    folder har generation ka alag hota hai, yaadash ka nahi.
-//  - Install folder se bahar — update, repair, reinstall kuch nahi chhoota.
-//    Installer ka `deleteAppDataOnUninstall` abhi `false` hai; isay `true` kiya
-//    to uninstall par electron-builder `%APPDATA%\Jarvis` bhi mita deta hai
-//    (yaani poori yaadash). Wo flag badalne se pehle ye yaad rakhein.
-//  - Documents mein NAHI: Documents aksar OneDrive par hota hai, aur zaati
-//    yaadash chupke se cloud par nahi jani chahiye.
-//  - Har account ka apna folder (`u-<id>`): ek PC par do log hon to ek doosre
-//    ki yaad nahi milti. Sign out = yaadash band (koi folder nahi khulta).
-//
-//  Engine Claude ki official memory hai (official.js / store.js). Is file ka
-//  kaam sirf upar ki tahein: kaun sa account, muntaqli, har AI ko us ka hissa
-//  (rules.js), aur folder par nazar — New voice ka SDK files seedha likhta hai,
-//  to Memory page ko us ki khabar watcher se milti hai.
-
 'use strict';
+// Written from docs/cleanroom/stores.md (clean-room, 24 Dec 2026).
+//
+// The notes memory as the rest of the app sees it: picks the signed-in account's folder, runs
+// the one-time migration, hands the brain its memory rules, serves the Memory page, and watches
+// the folder because the SDK writes notes there directly.
 
-const fs = require('fs');
+const notes = require('./store');
+const migration = require('./migrate');
+const prompt = require('./official');
+const rules = require('./rules');
 const path = require('path');
+const fs = require('fs');
 const { EventEmitter } = require('events');
-const { FileMemory } = require('./store');
-const { buildAgentRules } = require('./rules');
-const official = require('./official');
-const { runMigration, MARKER_FILE } = require('./migrate');
 
-/** Muntaqli ka intezar is se zyada nahi — der ho to baat bina purani yaadon ke shuru (wo peeche aa jati hain). */
-const READY_WAIT_MS = 4000;
-/** Folder ki kai tabdeeliyan (SDK ek note + fehrist likhta hai) ek hi khabar ban kar. */
-const WATCH_DEBOUNCE_MS = 300;
+const QUIET_PERIOD_MS = 300;
+const UNAVAILABLE = 'Memory is not available.';
+// A conversation database may share the folder; it changes every turn and is not a note.
+const DATABASE_FILE = /^memory\.db(?:-journal|-shm|-wal)?$/i;
+const why = (fault) => (fault && fault.message) || String(fault);
 
-const OFF = (reason) => ({ ok: false, enabled: false, reason });
+const memoryRootFor = (appData) => path.join(appData, 'Jarvis', 'Memory');
 
-/** Yaadash ka root — har generation ke liye wohi. */
-function memoryRootFor(appDataDir) {
-  return path.join(appDataDir, 'Jarvis', 'Memory');
+function notNews(changed) {
+  const bits = String(changed || '').split(/[\\/]/).filter((b) => b.length > 0);
+  if (!bits.length) return false;
+  if (bits.some((b) => b[0] === '.')) return true;
+  if (bits[0].toLowerCase() === 'backups') return true;
+  return bits.length === 1 && DATABASE_FILE.test(bits[0]);
 }
 
 class FileMemoryService extends EventEmitter {
-  /**
-   * @param {{
-   *   rootDir: string,
-   *   ownerProvider: () => string,
-   *   enabled?: boolean,
-   *   watch?: boolean,
-   *   legacy?: { memoryRoot?: string, legacyHermesDir?: () => string|null, bootstrapMemory?: string, memoriesJson?: string },
-   *   legacy.legacyHermesDir: purane versions ka Hermes data folder (legacy Hermes memory files,
-   *   old versions) — sirf ek dafa ki muntaqli ke liye parha jata hai, kabhi likha nahi jata.
-   *   openSqlite?: (file: string) => any,
-   *   now?: () => number,
-   *   log?: (level: string, msg: string) => void,
-   * }} opts
-   */
-  constructor(opts) {
+  constructor(opts = {}) {
     super();
     this.rootDir = opts.rootDir;
-    this.ownerProvider = opts.ownerProvider;
     this.enabled = opts.enabled !== false;
-    this.watchFolder = opts.watch !== false;
-    this.legacy = opts.legacy || {};
-    this.openSqlite = opts.openSqlite || null;
-    this.now = opts.now || (() => Date.now());
-    this.log = opts.log || (() => {});
-    this._store = null;
-    this._owner = '';
+    this._whoFn = typeof opts.ownerProvider === 'function' ? opts.ownerProvider : () => '';
+    this._watching = opts.watch !== false;
+    this._old = opts.legacy || {};
+    this._opener = opts.openSqlite;
+    this._clock = typeof opts.now === 'function' ? opts.now : Date.now;
+    this._say = typeof opts.log === 'function' ? opts.log : () => {};
+    this._open = null; // { account, store }
     this._watcher = null;
-    this._watchTimer = null;
-    /** owner → muntaqli ka promise (har account ke liye ek dafa). */
-    this._migrations = new Map();
+    this._debounce = null;
+    this._runs = new Map(); // account → migration promise
   }
 
-  _currentOwner() {
-    try { return String(this.ownerProvider() || ''); } catch { return ''; }
+  _who() {
+    try { return String(this._whoFn() || ''); } catch { return ''; }
   }
 
-  /** Is waqt ke account ki yaadash. Sign out / band = null. */
   current() {
     if (!this.enabled) return null;
-    const owner = this._currentOwner();
-    if (!owner) {
+    const account = this._who();
+    if (!account) {
       this._stopWatching();
       return null;
     }
-    if (this._store && this._owner === owner) return this._store;
-    const store = new FileMemory({ dir: path.join(this.rootDir, owner), now: this.now, log: this.log });
+    if (this._open && this._open.account === account) return this._open.store;
+    let store;
     try {
+      store = new notes.FileMemory({ dir: path.join(this.rootDir, account), now: this._clock, log: this._say });
       store.ensure();
-    } catch (err) {
-      this.log('error', `[FileMemory] folder was not created (${err.message})`);
+    } catch (fault) {
+      this._say('error', `[FileMemory] folder was not created (${why(fault)})`);
       return null;
     }
-    store.on('changed', (info) => this.emit('changed', { ...info }));
+    store.on('changed', (what) => this.emit('changed', Object.assign({}, what)));
+    this._open = { account, store };
     this._stopWatching();
-    this._store = store;
-    this._owner = owner;
     this._startWatching(store.dir);
     return store;
   }
 
-  // ── Folder par nazar (New voice ka SDK seedha likhta hai) ─────────────────
-
-  _startWatching(dir) {
-    if (!this.watchFolder) return;
+  _startWatching(folder) {
+    if (!this._watching) return;
+    const poke = () => {
+      clearTimeout(this._debounce);
+      this._debounce = setTimeout(() => {
+        this._debounce = null;
+        this.emit('changed', { op: 'external' });
+      }, QUIET_PERIOD_MS);
+      if (typeof this._debounce.unref === 'function') this._debounce.unref();
+    };
     try {
-      this._watcher = fs.watch(dir, { recursive: true, persistent: false }, (_type, filename) => {
-        const name = String(filename || '');
-        // Chhupi cheezein (temp files, muntaqli ka backup / nishan) khabar nahi.
-        if (name && name.split(/[\\/]/).some((part) => part.startsWith('.'))) return;
-        // The conversation database and its backups live in this folder too: they change on
-        // every spoken turn and are not notes, so they are no news for the panels.
-        if (name && /^(memory\.db(-wal|-shm|-journal)?$|backups([\\/]|$))/i.test(name)) return;
-        clearTimeout(this._watchTimer);
-        this._watchTimer = setTimeout(() => this.emit('changed', { op: 'external' }), WATCH_DEBOUNCE_MS);
-        if (this._watchTimer.unref) this._watchTimer.unref();
+      this._watcher = fs.watch(folder, { recursive: true, persistent: false }, (_kind, name) => {
+        if (!notNews(name)) poke();
       });
-      this._watcher.on('error', (err) => {
-        this.log('warn', `[FileMemory] folder watching stopped: ${err && err.message}`);
+      this._watcher.on('error', (fault) => {
+        this._say('warn', `[FileMemory] folder watching stopped: ${why(fault)}`);
         this._stopWatching();
       });
-    } catch (err) {
-      this.log('warn', `[FileMemory] folder watching did not start: ${err && err.message}`);
+    } catch (fault) {
       this._watcher = null;
+      this._say('warn', `[FileMemory] folder watching did not start: ${why(fault)}`);
     }
   }
 
   _stopWatching() {
-    clearTimeout(this._watchTimer);
-    this._watchTimer = null;
-    if (this._watcher) {
-      try { this._watcher.close(); } catch { /* pehle hi band */ }
-      this._watcher = null;
+    if (this._debounce) clearTimeout(this._debounce);
+    this._debounce = null;
+    const w = this._watcher;
+    this._watcher = null;
+    if (w) {
+      try { w.close(); } catch { /* gone already */ }
     }
   }
 
-  /** App band ho rahi ho. */
-  close() {
-    this._stopWatching();
+  _oldSources(account) {
+    const old = this._old;
+    let hermesHome = old.legacyHermesDir;
+    if (typeof hermesHome === 'function') {
+      try { hermesHome = hermesHome(); } catch { hermesHome = null; }
+    }
+    return {
+      legacyDb: old.memoryRoot ? path.join(old.memoryRoot, account, 'memory.db') : null,
+      legacyHermesDir: hermesHome ? path.join(hermesHome, 'memories') : null,
+      bootstrapMemory: old.bootstrapMemory || null,
+      memoriesJson: old.memoriesJson || null,
+    };
   }
 
-  // ── Muntaqli ──────────────────────────────────────────────────────────────
-
-  /** Is account ki muntaqli (pehli dafa chalegi, baad mein foran poori). */
   ready() {
     const store = this.current();
     if (!store) return Promise.resolve(false);
-    const owner = this._owner;
-    if (!this._migrations.has(owner)) {
-      const job = this._migrate(store, owner).catch((err) => {
-        this.log('error', `[FileMemory] migration failed: ${err && err.message}`);
-        this._migrations.delete(owner); // agli dafa dobara
-        return false;
-      });
-      this._migrations.set(owner, job);
-    }
-    return this._migrations.get(owner);
-  }
-
-  async _migrate(store, owner) {
-    const legacy = this.legacy;
-    let legacyHermesDir = null;
-    try {
-      legacyHermesDir = typeof legacy.legacyHermesDir === 'function' ? legacy.legacyHermesDir() : legacy.legacyHermesDir || null;
-    } catch { legacyHermesDir = null; }
-    const result = await runMigration({
+    const account = this._open.account;
+    const running = this._runs.get(account);
+    if (running) return running;
+    const settle = (result) => {
+      if (result && result.retry) this._runs.delete(account);
+      return Boolean(result && result.ok);
+    };
+    const failed = (fault) => {
+      this._say('error', `[FileMemory] migration failed: ${why(fault)}`);
+      this._runs.delete(account);
+      return false;
+    };
+    const job = migration.runMigration({
       store,
       accountDir: store.dir,
-      sources: {
-        legacyDb: legacy.memoryRoot ? path.join(legacy.memoryRoot, owner, 'memory.db') : null,
-        legacyHermesDir: legacyHermesDir ? path.join(legacyHermesDir, 'memories') : null,
-        bootstrapMemory: legacy.bootstrapMemory || null,
-        memoriesJson: legacy.memoriesJson || null,
-      },
-      openSqlite: this.openSqlite,
-      now: this.now(),
-      log: this.log,
-    });
-    if (result && result.retry) this._migrations.delete(owner);
-    return Boolean(result && result.ok);
+      sources: this._oldSources(account),
+      openSqlite: this._opener,
+      now: this._clock(),
+      log: this._say,
+    }).then(settle, failed);
+    this._runs.set(account, job);
+    return job;
   }
 
-  /** Muntaqli ka intezar — magar baat-cheet ko kabhi zyada der nahi rokna. */
-  async whenReady(ms = READY_WAIT_MS) {
-    let timer;
-    const limit = new Promise((resolve) => { timer = setTimeout(() => resolve('timeout'), ms); });
-    try {
-      return await Promise.race([this.ready(), limit]);
-    } finally {
-      clearTimeout(timer);
-    }
+  whenReady(ms = 4000) {
+    let timer = null;
+    const giveUp = new Promise((resolve) => { timer = setTimeout(resolve, ms, 'timeout'); });
+    return Promise.race([this.ready(), giveUp]).finally(() => clearTimeout(timer));
+  }
+
+  _offReply() {
+    const reason = this.enabled ? 'signed_out' : 'disabled';
+    return { reason, enabled: false, ok: false };
   }
 
   status() {
-    if (!this.enabled) return OFF('disabled');
     const store = this.current();
-    if (!store) return OFF('signed_out');
+    if (!store) return this._offReply();
+    const markerPath = path.join(store.dir, migration.MARKER_FILE);
     let migrated = false;
-    try { migrated = Boolean(JSON.parse(fs.readFileSync(path.join(store.dir, MARKER_FILE), 'utf8')).done); } catch { /* abhi nahi */ }
-    let stats = { notes: 0, bytes: 0 };
-    try { stats = store.stats(); } catch { /* folder abhi parha nahi ja saka */ }
-    return { ok: true, enabled: true, dir: store.dir, migrated, ...stats };
+    try {
+      const raw = fs.readFileSync(markerPath, 'utf8');
+      migrated = Boolean((JSON.parse(raw) || {}).done);
+    } catch { /* no marker yet */ }
+    let notes = 0;
+    let bytes = 0;
+    try { ({ notes, bytes } = store.stats()); } catch { notes = 0; bytes = 0; }
+    return { migrated, notes, bytes, dir: store.dir, enabled: true, ok: true };
   }
 
-  /** Baat-cheet shuru: muntaqli ka intezar, aur CLI ki tarah MEMORY.md na ho to backfill. */
-  async _sessionStore() {
-    if (!this.enabled) return { error: OFF('disabled') };
-    if (!this.current()) return { error: OFF('signed_out') };
+  async agentSetup() {
+    if (!this.current()) return this._offReply();
     await this.whenReady();
     const store = this.current();
-    if (!store) return { error: OFF('signed_out') };
-    try { store.ensureIndex(); } catch (err) { this.log('warn', `[FileMemory] backfill did not run: ${err.message}`); }
-    return { store };
+    if (!store) return this._offReply();
+    try { store.ensureIndex(); } catch (fault) {
+      this._say('warn', `[FileMemory] backfill did not run: ${why(fault)}`);
+    }
+    const dir = prompt.dirForPrompt(store.dir);
+    return { rules: rules.buildAgentRules({ dir }), dir, notes: store.scan().length, enabled: true, ok: true };
   }
-
-  /**
-   * New voice (Claude Agent SDK): SDK ki apni auto memory isi folder par
-   * (`autoMemoryDirectory`), aur prompt ka "# Memory" hissa (SDK custom prompt
-   * par khud nahi bhejta). MEMORY.md SDK khud laata hai.
-   */
-  async agentSetup() {
-    const { store, error } = await this._sessionStore();
-    if (error) return error;
-    const dir = official.dirForPrompt(store.dir);
-    return { ok: true, enabled: true, dir, rules: buildAgentRules({ dir }), notes: store.scan().length };
-  }
-
-  // ── Memory page ───────────────────────────────────────────────────────────
 
   list() {
     const store = this.current();
-    if (!store) return { ...OFF(this.enabled ? 'signed_out' : 'disabled'), notes: [] };
-    return { ok: true, enabled: true, dir: store.dir, notes: store.list() };
+    return store
+      ? { notes: store.list(), dir: store.dir, enabled: true, ok: true }
+      : Object.assign(this._offReply(), { notes: [] });
   }
 
-  read(notePath) {
+  read(where) {
     const store = this.current();
-    if (!store) return { ok: false, text: '' };
-    return store.read(notePath);
+    return store ? store.read(where) : { ok: false, text: '' };
   }
 
-  async save(notePath, text) {
+  async save(where, text) {
     const store = this.current();
-    if (!store) return { ok: false, text: 'Memory is not available.' };
-    return store.writeNote(notePath, text);
+    if (!store) return { ok: false, text: UNAVAILABLE };
+    return store.writeNote(where, text);
   }
 
-  async remove(notePath) {
+  async remove(where) {
     const store = this.current();
-    if (!store) return { ok: false, text: 'Memory is not available.' };
-    return store.deleteNote(notePath);
+    if (!store) return { ok: false, text: UNAVAILABLE };
+    return store.deleteNote(where);
   }
 
   folder() {
     const store = this.current();
     return store ? store.dir : '';
   }
+
+  close() {
+    this._stopWatching();
+  }
 }
 
-module.exports = { FileMemoryService, memoryRootFor };
+module.exports = { memoryRootFor, FileMemoryService };

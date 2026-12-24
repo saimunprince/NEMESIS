@@ -5,10 +5,6 @@
       "lines": 5,
       "reason": "Existing OS check from before the platform layer; moves behind the Platform API in migration step 4."
     },
-    "electron/main/ipc/system-handlers.js": {
-      "lines": 1,
-      "reason": "Existing OS check from before the platform layer; moves behind the Platform API in migration step 4."
-    },
     "electron/services/api-bridge.js": {
       "lines": 2,
       "reason": "Existing OS check from before the platform layer; moves behind the Platform API in migration step 4."
@@ -26,7 +22,7 @@
       "reason": "Existing OS check from before the platform layer; moves behind the Platform API in migration step 4."
     },
     "electron/services/desktop-presence.js": {
-      "lines": 2,
+      "lines": 1,
       "reason": "Existing OS check from before the platform layer; moves behind the Platform API in migration step 4."
     },
     "electron/services/events.js": {
@@ -34,14 +30,6 @@
       "reason": "Existing OS check from before the platform layer; moves behind the Platform API in migration step 4."
     },
     "electron/services/fs-policy.js": {
-      "lines": 1,
-      "reason": "Existing OS check from before the platform layer; moves behind the Platform API in migration step 4."
-    },
-    "electron/services/gesture-control.js": {
-      "lines": 2,
-      "reason": "Existing OS check from before the platform layer; moves behind the Platform API in migration step 4."
-    },
-    "electron/services/gesture-motor.js": {
       "lines": 1,
       "reason": "Existing OS check from before the platform layer; moves behind the Platform API in migration step 4."
     },
@@ -66,7 +54,7 @@
       "reason": "Existing OS check from before the platform layer; moves behind the Platform API in migration step 4."
     },
     "electron/services/media-browser.js": {
-      "lines": 3,
+      "lines": 1,
       "reason": "Existing OS check from before the platform layer; moves behind the Platform API in migration step 4."
     },
     "electron/services/meeting-notes.js": {
@@ -76,10 +64,6 @@
     "electron/services/os-reminders.js": {
       "lines": 1,
       "reason": "Becomes reminders.schedule (7.1)."
-    },
-    "electron/services/push-to-talk.js": {
-      "lines": 2,
-      "reason": "Existing OS check from before the platform layer; moves behind the Platform API in migration step 4."
     },
     "electron/services/python-runtime.js": {
       "lines": 1,
