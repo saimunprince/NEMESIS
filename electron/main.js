@@ -223,8 +223,27 @@ function setupFileLogging() {
 function safeJson(v) { try { return JSON.stringify(v); } catch { return String(v); } }
 setupFileLogging();
 
-process.on('uncaughtException', (err) => console.error('[UNCAUGHT EXCEPTION]', err));
-process.on('unhandledRejection', (err) => console.error('[UNHANDLED REJECTION]', err));
+// A9: an uncaught exception is logged, recorded, offered a restart once; a burst relaunches once,
+// never in a loop (services/main-faults.js). crashRecords and dialog are looked up when needed.
+const faultPolicy = require('./services/main-faults').createFaultPolicy({
+  record: (kind, reason) => crashRecords?.record(kind, reason),
+  prompt: () => dialog.showMessageBox({
+    type: 'error',
+    title: named(APP_NAME),
+    message: named('Jarvis ran into an unexpected problem.'),
+    detail: 'It may not work correctly until it restarts. The problem was written to the app log.',
+    buttons: ['Restart now', 'Keep using'],
+    defaultId: 0,
+    cancelId: 1,
+  }).then(({ response }) => (response === 0 ? 'restart' : 'keep')),
+  // A normal quit first (services and child processes are stopped); a quit that hangs is cut after 10 s.
+  relaunch: (args) => { app.relaunch({ args }); setTimeout(() => app.exit(0), 10000).unref(); app.quit(); },
+  isReady: () => app.isReady(),
+  smoke: SMOKE,
+  log: console,
+});
+process.on('uncaughtException', (err) => faultPolicy.onUncaught(err));
+process.on('unhandledRejection', (err) => faultPolicy.onRejection(err));
 
 // ─── single instance ──────────────────────────────────────────────────────────
 
