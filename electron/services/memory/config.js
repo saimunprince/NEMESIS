@@ -1,359 +1,197 @@
-// Memory Core ke saare numbers — ek hi jagah.
+'use strict';
+// Written from docs/cleanroom/memory.md (clean-room, 24 Dec 2026).
 //
-// ════════════════════════════════════════════════════════════════════════════
-//  YE FILE KYUN HAI
-// ════════════════════════════════════════════════════════════════════════════
-//
-//  Yaadash ke design ki SHAKL research se aayi hai, magar us ke NUMBERS (kitne
-//  tokens, kaun sa wazan, kitne din) shuruati andaze hain jo golden set par
-//  tune honge. Agar ye numbers code mein bikhre hon to tuning ka matlab das
-//  files kholna hota. Yahan badlo, sab jagah badal jata hai.
-//
-//  Koi number yahan se bahar "magic number" ban kar nahi likha jata.
+// Every tuning number and word list of the memory core, kept in one file. There is no logic
+// here. Enum strings and flag bits end up in user databases, so their meaning is fixed.
+// (Key order inside the objects carries no meaning; only the arrays are ordered.)
 
-const MIN = 60 * 1000;
-const HOUR = 60 * MIN;
-const DAY = 24 * HOUR;
+const MIN = 60000;
+const HOUR = MIN * 60;
+const DAY = HOUR * 24;
 
-// Schema ka version `schema.js` mein hai (MIGRATIONS.length) — yahan nahi,
-// taake dono kabhi alag na ho saken.
+// Where the database lives under userData.
+const FILES = { backupDirName: 'backups', dbName: 'memory.db', dirName: 'memory' };
 
-const FILES = {
-  /** userData ke andar ka folder. App update is folder ko nahi chherta. */
-  dirName: 'memory',
-  dbName: 'memory.db',
-  backupDirName: 'backups',
-};
-
-// ── Haddein (likhte waqt) ───────────────────────────────────────────────────
+// Hard caps. A memory over its cap is refused, never shortened.
 const LIMITS = {
-  /** Ek turn kitna lamba ho sakta hai. Us se lamba kat-ta hai aur flag lagta hai. */
-  turnMaxChars: 8000,
-  /**
-   * Ek yaad kitni lambi ho sakti hai. Ye likhne ke andaaz ki hadd NAHI: model
-   * jitna zaroori samjhe likhe ("ek yaad = ek mauzu"). Ye sirf hifazati fuse
-   * hai — model kabhi poori baat-cheet ko ek "yaad" bana de to wo hamesha ke
-   * liye har Recall Agent sawal ke saath jati, aur itni lambi yaad ka ek hissa
-   * na badla ja sakta hai na bhulaya.
-   *
-   * Hadd par likhna RAD hota hai, saaf wajah ke saath ("do yaadon mein likho").
-   * Chup-chaap kat-ta nahi: pehle 400 par kat jata tha aur kisi ko pata nahi
-   * chalta tha.
-   *
-   * Yehi number ek aur jagah hai — badlo to wahan bhi:
-   *   src/components/modals/memory/text.ts      MEMORY_TEXT_MAX
-   */
   memoryMaxChars: 2000,
-  /**
-   * `remember` tool se ek baithak (voice shuru se band tak) mein zyada se zyada
-   * kitni yaadein. Loop ka fuse hai — lambi baithak ke liye 12 tang tha.
-   */
-  rememberPerSession: 30,
-  /** `follow_up` tool se ek session mein zyada se zyada kitne waade. */
-  followUpsPerSession: 8,
-  /** Digest ek session se zyada se zyada kitni yaadein nikal sakta hai. */
-  digestMemoriesPerSession: 8,
-  digestIntentionsPerSession: 5,
-  /**
-   * Pin ki hadd. Ye talash ke rehm par nahi hotin — har session mein jati
-   * hain — is liye in ki ginti aur lambai dono par sakht hadd hai. Hadd par
-   * likhna RAD hota hai (saaf error), chup-chaap kat-ta nahi.
-   */
-  pinnedMax: 20,
+  turnMaxChars: 8000,
   pinnedMaxChars: 1400,
+  pinnedMax: 20,
   triggerWordsPerMemory: 8,
+  // per conversation session
+  rememberPerSession: 30,
+  followUpsPerSession: 8,
+  digestIntentionsPerSession: 5,
+  digestMemoriesPerSession: 8,
 };
 
-// ── Context ke budgets (huroof mein; ~4 huroof = 1 token) ───────────────────
-//
-// Voice ka system prompt connect par ek dafa banta hai aur phir HAR turn par
-// dobara bill hota hai, is liye wahan sab se chhota budget hai.
-//
-// PIN ki hui baatein in budgets se BAHAR hain: wo har dimagh ko POORI jati
-// hain (un ki apni hadd `LIMITS.pinnedMaxChars` hai). Yehi wo waada hai jo
-// code saabit kar sakta hai — "pin ki hui baat har session mein saamne hogi".
-//
-// `hermes` dimagh ka naam purana hai (pehle Hermes agent isi se parhta tha).
-// Ab ye sirf andar ka "poori yaadash, bina character" wala nazariya hai —
-// nichor (digest) aur "bhool jao" ki talash isi se chalti hain. Naam is liye
-// nahi badla ke `hermes` channel purani rows mein mehfooz hai (CHANNELS).
+// Character budgets of the state card (profile / promises / last talk) and of recall text.
 const BUDGETS = {
-  voice: { profile: 700, intentions: 300, lastTime: 400 },
-  hermes: { profile: 2000, intentions: 800, lastTime: 900 },
-  awareness: { profile: 400, intentions: 300, lastTime: 200 },
-  /** `recall` ka jawab (tool result). */
-  recallChars: { voice: 900, hermes: 2400, awareness: 500 },
+  recallChars: { awareness: 500, hermes: 2400, voice: 900 },
+  awareness: { lastTime: 200, intentions: 300, profile: 400 },
+  hermes: { lastTime: 900, intentions: 800, profile: 2000 },
+  voice: { lastTime: 400, intentions: 300, profile: 700 },
 };
 
-/**
- * Plan I1 (off by default): the state card the conversation brain is given when a talk starts,
- * and the note it gets when the card changes during the talk. First values, not measured:
- * about 600 tokens for the card and 300 for one update.
- */
-const BRAIN_CARD = { maxChars: 2400, updateMaxChars: 1200 };
+const BRAIN_CARD = { updateMaxChars: 1200, maxChars: 2400 };
 
-/** Plan I2 (off by default). First values, not measured. */
 const CORRECTIONS = {
-  /** A fact the brain saved that matched no recent line of theirs is kept below 1: unconfirmed. */
-  unconfirmedConfidence: 0.9,
-  /** With no chat named, how old a line of theirs may be and still count as where a fact came from. */
-  evidenceWindowMs: 10 * 60 * 1000,
-  /**
-   * How much of a saved fact's words a line of theirs must hold to count as where it came from
-   * (the older check, used when a chat is named and corrections are off, asks for a third).
-   */
-  evidenceShare: 0.6,
-  /** An older memory sharing this much of the new fact's words is named to the brain as a possible conflict. */
-  relatedCoverage: 0.6,
-  /** How much of an older memory's text a message to the brain carries. */
   quoteChars: 160,
+  evidenceShare: 0.6,
+  evidenceWindowMs: MIN * 10,
+  relatedCoverage: 0.6,
+  unconfirmedConfidence: 0.9,
 };
 
-// ── Talash ──────────────────────────────────────────────────────────────────
 const SEARCH = {
-  /** Har channel se kitne umeedwar. */
+  defaultK: 6,
   perChannel: 30,
+  turnWindow: 1,
   rrfK: 60,
-  /**
-   * Channel ke wazan. Yaadein (nichor) kachi baat-cheet se upar, aur lafzi
-   * match skeleton (sirf consonants) se upar — skeleton kamzor ishara hai jo
-   * doosri script ka pul banta hai, is liye us ka wazan kam hai.
-   */
+  // channel weights in the rank fusion
   weights: {
-    memUni: 1.0, memTri: 0.8, memSkel: 0.45, memEntity: 1.1, memTrigger: 2.0,
-    turnUni: 0.8, turnTri: 0.6, turnSkel: 0.35,
-    episodeUni: 0.7, episodeSkel: 0.3,
+    memTrigger: 2, memEntity: 1.1, memUni: 1, memTri: 0.8, memSkel: 0.45,
+    turnTri: 0.6, turnUni: 0.8, turnSkel: 0.35,
+    episodeSkel: 0.3, episodeUni: 0.7,
   },
-  /** Final = R x (1 + a*A + s*S) x C  — relevance hamesha haavi rehti hai. */
+  // coverage thresholds
+  weakCoverage: 0.34,
+  foundCoverage: 0.6,
+  coverageFloor: 0.6,
+  proactiveCoverage: 0.75,
+  // word weighting
+  idfMinDocs: 40,
+  rareShare: 0.02,
+  absentWeight: 0.3,
+  userTurnBoost: 1.15,
+  // memory strength in the score
+  activationDecay: 0.5,
   activationWeight: 0.25,
   salienceWeight: 0.25,
-  /** ACT-R ka decay. Sirf tarteeb ke liye; is se kuch mit-ta nahi. */
-  activationDecay: 0.5,
-  salience: { explicit: 0.30, future: 0.25, emotion: 0.20, surprise: 0.15, useful: 0.10 },
-  /**
-   * FOUND / WEAK / NONE: sawal ke kaam ke lafzon mein se kitne top natije mein
-   * mile. RRF ka score mutlaq nahi hota (sirf tarteeb batata hai), is liye
-   * "mila ya nahi" ka faisla coverage par hai.
-   */
-  foundCoverage: 0.6,
-  weakCoverage: 0.34,
-  /**
-   * Coverage WAZNI hai: har lafz ka wazan us ki kam-yaabi (idf) hai. Jo lafz
-   * poore record mein kahin nahi (user ne doosra lafz bola) us ka wazan sab se
-   * kam-yaab lafz ke wazan ka itna hissa — us ka na milna kam saza deta hai.
-   */
-  absentWeight: 0.3,
-  /** Itne hisse (ya 3) se kam jagah aane wala lafz "kam-yaab" hai: naam, khaas cheez. */
-  rareShare: 0.02,
-  /** Is se kam cheezein hon to idf nahi lagta (chhote record mein har lafz "kam-yaab" hota hai). */
-  idfMinDocs: 40,
-  /** User ka apna jumla assistant ke jawab se zara upar. */
-  userTurnBoost: 1.15,
-  /** Tarteeb = coverage x (floor + (1-floor) x R). floor jitna bara, channels ki tarteeb ka asar utna kam. */
-  coverageFloor: 0.6,
-  /** Bina pooche bolne (Awareness) ke liye is se kam par chup. */
-  proactiveCoverage: 0.75,
-  defaultK: 6,
-  /** Turn ke natije ke saath aage peeche kitne turns dikhane hain. */
-  turnWindow: 1,
+  salience: { useful: 0.1, surprise: 0.15, emotion: 0.2, future: 0.25, explicit: 0.3 },
 };
 
-// ── Recall Agent (voice ka "yaad karo") ─────────────────────────────────────
-//
-// Voice ka `recall` ab lafzi talash nahi: ek tez model (Luna, sochna band) ko
-// SAARI yaadash di jati hai aur wo matlab samajh kar jawab deta hai
-// (recall-agent.js). Ye us ke numbers hain.
-//
-// Haddein sirf hifazati hain — aam user in se bohat neeche rehta hai (Oct 2026
-// mein ek asli file: 31 yaadein = 3,600 huroof). Hadd par jo cheez bahar reh
-// jaye wo chup-chaap gum nahi hoti: us ke liye lafzi talash ke natije saath
-// jate hain aur ginti `stats.dropped` mein hoti hai.
+// The recall agent's prompt sizes.
 const AGENT = {
-  /** Voice ki chalti baat-cheet ke itne aakhri messages sawal ke saath jate hain. */
-  recentMessages: 15,
-  recentMessageMaxChars: 600,
+  timeoutMs: 8000,
+  pendingTtlMs: MIN * 5,
+  asksPerSession: 40,
+  maxOutputTokens: 500,
+  answerMaxChars: 1100,
   questionMaxChars: 1200,
   keywordsMaxChars: 200,
-  /** MEMORY ke hisson ki haddein (huroof; ~4 huroof = 1 token). */
   factsMaxChars: 120000,
   episodesMaxChars: 24000,
-  /** Lafz-ba-lafz baat-cheet: taaza se purani, poori baat-cheet ke hisaab se. */
   turnsMaxChars: 40000,
   turnMaxChars: 500,
+  recentMessageMaxChars: 600,
+  recentMessages: 15,
   followUpsMax: 40,
-  /** Jo MEMORY mein na samaya us ke liye lafzi talash ke itne natije saath. */
   olderHits: 6,
-  /** Jawab voice ke context mein rehta aur har turn par dobara bill hota hai — is liye chhota. */
-  answerMaxChars: 1100,
-  maxOutputTokens: 500,
-  /** Model ka intezar. Is ke baad lafzi talash ka jawab jata hai — awaaz latakti nahi. */
-  timeoutMs: 8000,
-  /** Ek baat-cheet mein itni dafa; us ke baad lafzi talash (muft, PC par). */
-  asksPerSession: 40,
-  /** Model ka jawab itni der mein na aaye to us ka intezar khatam (pack bhula diya jata hai). */
-  pendingTtlMs: 5 * MIN,
 };
 
-// ── Digest (baat ke baad ka nichor) aur "neend" ─────────────────────────────
+// promptVersion is part of job keys and of stored rows: change it only on purpose.
 const DIGEST = {
-  /** Session band hone ke baad itni khamoshi ka intezar — adhoori baat ka nichor na ho. */
-  quietMs: 15 * MIN,
-  /** Is se kam user turns wali baat-cheet ka nichor nahi (hello/hi kachra hai). */
-  minUserTurns: 2,
-  /** Ek LLM call mein zyada se zyada kitna text. Us se lambi baat tukron mein. */
-  maxCharsPerCall: 14000,
-  maxAttempts: 3,
   promptVersion: 'd3',
-  /** Andaze wali yaad kitne alag sessions ke saboot par pakki hoti hai. */
-  promoteAfterSessions: 2,
-  /** Itne din tak doosra saboot na mile to andaza rank mein neeche (mit-ta nahi). */
+  maxAttempts: 3,
+  quietMs: MIN * 15,
+  minUserTurns: 2,
+  maxCharsPerCall: 14000,
   candidateStaleDays: 90,
-  /** Fi user mahana kharche ki hadd (USD). Hadd par digest qataar mein intezar karta hai. */
-  monthlyCapUsd: 1.0,
+  promoteAfterSessions: 2,
+  // spending guards
   dailyCallCap: 60,
-  /** Ek call ka andaza (USD) jab asal usage na mile. */
+  monthlyCapUsd: 1,
   fallbackCostUsd: 0.002,
-  /**
-   * USD per million tokens, for turning a reply's token counts into money (llm-direct.js).
-   * anthropic: Claude Haiku 5.5 list price. default (Gemini): an upper estimate, set above the
-   * flash-lite models' list price on purpose, so the monthly limit errs on the safe side.
-   * OpenRouter reports its own cost, which is used instead.
-   */
   pricesPerMTok: {
-    anthropic: { input: 0.10, output: 0.50 },
-    default: { input: 0.50, output: 3.00 },
+    default: { output: 3, input: 0.5 },
+    anthropic: { output: 0.5, input: 0.1 },
   },
 };
 
-// ── Look back after a task (plan D4) ────────────────────────────────────────
-// After a task with several tool calls, the digest's cheap model may suggest ONE memory note or
-// skill as a draft the user approves (review.js). Off until the user turns it on (meta
-// 'review_enabled'). Runs through the digest's queue, its quiet wait, its daily call cap and its
-// monthly limit; its cost goes into the same jobs record.
 const REVIEW = {
-  /** Fewest tool calls in one finished run that count as a multi-step task. */
-  minToolCalls: 3,
-  /** The run is tied to the conversation written in this window (before, or after it ended). */
-  bindWindowMs: 10 * MIN,
-  /** Runs that named their chat and wait for its turns to be saved (the oldest goes past this). */
-  maxPendingRuns: 5,
-  /** Turns from this long before the run started are read too (the user's request). */
-  leadMs: 5 * MIN,
-  maxTurns: 40,
-  maxCharsPerCall: 12000,
-  maxOutputTokens: 700,
-  /** Drafts waiting for the user; a new one pushes out the oldest. */
-  maxDrafts: 5,
-  maxAttempts: 2,
   promptVersion: 'r1',
+  maxAttempts: 2,
+  maxDrafts: 5,
+  maxPendingRuns: 5,
+  minToolCalls: 3,
+  leadMs: MIN * 5,
+  bindWindowMs: MIN * 10,
+  maxTurns: 40,
+  maxOutputTokens: 700,
+  maxCharsPerCall: 12000,
 };
 
-// ── Waade (follow-ups) ──────────────────────────────────────────────────────
 const INTENTIONS = {
-  /** Waqt wala waada apne waqt ke itne baad khud khatam; bina waqt wala banne ke itne baad. */
-  expiryAfterDueMs: 14 * DAY,
-  expiryUndatedMs: 30 * DAY,
-  /**
-   * Do waade "ek hi baat" kab hain — kaam ke lafzon ka mel (0..1, chhote jumle
-   * ke hisaab se). Do jagah lagta hai: voice ka likha waada nichor dobara na
-   * banaye, aur "wo ho gaya" sahi waade ko band kare.
-   */
-  sameOverlap: 0.6,
-  /** Wohi jumla ya wohi din bhi ho to itna mel kaafi hai (lafz badal jate hain, din nahi). */
   sameOverlapWithCue: 0.34,
+  sameOverlap: 0.6,
+  expiryUndatedMs: DAY * 30,
+  expiryAfterDueMs: DAY * 14,
 };
 
-// ── Aane wale waqiat: khud-kaar follow-up ───────────────────────────────────
-// Ported from the owner's Zoya repo (backend/zoya_open_loops.py): user ne kisi aane wale waqiye
-// ka zikr kiya (interview, exam, appointment) to us ke ~45 minute baad ek dafa poochna ke kaisa gaya.
 const EVENTS = {
-  /** Waqiye ke itni der baad poochna — pehle kabhi nahi. */
-  askAfterMs: 45 * MIN,
-  /** Jo na poocha ja saka wo itne din baad chup-chaap khatam. */
-  dropAfterMs: 7 * DAY,
-  /** Is se purana waqiya likhne layaq nahi (aage dekhne ko kuch nahi). */
-  pastLimitMs: 2 * HOUR,
-  confidenceFloor: 0.6,
-  perSession: 5,
   maxOpen: 30,
+  perSession: 5,
+  confidenceFloor: 0.6,
+  pastLimitMs: HOUR * 2,
+  askAfterMs: MIN * 45,
+  dropAfterMs: DAY * 7,
 };
 
-const JOBS = {
-  leaseMs: 5 * MIN,
-  retryBaseMs: 2 * MIN,
-  tickMs: 60 * 1000,
-};
+const JOBS = { tickMs: MIN, retryBaseMs: MIN * 2, leaseMs: MIN * 5 };
 
 const BACKUP = {
-  /** App khule ho to itni der baad pehla backup dekhna (boot par bojh nahi). */
-  firstCheckMs: 10 * MIN,
-  minIntervalMs: 20 * HOUR,
-  keepDaily: 7,
-  keepWeekly: 4,
   keepMonthly: 12,
+  keepWeekly: 4,
+  keepDaily: 7,
+  minIntervalMs: HOUR * 20,
+  firstCheckMs: MIN * 10,
 };
 
-// ── Cheezon ki qismein ──────────────────────────────────────────────────────
+// ── stored vocabularies (ordered: the order is part of the contract) ────────────────────────
 const MEMORY_TYPES = [
-  'identity', 'preference', 'relationship', 'project', 'routine',
-  'event', 'opinion', 'instruction', 'other',
+  'identity', 'preference', 'relationship', 'project', // who the user is, likes, knows, works on
+  'routine', 'event', 'opinion', 'instruction', // habits, dated happenings, views, standing orders
+  'other',
 ];
-/**
- * In qismon mein ek waqt mein ek hi baat sach hoti hai (sheher, job, pasand).
- * Nayi baat aaye to purani MANSOOKH hoti hai. Baqi qismein jama hoti hain —
- * doosra dost aane se pehla dost khatam nahi hota.
- */
-const SINGLE_VALUED_TYPES = new Set(['identity', 'preference', 'routine', 'opinion', 'instruction']);
-const MEMORY_STATUSES = ['candidate', 'active', 'superseded', 'retracted'];
-const ORIGINS = ['stated', 'inferred', 'assistant_tool', 'manual', 'imported', 'agent_action'];
-/**
- * Yaad ka source (provenance, schema v2). `origin` batata hai KIS RASTE se aayi;
- * `source` sirf itna: kya ye user ki apni baat hai ya andaza. 'legacy' = v2 se
- * pehle ki row, jis ka source kabhi likha nahi gaya. 'inferred' kabhi pakki
- * baat (confidence 1) nahi hoti aur prompt mein "maybe" ke saath jati hai.
- */
-const MEMORY_SOURCES = ['user_said', 'inferred', 'imported', 'tool', 'legacy'];
-/** Andaze ka bharosa is se upar kabhi nahi jata. */
+// For these types a newer fact replaces the older one rather than standing beside it.
+const SINGLE_VALUED_TYPES = new Set(['instruction', 'opinion', 'routine', 'preference', 'identity']);
+// Lifecycle of a memory row.
+const MEMORY_STATUSES = ['candidate', 'active', /* replaced */ 'superseded', /* withdrawn */ 'retracted'];
+// How a memory came about (memories.origin).
+const ORIGINS = [
+  'stated', 'inferred', 'assistant_tool', // said by the user, concluded, saved by the assistant
+  'manual', 'imported', 'agent_action', // typed on the memory page, from a file, done by an agent
+];
+// Older provenance column; rows from before schema v2 carry 'legacy'.
+const MEMORY_SOURCES = ['user_said', 'inferred', /* file */ 'imported', 'tool', 'legacy'];
 const INFERRED_MAX_CONFIDENCE = 0.9;
-// `hermes` = purane versions ki agent baat-cheet; un ki rows DB mein mehfooz hain.
+// Turn channels. Older builds wrote 'hermes'; it stays valid.
 const CHANNELS = ['voice', 'hermes', 'awareness', 'remote'];
+// Who spoke a turn.
 const SPEAKERS = ['user', 'assistant', 'awareness'];
+// The three assistant minds that read memory.
 const MINDS = ['voice', 'hermes', 'awareness'];
 
-/** `turns.flags` ke bits. */
-const TURN_FLAGS = {
-  /** Ye text model ko YAAD ke taur par dikhaya gaya tha — is se dobara yaad nahi banti. */
-  recalled: 1,
-  /** Is session mein web page / document / email parha gaya — sirf khud kahi baatein li jati hain. */
-  external: 2,
-  redacted: 4,
-  /** Khud-kaar record (archive ka prompt, memory note) — nichor ka source nahi. */
-  automated: 8,
-  truncated: 16,
-  /**
-   * User ne is jumle se bani yaad "bhool jao" kahi. Jumla record mein rehta hai
-   * (hisaab), magar talash, state card aur nichor — teeno isay nahi dekhte.
-   * Is ke baghair yaad to hat jati, magar wohi baat kachi baat-cheet se wapas aa jati.
-   */
-  forgotten: 32,
-};
+// turns.flags bit values.
+const TURN_FLAGS = { forgotten: 32, truncated: 16, automated: 8, redacted: 4, external: 2, recalled: 1 };
 
-/**
- * Wo text jo insaan ne nahi kaha — Jarvis ke apne khud-kaar prompts. Ye turn
- * ke taur par likhe jate hain (record mukammal rahe) magar kabhi yaad nahi
- * bante. Lens bhi `[Automated record` ko isi tarah chhorta hai.
- */
+// Text opening with one of these came from software, not from a person speaking.
 const AUTOMATED_PREFIXES = [
   '[Automated record',
+  // notes and requests the app itself sends through the brain
   '[Memory note via Jarvis',
   '[Memory request via Jarvis',
+  // older marker forms
   '[MEMORY NOTE]',
   '[SYSTEM_MEMORY_INJECTION]',
 ];
 
 module.exports = {
   MIN, HOUR, DAY,
-  FILES, LIMITS, BUDGETS, BRAIN_CARD, CORRECTIONS, SEARCH, AGENT, DIGEST, REVIEW, INTENTIONS, EVENTS, JOBS, BACKUP,
-  MEMORY_TYPES, SINGLE_VALUED_TYPES, MEMORY_STATUSES, ORIGINS, MEMORY_SOURCES, INFERRED_MAX_CONFIDENCE,
-  CHANNELS, SPEAKERS, MINDS, TURN_FLAGS, AUTOMATED_PREFIXES,
+  FILES, LIMITS, BUDGETS, BRAIN_CARD, CORRECTIONS, SEARCH, AGENT, DIGEST, REVIEW,
+  INTENTIONS, EVENTS, JOBS, BACKUP,
+  MEMORY_TYPES, SINGLE_VALUED_TYPES, MEMORY_STATUSES, ORIGINS, MEMORY_SOURCES,
+  INFERRED_MAX_CONFIDENCE, CHANNELS, SPEAKERS, MINDS, TURN_FLAGS, AUTOMATED_PREFIXES,
 };
