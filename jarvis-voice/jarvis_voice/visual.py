@@ -1,546 +1,619 @@
-"""Visual Hub ka "drawer" — wohi Claude Agent SDK harness jo user ka dimagh chalata hai.
+"""Written from docs/cleanroom/engine-b.md (clean-room, 24 Dec 2026).
 
-13 Nov 2026: Visual Hub ka apna alag model nahi; jo dimagh user ne chuna
-hai (Jarvis Cloud, apni Claude / OpenRouter key, ya muft Gemini key) wohi Visual
-Hub ka bhi dimagh hai — wohi raasta, wohi chabi, wohi hisaab (pipeline.agent_env).
+Visual Hub "drawer". The app writes the designer prompt; this module only carries it out, producing
+either an HTML page (kind "page") or a meeting summary (kind "meeting"). It goes over whatever brain
+route the user has picked (Jarvis Cloud, a personal Claude or OpenRouter key, a Gemini key behind the
+local relay) and uses the Claude Agent SDK with an empty tool list. Text reaches the app as `visual`
+events on stdout.
 
-    app (lib/visual/harness.ts) ──POST /visual/run──> yahan ──> Claude Code (bina tools)
-    Claude ke lafz ──stdout {"event": "visual", "kind": "delta"}──> app ──> HTML page (Visual Hub)
+Each request starts with a fresh brain. Once a page is finished, a spare brain for that same route is
+opened quietly, so the following visual does not wait for a cold start.
 
-Drawer kaam NAHI karta, sirf likhta hai:
-  - `tools=[]` — Claude Code ka koi tool nahi (PowerShell, files, screen kuch nahi).
-    Visual banate waqt PC par kabhi kuch nahi chalta, chahe brief mein kuch bhi likha ho.
-  - `max_turns=1`, `setting_sources=[]`, notebook disk par nahi (`--no-session-persistence`).
-  - Prompt (page ka designer) app bhejti hai — wahi us ki maalik hai
-    (src/lib/visual/designer.ts). Engine sirf chalata hai.
-
-Har request naye, saaf dimagh par jati hai (pichli visual ki baat yaad nahi — "isay
-badlo" ke liye app khud screen wala visual prompt mein bhejti hai). Claude Code ka
-process uthne mein ~0.5–1.5 s lagte hain, is liye ek visual khatam hote hi agla dimagh
-peeche se garam kar diya jata hai (`_Spare`) — doosra visual foran shuru hota hai.
+What is logged: run id, kind, status, failure code, timings, token counts. Prompt and page never are.
 """
 
 from __future__ import annotations
 
 import asyncio
+import copy
+import dataclasses
 import hashlib
 import os
+import re
 import time
-from dataclasses import dataclass, field, replace
-from typing import Any
+from typing import Any, Optional
 
+import claude_agent_sdk
 from loguru import logger
 
-from jarvis_voice import bg_gate, host
-from jarvis_voice.config import ConfigError, Settings, agent_capable, agent_home, agent_thinking, brain_access, work_settings
+from jarvis_voice import bg_gate, brain_ladder, host
+from jarvis_voice import config as _cfg
+from jarvis_voice.config import ConfigError
 
-# "meeting": the summary of a meeting the user recorded (app meeting-notes.js) — text, no page.
 KINDS = frozenset({"page", "meeting"})
-# Hisaab mein ye kharcha "visual" ke naam (gateway ka `x-jarvis-purpose`).
 PURPOSE = "visual"
-# System prompt Windows ki command line par jata hai (SDK `--system-prompt`): ~32k ki hadd se kaafi neeche.
-MAX_SYSTEM_CHARS = 20_000
-# User ka paigham stdin se jata hai; "isay badlo" mein screen wala page (~90k) bhi hota hai.
-MAX_PROMPT_CHARS = 160_000
-# Model ke jawab ki hadd (Claude Code ka apna switch). Bhara hua page ~6–10 hazaar tokens.
+MAX_SYSTEM_CHARS = 20_000      # passed on the CLI command line, which Windows caps near 32k
+MAX_PROMPT_CHARS = 160_000     # sent on stdin; longer prompts are cut
 MAX_OUTPUT_TOKENS = {"page": 16_000, "meeting": 4_000}
-# Poore kaam ki ghari (app ki apni ghari is se pehle bajti hai — ye sirf aakhri pehra hai).
 RUN_TIMEOUT_SECS = 200.0
-# Ek waqt mein itne visuals (naya aaye to sab se purana rukta hai).
 MAX_RUNS = 2
-# Lafz itni der jama kar ke ek khabar mein (har token par ek stdout line nahi).
 DELTA_FLUSH_SECS = 0.05
-# Garam rakha hua agla dimagh itni der baad band (RAM wapas).
-SPARE_IDLE_SECS = 3 * 60
-_ID_CHARS = 64
+SPARE_IDLE_SECS = 180
 
-# SDK ki ghalti → app ka chhota code (app usi se user ka paigham chunti hai).
-_ASSISTANT_ERRORS = {
-    "authentication_failed": "auth",
-    "billing_error": "no_credit",
-    "rate_limit": "rate_limit",
-    "server_error": "upstream",
-    "invalid_request": "upstream",
-}
-# Jawab ke matn mein gateway / provider ke alfaaz (pehle wale pehle).
-_TEXT_ERRORS: list[tuple[str, tuple[str, ...]]] = [
-    ("blocked", ("402", "usage limit", "jarvis_rate_limit", "plan_limit", "daily_limit", "monthly_limit", "insufficient_balance", "plan_unavailable")),
-    ("auth", ("401", "invalid x-api-key", "authentication", "api key not valid", "invalid_token", "permission_denied")),
-    ("no_credit", ("credit balance", "billing")),
-    ("rate_limit", ("429", "rate_limit", "rate limit", "quota", "resource_exhausted")),
-]
+_WATCH_EVERY = 30
+_DISCONNECT_LIMIT = 5.0
+_INTERRUPT_LIMIT = 3.0
+_DETAIL_MAX = 300
+_ERROR_MAX = 40
+_CLI_LOG_MAX = 400
+_VALID_RUN = re.compile(r"[A-Za-z0-9_-]{1,64}")
+_NO_TOOLS = "The Visual Hub drawer has no tools. Write the visual as text only."
 
+# ── failure codes ───────────────────────────────────────────────────────────
 
-def _clip(text: Any, limit: int) -> str:
-    text = str(text or "")
-    return text if len(text) <= limit else text[:limit]
-
-
-def _run_id(raw: Any) -> str:
-    text = str(raw or "").strip()
-    if not text or len(text) > _ID_CHARS or not all(ch.isalnum() or ch in "-_" for ch in text):
-        raise ConfigError("bad_request", "run: a short name is required (letters, digits, - _)")
-    return text
+# Groups are tried top to bottom and the first group with a matching phrase decides.
+_PHRASES: tuple[tuple[str, frozenset], ...] = (
+    ("blocked", frozenset({"plan_unavailable", "monthly_limit", "402", "daily_limit", "insufficient_balance",
+                           "usage limit", "plan_limit", "jarvis_rate_limit"})),
+    ("auth", frozenset({"permission_denied", "authentication", "401", "invalid_token",
+                        "api key not valid", "invalid x-api-key"})),
+    ("no_credit", frozenset({"billing", "credit balance"})),
+    ("rate_limit", frozenset({"quota", "rate limit", "429", "resource_exhausted", "rate_limit"})),
+)
+_SDK_ERROR_CODE = {"billing_error": "no_credit", "authentication_failed": "auth", "rate_limit": "rate_limit"}
 
 
-def classify(text: str, assistant_error: str = "") -> str:
-    """Ghalti ka chhota code: auth | no_credit | rate_limit | blocked | upstream."""
-    lowered = str(text or "").lower()
-    for code, hints in _TEXT_ERRORS:
-        if any(hint in lowered for hint in hints):
+def classify(text: Any, assistant_error: Any = "") -> str:
+    """Turn error text (and, failing that, the SDK's error name) into a short code for the app."""
+    haystack = str(text or "").lower()
+    for code, phrases in _PHRASES:
+        if any(p in haystack for p in phrases):
             return code
-    if assistant_error:
-        return _ASSISTANT_ERRORS.get(assistant_error, "upstream")
-    return "upstream"
+    return _SDK_ERROR_CODE.get(str(assistant_error or ""), "upstream")
 
 
-def route_missing(settings: Settings) -> str:
-    """Drawer kyun nahi chal sakta (code) — '' = chal sakta hai.
-
-    Wohi raaste jo Classic ke kaam ke hain (config.work_missing), magar "agent_off"
-    yahan rukawat nahi: drawer ke paas koi tool hai hi nahi, wo sirf likhta hai.
-    """
+def route_missing(settings: Any) -> str:
+    """Empty when this route can write a visual; otherwise the reason code. Tools are not needed."""
     if settings.is_cloud:
-        return "" if settings.cloud.brain_provider == "anthropic" else "cloud_no_agent"
-    provider = settings.brain.provider
-    if not agent_capable(settings.brain):
+        return "cloud_no_agent" if settings.cloud.brain_provider != "anthropic" else ""
+    main = settings.brain
+    if not _cfg.agent_capable(main):
         return "brain_not_claude"
-    return "" if brain_access(settings.brain, settings.keys) else f"{provider}_key_missing"
+    if _cfg.brain_access(main, settings.keys):
+        return ""
+    return main.provider + "_key_missing"
 
 
-def summary_brain(settings: Settings) -> Any:
-    """Plan I10: the local brain that writes a meeting summary, or None for the usual brain.
-
-    Only while the user's switch is on (`settings.summary_local`, off by default) and only when
-    `brain_ladder.route("summary")` puts one of the user's own local (Ollama) brains before the
-    main one. The transcript then stays on this PC or its network. Never on Jarvis Cloud.
-    """
-    if getattr(settings, "summary_local", False) is not True or settings.is_cloud:
+def summary_brain(settings: Any) -> Any:
+    """Plan I10: a local brain for meeting summaries, or None when none applies."""
+    if getattr(settings, "is_cloud", False) or getattr(settings, "summary_local", False) is not True:
         return None
-    from jarvis_voice import brain_ladder
-
-    brains = brain_ladder.route("summary", settings)
-    first = brains[0] if brains else None
-    if first is None or first is settings.brain or not brain_ladder.is_local(first):
+    ranked = brain_ladder.route("summary", settings) or []
+    if not ranked:
         return None
-    return replace(first, thinking="low")
+    first = ranked[0]
+    same_as_main = first is settings.brain or first == settings.brain
+    if same_as_main or not brain_ladder.is_local(first):
+        return None
+    return dataclasses.replace(first, thinking="low")
 
 
-def _may_follow(settings: Settings, main: Any) -> bool:
-    """May the main brain write the summary when the local one fails? Not in local-only mode,
-    unless the main brain is itself local: the switch never sends a transcript where the mode forbids."""
-    from jarvis_voice import brain_ladder
-
-    return getattr(settings, "local_only", False) is not True or brain_ladder.is_local(main)
-
-
-def _note_local(brain: Any, ok: bool, text: str = "", latency_ms: Any = None) -> None:
-    """Provider health hears how the local summary brain did, so `route("summary")` stops choosing
-    a local brain that is down (and takes it back when it answers again)."""
-    try:
-        from jarvis_voice import brain_ladder
-
-        kind = "" if ok else (brain_ladder.classify(None, None, text) or "other")
-        brain_ladder.observe(brain_ladder.rung_label(brain.provider, brain.model), ok, kind=kind, latency_ms=latency_ms)
-    except Exception as error:  # noqa: BLE001 — bookkeeping never breaks a summary
-        logger.debug(f"Visual: health not recorded — {error}")
+def _may_follow(settings: Any, main: Any) -> bool:
+    """Should the main brain take over when the local summary brain fails? Never send a transcript
+    to a cloud brain in local-only mode."""
+    if getattr(settings, "local_only", False) is True:
+        return brain_ladder.is_local(main)
+    return True
 
 
 def visual_workspace() -> str:
-    """Drawer ka khali folder (us ke paas file tools hain hi nahi — sirf Claude Code ka cwd)."""
-    path = os.path.join(agent_home(), "visual")
+    path = os.path.join(_cfg.agent_home(), "visual")
     os.makedirs(path, exist_ok=True)
     return path
 
 
-def _route_key(settings: Settings, kind: str, system: str) -> tuple[str, ...]:
-    cloud = settings.cloud
-    digest = hashlib.sha256(system.encode("utf-8")).hexdigest()[:16]
-    return (
-        kind, digest, settings.mode, settings.brain.provider, settings.brain.model,
-        brain_access(settings.brain, settings.keys), cloud.url, cloud.token, cloud.brain_model,
-    )
+def options_for(settings: Any, kind: str, system: str) -> Any:
+    """SDK options for one drawer brain: no tools, one turn, no settings, nothing saved."""
+    from jarvis_voice import pipeline
 
+    async def deny_every_tool(name: str, _input: Any, _ctx: Any) -> Any:
+        logger.warning(f"Visual Hub: {name} was asked for and refused (no tools here)")
+        return claude_agent_sdk.PermissionResultDeny(message=_NO_TOOLS)
 
-def options_for(settings: Settings, kind: str, system: str) -> Any:
-    """Claude Code ke options: user ka dimagh, koi tool nahi, ek hi baari, sirf likhna."""
-    from claude_agent_sdk import ClaudeAgentOptions
-
-    from jarvis_voice.pipeline import agent_env
+    def log_cli(line: str) -> None:
+        logger.debug("Visual Hub CLI: " + str(line)[:_CLI_LOG_MAX])
 
     model = settings.brain.model
-    env = agent_env(settings, agent_home())
-    # Lambe jawab ki hadd (Claude Code ka official switch) — kharcha qaboo mein.
-    env["CLAUDE_CODE_MAX_OUTPUT_TOKENS"] = str(MAX_OUTPUT_TOKENS.get(kind, 16_000))
-    kwargs: dict[str, Any] = dict(
-        model=model,
-        system_prompt={"type": "custom", "prompt": system, "snapshot": False},
+    environment = dict(pipeline.agent_env(settings, _cfg.agent_home()))
+    environment["CLAUDE_CODE_MAX_OUTPUT_TOKENS"] = str(MAX_OUTPUT_TOKENS.get(kind, 16_000))
+    optional: dict[str, Any] = {}
+    think = _cfg.agent_thinking(model, "low")
+    if think is not None:
+        optional["thinking"] = think
+    return claude_agent_sdk.ClaudeAgentOptions(
         tools=[],
-        setting_sources=[],
-        include_partial_messages=True,
         max_turns=1,
-        cwd=visual_workspace(),
-        effort="low",
-        env=env,
+        setting_sources=[],
+        can_use_tool=deny_every_tool,
         extra_args={"no-session-persistence": None},
-        can_use_tool=_deny_tools,
-        stderr=lambda line: logger.debug(f"claude[visual]: {line.rstrip()[:400]}"),
+        model=model,
+        effort="low",
+        system_prompt={"type": "custom", "prompt": system, "snapshot": False},
+        cwd=visual_workspace(),
+        env=environment,
+        stderr=log_cli,
+        include_partial_messages=True,
+        **optional,
     )
-    thinking = agent_thinking(model, "low")
-    if thinking is not None:
-        kwargs["thinking"] = thinking
-    return ClaudeAgentOptions(**kwargs)
 
 
-async def _deny_tools(name: str, _args: dict[str, Any], _context: Any) -> Any:
-    """Drawer ke paas koi tool nahi; phir bhi koi call aaye to rad (pehra fail-closed)."""
-    from claude_agent_sdk import PermissionResultDeny
-
-    logger.warning(f"Visual: the drawer asked for a tool ({name}) — refused")
-    return PermissionResultDeny(message="The Visual Hub drawer has no tools. Write the visual as text only.")
+# ── reading a request ───────────────────────────────────────────────────────
 
 
-async def _connect(settings: Settings, kind: str, system: str) -> Any:
-    from claude_agent_sdk import ClaudeSDKClient
+@dataclasses.dataclass
+class _Request:
+    run: str
+    kind: str
+    system: str
+    prompt: str
+    settings: Any
 
-    client = ClaudeSDKClient(options=options_for(settings, kind, system))
-    await client.connect()
-    return client
+
+def _refuse_request(why: str) -> ConfigError:
+    return ConfigError("bad_request", why)
 
 
-async def _disconnect(client: Any) -> None:
+def _stripped(value: Any) -> str:
+    return value.strip() if isinstance(value, str) else ""
+
+
+def _run_name(value: Any) -> str:
+    name = _stripped(value)
+    if _VALID_RUN.fullmatch(name) is None:
+        raise _refuse_request("run: a short name is required (letters, digits, - _)")
+    return name
+
+
+def _read(payload: Any, *, with_run: bool) -> _Request:
+    if not isinstance(payload, dict):
+        raise _refuse_request("a JSON object is required")
+    run_id = _run_name(payload.get("run")) if with_run else ""
+    kind = payload.get("kind")
+    if kind not in KINDS:
+        raise _refuse_request("kind: meeting | page")
+    system = _stripped(payload.get("system"))
+    if not (0 < len(system) <= MAX_SYSTEM_CHARS):
+        raise _refuse_request("system: 1–20000 characters")
+    settings = _cfg.work_settings(payload.get("config"))
+    settings.brain.thinking = "low"
+    if settings.is_cloud:
+        settings.cloud.purpose = PURPOSE
+    prompt = ""
+    if with_run:
+        prompt = _stripped(payload.get("prompt"))
+        if prompt == "":
+            raise _refuse_request("prompt is required")
+        prompt = prompt[:MAX_PROMPT_CHARS]
+    return _Request(run=run_id, kind=kind, system=system, prompt=prompt, settings=settings)
+
+
+def _with_brain(settings: Any, brain: Any) -> Any:
+    """A shallow copy of `settings` that uses another brain."""
+    swapped = copy.copy(settings)
+    swapped.brain = brain
+    return swapped
+
+
+# ── the spare (warm) brain ──────────────────────────────────────────────────
+
+
+@dataclasses.dataclass
+class _Spare:
+    key: tuple
+    client: Any
+    opening: "asyncio.Task[bool]"
+    born: float = dataclasses.field(default_factory=time.monotonic)
+
+
+_spare: Optional[_Spare] = None
+_spare_timer: "Optional[asyncio.Task[None]]" = None
+
+
+def _route_key(settings: Any, kind: str, system: str) -> tuple:
+    """Everything that decides whether a warm brain fits a new request (memory only)."""
+    cloud = settings.cloud
+    fingerprint = hashlib.sha256(system.encode("utf-8")).hexdigest()[:16]
+    access = "" if settings.is_cloud else _cfg.brain_access(settings.brain, settings.keys)
+    cloud_bits = tuple(getattr(cloud, attr, "") for attr in ("url", "token", "brain_model"))
+    return (kind, fingerprint, settings.mode, settings.brain.provider, settings.brain.model, access) + cloud_bits
+
+
+async def _close(client: Any) -> None:
     if client is None:
         return
     try:
-        await asyncio.wait_for(client.disconnect(), timeout=5)
-    except Exception as error:  # noqa: BLE001
-        logger.debug(f"Visual: while closing the drawer: {error}")
+        await asyncio.wait_for(client.disconnect(), _DISCONNECT_LIMIT)
+    except asyncio.CancelledError:
+        raise
+    except BaseException as problem:  # noqa: BLE001 — best effort
+        logger.debug(f"Visual Hub: disconnect was not clean ({type(problem).__name__})")
 
 
-# ── Garam rakha hua agla dimagh ──────────────────────────────────────────────
+async def _open(client: Any) -> bool:
+    try:
+        await client.connect()
+    except Exception as problem:  # noqa: BLE001
+        logger.warning(f"Visual Hub: spare brain failed to connect ({type(problem).__name__})")
+        return False
+    return True
 
 
-@dataclass
-class _Spare:
-    key: tuple[str, ...]
-    task: asyncio.Task[Any]
-    made: float = field(default_factory=time.monotonic)
-
-
-_spare: _Spare | None = None
-_spare_timer: asyncio.Task[None] | None = None
-
-
-async def _drop_spare() -> None:
+def _drop_spare() -> Optional[_Spare]:
     global _spare
-    spare, _spare = _spare, None
+    taken = _spare
+    _spare = None
+    return taken
+
+
+async def _discard(spare: Optional[_Spare]) -> None:
     if spare is None:
         return
-    if not spare.task.done():
-        spare.task.cancel()
+    opening = spare.opening
+    if not opening.done():
+        opening.cancel()
     try:
-        client = await spare.task
-    except BaseException:  # noqa: BLE001 — uthte uthte roka gaya / uth na saka
-        return
-    await _disconnect(client)
+        await opening
+    except BaseException:  # noqa: BLE001 — cancelled or failed, either way nothing to keep
+        pass
+    await _close(spare.client)
 
 
-async def _take_client(settings: Settings, kind: str, system: str) -> tuple[Any, bool]:
-    """Isi raaste ka garam dimagh ho to wohi, warna naya. (client, garam tha?)"""
-    global _spare
-    key = _route_key(settings, kind, system)
-    spare = _spare
-    if spare is not None and spare.key == key:
-        _spare = None
-        try:
-            return await spare.task, True
-        except Exception as error:  # noqa: BLE001 — garam dimagh uth na saka: naya
-            logger.debug(f"Visual: the warm brain is not usable ({error}) — new one")
+async def _take_client(key: tuple, options: Any) -> tuple[Any, bool]:
+    """A connected client for this route plus whether it came warm."""
+    spare = _drop_spare()
+    if spare is not None and spare.key != key:
+        await _discard(spare)
     elif spare is not None:
-        await _drop_spare()
-    return await _connect(settings, kind, system), False
+        if await spare.opening:
+            return spare.client, True
+        await _close(spare.client)       # the spare never came up: start a new one below
+    fresh = claude_agent_sdk.ClaudeSDKClient(options)
+    await fresh.connect()
+    return fresh, False
 
 
-def _warm_next(settings: Settings, kind: str, system: str) -> None:
-    """Agla visual foran shuru ho: isi raaste par ek dimagh peeche se utha kar rakho."""
+async def _idle_watch() -> None:
+    global _spare_timer
+    try:
+        while _spare is not None:
+            await asyncio.sleep(_WATCH_EVERY)
+            current = _spare
+            if current is None or time.monotonic() - current.born < SPARE_IDLE_SECS:
+                continue
+            _drop_spare()
+            logger.info("Visual Hub: closed a spare brain nobody used")
+            await _discard(current)
+    finally:
+        if _spare_timer is asyncio.current_task():
+            _spare_timer = None
+
+
+def _warm_next(settings: Any, kind: str, system: str) -> None:
     global _spare, _spare_timer
     if _spare is not None:
         return
-    task = asyncio.create_task(_connect(settings, kind, system), name="jarvis-visual-spare")
-    # Uth na saka to ghalti yahin parh li jati hai (agla visual naya dimagh uthata hai).
-    task.add_done_callback(lambda t: None if t.cancelled() else t.exception())
-    _spare = _Spare(key=_route_key(settings, kind, system), task=task)
+    client = claude_agent_sdk.ClaudeSDKClient(options_for(settings, kind, system))
+    opening = asyncio.create_task(_open(client))
+    _spare = _Spare(key=_route_key(settings, kind, system), client=client, opening=opening)
     if _spare_timer is None or _spare_timer.done():
-        _spare_timer = asyncio.create_task(_spare_idle(), name="jarvis-visual-spare-idle")
+        _spare_timer = asyncio.create_task(_idle_watch())
 
 
-async def _spare_idle() -> None:
-    while _spare is not None:
-        await asyncio.sleep(30)
-        spare = _spare
-        if spare is not None and time.monotonic() - spare.made >= SPARE_IDLE_SECS:
-            logger.info(f"Visual: {SPARE_IDLE_SECS // 60} min with no visual — warm brain closed")
-            await _drop_spare()
+async def warm(payload: Any) -> dict:
+    req = _read(payload, with_run=False)
+    code = route_missing(req.settings)
+    if code:
+        return {"ok": False, "code": code}
+    _warm_next(req.settings, req.kind, req.system)
+    return {"ok": True}
 
 
-# ── Ek visual ────────────────────────────────────────────────────────────────
+# ── one visual ──────────────────────────────────────────────────────────────
 
 
-@dataclass
+@dataclasses.dataclass
 class _Run:
-    id: str
+    run: str
     kind: str
-    started: float = field(default_factory=time.monotonic)
+    task: "Optional[asyncio.Task[None]]" = None
     client: Any = None
-    task: asyncio.Task[None] | None = None
     stopped: bool = False
 
 
 _runs: dict[str, _Run] = {}
 
 
-def _emit(run: _Run, kind: str, **fields: Any) -> None:
-    host.emit("visual", run=run.id, kind=kind, **fields)
+@dataclasses.dataclass
+class _Outcome:
+    status: str = "done"
+    error: str = ""
+    detail: str = ""
+    truncated: bool = False
+    output_tokens: int = 0
+    first_ms: int = 0
+    wrote: bool = False
+    result: Any = None
+
+    def fail(self, code: str, detail: str = "") -> None:
+        self.status, self.error, self.detail = "failed", code, detail[:_DETAIL_MAX]
+
+    def mark_stopped(self) -> None:
+        self.status, self.error, self.detail = "stopped", "", ""
 
 
-def _request(payload: Any) -> tuple[str, str, Settings]:
-    """App ki request ka kind / system / settings, jaanch ke saath. Wapsi settings drawer ke liye taiyar."""
-    if not isinstance(payload, dict):
-        raise ConfigError("bad_request", "a JSON object is required")
-    kind = str(payload.get("kind") or "")
-    if kind not in KINDS:
-        raise ConfigError("bad_request", f"kind: {' | '.join(sorted(KINDS))}")
-    system = str(payload.get("system") or "").strip()
-    if not system or len(system) > MAX_SYSTEM_CHARS:
-        raise ConfigError("bad_request", f"system: 1–{MAX_SYSTEM_CHARS} characters")
-    settings = work_settings(payload.get("config"))
-    # Likhai tez: soch kam se kam (effort "low"; Gemini pul ko bhi "low").
-    settings.brain.thinking = "low"
+def _emit(run_id: str, kind: str, **fields: Any) -> None:
+    host.emit("visual", run=run_id, kind=kind, **fields)
+
+
+class _Deltas:
+    """Collects text and hands it to the app no more often than every DELTA_FLUSH_SECS."""
+
+    def __init__(self, run_id: str, t0: float) -> None:
+        self._run = run_id
+        self._t0 = t0
+        self._buffer: list[str] = []
+        self._last_send = 0.0
+        self.from_stream = False     # true once a streamed text delta arrived
+
+    def push(self, text: str, outcome: _Outcome) -> None:
+        if not text:
+            return
+        if not outcome.wrote:
+            outcome.wrote = True
+            outcome.first_ms = int(1000 * (time.monotonic() - self._t0))
+        self._buffer.append(text)
+        if time.monotonic() - self._last_send >= DELTA_FLUSH_SECS:
+            self.send()
+
+    def send(self) -> None:
+        if self._buffer:
+            _emit(self._run, "delta", text="".join(self._buffer))
+            self._buffer.clear()
+        self._last_send = time.monotonic()
+
+
+def _blocks_text(message: Any) -> str:
+    pieces = []
+    for block in getattr(message, "content", None) or []:
+        text = getattr(block, "text", None)
+        if isinstance(text, str):
+            pieces.append(text)
+    return "".join(pieces)
+
+
+def _on_stream_event(event: dict, deltas: _Deltas, outcome: _Outcome) -> None:
+    what = event.get("type")
+    body = event.get("delta") or {}
+    if what == "content_block_delta" and body.get("type") == "text_delta":
+        deltas.from_stream = True
+        deltas.push(str(body.get("text") or ""), outcome)
+    elif what == "message_delta":
+        outcome.truncated = body.get("stop_reason") == "max_tokens"
+        count = (event.get("usage") or {}).get("output_tokens")
+        if isinstance(count, int) and count:
+            outcome.output_tokens = count
+
+
+def _on_assistant(message: Any, deltas: _Deltas, outcome: _Outcome) -> None:
+    text = _blocks_text(message)
+    failure = getattr(message, "error", None)
+    if failure:
+        outcome.fail(classify(text, failure), text)
+    elif not deltas.from_stream:
+        deltas.push(text, outcome)
+
+
+def _on_result(message: Any, outcome: _Outcome) -> None:
+    outcome.result = message
+    spent = getattr(message, "usage", None)
+    if isinstance(spent, dict) and isinstance(spent.get("output_tokens"), int):
+        outcome.output_tokens = spent["output_tokens"]
+    if outcome.status != "failed" and getattr(message, "is_error", False):
+        listed = [str(item) for item in (getattr(message, "errors", None) or [])]
+        reason = "; ".join(listed) or str(message.result or "")
+        outcome.fail(classify(reason), reason)
+
+
+async def _read_answer(client: Any, prompt: str, deltas: _Deltas, outcome: _Outcome) -> None:
+    sdk = claude_agent_sdk
+    await client.query(prompt)
+    async for message in client.receive_response():
+        if isinstance(message, sdk.StreamEvent):
+            _on_stream_event(message.event or {}, deltas, outcome)
+        elif isinstance(message, sdk.AssistantMessage):
+            _on_assistant(message, deltas, outcome)
+        elif isinstance(message, sdk.ResultMessage):
+            _on_result(message, outcome)
+
+
+def _record_usage(settings: Any, result: Any, kind: str, ok: bool) -> None:
+    from jarvis_voice import usage
+
     if settings.is_cloud:
-        settings.cloud.purpose = PURPOSE
-    return kind, system, settings
+        provider, model = _cfg.CLOUD_PROVIDER, str(getattr(settings.cloud, "brain_model", "") or "")
+    else:
+        provider, model = settings.brain.provider, settings.brain.model
+    usage.record_result(provider, model, result, kind="summary" if kind == "meeting" else "visual", ok=ok)
 
 
-async def warm(payload: Any) -> dict[str, Any]:
-    """Voice judi (POST /visual/warm): pehla visual bhi foran shuru ho — dimagh peeche se garam.
+class _Job:
+    """The driver state for one visual: which brain is writing, what it said, how it ended."""
 
-    Claude Code ka process uthne mein ~2–3 s lagte hain (naapa, 13 Nov 2026); garam
-    dimagh par pehla lafz ~0.1 s. Koi visual na aaye to `SPARE_IDLE_SECS` baad band.
-    """
-    kind, system, settings = _request(payload)
-    missing = route_missing(settings)
-    if missing:
-        return {"ok": False, "code": missing}
-    _warm_next(settings, kind, system)
-    return {"ok": True}
+    def __init__(self, entry: _Run, request: _Request, local: Any) -> None:
+        self.entry = entry
+        self.request = request
+        self.local = local
+        self.main = request.settings
+        self.settings = _with_brain(self.main, local) if local is not None else self.main
+        self.t0 = time.monotonic()
+        self.deltas = _Deltas(request.run, self.t0)
+        self.outcome = _Outcome()
+        self.client: Any = None
+        self.warm = False
+        self.announced = False
 
+    async def attempt(self, label: str) -> None:
+        """Let the current brain write. Fills the outcome; only a stop escapes as CancelledError."""
+        req = self.request
+        try:
+            client, warm = await _take_client(_route_key(self.settings, req.kind, req.system),
+                                              options_for(self.settings, req.kind, req.system))
+        except asyncio.CancelledError:
+            raise
+        except Exception as problem:  # noqa: BLE001 — no client: the brain never started
+            logger.warning(f"Visual[{req.run}]: {label} did not start ({type(problem).__name__})")
+            self.outcome.fail("engine_failed")
+            return
+        self.client = self.entry.client = client
+        self.warm = warm
+        if not self.announced:
+            self.announced = True
+            _emit(req.run, "started", warm=warm)
+        try:
+            await asyncio.wait_for(_read_answer(client, req.prompt, self.deltas, self.outcome), RUN_TIMEOUT_SECS)
+        except asyncio.TimeoutError:
+            self.outcome.fail("timeout")
+        except asyncio.CancelledError:
+            raise
+        except Exception as problem:  # noqa: BLE001
+            said = f"{type(problem).__name__}: {problem}"
+            self.outcome.fail(classify(said), said)
+        if self.outcome.status == "done" and not self.outcome.wrote:
+            self.outcome.fail("empty")
 
-async def run(payload: Any) -> dict[str, Any]:
-    """App ka visual (POST /visual/run): {run, kind, system, prompt, config}. Foran lautta hai."""
-    if not isinstance(payload, dict):
-        raise ConfigError("bad_request", "a JSON object is required")
-    run_id = _run_id(payload.get("run"))
-    kind, system, settings = _request(payload)
-    prompt = str(payload.get("prompt") or "").strip()
-    if not prompt:
-        raise ConfigError("bad_request", "prompt is required")
-    prompt = _clip(prompt, MAX_PROMPT_CHARS)
-    usual, local_first = None, False  # the user's main brain, when a local one is tried first (plan I10)
-    if kind == "meeting":
-        local = summary_brain(settings)
-        if local is not None:
-            main, settings.brain = settings.brain, local
-            if bg_gate.refuse("visual", settings, asked=True):
-                # The local brain is busy with the user's own turn: the usual brain writes it.
-                settings.brain = main
-            else:
-                local_first, usual = True, (main if _may_follow(settings, main) else None)
-                logger.info(f"Visual[{run_id}]: meeting summary on the local brain {local.provider}:{local.model}")
-    # Dimagh ka raasta wohi jo Classic ke kaam ka hai (Claude, ya muft Gemini key ka pul).
-    missing = route_missing(settings)
-    if missing:
-        return {"ok": False, "code": missing}
-    if run_id in _runs:
-        return {"ok": False, "code": "duplicate"}
-    # Local (Ollama) brain: never while the user's turn holds it (bg_gate.py). The user asked
-    # for this page, so the idle wait does not apply — only the turn in flight.
-    held = bg_gate.refuse("visual", settings, asked=True)
-    if held:
-        return {"ok": False, "code": held}
-    while len(_runs) >= MAX_RUNS:
-        oldest = min(_runs.values(), key=lambda item: item.started)
-        logger.info(f"Visual[{oldest.id}]: a new visual came — the old one was stopped")
-        await stop(oldest.id)
-    current = _Run(id=run_id, kind=kind)
-    _runs[run_id] = current
-    current.task = asyncio.create_task(_drive(current, settings, system, prompt, usual, local_first), name=f"jarvis-visual-{run_id}")
-    bg_gate.job_started("visual", run_id, settings, lambda: stop(run_id))
-    return {"ok": True, "run": run_id}
+    def _local_label(self) -> str:
+        return brain_ladder.rung_label(self.local.provider, self.local.model)
 
+    async def hand_over(self) -> None:
+        """Plan I10: the local brain failed before writing; the main brain gets the same request."""
+        brain_ladder.observe(self._local_label(), False, kind=self.outcome.error or "other")
+        if self.outcome.result is not None:
+            await asyncio.to_thread(_record_usage, self.settings, self.outcome.result, self.request.kind, False)
+        await _close(self.client)
+        self.client = self.entry.client = None
+        run_id = self.request.run
+        # The local job ends here; the main brain is a separate job for bg_gate (finish() ends it).
+        bg_gate.job_ended(PURPOSE, run_id)
+        self.settings, self.local = self.main, None
+        self.outcome = _Outcome()
+        code = route_missing(self.settings)
+        if code:
+            self.outcome.fail(code)
+            return
+        bg_gate.job_started(PURPOSE, run_id, self.settings, lambda: stop(run_id))
+        await self.attempt("the main brain")
 
-async def _drive(current: _Run, settings: Settings, system: str, prompt: str, usual: Any = None, local: bool = False) -> None:
-    """One visual. `local` = a meeting summary on the local brain (plan I10); `usual` = the main
-    brain that writes it when that local brain fails before any text (None = nobody follows)."""
-    from claude_agent_sdk import AssistantMessage, ResultMessage, StreamEvent
-
-    client = None
-    status, error, detail = "done", "", ""
-    output_tokens = 0
-    result: Any = None  # the SDK's ResultMessage, for the usage log (plan I4)
-    stop_reason = ""
-    chars = 0
-    warm = False
-    told = False  # "started" goes to the app once, also when a second brain takes over
-    pending: list[str] = []
-    last_flush = time.monotonic()
-    first_at = 0.0
-
-    def flush() -> None:
-        nonlocal last_flush
-        if pending:
-            _emit(current, "delta", text="".join(pending))
-            pending.clear()
-        last_flush = time.monotonic()
-
-    try:
-        while True:
+    async def finish(self) -> None:
+        req, result = self.request, self.outcome
+        if self.entry.stopped:
+            result.mark_stopped()
+        _runs.pop(req.run, None)
+        bg_gate.job_ended(PURPOSE, req.run)
+        ok = result.status == "done"
+        if self.local is not None:
+            brain_ladder.observe(self._local_label(), ok, kind="" if ok else (result.error or "other"))
+        if result.result is not None:
             try:
-                client, warm = await _take_client(settings, current.kind, system)
-                current.client = client
-                if current.stopped:
-                    raise asyncio.CancelledError
-                if not told:
-                    told = True
-                    _emit(current, "started", warm=warm)
-                await client.query(prompt)
-                saw_delta = False
-                async with asyncio.timeout(RUN_TIMEOUT_SECS):
-                    async for message in client.receive_response():
-                        if current.stopped:
-                            raise asyncio.CancelledError
-                        if isinstance(message, StreamEvent):
-                            event = message.event or {}
-                            kind = event.get("type")
-                            if kind == "content_block_delta":
-                                delta = event.get("delta") or {}
-                                if delta.get("type") == "text_delta" and delta.get("text"):
-                                    if not first_at:
-                                        first_at = time.monotonic()
-                                    saw_delta = True
-                                    chars += len(delta["text"])
-                                    pending.append(delta["text"])
-                                    if time.monotonic() - last_flush >= DELTA_FLUSH_SECS:
-                                        flush()
-                            elif kind == "message_delta":
-                                stop_reason = str((event.get("delta") or {}).get("stop_reason") or stop_reason)
-                                usage = event.get("usage") or {}
-                                output_tokens = int(usage.get("output_tokens") or output_tokens)
-                        elif isinstance(message, AssistantMessage):
-                            text = "".join(str(getattr(block, "text", "") or "") for block in message.content)
-                            if message.error:
-                                status, error, detail = "failed", classify(text, str(message.error)), _clip(text, 300)
-                            elif text and not saw_delta:
-                                # Stream ke tukre na aaye (kisi raaste par): poora jawab ek saath.
-                                chars += len(text)
-                                pending.append(text)
-                                flush()
-                        elif isinstance(message, ResultMessage):
-                            if message.is_error and status != "failed":
-                                reason = "; ".join(getattr(message, "errors", None) or []) or str(message.result or "")
-                                status, error, detail = "failed", classify(reason), _clip(reason, 300)
-                            usage = message.usage or {}
-                            output_tokens = int(usage.get("output_tokens") or output_tokens)
-                            result = message
-                flush()
-                if status == "done" and not chars:
-                    status, error = "failed", "empty"
-            except asyncio.CancelledError:
-                status = "stopped"
-            except TimeoutError:
-                status, error = "failed", "timeout"
-            except Exception as exc:  # noqa: BLE001 — har ghalti app tak saaf code ban kar
-                text = f"{type(exc).__name__}: {exc}"
-                status, error, detail = "failed", ("engine_failed" if client is None else classify(text)), _clip(text, 300)
-                logger.error(f"Visual[{current.id}]: {text}")
-            if usual is None or status != "failed" or chars or current.stopped:
-                break
-            # Plan I10: the local brain failed before it wrote a word (not running, an error, no
-            # answer). "Local first" is not "local only": the user's main brain writes the summary.
-            failed, settings.brain, usual, local = settings.brain, usual, None, False
-            logger.warning(f"Visual[{current.id}]: the local brain {failed.provider}:{failed.model} failed ({error}) — the main brain writes the summary")
-            _note_local(failed, False, detail or error)
-            if result is not None:
-                from jarvis_voice import usage as usage_log
+                await asyncio.shield(asyncio.to_thread(_record_usage, self.settings, result.result, req.kind, ok))
+            except BaseException:  # noqa: BLE001 — bookkeeping must not cost the answer
+                pass
+        elapsed = int(1000 * (time.monotonic() - self.t0))
+        logger.info(f"Visual[{req.run}] {req.kind}: {result.status} {result.error or ''} ({elapsed} ms, "
+                    f"first text {result.first_ms} ms, {result.output_tokens} tokens, warm={self.warm})")
+        _emit(req.run, "done", status=result.status, error=result.error[:_ERROR_MAX],
+              detail=result.detail[:_DETAIL_MAX], truncated=result.truncated,
+              output_tokens=result.output_tokens, ms=elapsed, first_ms=result.first_ms, warm=self.warm)
+        await _close(self.client)
+        if ok and req.kind == "page":
+            try:
+                _warm_next(self.main, req.kind, req.system)
+            except Exception as problem:  # noqa: BLE001
+                logger.debug(f"Visual Hub: skipped warming a spare ({type(problem).__name__})")
 
-                await asyncio.to_thread(usage_log.record_result, failed.provider, failed.model, result, kind="summary", ok=False)
-            bg_gate.job_ended("visual", current.id)
-            await _disconnect(client)
-            client = current.client = None
-            status, error, detail, result, stop_reason, output_tokens, warm, first_at = "done", "", "", None, "", 0, False, 0.0
-            missing = route_missing(settings)
-            if missing:
-                status, error = "failed", missing
-                break
+
+async def _drive(entry: _Run, request: _Request, local: Any, follow: bool) -> None:
+    job = _Job(entry, request, local)
+    try:
+        await job.attempt("the brain")
+        if job.local is not None and follow and job.outcome.status == "failed" and not job.outcome.wrote:
+            await job.hand_over()
+        job.deltas.send()
+    except asyncio.CancelledError:
+        job.outcome.mark_stopped()     # a stop: nothing more is flushed
     finally:
-        if status != "stopped":
-            flush()
-        _runs.pop(current.id, None)
-        bg_gate.job_ended("visual", current.id)
-        if local and status != "stopped":
-            _note_local(settings.brain, status == "done", detail or error)
-        if result is not None:
-            # Plan I4: the drawer's model call is in the usage log too (numbers only). A meeting
-            # summary is kind "summary"; a Visual Hub page is kind "visual".
-            from jarvis_voice import usage as usage_log
+        await job.finish()
 
-            await asyncio.to_thread(usage_log.record_result, settings.brain.provider, settings.brain.model, result,
-                                    kind="summary" if current.kind == "meeting" else "visual", ok=status == "done")
-        ms = round((time.monotonic() - current.started) * 1000)
-        first_ms = round((first_at - current.started) * 1000) if first_at else 0
-        _emit(
-            current, "done", status=status, error=error, detail=detail,
-            truncated=stop_reason == "max_tokens", output_tokens=output_tokens, ms=ms, first_ms=first_ms, warm=warm,
-        )
-        logger.info(
-            f"Visual[{current.id}]: {current.kind} {status}{f' ({error})' if error else ''} — {ms} ms, "
-            f"first word {first_ms} ms, {output_tokens} tokens{', warm brain' if warm else ''}"
-        )
-        await _disconnect(client)
-        if status == "done" and current.kind == "page":
-            _warm_next(settings, current.kind, system)
+
+async def run(payload: Any) -> dict:
+    req = _read(payload, with_run=True)
+    local: Any = None
+    follow = False
+    if req.kind == "meeting":
+        candidate = summary_brain(req.settings)
+        # The local brain is skipped while the user's own turn is holding it.
+        if candidate is not None and not bg_gate.refuse(PURPOSE, _with_brain(req.settings, candidate), asked=True):
+            local = candidate
+            follow = _may_follow(req.settings, req.settings.brain)
+    chosen = _with_brain(req.settings, local) if local is not None else req.settings
+    code = route_missing(chosen)
+    if code:
+        return {"ok": False, "code": code}
+    if req.run in _runs:
+        return {"ok": False, "code": "duplicate"}
+    code = bg_gate.refuse(PURPOSE, chosen, asked=True)
+    if code:
+        return {"ok": False, "code": code}
+    live = [e for e in _runs.values() if not e.stopped]
+    while len(live) >= MAX_RUNS:
+        await stop(live[0].run)
+        live = [e for e in _runs.values() if not e.stopped]
+    entry = _Run(run=req.run, kind=req.kind)
+    _runs[req.run] = entry
+    entry.task = asyncio.create_task(_drive(entry, req, local, follow), name=f"jarvis-visual-{req.run}")
+    bg_gate.job_started(PURPOSE, req.run, chosen, lambda: stop(req.run))
+    return {"ok": True, "run": req.run}
 
 
 async def stop(run_id: Any) -> bool:
-    """Chalta visual roko (user ne Stop dabaya, ya naya visual aa gaya)."""
-    current = _runs.get(_run_id(run_id))
-    if current is None:
+    name = _run_name(run_id)
+    entry = _runs.get(name)
+    if entry is None:
         return False
-    current.stopped = True
-    client = current.client
-    if client is not None:
+    entry.stopped = True
+    if entry.client is not None:
         try:
-            await asyncio.wait_for(client.interrupt(), timeout=3)
-        except Exception as error:  # noqa: BLE001
-            logger.debug(f"Visual interrupt: {error}")
-    task = current.task
+            await asyncio.wait_for(entry.client.interrupt(), _INTERRUPT_LIMIT)
+        except Exception as problem:  # noqa: BLE001
+            logger.debug(f"Visual[{name}]: interrupt not accepted ({type(problem).__name__})")
+    task = entry.task
     if task is not None and not task.done():
-        # One loop step later, not now: a task cancelled before its first step never reaches
-        # _drive's cleanup (no "done", the run stays listed). By then it has begun.
-        asyncio.get_running_loop().call_soon(lambda: None if task.done() else task.cancel())
+        # One loop step later, so the driver still runs its cleanup and sends `done`.
+        asyncio.get_running_loop().call_soon(task.cancel)
     return True
 
 
-def status() -> dict[str, Any]:
-    return {"runs": [{"run": item.id, "kind": item.kind} for item in _runs.values()], "warm": _spare is not None}
+def status() -> dict:
+    return {"runs": [{"run": e.run, "kind": e.kind} for e in _runs.values()], "warm": _spare is not None}
 
 
 async def close_all() -> None:
-    for run_id in list(_runs):
-        try:
-            await stop(run_id)
-        except ConfigError:
-            pass  # cannot happen for an id taken from _runs (only a malformed id raises); never block shutdown
-    tasks = [item.task for item in list(_runs.values()) if item.task is not None]
-    if tasks:
-        await asyncio.gather(*tasks, return_exceptions=True)
-    await _drop_spare()
+    global _spare_timer
+    pending = [e.task for e in _runs.values() if e.task is not None]
+    for name in list(_runs):
+        await stop(name)
+    if pending:
+        await asyncio.gather(*pending, return_exceptions=True)
+    await _discard(_drop_spare())
+    timer, _spare_timer = _spare_timer, None
+    if timer is not None and not timer.done():
+        timer.cancel()

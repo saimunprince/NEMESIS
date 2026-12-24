@@ -1,767 +1,706 @@
-# Parts adapted from freefall (https://github.com/walidboulanouar/freefall, commit 67d3757), MIT License, Copyright (c) 2026 Freefall contributors
-# (the stop phrases: a repeated stop word, Unicode normalisation, a few English and Hindi phrases; see docs/SOURCE_PROVENANCE.md).
-"""Agent ke dimagh ki jagah Pipecat ki pipeline mein.
+"""Written from docs/cleanroom/engine-b.md (clean-room, 24 Dec 2026).
 
-    … sunna ──> user aggregator ──> [ClaudeAgentLLMService] ──> awaaz ──> speaker
+The agent brain as the LLM stage of the Pipecat voice pipeline.
 
-Pipecat ke baqi dimagh (Anthropic, Gemini…) har jumle par ek request bhejte hain
-aur jawab ke saath khatam ho jate hain. Ye dimagh (agent.py ka AgentBrain) poori
-baat-cheet mein zinda rehta hai aur beech mein kaam bhi karta hai — is liye
-yahan sirf teen kaam hain:
+An ordinary Pipecat LLM answers one request per user turn. AgentBrain is different: one process
+lives for the whole conversation and may keep working between turns. This stage therefore
 
-  1. User ka mukammal jumla dimagh ko dena — har jumla, ek hi dafa, tarteeb se
-     (neeche "User ki baat dimagh tak"). Shor ne jawab kaata ho to dobara.
-  2. Dimagh ke lafz awaaz tak pohnchana (wohi frames jo har Pipecat dimagh
-     bhejta hai — captions aur awaaz ka baqi nizaam jaisa tha waisa chalta hai).
-  3. User bol pare to dimagh ko batana, aur "ruk jao" par kaam rokna. Screen ke
-     kaam ke beech user ka har jumla kaam ko wahin rokta hai aur foran usi
-     dimagh ko jata hai (koi doosra agent jawab nahi deta).
-  4. Baat-cheet ka ehsaas (floor.py): har jumle ke saath "moment" ka note,
-     dimagh ke "chup" (`<quiet:…>`) ki khabar app ko, aur khamoshi mein Jarvis
-     ka apna moqa — har second ek nazar (`_watch_floor`).
+* hands every finished user line to the brain exactly once and in order, and answers a line
+  again when a noise-only turn cut the reply off;
+* turns brain events into Pipecat frames (speech) and app channel messages (the chat page);
+* handles barge-in and "stop", and steers screen work while the user talks over it;
+* runs the floor sense (moment notes, Jarvis's own openings in a silence);
+* lets the app's quick command matcher try short lines before the brain sees them.
+
+The user's words never go into a log line; only counts and kinds do.
+
+Parts adapted from freefall (https://github.com/walidboulanouar/freefall, commit 67d3757), MIT License,
+Copyright (c) 2026 Freefall contributors
 """
 
 from __future__ import annotations
 
 import asyncio
+import dataclasses
+import inspect
 import re
+import time
 import unicodedata
 import uuid
 from collections import deque
-from typing import Any
+from typing import Any, Optional
 
 from loguru import logger
-from pipecat.frames.frames import (
-    BotStartedSpeakingFrame,
-    BotStoppedSpeakingFrame,
-    CancelFrame,
-    EndFrame,
-    Frame,
-    InterruptionFrame,
-    LLMContextFrame,
-    LLMFullResponseEndFrame,
-    LLMFullResponseStartFrame,
-    StartFrame,
-    UserStartedSpeakingFrame,
-    UserStoppedSpeakingFrame,
-)
+from pipecat.frames import frames as pf
 from pipecat.processors.frame_processor import FrameDirection
-
-try:  # text typed into the chat box during a voice conversation (Pipecat RTVI "send-text")
-    from pipecat.processors.frameworks.rtvi import RTVISendTextFrame
-except Exception:  # noqa: BLE001 — an older Pipecat: every line counts as spoken
-    RTVISendTextFrame = None  # type: ignore[assignment,misc]
+from pipecat.services.ai_service import AIService
 from pipecat.services.llm_service import LLMService
 from pipecat.services.settings import LLMSettings
 
-from jarvis_voice import host
-from jarvis_voice.agent import CUT_IN, CUT_IN_GUIDE, JOBS_RUNNING, STOPPED_MID, AgentBrain, AgentConfig
-from jarvis_voice.bridge import AppChannel, ToolBridge
-from jarvis_voice.config import is_opening_cue
-from jarvis_voice.floor import Floor, Signals, read_signals
-from jarvis_voice.screen import ScreenTools
+from jarvis_voice import config, host, identity_gate, speaker
+from jarvis_voice.agent import AgentBrain
+from jarvis_voice.agent_words import CUT_IN, CUT_IN_GUIDE, JOBS_RUNNING, STOPPED_MID
+from jarvis_voice.floor import read_signals
 from jarvis_voice.turns import EMPTY_TURN_CUE
 
-# ── User ki baat dimagh tak ─────────────────────────────────────────────────
-#
-# Asal log (21 Oct 2026, ek 12 minute ki baat-cheet): teen dafa user ka jumla
-# app ki screen par likha gaya magar dimagh (Claude) tak pohncha hi nahi — Claude
-# ki notebook mein us ka nishan tak nahi. Har dafa foran baad ek nayi baari shuru
-# hui thi: jumle ka doosra tukra (Google ne ek jumla do hisson mein likha), ya
-# Google ka bhatka kaccha likha. Nayi baari par Pipecat dimagh wale hisse ka chalta
-# kaam aur us ki qatar mita deta hai (InterruptionFrame) — aur jumla pehle hi
-# "dekha hua" gina ja chuka tha. Ab:
-#   - jumle pipeline.py ke usi context se uthaye jate hain (`watch_context`),
-#     bina kisi `await` ke — Pipecat ka mitana beech mein nahi aa sakta;
-#   - dimagh ko dene ka kaam alag task mein (`_drain`), jise wo nahi kaat-ta;
-#   - user phir bolne lage to jumla ruk jata hai aur us baari ke lafz saath jur
-#     kar EK jumla jata hai (dimagh adhoori baat par jawab shuru nahi karta).
-#
-# Shor wali baari (khansi, kursi — VAD ne awaaz suni, Google ne koi lafz nahi
-# likha) Jarvis ka jawab kaat deti thi aur phir koi use dobara nahi chalata tha
-# (asal log: pehla "Hello" ka jawab kata, Jarvis tab tak chup jab tak user ne phir
-# nahi poochha). Pipecat aisi baari ka nishan deta hai (turns.EMPTY_TURN_CUE);
-# jawab user tak nahi pohncha tha to dimagh wohi jawab dobara deta hai.
+# Text typed into the chat box arrives as its own frame in newer Pipecat releases only.
+RTVISendTextFrame: Any
+try:
+    from pipecat.processors.frameworks.rtvi import RTVISendTextFrame
+except Exception:  # noqa: BLE001
+    RTVISendTextFrame = None
 
-# User bol raha ho to ruka hua jumla zyada se zyada itni der rukta hai.
+# ── timing and size limits; tests swap several of these on the module ──
+
+# A finished line waits this long at most while the user keeps on talking.
 HOLD_MAX_SECS = 10.0
-# Baari khatam hone ke baad us ka apna jumla context mein aane ka waqt.
+# Short pause after their turn ends, so the aggregator can add the last words.
 TURN_SETTLE_SECS = 0.05
-# Kati hui baari: dimagh ka "ruk" (interrupt) natije tak itni der.
+# A cut-off answer gets this long to wind down before the line is tried again.
 SETTLE_WAIT_SECS = 1.5
-# Ek jumle ka jawab shor ki wajah se itni dafa dobara.
+# Noise-only turns may re-ask one owed line this many times.
 MAX_RETRIES = 2
-
-# Quick commands (plan S1): a short spoken line is first offered to the app's quick-command
-# matcher (src/renderer/services/tools/quick.ts). When it is one ("volume up", "next song", "what
-# time is it", "open YouTube") the app does it and its answer is spoken at once, with no model
-# call. The app answers NOT_QUICK otherwise, and the line goes to the brain as before.
-QUICK_TOOL = "quick_command"
-QUICK_NOT = "NOT_QUICK"
-QUICK_MAX_CHARS = 60
-QUICK_MAX_WORDS = 8
-QUICK_WAIT_SECS = 2.0
-# People on: the app first decides whether the person who said it may (a short wait for that
-# stretch's speaker print, electron/services/identity), so the quick answer may take this much longer.
-# A first value, not measured.
-QUICK_IDENTITY_WAIT_SECS = 2.0
-# Typed lines remembered until their sentence reaches `_give` (they are few and short-lived).
+# Lines kept from the chat box, to tell typed lines from spoken ones.
 TYPED_LINES_KEPT = 16
-# Raasta khulne ke ishare (user ki baat nahi) kabhi kisi jumle ke saath nahi jurte:
-# config.is_opening_cue (salaam, wapsi, aur saanjhe waqt ke ishare — life.py).
 
-# Poora jumla sirf "ruk jao" ho (aage peeche chand narm lafz chal sakte hain) to
-# kaam foran rukta hai. Lambi baat jis mein "stop" aa jaye ("stop sign ki
-# tasveer dhoondo") rokne ka hukm nahi — wo model ko jati hai aur wohi samajhta hai.
-_SOFT = r"(?:please|plz|bas|ok|okay|arey|are|ei|ektu|ekhon|ekhoni|now|jarvis|একটু|এখন|এখনই|এই|প্লিজ|জার্ভিস)"
-_STOP = (
-    r"stop(?:\s+(?:it|that|now|everything))?|cancel(?:\s+(?:it|that|everything))?|never\s*mind|abort|halt"
-    r"|(?:stop|cancel)\s+kor(?:o|un|en)"
-    # HS-04: "… kore dao / kore din" (do it, stop it) and "thamiye dao" (make it stop), Latin and Bangla script.
-    r"|(?:bondho?|bondo|bandh|stop|cancel)\s+kore\s+d(?:ao|aw|in|en|e)|tham(?:iy|i)e\s+d(?:ao|aw|in|en|e)"
-    r"|(?:বন্ধ|স্টপ|ক্যানসেল|ক্যান্সেল)\s*করে\s*দ(?:াও|িন|েন|ে)|থামিয়ে\s*দ(?:াও|িন|েন|ে)"
-    r"|tham(?:o|un|en)?(?:\s+to)?|theme\s+ja(?:o|n)?|bondho?\s+kor(?:o|un|en)?|ba{1,2}d\s+d(?:ao|in|e)|thak(?:\s+thak)?"
-    r"|ch{1,2}ere\s+d(?:ao|in|e)|dara(?:o|n)?"
-    r"|ruk(?:o|\s+ja(?:o|iye)?)|bas\s+kar(?:o|iye)?"
-    r"|থাম(?:ো|ুন|েন)?(?:\s*তো)?|থেমে\s*যা(?:ও|ন)?|বন্ধ\s*কর(?:ো|ুন|েন)?|বাদ\s*দ(?:াও|িন|ে)|থাক|ছেড়ে\s*দ(?:াও|িন|ে)|ছাড়ো"
-    r"|দাঁড়া(?:ও|ন)?|স্টপ(?:\s*কর(?:ো|ুন|েন))?|ক্যানসেল(?:\s*কর(?:ো|ুন|েন))?|ক্যান্সেল(?:\s*কর(?:ো|ুন|েন))?"
-    r"|रुको|रुक\s*जाओ|बस\s*करो|رکو|رک\s*جاؤ|بس\s*کرو"
+# The app's quick command matcher: tool name, its "not mine" answer, which lines it sees, how long it gets.
+QUICK_TOOL = "quick_command"
+# what the matcher answers for a line that is not one of its commands
+QUICK_NOT = "NOT_QUICK"
+QUICK_WAIT_SECS = 2.0
+QUICK_IDENTITY_WAIT_SECS = 2.0   # added while People (identity) is on
+QUICK_MAX_WORDS = 8
+QUICK_MAX_CHARS = 60
+
+_FLOOR_PERIOD_SECS = 1.0
+_SETTLE_POLL_SECS = 0.1
+_NOISE = object()                # inbox marker: a turn that was only noise
+
+# Pipecat settings this brain has no use for. Each one the installed Pipecat knows is given as None.
+_UNUSED_SETTINGS = tuple(sorted((
+    "filter_incomplete_user_turns", "frequency_penalty", "max_tokens", "presence_penalty", "seed",
+    "system_instruction", "temperature", "top_k", "top_p", "user_turn_completion_config",
+)))
+
+
+# ── whole-line phrases ──
+
+_INVISIBLE = dict.fromkeys(map(ord, "\u200b\u200c\u200d\u2060\ufeff"))
+# Letters and marks of the scripts below count as word characters; danda and Arabic punctuation do not.
+_SEP = r"[^\w\u0900-\u0963\u0966-\u097f\u0980-\u09ff\u0610-\u061a\u0620-\u06d3]+"
+
+
+def _clean(text: Any) -> str:
+    if not isinstance(text, str):
+        return ""
+    return unicodedata.normalize("NFC", text).translate(_INVISIBLE).strip()
+
+
+def _words(*forms: str) -> str:
+    """An alternation of forms; a space inside a form stands for any separator."""
+    joined = "|".join(unicodedata.normalize("NFC", form).replace(" ", _SEP) for form in forms)
+    return f"(?:{joined})"
+
+
+_SOFT = _words(
+    "জার্ভিস", "প্লিজ", "এখনই", "এখন", "একটু", "এই",
+    "jarvis", "plz", "please", "okay", "ok", "now", "ekhoni", "ekhon", "ektu", "arey", "are", "ei", "bas",
 )
-# The same stop said two or three times ("stop stop", "থামো থামো") is still only a stop (freefall's
-# utterance.is_stop). The whole line must be the stop: "don't stop the music" never matches.
-_STOP_PHRASE = re.compile(
-    unicodedata.normalize("NFC", rf"^\W*(?:{_SOFT}\W+)*(?:{_STOP})(?:\W+(?:{_STOP})){{0,2}}(?:\W+{_SOFT})*\W*$"), re.IGNORECASE,
+
+_BANGLA_STOPS = (
+    "দাঁড়া(?:ও|ন)?", "ছাড়ো", "ছেড়ে (?:দাও|দিন|দে)", "থাক", "বাদ (?:দাও|দিন|দে)",
+    "থেমে (?:যাও|যান|যা)", "থাম(?:ো|ুন|েন)? তো", "থাম(?:ো|ুন|েন)?",
+    "থামিয়ে (?:দে|দেন|দিন|দাও)",
+    "(?:ক্যান্সেল|ক্যানসেল|স্টপ|বন্ধ) করে (?:দে|দেন|দিন|দাও)",
+    "বন্ধ (?:করুন|করেন|করো|কর)",
+    "(?:স্টপ|ক্যানসেল|ক্যান্সেল)(?: (?:করুন|করেন|করো|কর))?",
 )
-# Marks a keyboard or a transcriber may leave inside a word; they change nothing that is said.
-_INVISIBLE = dict.fromkeys(map(ord, "\u200b\u200c\u200d\u2060\ufeff"), None)
-
-
-def _plain(text: Any) -> str:
-    """One Unicode form for matching (NFC). Bangla ড় / ঢ় / য় may come precomposed (U+09DC, U+09DD,
-    U+09DF) or as letter + nukta; NFC gives both the same letter + nukta form the patterns use."""
-    return unicodedata.normalize("NFC", str(text or "")).translate(_INVISIBLE).strip()
-
-
-def is_stop_request(text: str) -> bool:
-    return bool(_STOP_PHRASE.fullmatch(_plain(text)))
-
-
-# HS-08: forms the app's quick matcher (src/renderer/services/quickCommands.ts) misses, put in the
-# form it knows before the line is offered to it. Only two things are taken off, nothing is added:
-# the name and "please" around the command, in Latin and Bangla script ("জার্ভিস, প্লিজ ইউটিউব খোলো"
-# → "ইউটিউব খোলো"; the app's `\b` never matches after a Bangla word), and the "ta / টা" said after
-# the song word ("gaan ta thamao", "গানটা থামাও" → "gaan thamao", "গান থামাও"). The app still decides
-# whether the line is a quick command; the brain gets the line as it was said when it is not.
-_QUICK_SEP = r"[\s,!.।?]"
-_QUICK_LEAD = re.compile(
-    rf"^(?:(?:hey|ok|okay)\s+)?(?:jarvis|জার্ভিস)(?:{_QUICK_SEP}+|$)|^(?:please|plz|pls|প্লিজ)(?:{_QUICK_SEP}+|$)", re.IGNORECASE,
+_OTHER_SCRIPT_STOPS = ("बस करो", "रुक जाओ", "रुको", "بس کرو", "رک جاؤ", "رکو")
+_LATIN_STOPS = (
+    "halt", "abort", "nevermind", "never mind",
+    "cancel (?:it|that|everything)", "cancel", "stop (?:it|that|now|everything)", "stop",
+    "(?:cancel|stop|bandh|bondo|bondho) kore (?:de|den|din|daw|dao)",
+    "(?:cancel|stop) kor(?:en|un|o)", "bond(?:h)?o kor(?:o|un|en)",
+    "thamiy?e d(?:e|en|in|aw|ao)", "theme (?:ja|jao|jan)", "tham(?:o|un|en)? to", "tham(?:o|un|en)?",
+    "chh?ere d(?:ao|in|e)", "baa?d d(?:ao|in|e)", "thak thak", "thak", "dara(?:o|n)?",
+    "bas (?:kariye|karo|kar)", "ruk (?:jaiye|jao|ja)", "ruko",
 )
-_QUICK_TAIL = re.compile(rf"(?:^|{_QUICK_SEP}+)(?:please|plz|pls|jarvis|প্লিজ|জার্ভিস){_QUICK_SEP}*$", re.IGNORECASE)
-_QUICK_SONG_TA = re.compile(
-    r"(?<![^\s,])(gaan|gan|song|music|track|video)\s+(?:ta|ti)(?=\s)|(?<![^\s,])(গান|মিউজিক|ভিডিও)\s*(?:টা|টি)(?=\s)", re.IGNORECASE,
+_STOP_FORMS = _words(*_BANGLA_STOPS, *_OTHER_SCRIPT_STOPS, *_LATIN_STOPS)
+
+_NOD_FORMS = _words(
+    "শাবাশ", "ভালো", "বেশ", "বাহ", "জি", "হু+ম+", "হ্যাঁ", "ঠিক আছে", "ঠিক", "আচ্ছা",
+    "shabash", "bhalo", "besh", "bah", "great", "nice", "good", "right", "yep", "yeah", "yes", "ji",
+    "hya+", "hae", "ha+", "thik ache", "thik", "a+c+hh?a+", "h+m+", "okay", "ok",
 )
+
+
+def _whole_line(core: str, *, soft: bool) -> re.Pattern:
+    run = f"{core}(?:{_SEP}{core}){{0,2}}"
+    if soft:
+        run = f"(?:{_SOFT}{_SEP})*{run}(?:{_SEP}{_SOFT})*"
+    return re.compile(f"^(?:{_SEP})?{run}(?:{_SEP})?$", re.IGNORECASE)
+
+
+_STOP_LINE = _whole_line(_STOP_FORMS, soft=True)
+_NOD_LINE = _whole_line(_NOD_FORMS, soft=False)
+
+
+def is_stop_request(text: Any) -> bool:
+    """True when the whole line is a stop command (one to three stops, soft words around them)."""
+    line = _clean(text)
+    return bool(line) and _STOP_LINE.match(line) is not None
+
+
+def is_backchannel(text: Any) -> bool:
+    """True when the whole line is a nod such as "ok" or "hmm" (one to three of them)."""
+    line = _clean(text)
+    return bool(line) and _NOD_LINE.match(line) is not None
+
+
+_GAP = r"[\s,!.।?]"
+_LEAD = re.compile(
+    rf"^(?:(?:(?:hey|ok|okay)\s+)?jarvis|প্লিজ|pls|plz|please|জার্ভিস)(?:{_GAP}+|$)", re.IGNORECASE)
+_TAIL = re.compile(rf"(?:^|{_GAP}+)(?:জার্ভিস|প্লিজ|jarvis|pls|plz|please){_GAP}*$", re.IGNORECASE)
+_LATIN_THE = re.compile(r"(?<![\w])(video|track|music|song|gan|gaan)\s+(?:ti|ta)\s", re.IGNORECASE)
+_BANGLA_THE = re.compile(r"(?<![\w\u0980-\u09ff])(ভিডিও|মিউজিক|গান)\s?(?:টি|টা)\s")
 
 
 def quick_line(text: Any) -> str:
-    """The line as it is offered to the app's quick-command matcher (HS-08); the line itself when
-    taking the name, "please" or the song's "ta / টা" off would leave nothing."""
-    line = _plain(text)
-    rest = line
+    """The line as the app's quick matcher should see it: no name, no please, no "song ta"."""
+    whole = _clean(text)
+    line = whole
     for _ in range(4):
-        trimmed = _QUICK_TAIL.sub("", _QUICK_LEAD.sub("", rest, count=1)).strip()
-        if trimmed == rest:
+        shorter = _TAIL.sub("", _LEAD.sub("", line, count=1), count=1).strip()
+        if shorter == line:
             break
-        rest = trimmed
-    rest = _QUICK_SONG_TA.sub(lambda m: m.group(1) or m.group(2), rest)
-    return rest if rest.strip() else line
+        line = shorter
+    line = _BANGLA_THE.sub(r"\1 ", _LATIN_THE.sub(r"\1 ", line)).strip()
+    return line or whole
 
 
-# Kaam ke dauran chhoti si "haan / theek / achha": ye hukm nahi, sirf sunne ka
-# ishara hai. Is par screen ka kaam nahi rukta.
-_NOD = (
-    r"(?:ok(?:ay)?|hmm+|hm+|a+c+hh?a+|thik(?:\s+ache)?|ha+e?|hya+|ji|yes|yeah|yep|right|good|nice|great|bah|besh|bhalo|shabash"
-    r"|আচ্ছা|ঠিক(?:\s+আছে)?|হ্যাঁ|হুম+|জি|বাহ|বেশ|ভালো|শাবাশ)"
-)
-_NOD_PHRASE = re.compile(rf"^\W*{_NOD}(?:\W+{_NOD}){{0,2}}\W*$", re.IGNORECASE)
+# --- helpers -----------------------------------------------------------------------------------
 
 
-def is_backchannel(text: str) -> bool:
-    return bool(_NOD_PHRASE.fullmatch(_plain(text)))
+def _llm_settings(model: str) -> LLMSettings:
+    try:
+        known = {item.name for item in dataclasses.fields(LLMSettings)}
+    except TypeError:
+        known = set(inspect.signature(LLMSettings).parameters)
+    blanks = {name: None for name in _UNUSED_SETTINGS if name in known}
+    return LLMSettings(model=model, **blanks)
 
 
-def _user_text(message: Any) -> str:
-    content = message.get("content") if isinstance(message, dict) else None
+def _message_text(message: Any) -> Optional[Any]:
+    """User words of one context message, the noise marker, or None."""
+    if not isinstance(message, dict):
+        return None
+    role, content = message.get("role"), message.get("content")
+    if role == "developer":
+        return _NOISE if content == EMPTY_TURN_CUE else None
+    if role != "user":
+        return None
     if isinstance(content, str):
-        return content.strip()
+        return content.strip() or None
     if isinstance(content, list):
-        parts = [str(part.get("text") or "") for part in content if isinstance(part, dict) and part.get("type") == "text"]
-        return " ".join(part for part in parts if part).strip()
-    return ""
+        bits = [part.get("text", "") for part in content if isinstance(part, dict) and part.get("type") == "text"]
+        return " ".join(str(bit) for bit in bits).strip() or None
+    return None
 
 
-_UNUSED_LLM_SETTINGS = (
-    "system_instruction", "temperature", "max_tokens", "top_p", "top_k", "frequency_penalty", "presence_penalty",
-    "seed", "filter_incomplete_user_turns", "user_turn_completion_config",
-)
+def _as_stretches(value: Any) -> Optional[tuple[int, int]]:
+    if isinstance(value, (tuple, list)) and len(value) == 2 and all(type(v) is int for v in value):
+        return (value[0], value[1])
+    return None
+
+
+async def _maybe_await(value: Any) -> None:
+    if inspect.isawaitable(value):
+        await value
+
+
+# --- the service -------------------------------------------------------------------------------
 
 
 class ClaudeAgentLLMService(LLMService):
-    """Claude Agent SDK, Pipecat ke dimagh ki shakal mein."""
+    """Pipecat LLM stage backed by one long-lived AgentBrain."""
 
-    def __init__(
-        self,
-        *,
-        config: AgentConfig,
-        channel: AppChannel,
-        bridge: ToolBridge | None = None,
-        screen: ScreenTools | None = None,
-        floor: Floor | None = None,
-        parent_pid: int = 0,
-        **kwargs: Any,
-    ) -> None:
-        # Pipecat wants every setting given a value (None = not used here); left out, it logs an
-        # ERROR on each session although nothing is wrong.
-        known = getattr(LLMSettings, "__dataclass_fields__", {})
-        unused = {name: None for name in _UNUSED_LLM_SETTINGS if name in known}
-        super().__init__(settings=LLMSettings(model=config.model, **unused), **kwargs)
-        self._channel = channel
-        self._bridge = bridge
-        self._brain = AgentBrain(config, listener=self._on_brain, call_app=bridge.call if bridge else None, screen=screen)
-        # User ki baatein (upar "User ki baat dimagh tak"): pipeline ka context, us
-        # ke kitne paigham dekhe ja chuke, aur dimagh tak jane wali qatar —
-        # ("line", jumla) ya ("empty", "") = shor wali baari.
-        self._context: Any = None
-        self._seen = 0
-        self._inbox: deque[tuple[str, str]] = deque()
-        self._handing: asyncio.Task[None] | None = None
-        # User ki baari chal rahi hai (UserStartedSpeaking → UserStoppedSpeaking).
-        self._user_turn = False
+    def __init__(self, *, config, channel, bridge=None, screen=None, floor=None, parent_pid: int = 0, **kwargs) -> None:
+        super().__init__(settings=_llm_settings(config.model), **kwargs)
+        self._page = channel
+        self._app_link = bridge
+        self._link_closed = False
+        self._room = floor
+        self._app_pid = parent_pid
+        self._brain = AgentBrain(config, listener=self._on_brain_event,
+                                 call_app=bridge.call if bridge is not None else None, screen=screen)
+        # brain events before the pipeline runs wait here, in order
+        self._running = False
+        self._waiting_events: list[tuple[str, dict]] = []
+        self._boot_task: Optional[asyncio.Task] = None
+        # the user's lines on their way to the brain
+        self._ctx = None
+        self._read_upto = 0
+        self._pending_lines: deque = deque()
+        self._courier: Optional[asyncio.Task] = None
+        self._typed: deque = deque(maxlen=TYPED_LINES_KEPT)
+        # whose turn it is
+        self._they_talk = False
         self._turn_over = asyncio.Event()
         self._turn_over.set()
-        # User ki aakhri baat jis ka jawab shor ne kaata ho to dobara diya jata hai.
-        self._owed: str | None = None
-        self._retries = 0
-        self._boot: Any = None
-        # Dimagh ka process uthane wala kaam — EK hi dafa (`start_brain`).
-        self._brain_boot: asyncio.Task[None] | None = None
-        # Is processor ke pipeline mein chalne (`start`) se pehle dimagh ke paigham
-        # (notebook ka naam, uthne ki ghalti) yahan rukte hain aur `start` ke baad
-        # usi tarteeb se app tak jate hain — dimagh connection judte hi uth sakta
-        # hai, jab ke pipeline ka ye hissa abhi start na hua ho (paigham khoye to
-        # notebook ka naam kho jata aur agli dafa chat resume nahi hoti).
-        # None = chal raha hai, paigham seedhe.
-        self._held: list[tuple[str, dict[str, Any]]] | None = []
-        # Baat-cheet ka ehsaas (floor.py). None = band (settings.toml [floor]).
-        self._floor = floor
-        self._parent_pid = parent_pid  # app ka process: us ki window "Jarvis ki apni", us ka mic "hamara"
-        self._watch: Any = None
-        # People: lines typed into the chat box (RTVI send-text) — judged as typed, not as the last voice heard.
-        self._typed_lines: deque[str] = deque(maxlen=TYPED_LINES_KEPT)
+        # the last line handed over, for noise retries
+        self._last_line: Optional[str] = None
+        self._retried = 0
+        self._floor_task: Optional[asyncio.Task] = None
+
+    # -- what pipeline.py reads --
 
     @property
-    def brain(self) -> AgentBrain:
+    def brain(self):
         return self._brain
 
     @property
-    def floor(self) -> Floor | None:
-        return self._floor
+    def floor(self):
+        return self._room
 
-    def watch_context(self, context: Any) -> None:
-        """pipeline.py: user aggregator ka context — user ki har baat yahin se uthti hai."""
-        self._context = context
+    def watch_context(self, context) -> None:
+        self._ctx = context
 
     def start_brain(self) -> None:
-        """Dimagh ka process uthao — EK dafa, jo pehle bulaye: app ka connection
-        jurna (pipeline.py `on_client_connected`) ya pipeline mein is ki baari (`start`).
-
-        Connection judne se PEHLE kabhi nahi: Windows par process ka uthna
-        (CreateProcess + antivirus) engine ko lamha bhar rok sakta hai, aur us
-        khidki mein Pipecat "connected" ki khabar kho deta hai (pipeline.py
-        "Pipecat ka race"). Is ke paigham `_held` mein rukte hain jab tak ye
-        processor chal na pare.
-        """
-        if self._brain_boot is None:
-            self._brain_boot = asyncio.get_running_loop().create_task(self._brain.start(), name="jarvis-agent-boot")
-
-    async def start(self, frame: StartFrame) -> None:
-        await super().start(frame)
-        # Dimagh ke ruke paigham app tak; dimagh abhi na utha ho to ab (pehle jaisa).
-        self._boot = self.create_task(self._go_live(), name="jarvis-agent-live")
-        if self._floor is not None:
-            self._watch = self.create_task(self._watch_floor(), name="jarvis-floor")
-
-    async def _go_live(self) -> None:
-        # Pehle wo paigham jo is se pehle aaye, tarteeb se. Is dauran naye aayen
-        # to wo bhi isi qatar mein peeche lagte hain; qatar khali hote hi seedha.
-        held = self._held
-        while held:
-            event, data = held.pop(0)
-            await self._deliver(event, data)
-        self._held = None
-        self.start_brain()
-
-    async def discard(self) -> None:
-        """Session khatam ho rahi hai aur pipeline ka band hona is tak nahi pohncha
-        (misal: connection judte hi pipeline giri): process band. Screen ke haath
-        shared hain — kisi aur baat-cheet ka chalta kaam na ruke, is liye unhein
-        nahi chhota. Aam baat-cheet ke baad (dimagh pehle hi band) kuch nahi karta."""
-        if self._bridge is not None:
-            self._bridge.close()
-        if not self._brain.closed:
-            await self._brain.stop(touch_hands=False)
-
-    async def stop(self, frame: EndFrame) -> None:
-        await super().stop(frame)
-        await self._shutdown()
-
-    async def cancel(self, frame: CancelFrame) -> None:
-        await super().cancel(frame)
-        await self._shutdown()
-
-    async def _shutdown(self) -> None:
-        watch, self._watch = self._watch, None
-        if watch is not None:
-            await self.cancel_task(watch)
-        handing, self._handing = self._handing, None
-        self._inbox.clear()
-        if handing is not None and not handing.done():
-            handing.cancel()
-        if self._bridge is not None:
-            self._bridge.close()
-        await self._brain.stop()
-
-    async def process_frame(self, frame: Frame, direction: FrameDirection) -> None:
-        if RTVISendTextFrame is not None and isinstance(frame, RTVISendTextFrame):
-            self._note_typed(getattr(frame, "text", ""))
-        if isinstance(frame, InterruptionFrame):
-            # Pipecat abhi dimagh wale hisse ki qatar mitayega: jo jumla context mein
-            # aa chuka (us ka frame shayad qatar mein tha) wo pehle apni qatar mein.
-            self._kick()
-        await super().process_frame(frame, direction)
-
-        if isinstance(frame, LLMContextFrame):
-            await self._on_context(frame)
+        """Boot the brain process once; the first caller wins. Needs a running loop."""
+        if self._boot_task is not None:
             return
-        if isinstance(frame, InterruptionFrame):
-            await self._brain.barge_in()
-        elif isinstance(frame, UserStartedSpeakingFrame):
-            self._user_turn = True
-            self._turn_over.clear()
-            if self._floor is not None:
-                self._floor.user_speaking(True)
-            self._brain.user_speaking(True)
-        elif isinstance(frame, UserStoppedSpeakingFrame):
-            self._user_turn = False
-            self._turn_over.set()
-            if self._floor is not None:
-                self._floor.user_speaking(False)
-            self._brain.user_speaking(False)
-            self._kick()
-        elif isinstance(frame, (BotStartedSpeakingFrame, BotStoppedSpeakingFrame)) and self._floor is not None:
-            # Awaaz speaker se nikalna shuru / band (transport upar ko bhi bhejta hai).
-            # Khamoshi ki ghari Jarvis ki awaaz rukne se chalti hai, lafz likhne se nahi.
-            self._floor.bot_speaking(isinstance(frame, BotStartedSpeakingFrame))
-        await self.push_frame(frame, direction)
-
-    async def _on_context(self, frame: LLMContextFrame) -> None:
-        if frame.speculation:
-            return  # adhoore jumle par andaze ka jawab: ye dimagh kaam karta hai, andaze par nahi chalta
-        self._collect(frame.context)
-        self._kick()
-        handing = self._handing
-        if handing is not None:
-            # Pipecat ye intezar beech mein kaat sakta hai (nayi baari) — dimagh tak
-            # pohnchane wala task phir bhi poora chalta hai.
-            await asyncio.shield(handing)
-
-    # ── User ki baat dimagh tak (upar "User ki baat dimagh tak") ────────────
-
-    def _collect(self, context: Any = None) -> None:
-        """Context ke naye paigham qatar mein — koi `await` nahi, is liye Pipecat beech mein nahi kaat sakta."""
-        context = self._context if self._context is not None else context
-        if context is None:
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
             return
-        messages = context.get_messages()
-        if len(messages) < self._seen:
-            self._seen = max(0, len(messages) - 1)
-        for message in messages[self._seen:]:
-            if not isinstance(message, dict):
-                continue
-            role = message.get("role")
-            if role == "user":
-                text = _user_text(message)
-                if text:
-                    self._inbox.append(("line", text))
-            elif role == "developer" and message.get("content") == EMPTY_TURN_CUE:
-                self._inbox.append(("empty", ""))
-        self._seen = len(messages)
-
-    def _kick(self) -> None:
-        """Naye paigham uthao; qatar mein kuch ho to use khali karne wala task chalao (ek hi)."""
-        self._collect()
-        if self._inbox and (self._handing is None or self._handing.done()):
-            self._handing = asyncio.get_running_loop().create_task(self._drain(), name="jarvis-agent-inbox")
-
-    async def _drain(self) -> None:
-        loop = asyncio.get_running_loop()
-        held_since: float | None = None  # qatar ka pehla jumla kab se user ke bolne ki wajah se ruka hai
-        while self._inbox:
-            patient = held_since is None or loop.time() - held_since < HOLD_MAX_SECS
-            if self._user_turn and patient:
-                # User phir bol raha hai: ye jumla us ki baat ke saath jayega (ya akela, agar wo sirf shor tha).
-                held_since = held_since if held_since is not None else loop.time()
-                await self._wait_turn_end(HOLD_MAX_SECS - (loop.time() - held_since))
-                continue
-            kind, text = self._inbox.popleft()
-            try:
-                if kind == "empty":
-                    await self._answer_unheard()
-                    continue
-                # Lagataar jumle (ek hi baat ke tukre, user ke bolte hue ruke) = ek jumla. While People
-                # is on, a typed line is never joined to a spoken one (each is judged as its own
-                # person); People off: joined as before.
-                apart = _identity_on()
-                while (
-                    not is_opening_cue(text) and self._inbox and self._inbox[0][0] == "line" and not is_opening_cue(self._inbox[0][1])
-                    and not (apart and (self._is_typed(text) or self._is_typed(self._inbox[0][1])))
-                ):
-                    text = f"{text} {self._inbox.popleft()[1]}"
-                if await self._give(text, patient=patient):
-                    held_since = None
-                else:
-                    held_since = held_since if held_since is not None else loop.time()
-            except asyncio.CancelledError:
-                raise
-            except Exception as error:  # noqa: BLE001 — ek jumle ki ghalti agle ko na roke
-                logger.warning(f"Agent: error while giving the sentence to the brain — {type(error).__name__}: {error}")
-
-    async def _wait_turn_end(self, timeout: float) -> None:
-        try:
-            await asyncio.wait_for(self._turn_over.wait(), timeout=max(0.0, timeout))
-        except asyncio.TimeoutError:
-            logger.warning(f"Agent: the user's turn did not end in {HOLD_MAX_SECS:.0f} s — sending the held sentence to the brain now")
-            return
-        # Baari ka apna jumla (agar koi) context mein aa jaye, phir sab ek saath.
-        await asyncio.sleep(TURN_SETTLE_SECS)
-        self._collect()
-
-    async def _give(self, text: str, *, patient: bool = True) -> bool:
-        """Ek mukammal jumla dimagh ko (zarurat ho to chalta kaam rok kar).
-
-        False = nahi diya: note bante hue user phir bolne laga — jumla wapas qatar
-        ke shuru mein, us ki baat ke saath jayega (`patient` = abhi rok sakte hain).
-        """
-        self._brain.user_speaking(False)
-        note = ""
-        # Jumla kaam ke beech aaya: dimagh ise "kisi aur se" samjhe to kaam jari rehta hai.
-        mid_job = self._brain.doing_work
-        moment = await self._moment(text)
-        if self._user_turn and patient:
-            self._inbox.appendleft(("line", text))
-            return False
-        # People: where this line came from, and the stretches of speech behind a spoken one.
-        origin = "typed" if self._take_typed(text) else "spoken"
-        stretches = self._take_turn() if origin == "spoken" else None
-        typed_turn = getattr(self._brain, "typed_turn", None) if origin == "typed" else None
-        if callable(typed_turn):
-            typed_turn()   # F18 timing marks only: an earlier end of speech is not this turn's
-        stopping = self._brain.working and is_stop_request(text)
-        # A stop while the brain works always reaches that work: the quick-command matcher never takes it.
-        if not stopping and await self._quick(text, origin=origin, stretches=stretches):
-            return True
-        if stopping:
-            logger.info("Agent: the user asked to stop — stopping the running job")
-            if self._brain.on_screen:
-                note = STOPPED_MID
-            await self._brain.interrupt()
-        elif is_stop_request(text) and self._brain.jobs:
-            pass  # saamne kuch nahi chal raha: neeche wala note dimagh ko batata hai ke peeche kya chal raha hai
-        elif self._brain.on_screen and not is_backchannel(text):
-            # Screen ka kaam chal raha hai aur user ne kuch kaha: haath wahin
-            # rukte hain aur jumla ABHI usi dimagh ko milta hai — taake "nahi,
-            # aise karo" agle click se pehle sun liya jaye, kaam khatam hone ke
-            # baad nahi (wajah aur naap: agent.py CUT_IN). Click aur tehreer
-            # chhote kaam hain, in ka rukna kuch nahi torta. Lamba command
-            # (PowerShell) beech mein nahi kaata jata: wahan jumla pehle ki
-            # tarah agle qadam par pohnchta hai.
-            logger.info("Agent: the user spoke during screen work — work stopped, sentence sent to the brain at once")
-            if getattr(self._brain, "guiding", False) is True:
-                # Roamies plan R4: a question while a "Show me how" step is watched pauses it, never ends it
-                # (only "stop", Esc or the emergency stop end a walkthrough).
-                await self._brain.interrupt(cut_in=True)
-                note = CUT_IN_GUIDE
-            else:
-                await self._brain.interrupt()
-                note = CUT_IN
-        if is_stop_request(text) and self._brain.jobs:
-            note = f"{note}\n\n{JOBS_RUNNING.format(jobs='; '.join(self._brain.jobs))}".strip()
-        note = "\n\n".join(part for part in (moment, note) if part)
-        tell = getattr(self._brain, "identity_line", None)
-        if callable(tell):
-            tell(origin, stretches)
-        await self._brain.say(text, note=note, mid_job=mid_job)
-        self._owed, self._retries = text, 0
-        return True
-
-    async def _quick(self, text: str, *, origin: str = "spoken", stretches: tuple[int, int] | None = None) -> bool:
-        """A quick command is done by the app and its answer spoken here; True = the line is handled.
-
-        Only short lines are asked about, and never while the brain works on the screen (there the
-        line steers that work). Any trouble reaching the app means the brain gets the line.
-
-        The app is told first (stdout `identity_quick`) where the line came from and the stretches
-        of speech behind it, so its main process can ask People's rules before it runs one
-        (electron/services/voice-beta/identity-quick.js), and told again (`done`) once the page
-        answered. People off: the app reads neither note and nothing else changes; the longer wait
-        is only taken while the engine's own gate is on.
-        """
-        line = str(text or "").strip()
-        if (
-            self._bridge is None
-            or not line
-            or len(line) > QUICK_MAX_CHARS
-            or len(line.split()) > QUICK_MAX_WORDS
-            or is_opening_cue(line)
-            or self._brain.on_screen
-        ):
-            return False
-        wait = QUICK_WAIT_SECS
-        if _identity_on():
-            wait += QUICK_IDENTITY_WAIT_SECS
-        # The app's note on where the line came from is sent whatever the engine's own stage: People
-        # may be on in the app before this engine has taken the stage, and with People off the app
-        # does not read it. It is closed (`done`) once the page answered, quick command or not.
-        call = uuid.uuid4().hex[:16]
-        host.emit("identity_quick", origin=origin, stretches=list(stretches) if stretches else None, call=call)
-        try:
-            result = await asyncio.wait_for(self._bridge.call(QUICK_TOOL, {"line": quick_line(line)}), timeout=wait)
-        except Exception as error:  # noqa: BLE001 — the brain answers instead
-            logger.debug(f"Agent: quick command not checked — {type(error).__name__}: {error}")
-            return False
-        finally:
-            host.emit("identity_quick", done=True, call=call)
-        reply = str(result.get("text") or "").strip() if isinstance(result, dict) else ""
-        if not (isinstance(result, dict) and result.get("ok") is True and reply and reply != QUICK_NOT):
-            return False
-        logger.info("Agent: quick command done without the brain")
-        await self._deliver("reply_start", {})
-        await self._deliver("text", {"text": reply})
-        await self._deliver("reply_end", {})
-        self._owed, self._retries = None, 0
-        return True
-
-    # ── People: typed or spoken, and the stretches of speech behind a line ──
-
-    def _note_typed(self, text: Any) -> None:
-        line = str(text or "").strip()
-        if line:
-            self._typed_lines.append(line)
-
-    def _is_typed(self, text: str) -> bool:
-        return str(text or "").strip() in self._typed_lines
-
-    def _take_typed(self, text: str) -> bool:
-        """This sentence was typed into the chat box (and is now accounted for)."""
-        line = str(text or "").strip()
-        if line in self._typed_lines:
-            self._typed_lines.remove(line)
-            return True
-        return False
-
-    @staticmethod
-    def _take_turn() -> tuple[int, int] | None:
-        """speaker.take_turn(): the first and last stretch of speech since the last spoken line, or None."""
-        try:
-            from jarvis_voice import speaker
-
-            take = getattr(speaker, "take_turn", None)
-            turn = take() if callable(take) else None
-        except Exception as error:  # noqa: BLE001 — no stretches = judged as nobody's while prints are in use
-            logger.debug(f"Agent: speaker turn not read ({type(error).__name__})")
-            return None
-        if isinstance(turn, (list, tuple)) and len(turn) == 2 and all(isinstance(n, int) and not isinstance(n, bool) for n in turn):
-            return (int(turn[0]), int(turn[1]))
-        return None
-
-    async def _answer_unheard(self) -> None:
-        """Shor wali baari ne Jarvis ko kaata: user ki aakhri baat ka jawab us tak nahi pohncha to dobara.
-
-        Pipecat ye nishan tab hi deta hai jab baari ne Jarvis ko beech mein kaata
-        (soch raha tha ya bol raha tha). Dimagh ne us baat par chup rehna chuna
-        tha, ya ab Jarvis khud kuch keh raha tha (moqa / Awareness) — to kuch nahi.
-        """
-        line = self._owed
-        if line is None or self._retries >= MAX_RETRIES:
-            return
-        # Dimagh ko "ruk" gaya tha: us ka natija (~0.1–0.3 s) aane tak.
-        loop = asyncio.get_running_loop()
-        deadline = loop.time() + SETTLE_WAIT_SECS
-        while self._brain.working and loop.time() < deadline:
-            await asyncio.sleep(0.1)
-        if self._brain.working or self._user_turn:
-            return  # jawab abhi aa raha hai, ya user phir bol raha hai (us ki baat aayegi)
-        self._retries += 1
-        logger.info("Agent: noise cut the answer (no words) — answering the user's last words again")
-        await self._brain.retry(line)
-
-    async def _moment(self, text: str) -> str:
-        """Is jumle ka "moment" note (floor.py). Khali = baat-cheet ka ehsaas band, ya raasta khulne ka ishara."""
-        if self._floor is None or is_opening_cue(text):
-            return ""
-        return self._floor.heard(await self._signals(), typed=self._is_typed(text))
-
-    async def _signals(self) -> Signals | None:
-        """Saamne wali window + mic wali apps: chand millisecond, magar registry aur Windows API — event loop ko na roke."""
-        try:
-            return await asyncio.to_thread(read_signals, self._parent_pid)
-        except Exception as error:  # noqa: BLE001 — signal na mile to bhi note / moqa banta hai
-            logger.debug(f"Floor: PC signals not available — {error}")
-            return None
-
-    # ── Khamoshi mein Jarvis ka apna moqa ───────────────────────────────────
-
-    async def _watch_floor(self) -> None:
-        """Har second: Jarvis ne kuch poocha aur jawab nahi aaya, ya us ki baat kat gayi?
-
-        Moqa ho to dimagh se poochha jata hai (`AgentBrain.cue`) — bole ya chup
-        rahe, faisla us ka. Ye loop kabhi khud kuch nahi bolta.
-        """
-        floor = self._floor
-        assert floor is not None
-        while True:
-            await asyncio.sleep(1.0)
-            try:
-                self._kick()  # hifazat: koi jumla context mein reh gaya ho to dimagh tak
-                cue = floor.due(busy=self._brain.working or bool(self._inbox))
-                if cue is None:
-                    continue
-                cue = floor.with_signals(cue, await self._signals())
-                logger.info("Floor: an opening in the silence — asking the brain (speak or stay quiet)")
-                if await self._brain.cue(cue):
-                    self._owed = None  # ab Jarvis khud bol raha hai — pichli baat ka hisaab band
-                else:
-                    floor.decided("quiet", "other")  # dimagh is lamhe masroof: moqa band, baad mein phir
-            except asyncio.CancelledError:
-                raise
-            except Exception as error:  # noqa: BLE001 — ye nigrani baat-cheet ko kabhi na giraye
-                logger.warning(f"Floor: watcher error — {type(error).__name__}: {error}")
+        self._boot_task = loop.create_task(self._brain.start())
 
     async def awareness_cue(self, text: str) -> bool:
-        """Awareness (app) ne tay kiya ke Jarvis ko khud pehle bolna hai: wohi
-        `[JARVIS_AWARENESS]` ishara jo Standard voice ko jata hai.
-
-        Floor ke moqe jaisa: dimagh apne lafzon mein kehta hai, koi tool nahi
-        (CUE_TOOLS). False = dimagh is waqt kaam mein hai — Awareness thori der
-        baad dobara koshish karti hai (ya baat chhor deti hai).
-        """
-        if self._inbox:
-            logger.info("Awareness: not the moment for Jarvis's own remark — the user's sentence is on its way to the brain")
+        """Awareness wants Jarvis to speak first. Refused while a user line is still on its way."""
+        if self._pending_lines:
             return False
-        if self._floor is not None:
-            self._floor.initiative()
+        if self._room is not None:
+            self._room.initiative()
         sent = await self._brain.cue(text)
         if sent:
-            self._owed = None
-        logger.info(f"Awareness: Jarvis's own remark {'was given to the brain' if sent else 'could not be given to the brain (brain busy)'}")
-        return sent
+            self._last_line = None
+        return bool(sent)
 
-    async def _on_floor(self, data: dict[str, Any]) -> None:
-        """Dimagh ka faisla: suni hui baat (ya khamoshi ka moqa) par bola, ya chup raha."""
-        kind = str(data.get("decision") or "")
-        why = str(data.get("why") or "")
-        if self._floor is not None:
-            self._floor.decided(kind, why)
-        if kind == "quiet" and not data.get("cue"):
-            self._owed = None  # dimagh ne soch kar chup rehna chuna — shor ke baad dobara jawab nahi
-            # App ki screen "soch raha hai" par na atke, aur ye jumla user ki baat
-            # ke taur par yaadash / chat mein na likha jaye (doosron ki baatein).
-            await self._channel.send({"type": "jarvis-floor", "state": "quiet", "why": why})
+    async def discard(self) -> None:
+        """The session ends before its pipeline stopped. The screen hands are shared: left alone."""
+        await self._close_bridge()
+        if not getattr(self._brain, "closed", False):
+            await self._brain.stop(touch_hands=False)
 
-    # ── Dimagh ke paigham ───────────────────────────────────────────────────
+    # -- Pipecat lifecycle --
 
-    async def _on_brain(self, event: str, data: dict[str, Any]) -> None:
-        held = self._held
-        if held is not None:
-            held.append((event, data))  # pipeline abhi nahi chali (ya ruke paigham ja rahe hain): qatar mein
+    async def start(self, frame: pf.StartFrame) -> None:
+        await super().start(frame)
+        if self._room is not None and self._floor_task is None:
+            self._floor_task = asyncio.get_running_loop().create_task(self._watch_floor())
+
+    async def stop(self, frame) -> None:
+        await super().stop(frame)
+        await self._shut_down()
+
+    async def cancel(self, frame) -> None:
+        await super().cancel(frame)
+        await self._shut_down()
+
+    async def _shut_down(self) -> None:
+        for task in (self._floor_task, self._courier):
+            if task is not None and not task.done():
+                task.cancel()
+        self._floor_task = None
+        self._pending_lines.clear()
+        await self._close_bridge()
+        if not getattr(self._brain, "closed", False):
+            await self._brain.stop()
+
+    async def _close_bridge(self) -> None:
+        if self._app_link is None or self._link_closed:
             return
-        await self._deliver(event, data)
+        self._link_closed = True
+        try:
+            await _maybe_await(self._app_link.close())
+        except Exception as error:  # noqa: BLE001
+            logger.warning("agent service: closing the app bridge failed ({})", type(error).__name__)
 
-    async def _deliver(self, event: str, data: dict[str, Any]) -> None:
+    async def _go_live(self) -> None:
+        while self._waiting_events:
+            event, data = self._waiting_events.pop(0)
+            await self._deliver_safely(event, data)
+        self._running = True
+        self.start_brain()
+
+    # -- frames --
+
+    async def process_frame(self, frame: pf.Frame, direction: FrameDirection) -> None:
+        # Lifecycle (start / stop / cancel) only; LLMService's own turn handling is not wanted here.
+        await AIService.process_frame(self, frame, direction)
+
+        if isinstance(frame, pf.LLMContextFrame):
+            if not getattr(frame, "speculation", False):
+                self._collect(frame.context)
+                await self._wait_for_delivery()
+            return
+
+        if RTVISendTextFrame is not None and isinstance(frame, RTVISendTextFrame):
+            typed = _clean(getattr(frame, "text", ""))
+            if typed:
+                self._typed.append(typed)
+
+        if isinstance(frame, pf.InterruptionFrame):
+            self._collect(None)            # before Pipecat empties its queues
+            self._kick()
+            await self.push_frame(frame, direction)
+            await self._brain.barge_in()
+            return
+
+        if isinstance(frame, pf.UserStartedSpeakingFrame):
+            self._turn_changed(True)
+        elif isinstance(frame, pf.UserStoppedSpeakingFrame):
+            self._turn_changed(False)
+        elif isinstance(frame, pf.BotStartedSpeakingFrame) and self._room is not None:
+            self._room.bot_speaking(True)
+        elif isinstance(frame, pf.BotStoppedSpeakingFrame) and self._room is not None:
+            self._room.bot_speaking(False)
+
+        await self.push_frame(frame, direction)
+
+        if isinstance(frame, pf.StartFrame):
+            await self._go_live()
+        elif isinstance(frame, pf.UserStoppedSpeakingFrame):
+            self._collect(None)
+            self._kick()
+
+    def _turn_changed(self, talking: bool) -> None:
+        self._they_talk = talking
+        if talking:
+            self._turn_over.clear()
+        else:
+            self._turn_over.set()
+        if self._room is not None:
+            self._room.user_speaking(talking)
+        self._brain.user_speaking(talking)
+
+    # -- reading the context --
+
+    def _collect(self, context) -> None:
+        """Move new user lines from the context into the inbox. No await in here."""
+        source = self._ctx if self._ctx is not None else context
+        if source is None:
+            return
+        messages = list(getattr(source, "messages", None) or [])
+        if len(messages) < self._read_upto:
+            self._read_upto = max(len(messages) - 1, 0)
+        fresh, self._read_upto = messages[self._read_upto:], len(messages)
+        for message in fresh:
+            item = _message_text(message)
+            if item is not None:
+                self._pending_lines.append(item)
+
+    def _kick(self) -> Optional[asyncio.Task]:
+        if not self._pending_lines:
+            return self._courier if self._courier is not None and not self._courier.done() else None
+        if self._courier is None or self._courier.done():
+            self._courier = asyncio.get_running_loop().create_task(self._drain())
+        return self._courier
+
+    async def _wait_for_delivery(self) -> None:
+        runner = self._kick()
+        if runner is None:
+            return
+        try:
+            await asyncio.shield(runner)   # Pipecat may cancel this wait, never the delivery
+        except asyncio.CancelledError:
+            me = asyncio.current_task()
+            if runner.cancelled() and not (me is not None and me.cancelling()):
+                return
+            raise
+
+    # -- delivery --
+
+    async def _drain(self) -> None:
+        hold_began: Optional[float] = None
+        while self._pending_lines:
+            if self._they_talk:
+                now = time.monotonic()
+                hold_began = now if hold_began is None else hold_began
+                remaining = HOLD_MAX_SECS - (now - hold_began)
+                if remaining > 0:
+                    if await self._turn_end_within(remaining):
+                        await asyncio.sleep(TURN_SETTLE_SECS)
+                        self._collect(None)
+                        continue
+                    remaining = 0
+                if remaining <= 0:
+                    logger.info("agent service: line sent while the user still talks (held {:.1f} s)",
+                                time.monotonic() - hold_began)
+            patient = hold_began is None or time.monotonic() - hold_began < HOLD_MAX_SECS
+            hold_began = None
+            item = self._next_batch()
+            if item is _NOISE:
+                await self._answer_unheard()
+                continue
+            try:
+                await self._give(item, patient=patient)
+            except asyncio.CancelledError:
+                raise
+            except Exception as error:  # noqa: BLE001 — one line must not block the next
+                logger.warning("agent service: a line could not be handed over ({})", type(error).__name__)
+
+    async def _turn_end_within(self, secs: float) -> bool:
+        try:
+            await asyncio.wait_for(self._turn_over.wait(), timeout=secs)
+            return True
+        except asyncio.TimeoutError:
+            return False
+
+    def _is_typed(self, line: str) -> bool:
+        return _clean(line) in self._typed
+
+    def _next_batch(self) -> Any:
+        """The next inbox item, with the plain lines right behind it joined on."""
+        head = self._pending_lines.popleft()
+        if head is _NOISE or config.is_opening_cue(head):
+            return head
+        keep_apart = bool(getattr(identity_gate.GATE, "on", False))
+        typed = self._is_typed(head)
+        parts = [head]
+        while self._pending_lines:
+            nxt = self._pending_lines[0]
+            if nxt is _NOISE or config.is_opening_cue(nxt):
+                break
+            if keep_apart and self._is_typed(nxt) != typed:
+                break
+            parts.append(self._pending_lines.popleft())
+        return " ".join(parts)
+
+    async def _signals(self):
+        try:
+            return await asyncio.to_thread(read_signals, self._app_pid)
+        except Exception:  # noqa: BLE001 — the note is made without PC facts
+            return None
+
+    async def _give(self, line: str, patient: bool = True) -> bool:
+        """Hand one line to the brain (or to the quick matcher). False when it was put back."""
+        brain = self._brain
+        if not self._they_talk:
+            brain.user_speaking(False)
+        mid_job = bool(getattr(brain, "doing_work", False))
+        opening = bool(config.is_opening_cue(line))
+        typed = self._is_typed(line)
+
+        moment = ""
+        if self._room is not None and not opening:
+            signals = await self._signals()
+            if self._they_talk and patient:
+                self._pending_lines.appendleft(line)   # goes with what they say next
+                return False
+            moment = self._room.heard(signals, typed=typed)
+
+        if typed:
+            self._typed.remove(_clean(line))
+            origin, stretches = "typed", None
+            mark_typed = getattr(brain, "typed_turn", None)
+            if callable(mark_typed):
+                mark_typed()
+        else:
+            origin = "spoken"
+            try:
+                stretches = _as_stretches(speaker.take_turn())
+            except Exception:  # noqa: BLE001
+                stretches = None
+
+        asked_stop = is_stop_request(line)
+        stopping = bool(brain.working) and asked_stop
+        if not stopping and await self._quick(line, origin, stretches):
+            return True
+
+        notes: list[str] = []
+        if stopping:
+            was_on_screen = bool(brain.on_screen)
+            await brain.interrupt()
+            if was_on_screen:
+                notes.append(STOPPED_MID)
+        elif brain.on_screen and not is_backchannel(line):
+            if getattr(brain, "guiding", False) is True:
+                await brain.interrupt(cut_in=True)
+                notes.append(CUT_IN_GUIDE)
+            else:
+                await brain.interrupt()
+                notes.append(CUT_IN)
+        jobs = [str(job) for job in (getattr(brain, "jobs", None) or [])]
+        if asked_stop and jobs:
+            notes.append(JOBS_RUNNING.format(jobs="; ".join(jobs)))
+
+        note = "\n\n".join(part for part in (moment, *notes) if part)
+        tell_identity = getattr(brain, "identity_line", None)
+        if callable(tell_identity):
+            tell_identity(origin, stretches)
+        await brain.say(line, note=note, mid_job=mid_job)
+        self._last_line, self._retried = line, 0
+        return True
+
+    async def _quick(self, line: str, origin: str, stretches) -> bool:
+        """Let the app's quick matcher answer a short line. True when it did."""
+        bridge = self._app_link
+        words = line.strip()
+        if bridge is None or not words:
+            return False
+        if len(words) > QUICK_MAX_CHARS or len(words.split()) > QUICK_MAX_WORDS:
+            return False
+        if config.is_opening_cue(line) or self._brain.on_screen:
+            return False
+        wait = QUICK_WAIT_SECS
+        if getattr(identity_gate.GATE, "on", False):
+            wait += QUICK_IDENTITY_WAIT_SECS
+        call = uuid.uuid4().hex[:16]
+        host.emit("identity_quick", origin=origin, stretches=list(stretches) if stretches else None, call=call)
+        answer: Any = None
+        try:
+            answer = await asyncio.wait_for(bridge.call(QUICK_TOOL, {"line": quick_line(line)}), wait)
+        except Exception as error:  # noqa: BLE001 — slow or gone: the brain takes the line
+            logger.info("agent service: quick matcher gave no answer ({})", type(error).__name__)
+        finally:
+            host.emit("identity_quick", done=True, call=call)
+        if not isinstance(answer, dict) or answer.get("ok") is not True:
+            return False
+        reply = answer.get("text")
+        if not isinstance(reply, str) or reply.strip() in ("", QUICK_NOT):
+            return False
+        await self._deliver("reply_start", {})
+        await self._deliver("text", {"text": reply.strip()})
+        await self._deliver("reply_end", {})
+        self._last_line = None
+        return True
+
+    async def _answer_unheard(self) -> None:
+        """A noise-only turn cut the answer off: ask the brain to answer the owed line again."""
+        owed = self._last_line
+        if not owed or self._retried >= MAX_RETRIES:
+            return
+        brain = self._brain
+        give_up_at = time.monotonic() + SETTLE_WAIT_SECS
+        while brain.working and time.monotonic() < give_up_at:
+            await asyncio.sleep(_SETTLE_POLL_SECS)
+        if brain.working or self._they_talk:
+            return
+        accepted = await brain.retry(owed)
+        # A retry the brain refused (for example while the emergency stop holds) is not used up.
+        if accepted is not False:
+            self._retried += 1
+
+    # -- the floor --
+
+    async def _watch_floor(self) -> None:
+        floor = self._room
+        while True:
+            await asyncio.sleep(_FLOOR_PERIOD_SECS)
+            try:
+                self._collect(None)
+                self._kick()
+                cue = floor.due(busy=bool(self._brain.working) or bool(self._pending_lines))
+                if not cue:
+                    continue
+                cue = floor.with_signals(cue, await self._signals())
+                if await self._brain.cue(cue):
+                    self._last_line = None
+                else:
+                    floor.decided("quiet", "other")
+            except asyncio.CancelledError:
+                raise
+            except Exception as error:  # noqa: BLE001 — never fatal
+                logger.warning("agent service: floor watcher step failed ({})", type(error).__name__)
+
+    # -- brain events --
+
+    async def _on_brain_event(self, event: str, data: Optional[dict] = None) -> None:
+        if not self._running:
+            self._waiting_events.append((event, dict(data or {})))
+            return
+        await self._deliver_safely(event, data or {})
+
+    async def _deliver_safely(self, event: str, data: dict) -> None:
+        try:
+            await self._deliver(event, data)
+        except asyncio.CancelledError:
+            raise
+        except Exception as error:  # noqa: BLE001
+            logger.warning("agent service: brain event {} not delivered ({})", event, type(error).__name__)
+
+    async def _deliver(self, event: str, data: dict) -> None:
+        """Turn one brain event into frames, a chat-page card or a stdout note."""
+        data = data or {}
+        card = _CARDS.get(event)
+        if card is not None:
+            await self._page.send(_card(card, data))
+            if event in ("job_start", "job_end"):
+                await self._page.send(self._background_card())
+            return
         if event == "text":
-            if self._floor is not None:
-                self._floor.jarvis_text(data["text"])
-            await self._push_llm_text(data["text"])
+            words = data.get("text", "")
+            if self._room is not None:
+                self._room.jarvis_text(words)
+            await self.push_frame(pf.LLMTextFrame(words))
         elif event == "reply_start":
-            if self._floor is not None:
-                self._floor.reply_started()
-            await self.push_frame(LLMFullResponseStartFrame())
-        elif event == "floor":
-            await self._on_floor(data)
+            if self._room is not None:
+                self._room.reply_started()
+            await self.push_frame(pf.LLMFullResponseStartFrame())
         elif event == "reply_end":
-            await self.push_frame(LLMFullResponseEndFrame())
-        elif event == "tool_start":
-            # `args`: app ki chat mein tool ka "Input" (agent.py tool_args — chhota kiya hua).
-            await self._channel.send({
-                "type": "jarvis-activity", "state": "working", "id": data["id"], "tool": data["tool"], "label": data["label"],
-                "args": data.get("args"),
-            })
-        elif event == "tool_end":
-            # `output` / `ms`: chat mein tool ka "Output" aur kitni der laga.
-            await self._channel.send({
-                "type": "jarvis-activity", "state": "step_done", "id": data["id"], "ok": data["ok"],
-                "output": data.get("output", ""), "ms": data.get("ms"),
-            })
-        elif event == "document":
-            # A Word / Excel / PowerPoint file the brain made or changed (documents.py): a file card in the chat.
-            await self._channel.send({
-                "type": "jarvis-document", "action": data.get("action", "made"), "kind": data.get("kind", ""),
-                "name": data.get("name", ""), "path": data.get("path", ""), "size": data.get("size", 0),
-            })
-        elif event == "thinking":
-            # Model ki soch — boli nahi jati, sirf app ki chat mein dikhti hai.
-            await self._channel.send({"type": "jarvis-thinking", "text": data["text"]})
-        elif event == "context":
-            # Chat ki lambai (app ka ring, 70% par nazar aata hai) aur compact ka haal — agent.py `_tell_context`.
-            await self._channel.send({
-                "type": "jarvis-context", "used": data.get("used", 0), "limit": data.get("limit", 0),
-                "window": data.get("window", 0), "compacting": bool(data.get("compacting")), "compacted": bool(data.get("compacted")),
-                "summarized": bool(data.get("summarized")), "compact_failed": bool(data.get("compact_failed")),
-            })
-        elif event == "session":
-            # Is chat ki notebook (SDK session): app chat ke saath yaad rakhti hai, agli dafa resume.
-            await self._channel.send({"type": "jarvis-agent-session", "id": data["id"], "resumed": bool(data.get("resumed"))})
-        elif event == "life":
-            # Naam khud chunne wale kirdar (Soulmate) ne apna naam chuna (life.py): app ise kirdar ka
-            # naam bana leti hai (soul-config savePersona) — wake word, card, sab jagah.
-            await self._channel.send({"type": "jarvis-life", "character": data.get("character", ""), "name": data.get("name", "")})
-        elif event in ("job_start", "job_end"):
-            # Chat mein ek line: kaunsa kaam peeche gaya / khatam hua.
-            await self._channel.send({
-                "type": "jarvis-job", "event": "start" if event == "job_start" else "end",
-                "id": data.get("id", ""), "label": data.get("label", ""), "status": data.get("status", "running"),
-            })
-            # Peeche chalte kaam: screen par ek chhoti line, taake pata rahe ke kuch chal raha hai.
-            jobs = self._brain.jobs
-            await self._channel.send({"type": "jarvis-activity", "state": "background", "count": len(jobs), "label": jobs[-1] if jobs else ""})
+            await self.push_frame(pf.LLMFullResponseEndFrame())
+        elif event == "floor":
+            await self._verdict(data)
         elif event == "run":
-            # Kaam ka hisaab (sirf ginti + tool ke naam, agent.py `_run_end`): app ke main
-            # process tak stdout se — wahan se admin ke Product Insights (telemetry.js).
             host.emit("run", **data)
-        elif event == "turn_end":
-            await self._channel.send({"type": "jarvis-activity", "state": "idle", "aborted": data["aborted"], "steps": data["steps"]})
         elif event == "error":
-            detail = str(data.get("detail") or "agent error")
-            if data.get("fatal"):
-                # Dimagh ka process hi nahi raha: baat-cheet aage nahi chal sakti.
-                detail = f"jarvis:engine_agent_failed: {detail}"
-            await self.push_error(error_msg=detail)
+            said = data.get("detail") or "agent error"
+            prefix = "jarvis:engine_agent_failed: " if data.get("fatal") else ""
+            await self.push_error(error_msg=prefix + said)
+
+    async def _verdict(self, data: dict) -> None:
+        verdict, why = data.get("decision"), data.get("why", "")
+        if self._room is not None:
+            self._room.decided(verdict, why)
+        if verdict != "quiet" or data.get("cue"):
+            return
+        self._last_line = None   # staying quiet: nothing is owed any more
+        await self._page.send({"why": why, "state": "quiet", "type": "jarvis-floor"})
+
+    def _background_card(self) -> dict:
+        running = [str(job) for job in (getattr(self._brain, "jobs", None) or [])]
+        return {"label": running[-1] if running else "", "count": len(running),
+                "state": "background", "type": "jarvis-activity"}
 
 
-def _identity_on() -> bool:
-    """People's rules are on in the engine (identity_gate.GATE): only then are typed lines kept apart and a quick command waits longer."""
-    try:
-        from jarvis_voice import identity_gate
+# Cards for the chat page: event -> (fixed fields, then (field, default, kind) read from the event).
+# kind "raw" copies the value, "bool" turns it into a plain flag.
+_CARDS: dict[str, tuple[dict, tuple]] = {
+    "thinking": ({"type": "jarvis-thinking"}, (("text", None, "raw"),)),
+    "life": ({"type": "jarvis-life"}, (("name", "", "raw"), ("character", "", "raw"))),
+    "session": ({"type": "jarvis-agent-session"}, (("resumed", False, "bool"), ("id", None, "raw"))),
+    "turn_end": ({"state": "idle", "type": "jarvis-activity"}, (("steps", None, "raw"), ("aborted", None, "raw"))),
+    "tool_start": ({"state": "working", "type": "jarvis-activity"},
+                   (("args", None, "raw"), ("label", None, "raw"), ("tool", None, "raw"), ("id", None, "raw"))),
+    "tool_end": ({"state": "step_done", "type": "jarvis-activity"},
+                 (("ms", None, "raw"), ("output", "", "raw"), ("ok", None, "raw"), ("id", None, "raw"))),
+    "document": ({"type": "jarvis-document"},
+                 (("size", 0, "raw"), ("path", "", "raw"), ("name", "", "raw"), ("kind", "", "raw"), ("action", "made", "raw"))),
+    "context": ({"type": "jarvis-context"},
+                (("compact_failed", False, "bool"), ("summarized", False, "bool"), ("compacted", False, "bool"),
+                 ("compacting", False, "bool"), ("window", 0, "raw"), ("limit", 0, "raw"), ("used", 0, "raw"))),
+    "job_start": ({"event": "start", "type": "jarvis-job"},
+                  (("status", "running", "raw"), ("label", "", "raw"), ("id", "", "raw"))),
+    "job_end": ({"event": "end", "type": "jarvis-job"},
+                (("status", "running", "raw"), ("label", "", "raw"), ("id", "", "raw"))),
+}
 
-        return bool(identity_gate.GATE.on)
-    except Exception:  # noqa: BLE001
-        return False
+
+def _card(spec: tuple[dict, tuple], data: dict) -> dict:
+    fixed, fields = spec
+    card = dict(fixed)
+    for name, default, kind in fields:
+        value = data.get(name, default)
+        card[name] = bool(value) if kind == "bool" else value
+    return card

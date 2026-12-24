@@ -1,48 +1,21 @@
-"""Screen ke haath: dekhna, mouse aur keyboard.
+"""Written from docs/cleanroom/engine-b.md (clean-room, 24 Dec 2026).
 
-Beta ka dimagh (agent.py) screen par kaam kare to ye us ke haath hain. Is file
-mein koi model nahi aur koi faisla nahi — sirf "tasveer lo", "yahan click
-karo", "ye likho". Kahan click karna hai ye dimagh batata hai (ya UI-TARS,
-aim.py); yahan sirf wo kaam hota hai. Jor screen.py mein hai.
+Low-level desktop control for the screen tools: grabbing pictures, moving and clicking the pointer,
+turning the wheel, pressing keys and typing.
 
-Teen baatein jo is file ko seedha rakhti hain:
+This layer only carries out orders; screen.py makes the decisions. Coordinates are real pixels on
+the virtual desktop (the primary monitor starts at 0, 0; monitors left of it are negative). One
+worker thread sends everything, in order.
 
-  1. Jagah hamesha poore desktop ke ASLI pixel hain (desktop.py): main screen
-     ka upar-baayan kona (0, 0), baqi screens us ke gird (baayen wali ka x
-     manfi). Tasveer kis naap ki bheji gayi, ye upar wale (screen.py) ka masla
-     hai: wo tasveer ka pixel desktop ke pixel mein badalta hai.
-  2. Haathon ka thread per-monitor DPI aware hai (_thread_init): cursor, screens
-     ke naap aur windows ke rect sab asli pixels mein aate hain, scaling
-     (125%, 150%) jo bhi ho. Mouse Windows ke "absolute" raaste se poore virtual
-     desktop par chalta hai (VIRTUALDESK), aur aakhir mein SetCursorPos se
-     theek us pixel par baithta hai.
-  3. Tasveer Pillow ka ImageGrab leta hai (all_screens), jo khud asli pixels
-     deta hai. Private windows (private browsing, password manager) tasveer
-     mein kaali kar di jati hain (desktop.private_windows).
+Backends: on Windows, SendInput (each record carries the input watch's tag) plus Pillow's ImageGrab,
+with the worker thread made per-monitor DPI aware; elsewhere, a desk object from screen_desks.
 
-Likhna Unicode ke raaste se hai (har harf seedha), clipboard ke zariye nahi:
-Urdu, Hindi aur emoji waise hi likhe jate hain aur user ka clipboard nahi badalta.
-
-Windows par apne raaste se; Linux (Wayland) par linux_hands.LinuxDesk ke zariye (portal ki live
-tasveer aur input), har screen par. Sab kaam ek hi thread par, ek ke baad ek: mouse
-ek hai.
-
-Rokna haath ke andar bhi: user pointer ko kisi screen ke aise kone mein phenk de
-jahan wo atak jata hai (desktop.stuck_corners), to chalta kaam (lambi tehreer,
-drag, intezar) wahin ruk jata hai.
+Guards kept here: the engine-wide emergency-stop latch, the cancel flag, detection of the user's own
+mouse or keys, a refusal while they hold a modifier, and a watch on the window during typing. Keys
+and buttons pressed by an action are always released, even after a failure. No clipboard.
 
 Parts adapted from freefall (https://github.com/walidboulanouar/freefall, commit 67d3757), MIT License,
-Copyright (c) 2026 Freefall contributors: `_char_inputs` and the one-character-per-call loop of
-`type_text` (src/freefall/act/windows.py, the unicode branch of `post`), and the tag in dwExtraInfo
-(OUR_TAG there; input_watch.INPUT_TAG here). docs/SOURCE_PROVENANCE.md has the row.
-
-Freefall audit wave F1 (docs/FREEFALL_AUDIT.md): every input carries input_watch.INPUT_TAG in
-dwExtraInfo, so the optional watch on the user's own keys and clicks (input_watch.py, [screen]
-input_watch) can tell it apart. Nothing is sent while the user holds Shift, Ctrl, Alt or Win (the
-agent's "w" would become Ctrl+W); a line of typing stops at once when another window comes to the
-front, or a modifier goes down, part way (TypingCut says how many characters went). Typing one
-character per SendInput call with a short gap ([screen] type_char_by_char) is the pacing freefall
-measured exact; it is off by default until it is tried by hand.
+Copyright (c) 2026 Freefall contributors
 """
 
 from __future__ import annotations
@@ -59,929 +32,930 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
-from typing import Any, Callable, Iterable
+from typing import Any, Callable, Optional, Sequence
 
 from jarvis_voice import action_checks, desktop, input_watch
-from jarvis_voice import desk as desk_mod
-from jarvis_voice.desktop import Screen
+from jarvis_voice import desk as desks
 
 IS_WINDOWS = os.name == "nt"
 
+Rect4 = tuple  # (left, top, width, height) or (x0, y0, x1, y1), all ints
+
+
+# ── what can go wrong ────────────────────────────────────────────────────────
+
 
 class HandsError(Exception):
-    """Haath ye kaam na kar sake. Matn angrezi mein: dimagh ko jata hai."""
+    """An action failed; the message is plain English for the model."""
 
 
 class HandsStopped(HandsError):
-    """Kaam beech mein roka gaya (Stop, "ruk jao", Esc)."""
+    """Cut short by a stop (the Stop button, the emergency stop or Esc)."""
+
+    def __init__(self, message="Stopped."):
+        super().__init__(message)
 
 
 class UserTookMouse(HandsError):
-    """User ne khud mouse hilaya: machine wapas us ki.
+    """The person at the PC took over. by_input=True: the watch caught their key, click or wheel."""
 
-    `by_input`: the input watch (input_watch.py) saw their own key, click or wheel, not the pointer."""
-
-    def __init__(self, message: str = "", *, by_input: bool = False) -> None:
+    def __init__(self, message="", *, by_input=False):
         super().__init__(message)
         self.by_input = by_input
 
 
 class TypingCut(HandsError):
-    """A line of typing stopped part way (another window came to the front, or a modifier went down).
-    `sent` of `total` characters went; the rest was not typed."""
+    """Typing ended early; `sent` of `total` characters went out."""
 
-    def __init__(self, why: str, sent: int, total: int) -> None:
-        super().__init__(f"{why}: {sent} of {total} characters were typed, the rest was not.")
+    def __init__(self, why, sent, total):
         self.why, self.sent, self.total = why, sent, total
+        super().__init__(f"{why}: {sent} of {total} characters were typed, the rest was not.")
 
 
-# ── Naap (sirf hisaab — koi Windows call nahi, is liye akele test hota hai) ───
+# ── numbers ──────────────────────────────────────────────────────────────────
+
+# Caps on one call.
+MAX_CHORDS = 40              # key presses in one key call
+MAX_CHORD_KEYS = 6           # keys in one chord
+MAX_KEY_REPEAT = 100
+MAX_SCROLL = 30              # wheel notches
+MAX_WAIT_SECS = 30.0
+MAX_TYPE_CHARS = 8000
+
+# Timing.
+WINDOW_GRACE_SECS = 0.3      # the Start-to-Search hop is accepted this soon after typing began
+MODIFIER_STEP_SECS = 0.05
+MODIFIER_WAIT_SECS = 0.5
+TYPE_GAP_ONE_SECS = 0.015    # between characters when typing one at a time
+_TYPE_GAP_SECS = 0.012       # after a burst, after each held key, every few characters on a desk
+_CORNER_CACHE_SECS = 1.0
+_BURST_RECORDS = 24          # a burst: 12 characters of down+up records
+_DESK_BURST_CHARS = 12
+
+# The Windows shell's Search / Start processes (typing on Start opens Search).
+SHELL_SEARCH_EXES = frozenset({"startmenuexperiencehost.exe", "searchhost.exe", "searchui.exe", "searchapp.exe"})
+
+MODIFIER_HELD = ("{keys} is held down on the keyboard right now, so nothing was sent: with it down, the input "
+                 "would turn into shortcuts. Ask them to let go of the key, then try again.")
 
 
-def fit_size(width: int, height: int, max_dim: int, multiple: int = 1) -> tuple[int, int]:
-    """Tasveer ka naap: lamba rukh `max_dim` tak, bari kabhi nahi hoti.
-
-    `multiple` > 1 ho to dono rukh us ke qareeb tareen mazrab par aate hain.
-    UI-TARS tasveer ko 28 ke mazrab par khud le aata hai aur jawab usi naap mein
-    deta hai; hum pehle hi wahan hon to us ka jawab seedha hamari tasveer ka hai.
-    """
-    scale = min(1.0, max_dim / max(width, height, 1))
-    out_w, out_h = max(1, round(width * scale)), max(1, round(height * scale))
-    if multiple > 1:
-        out_w = max(multiple, round(out_w / multiple) * multiple)
-        out_h = max(multiple, round(out_h / multiple) * multiple)
-    return out_w, out_h
+def too_long(count):
+    """The typing-limit message; screen.py uses this too, so there is one wording."""
+    return f"That is {count} characters; type at most {MAX_TYPE_CHARS} at a time, or write a file instead."
 
 
-def to_fraction(x: float, y: float, width: int, height: int) -> tuple[float, float]:
-    """Tasveer ka pixel -> screen ka hissa (pixel ka beech)."""
-    return (
-        min(max((float(x) + 0.5) / max(width, 1), 0.0), 1.0),
-        min(max((float(y) + 0.5) / max(height, 1), 0.0), 1.0),
-    )
+@dataclass(frozen=True)
+class InputStyle:
+    """How typing and input go out ([screen] settings)."""
 
-
-def to_desktop(fx: float, fy: float, region: tuple[int, int, int, int]) -> tuple[int, int]:
-    """Tasveer ka hissa (0..1) -> desktop ka asli pixel, us hisse ke andar jo tasveer mein tha."""
-    left, top, width, height = region
-    x = left + min(int(min(max(fx, 0.0), 1.0) * width), max(width - 1, 0))
-    y = top + min(int(min(max(fy, 0.0), 1.0) * height), max(height - 1, 0))
-    return x, y
-
-
-def absolute_input(x: int, y: int, virtual: tuple[int, int, int, int]) -> tuple[int, int]:
-    """Desktop pixel -> SendInput ke 0..65535 (poora virtual desktop), us pixel ki patti ke beech mein."""
-    left, top, width, height = virtual
-    dx = ((2 * (x - left) + 1) * 32768) // max(width, 1)
-    dy = ((2 * (y - top) + 1) * 32768) // max(height, 1)
-    return min(max(dx, 0), 65535), min(max(dy, 0), 65535)
+    one_by_one: bool = False
+    gap_secs: float = TYPE_GAP_ONE_SECS
+    modifier_guard: bool = True
+    window_lock: bool = True
 
 
 @dataclass(frozen=True)
 class Shot:
-    """Ek tasveer, model ko bhejne ke liye tayyar.
+    """An encoded picture for the model and the desktop area (`region`) it covers.
 
-    `region` desktop ka wo hissa hai jo tasveer mein hai (left, top, width, height
-    asli pixels mein); `hidden` = kitni private windows kaali ki gayin.
-    """
+    A changed-part shot has `part` (a box in the scaled picture), a small `overview` and keeps the
+    scaled `picture` so the whole can still be sent."""
 
     data: bytes
     width: int
     height: int
     mime: str = "image/jpeg"
-    region: tuple[int, int, int, int] = (0, 0, 0, 0)
+    region: Rect4 = (0, 0, 0, 0)
     hidden: int = 0
-    # A tiny grey copy of the full-size picture (action_checks.Fingerprint), for
-    # the checks before and after an action. Stays in memory; never sent.
     fp: Any = field(default=None, compare=False, repr=False)
-    # Only with `[screen] changed_part` (shot_of below). `part`: `data` is not the whole picture but
-    # this box of it (left, top, right, bottom in the whole picture's pixels; `width` and `height`
-    # stay the whole picture's), and `overview` is the whole picture, small. `picture`: the whole
-    # downscaled picture, kept in memory for the next comparison; never sent, never written.
-    part: tuple[int, int, int, int] | None = None
+    part: Optional[Rect4] = None
     overview: bytes = field(default=b"", compare=False, repr=False)
     picture: Any = field(default=None, compare=False, repr=False)
 
-    def b64(self) -> str:
+    def b64(self):
         return base64.b64encode(self.data).decode("ascii")
 
-    def overview_b64(self) -> str:
+    def overview_b64(self):
         return base64.b64encode(self.overview).decode("ascii")
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, eq=False)
 class Grab:
-    """One grab of a desktop region, still at full size, with the checks' fingerprint of it.
+    """A raw grab at full size (`area` in desktop pixels), with its fingerprint."""
 
-    Lives in memory for a moment only (the speed settings of `[screen]`): either it becomes the
-    brain's picture (Hands.shot_of) or it is dropped. Private windows are already black in it."""
-
-    image: Any = field(repr=False)
+    image: Any
     hidden: int
-    area: tuple[int, int, int, int]
-    fp: Any = field(default=None, compare=False, repr=False)
+    area: Rect4
+    fp: Any = None
 
 
-# ── Keyboard ke naam ─────────────────────────────────────────────────────────
-#
-# Dimagh keys ke wohi naam likhta hai jo Anthropic ke computer tool mein hain
-# ("Return", "ctrl+s", "Page_Down", "super"); aam naam ("enter", "win") bhi.
+# ── coordinate arithmetic ────────────────────────────────────────────────────
 
-_VK: dict[str, int] = {
-    "ctrl": 0x11, "control": 0x11, "control_l": 0xA2, "control_r": 0xA3, "ctrl_l": 0xA2, "ctrl_r": 0xA3,
-    "shift": 0x10, "shift_l": 0xA0, "shift_r": 0xA1,
-    "alt": 0x12, "alt_l": 0xA4, "alt_r": 0xA5, "option": 0x12,
-    "super": 0x5B, "super_l": 0x5B, "super_r": 0x5C, "win": 0x5B, "windows": 0x5B, "meta": 0x5B, "cmd": 0x5B, "command": 0x5B,
-    "return": 0x0D, "enter": 0x0D, "kp_enter": 0x0D,
-    "escape": 0x1B, "esc": 0x1B, "tab": 0x09, "space": 0x20, "backspace": 0x08,
-    "delete": 0x2E, "del": 0x2E, "insert": 0x2D, "ins": 0x2D,
-    "home": 0x24, "end": 0x23,
-    "page_up": 0x21, "pageup": 0x21, "pgup": 0x21, "prior": 0x21,
-    "page_down": 0x22, "pagedown": 0x22, "pgdn": 0x22, "next": 0x22,
-    "up": 0x26, "down": 0x28, "left": 0x25, "right": 0x27,
-    "caps_lock": 0x14, "capslock": 0x14, "num_lock": 0x90, "numlock": 0x90, "scroll_lock": 0x91,
-    "print": 0x2C, "printscreen": 0x2C, "print_screen": 0x2C, "prtsc": 0x2C, "pause": 0x13,
-    "menu": 0x5D, "apps": 0x5D,
-    "kp_add": 0x6B, "kp_subtract": 0x6D, "kp_multiply": 0x6A, "kp_divide": 0x6F, "kp_decimal": 0x6E,
-    "volumeup": 0xAF, "volume_up": 0xAF, "volumedown": 0xAE, "volume_down": 0xAE, "volumemute": 0xAD, "mute": 0xAD,
-    "playpause": 0xB3, "play_pause": 0xB3, "nexttrack": 0xB0, "prevtrack": 0xB1,
-    # Alamaton ke naam (US keyboard ki jagah — shortcuts isi par likhe jate hain).
-    "plus": 0xBB, "equal": 0xBB, "minus": 0xBD, "comma": 0xBC, "period": 0xBE, "slash": 0xBF,
-    "semicolon": 0xBA, "apostrophe": 0xDE, "grave": 0xC0, "backslash": 0xDC, "bracketleft": 0xDB, "bracketright": 0xDD,
-    "+": 0xBB, "=": 0xBB, "-": 0xBD, ",": 0xBC, ".": 0xBE, "/": 0xBF, ";": 0xBA, "'": 0xDE, "`": 0xC0, "\\": 0xDC, "[": 0xDB, "]": 0xDD,
-}
-_VK.update({f"f{n}": 0x6F + n for n in range(1, 25)})
-_VK.update({f"kp_{n}": 0x60 + n for n in range(10)})
-_VK.update({chr(code).lower(): code for code in range(0x41, 0x5B)})  # a-z
-_VK.update({chr(code): code for code in range(0x30, 0x3A)})  # 0-9
+
+def _clamp01(v):
+    return min(1.0, max(0.0, v))
+
+
+def fit_size(width, height, max_dim, multiple=1):
+    """The size to scale a picture down to (never up): longest side <= max_dim, then rounded to `multiple`."""
+    k = min(1.0, max_dim / max(width, height, 1))
+    size = [max(1, round(width * k)), max(1, round(height * k))]
+    if multiple > 1:
+        size = [max(multiple, multiple * round(v / multiple)) for v in size]
+    return size[0], size[1]
+
+
+def to_fraction(x, y, width, height):
+    """Picture pixel -> where its centre falls, as 0..1 of the picture's width and height."""
+    return _clamp01((x + 0.5) / max(width, 1)), _clamp01((y + 0.5) / max(height, 1))
+
+
+def to_desktop(fx, fy, region):
+    """0..1 shares of a desktop region (left, top, width, height) -> a pixel that lies inside it."""
+    left, top, width, height = region
+    col = min(int(_clamp01(fx) * width), max(0, width - 1))
+    row = min(int(_clamp01(fy) * height), max(0, height - 1))
+    return left + col, top + row
+
+
+def absolute_input(x, y, virtual):
+    """Desktop pixel -> SendInput's absolute 0..65535 scale across the virtual desktop (pixel centres)."""
+    origin_x, origin_y, span_x, span_y = virtual
+
+    def norm(pos, origin, span):
+        return min(65535, max(0, ((2 * (pos - origin) + 1) * 32768) // max(span, 1)))
+
+    return norm(x, origin_x, span_x), norm(y, origin_y, span_y)
+
+
+# ── key names ─────────────────────────────────────────────────────────────────
 
 MODIFIERS = frozenset({0x10, 0x11, 0x12, 0x5B, 0x5C, 0xA0, 0xA1, 0xA2, 0xA3, 0xA4, 0xA5})
-# Wo keys jin ke saath "extended" ka nishan lazmi hai — warna Shift ke saath
-# teer (arrow) number pad ke ginti ban jate hain.
-_EXTENDED = frozenset({0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x28, 0x2D, 0x2E, 0x5B, 0x5C, 0x5D, 0xA3, 0xA5, 0x6F, 0x90, 0x2C,
-                       0xAD, 0xAE, 0xAF, 0xB0, 0xB1, 0xB3})
-
-MAX_CHORD_KEYS = 6
-MAX_CHORDS = 40
 
 
-def parse_keys(text: str) -> list[list[int]]:
-    """"ctrl+s" / "Return" / "Down Down Return" -> har dabao ki keys (virtual key codes).
+# Every key name the brain may use, by Windows virtual-key code (ascending). Letters, digits, F1-F24
+# and the numpad digits are added in code below.
+_KEY_NAMES = """
+08 backspace | 09 tab | 0D return enter kp_enter | 10 shift | 11 ctrl control | 12 alt option | 13 pause
+14 caps_lock capslock | 1B escape esc | 20 space | 21 page_up pageup pgup prior | 22 page_down pagedown pgdn next
+23 end | 24 home | 25 left | 26 up | 27 right | 28 down | 2C print printscreen print_screen prtsc
+2D insert ins | 2E delete del | 5B super super_l win windows meta cmd command | 5C super_r | 5D menu apps
+6A kp_multiply | 6B kp_add | 6D kp_subtract | 6E kp_decimal | 6F kp_divide | 90 num_lock numlock
+91 scroll_lock | A0 shift_l | A1 shift_r | A2 control_l ctrl_l | A3 control_r ctrl_r | A4 alt_l | A5 alt_r
+AD volumemute mute | AE volumedown volume_down | AF volumeup volume_up | B0 nexttrack | B1 prevtrack
+B3 playpause play_pause | BA semicolon ; | BB plus equal + = | BC comma , | BD minus - | BE period .
+BF slash / | C0 grave ` | DB bracketleft [ | DC backslash \\ | DD bracketright ]
+"""
 
-    `+` keys ko ek saath dabata hai; khali jagah alag alag dabao hain.
-    """
-    cleaned = re.sub(r"\s*\+\s*(?=\S)", "+", str(text or "").strip())
-    chords: list[list[int]] = []
-    for word in cleaned.split():
-        keys: list[int] = []
-        for name in re.split(r"\+(?=.)", word):
-            code = _VK.get(name.lower()) or _VK.get(name)
-            if code is None:
-                raise HandsError(f'"{name}" is not a key I know. Use names like ctrl, shift, alt, win, Return, Escape, Tab, Up, F5, or a single letter.')
-            keys.append(code)
-        if not keys or len(keys) > MAX_CHORD_KEYS:
-            raise HandsError(f'"{word}" is not a key press.')
-        chords.append(keys)
-    if not chords:
+
+def _key_table():
+    table: dict[str, int] = {}
+    for entry in _KEY_NAMES.replace("\n", " | ").split("|"):
+        bits = entry.split()
+        if bits:
+            table.update(dict.fromkeys(bits[1:], int(bits[0], 16)))
+    table.update({chr(97 + i): 0x41 + i for i in range(26)})          # a-z
+    table.update({str(d): 0x30 + d for d in range(10)})                # top-row digits
+    table.update({f"kp_{d}": 0x60 + d for d in range(10)})             # numpad digits
+    table.update({f"f{n}": 0x6F + n for n in range(1, 25)})            # F1-F24
+    return table
+
+
+_VK: dict[str, int] = _key_table()
+
+# Navigation, numpad-divide, right-hand modifiers and media keys need the "extended" flag, or
+# Windows reads Shift+arrow as a numpad digit.
+_EXTENDED = frozenset((0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x28, 0x2C, 0x2D, 0x2E, 0x5B, 0x5C, 0x5D,
+                       0x6F, 0x90, 0xA3, 0xA5, 0xAD, 0xAE, 0xAF, 0xB0, 0xB1, 0xB3))
+
+_UNKNOWN_KEY = ('"{name}" is not a key I know. Use names like ctrl, shift, alt, win, Return, Escape, Tab, Up, F5, '
+                'or a single letter.')
+
+
+def _code_for(name):
+    for candidate in (name.lower(), name):
+        if candidate in _VK:
+            return _VK[candidate]
+    raise HandsError(_UNKNOWN_KEY.format(name=name))
+
+
+def _one_chord(word):
+    parts = re.split(r"\+(?=.)", word)
+    if len(parts) > MAX_CHORD_KEYS or not all(parts):
+        raise HandsError(f'"{word}" is not a key press.')
+    return [_code_for(part) for part in parts]
+
+
+def parse_keys(text):
+    """"ctrl+s Return" -> [[VK_CONTROL, 'S'], [VK_RETURN]]: one chord per space-separated word.
+
+    Spaces around a plus are allowed ("ctrl + s"); the computer tool's names and common aliases work."""
+    presses = re.sub(r"\s*\+\s*(?=\S)", "+", str(text or "")).split()
+    if not presses:
         raise HandsError("No key was given.")
-    if len(chords) > MAX_CHORDS:
-        raise HandsError(f"That is {len(chords)} key presses in one call; send at most {MAX_CHORDS}.")
-    return chords
+    if len(presses) > MAX_CHORDS:
+        raise HandsError(f"That is {len(presses)} key presses in one call; send at most {MAX_CHORDS}.")
+    return [_one_chord(word) for word in presses]
 
 
-def modifier_keys(text: str) -> list[int]:
-    """Click ya scroll ke saath dabi hui keys ("shift", "ctrl+shift"). Khali = koi nahi."""
-    if not str(text or "").strip():
+def modifier_keys(text):
+    """The `text` of a click, drag or scroll: keys held meanwhile, which must all be modifiers."""
+    if text is None or not str(text).strip():
         return []
-    keys = [code for chord in parse_keys(text) for code in chord]
-    if any(code not in MODIFIERS for code in keys):
+    codes = [code for chord in parse_keys(str(text)) for code in chord]
+    if not set(codes) <= MODIFIERS:
         raise HandsError("Only ctrl, shift, alt or win can be held during a click.")
-    return keys
+    return codes
 
 
-# ── Windows ka SendInput ─────────────────────────────────────────────────────
+# ── emergency stop: one latch for every Hands in the process ─────────────────
+
+_stop_latched = False
+
+
+def latch_stop():
+    """Block all input until release_stop (the user's next turn, or a restart); pictures still work."""
+    global _stop_latched
+    _stop_latched = True
+
+
+def release_stop():
+    """Lift the latch. Returns whether it had been set."""
+    global _stop_latched
+    had = _stop_latched
+    _stop_latched = False
+    return had
+
+
+def stop_latched():
+    return _stop_latched
+
+
+# ── SendInput constants (winuser.h) ──────────────────────────────────────────
 
 _INPUT_MOUSE, _INPUT_KEYBOARD = 0, 1
 _MOVE, _ABSOLUTE, _VIRTUALDESK = 0x0001, 0x8000, 0x4000
-_SM_XVIRTUALSCREEN, _SM_YVIRTUALSCREEN, _SM_CXVIRTUALSCREEN, _SM_CYVIRTUALSCREEN = 76, 77, 78, 79
-_WHEEL, _HWHEEL, _WHEEL_NOTCH = 0x0800, 0x1000, 120
-_BUTTONS = {"left": (0x0002, 0x0004), "right": (0x0008, 0x0010), "middle": (0x0020, 0x0040)}
+_WHEEL, _HWHEEL, _WHEEL_STEP = 0x0800, 0x1000, 120
+_BUTTONS = {"left": (0x0002, 0x0004), "right": (0x0008, 0x0010), "middle": (0x0020, 0x0040)}   # (down, up)
 _KEY_EXTENDED, _KEY_UP, _KEY_UNICODE = 0x0001, 0x0002, 0x0004
-_VK_RETURN, _VK_TAB = 0x0D, 0x09
+_VK_TAB, _VK_RETURN = 0x09, 0x0D
+_DPI_PER_MONITOR_V2 = -4
 
+
+def _record_type(name, layout, base=ctypes.Structure):
+    """A ctypes record from "field:type field:type ..." (types: long, ulong, ushort, size)."""
+    kinds = {"long": ctypes.c_long, "ulong": ctypes.c_ulong, "ushort": ctypes.c_ushort, "size": ctypes.c_size_t}
+    pairs = [tuple(item.split(":")) for item in layout.split()]
+    return type(name, (base,), {"_fields_": [(field_name, kinds[kind]) for field_name, kind in pairs]})
+
+
+# The SendInput records, as the Windows SDK lays them out.
+_MouseRec = _record_type("_MouseRec", "dx:long dy:long mouseData:ulong dwFlags:ulong time:ulong dwExtraInfo:size")
+_KeyRec = _record_type("_KeyRec", "wVk:ushort wScan:ushort dwFlags:ulong time:ulong dwExtraInfo:size")
+_HardwareRec = _record_type("_HardwareRec", "uMsg:ulong wParamL:ushort wParamH:ushort")
+_Point = _record_type("_Point", "x:long y:long")
+_AnyRec = type("_AnyRec", (ctypes.Union,), {"_fields_": [("mi", _MouseRec), ("ki", _KeyRec), ("hi", _HardwareRec)]})
+_Input = type("_Input", (ctypes.Structure,), {"_anonymous_": ("u",), "_fields_": [("type", ctypes.c_ulong),
+                                                                                    ("u", _AnyRec)]})
+
+
+_user32: Any = None
 if IS_WINDOWS:
-    from ctypes import wintypes
-
-    _ULONG_PTR = ctypes.c_size_t
-
-    class _MouseInput(ctypes.Structure):
-        _fields_ = [("dx", wintypes.LONG), ("dy", wintypes.LONG), ("mouseData", wintypes.DWORD),
-                    ("dwFlags", wintypes.DWORD), ("time", wintypes.DWORD), ("dwExtraInfo", _ULONG_PTR)]
-
-    class _KeyInput(ctypes.Structure):
-        _fields_ = [("wVk", wintypes.WORD), ("wScan", wintypes.WORD), ("dwFlags", wintypes.DWORD),
-                    ("time", wintypes.DWORD), ("dwExtraInfo", _ULONG_PTR)]
-
-    class _InputUnion(ctypes.Union):
-        _fields_ = [("mi", _MouseInput), ("ki", _KeyInput)]
-
-    class _Input(ctypes.Structure):
-        _anonymous_ = ("u",)
-        _fields_ = [("type", wintypes.DWORD), ("u", _InputUnion)]
-
     _user32 = ctypes.WinDLL("user32", use_last_error=True)
-    _user32.SendInput.argtypes = [wintypes.UINT, ctypes.POINTER(_Input), ctypes.c_int]
-    _user32.SendInput.restype = wintypes.UINT
-    _user32.GetCursorPos.argtypes = [ctypes.POINTER(wintypes.POINT)]
-    _user32.SetCursorPos.argtypes = [ctypes.c_int, ctypes.c_int]
-    _user32.GetSystemMetrics.argtypes = [ctypes.c_int]
-    _user32.MapVirtualKeyW.argtypes = [wintypes.UINT, wintypes.UINT]
-    _user32.MapVirtualKeyW.restype = wintypes.UINT
-    _user32.GetAsyncKeyState.argtypes = [ctypes.c_int]
     _user32.GetAsyncKeyState.restype = ctypes.c_short
-    _user32.GetForegroundWindow.restype = wintypes.HWND
 
 
-def _send(*inputs: Any) -> None:
-    batch = (_Input * len(inputs))(*inputs)
-    probe = input_watch.before_send()   # the watch's health check: it must see this tagged input arrive
-    accepted = _user32.SendInput(len(inputs), batch, ctypes.sizeof(_Input))
-    if accepted != len(inputs):
-        if probe is not None and not accepted:
-            probe.not_sent()   # nothing went in, so nothing tagged can arrive: no false "the watch stopped working"
-        raise HandsError("Windows did not accept the input (a protected or administrator window may be in front).")
-
-
-def _mouse(flags: int, dx: int = 0, dy: int = 0, data: int = 0) -> Any:
-    return _Input(type=_INPUT_MOUSE, mi=_MouseInput(dx, dy, data & 0xFFFFFFFF, flags, 0, input_watch.INPUT_TAG))
-
-
-def _key(code: int, up: bool = False) -> Any:
-    flags = (_KEY_EXTENDED if code in _EXTENDED else 0) | (_KEY_UP if up else 0)
-    return _Input(type=_INPUT_KEYBOARD, ki=_KeyInput(code, _user32.MapVirtualKeyW(code, 0), flags, 0, input_watch.INPUT_TAG))
-
-
-def _unicode(unit: int, up: bool = False) -> Any:
-    return _Input(type=_INPUT_KEYBOARD, ki=_KeyInput(0, unit, _KEY_UNICODE | (_KEY_UP if up else 0), 0, input_watch.INPUT_TAG))
-
-
-def _char_inputs(char: str) -> list[Any]:
-    """One typed character: a new line or a tab as their keys (most controls ignore them as Unicode),
-    anything else as its UTF-16 units (an emoji is two), each down and up."""
-    if char in "\n\t":
-        code = _VK_RETURN if char == "\n" else _VK_TAB
-        return [_key(code), _key(code, up=True)]
-    encoded = char.encode("utf-16-le")
-    out: list[Any] = []
-    for offset in range(0, len(encoded), 2):
-        unit = int.from_bytes(encoded[offset:offset + 2], "little")
-        out.extend((_unicode(unit), _unicode(unit, up=True)))
-    return out
-
-
-def _thread_init() -> None:
-    """Haathon ka thread asli pixels mein dekhe (cursor ki jagah, windows ke naap)."""
+def _thread_init():
+    """Runs once on the worker thread: per-monitor DPI awareness, so positions are real pixels."""
     try:
-        ctypes.windll.user32.SetThreadDpiAwarenessContext(ctypes.c_void_p(-4))  # PER_MONITOR_AWARE_V2
-    except Exception:  # noqa: BLE001 — purana Windows: naap phir bhi aapas mein mutabiq rehte hain
-        pass
+        ctypes.windll.user32.SetThreadDpiAwarenessContext(ctypes.c_void_p(_DPI_PER_MONITOR_V2))
+    except (AttributeError, OSError):
+        pass   # Windows before 10 1703: nothing to do
 
 
-# Ek lambi tehreer ke harf ek saath nahi bheje jate: kuch apps tez aamad mein
-# harf gira deti hain. Itne harf, phir chhota sa waqfa.
-_TYPE_BURST = 12
-_TYPE_GAP_SECS = 0.012
-MAX_TYPE_CHARS = 8000
-MAX_WAIT_SECS = 30.0
-MAX_SCROLL = 30
-MAX_KEY_REPEAT = 100
-
-# Freefall audit F1/F2. First values, not measured on real desktops here (freefall measured the
-# pacing: 1 character per call with 15 ms between was exact in 30 of 30 runs on Windows 11 Notepad,
-# 8-character batches in 14 of 30; clients/windows/src/keys.rs TYPE_GAP_MS).
-TYPE_GAP_ONE_SECS = 0.015
-# The user holds a modifier: wait this long for them to let go, in steps of MODIFIER_STEP_SECS, then refuse.
-MODIFIER_WAIT_SECS = 0.5
-MODIFIER_STEP_SECS = 0.05
-# The window in front may change once in this long after a line's first character, and only to the
-# shell's own Start / Search window (typing into the Start menu opens the search window, a window of
-# another program); any other new window in front stops the line at once.
-WINDOW_GRACE_SECS = 0.3
-# The programs of the Start menu and its search box (Windows 10 1903 and later, Windows 11), by exe name.
-SHELL_SEARCH_EXES = frozenset({"searchhost.exe", "startmenuexperiencehost.exe", "searchapp.exe", "searchui.exe"})
+def _tagged_key(vk, scan, flags):
+    record = _Input(type=_INPUT_KEYBOARD)
+    record.ki = _KeyRec(vk, scan, flags, 0, input_watch.INPUT_TAG)
+    return record
 
 
-def _shell_search(hwnd: int) -> bool:
-    """Is this window the Start menu's or its search box's? False when its program cannot be read."""
+def _mouse(flags, dx=0, dy=0, data=0):
+    record = _Input(type=_INPUT_MOUSE)
+    record.mi = _MouseRec(dx, dy, data & 0xFFFFFFFF, flags, 0, input_watch.INPUT_TAG)
+    return record
+
+
+def _key(code, up=False):
+    flags = _KEY_UP if up else 0
+    if code in _EXTENDED:
+        flags |= _KEY_EXTENDED
+    return _tagged_key(code, int(_user32.MapVirtualKeyW(code, 0)) & 0xFFFF, flags)
+
+
+def _unicode(unit, up=False):
+    return _tagged_key(0, unit, _KEY_UNICODE | (_KEY_UP if up else 0))
+
+
+def _char_inputs(ch):
+    """Down/up Unicode records for each UTF-16 code unit of `ch` (characters outside the BMP need two)."""
+    data = ch.encode("utf-16-le")
+    units = [int.from_bytes(data[k:k + 2], "little") for k in range(0, len(data), 2)]
+    return [rec for unit in units for rec in (_unicode(unit), _unicode(unit, up=True))]
+
+
+def _send(*inputs):
+    """SendInput, all or nothing from the caller's view: fewer accepted than given is an error."""
+    probe = input_watch.before_send()
+    n = len(inputs)
+    accepted = int(_user32.SendInput(n, (_Input * n)(*inputs), ctypes.sizeof(_Input)))
+    if accepted >= n:
+        return
+    if accepted == 0 and probe is not None:
+        probe.not_sent()   # tell the watch: none of ours will arrive
+    raise HandsError("Windows did not accept the input (a protected or administrator window may be in front).")
+
+
+def _shell_search(hwnd):
+    """Does this window belong to the shell's Start or Search process? False when it cannot be told."""
     try:
-        exe = desktop._exe_of(hwnd)  # noqa: SLF001 — same package
-    except Exception:  # noqa: BLE001 — not known: not followed, the line stops
+        exe = str(desktop._exe_of(hwnd) or "")
+    except Exception:  # noqa: BLE001
         return False
-    return os.path.basename(str(exe or "").replace("\\", "/")).casefold() in SHELL_SEARCH_EXES
-# Shift, Ctrl, Alt, Win (left and right): GetAsyncKeyState's high bit = held right now.
-_MODIFIER_NAMES = {0xA0: "Shift", 0xA1: "Shift", 0xA2: "Ctrl", 0xA3: "Ctrl", 0xA4: "Alt", 0xA5: "Alt", 0x5B: "Win", 0x5C: "Win"}
-_SIDES = {0x10: (0xA0, 0xA1), 0x11: (0xA2, 0xA3), 0x12: (0xA4, 0xA5)}
-MODIFIER_HELD = ("{keys} is held down on the keyboard right now (by them, or stuck), so nothing was sent: with it held, "
-                 "this input would turn into a shortcut. Tell them to let go of it, then try again.")
+    return os.path.basename(exe.replace("\\", "/")).casefold() in SHELL_SEARCH_EXES
 
 
-@dataclass(frozen=True)
-class InputStyle:
-    """How the hands send input ([screen] in settings.toml; screen.py passes it on through `configure`)."""
+# For "which modifier is down": each family's name with its left and right key; and the generic
+# codes (shift/ctrl/alt) that stand for both sides when the hands hold them on purpose.
+_HELD_SIDES = (("Shift", (0xA0, 0xA1)), ("Ctrl", (0xA2, 0xA3)), ("Alt", (0xA4, 0xA5)), ("Win", (0x5B, 0x5C)))
+_SIDES_OF = {0x10: (0xA0, 0xA1), 0x11: (0xA2, 0xA3), 0x12: (0xA4, 0xA5)}
 
-    one_by_one: bool = False            # type_char_by_char: one character per SendInput call, gap_secs apart
-    gap_secs: float = TYPE_GAP_ONE_SECS  # type_gap_ms
-    modifier_guard: bool = True         # nothing is sent while the user holds Shift, Ctrl, Alt or Win
-    window_lock: bool = True            # a line stops when another window comes to the front part way
+# Small waits between the parts of one action (seconds): long enough for apps to see each step.
+_AFTER_HOLD = 0.03        # modifiers down before the pointer moves
+_AFTER_AIM = 0.06         # pointer arrived, before the button
+_BETWEEN_CLICKS = 0.07
+_BUTTON_DOWN = 0.03
+_DRAG_GRIP = 0.08         # before pressing at the start of a drag
+_DRAG_LIFT = 0.1          # after pressing, and again before letting go
+_DRAG_STEP = 0.02
+_DRAG_STEPS = 14
+_WHEEL_AIM = 0.05
+_WHEEL_NOTCH = 0.015
+_AFTER_CHORD = 0.03
+
+
+def _scaled(image, max_dim, multiple):
+    from PIL import Image
+
+    target = fit_size(image.width, image.height, max_dim, multiple)
+    if target == tuple(image.size):
+        return image
+    return image.resize(target, Image.LANCZOS)
+
+
+def _jpeg(image, quality):
+    buffer = io.BytesIO()
+    (image if image.mode == "RGB" else image.convert("RGB")).save(buffer, format="JPEG", quality=int(quality))
+    return buffer.getvalue()
+
+
+# ── watching one line of typing ──────────────────────────────────────────────
 
 
 class _LineWatch:
-    """Between the characters of one line of typing (freefall audit F2): a modifier the user pressed, or another
-    window in front, stops the line at once (TypingCut). The design of freefall's TypingWatch
-    (clients/windows/src/keys.rs), here in Jarvis's own words."""
+    """Between bursts of one typed line: a modifier pressed by the user, or a new window in front, cuts it."""
 
-    def __init__(self, hands: "Hands", total: int) -> None:
-        self._hands = hands
+    def __init__(self, owner, total):
+        self.owner = owner
         self.total = total
-        self._window = hands._front() if hands.style.window_lock else 0
-        self._started = time.monotonic()
-        self._moved_once = False
+        self.window = owner._front()
+        self.started = time.monotonic()
+        self.followed = False
 
-    def check(self, sent: int) -> None:
+    def _window_problem(self):
+        now = self.owner._front()
+        if not now or now == self.window:
+            return ""
+        if not self.window:                 # nothing was known at the start: take this one
+            self.window = now
+            return ""
+        young = time.monotonic() - self.started <= WINDOW_GRACE_SECS
+        if young and not self.followed and _shell_search(now):
+            # Typing on the Start menu opens the shell's Search window: that one hop is expected.
+            self.window, self.followed = now, True
+            return ""
+        return "Another window came to the front while typing"
+
+    def check(self, sent):
         if sent >= self.total:
-            return   # every character went: nothing left to keep from the wrong window
-        hands = self._hands
-        if hands.style.modifier_guard:
-            held = hands._held_modifiers()
-            if held:
-                raise TypingCut(f"{held} went down on the keyboard while typing", sent, self.total)
-        if not hands.style.window_lock or not self._window:
             return
-        now = hands._front()
-        if not now or now == self._window:
-            return   # 0: Windows is between two windows for a moment
-        if not self._moved_once and time.monotonic() - self._started <= WINDOW_GRACE_SECS and _shell_search(now):
-            self._window, self._moved_once = now, True   # the first keys opened the Start menu's search
-            return
-        raise TypingCut("Another window came to the front while typing", sent, self.total)
+        style = self.owner.style
+        if style.modifier_guard:
+            down = self.owner._held_modifiers()
+            if down:
+                raise TypingCut(f"{down} went down on the keyboard while typing", sent, self.total)
+        if style.window_lock:
+            problem = self._window_problem()
+            if problem:
+                raise TypingCut(problem, sent, self.total)
+
+
+# ── the hands ────────────────────────────────────────────────────────────────
 
 
 class Hands:
-    """Mouse, keyboard aur tasveer. `run()` ke zariye bulao: har kaam apne thread par, ek ke baad ek."""
+    """One mouse and one keyboard for the whole engine, driven on one worker thread."""
 
-    def __init__(self, desk: Any = None) -> None:
-        # `desk`: a desktop other than Windows' own (linux_hands.LinuxDesk on a Wayland session).
+    def __init__(self, desk=None):
         self._desk = desk
-        # What is in front, the focus, the private windows (desk.py): that desktop's, else Windows' own readers.
-        self.reads = desk if desk is not None else desk_mod.windows_desk()
-        self.available = IS_WINDOWS or desk is not None
-        self._pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="jarvis-hands", initializer=_thread_init if IS_WINDOWS else None)
-        self._cancel = threading.Event()
-        # Jahan haathon ne cursor chhora (desktop ka pixel). User ne is ke baad
-        # mouse hilaya ho to agla kaam nahi hota.
-        self._left_at: tuple[int, int] | None = None
-        # Atakne wale kone (desktop.stuck_corners), thori der ke liye yaad: screen jur / hat sakti hai.
-        self._corners: list[tuple[int, int]] = []
-        self._corners_at = -1.0
+        self.reads = desks.windows_desk() if desk is None else desk
+        self.available = desk is not None or IS_WINDOWS
         self.style = InputStyle()
+        self._cancel = threading.Event()
+        self._left_at: Optional[tuple[int, int]] = None
+        self._corners: list[tuple[int, int]] = []
+        self._corners_at = -math.inf
+        setup = _thread_init if IS_WINDOWS else None
+        self._pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="jarvis-hands", initializer=setup)
 
-    def configure(self, style: InputStyle) -> None:
-        """The [screen] settings for how input is sent (screen.py, once per conversation)."""
+    def configure(self, style):
         self.style = style
 
-    async def run(self, fn: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
-        return await asyncio.get_running_loop().run_in_executor(self._pool, functools.partial(fn, *args, **kwargs))
+    async def run(self, fn, *args, **kwargs):
+        """Run one hands call on the worker thread and wait for it."""
+        work = functools.partial(fn, *args, **kwargs)
+        return await asyncio.get_running_loop().run_in_executor(self._pool, work)
 
-    # ── Rokna ───────────────────────────────────────────────────────────────
-
-    def cancel(self) -> None:
-        """Chalta kaam (lambi tehreer, drag, intezar) abhi ruke. Kisi bhi thread se."""
-        self._cancel.set()
-
-    def resume(self) -> None:
-        # After the emergency stop (latch_stop below) the stop holds until the user's next turn.
-        if not _stop_latched:
-            self._cancel.clear()
-
-    def forget_cursor(self) -> None:
-        """Naya kaam: pichhli jagah ka hisaab nahi (user beech mein mouse chala chuka hoga)."""
-        self._left_at = None
-
-    def _pause(self, seconds: float) -> None:
-        """Waqfa jo Stop sunta hai, aur kone mein phenka hua pointer bhi (kaam ke beech)."""
-        end = time.monotonic() + max(0.0, seconds)
-        while True:
-            left = end - time.monotonic()
-            if _stop_latched or self._cancel.wait(max(0.0, min(left, 0.1))):
-                raise HandsStopped("Stopped.")
-            if self.thrown_to_corner():
-                raise UserTookMouse("The pointer was thrown into a screen corner.")
-            self._watch_check()
-            if left <= 0.1:
-                return
-
-    def _check(self) -> None:
-        # The emergency stop's latch holds for every pair of hands, also one made after the stop.
-        if self._cancel.is_set() or _stop_latched:
-            raise HandsStopped("Stopped.")
-        self._watch_check()
-
-    def ready(self) -> None:
-        """Right before an action these hands do not send themselves ([screen] uia_press, F12): the stop, the
-        emergency stop's latch, the pointer the user moved and the input watch, as before a click."""
-        self._check()
-        if self.user_moved():
-            raise UserTookMouse()
-
-    @staticmethod
-    def _watch_check() -> None:
-        """[screen] input_watch, while a screen job runs: the user's own key, click or wheel turn takes the
-        controls back; a watch that stopped working stops the hands (fail closed). Nothing when it is off."""
-        watch = input_watch.current()
-        if watch is None:
-            return
-        problem = watch.problem()
-        if problem:
-            raise HandsError(problem)
-        if watch.user_input():
-            raise UserTookMouse("They pressed a key or a mouse button themselves.", by_input=True)
-
-    # ── Keys the user holds, the window in front (freefall audit F2) ──────────
-
-    def _held_modifiers(self, ours: Iterable[int] = ()) -> str:
-        """The modifiers held down right now that the hands did not press themselves: "Ctrl", "Shift and Alt"; "" = none."""
-        if self._desk is not None or not IS_WINDOWS:
-            return ""   # Wayland does not say which keys are down
-        mine = {side for code in ours for side in _SIDES.get(code, (code,))}
-        names: list[str] = []
-        for code, name in _MODIFIER_NAMES.items():
-            if code not in mine and _user32.GetAsyncKeyState(code) & 0x8000 and name not in names:
-                names.append(name)
-        return " and ".join(names)
-
-    def _modifier_guard(self) -> None:
-        """Before input: wait a moment for a held modifier to be let go, then refuse (HandsError) instead of sending."""
-        if not self.style.modifier_guard:
-            return
-        for _ in range(max(1, round(MODIFIER_WAIT_SECS / MODIFIER_STEP_SECS))):
-            if not self._held_modifiers():
-                return
-            self._pause(MODIFIER_STEP_SECS)
-        held = self._held_modifiers()
-        if held:
-            raise HandsError(MODIFIER_HELD.format(keys=held))
-
-    def _front(self) -> int:
-        """The window in front (its handle; 0 = none or not known)."""
-        if self._desk is not None or not IS_WINDOWS:
-            return 0
-        return int(_user32.GetForegroundWindow() or 0)
-
-    # ── Screens ─────────────────────────────────────────────────────────────
-
-    def screens(self) -> list[Screen]:
-        """Har screen abhi (asli pixels). Haathon ke thread par bulao."""
-        if self._desk is not None:
-            return self._call(self._desk.screens)
-        return desktop.read_screens()
-
-    def _call(self, fn: Callable[..., Any], *args: Any) -> Any:
-        """A desk call; its failure is the hands' failure (the text goes to the brain)."""
+    def _call(self, fn, *args):
+        """A call into the desk object; any failure there comes back as a HandsError the brain can read."""
         try:
             return fn(*args)
         except HandsError:
             raise
-        except Exception as error:  # noqa: BLE001 — linux_hands.DeskError and the like
+        except Exception as error:  # noqa: BLE001
             raise HandsError(str(error) or "The desktop refused it.") from error
 
-    def thrown_to_corner(self) -> bool:
-        """User ne pointer kisi atakne wale kone mein phenka? (Haathon ka apna rakha hua cursor nahi ginta.)"""
-        if not self.available or not self._pointer_known():
-            return False   # Wayland does not tell where the pointer is
-        now = time.monotonic()
-        if now - self._corners_at > 1.0:
-            self._corners = desktop.stuck_corners(self.screens())
-            self._corners_at = now
-        if not self._corners:
-            return False
-        here = self.cursor()
-        return here != self._left_at and here in self._corners
+    # ── stopping ─────────────────────────────────────────────────────────────
 
-    # ── Dekhna ──────────────────────────────────────────────────────────────
+    def cancel(self):
+        self._cancel.set()
 
-    def _grab(self, region: tuple[int, int, int, int]) -> Any:
-        """Desktop ka ye hissa (asli pixels), private windows kaali. Lautata hai (tasveer, kitni kaali hui)."""
-        if self._desk is not None:
-            return self._call(self._desk.grab, tuple(int(v) for v in region))
-        from PIL import ImageGrab
+    def resume(self):
+        if _stop_latched:
+            return                          # only the user's next turn lifts the emergency stop
+        self._cancel.clear()
 
-        left, top, width, height = region
-        image = ImageGrab.grab(bbox=(left, top, left + width, top + height), all_screens=True)
-        return image, desktop.cover(image, self.reads.private_windows(), (left, top))
+    def forget_cursor(self):
+        self._left_at = None
 
-    def _region(self, region: tuple[int, int, int, int] | None) -> tuple[int, int, int, int]:
-        if region is not None and region[2] > 0 and region[3] > 0:
-            return region
-        box = desktop.bounds(self.screens())
-        if box[2] <= 0 or box[3] <= 0:
-            raise HandsError("No screen was found.")
-        return box
+    def _stopped(self):
+        if _stop_latched or self._cancel.is_set():
+            raise HandsStopped("Stopped.")
 
     @staticmethod
-    def _encode(image: Any, quality: int, region: tuple[int, int, int, int], hidden: int, fp: Any = None) -> Shot:
-        buffer = io.BytesIO()
-        image.convert("RGB").save(buffer, format="JPEG", quality=quality)
-        return Shot(data=buffer.getvalue(), width=image.width, height=image.height, region=region, hidden=hidden, fp=fp)
-
-    @staticmethod
-    def _fingerprint_of(image: Any, area: tuple[int, int, int, int]) -> Any:
-        """The checks' fingerprint of a full-size grab; None if it cannot be made (the picture still goes out)."""
-        try:
-            return action_checks.fingerprint(image, area)
-        except Exception:  # noqa: BLE001 — a check must never cost the brain its picture
-            return None
-
-    def capture(self, max_dim: int, quality: int = 85, multiple: int = 1, region: tuple[int, int, int, int] | None = None) -> Shot:
-        """Desktop ka ek hissa (na diya ho to saari screens ek saath, jaise wo rakhi hain), lamba rukh `max_dim` tak."""
-        from PIL import Image
-
-        area = self._region(region)
-        image, hidden = self._grab(area)
-        fp = self._fingerprint_of(image, area)
-        size = fit_size(image.width, image.height, max_dim, multiple)
-        if size != image.size:
-            image = image.resize(size, Image.LANCZOS)
-        return self._encode(image, quality, area, hidden, fp)
-
-    # ── The speed settings of `[screen]` (quick_settle, changed_part): read-only ─
-
-    def grab(self, region: tuple[int, int, int, int] | None = None) -> Grab:
-        """The first half of `capture`: the grab and its fingerprint, kept so that the same grab can
-        become the brain's picture (`shot_of`) without grabbing the screen a second time."""
-        area = self._region(region)
-        image, hidden = self._grab(area)
-        return Grab(image, hidden, area, self._fingerprint_of(image, area))
-
-    def shot_of(self, grab: Grab, max_dim: int, quality: int = 85, multiple: int = 1, *, since: Any = None, keep: bool = False) -> Shot:
-        """The second half of `capture`: a grab -> the brain's picture, scaled and encoded exactly as `capture` does.
-
-        `since`: the downscaled picture the brain already has of the same area. When only a part of
-        the new one differs from it (vision/frames.changed_part), the Shot holds that part and a small
-        overview in place of the whole picture. `keep`: the Shot also carries the downscaled picture
-        itself (in memory only), for the next call's `since`."""
-        from PIL import Image
-
-        from jarvis_voice.vision import frames
-
-        image = grab.image
-        size = fit_size(image.width, image.height, max_dim, multiple)
-        if size != image.size:
-            image = image.resize(size, Image.LANCZOS)
-        picture = image if keep else None
-        box = frames.changed_part(since, image) if since is not None else None
-        if box is None:
-            whole = self._encode(image, quality, grab.area, grab.hidden, grab.fp)
-            return whole if picture is None else Shot(data=whole.data, width=whole.width, height=whole.height, region=whole.region,
-                                                      hidden=whole.hidden, fp=whole.fp, picture=picture)
-        part = self._encode(image.crop(box), quality, grab.area, grab.hidden)
-        small = self._encode(image.resize(frames.overview_size(image.width, image.height), Image.BILINEAR), quality, grab.area, grab.hidden)
-        return Shot(data=part.data, width=image.width, height=image.height, region=grab.area, hidden=grab.hidden, fp=grab.fp,
-                    part=box, overview=small.data, picture=picture)
-
-    def whole_of(self, shot: Shot, quality: int = 85) -> Shot:
-        """A Shot that holds a changed part -> the whole picture of the same grab (the one kept in
-        `shot.picture`), encoded as `capture` does. No new grab: the fingerprint stays that grab's."""
-        if shot.part is None or shot.picture is None:
-            return shot
-        whole = self._encode(shot.picture, quality, shot.region, shot.hidden, shot.fp)
-        return Shot(data=whole.data, width=whole.width, height=whole.height, region=whole.region,
-                    hidden=whole.hidden, fp=whole.fp, picture=shot.picture)
-
-    # ── Checks around an action (action_checks.py): read-only ───────────────
-
-    def fingerprint(self, region: tuple[int, int, int, int] | None = None) -> Any:
-        """A fresh fingerprint of a desktop region (every screen when None), private windows black as in a screenshot."""
-        area = self._region(region)
-        image, _hidden = self._grab(area)
-        return action_checks.fingerprint(image, area)
-
-    def foreground(self) -> Any:
-        """The window in front (action_checks.WindowInfo), or None."""
-        return self.reads.front_window()
-
-    def own_rects(self) -> list[tuple[int, int, int, int]]:
-        """The parts of Jarvis's own windows that can be seen (not under another app's window): their changes are not the screen changing."""
-        if self._desk is not None:
-            return []   # Wayland does not say where windows are
-        return action_checks.own_window_rects()
-
-    def focused_password(self) -> bool | None:
-        """Is the focused control a password box? None = unknown. Runs its own time-boxed thread: call it off the hands' thread."""
-        return self.reads.focused_password()
-
-    def field_check(self) -> action_checks.FieldCheck | None:
-        """The focused box: password, credential name, or could not tell (freefall audit F5). None = this desk
-        has no such reader (screen.py then asks focused_password). Off the hands' thread, like focused_password."""
-        reader = getattr(self.reads, "field_check", None)
-        return reader() if callable(reader) else None
-
-    def field_value(self) -> action_checks.FieldValue | None:
-        """The focused box's text for the read-back after typing (freefall audit F1); None = cannot be read here."""
-        reader = getattr(self.reads, "focused_value", None)
-        return reader() if callable(reader) else None
-
-    def focused_place(self) -> Any:
-        """Pointer preview (FREEFALL_AUDIT.md F15): the focused control's kind, name and box (desk.Focused), for the
-        overlay's "Typing into ..." line; None = unknown. Never its value. Off the hands' thread, like field_check."""
-        reader = getattr(self.reads, "focused", None)
-        return reader() if callable(reader) else None
-
-    def zoom(self, box: tuple[int, int, int, int], max_dim: int, quality: int = 90) -> Shot:
-        """Desktop ka ek hissa (asli pixels: baayan, upar, daayan, neeche), bara kar ke."""
-        from PIL import Image
-
-        left, top, right, bottom = (int(value) for value in box)
-        if right - left < 8 or bottom - top < 8:
-            raise HandsError("That region is too small to zoom into. Give two opposite corners of the area.")
-        area = (left, top, right - left, bottom - top)
-        crop, hidden = self._grab(area)
-        # Chhota hissa bara dikhe (parhne ke liye), magar teen guna se zyada nahi: us ke aage sirf dhundla hota hai.
-        scale = min(max_dim / max(crop.width, crop.height), 3.0)
-        size = (max(1, round(crop.width * scale)), max(1, round(crop.height * scale)))
-        return self._encode(crop.resize(size, Image.LANCZOS), quality, area, hidden)
-
-    # ── Mouse ───────────────────────────────────────────────────────────────
-
-    @staticmethod
-    def _virtual() -> tuple[int, int, int, int]:
-        return (
-            _user32.GetSystemMetrics(_SM_XVIRTUALSCREEN), _user32.GetSystemMetrics(_SM_YVIRTUALSCREEN),
-            max(_user32.GetSystemMetrics(_SM_CXVIRTUALSCREEN), 1), max(_user32.GetSystemMetrics(_SM_CYVIRTUALSCREEN), 1),
-        )
-
-    def _move(self, x: int, y: int) -> None:
-        """Pointer desktop ke is pixel par: input ke raaste (apps ko asli chaal dikhe), phir theek us pixel par."""
-        x, y = int(x), int(y)
-        if self._desk is not None:
-            self._call(self._desk.move, x, y)
-            self._left_at = (x, y)
+    def _watch():
+        watch = input_watch.current()
+        if watch is None:
             return
-        dx, dy = absolute_input(x, y, self._virtual())
-        _send(_mouse(_MOVE | _ABSOLUTE | _VIRTUALDESK, dx, dy))
-        if self.cursor() != (x, y):
-            _user32.SetCursorPos(x, y)
-        self._left_at = (x, y)
+        broken = watch.problem()
+        if broken:
+            raise HandsError(broken)        # the watch itself failed: no more input without it
+        if watch.user_input():
+            raise UserTookMouse("They pressed a key or a mouse button themselves.", by_input=True)
 
-    def _pointer_known(self) -> bool:
-        """Does this desktop say where the pointer really is? Windows yes; a Linux desk only when it reads the
-        pointer back (linux_x11_desk.X11Desk on X11; Wayland does not tell)."""
+    def _check(self):
+        self._stopped()
+        self._watch()
+
+    def ready(self):
+        """The gate for input that does not go through these hands (an accessibility press)."""
+        self._check()
+        if self.user_moved():
+            raise UserTookMouse()
+
+    def _pause(self, seconds):
+        """Sleep in slices of at most 0.1 s; Stop, a pointer thrown into a corner or their input ends it."""
+        deadline = time.monotonic() + max(0.0, float(seconds))
+        while True:
+            self._stopped()
+            if self.thrown_to_corner():
+                raise UserTookMouse("The pointer was thrown into a screen corner.")
+            self._watch()
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                return
+            time.sleep(min(remaining, 0.1))
+
+    # ── screens and the pointer ──────────────────────────────────────────────
+
+    def screens(self):
+        if self._desk is None:
+            return desktop.read_screens()
+        return list(self._call(self._desk.screens))
+
+    def _pointer_known(self):
         return self._desk is None or getattr(self._desk, "reads_pointer", False) is True
 
-    def cursor(self) -> tuple[int, int]:
-        """Cursor abhi kahan hai (desktop ka pixel)."""
-        if self._desk is not None:
-            return self._call(self._desk.cursor)
-        point = wintypes.POINT()
-        _user32.GetCursorPos(ctypes.byref(point))
-        return point.x, point.y
+    def cursor(self):
+        if self._desk is None:
+            spot = _Point()
+            _user32.GetCursorPos(ctypes.byref(spot))
+            return int(spot.x), int(spot.y)
+        px, py = self._call(self._desk.cursor)
+        return int(px), int(py)
 
-    def user_moved(self) -> bool:
-        """Haathon ke aakhri kaam ke baad user ne khud mouse hilaya?"""
-        if self._left_at is None or not self._pointer_known():
+    def user_moved(self):
+        """True when the pointer is further from where the hands left it than a hand's tremble."""
+        left = self._left_at
+        if left is None or not self._pointer_known():
             return False
-        x, y = self.cursor()
-        moved = math.hypot(x - self._left_at[0], y - self._left_at[1])
         screens = self.screens()
-        here = desktop.screen_at(screens, *self._left_at) or (screens[0] if screens else None)
-        width = here.width if here is not None else 1920
-        # 1080p par 60 pixel (asal computer agent wali hadd), bari screen par usi nisbat se.
-        return moved > max(40.0, width * 0.031)
+        home = desktop.screen_at(screens, *left)
+        if home is None and screens:
+            home = screens[0]
+        allowed = max(40.0, (home.width if home is not None else 1920) * 0.031)
+        now = self.cursor()
+        return math.hypot(now[0] - left[0], now[1] - left[1]) > allowed
 
-    def _key_event(self, code: int, up: bool = False) -> None:
+    def thrown_to_corner(self):
+        if not (self.available and self._pointer_known()):
+            return False
+        clock = time.monotonic()
+        if clock - self._corners_at >= _CORNER_CACHE_SECS:
+            self._corners, self._corners_at = desktop.stuck_corners(self.screens()), clock
+        spot = self.cursor()
+        return spot != self._left_at and spot in self._corners
+
+    def _virtual(self):
+        """The virtual desktop's left, top, width and height (SM_XVIRTUALSCREEN .. SM_CYVIRTUALSCREEN)."""
+        left, top, wide, high = (int(_user32.GetSystemMetrics(n)) for n in (76, 77, 78, 79))
+        return left, top, max(1, wide), max(1, high)
+
+    # ── keys held by the user, the window in front (Windows only) ────────────
+
+    def _held_modifiers(self, ours=()):
+        if self._desk is not None or not IS_WINDOWS:
+            return ""
+        mine = {side for code in ours for side in _SIDES_OF.get(code, (code,))}
+        names = [label for label, pair in _HELD_SIDES
+                 if any(key not in mine and _user32.GetAsyncKeyState(key) & 0x8000 for key in pair)]
+        return " and ".join(names)
+
+    def _modifier_guard(self, ours=()):
+        """Wait up to half a second for the user to let go of a modifier; then refuse."""
+        if not self.style.modifier_guard:
+            return
+        tries = round(MODIFIER_WAIT_SECS / MODIFIER_STEP_SECS)
+        while tries > 0 and self._held_modifiers(ours):
+            self._pause(MODIFIER_STEP_SECS)
+            tries -= 1
+        still = self._held_modifiers(ours)
+        if still:
+            raise HandsError(MODIFIER_HELD.format(keys=still))
+
+    def _front(self):
+        if self._desk is None and IS_WINDOWS:
+            return int(_user32.GetForegroundWindow() or 0)
+        return 0
+
+    # ── what the checks read ─────────────────────────────────────────────────
+
+    def foreground(self):
+        return self.reads.front_window()
+
+    def own_rects(self):
+        return action_checks.own_window_rects() if self._desk is None else []
+
+    def focused_password(self):
+        return self.reads.focused_password()
+
+    def _optional_read(self, name):
+        fn = getattr(self.reads, name, None)
+        return fn() if callable(fn) else None
+
+    def field_check(self):
+        return self._optional_read("field_check")
+
+    def field_value(self):
+        return self._optional_read("focused_value")
+
+    def focused_place(self):
+        return self._optional_read("focused")
+
+    # ── pictures ─────────────────────────────────────────────────────────────
+
+    def _region(self, region):
+        if region and int(region[2]) > 0 and int(region[3]) > 0:
+            return tuple(int(v) for v in region)  # type: ignore[return-value]
+        everything = desktop.bounds(self.screens())
+        if min(everything[2], everything[3]) <= 0:
+            raise HandsError("No screen was found.")
+        return everything
+
+    def _grab(self, area):
+        """(full-size picture of `area`, number of private windows blacked out in it)."""
+        left, top, width, height = (int(v) for v in area)
         if self._desk is not None:
-            self._call(self._desk.key, code, not up)
-        else:
-            _send(_key(code, up=up))
+            picture, hidden = self._call(self._desk.grab, (left, top, width, height))
+            return picture, hidden
+        from PIL import ImageGrab
 
-    def _button(self, button: str, up: bool = False) -> None:
-        if self._desk is not None:
-            self._call(self._desk.button, button, not up)
-        else:
-            down_flag, up_flag = _BUTTONS[button]
-            _send(_mouse(up_flag if up else down_flag))
+        picture = ImageGrab.grab(bbox=(left, top, left + width, top + height), all_screens=True)
+        return picture, desktop.cover(picture, self.reads.private_windows(), (left, top))
 
-    def _wheel_notch(self, direction: str) -> None:
+    @staticmethod
+    def _fingerprint_of(image, area):
+        try:
+            return action_checks.fingerprint(image, tuple(area))
+        except Exception:  # noqa: BLE001 - no fingerprint, but the picture is still good
+            return None
+
+    @staticmethod
+    def _encode(image, quality):
+        return _jpeg(image, quality)
+
+    def grab(self, region=None):
+        area = self._region(region)
+        picture, hidden = self._grab(area)
+        return Grab(picture, hidden, area, self._fingerprint_of(picture, area))
+
+    def shot_of(self, grab, max_dim, quality=85, multiple=1, *,
+                since=None, keep=False):
+        """A grab made ready for the brain. With `since` (the picture sent last) only a changed part may go,
+        plus a small overview; the scaled picture is then kept for whole_of."""
+        picture = _scaled(grab.image, max_dim, multiple)
+        width, height = picture.size
+        common = dict(region=grab.area, hidden=grab.hidden, fp=grab.fp)
+        if since is not None:
+            from jarvis_voice.vision import frames
+
+            box = frames.changed_part(since, picture)
+            if box is not None:
+                from PIL import Image
+
+                overview = picture.resize(frames.overview_size(width, height), Image.BILINEAR)
+                return Shot(_jpeg(picture.crop(box), quality), width, height, part=tuple(box),
+                            overview=_jpeg(overview, quality), picture=picture, **common)
+        return Shot(_jpeg(picture, quality), width, height, picture=picture if keep else None, **common)
+
+    def whole_of(self, shot, quality=85):
+        """The whole picture behind a changed-part shot (the same shot when it is already whole)."""
+        picture = shot.picture
+        if shot.part is None or picture is None:
+            return shot
+        return Shot(_jpeg(picture, quality), picture.width, picture.height, region=shot.region,
+                    hidden=shot.hidden, fp=shot.fp, picture=picture)
+
+    def capture(self, max_dim, quality=85, multiple=1,
+                region=None):
+        return self.shot_of(self.grab(region), max_dim, quality, multiple)
+
+    def fingerprint(self, region=None):
+        area = self._region(region)
+        return action_checks.fingerprint(self._grab(area)[0], area)
+
+    def zoom(self, box, max_dim, quality=90):
+        xa, ya, xb, yb = (int(v) for v in box)
+        area = (min(xa, xb), min(ya, yb), abs(xb - xa), abs(yb - ya))
+        if area[2] < 8 or area[3] < 8:
+            raise HandsError("That region is too small to zoom into. Give two opposite corners of the area.")
+        from PIL import Image
+
+        picture, hidden = self._grab(area)
+        scale = min(3.0, max_dim / max(area[2], area[3]))
+        out = (max(1, round(area[2] * scale)), max(1, round(area[3] * scale)))
+        picture = picture.resize(out, Image.LANCZOS)
+        return Shot(_jpeg(picture, quality), out[0], out[1], region=area, hidden=hidden)
+
+    # ── the senders: a desk object, or SendInput ─────────────────────────────
+
+    def _move(self, x, y):
+        x, y = int(x), int(y)
+        if self._desk is None:
+            ax, ay = absolute_input(x, y, self._virtual())
+            _send(_mouse(_MOVE | _ABSOLUTE | _VIRTUALDESK, ax, ay))
+            if self.cursor() != (x, y):     # rounding on odd DPI setups: put it exactly there
+                _user32.SetCursorPos(x, y)
+        else:
+            self._call(self._desk.move, x, y)
+        self._left_at = (x, y)
+
+    def _button(self, name, down):
+        if self._desk is None:
+            press_flag, release_flag = _BUTTONS[name]
+            _send(_mouse(press_flag if down else release_flag))
+        else:
+            self._call(self._desk.button, name, down)
+
+    def _key_down(self, code):
+        if self._desk is None:
+            _send(_key(code))
+        else:
+            self._call(self._desk.key, code, True)
+
+    def _key_up(self, code):
+        if self._desk is None:
+            _send(_key(code, up=True))
+        else:
+            self._call(self._desk.key, code, False)
+
+    def _wheel(self, direction):
         if self._desk is not None:
             self._call(self._desk.wheel, direction)
-        else:
-            flag, sign = {"up": (_WHEEL, 1), "down": (_WHEEL, -1), "right": (_HWHEEL, 1), "left": (_HWHEEL, -1)}[direction]
-            _send(_mouse(flag, data=sign * _WHEEL_NOTCH))
+            return
+        sideways = direction in ("left", "right")
+        amount = _WHEEL_STEP if direction in ("up", "right") else -_WHEEL_STEP
+        _send(_mouse(_HWHEEL if sideways else _WHEEL, data=amount))
 
-    def _with_modifiers(self, modifiers: list[int], action: Callable[[], None]) -> None:
-        held: list[int] = []
-        try:
-            for code in modifiers:
-                self._key_event(code)
-                held.append(code)
-            if held:
-                self._pause(0.03)
-            action()
-        finally:
-            for code in reversed(held):
-                try:
-                    self._key_event(code, up=True)
-                except HandsError:
-                    pass  # keep releasing the other held keys; the error from the action itself (if any) still propagates
+    def _hold(self, codes, held):
+        for code in codes:
+            self._key_down(code)
+            held.append(code)
 
-    def move(self, x: int, y: int) -> None:
+    @staticmethod
+    def _let_go(release, items):
+        """Release last-pressed first. A release that fails must not replace the action's own outcome."""
+        for item in list(items)[::-1]:
+            try:
+                release(item)
+            except Exception:  # noqa: BLE001
+                pass
+
+    # ── actions ──────────────────────────────────────────────────────────────
+
+    def move(self, x, y):
         self._check()
         self._move(x, y)
 
-    def click(self, x: int, y: int, button: str = "left", count: int = 1, modifiers: list[int] | None = None) -> None:
+    def click(self, x, y, button="left", count=1, modifiers=None):
         self._check()
         if button not in _BUTTONS:
             raise HandsError(f"Unknown mouse button {button!r}.")
         self._modifier_guard()
-
-        def press() -> None:
+        presses = max(1, min(int(count), 3))
+        held: list[int] = []
+        try:
+            self._hold(modifiers or (), held)
+            if held:
+                self._pause(_AFTER_HOLD)
             self._move(x, y)
-            self._pause(0.06)  # app ko cursor ke aane ki khabar ho (hover), phir dabao
-            for index in range(max(1, min(int(count), 3))):
-                if index:
-                    self._pause(0.07)
-                self._button(button)
-                self._pause(0.03)
-                self._button(button, up=True)
+            self._pause(_AFTER_AIM)
+            for index in range(presses):
+                if index > 0:
+                    self._pause(_BETWEEN_CLICKS)
+                self._button(button, True)
+                self._pause(_BUTTON_DOWN)
+                self._button(button, False)
+        finally:
+            self._let_go(self._key_up, held)
 
-        self._with_modifiers(modifiers or [], press)
-
-    def drag(self, start: tuple[int, int], end: tuple[int, int], modifiers: list[int] | None = None) -> None:
+    def drag(self, start, end, modifiers=None):
         self._check()
         self._modifier_guard()
-
-        def pull() -> None:
-            self._move(*start)
-            self._pause(0.08)
-            self._button("left")
+        x0, y0 = int(start[0]), int(start[1])
+        x1, y1 = int(end[0]), int(end[1])
+        held: list[int] = []
+        try:
+            self._hold(modifiers or (), held)
+            self._move(x0, y0)
+            self._pause(_DRAG_GRIP)
+            self._button("left", True)
             try:
-                self._pause(0.1)
-                # Beech ke qadam: bohat si apps drag tab hi manti hain jab mouse chalta hua aaye.
-                steps = 14
-                for step in range(1, steps + 1):
-                    ratio = step / steps
-                    self._move(round(start[0] + (end[0] - start[0]) * ratio), round(start[1] + (end[1] - start[1]) * ratio))
-                    self._pause(0.02)
-                self._pause(0.1)
+                self._pause(_DRAG_LIFT)
+                for n in range(1, _DRAG_STEPS + 1):
+                    share = n / _DRAG_STEPS
+                    self._move(round(x0 + (x1 - x0) * share), round(y0 + (y1 - y0) * share))
+                    self._pause(_DRAG_STEP)
+                self._pause(_DRAG_LIFT)
             finally:
-                self._button("left", up=True)
+                self._let_go(lambda name: self._button(name, False), ["left"])
+        finally:
+            self._let_go(self._key_up, held)
 
-        self._with_modifiers(modifiers or [], pull)
-
-    def scroll(self, direction: str, amount: int, at: tuple[int, int] | None = None, modifiers: list[int] | None = None) -> None:
+    def scroll(self, direction, amount, at=None, modifiers=None):
         self._check()
         notches = max(1, min(int(amount), MAX_SCROLL))
         if direction not in ("up", "down", "left", "right"):
             raise HandsError(f"Unknown scroll direction {direction!r}.")
         self._modifier_guard()
-
-        def roll() -> None:
+        held: list[int] = []
+        try:
+            self._hold(modifiers or (), held)
             if at is not None:
-                self._move(*at)
-                self._pause(0.05)
+                self._move(int(at[0]), int(at[1]))
+                self._pause(_WHEEL_AIM)
             for _ in range(notches):
-                self._wheel_notch(direction)
-                self._pause(0.015)
-            if at is None:
-                self._left_at = self.cursor()
-
-        self._with_modifiers(modifiers or [], roll)
-
-    # ── Keyboard ────────────────────────────────────────────────────────────
-
-    def type_text(self, text: str) -> None:
-        """Tehreer, harf ba harf — kisi bhi zubaan mein. Nayi line = Enter, tab = Tab."""
-        self._check()
-        text = str(text or "")
-        if len(text) > MAX_TYPE_CHARS:
-            raise HandsError(f"That is {len(text)} characters; type at most {MAX_TYPE_CHARS} at a time, or write a file instead.")
-        if self._desk is not None:
-            from jarvis_voice.linux_hands import keyable
-
-            text = text.replace("\r\n", "\n").replace("\r", "\n")
-            index = 0
-            while index < len(text):
-                self._check()
-                if keyable(text[index]):
-                    self._call(self._desk.char, text[index])
-                    index += 1
-                    if index % _TYPE_BURST == 0:
-                        self._pause(_TYPE_GAP_SECS)
-                    continue
-                end = index
-                while end < len(text) and not keyable(text[end]):
-                    end += 1
-                self._call(self._desk.insert, text[index:end])   # a run with no keys on the layout, in one go
-                index = end
-                self._pause(_TYPE_GAP_SECS)
+                self._wheel(direction)
+                self._pause(_WHEEL_NOTCH)
+        finally:
+            self._let_go(self._key_up, held)
+        if at is None:
             self._left_at = self.cursor()
-            return
+
+    def type_text(self, text):
+        self._check()
+        if len(text) > MAX_TYPE_CHARS:
+            raise HandsError(too_long(len(text)))
+        plain = text.replace("\r\n", "\n").replace("\r", "\n")
+        (self._type_on_windows if self._desk is None else self._type_on_desk)(plain)
+        self._left_at = self.cursor()
+
+    def _type_on_desk(self, text):
+        """Keyable characters one by one (a short rest every few), anything else inserted as one run."""
+        from jarvis_voice.linux_hands import keyable
+
+        pos, typed = 0, 0
+        end = len(text)
+        while pos < end:
+            self._check()
+            if not keyable(text[pos]):
+                stop = pos
+                while stop < end and not keyable(text[stop]):
+                    stop += 1
+                self._call(self._desk.insert, text[pos:stop])
+                pos = stop
+                self._pause(_TYPE_GAP_SECS)
+                continue
+            self._call(self._desk.char, text[pos])
+            pos += 1
+            typed += 1
+            if typed % _DESK_BURST_CHARS == 0:
+                self._pause(_TYPE_GAP_SECS)
+
+    @staticmethod
+    def _records_for(ch):
+        """Return and Tab go as real keys (apps treat them as keys), the rest as Unicode characters."""
+        special = {"\n": _VK_RETURN, "\t": _VK_TAB}.get(ch)
+        if special is None:
+            return _char_inputs(ch)
+        return [_key(special), _key(special, up=True)]
+
+    def _type_on_windows(self, text):
         self._modifier_guard()
-        flat = text.replace("\r\n", "\n").replace("\r", "\n")
-        line = _LineWatch(self, len(flat))
+        watch = _LineWatch(self, len(text))
         if self.style.one_by_one:
-            # One character (a surrogate pair stays together) per SendInput call, gap_secs apart, the
-            # pacing freefall measured exact (src/freefall/act/windows.py, MIT; see this file's docstring).
-            for index, char in enumerate(flat):
+            for index, ch in enumerate(text):
                 if index:
                     self._pause(self.style.gap_secs)
-                    line.check(index)
-                _send(*_char_inputs(char))
-            self._left_at = self.cursor()
+                    watch.check(index)
+                _send(*self._records_for(ch))
             return
-        burst: list[Any] = []
-        state = {"sent": 0, "waiting": 0}
+        done = 0
+        batch: list[_Input] = []
+        in_batch = 0
 
-        def flush() -> None:
-            if burst:
-                _send(*burst)
-                burst.clear()
-                state["sent"] += state["waiting"]
-                state["waiting"] = 0
-                self._pause(_TYPE_GAP_SECS)
-                line.check(state["sent"])
+        def flush(records, chars):
+            nonlocal done
+            _send(*records)
+            done += chars
+            self._pause(_TYPE_GAP_SECS)
+            watch.check(done)
 
-        for char in flat:
-            if char in "\n\t":
-                flush()
-                _send(*_char_inputs(char))
-                state["sent"] += 1
-                self._pause(_TYPE_GAP_SECS)
-                line.check(state["sent"])
+        for ch in text:
+            if ch == "\n" or ch == "\t":
+                if batch:
+                    flush(batch, in_batch)
+                    batch, in_batch = [], 0
+                flush(self._records_for(ch), 1)
                 continue
-            burst.extend(_char_inputs(char))
-            state["waiting"] += 1
-            if len(burst) >= _TYPE_BURST * 2:
-                flush()
-        flush()
-        self._left_at = self.cursor()
+            batch.extend(_char_inputs(ch))
+            in_batch += 1
+            if len(batch) >= _BURST_RECORDS:
+                flush(batch, in_batch)
+                batch, in_batch = [], 0
+        if batch:
+            flush(batch, in_batch)
 
-    def press(self, chords: list[list[int]], repeat: int = 1) -> None:
-        """Keys dabana. Har dabao mein keys tarteeb se dabti hain aur ulti tarteeb se uthti hain."""
+    def press(self, chords, repeat=1):
         self._check()
         self._modifier_guard()
-        for _ in range(max(1, min(int(repeat), MAX_KEY_REPEAT))):
+        rounds = max(1, min(int(repeat), MAX_KEY_REPEAT))
+        for _ in range(rounds):
             for chord in chords:
-                held: list[int] = []
+                down: list[int] = []
                 try:
                     for code in chord:
-                        self._key_event(code)
-                        held.append(code)
-                        self._pause(0.012)
+                        self._key_down(code)
+                        down.append(code)
+                        self._pause(_TYPE_GAP_SECS)
                 finally:
-                    for code in reversed(held):
-                        try:
-                            self._key_event(code, up=True)
-                        except HandsError:
-                            pass  # keep releasing the other held keys; the error from the chord itself (if any) still propagates
-                self._pause(0.03)
+                    self._let_go(self._key_up, down)
+                self._pause(_AFTER_CHORD)
         self._left_at = self.cursor()
 
-    def wait(self, seconds: float) -> None:
-        self._pause(min(max(float(seconds), 0.0), MAX_WAIT_SECS))
-
-# The emergency stop's latch (stop_all.py, from the app's stop-all): while it is set, every pair of
-# hands stays stopped, because `Hands.resume()` no longer clears the stop, so each new click, key,
-# typing, drag, scroll or wait ends as "Stopped." before any input is sent. Looking (screenshot, zoom)
-# still works. It is released on the user's next turn (screen.py `ScreenTools.user_spoke`), or when
-# the engine restarts. The reset rule is a first value: one user turn.
-_stop_latched = False
+    def wait(self, seconds):
+        self._pause(min(MAX_WAIT_SECS, max(0.0, float(seconds))))
 
 
-def latch_stop() -> None:
-    global _stop_latched
-    _stop_latched = True
+_shared: Optional[Hands] = None
+_shared_lock = threading.Lock()
 
 
-def release_stop() -> bool:
-    """End the latch. True when it was set."""
-    global _stop_latched
-    was, _stop_latched = _stop_latched, False
-    return was
-
-
-def stop_latched() -> bool:
-    return _stop_latched
-
-
-_shared: Hands | None = None
-
-
-def shared_hands() -> Hands:
-    """Mouse ek hai, is liye haath bhi ek: har baat-cheet yehi istemal karti hai."""
+def shared_hands():
+    """The engine's one Hands, made the first time anyone asks (on the desk screen_desks picks)."""
     global _shared
-    if _shared is None:
-        from jarvis_voice import screen_desks
+    with _shared_lock:
+        if _shared is None:
+            from jarvis_voice import screen_desks
 
-        # The desk of this machine (screen_desks: Linux portal or X11, Quartz on a Mac); None = Windows' own hands.
-        _shared = Hands(screen_desks.shared_desk())
-    return _shared
+            _shared = Hands(screen_desks.shared_desk())
+        return _shared
