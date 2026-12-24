@@ -1,502 +1,503 @@
-// Purani yaadein naye folder mein — EK dafa, har account ke liye.
-//
-// ════════════════════════════════════════════════════════════════════════════
-//  KYA, KAHAN SE
-// ════════════════════════════════════════════════════════════════════════════
-//
-//   1. Memory Core   %APPDATA%\jarvis_gen3\memory\<account>\memory.db
-//                    chalti yaadein (har ek apna note), khule waade, purani
-//                    baat-cheet ke khulase (hafte ka ek note)
-//   2. Hermes        %LOCALAPPDATA%\hermes\memories\MEMORY.md + USER.md
-//                    (purane versions ki legacy Hermes yaadash; ab Jarvis
-//                    Hermes nahi chalata — ye sirf parhi jati hai)
-//   3. Purana profile Documents\Jarvis Data\MEMORY.md (update_user_profile)
-//   4. memories.json %APPDATA%\jarvis_gen3\memories.json (sab se purana)
-//
-//  Wohi baat do jagah ho (Hermes ki baat Memory Core mein pehle se import thi)
-//  to note ek hi banta hai.
-//
-// ── TEEN WAADE ──────────────────────────────────────────────────────────────
-//
-//  1. ASAL FILES KO HAATH NAHI. Pehle sab ki copy `.old-memory-backup\<waqt>\`
-//     mein; database usi copy ki ek aur temp copy se parha jata hai.
-//  2. KUCH GUM NAHI. Har chalti yaad apna note banti hai — milaya ya chhota
-//     nahi jata. Kachi baat-cheet (har jumla) naye folder mein nahi aati, magar
-//     backup wali database mein poori mehfooz hai.
-//  3. DOBARA CHALE TO DOHRA NAHI. Naam tay-shuda tareeqe se bante hain, is liye
-//     beech mein ruki muntaqli dobara chal kar wohi files dobara likhti hai.
-//     Kaam poora hone par `.migration.json` — phir kabhi nahi chalti.
-
 'use strict';
+// Written from docs/cleanroom/stores.md (clean-room, 24 Dec 2026).
+//
+// Moves the old memory (SQLite database, Hermes notes, old profile file, memories.json) into the
+// notes folder, once per account. Originals are only copied, never changed: everything goes into
+// a hidden backup first and the database is opened from a temp copy of that backup. File names
+// are deterministic, so an interrupted run can repeat over its own notes; a finished run is
+// marked and never runs again.
 
+const notes = require('./store');
+const nodePath = require('path');
 const fs = require('fs');
-const os = require('os');
-const path = require('path');
-const crypto = require('crypto');
-const { parseNote } = require('./store');
+const { tmpdir } = require('os');
+const { createHash } = require('crypto');
 
+const ORIGIN = 'old-jarvis-memory';
 const MIGRATION_VERSION = 1;
 const MARKER_FILE = '.migration.json';
 const BACKUP_DIR = '.old-memory-backup';
-const ORIGIN = 'old-jarvis-memory';
-const MAX_ATTEMPTS = 3;
-const PART_CHARS = 18_000;
-const DESCRIPTION_CHARS = 240;
 
-// ── Chhote madadgar ─────────────────────────────────────────────────────────
+const SLUG_MAX = 48;
+const SLUG_WORDS = 6;
+const LINE_MAX = 240;
+const WEEK_PART_MAX = 18000;
+const TRIES_FOR_A_BROKEN_DB = 3;
+const DEVICE_WORD = /^(?:con|prn|aux|nul|com\d|lpt\d)$/;
+const SKIPPED_WORDS = new Set(`
+  a also an and are as at aur be been bhi but by did do does for from had has have he her
+  him his hai hain in into is it its ka ke ki ko likes ne of on or said says se she should tells
+  that the their them these they this those to told user users very want wants was were when which
+  who will with wo woh would ye
+`.split(/\s+/).filter(Boolean));
 
-const clean = (v) => String(v ?? '').replace(/\s+/g, ' ').trim();
+// --- text helpers ------------------------------------------------------------------------------
 
-const oneLine = (v, max = DESCRIPTION_CHARS) => {
-  const text = clean(v);
-  return text.length <= max ? text : `${text.slice(0, max - 1).trimEnd()}…`;
-};
+const squash = (value) => String(value ?? '').replace(/\s+/g, ' ').trim();
+const COMBINING = /[\u0300-\u036f]/g;
+const foldAccents = (s) => s.normalize('NFKD').replace(COMBINING, '');
 
-const pad = (n) => String(n).padStart(2, '0');
-const dateOf = (ms) => {
-  if (!Number.isFinite(ms) || ms <= 0) return '';
+function line240(value) {
+  const s = squash(value);
+  return s.length <= LINE_MAX ? s : `${s.slice(0, LINE_MAX - 1).trimEnd()}…`;
+}
+
+const two = (n) => (n < 10 ? `0${n}` : String(n));
+const realTime = (ms) => Number.isFinite(ms) && ms > 0;
+const monthName = (d) => d.toLocaleString('en-US', { month: 'short' });
+
+function day(ms) {
+  if (!realTime(ms)) return '';
   const d = new Date(ms);
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-};
-const dateTimeOf = (ms) => {
-  if (!Number.isFinite(ms) || ms <= 0) return '';
+  return [d.getFullYear(), two(d.getMonth() + 1), two(d.getDate())].join('-');
+}
+
+function dayAndTime(ms) {
+  if (!realTime(ms)) return '';
   const d = new Date(ms);
-  return `${dateOf(ms)} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
-};
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  return `${day(ms)} ${two(d.getHours())}:${two(d.getMinutes())}`;
+}
 
-/** Matlab ki pehchan: chhote bare harf, nishaan aur faasle ka farq nahi. */
-const sameKey = (text) => String(text ?? '').normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+function compareKey(text) {
+  const folded = String(text ?? '').normalize('NFKC').toLowerCase();
+  return folded.replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+}
 
-const shortHash = (value) => crypto.createHash('sha1').update(String(value)).digest('hex').slice(0, 6);
+function hash6(value) {
+  return createHash('sha1').update(String(value)).digest('hex').substring(0, 6);
+}
 
-const STOP_WORDS = new Set([
-  'a', 'an', 'the', 'and', 'or', 'but', 'of', 'to', 'in', 'on', 'for', 'at', 'by', 'with', 'from', 'as', 'into',
-  'is', 'are', 'was', 'were', 'be', 'been', 'has', 'have', 'had', 'do', 'does', 'did', 'will', 'would', 'should',
-  'that', 'this', 'these', 'those', 'it', 'its', 'he', 'she', 'they', 'them', 'his', 'her', 'their', 'him',
-  'user', 'users', 'wants', 'want', 'said', 'says', 'told', 'tells', 'likes', 'which', 'who', 'when', 'also', 'very',
-  'ne', 'ki', 'ka', 'ke', 'hai', 'hain', 'ko', 'se', 'aur', 'bhi', 'ye', 'woh', 'wo',
-]);
-const RESERVED = /^(con|prn|aux|nul|com[0-9]|lpt[0-9])$/;
+function freeName(stem, used) {
+  const base = stem || 'note';
+  let n = 1;
+  let file = `${base}.md`;
+  while (used.has(file.toLowerCase())) {
+    n += 1;
+    file = `${base}-${n}.md`;
+  }
+  used.add(file.toLowerCase());
+  return file;
+}
 
-/** Angrezi / Roman matn se chhota naam ("ali-bought-new-motorcycle"). Urdu script se kuch na bane to khali. */
+function personaName(id) {
+  const words = String(id ?? '').replace(/^(?:female|male)_/, '').split('_').join(' ').trim();
+  if (words === 'custom') return 'a custom character';
+  return words.split(' ').map((w) => (w ? w[0].toUpperCase() + w.slice(1) : w)).join(' ');
+}
+
+function frontmatter(stem, summary, kind) {
+  return `---\nname: ${stem}\ndescription: ${JSON.stringify(line240(summary))}\nmetadata:\n  type: ${kind}\n  origin: ${ORIGIN}\n---\n`;
+}
+
+// --- public helpers ----------------------------------------------------------------------------
+
 function slugFrom(text) {
-  const ascii = String(text ?? '').normalize('NFKD').replace(/[̀-ͯ]/g, '').toLowerCase();
-  const words = (ascii.match(/[a-z0-9]+/g) || []).filter((w) => w.length > 1 && !STOP_WORDS.has(w));
-  let slug = '';
-  for (const word of words) {
-    const next = slug ? `${slug}-${word}` : word;
-    if (next.length > 48) break;
-    slug = next;
-    if (slug.split('-').length >= 6) break;
+  const plain = foldAccents(`${text ?? ''}`).toLowerCase();
+  const kept = [];
+  for (const w of plain.match(/[a-z0-9]+/g) || []) {
+    if (w.length === 1 || SKIPPED_WORDS.has(w)) continue;
+    if ([...kept, w].join('-').length > SLUG_MAX) break;
+    kept.push(w);
+    if (kept.length >= SLUG_WORDS) break;
   }
+  const slug = kept.join('-');
   if (slug.length < 4) return '';
-  return RESERVED.test(slug) ? `${slug}-note` : slug;
+  return DEVICE_WORD.test(slug) ? `${slug}-note` : slug;
 }
 
-const PREFIX_BY_TYPE = {
-  identity: 'about-you',
-  preference: 'likes',
-  instruction: 'how-to-talk',
-  project: 'project',
-  opinion: 'opinion',
-  relationship: 'people',
-};
+const DATED = /^\[([0-9]{1,4}[-./][0-9]{1,2}[-./][0-9]{1,4})\][ \t]*/;
+const LABELLED = /^\[[a-z][a-z/ _-]{1,30}\][ \t]*/i;
+const STARTUP_LINE = /^jarvis memory system initiali[sz]ed\.?$/i;
 
-/** "female_girlfriend" → "Girlfriend". */
-function characterLabel(id) {
-  const raw = String(id || '').replace(/^(female|male)_/, '').replace(/_/g, ' ').trim();
-  if (!raw) return '';
-  if (raw === 'custom') return 'a custom character';
-  return raw.replace(/\b\w/g, (c) => c.toUpperCase());
-}
-
-function uniqueRel(base, taken) {
-  const stem = base || 'note';
-  let rel = `${stem}.md`;
-  for (let i = 2; taken.has(rel.toLowerCase()); i += 1) rel = `${stem}-${i}.md`;
-  taken.add(rel.toLowerCase());
-  return rel;
-}
-
-/** Purani yaad ki qism → Claude Code ki chaar qismon (user / feedback / project / reference) mein se ek. */
-const OFFICIAL_TYPE = {
-  identity: 'user',
-  preference: 'user',
-  opinion: 'user',
-  relationship: 'user',
-  instruction: 'feedback',
-  project: 'project',
-};
-
-/**
- * Official frontmatter (name / description / metadata.type) — description JSON
- * quotes mein, taake ":" wali baat YAML na tore. `origin` metadata mein:
- * dobara muntaqli par pata chale ke ye note muntaqli ka hai.
- */
-function header(name, description, type = 'user') {
-  return [
-    '---',
-    `name: ${name}`,
-    `description: ${JSON.stringify(oneLine(description))}`,
-    'metadata:',
-    `  type: ${type}`,
-    `  origin: ${ORIGIN}`,
-    '---',
-    '',
-  ].join('\n');
-}
-
-// ── Purane zariye parhna ────────────────────────────────────────────────────
-
-/**
- * Memory Core ki database (COPY) se teen cheezein. `openSqlite(file)` ek
- * better-sqlite3 jaisi cheez lautaye (`prepare().all()`, `close()`).
- */
-function readLegacyDb(openSqlite, dbFile) {
-  const db = openSqlite(dbFile);
-  try {
-    const has = (table) => Boolean(db.prepare("select name from sqlite_master where type = 'table' and name = ?").get(table));
-    const memories = has('memories')
-      ? db.prepare(`select uid, type, text_original, text_en, pinned, scope, mentioned_at, recorded_at, updated_at
-                    from memories where deleted = 0 and status = 'active' order by id`).all()
-      : [];
-    const intentions = has('intentions')
-      ? db.prepare(`select uid, what, what_en, due_ts, character_id, created_at
-                    from intentions where status = 'open' order by id`).all()
-      : [];
-    const episodes = has('episodes')
-      ? db.prepare(`select uid, title, summary_en, character_id, start_ts from episodes order by start_ts, id`).all()
-      : [];
-    return { memories, intentions, episodes };
-  } finally {
-    try { db.close(); } catch { /* pehle hi band */ }
-  }
-}
-
-/** Legacy Hermes / purani MEMORY.md ki "§" se alag baatein → saaf jumle (+ jo tareekh likhi thi). */
 function parseEntries(text) {
-  return String(text ?? '')
-    .split(/\n?§\n?/)
-    .map((raw) => {
-      let t = raw.trim().replace(/^[-*]\s+/, '');
-      let noted = '';
-      const d = /^\[(\d{1,4}[/.-]\d{1,2}[/.-]\d{1,4})\]\s*/.exec(t);
-      if (d) { noted = d[1]; t = t.slice(d[0].length); }
-      const c = /^\[([A-Za-z][A-Za-z/ _-]{1,30})\]\s*/.exec(t);
-      if (c) t = t.slice(c[0].length);
-      return { text: clean(t), noted };
-    })
-    .filter((e) => e.text && !/^jarvis memory system initiali[sz]ed\.?$/i.test(e.text));
-}
-
-function readText(file) {
-  try { return file && fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : ''; } catch { return ''; }
-}
-
-/** Legacy Hermes, purana profile aur memories.json — sab ki baatein ek list mein, apne zariye ke naam ke saath. */
-function readExtras(sources) {
-  const out = [];
-  const add = (entries, label) => { for (const e of entries) out.push({ ...e, source: label }); };
-  if (sources.legacyHermesDir) {
-    add(parseEntries(readText(path.join(sources.legacyHermesDir, 'USER.md'))), 'Hermes notes about you');
-    add(parseEntries(readText(path.join(sources.legacyHermesDir, 'MEMORY.md'))), 'Hermes notes');
+  const found = [];
+  for (const chunk of String(text ?? '').split(/\n?§\n?/)) {
+    let rest = chunk.trim().replace(/^[-*] /, '');
+    const dated = DATED.exec(rest);
+    const noted = dated ? dated[1] : '';
+    if (dated) rest = rest.slice(dated[0].length);
+    rest = squash(rest.replace(LABELLED, ''));
+    if (rest && !STARTUP_LINE.test(rest)) found.push({ text: rest, noted });
   }
-  if (sources.bootstrapMemory) add(parseEntries(readText(sources.bootstrapMemory)), 'Jarvis profile notes');
-  if (sources.memoriesJson) {
-    try {
-      const list = JSON.parse(readText(sources.memoriesJson) || '[]');
-      if (Array.isArray(list)) {
-        add(list
-          .map((m) => ({ text: clean(m && (m.content || m.text)), noted: m && m.timestamp ? dateOf(Number(m.timestamp)) : '' }))
-          .filter((e) => e.text), 'Jarvis saved memories');
-      }
-    } catch { /* kharab file — chhor do, backup mein hai */ }
-  }
-  return out;
+  return found;
 }
 
-// ── Mansooba: kaun sa note kis naam se ──────────────────────────────────────
+function textOf(file) {
+  if (!file) return '';
+  try { return fs.readFileSync(file, 'utf8'); } catch { return ''; }
+}
 
-/**
- * Pura mansooba — koi file nahi likhi jati, is liye test seedha ho sakta hai.
- *
- * @param {{ legacy: { memories: any[], intentions: any[], episodes: any[] }, extras: any[],
- *           taken: Set<string>, now: number }} input
- * @returns {{ notes: Array<{ rel: string, text: string, mtimeMs: number }>, counts: Record<string, number> }}
- */
-function planMigration({ legacy, extras, taken, now }) {
-  const notes = [];
-  const seen = new Set();
-  const counts = { memories: 0, followUps: 0, conversationNotes: 0, extras: 0, duplicatesSkipped: 0 };
+function readExtras(sources = {}) {
+  const gathered = [];
+  const fromFile = (file, source) => {
+    for (const { text, noted } of parseEntries(textOf(file))) gathered.push({ text, noted, source });
+  };
+  const hermes = sources.legacyHermesDir;
+  if (hermes) {
+    fromFile(nodePath.join(hermes, 'USER.md'), 'Hermes notes about you');
+    fromFile(nodePath.join(hermes, 'MEMORY.md'), 'Hermes notes');
+  }
+  fromFile(sources.bootstrapMemory, 'Jarvis profile notes');
+  let saved = null;
+  try { saved = JSON.parse(textOf(sources.memoriesJson)); } catch { saved = null; }
+  for (const item of Array.isArray(saved) ? saved : []) {
+    if (!item || typeof item !== 'object') continue;
+    const text = squash(item.content || item.text);
+    if (text) gathered.push({ text, noted: item.timestamp ? day(Number(item.timestamp)) : '', source: 'Jarvis saved memories' });
+  }
+  return gathered;
+}
 
-  // 1. Chalti yaadein — har ek apna note. Zaroori wali (pin, pehchan, hidayat)
-  //    ko aaj ka waqt milta hai taake fehrist mein upar rahein; baqi apni asal tareekh par.
-  for (const row of legacy.memories || []) {
-    const original = clean(row.text_original);
-    const english = clean(row.text_en);
-    const main = english || original;
-    if (!main) continue;
-    const key = sameKey(main);
-    if (seen.has(key)) { counts.duplicatesSkipped += 1; continue; }
-    seen.add(key);
-    if (original) seen.add(sameKey(original));
-    const base = slugFrom(english) || slugFrom(original) || `${PREFIX_BY_TYPE[row.type] || 'note'}-${shortHash(row.uid || main)}`;
-    const rel = uniqueRel(base, taken);
-    const meta = [`Kind: ${row.type || 'note'}`];
-    if (row.pinned) meta.push('marked important');
-    if (typeof row.scope === 'string' && row.scope.startsWith('character:')) {
-      meta.push(`told to ${characterLabel(row.scope.slice('character:'.length)) || 'one character'}`);
+const QUERIES = {
+  memories: "SELECT text_en, text_original, type, uid, scope, pinned, recorded_at, mentioned_at, updated_at FROM memories WHERE status = 'active' AND deleted = 0 ORDER BY id",
+  intentions: "SELECT what_en, what, uid, created_at, due_ts, character_id FROM intentions WHERE status = 'open' ORDER BY id",
+  episodes: 'SELECT summary_en, title, uid, character_id, start_ts FROM episodes ORDER BY start_ts, id',
+};
+
+function readLegacyDb(openSqlite, file) {
+  const db = openSqlite(file);
+  try {
+    const result = {};
+    for (const table of Object.keys(QUERIES)) {
+      const present = db.prepare("SELECT name FROM sqlite_master WHERE name = ? AND type = 'table'").get(table);
+      result[table] = present ? db.prepare(QUERIES[table]).all() : [];
     }
-    const noted = dateOf(Number(row.mentioned_at) || Number(row.recorded_at));
-    const lines = [header(rel.replace(/\.md$/, ''), main, OFFICIAL_TYPE[row.type] || 'user'), original || english];
-    if (english && original && english !== original) lines.push('', `In English: ${english}`);
-    lines.push('', `From Jarvis's earlier memory${noted ? ` — first noted ${noted}` : ''}. ${meta.join(' · ')}.`);
-    const important = Boolean(row.pinned) || row.type === 'identity' || row.type === 'instruction';
-    const when = Number(row.updated_at) || Number(row.recorded_at) || now;
-    notes.push({ rel, text: lines.join('\n'), mtimeMs: important ? now : Math.min(when, now) });
-    counts.memories += 1;
+    return result;
+  } finally {
+    db.close();
   }
+}
 
-  // 2. Khule waade — har ek apna note, waqt ke saath.
-  for (const row of legacy.intentions || []) {
-    const what = clean(row.what_en) || clean(row.what);
-    if (!what) continue;
-    const due = Number(row.due_ts) > 0 ? dateTimeOf(Number(row.due_ts)) : '';
-    const base = `follow-up-${slugFrom(clean(row.what_en)) || slugFrom(clean(row.what)) || shortHash(row.uid || what)}`;
-    const rel = uniqueRel(base.slice(0, 60).replace(/-+$/, ''), taken);
-    const lines = [
-      header(rel.replace(/\.md$/, ''), `Follow-up: ${what}${due ? ` — due ${due}` : ''}`, 'project'),
-      clean(row.what) || what,
-    ];
-    if (clean(row.what_en) && clean(row.what) && clean(row.what_en) !== clean(row.what)) lines.push('', `In English: ${clean(row.what_en)}`);
-    const by = characterLabel(row.character_id);
-    lines.push('', `Status: open. ${due ? `Due: ${due}.` : 'No time was set.'}${by ? ` Promised by ${by}.` : ''} Noted ${dateOf(Number(row.created_at)) || 'earlier'}.`);
-    notes.push({ rel, text: lines.join('\n'), mtimeMs: now });
-    counts.followUps += 1;
-  }
+// --- the plan ------------------------------------------------------------------------------------
 
-  // 3. Purani baat-cheet ke khulase — hafte ka ek note (bara ho to hisson mein).
-  const weeks = new Map();
-  for (const row of legacy.episodes || []) {
+const KIND = {
+  instruction: { prefix: 'how-to-talk', type: 'feedback' },
+  project: { prefix: 'project', type: 'project' },
+  relationship: { prefix: 'people', type: 'user' },
+  opinion: { prefix: 'opinion', type: 'user' },
+  preference: { prefix: 'likes', type: 'user' },
+  identity: { prefix: 'about-you', type: 'user' },
+};
+
+// Two wordings of one thing: the note shows the original, and the English when it differs.
+function bothWordings(asSaid, english) {
+  const lines = [asSaid || english];
+  if (asSaid && english && asSaid !== english) lines.push('', `In English: ${english}`);
+  return lines;
+}
+
+function memoryFooter(row) {
+  const bits = [`Kind: ${row.type || 'note'}`];
+  if (row.pinned) bits.push('marked important');
+  const scope = typeof row.scope === 'string' ? row.scope : '';
+  if (scope.startsWith('character:')) bits.push(`told to ${personaName(scope.slice('character:'.length)) || 'one character'}`);
+  const firstSeen = day(Number(row.mentioned_at) || Number(row.recorded_at));
+  const since = firstSeen ? ` — first noted ${firstSeen}` : '';
+  return `From Jarvis's earlier memory${since}. ${bits.join(' · ')}.`;
+}
+
+function memoryNotes(rows, ctx) {
+  rows.forEach((row) => {
+    const english = squash(row.text_en);
+    const asSaid = squash(row.text_original);
+    const lead = english || asSaid;
+    if (!lead) return;
+    const leadKey = compareKey(lead);
+    if (ctx.seen.has(leadKey)) {
+      ctx.counts.duplicatesSkipped += 1;
+      return;
+    }
+    ctx.seen.add(leadKey);
+    if (asSaid) ctx.seen.add(compareKey(asSaid));
+
+    const kind = KIND[row.type] || { type: 'user', prefix: 'note' };
+    const fallback = `${kind.prefix}-${hash6(row.uid || lead)}`;
+    const rel = freeName(slugFrom(english) || slugFrom(asSaid) || fallback, ctx.taken);
+    const body = [frontmatter(rel.slice(0, -3), lead, kind.type), ...bothWordings(asSaid, english), '', memoryFooter(row)];
+    const pinnedUp = row.type === 'instruction' || row.type === 'identity' || Boolean(row.pinned);
+    const changed = Number(row.updated_at) || Number(row.recorded_at) || ctx.now;
+    ctx.out.push({ rel, mtimeMs: pinnedUp ? ctx.now : Math.min(changed, ctx.now), text: body.join('\n') });
+    ctx.counts.memories += 1;
+  });
+}
+
+function followUpStatus(row, due) {
+  const parts = ['Status: open.', due ? `Due: ${due}.` : 'No time was set.'];
+  const by = personaName(row.character_id);
+  if (by) parts.push(`Promised by ${by}.`);
+  parts.push(`Noted ${day(Number(row.created_at)) || 'earlier'}.`);
+  return parts.join(' ');
+}
+
+function followUpNotes(rows, ctx) {
+  rows.forEach((row) => {
+    const english = squash(row.what_en);
+    const asSaid = squash(row.what);
+    const task = english || asSaid;
+    if (!task) return;
+    const dueAt = Number(row.due_ts);
+    const due = dueAt > 0 ? dayAndTime(dueAt) : '';
+    const slug = slugFrom(row.what_en) || slugFrom(row.what) || hash6(row.uid || task);
+    const rel = freeName(`follow-up-${slug}`.slice(0, 60).replace(/-+$/, ''), ctx.taken);
+    const headline = due ? `Follow-up: ${task} — due ${due}` : `Follow-up: ${task}`;
+    const body = [frontmatter(rel.slice(0, -3), headline, 'project'), ...bothWordings(asSaid, english)];
+    body.push('', followUpStatus(row, due));
+    ctx.out.push({ rel, mtimeMs: ctx.now, text: body.join('\n') });
+    ctx.counts.followUps += 1;
+  });
+}
+
+function mondayOf(ms) {
+  const d = new Date(ms);
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate() - ((d.getDay() + 6) % 7));
+}
+
+function weekLabel(monday) {
+  const sunday = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + 6);
+  const year = sunday.getFullYear();
+  return monday.getMonth() === sunday.getMonth()
+    ? `${monday.getDate()}–${sunday.getDate()} ${monthName(sunday)} ${year}`
+    : `${monday.getDate()} ${monthName(monday)} – ${sunday.getDate()} ${monthName(sunday)} ${year}`;
+}
+
+// One "## <when> — <title> (with <character>)" heading plus its summary.
+function conversationBlock(row) {
+  const title = squash(row.title) || 'Conversation';
+  const partner = personaName(row.character_id);
+  const withWhom = partner ? ` (with ${partner})` : '';
+  const summary = squash(row.summary_en) || '(no summary)';
+  return `## ${dayAndTime(Number(row.start_ts))} — ${title}${withWhom}\n${summary}\n`;
+}
+
+function summaryNotes(rows, ctx) {
+  const byWeek = new Map();
+  for (const row of rows) {
     const start = Number(row.start_ts);
-    if (!Number.isFinite(start) || start <= 0) continue;
-    const d = new Date(start);
-    const monday = new Date(d.getFullYear(), d.getMonth(), d.getDate() - ((d.getDay() + 6) % 7));
-    const key = dateOf(monday.getTime());
-    if (!weeks.has(key)) weeks.set(key, { monday, rows: [] });
-    weeks.get(key).rows.push(row);
+    if (!realTime(start)) continue;
+    const monday = mondayOf(start);
+    const key = day(monday.getTime());
+    if (!byWeek.has(key)) byWeek.set(key, { monday, rows: [] });
+    byWeek.get(key).rows.push(row);
   }
-  for (const [key, week] of [...weeks.entries()].sort((a, b) => a[0].localeCompare(b[0]))) {
-    const sunday = new Date(week.monday.getFullYear(), week.monday.getMonth(), week.monday.getDate() + 6);
-    const range = week.monday.getMonth() === sunday.getMonth()
-      ? `${week.monday.getDate()}–${sunday.getDate()} ${MONTHS[sunday.getMonth()]} ${sunday.getFullYear()}`
-      : `${week.monday.getDate()} ${MONTHS[week.monday.getMonth()]} – ${sunday.getDate()} ${MONTHS[sunday.getMonth()]} ${sunday.getFullYear()}`;
+  for (const key of [...byWeek.keys()].sort()) {
+    const week = byWeek.get(key);
     const parts = [];
-    let current = [];
-    let size = 0;
     for (const row of week.rows) {
-      const who = characterLabel(row.character_id);
-      const block = `## ${dateTimeOf(Number(row.start_ts))} — ${clean(row.title) || 'Conversation'}${who ? ` (with ${who})` : ''}\n${clean(row.summary_en) || '(no summary)'}\n`;
-      if (size + block.length > PART_CHARS && current.length) { parts.push(current); current = []; size = 0; }
-      current.push({ block, row });
-      size += block.length;
+      const block = conversationBlock(row);
+      let part = parts[parts.length - 1];
+      if (!part || (part.blocks.length > 0 && part.chars + block.length > WEEK_PART_MAX)) {
+        part = { blocks: [], titles: [], chars: 0, newest: 0 };
+        parts.push(part);
+      }
+      part.blocks.push(block);
+      part.chars += block.length;
+      part.newest = Math.max(part.newest, Number(row.start_ts));
+      if (squash(row.title)) part.titles.push(squash(row.title));
     }
-    if (current.length) parts.push(current);
+    const label = weekLabel(week.monday);
+    const split = parts.length > 1;
     parts.forEach((part, i) => {
-      const titles = part.map((p) => clean(p.row.title)).filter(Boolean);
-      const label = parts.length > 1 ? ` (part ${i + 1} of ${parts.length})` : '';
-      const description = `Summaries of past conversations, ${range}${label}: ${titles.join('; ')}`;
-      const rel = uniqueRel(`past-conversations-${key}${parts.length > 1 ? `-part-${i + 1}` : ''}`, taken);
-      const lastTs = Math.max(...part.map((p) => Number(p.row.start_ts) || 0));
-      const text = `${header(rel.replace(/\.md$/, ''), description, 'project')}${part.map((p) => p.block).join('\n')}`;
-      notes.push({ rel, text, mtimeMs: Math.min(lastTs || now, now) });
-      counts.conversationNotes += 1;
+      const which = split ? ` (part ${i + 1} of ${parts.length})` : '';
+      const rel = freeName(`past-conversations-${key}${split ? `-part-${i + 1}` : ''}`, ctx.taken);
+      const summary = `Summaries of past conversations, ${label}${which}: ${part.titles.join('; ')}`;
+      ctx.out.push({
+        rel,
+        text: frontmatter(rel.slice(0, -3), summary, 'project') + part.blocks.join('\n'),
+        mtimeMs: Math.min(part.newest || ctx.now, ctx.now),
+      });
+      ctx.counts.conversationNotes += 1;
     });
   }
-
-  // 4. Legacy Hermes / purana profile / memories.json — jo Memory Core mein pehle se nahi.
-  for (const entry of extras || []) {
-    const key = sameKey(entry.text);
-    if (!key || seen.has(key)) { counts.duplicatesSkipped += 1; continue; }
-    seen.add(key);
-    const base = slugFrom(entry.text) || `note-${shortHash(entry.text)}`;
-    const rel = uniqueRel(base, taken);
-    const text = [
-      header(rel.replace(/\.md$/, ''), entry.text),
-      entry.text,
-      '',
-      `From ${entry.source}${entry.noted ? ` (noted ${entry.noted})` : ''}.`,
-    ].join('\n');
-    notes.push({ rel, text, mtimeMs: now - 1000 });
-    counts.extras += 1;
-  }
-
-  return { notes, counts };
 }
 
-// ── Backup ──────────────────────────────────────────────────────────────────
-
-const stampOf = (ms) => {
-  const d = new Date(ms);
-  return `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}`;
-};
-
-function copyIfExists(from, to) {
-  try {
-    if (from && fs.existsSync(from) && fs.statSync(from).isFile()) {
-      fs.copyFileSync(from, to);
-      return true;
+function extraNotes(items, ctx) {
+  for (const item of items) {
+    const key = compareKey(item.text);
+    if (!key || ctx.seen.has(key)) {
+      ctx.counts.duplicatesSkipped += 1;
+      continue;
     }
-  } catch { /* ek file na aaye to baqi phir bhi */ }
-  return false;
+    ctx.seen.add(key);
+    const rel = freeName(slugFrom(item.text) || `note-${hash6(item.text)}`, ctx.taken);
+    const from = `From ${item.source}${item.noted ? ` (noted ${item.noted})` : ''}.`;
+    ctx.out.push({ rel, text: [frontmatter(rel.slice(0, -3), item.text, 'user'), item.text, '', from].join('\n'), mtimeMs: ctx.now - 1000 });
+    ctx.counts.extras += 1;
+  }
 }
 
-/** Sab purani files ki copy — muntaqli se PEHLE. Lautata hai: folder + kya copy hua. */
-function makeBackup({ accountDir, sources, now }) {
-  const dir = path.join(accountDir, BACKUP_DIR, stampOf(now));
+function planMigration({ legacy = {}, extras = [], taken = new Set(), now = Date.now() } = {}) {
+  const ctx = {
+    now,
+    taken,
+    seen: new Set(),
+    out: [],
+    counts: { duplicatesSkipped: 0, extras: 0, conversationNotes: 0, followUps: 0, memories: 0 },
+  };
+  memoryNotes(legacy.memories || [], ctx);
+  followUpNotes(legacy.intentions || [], ctx);
+  summaryNotes(legacy.episodes || [], ctx);
+  extraNotes(extras || [], ctx);
+  return { counts: ctx.counts, notes: ctx.out };
+}
+
+// --- the backup ----------------------------------------------------------------------------------
+
+function plainFile(p) {
+  if (!p) return false;
+  try { return fs.statSync(p).isFile(); } catch { return false; }
+}
+
+function copyOver(from, to) {
+  if (!plainFile(from)) return false;
+  try {
+    fs.copyFileSync(from, to);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function makeBackup({ accountDir, sources = {}, now = Date.now() } = {}) {
+  const t = new Date(now);
+  const datePart = [t.getFullYear(), two(t.getMonth() + 1), two(t.getDate())].join('');
+  const timePart = [t.getHours(), t.getMinutes(), t.getSeconds()].map(two).join('');
+  const dir = nodePath.join(accountDir, BACKUP_DIR, `${datePart}-${timePart}`);
   fs.mkdirSync(dir, { recursive: true });
   const copied = [];
-  if (sources.legacyDb && copyIfExists(sources.legacyDb, path.join(dir, 'memory.db'))) {
-    copied.push('memory.db');
-    for (const suffix of ['-wal', '-shm']) copyIfExists(`${sources.legacyDb}${suffix}`, path.join(dir, `memory.db${suffix}`));
-  }
-  if (sources.legacyHermesDir) {
-    if (copyIfExists(path.join(sources.legacyHermesDir, 'MEMORY.md'), path.join(dir, 'hermes-MEMORY.md'))) copied.push('hermes-MEMORY.md');
-    if (copyIfExists(path.join(sources.legacyHermesDir, 'USER.md'), path.join(dir, 'hermes-USER.md'))) copied.push('hermes-USER.md');
-  }
-  if (copyIfExists(sources.bootstrapMemory, path.join(dir, 'jarvis-data-MEMORY.md'))) copied.push('jarvis-data-MEMORY.md');
-  if (copyIfExists(sources.memoriesJson, path.join(dir, 'memories.json'))) copied.push('memories.json');
-  fs.writeFileSync(path.join(dir, 'README.txt'), [
-    `Copy of Jarvis's earlier memory, made on ${dateTimeOf(now)} when memory moved to this folder.`,
+  const hermes = sources.legacyHermesDir;
+  const wanted = [
+    [sources.legacyDb, 'memory.db'],
+    [hermes ? nodePath.join(hermes, 'MEMORY.md') : null, 'hermes-MEMORY.md'],
+    [hermes ? nodePath.join(hermes, 'USER.md') : null, 'hermes-USER.md'],
+    [sources.bootstrapMemory, 'jarvis-data-MEMORY.md'],
+    [sources.memoriesJson, 'memories.json'],
+  ];
+  wanted.forEach(([from, name]) => {
+    if (!copyOver(from, nodePath.join(dir, name))) return;
+    copied.push(name);
+    // A database comes with its journal files, when they exist.
+    if (name !== 'memory.db') return;
+    for (const tail of ['-wal', '-shm']) copyOver(from + tail, nodePath.join(dir, name + tail));
+  });
+  const list = copied.length ? copied.join(', ') : 'nothing — there was no earlier memory';
+  const readme = [
+    `Copy of Jarvis's earlier memory, made on ${dayAndTime(now)} when memory moved to this folder.`,
     'Nothing here is used anymore; it is kept only as a safety copy.',
     '',
     'memory.db holds every earlier conversation word for word (table "turns").',
-    `Copied: ${copied.length ? copied.join(', ') : 'nothing — there was no earlier memory'}.`,
+    `Copied: ${list}.`,
     '',
-  ].join('\r\n'), 'utf8');
+  ];
+  fs.writeFileSync(nodePath.join(dir, 'README.txt'), readme.join('\r\n'));
   return { dir, copied };
 }
 
-/** Database ko us ki COPY ki bhi temp copy se kholna — backup bilkul ankahi rehti hai. */
-function readLegacyFromBackup(openSqlite, backupDir) {
-  const source = path.join(backupDir, 'memory.db');
-  if (!fs.existsSync(source)) return { memories: [], intentions: [], episodes: [] };
-  if (typeof openSqlite !== 'function') throw new Error('sqlite_unavailable');
-  const work = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-memory-move-'));
+// --- one run -------------------------------------------------------------------------------------
+
+const DRIVER_FAULT = /\.node\b|\bdlopen\b|NODE_MODULE_VERSION|compiled against|cannot find module|sqlite_unavailable/i;
+
+function loadMarker(file) {
   try {
-    const db = path.join(work, 'memory.db');
-    fs.copyFileSync(source, db);
-    for (const suffix of ['-wal', '-shm']) copyIfExists(`${source}${suffix}`, `${db}${suffix}`);
-    return readLegacyDb(openSqlite, db);
+    const parsed = JSON.parse(fs.readFileSync(file, 'utf8'));
+    return parsed && typeof parsed === 'object' ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function saveMarker(file, marker) {
+  try { fs.writeFileSync(file, `${JSON.stringify(marker, null, 2)}\n`); } catch { /* next run will try again */ }
+}
+
+// Reads the backed-up database through a throw-away copy, so even the backup is never opened.
+function databaseFromBackup(backup, openSqlite) {
+  const copy = nodePath.join(backup, 'memory.db');
+  if (!plainFile(copy)) return { memories: [], intentions: [], episodes: [] };
+  if (typeof openSqlite !== 'function') throw new Error('sqlite_unavailable');
+  const scratch = fs.mkdtempSync(nodePath.join(tmpdir(), 'jarvis-memory-move-'));
+  try {
+    const target = nodePath.join(scratch, 'memory.db');
+    fs.copyFileSync(copy, target);
+    for (const tail of ['-wal', '-shm']) copyOver(copy + tail, target + tail);
+    return readLegacyDb(openSqlite, target);
   } finally {
-    try { fs.rmSync(work, { recursive: true, force: true }); } catch { /* temp hai, Windows khud saaf karega */ }
+    fs.rmSync(scratch, { recursive: true, force: true });
   }
 }
 
-// ── Asal kaam ───────────────────────────────────────────────────────────────
-
-function readMarker(file) {
-  try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return null; }
-}
-
-function writeMarker(file, data) {
-  try { fs.writeFileSync(file, `${JSON.stringify(data, null, 2)}\n`, 'utf8'); } catch { /* agli dafa dobara */ }
-}
-
-/**
- * @param {{
- *   store: import('./store').FileMemory,
- *   accountDir: string,
- *   sources: { legacyDb?: string|null, legacyHermesDir?: string|null, bootstrapMemory?: string|null, memoriesJson?: string|null },
- *   legacyHermesDir: purane versions ki Hermes `memories` folder (MEMORY.md / USER.md) — sirf parhna.
- *   openSqlite?: (file: string) => any,
- *   now?: number,
- *   log?: (level: string, msg: string) => void,
- * }} opts
- */
-async function runMigration(opts) {
-  const { store, accountDir, sources = {}, openSqlite } = opts;
-  const now = opts.now || Date.now();
-  const log = opts.log || (() => {});
-  const markerFile = path.join(accountDir, MARKER_FILE);
-  const previous = readMarker(markerFile);
-  if (previous && previous.done) return { ok: true, skipped: true, marker: previous };
-  const attempts = (previous && Number(previous.attempts) ? Number(previous.attempts) : 0) + 1;
-
-  // 1. Backup — sirf pehli koshish par (dobara koshish purani copy hi istemal karti hai).
-  let backupDir = previous && previous.backup && fs.existsSync(previous.backup) ? previous.backup : '';
-  let copied = previous && Array.isArray(previous.copied) ? previous.copied : [];
-  if (!backupDir) {
-    const made = makeBackup({ accountDir, sources, now });
-    backupDir = made.dir;
-    copied = made.copied;
+function takenNames(store) {
+  const taken = new Set();
+  for (const entry of store.scan()) {
+    let ours = false;
+    try {
+      const parsed = notes.parseNote(fs.readFileSync(nodePath.join(store.dir, ...entry.rel.split('/')), 'utf8'));
+      ours = (parsed.metadata.origin || parsed.fields.origin) === ORIGIN;
+    } catch { ours = false; }
+    if (!ours) taken.add(entry.rel.toLowerCase());
   }
+  return taken;
+}
 
-  // 2. Purani database. Na khule to agli dafa dobara (3 dafa tak) — tab tak
-  //    baqi zariye bhi nahi likhe jate, taake sab ek saath aur ek hi dafa aayein.
+async function runMigration({ store, accountDir, sources = {}, openSqlite, now = Date.now(), log } = {}) {
+  const note = typeof log === 'function' ? log : () => {};
+  const markerFile = nodePath.join(accountDir, MARKER_FILE);
+  const before = loadMarker(markerFile);
+  if (before && before.done === true) return { ok: true, skipped: true, marker: before };
+
+  const attempts = 1 + (before && typeof before.attempts === 'number' ? before.attempts : 0);
+  const reuse = before && before.backup && fs.existsSync(before.backup);
+  const { dir: backup, copied } = reuse
+    ? { dir: before.backup, copied: Array.isArray(before.copied) ? before.copied : [] }
+    : makeBackup({ accountDir, sources, now });
+
   let legacy = { memories: [], intentions: [], episodes: [] };
   let legacyError = '';
   try {
-    legacy = readLegacyFromBackup(openSqlite, backupDir);
-  } catch (err) {
-    legacyError = String(err && err.message ? err.message : err).slice(0, 200);
-    // Driver hi load na hua (file kharab nahi, PC ka masla): kabhi haar nahi
-    // maanni — warna is user ki purani yaadein hamesha ke liye peeche reh jatin.
-    const driverProblem = /sqlite_unavailable|cannot find module|compiled against|NODE_MODULE_VERSION|dlopen|\.node\b/i.test(legacyError);
-    if (driverProblem) {
-      writeMarker(markerFile, { version: MIGRATION_VERSION, done: false, attempts, backup: backupDir, copied, error: legacyError });
-      log('warn', `[FileMemory] the old database driver did not run (${legacyError}) — will retry next time`);
-      return { ok: false, retry: true, error: legacyError };
+    legacy = databaseFromBackup(backup, openSqlite);
+  } catch (fault) {
+    const error = String((fault && fault.message) || fault).slice(0, 200);
+    // A missing or mismatched driver is always retried; a broken file only a few times.
+    let warning = '';
+    if (DRIVER_FAULT.test(error)) {
+      warning = `[FileMemory] the old database driver did not run (${error}) — will retry next time`;
+    } else if (attempts < TRIES_FOR_A_BROKEN_DB) {
+      warning = `[FileMemory] the old database did not open (${error}) — will retry next time (${attempts}/${TRIES_FOR_A_BROKEN_DB})`;
     }
-    if (attempts < MAX_ATTEMPTS) {
-      writeMarker(markerFile, { version: MIGRATION_VERSION, done: false, attempts, backup: backupDir, copied, error: legacyError });
-      log('warn', `[FileMemory] the old database did not open (${legacyError}) — will retry next time (${attempts}/${MAX_ATTEMPTS})`);
-      return { ok: false, retry: true, error: legacyError };
+    if (warning) {
+      note('warn', warning);
+      saveMarker(markerFile, { error, copied, backup, attempts, done: false, version: MIGRATION_VERSION });
+      return { retry: true, ok: false, error };
     }
-    log('error', `[FileMemory] the old database did not open in ${MAX_ATTEMPTS} tries — the other sources were moved, the database is kept in the backup`);
+    note('error', `[FileMemory] the old database did not open in ${TRIES_FOR_A_BROKEN_DB} tries — the other sources were moved, the database is kept in the backup`);
+    legacyError = error;
   }
 
-  // 3. Mansooba. Folder mein pehle se mojood naam (jo muntaqli ke nahi) chhor kar.
-  const taken = new Set();
-  for (const note of store.scan()) {
-    let origin = '';
-    try {
-      const parsed = parseNote(fs.readFileSync(path.join(accountDir, ...note.rel.split('/')), 'utf8'));
-      origin = parsed.metadata.origin || parsed.fields.origin || '';
-    } catch { /* parh na saka = mehfooz taraf: naam lia hua */ }
-    if (origin !== ORIGIN) taken.add(note.rel.toLowerCase());
-  }
-  const plan = planMigration({ legacy, extras: readExtras(sources), taken, now });
-
-  // 4. Likhna — ek saath, fehrist ek dafa.
-  const result = plan.notes.length ? await store.bulkWrite(plan.notes) : { written: 0, failed: [] };
-  const marker = {
-    version: MIGRATION_VERSION,
-    done: true,
-    at: new Date(now).toISOString(),
-    attempts,
-    backup: backupDir,
-    copied,
-    counts: { ...plan.counts, notesWritten: result.written, notesFailed: result.failed.length },
-  };
+  const plan = planMigration({ legacy, extras: readExtras(sources), taken: takenNames(store), now });
+  const outcome = plan.notes.length ? await store.bulkWrite(plan.notes) : { written: 0, failed: [] };
+  const counts = Object.assign({}, plan.counts, { notesWritten: outcome.written, notesFailed: outcome.failed.length });
+  const finishedAt = new Date(now).toISOString();
+  const marker = { counts, copied, backup, attempts, at: finishedAt, done: true, version: MIGRATION_VERSION };
   if (legacyError) marker.legacyError = legacyError;
-  if (result.failed.length) marker.failed = result.failed.slice(0, 20);
-  writeMarker(markerFile, marker);
-  log('info', `[FileMemory] migration complete: ${result.written} notes (${plan.counts.memories} memories, ${plan.counts.followUps} follow-ups, ${plan.counts.conversationNotes} summaries, ${plan.counts.extras} other files)${result.failed.length ? `, ${result.failed.length} failed` : ''}`);
+  if (outcome.failed.length) marker.failed = outcome.failed.slice(0, 20);
+  saveMarker(markerFile, marker);
+
+  const tally = plan.counts;
+  const bad = outcome.failed.length ? `, ${outcome.failed.length} failed` : '';
+  const kinds = `${tally.memories} memories, ${tally.followUps} follow-ups, ${tally.conversationNotes} summaries, ${tally.extras} other files`;
+  note('info', `[FileMemory] migration complete: ${outcome.written} notes (${kinds})${bad}`);
   return { ok: true, marker };
 }
 
 module.exports = {
   runMigration,
   planMigration,
+  makeBackup,
   readLegacyDb,
   readExtras,
   parseEntries,
   slugFrom,
-  makeBackup,
+  ORIGIN,
   MARKER_FILE,
   BACKUP_DIR,
-  ORIGIN,
   MIGRATION_VERSION,
 };

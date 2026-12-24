@@ -1405,3 +1405,47 @@ Measure: `node tools/provenance/overlap.js --files ...` (8-word runs against `6e
 | `jarvis-computer/overlay_hud.py` | 52.0 % (8376 of 16106) | **6.6 %** (755 of 11476) |
 
 All 15 are now ORIGINAL (clean-room). `system-handlers.js` no longer reads the OS itself (the Linux deny list asks `electron/platform`), so its entry in `tests/node/platform-guard-allowlist.json` was removed. Checks: `node --test "tests/node/*.test.js"` 3848 tests, 0 failed (one timing-sensitive `teach-recorder` test failed once under full load and passed on re-runs; it does not touch these files), `node tools/check-ipc.js` 437/437 with 0 owed, `node tools/run-py-tests.js computer` 315 OK, renderer `vitest` 2241 of 2241 (a later run under load timed out three renderer tests, which passed alone; no renderer file changed) and `tsc` clean. The HUD was also started for real (`--demo` and a snapshot) on Windows.
+
+## Update, 24 Dec 2026: clean-room rewrite of the stores group (PROV-01; branch `worktree-agent-a3077b9108599e825`)
+
+The notes store, the photo album, face recognition and the skills library were **rewritten clean-room** with the same two stages as the pilot:
+
+1. **Specification** (commit `7100aab`, a separate agent): `docs/cleanroom/stores.md`, plus black-box tests `tests/node/cleanroom-stores-*.test.js`.
+2. **Implementation** (this branch, a different agent): the ten files were deleted unread (`git rm`) as the first step. The implementer never opened the old files, their git history, commit `6e16a03`, the appendix above or any other copy. The only sources were the spec, the tests (the clean-room ones plus the existing tests the spec lists) and the callers. Each new file starts with "Written from docs/cleanroom/stores.md (clean-room, 24 Dec 2026)." `electron/services/visual-memory/face-vault.js` is our own newer code and was not touched.
+
+Contracts kept, as the spec requires:
+- the `CLI_VERSION` line;
+- the store's `_serial` queue, which `photos.js` uses;
+- `library._load`;
+- the replaceable `faces.vault`;
+- the `fileMemory` getter, read on every call;
+- the exact memory-tool sentences and the on-disk formats (notes, MEMORY.md, the migration marker and backup, the sealed face file, skill folders and history).
+
+The `memorySection` prompt text has new wording with the same format words. The security rules are unchanged:
+- path confinement and link checks;
+- the injection scan;
+- People memory scope;
+- face numbers sealed at rest, with no plain fallback.
+
+The platform-guard allowlist is unchanged: `library.js` still has its 3 lines.
+
+Measure: `tools/provenance/overlap.js --files` (the implementer saw only percentages). Most of the remaining overlap is text the spec fixes: user-facing sentences, log lines, regexes, SQL column lists and the face-file `about` text. `library.js` is the main example: roughly 16 of its 17 points also appear word for word in the spec's exact messages.
+
+| File | Before (at `4670296`) | After |
+| --- | ---: | ---: |
+| `electron/services/file-memory/official.js` | 94.2 % (1455 of 1544 words) | **5.1 %** (57 of 1124) |
+| `electron/services/file-memory/rules.js` | 75.3 % (70 of 93) | **0.0 %** (0 of 54) |
+| `electron/services/file-memory/store.js` | 96.6 % (2705 of 2801) | **7.5 %** (169 of 2253) |
+| `electron/services/file-memory/migrate.js` | 97.4 % (2809 of 2884) | **7.9 %** (199 of 2514) |
+| `electron/services/file-memory/service.js` | 95.0 % (1111 of 1170) | **7.2 %** (60 of 838) |
+| `electron/services/visual-memory/photo-codec.js` | 100.0 % (1125 of 1125) | **5.3 %** (45 of 850) |
+| `electron/services/visual-memory/photos.js` | 100.0 % (2296 of 2297) | **9.4 %** (189 of 2011) |
+| `electron/services/visual-memory/faces.js` | 73.3 % (1742 of 2375) | **7.3 %** (129 of 1773) |
+| `electron/services/visual-memory/service.js` | 96.4 % (1349 of 1400) | **10.5 %** (136 of 1300) |
+| `electron/services/skills/library.js` | 52.6 % (3179 of 6043) | **16.6 %** (775 of 4661) |
+
+Checks:
+- `node --test "tests/node/*.test.js"`: 3848 tests, 3822 pass, 25 skipped, 1 fail. The failure is the timing-sensitive teach-recorder "emergency stop" test, which is outside this group and passes when run alone.
+- `node tools/check-ipc.js`: clean (437 / 437).
+- Renderer `tsc`: clean.
+- `vitest`: 204 files and 2241 tests passed. An earlier run under load had 9 timing failures; the clean rerun passed.
