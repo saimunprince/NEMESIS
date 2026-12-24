@@ -97,21 +97,21 @@ test('renderSkill: the clean SKILL.md layout', () => {
 });
 
 test('describePermission, checkManifestInput and cleanRequires', () => {
-  assert.equal(describePermission('shell'), 'run commands on this PC (shell)');
-  assert.equal(describePermission('devices'), 'read sensors and switch pins on boards on USB (devices)');
+  assert.equal(describePermission('shell'), 'run commands on this computer (shell)');
+  assert.equal(describePermission('devices'), 'read sensors and switch pins on USB boards (devices)');
   assert.equal(describePermission('other'), 'other');
   assert.equal(checkManifestInput({}), '');
   assert.equal(checkManifestInput({ version: '1.2' }), '');
   assert.equal(checkManifestInput({ version: 'abc' }), 'The version must look like 1.2.0.');
   assert.equal(checkManifestInput({ version: 1 }), 'The version must look like 1.2.0.');
-  assert.equal(checkManifestInput({ permissions: 5 }), 'Permissions must be a list of: read_files, write_files, shell, web, screen, memory, messages, devices, none.');
-  assert.equal(checkManifestInput({ permissions: ['web', 'fly'] }), 'Unknown permission: fly. Use: read_files, write_files, shell, web, screen, memory, messages, devices, none.');
-  assert.equal(checkManifestInput({ requires: [] }), '"Requires" must have an app version and/or platforms.');
+  assert.equal(checkManifestInput({ permissions: 5 }), 'List permissions using only: read_files, write_files, shell, web, screen, memory, messages, devices, none.');
+  assert.equal(checkManifestInput({ permissions: ['web', 'fly'] }), 'Not a known permission: fly. Choose from: read_files, write_files, shell, web, screen, memory, messages, devices, none.');
+  assert.equal(checkManifestInput({ requires: [] }), '"Requires" should hold an app version and/or platforms.');
   assert.equal(checkManifestInput({ requires: { app: 'x' } }), 'The minimum Jarvis version must look like 1.2.0.');
   assert.equal(checkManifestInput({ requires: { app: '>= 1.2' } }), '');
-  assert.equal(checkManifestInput({ requires: { platforms: ['amiga'] } }), 'Platforms must be windows, macos or linux.');
-  assert.equal(checkManifestInput({ requires: { programs: ['a b'] } }), 'Programs must be names like git or ffmpeg.');
-  assert.equal(checkManifestInput({ requires: { keys: ['../x'] } }), 'Keys must be names like OPENAI_API_KEY.');
+  assert.equal(checkManifestInput({ requires: { platforms: ['amiga'] } }), 'Allowed platforms are windows, macos and linux.');
+  assert.equal(checkManifestInput({ requires: { programs: ['a b'] } }), 'Programs should be names such as git or ffmpeg.');
+  assert.equal(checkManifestInput({ requires: { keys: ['../x'] } }), 'Keys should be names such as OPENAI_API_KEY.');
   assert.deepEqual(cleanRequires({ app: '>=1.2', platforms: ['Windows', 'mac', 'win'], programs: 'git, ffmpeg, git', keys: ['K1'] }), { app: '1.2.0', platforms: ['win32', 'darwin'], programs: ['git', 'ffmpeg'], keys: ['K1'] });
   assert.equal(cleanRequires({}), null);
   assert.equal(cleanRequires(null), null);
@@ -138,15 +138,15 @@ test('list: one folder per skill, sorted by name; hidden entries and folders wit
 test('problems: each reason makes the skill unusable, with its exact sentence', (t) => {
   const { library, skillsDir } = make(t);
   const cases = {
-    'no-header': ['Just steps.\n', 'SKILL.md needs a settings block at the top (between two --- lines) with a name and a description. Open it and save to add one.'],
+    'no-header': ['Just steps.\n', 'SKILL.md has no settings block at the top (a name and a description between two --- lines). Open and save it to add one.'],
     'no-description': ['---\nname: no-description\n---\nSteps.\n', 'Add a description, so the assistant knows when to use it.'],
     'no-steps': ['---\ndescription: d\n---\n\n  \n', 'Add instructions: the steps the assistant should follow.'],
-    hooks: ['---\ndescription: d\nhooks: {}\n---\nx\n', 'It runs its own commands (hooks), which Jarvis does not allow. Open it and save to remove them.'],
-    model: ['---\ndescription: d\nmodel: opus\n---\nx\n', 'It picks its own AI model instead of your voice settings. Open it and save to remove that line.'],
-    effort: ['---\ndescription: d\neffort: high\n---\nx\n', 'It sets its own thinking level instead of your voice settings. Open it and save to remove that line.'],
-    context: ['---\ndescription: d\ncontext: fork\n---\nx\n', 'It asks to run in a separate helper, which Jarvis does not do. Open it and save to remove that line.'],
-    agent: ['---\ndescription: d\nagent: x\n---\nx\n', 'It asks for a separate helper agent, which Jarvis does not do. Open it and save to remove that line.'],
-    manual: ['---\ndescription: d\ndisable-model-invocation: true\n---\nx\n', 'It is set to manual only, so the assistant never picks it. Open it and save to turn that off.'],
+    hooks: ['---\ndescription: d\nhooks: {}\n---\nx\n', 'It wants to run commands of its own (hooks), and Jarvis does not permit that. Open and save it to strip them out.'],
+    model: ['---\ndescription: d\nmodel: opus\n---\nx\n', 'It chooses an AI model itself rather than following your voice settings. Open and save it to strip that line out.'],
+    effort: ['---\ndescription: d\neffort: high\n---\nx\n', 'It sets a thinking level itself rather than following your voice settings. Open and save it to strip that line out.'],
+    context: ['---\ndescription: d\ncontext: fork\n---\nx\n', 'It wants to run inside a separate helper, which Jarvis does not support. Open and save it to strip that line out.'],
+    agent: ['---\ndescription: d\nagent: x\n---\nx\n', 'It wants a separate helper agent, which Jarvis does not support. Open and save it to strip that line out.'],
+    manual: ['---\ndescription: d\ndisable-model-invocation: true\n---\nx\n', 'It is marked manual-only, so the assistant never chooses it. Open and save it to switch that off.'],
   };
   for (const [name, [text]] of Object.entries(cases)) write(skillsDir, name, text);
   write(skillsDir, 'not-manual', '---\ndescription: d\ndisable-model-invocation: false\n---\nx\n');
@@ -159,13 +159,13 @@ test('problems: each reason makes the skill unusable, with its exact sentence', 
   }
   assert.deepEqual(library.read('not-manual').problems, []);
   const big = library.read('big');
-  assert.deepEqual(big.problems, ['SKILL.md is over 512 KB. Move long reference material into separate files in the skill folder.']);
+  assert.deepEqual(big.problems, ['SKILL.md is larger than 512 KB. Put long reference material in separate files inside the skill folder.']);
   assert.equal(big.body, '', 'too big: the text is not read');
   const broken = library.read('broken');
   assert.equal(broken.problems.length, 1);
-  assert.match(broken.problems[0], /^The settings block at the top of SKILL\.md could not be read \(.+\)\. Open it and save to rewrite it\.$/);
+  assert.match(broken.problems[0], /^The settings block at the top of SKILL\.md is unreadable \(.+\)\. Open and save it to write it again\.$/);
   write(skillsDir, 'Bad_Name', GOOD);
-  assert.deepEqual(library.read('Bad_Name').problems, ['Its name must be lowercase letters, numbers and hyphens (up to 64), like weekly-report. Open it and save to fix the name.']);
+  assert.deepEqual(library.read('Bad_Name').problems, ['The folder name may only use lowercase letters, digits and hyphens (64 at most), e.g. weekly-report. Open and save it to correct the name.']);
 });
 
 test('read: body, other files (sorted, no hidden, at most 50, 3 folders deep) and the folder path', (t) => {
@@ -224,12 +224,12 @@ test('save: refusals with their exact sentences', (t) => {
   const base = { name: 'Weekly Report', description: 'Writes it', body: 'Step one.' };
   assert.deepEqual(library.save({ ...base, name: '!!!' }), { ok: false, error: 'Give the skill a name with letters or numbers, like weekly-report.' });
   assert.deepEqual(library.save({ ...base, description: '  ' }), { ok: false, error: 'Add a description, so the assistant knows when to use it.' });
-  assert.deepEqual(library.save({ ...base, description: 'd'.repeat(1025) }), { ok: false, error: 'Keep the description under 1024 characters.' });
-  assert.deepEqual(library.save({ ...base, whenToUse: 'w'.repeat(501) }), { ok: false, error: 'Keep "When to use" under 500 characters.' });
+  assert.deepEqual(library.save({ ...base, description: 'd'.repeat(1025) }), { ok: false, error: 'The description must stay under 1024 characters.' });
+  assert.deepEqual(library.save({ ...base, whenToUse: 'w'.repeat(501) }), { ok: false, error: '"When to use" must stay under 500 characters.' });
   assert.deepEqual(library.save({ ...base, body: ' \n ' }), { ok: false, error: 'Add instructions: the steps the assistant should follow.' });
-  assert.deepEqual(library.save({ ...base, body: 'x'.repeat(200001) }), { ok: false, error: 'The instructions are too long. Move reference material into separate files in the skill folder.' });
+  assert.deepEqual(library.save({ ...base, body: 'x'.repeat(200001) }), { ok: false, error: 'The instructions are too long. Put reference material in separate files inside the skill folder.' });
   assert.deepEqual(library.save({ ...base, originalName: '../x' }), { ok: false, error: 'That skill could not be found.' });
-  assert.deepEqual(library.save({ ...base, originalName: 'gone' }), { ok: false, error: 'That skill could not be found. It may have been deleted.' });
+  assert.deepEqual(library.save({ ...base, originalName: 'gone' }), { ok: false, error: 'That skill could not be found. Perhaps it was deleted.' });
   assert.equal(library.save(base).ok, true);
   assert.deepEqual(library.save(base), { ok: false, error: 'A skill with that name already exists.' });
   write(skillsDir, 'other', GOOD);
@@ -297,7 +297,7 @@ test('ensurePlugin and forEngine: the plugin folder for the brain', (t) => {
   write(skillsDir, 'alpha', '---\ndescription: A\npermissions: [web, memory]\n---\nx\n');
   const plugin = path.join(root, 'plugin');
   assert.equal(library.ensurePlugin(), plugin);
-  assert.equal(fs.readFileSync(path.join(plugin, '.claude-plugin', 'plugin.json'), 'utf8'), '{\n  "name": "jarvis",\n  "description": "Skills the user saved in Jarvis."\n}\n');
+  assert.equal(fs.readFileSync(path.join(plugin, '.claude-plugin', 'plugin.json'), 'utf8'), '{\n  "name": "jarvis",\n  "description": "Skills the user keeps in Jarvis."\n}\n');
   assert.equal(fs.lstatSync(path.join(plugin, 'skills')).isSymbolicLink(), true);
   assert.equal(fs.realpathSync(path.join(plugin, 'skills')), fs.realpathSync(skillsDir));
   assert.equal(library.ensurePlugin(), plugin, 'a second call keeps the link');

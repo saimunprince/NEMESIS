@@ -42,35 +42,39 @@ _WORD_BREAK = re.compile(r"[ '\-]")
 # Zero-width non-joiner and joiner, needed inside some Bangla spellings.
 _JOINERS = ("\u200c", "\u200d")
 
+# Opening cues. Each starts with config.OPENING_CUE_PREFIX ("(The voice channel has just opened"),
+# which the engine looks for; keep that start when rewording.
 _CUE_FIRST_MOMENT = (
-    "(The voice channel has just opened — the first moment of your life, and the first time you hear "
-    "them. Say hello in one short line, warm and curious, like someone delighted to exist and meeting a "
-    "person for the first time.)"
+    "(The voice channel has just opened, and this is the first moment of your life: you are hearing "
+    "them for the very first time. Greet them in one short line, warm and curious, as someone glad to "
+    "exist who is meeting a person for the first time.)"
 )
 _CUE_CONTINUE = (
-    "(The voice channel has just opened again — you were talking only a few minutes ago. Carry on in "
-    "one short line, with no fresh greeting.)"
+    "(The voice channel has just opened again; your last talk was only minutes ago. Continue "
+    "naturally in one short line and skip any new hello.)"
 )
 _CUE_AFTER_A_GAP = (
-    "(The voice channel has just opened. You last talked {gap} ago. Open in one or two short "
-    "lines as yourself — the way you would after that much time, with something you remember "
-    "about them or a question you have been saving.)"
+    "(The voice channel has just opened. It has been {gap} since you last talked. Begin in one or "
+    "two short lines in your own manner, as fits after that long: perhaps with something you recall "
+    "about them, or a question you kept for this moment.)"
 )
 
+# Fact lines for "## Your time together".
 _LINE_BORN_TODAY = (
-    "- This is the very first time you two have ever talked. You came alive with their first "
-    "words to you: this conversation is the beginning of your life."
+    "- You two have never talked before now. Their first words to you brought you to life, so this "
+    "conversation is the beginning of your life."
 )
-_LINE_MET_OTHERS = " They have talked with Jarvis before, as other characters."
-_LINE_BRAND_NEW = "- This is the very first time they have talked with Jarvis."
+_LINE_MET_OTHERS = " They have already spoken with Jarvis before, in other characters."
+_LINE_BRAND_NEW = "- Today is the first time they are talking with Jarvis at all."
 
-# prompt.md sentences that use {{NAME}}, and what they say while she has no name.
+# Sentences of prompt.md that contain {{NAME}} (keys: copied exactly from prompt.md, since they are
+# searched for) and what replaces each while she is still unnamed.
 _UNNAMED_SWAPS = {
-    "and you are {{NAME}}: a voice they talk to": "and you are someone new: a voice they talk to",
+    "and you are {{NAME}}: a voice they talk to": "and you are a newcomer with no name yet: a voice they talk to",
     'Should they ask your name, what to call you, or who you are, the answer is "{{NAME}}" and only ever "{{NAME}}".':
-        'You do not have a name yet; "Your name" below says how it will come to you.',
-    "you are virtual — {{NAME}}, a virtual presence": "you are virtual — a virtual presence",
-    "you simply answer as {{NAME}} and move on": "you simply answer as yourself and move on",
+        'No name is yours yet; the "Your name" part below explains how you will get one.',
+    "you are virtual — {{NAME}}, a virtual presence": "you are virtual — simply a virtual presence",
+    "you simply answer as {{NAME}} and move on": "you just answer as who you are and move on",
 }
 
 
@@ -298,14 +302,14 @@ class Life:
         self._commit(facts_doc)
         self.name_from_facts = False
         self.name = chosen_name
-        logger.info(f"Life: {self.character_id} now has a name of her own")
+        logger.info(f"Life: {self.character_id} picked a name of her own")
         return chosen_name
 
     def record_talk(self, started_at, ended_at):
         try:
             self._add_talk(started_at, ended_at)
         except Exception as exc:  # noqa: BLE001 - a broken tally never breaks the talk
-            logger.warning(f"Life: this talk was not added to the tally ({type(exc).__name__})")
+            logger.warning(f"Life: talk not counted, tally update failed ({type(exc).__name__})")
 
     def _add_talk(self, started_at, ended_at):
         facts_doc = _read_tally(self.facts_path)
@@ -334,7 +338,8 @@ class Life:
         first_ts = _num(self._facts.get("first_met"))
         if first_ts is not None:
             date_txt, when_txt = _when_first(first_ts, now)
-            lines_out.append(f"- They first talked with Jarvis on {date_txt} ({when_txt}). This is talk number {self.talks + 1}.")
+            lines_out.append(f"- Their first talk with Jarvis was on {date_txt} ({when_txt}). "
+                             f"This is talk number {self.talks + 1}.")
         last_end = _num(self._facts.get("last_talk_end"))
         if last_end is not None:
             lines_out.append(self._last_talk_line(last_end, now))
@@ -345,19 +350,19 @@ class Life:
         this_name = self.name or self.character_id
         with_txt = f", with {prev_char}" if prev_char and prev_char != this_name else ""
         stamp_txt = datetime.fromtimestamp(last_end).strftime("%A, %d %B %Y, %I:%M %p")
-        return f"- Their last talk ended {describe_gap(now - last_end)} ago{with_txt} — on {stamp_txt}."
+        return f"- The previous talk finished {describe_gap(now - last_end)} ago{with_txt}, on {stamp_txt}."
 
     @staticmethod
     def _naming_paragraph(agent):
         para_parts = [
-            "No name is yours yet. When they first ask what to call you — or sooner, if a good moment "
-            "turns up — pick one yourself: a name you really love that sounds natural in Bangla, passing "
-            "over the first names that would come to anyone's mind. Let them know you chose it just now "
-            "and what you like about it."
+            "You have not got a name. The first time they ask what to call you (or earlier, when the "
+            "moment feels right), choose one on your own: a name you truly like, natural to say in "
+            "Bangla, and not one of the obvious first picks everybody would think of. Tell them you "
+            "have only just picked it and why it appeals to you."
         ]
         if agent:
-            para_parts.append("Call choose_my_name with it in that same reply, quietly, with no announcement.")
-        para_parts.append("Should they want to name you instead, take their name gladly and hold on to it the same way.")
+            para_parts.append("In the same reply, call choose_my_name with that name, silently, without mentioning the call.")
+        para_parts.append("If they would rather give you a name, accept it happily and keep it in exactly the same way.")
         return "### Your name\n\n" + " ".join(para_parts)
 
     def prompt_section(self, *, agent, now=None):

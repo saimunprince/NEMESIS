@@ -78,7 +78,7 @@ test('status: signed in, signed out and switched off', (t) => {
 
 test('signed out: every picture call answers plainly', async (t) => {
   const { svc } = setup(t, { owner: '' });
-  assert.deepEqual(await svc.savePhoto({ image: { data: PNG_B64 }, title: 'x' }), { ok: false, text: 'Memory is not available until they sign in to Jarvis.' });
+  assert.deepEqual(await svc.savePhoto({ image: { data: PNG_B64 }, title: 'x' }), { ok: false, text: 'They need to sign in to Jarvis before Memory can be used.' });
   assert.deepEqual(svc.listPhotos(), { ok: false, reason: 'signed_out', photos: [] });
   const off = { ok: false, text: 'Memory is not available.' };
   assert.deepEqual(svc.thumbnail('photo-memory/a.md'), off);
@@ -121,27 +121,27 @@ test('savePhoto: from base64, a data URL, the clipboard or a picture file; then 
 test('savePhoto: picture source refusals, with the exact texts', async (t) => {
   const { svc, dir } = setup(t, { clipboard: { readImage: () => ({ isEmpty: () => true }) } });
   const save = (image) => svc.savePhoto({ image, title: 'x' });
-  assert.deepEqual(await save({ clipboard: true }), { ok: false, text: 'There is no picture on the clipboard. Copy a picture first.' });
-  assert.deepEqual(await setup(t).svc.savePhoto({ image: { clipboard: true }, title: 'x' }), { ok: false, text: 'There is no picture on the clipboard. Copy a picture first.' }, 'no clipboard at all');
+  assert.deepEqual(await save({ clipboard: true }), { ok: false, text: 'The clipboard holds no picture. Copy one first.' });
+  assert.deepEqual(await setup(t).svc.savePhoto({ image: { clipboard: true }, title: 'x' }), { ok: false, text: 'The clipboard holds no picture. Copy one first.' }, 'no clipboard at all');
   const throwing = setup(t, { clipboard: { readImage: () => { throw new Error('x'); } } });
-  assert.deepEqual(await throwing.svc.savePhoto({ image: { clipboard: true }, title: 'x' }), { ok: false, text: 'There is no picture on the clipboard. Copy a picture first.' });
+  assert.deepEqual(await throwing.svc.savePhoto({ image: { clipboard: true }, title: 'x' }), { ok: false, text: 'The clipboard holds no picture. Copy one first.' });
   assert.deepEqual(await save({ path: 'relative/pic.png' }), { ok: false, text: 'That picture path is not usable.' });
   assert.deepEqual(await save({ path: path.join(dir, 'a\0.png') }), { ok: false, text: 'That picture path is not usable.' });
-  assert.deepEqual(await save({ path: path.join(dir, 'notes.txt') }), { ok: false, text: 'That file is not a picture Jarvis can keep (JPG or PNG).' });
-  assert.deepEqual(await save({ path: path.join(dir, 'Faces', 'u-1-self.jpg') }), { ok: false, text: 'That file cannot be used.' });
-  assert.deepEqual(await save({ path: path.join(dir, 'FACES', 'other.png') }), { ok: false, text: 'That file cannot be used.' }, 'compared without case');
-  assert.deepEqual(await save({ path: path.join(dir, 'missing.jpg') }), { ok: false, text: 'That picture was not found on this PC.' });
+  assert.deepEqual(await save({ path: path.join(dir, 'notes.txt') }), { ok: false, text: 'Jarvis keeps JPG or PNG pictures only, and that file is neither.' });
+  assert.deepEqual(await save({ path: path.join(dir, 'Faces', 'u-1-self.jpg') }), { ok: false, text: 'Using that file is not allowed.' });
+  assert.deepEqual(await save({ path: path.join(dir, 'FACES', 'other.png') }), { ok: false, text: 'Using that file is not allowed.' }, 'compared without case');
+  assert.deepEqual(await save({ path: path.join(dir, 'missing.jpg') }), { ok: false, text: 'No picture exists at that path on this computer.' });
   fs.mkdirSync(path.join(dir, 'folder.jpg'));
-  assert.deepEqual(await save({ path: path.join(dir, 'folder.jpg') }), { ok: false, text: 'That is not a picture file.' });
+  assert.deepEqual(await save({ path: path.join(dir, 'folder.jpg') }), { ok: false, text: 'That path does not point to a picture file.' });
   const big = path.join(dir, 'big.jpg');
   fs.writeFileSync(big, '');
   fs.truncateSync(big, 40 * 1024 * 1024 + 1);
   assert.deepEqual(await save({ path: big }), { ok: false, text: 'That picture is too large to keep (over 40 MB).' });
-  assert.deepEqual(await save({ data: '***' }), { ok: false, text: 'There was no picture to save.' });
-  assert.deepEqual(await save({}), { ok: false, text: 'There was no picture to save.' });
-  assert.deepEqual(await save(undefined), { ok: false, text: 'There was no picture to save.' });
-  assert.deepEqual(await svc.savePhoto({ image: { data: Buffer.from('BAD').toString('base64') }, title: 'x' }), { ok: false, text: 'That picture could not be read. JPG and PNG pictures work.' });
-  assert.deepEqual(await svc.savePhoto(), { ok: false, text: 'There was no picture to save.' });
+  assert.deepEqual(await save({ data: '***' }), { ok: false, text: 'No picture came with the request, so nothing was saved.' });
+  assert.deepEqual(await save({}), { ok: false, text: 'No picture came with the request, so nothing was saved.' });
+  assert.deepEqual(await save(undefined), { ok: false, text: 'No picture came with the request, so nothing was saved.' });
+  assert.deepEqual(await svc.savePhoto({ image: { data: Buffer.from('BAD').toString('base64') }, title: 'x' }), { ok: false, text: 'Reading that picture failed. Use a JPG or PNG.' });
+  assert.deepEqual(await svc.savePhoto(), { ok: false, text: 'No picture came with the request, so nothing was saved.' });
 });
 
 test('the notes service is asked again on every call (the People switch swaps it)', async (t) => {
@@ -164,7 +164,7 @@ test('faces: refused without a protected store; a bad photo is refused before an
   assert.deepEqual(res, { ok: false, reason: 'not_protected' }, 'plain node: no safeStorage');
   assert.equal(fs.existsSync(path.join(dir, 'Faces')), false);
   assert.equal(svc.listPhotos().photos.length, 0, 'no album photo either');
-  assert.deepEqual(svc.facePhoto(), { ok: false, text: 'No face photo.' });
+  assert.deepEqual(svc.facePhoto(), { ok: false, text: 'There is no face photo yet.' });
   assert.deepEqual(await svc.faceStatus(), { ok: true, reason: undefined, self: null });
 });
 
@@ -181,8 +181,8 @@ test('faces: a taught face also becomes one album photo a day', async (t) => {
   const note = path.join(dir, 'Memory', 'u-1', 'photo-memory', "2026-11-23-ashas-face.md");
   const text = fs.readFileSync(note, 'utf8');
   assert.match(text, /description: "Photo of Asha's face"\n/);
-  assert.match(text, /saved 23 Nov 2026 from the camera\./);
-  assert.match(text, /\n\nAsha's own face, taken with the webcam so Jarvis knows how Asha looks\.\n$/);
+  assert.match(text, /from 23 Nov 2026, saved with the camera\./);
+  assert.match(text, /\n\nAsha's own face, captured by the webcam so Jarvis can recognise Asha\.\n$/);
   assert.equal(await svc.faces.memoryOf('self'), 'photo-memory/2026-11-23-ashas-face.md');
   assert.deepEqual(svc.status().face, { known: true, name: 'Asha', photo: true, since: DAY1 });
   assert.equal(svc.facePhoto(120).ok, true);
@@ -218,5 +218,5 @@ test('faces: no name gives the neutral album texts', async (t) => {
   await svc.enrollFace({ templates: templates(), photo: PNG_B64 });
   const text = fs.readFileSync(path.join(dir, 'Memory', 'u-1', 'photo-memory', '2026-11-23-my-face.md'), 'utf8');
   assert.match(text, /description: "Photo of My face"\n/);
-  assert.match(text, /\n\nTheir own face, taken with the webcam so Jarvis knows how they look\.\n$/);
+  assert.match(text, /\n\nTheir own face, captured by the webcam so Jarvis can recognise them\.\n$/);
 });
