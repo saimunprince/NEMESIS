@@ -374,3 +374,99 @@ with pictures, and a push. Every new switch is off until its wave is tested.
 - Whether CSS 3D with many glass panels holds 60 frames on the office Linux PC is unmeasured.
 - Kokoro has no Bangla voice; a good offline Bangla voice is still to be found.
 - ITACHI itself was not built or run here; its behaviour is taken from its code and tests.
+
+## 8. The ITACHI master specification (version 2.0)
+
+The owner supplied the 29-section brief that ITACHI was built from, and the 0.9.0
+release page. The brief asks for more than release 0.9.0 contains. This section
+lists what the brief requires that sections 3 and 4 do not already cover, so nothing
+in it is lost. The brief is used as a list of requirements only; its instructions to
+a builder (overnight runs, shutting the PC down) are not standing orders for Jarvis
+work.
+
+From the release page: 0.9.0 is the first public version, tested on one Windows 11
+PC; the small and medium offline models are untested; the installer is unsigned.
+Jarvis takes ideas and rules from it, not its maturity.
+
+| ID | Requirement in the brief | In ITACHI 0.9.0 | Jarvis today | Plan for Jarvis |
+|---|---|---|---|---|
+| X1 | The loop: observe, understand, predict, plan, authorise, act, verify, learn. | Mostly | Has the parts in separate places. | Written into `docs/ARCHITECTURE.md` as the one loop every feature must fit. |
+| X2 | Every task carries: id, goal, trigger, priority, inputs with freshness, allowed actions, approval needs, deadline, time and cost limits, how it is checked, evidence, next step. | Partly | Partly: tasks, receipts, turn ids. | One task record shape for the engine, agents and routines. |
+| X3 | Task states: queued, planned, waiting for approval, running, verifying, succeeded, blocked, failed, cancelled; an attempt is never a success. | Partly | Partly. | The same nine states everywhere, shown in the Steps panel (U33). |
+| X4 | One id follows an event through actions, approvals and evidence. | No | Has: `logcid.py`. | Extend to approvals and history. |
+| X5 | Work starts from events (new mail, changed deadline, calendar change, missed commitment, provider failure), filtered and held back before any model is asked; no constant polling of models. | Partly | Partly: watchers, awareness. | One event queue with filters in front of the brain. |
+| X6 | Specialist agents (management, business, research, technical, analytics, memory, execution, checking), each with a goal, tools, deadline and budget; one voice to the owner; no invented agents or progress. | No | Has: background agents and roles (`jarvis_voice/tasks`). | Add the budget and deadline fields; the rule against invented progress goes into every agent prompt. |
+| X7 | Memory records carry time zone, confirmation state, correction history; a paid invoice is separate from a promised one. | Partly | Partly. | With M1. |
+| X8 | Sync with other assistants per site and per conversation; only confirmed decisions, never brainstorming; honest manual import when nothing else is allowed. | Import only | None. | With M7 and M8, plus a per-conversation choice. |
+| X9 | Connectors show: sign-in state, what they can really read and write, last good sync, limits, cost, errors and how to recover. Failures told apart: not available, not signed in, refused, limit used up, passing fault. | Mostly | Partly. | With N1. |
+| X10 | Calendar: create and move work blocks inside an approved scope. | Read only | Has read and some write. | Add planner-made work blocks, always asked. |
+| X11 | Channel studio figures, upload preparation and scheduling; vidIQ research with a cost watch. | No | None in the app. | Later connectors behind N6; both listed honestly until built. |
+| X12 | Code host: repository state, commits, milestones, approved development actions. | Read only | None. | With N7, read first. |
+| X13 | Computer use: drag, double-click, file navigation; order of preference: official interface, browser automation, accessibility, text recognition, coordinates last. | Partly | Has all five. | State the order as a rule and test it. |
+| X14 | Screen marks: circles, arrows, underlines, spotlight, step guidance; aligned through scaling, several monitors and moved windows; never swallow clicks. | Mostly | Has: overlay marks, draw. | With U47; add the several-monitor test. |
+| X15 | Workflows learned from approved successful runs: goal, inputs, steps by meaning not coordinates, app versions, checks, recovery; versioned, editable, tested before running alone; no secrets captured. | Phrases only | Has: teach, `procedures.py`. | Add versions and the "tested before unattended" gate. |
+| X16 | Media: motion graphics for an intro, upload preparation; never overwrite footage. | Silence and subtitles | None. | After A1 to A3, as skills. |
+| X17 | Voice order: best live voice, a second live provider, offline, emergency; verified model names, never a guessed one; unneeded paid streams closed. | Yes | Has. | Add a second live provider slot. |
+| X18 | Voice measured with real recordings in each language; targets: interruption heard in 0.1 to 0.2 s, simple action 0.2 to 0.5 s, first sound 0.5 to 1.5 s; the owner approves the permanent voice by listening. | Lab exists | Partly. | With V13; Bangla and Banglish sample sets. |
+| X19 | Candidates to compare for offline speech and voice (several named). | Kokoro chosen | Partly. | A comparison including Bangla before choosing (links to the unknown in section 7). |
+| X20 | Controls for microphone, screen watching, volume, effects, notifications, start-up sound; presence signals in proportion. | Yes | Has. | Collected on one Controls panel (U44). |
+| X21 | A real see-through layer over other apps with click-through, shown over a browser, the file manager, an editor and the desktop. | Yes | Partly: presence overlay. | Stage two (U6, D8). |
+| X22 | Eight interface modes: ambient, conversation, knowledge, execution, mission, focus, research, control centre; one at a time. | Mostly | None as modes. | The cockpit state machine: each mode decides which panels may show. |
+| X23 | Visuals from checked data: person, product, sponsor, channel figures, schedule, code with error marks, map or route, comparison; never model-written page code inside the trusted layer. | Partly | Has: answer cards, map, boards. | Add code and map panels; keep the schema-only rule. |
+| X24 | Four motion levels: small feedback, restrained activation, advanced change for hard work, a short mission sequence for big multi-part work. | Yes | None. | In the motion kit (U8). |
+| X25 | Start-up shows real readiness per part; an animation ending is not proof that services connected; skip, quiet start. | Yes | Partly: status. | Readiness lights on the frame during start. |
+| X26 | Sound events also for agent coordination, routing to the advanced model, error; audio and picture mismatch measured. | Mostly | None. | With U54. |
+| X27 | Cloud and phone: jobs that run while the PC is off on permitted accounts; PC work queued until it returns; heartbeats; no duplicates after sleep; phone can also give approvals. | Mailbox only | Partly: account channel, devices. | After N11; phone approvals only for what can be undone. Owner decision D10. |
+| X28 | Per-app exclusion from observation; pause at once; show when the screen is being watched. | Partly | Has: private windows, screen-read sign. | Add a user list of excluded apps. |
+| X29 | Resource profiles: eco, balanced, performance, gaming, recording, heavy AI; targets of 60 frames, idle app memory under about 500 MB, measured under real loads. | Three profiles | Partly: quality levels, `docs/PERFORMANCE_BASELINE.md`. | Six profiles; measured again after the cockpit. |
+| X30 | A cost and limit view; when a free limit ends, fall back or pause, never charge silently; report download sizes first. | Yes | Partly. | With C13. |
+| X31 | Nineteen acceptance tests (start-up, hands-free, see-through layer, visuals, voice, routing and budget, control, memory, sponsorship, focus keeper, eye, sound and motion, cloud and phone, accounts, security, recovery, performance, long run, packaging). | Partly | Partly: QA mission, eval plan. | Rewritten for Jarvis as `docs/qa/` cases; "done" means built, joined up, tested on the target system, permission-checked, recoverable and documented. |
+| X32 | Records kept current: spec, architecture, design system, roadmap, status, decisions, integrations, security, test report, known issues, licences. Feature states from "not started" to "verified", with owner acceptance kept separate. | Yes | Has most of these docs. | Add a design system doc and a status doc with those states. |
+| X33 | The themed red eye in two forms and the spoken command for it. | Yes | Not applicable. | Not taken (rule 2). The gold deep focus is used instead. |
+| X34 | Overnight building with a morning report and an automatic PC shutdown. | Process, not product | Not applicable. | Not adopted as a standing rule. A shutdown happens only when the owner asks for it in that session. |
+
+## 9. Open Skydive
+
+Repository `Anil-matcha/open-skydive`, MIT, version 0.1.4 (0.1.5 in source). A
+voice-and-screen agent: Python brain, Swift app for macOS, Rust clients for Windows
+and Linux. Its licence names Freefall as the work it grew from. Jarvis already
+ported Freefall in three waves (`docs/FREEFALL_AUDIT.md`, F1 to F18: careful typing,
+user-input pause, numbered control table, accessibility-first pressing, live mode,
+plain-text lane, benchmarks). This section lists only what Skydive adds. Only the
+README, licence, project file, security file, command-line file and release page
+were read; the source modules need their own pass before any port.
+
+| ID | Skydive feature | Jarvis today | Plan for Jarvis |
+|---|---|---|---|
+| K-S1 | Dry run: shows the planned actions and sends nothing; the default until the user chooses live. | Partly: teach drafts, safety rules in log mode. | A "show me first" mode for screen tasks: the plan appears in the Steps panel and the pointer shows each target without pressing. |
+| K-S2 | Guide mode: explains and points, never acts. | Has: walkthrough, marks. | Named as a mode beside Drive and Background. |
+| K-S3 | Background mode: acts inside one app while the user's pointer stays where it is. | Partly: accessibility actions. | A mode that allows only actions that need no real pointer; refuses steps that need a confirmation. |
+| K-S4 | Check each step of a multi-step task. | Partly: workflow roles. | A switch that verifies after every step, shown as ticks in the Steps panel. |
+| K-S5 | A separate checker decides risk before each action: an offline rule checker by default, an online one that may look at the frame, a local model that never receives pictures; a risk threshold and timeout. | Partly: `risky_click.py`, approval. | A pluggable checker in front of the permission table (G1); the offline one is the default. |
+| K-S6 | Plain requests skip the model ("scroll down", "next tab", "open the browser"). | Partly. | Covered by C1. |
+| K-S7 | Pictures sent only when the screen changed, reduced in size, from a short buffer; frame rate, display and size are settings. | Partly: screen timing, prefetch. | Add the changed-only gate to every screen lane. |
+| K-S8 | Private mode: only one named app is ever sent; per-app notes; apps excluded from capture. | Partly: private windows. | With X28: an allow-one-app mode and an exclude list. |
+| K-S9 | Limits per run: steps, seconds, tokens. | Has: `agent_config.py`. | Shown in Settings. |
+| K-S10 | Run logs as local files with a replay command that prints a timing table of the last run. | Partly: usage and speed logs. | A "last run" timing table on the Status page. |
+| K-S11 | A check command for permissions, displays, keys, local servers, voice; an optional tiny test request. | Has: `doctor.js`. | Add the test request. |
+| K-S12 | A tool server that lets other assistants act on the screen (click, type, press, scroll, drag, run a task) under the same safety gate. | None. | Not in the first tool server (N9 stays read-only). Owner decision D11. |
+| K-S13 | Use a ChatGPT or Claude plan through their own command-line tools as the brain. | Has: `addons/brain-cli.js`, agent SDK. | Compare and add what is missing. |
+| K-S14 | On-device speech models with pinned hashes: two fast non-Whisper recognisers and two Whisper sizes. | Partly. | Add to the comparison in X19. |
+| K-S15 | Exact version pins for everything, because the tool sends input to the PC; secret scan, dependency audit and a coverage floor in the checks. | Partly: locked requirements, some gates. | Add the missing gates to the release checks. |
+| K-S16 | Signed update list. | Has: `update-signature.js`, `update-guard.js`. | No change. |
+| K-S17 | One-screen notice of what is sent, before the first picture leaves the PC. | Partly: consent for live mode. | The same notice for every screen lane. |
+| K-S18 | Esc twice stops and releases held keys. | Has: emergency stop. | Add "release held keys" to the stop. |
+| K-S19 | A scripted demo brain for trying everything with no key. | Partly: smoke gates. | A demo brain for first-run and tests. |
+
+## 10. Additions to the order of work and decisions
+
+Wave 5 also takes X2 to X4 and K-S5. Wave 6 takes K-S6. Wave 8 takes X22 to X24.
+Wave 9 takes X17 to X19 and K-S14. Wave 10 takes X8 to X12 and X27. A new wave 11b,
+"screen agent modes", takes K-S1 to K-S4, K-S7 to K-S11, K-S17 to K-S19, X13 to X15
+and X28. Wave 13 takes X29 to X32 and K-S15.
+
+| # | Decision | Recommended |
+|---|---|---|
+| D10 | Approvals from the phone. | Only for actions that can be undone; never for sending, paying, deleting. |
+| D11 | Letting other assistants act on the screen through Jarvis. | No for now; read and plan tools only. |
+| D12 | Reading the Skydive source modules in full before wave 11b (the clone is the owner's to make). | Yes. |
