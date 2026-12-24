@@ -1461,7 +1461,7 @@ function buildServices() {
   services.chatStore = createChatStore({ getFilePath: paths.getChatsPath });
   try { services.toolStats = createToolStats({ userDataDir, log: console }); } catch (err) { console.warn('[ToolStats] could not start:', err?.message || err); }
   services.account = createCloudAccount({ configFile: path.join(__dirname, 'cloud.json'), sessionFile: path.join(userDataDir, 'account.json'), keyStore, log: console });
-  services.appConfig = createAppConfig({ cacheFile: path.join(userDataDir, 'app-config.json'), getProject: () => services.account.publicConfig(), log: console });
+  services.appConfig = createAppConfig({ cacheFile: path.join(userDataDir, 'app-config.json'), getProject: () => services.account.publicConfig(), log: console, isPackaged: app.isPackaged });
   services.appConfig.refresh().catch(() => {});
   // Usage records go out only after the user turned on "Share anonymous usage statistics" (off by default).
   services.usageSharing = createUsageSharing({ userDataDir });

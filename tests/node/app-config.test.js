@@ -166,3 +166,25 @@ test('refresh: Local-only mode does not contact the server and keeps the cached 
   assert.equal(await config.refresh(), false);
   assert.equal(calls.length, 0);
 });
+
+test('BL-02: the smoke override of app_config works only in a development build', async (t) => {
+  const saved = { smoke: process.env.AXE_SMOKE, given: process.env.AXE_SMOKE_APP_CONFIG };
+  t.after(() => {
+    if (saved.smoke === undefined) delete process.env.AXE_SMOKE; else process.env.AXE_SMOKE = saved.smoke;
+    if (saved.given === undefined) delete process.env.AXE_SMOKE_APP_CONFIG; else process.env.AXE_SMOKE_APP_CONFIG = saved.given;
+  });
+  process.env.AXE_SMOKE = '1';
+  process.env.AXE_SMOKE_APP_CONFIG = JSON.stringify({ payment: { provider: 'test-override' } });
+  const cacheFile = tempFile(t);
+  fs.mkdirSync(path.dirname(cacheFile), { recursive: true });
+  fs.writeFileSync(cacheFile, JSON.stringify({ payment: { provider: 'from-server' } }));
+  // Installed build: the variables are ignored, the server's (cached) values stand.
+  const installed = createAppConfig({ cacheFile, getProject: () => null, log: quietLog, isPackaged: true });
+  assert.deepEqual(installed.get('payment'), { provider: 'from-server' });
+  // No build flag given: treated as installed (safe side).
+  const unknown = createAppConfig({ cacheFile, getProject: () => null, log: quietLog });
+  assert.deepEqual(unknown.get('payment'), { provider: 'from-server' });
+  // Development build: the override applies.
+  const dev = createAppConfig({ cacheFile, getProject: () => null, log: quietLog, isPackaged: false });
+  assert.deepEqual(dev.get('payment'), { provider: 'test-override' });
+});

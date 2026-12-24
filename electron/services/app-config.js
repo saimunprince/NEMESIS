@@ -42,12 +42,14 @@ function clean(key, value) {
   return null;
 }
 
-function createAppConfig({ cacheFile, getProject, log = console }) {
+function createAppConfig({ cacheFile, getProject, log = console, isPackaged = true }) {
   let values = {};
   try { values = JSON.parse(fs.readFileSync(cacheFile, 'utf8')) || {}; } catch { /* first launch */ }
   // Tests: AXE_SMOKE=1 with AXE_SMOKE_APP_CONFIG='{"payment":{...}}' uses these values instead of the server's.
+  // Development builds only (like SMOKE in main.js): an environment variable must not change the
+  // payment config of an installed copy. Callers that do not say are treated as installed.
   let fixed = false;
-  if (process.env.AXE_SMOKE === '1' && process.env.AXE_SMOKE_APP_CONFIG) {
+  if (isPackaged === false && process.env.AXE_SMOKE === '1' && process.env.AXE_SMOKE_APP_CONFIG) {
     try { const given = JSON.parse(process.env.AXE_SMOKE_APP_CONFIG); values = {}; for (const key of Object.keys(given)) if (KNOWN.has(key)) values[key] = clean(key, given[key]); fixed = true; } catch { /* ignore */ }
   }
 
