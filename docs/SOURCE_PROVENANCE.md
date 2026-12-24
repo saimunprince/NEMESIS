@@ -1449,3 +1449,29 @@ Checks:
 - `node tools/check-ipc.js`: clean (437 / 437).
 - Renderer `tsc`: clean.
 - `vitest`: 204 files and 2241 tests passed. An earlier run under load had 9 timing failures; the clean rerun passed.
+
+## Update, 24 Dec 2026: clean-room rewrite of the services-b group (PROV-01; branch `worktree-agent-a247440c523b6c1d1`)
+
+Thirteen main-process services were **rewritten clean-room** by the same two-stage method as the pilot. Stage 1 (commit `31879ec`) wrote `docs/cleanroom/services-b.md` and the black-box tests `tests/node/cleanroom-sb-*.test.js`. In stage 2 (this branch), the implementers deleted the thirteen files unread (`git rm`) as their first step. They never opened the old files, their git history, commit `6e16a03` or any other copy, and worked only from the spec, the tests and the callers. Each new file starts with "Written from docs/cleanroom/services-b.md (clean-room, 24 Dec 2026)." The `electron/services/voice-beta/` parts are not in this group and were not touched.
+
+Measure: `node tools/provenance/overlap.js --files …`, the same 8-word-run measure against `6e16a03`. The implementers saw only coverage numbers for their own files, never the reference text. What remains is mostly text the spec fixes: user-facing and log messages, the `.desktop` entry, IPC channel names, the WinRT type names in the media-control script, and source pins that existing tests look for.
+
+| File | Before | After |
+| --- | ---: | ---: |
+| `electron/services/desktop-presence-native.js` | 94.2 % (3856 of 4092 words) | **6.0 %** (219 of 3652) |
+| `electron/services/voice-runtime.js` | 92.6 % (715 of 772) | **3.2 %** (17 of 538) |
+| `electron/services/push-to-talk-keys.js` | 81.4 % (944 of 1159) | **7.1 %** (66 of 936) |
+| `electron/services/computer-runtime.js` | 77.9 % (374 of 480) | **3.6 %** (11 of 306) |
+| `electron/services/media-browser.js` | 77.8 % (1578 of 2027) | **7.2 %** (148 of 2043) |
+| `electron/services/static-server.js` | 72.5 % (613 of 845) | **4.4 %** (24 of 547) |
+| `electron/services/launch-at-login.js` | 72.5 % (1288 of 1776) | **7.0 %** (91 of 1307) |
+| `electron/services/python-runtime.js` | 56.8 % (912 of 1606) | **6.1 %** (60 of 990) |
+| `electron/services/desktop-presence.js` | 56.1 % (4251 of 7582) | **6.1 %** (311 of 5113) |
+| `electron/services/chat-store.js` | 45.9 % (870 of 1894) | **6.9 %** (92 of 1329) |
+| `electron/services/voice-beta-manager.js` | 43.0 % (3562 of 8283) | **7.1 %** (338 of 4762) |
+| `electron/services/desktop-manager.js` | 33.1 % (395 of 1192) | **6.6 %** (62 of 946) |
+| `electron/services/computer-overlay.js` | 29.6 % (1291 of 4364) | **4.7 %** (125 of 2668) |
+
+All thirteen are now ORIGINAL (clean-room). The contracts the spec names are kept: IPC channel names, the chat file format (`chats.json` plus `chats-archive.jsonl`, 500 chats / 5 MB), static-server path and range rules, the PowerShell helper template without backslash, backtick or `${`, and the private members that the tests and main.js reach. `desktop-presence.js` and `media-browser.js` now read `process.platform` on one line each, so their entries in `tests/node/platform-guard-allowlist.json` went from 2 and 3 to 1.
+
+Checks: `node --test "tests/node/*.test.js"` 3938 tests, 3913 passed, 0 failed, 25 skipped; `node tools/check-ipc.js` 437/437, owed 0; renderer `tsc` clean; renderer `vitest` 204 files, 2241 tests passed.
