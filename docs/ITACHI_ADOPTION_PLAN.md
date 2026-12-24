@@ -532,7 +532,7 @@ Only rows whose cell was wrong or incomplete are listed.
 | U10 | The readings ring polls the orb's position five times a second. No late-click rule and no watchdog exist. | The dial follows the orb per frame (11.6). |
 | U11 | The smallest window is 1100 by 640, below the plan's 1280. | The cockpit needs a folded layout from 1100 wide (decision D17). |
 | U13 | The clock is in the top bar with weekday and date, already in the user's language. | Move it to the crown and reuse the same formatter. |
-| U14 | The strip has about 17 kinds of flag plus identity, awareness, quiet and the meeting badge, and its own rule that no flag is hidden for looks. | Flags stay always visible on a status rail on the frame (decision D13). |
+| U14 | The strip has about 17 kinds of flag plus identity, awareness, quiet and the meeting badge, and its own rule that no flag is hidden for looks. | As in ITACHI (decision D13, settled): two chips on the frame, the other states inside the Voice and Accounts panels. |
 | U15 | The ring is always drawn, with eight to ten gauges and no switch. A system readings component is already mounted in the drawer. | Readings move to the System panel; the ring becomes the dial. |
 | U16 | The drawer has four tabs (chat, system, work, console). There is no panels page; panels live in the Visual Hub. | See 11.4. |
 | U17 | The bar also holds interpreter, hold-to-talk, attach, hang up and two stops. | Stop, Hang up and hold-to-talk get fixed places (decision D14). |
@@ -562,7 +562,7 @@ Only rows whose cell was wrong or incomplete are listed.
 | G3 | `approval-gesture.js` proves an Approve click was real input. Nothing checks the owner's recent words. | New engine check, as planned. |
 | G4 | Single use and memory only are already true. Lifetime is 90 to 300 seconds. No argument hash, no merging. | Add the hash and merging; keep the shorter lifetime. |
 | G5 | Standing permissions exist in five unrelated stores, none with an end time. | One store with end times. |
-| G6 | A spoken "yes" cannot approve anything in Jarvis. Only a real click or key, or a signed phone request, can. The claim about the owner's voice or face was wrong: proof is a PIN or the system prompt. | Jarvis is stricter; keep it (decision D16). |
+| G6 | A spoken "yes" cannot approve anything in Jarvis. Only a real click or key, or a signed phone request, can. The claim about the owner's voice or face was wrong: proof is a PIN or the system prompt. | Jarvis is stricter; it stays (decision D16, settled). |
 | G7 | Three separate two-value switches. No observer mode. | Observer mode is new. |
 | G8 | Stop already cancels waiting approvals. There is no stopped state that lasts until "resume", and the global key exists only while screen control or teaching is on. | Add the lasting state and the permanent key. |
 | G9 | Correct. The log keeps about 8 MB; older history is dropped. | Decide how much history to keep. |
@@ -671,7 +671,7 @@ Only rows whose cell was wrong or incomplete are listed.
 | C16 | The engine reads no date words; the model writes the schedule. | One shared date reader. |
 | C19 | No "the second one" memory of the last list, except in media control. | New. |
 | C20 | "What can you do" exists; the self tools are off. No five-example help, no health card. | New. |
-| G11 | In the default mode (full trust) a recursive delete, an uninstall or a registry delete runs with no question unless the turn read outside content. | ITACHI's rule (always ask for what cannot be undone) replaces this default (decision D20). |
+| G11 | In the default mode (full trust) a recursive delete, an uninstall or a registry delete runs with no question unless the turn read outside content. | ITACHI's rule (always ask for what cannot be undone) replaces this default (decision D20, settled). |
 | K6 | The research check only marks a claim "(unverified)". Nothing is removed. | Removal pass, as planned. |
 | P8 | `procedures.py` is automatic learning, off. No "when I say X". | New. |
 | X2, X6 | Background tasks already have id, goal, priority, deadline, budgets and evidence, and the limits are enforced. Their progress is unchecked self-report. | Add trigger, check method and checked progress. |
@@ -692,7 +692,7 @@ items, 4 drawer tabs, 11 full pages, 22 settings sections, 15 overlays and dialo
 |---|---|
 | Centre | The Jarvis orb, the character switch effect, the state word and captions under the dial |
 | Crown (top centre) | Assistant name (from the rename setting, never a fixed word), clock with weekday and date |
-| Status rail on the frame (new place, always visible) | Every privacy flag, the awareness flag, the quiet pill with "End now", the meeting recording badge, an identity warning, safe-mode and memory-recovery notices |
+| Frame chips and notices | The two chips (microphone, place), the quiet pill with "End now", safe-mode and memory-recovery notices. By decision D13 the other privacy flags, the awareness flag, the meeting recording badge and the identity warning are shown in the Voice, Accounts and Awareness panels |
 | Left column | System panel (readings ring numbers, system tab, monitoring panel), Processor cores, Voice panel (waveform, voice diagnostics, identity chip) |
 | Right column | Today (to-do summary, reminders), Storage, Accounts (profile menu header), Awareness panel |
 | Reading panel, opened on demand | Chat, past chat, approval cards (never closed by the system), Steps (tasks and action trail), Research, clipboard offer, camera preview, meeting offer and result, drawings, health card |
@@ -797,7 +797,7 @@ permission wave (5) and the day wave (7) each end by removing their duplicates.
 |---|---|
 | 0 (new) | The repairs of 11.7. |
 | 1 | Add: the tone service of U2, the bundled fonts of U3, the Bangla label design. The sample picture shows one panel beside the Jarvis orb, in English and in Bangla. |
-| 3 | Add: the status rail, the modal layer, the fixed Stop, the orb's `setPlace` and position callback, both tours re-scripted. The old home stays behind the switch until every item of 11.4 has its place. |
+| 3 | Add: the frame chips and notices, the modal layer, the fixed Stop, the orb's `setPlace` and position callback, both tours re-scripted. The old home stays behind the switch until every item of 11.4 has its place. |
 | 5 | The table becomes the one decider: four classes, every tool mapped, the default mode changed by decision D20, the stopped state, the permanent stop key. |
 | 6 | The work is in the app's matcher, not the engine: from 11 command kinds to ITACHI's full list, five languages. |
 | 7 | Starts by choosing one task store (D19) and one attention gate. |
@@ -807,17 +807,17 @@ permission wave (5) and the day wave (7) each end by removing their duplicates.
 
 ### 11.9 Decisions added by the audit
 
-D2 is settled by the owner: the Jarvis orb is the centre.
+D2 is settled by the owner: the Jarvis orb is the centre. D13, D16 and D20 were settled the same day.
 
 | # | Decision | Recommended |
 |---|---|---|
-| D13 | Privacy flags: always visible on the frame, or inside panels that can be closed as in ITACHI. | Always visible. Jarvis's own rule is that no flag is hidden for looks. |
+| D13 | Privacy flags: always visible on the frame, or inside panels that can be closed as in ITACHI. | **Settled by the owner (24 December): as in ITACHI.** Two chips stay on the frame (microphone, place); the other states live in the Voice and Accounts panels. Jarvis's older rule that no flag is hidden is replaced by this. |
 | D14 | Stop, Hang up and hold-to-talk. | A fixed Stop on the dock and on the frame; the other two appear with the call or the microphone. |
 | D15 | Two panel systems (the Visual Hub and cockpit panels) or one. | One: cockpit panels use the Visual Hub's layout store. |
-| D16 | A spoken "yes" as approval, as in ITACHI. | Keep Jarvis's stricter rule; allow a spoken yes only for actions that can be undone, off by default. |
+| D16 | A spoken "yes" as approval, as in ITACHI. | **Settled by the owner (24 December): keep Jarvis's stricter rule.** No spoken yes; approval only by a real click or key, or a signed phone request. |
 | D17 | Smallest window. | Keep 1100 wide with a folded one-column cockpit. |
 | D18 | May the brain forget or replace a memory by itself. | Replace yes, with history kept; forget only when the owner asks. |
 | D19 | The one task store. | The memory database, with to-dos moved into it and backed up. |
-| D20 | Default permission mode. Today clean turns run everything, including deletes. | ITACHI's rule: always ask for what cannot be undone. |
+| D20 | Default permission mode. Today clean turns run everything, including deletes. | **Settled by the owner (24 December): permission is required.** What cannot be undone always asks first; full trust is no longer the default. |
 | D21 | Phone data in the cloud database is plain text. | Encrypt with a key agreed when the phone is paired. |
 | D22 | Features built but switched off (People, awareness, answer cards, document index, teach, workflows and others). | Stay off; each is hand-tested and switched on in the wave that gives it a cockpit place. |
