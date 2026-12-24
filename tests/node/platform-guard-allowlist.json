@@ -115,19 +115,11 @@
       "lines": 1,
       "reason": "Existing OS check from before the platform layer; moves behind the Platform API in migration step 4."
     },
-    "jarvis-voice/jarvis_voice/config.py": {
-      "lines": 3,
-      "reason": "Existing OS check from before the platform layer; moves behind the Platform API in migration step 4."
-    },
     "jarvis-voice/jarvis_voice/desktop.py": {
       "lines": 1,
       "reason": "Existing OS check from before the platform layer; moves behind the Platform API in migration step 4."
     },
     "jarvis-voice/jarvis_voice/documents.py": {
-      "lines": 1,
-      "reason": "Existing OS check from before the platform layer; moves behind the Platform API in migration step 4."
-    },
-    "jarvis-voice/jarvis_voice/floor.py": {
       "lines": 1,
       "reason": "Existing OS check from before the platform layer; moves behind the Platform API in migration step 4."
     },
@@ -141,10 +133,6 @@
     },
     "jarvis-voice/jarvis_voice/research_sources.py": {
       "lines": 1,
-      "reason": "Existing OS check from before the platform layer; moves behind the Platform API in migration step 4."
-    },
-    "jarvis-voice/jarvis_voice/safety.py": {
-      "lines": 2,
       "reason": "Existing OS check from before the platform layer; moves behind the Platform API in migration step 4."
     },
     "jarvis-voice/jarvis_voice/taint.py": {

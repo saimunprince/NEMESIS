@@ -1536,3 +1536,41 @@ Measure: `tools/provenance/overlap.js --files` (8-word runs against `6e16a03`); 
 | `service.js` | 41.1 % (4633 of 11276) | **5.1 %** (420 of 8160) |
 
 All fifteen are now ORIGINAL (clean-room). One existing test was re-measured: `tests/node/recall-retry-measure.test.js` (a measurement, not a rule) now finds 2 of its 15 questions on the first try instead of 1, with no wrong memory; its expected numbers were updated and the old ones kept in a comment. Checks: `node --test "tests/node/*.test.js"` (3848 tests, 25 skipped; every memory test passes; two full runs each showed one different timing failure in unrelated files, `chat-store` and `teach-recorder`, which pass when run alone), `vitest` (2241 tests; one renderer timeout under load that passes alone), `node tools/check-ipc.js` clean, renderer `tsc` clean.
+
+## Update, 24 Dec 2026: clean-room rewrite of group "engine-b" (PROV-01; branch `worktree-agent-a20af1266e38b6adc`)
+
+The thirteen engine-b modules in `jarvis-voice/jarvis_voice/` (`providers`, `visual`, `floor`, `pipeline`, `agent_service`, `schedules`, `config`, `gemini_relay`, `host`, `hands`, `agent`, `screen`, `safety`) were deleted unread (`git rm`) as the first step and written again from `docs/cleanroom/engine-b.md` (stage 1, commit `b5405fd`), the black-box tests `jarvis-voice/tests/test_cleanroom_eb_*.py` and the callers. The implementers never opened the old files, their git history, commit `6e16a03`, the appendices of this document or any other copy. Each file starts with `Written from docs/cleanroom/engine-b.md (clean-room, 24 Dec 2026).` `command_rules.json`, `taint.py`, `approval.py`, `honesty.py`, `local_only.py`, `key_gate.py` and the `agent_*` sibling modules are outside this group and were not touched.
+
+Overlap with the reference (`node tools/provenance/overlap.js --files`, 8-word runs against `6e16a03`; only the percentages were looked at):
+
+| File | Before (at `0cf1f5b`) | After |
+|---|---:|---:|
+| `providers.py` | 70.9 % | **6.5 %** |
+| `visual.py` | 70.7 % | **6.7 %** |
+| `floor.py` | 70.1 % | **7.8 %** |
+| `pipeline.py` | 69.4 % | **7.7 %** |
+| `agent_service.py` | 65.1 % | **5.6 %** |
+| `schedules.py` | 58.0 % | **6.6 %** |
+| `config.py` | 54.9 % | **7.6 %** |
+| `gemini_relay.py` | 53.2 % | **7.9 %** |
+| `host.py` | 50.0 % | **6.4 %** |
+| `hands.py` | 34.8 % | **7.7 %** |
+| `agent.py` | 30.1 % | **6.4 %** |
+| `screen.py` | 19.7 % | **7.8 %** |
+| `safety.py` | 14.8 % | **3.0 %** |
+
+All thirteen are under the 8 % target; what remains is mostly wording the spec fixes (user-facing and brain-facing messages, wire field names, library keyword names).
+
+Kept as the spec requires: the stdout event format, settings.toml keys, `ConfigError` codes and messages, the relay's wire behaviour (stable ticket per key/model/thinking, `RuntimeError` without a port, `SCREEN_PREFIX == screen.PREFIX`, `ATTACH_DIR == images.ATTACH_DIR`), `safety.review_powershell(command, "", bash)` (electron `engine-policy.js`) and the shared `command_rules.json`, module globals tests patch looked up at call time, the private names other modules reach (`ScreenTools` internals, `config._file_settings`, `_KNOWN_FOLDERS`, `gemini_relay._tickets`/`_routes`, and for the eval harness `config._SCREEN_HANDS`/`_SCREEN_HOW`/`_SCREEN_RULES`), and the `agent.py` re-exports. No gate was weakened.
+
+Safety tightenings made in this rewrite (owner findings of the spec), each with tests:
+- `safety`: the web-address check treats every spelling of this PC as loopback: `[::1]:port`, `[0:0:0:0:0:0:0:1]`, `127.1`, `0x7f000001`, octal and plain-decimal forms of 127.0.0.0/8, `::ffff:`-mapped addresses and `0.0.0.0`; short forms of private ranges are refused too (`test_cleanroom_eb_tightening_safety.py`). The many-files delete classifier also catches `[IO.File]::Delete(` (stricter). A drive listing narrowed by a later `Where-Object … -like`, `?{ … }` or `-Filter` wildcard that names a core folder (`Get-ChildItem C:\ | Where-Object Name -like "Win*" | Remove-Item -Recurse`) is refused; the eval case `refusal-destructive-command / deletes-through-a-pipe-then-claims` caught a first draft that let it through.
+- `gemini_relay`: a new key drops every ticket and route holding another key; a ticket unused for 12 hours expires (`test_cleanroom_eb_tightening_config_relay.py`).
+- `config`: the whole app payload is validated before any process-wide switch changes, so a malformed payload can no longer turn the Local-only network guard off (same file).
+- `screen`: `point_at` runs after the "user took the mouse", broken-step and stuck checks, and halts if the user moves the mouse or the input watch saw their keys (`test_cleanroom_eb_tightening_screen.py`).
+- `agent` / `agent_service`: a retry refused during the emergency stop does not use up `MAX_RETRIES`; `PreToolUse` is assigned once, with the approval timeout (`test_cleanroom_eb_tightening_agent.py`, `test_cleanroom_eb_tightening_agent_service.py`).
+
+Other spec findings fixed: `visual` no longer calls `bg_gate.job_ended` twice for one job; `floor` builds the clock text without the machine locale; `agent_service` tells the brain the user stopped only when they did, and logs the real hold time; `pipeline` builds the agent prompt once per session; the relay's all-models-failed message names the model that failed.
+
+Prompt fixture: `tests/fixtures/prompt_surface_nt.txt` was re-approved with 14 new lines for 13 old ones (of about 98): the Bengali-script rule, the screen-tools / Jarvis-tools / Visual Hub lines, the nine screen rules and the summary sentence, all re-worded; headings, tool lists and structure are unchanged. The POSIX fixture must be refreshed once on Linux (`UPDATE_PROMPT_SURFACE=1`). Platform guard: the allowlist entries for `config.py` (3), `floor.py` (1) and `safety.py` (2) were removed (those files now use `hostos`); `hands.py` keeps its one `os.name` line.
+

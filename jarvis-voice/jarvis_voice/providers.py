@@ -1,118 +1,229 @@
-"""Provider se poochhna: ye chabi chalti hai? aur is par kaun se models hain?
+"""Written from docs/cleanroom/engine-b.md (clean-room, 24 Dec 2026).
 
-App ki Settings ka "Check" button aur model ki list yahin se aati hai. Har
-provider ki apni sarkari library se (anthropic, google-genai, openai), wohi jo
-pipeline khud istemal karti hai — is liye jo yahan chale wohi baat-cheet mein
-chalta hai.
+The Settings "Check" button: is this key good, and which chat models sit behind it.
 
-Ye sawal muft hain: models ki list maangna kisi provider par bill nahi banata
-aur awaaz ke requests ki hadd mein nahi ginta.
+Every cloud provider is asked through its own official library (anthropic, google-genai, openai),
+so a key that passes here behaves the same way in the conversation. Asking for a model list is free
+everywhere and is not counted against the voice request limits.
 
-`anthropic` aur `openai` ki libraries sirf us provider ke "Check" par import
-hoti hain, engine ke boot par nahi: dono mil kar ~1,500 modules hain (naapa,
-20 Oct 2026 — boot ka ~5 s), aur ye sawal kabhi kabhar Settings se hi aata hai.
-Google ki library sunne / bolne ke liye waise bhi load hoti hai.
+The anthropic and openai libraries are heavy (well over a thousand modules, seconds of start-up),
+so they are imported inside their own check only. google-genai is imported here, once, because the
+tests replace `providers.genai.Client`.
+
+Answer shapes:
+  good  {"ok": True, "models": [{"id", "label", "note"}, ...]}   (Gemini adds ears / voice / images)
+  bad   {"ok": False, "code": "...", "message": "..."}
 """
 
 from __future__ import annotations
 
 import re
-from typing import Any
+from typing import Any, Callable
 
+import httpx
 from google import genai
-from google.genai import errors as genai_errors
-from google.genai import types as genai_types
+from google.genai import errors as google_errors, types as google_types
 
-from jarvis_voice import model_catalog, sight
-from jarvis_voice.config import _MODEL_ID, ConfigError, Ears, Voice, ollama_url, openrouter_claude
-from jarvis_voice.tts_gemini import classify_google_error
+from jarvis_voice import tts_gemini
+from jarvis_voice import sight
+from jarvis_voice import model_catalog
+from jarvis_voice import local_only
+from jarvis_voice import config
 
-TIMEOUT_SECS = 15.0
-GROQ_BASE_URL = "https://api.groq.com/openai/v1"
+Answer = dict[str, Any]  # {"ok": ...} as described above
+
+# Where the two OpenAI-shaped services answer.
 OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
+GROQ_BASE_URL = "https://api.groq.com/openai/v1"
 
-# List ke upar aane wale models, aur un ke saath ek lafz ki wazahat.
-_NOTES: dict[str, dict[str, str]] = {
-    "anthropic": {
-        "claude-haiku-5-5": "Fastest",
-        "claude-sonnet-5-5": "Balanced",
-        "claude-opus-5-5": "Smartest",
-    },
-    # 7 Nov 2026: Gemini ab PC ka kaam bhi karta hai (gemini_relay.py). Muft key par Flash-Lite
-    # ki din ki hadd ~500 requests, 3.8 Flash ki ~20 (Google publish nahi karta, 429 se naapi).
-    "gemini": {
-        "gemini-3.5-flash-lite": "Recommended for free keys",
-        "gemini-3.8-flash": "Smarter, low free limit",
-    },
-    "groq": {
-        "openai/gpt-oss-120b": "Recommended",
-        "llama-3.3-70b-versatile": "Fast",
-    },
-    # OpenRouter par sirf Claude (OpenRouter ke naam, 14 Oct 2026 ki list se).
-    "openrouter": {
-        "anthropic/claude-haiku-5.5": "Recommended",
-        "anthropic/claude-sonnet-5.5": "Balanced",
-        "anthropic/claude-opus-5.5": "Smartest",
-    },
-}
+TIMEOUT_SECS = 15.0  # seconds, for every request in this module; nothing is retried
 
-# Gemini ke baat-cheet wale models: "gemini-3.8-flash", "gemini-3.5-flash-lite",
-# "gemini-3.1-pro-preview", "gemini-flash-latest". Is key par awaaz, tasveer,
-# live aur doosre kaamon ke darjanon models bhi aate hain — wo dimagh nahi hain.
-_GEMINI_BRAIN = re.compile(r"gemini-(\d+(\.\d+)?-)?(flash|pro)(-lite)?(-latest|-preview(-[\d-]+)?)?")
-# Groq par wo cheezein jo chat model nahi (sunna, bolna, pehra, agent systems).
-_GROQ_NOT_A_BRAIN = ("whisper", "tts", "guard", "playai", "orpheus", "compound", "embed", "safeguard")
+_MESSAGE_LIMIT = 240
+_ANTHROPIC_PAGE = 100
 
+# The models Settings shows first, in this order, each with its short note. Anything else a key
+# offers follows with an empty note. brain_ladder also reads this table (its "Jarvis's own list").
+_FEATURED: tuple[tuple[str, str, str], ...] = (
+    # (note, provider, model id)
+    ("Fastest", "anthropic", "claude-haiku-5-5"),
+    ("Balanced", "anthropic", "claude-sonnet-5-5"),
+    ("Smartest", "anthropic", "claude-opus-5-5"),
+    ("Recommended for free keys", "gemini", "gemini-3.5-flash-lite"),
+    ("Smarter, low free limit", "gemini", "gemini-3.8-flash"),
+    ("Recommended", "groq", "openai/gpt-oss-120b"),
+    ("Fast", "groq", "llama-3.3-70b-versatile"),
+    ("Recommended", "openrouter", "anthropic/claude-haiku-5.5"),
+    ("Balanced", "openrouter", "anthropic/claude-sonnet-5.5"),
+    ("Smartest", "openrouter", "anthropic/claude-opus-5.5"),
+)
+_NOTES: dict[str, dict[str, str]] = {}
+for _note, _provider, _id in _FEATURED:
+    _NOTES.setdefault(_provider, {})[_id] = _note
+del _note, _provider, _id
 
-def _ordered(provider: str, models: list[dict[str, str]]) -> list[dict[str, str]]:
-    notes = _NOTES[provider]
-    for model in models:
-        model["note"] = notes.get(model["id"], "")
-    featured = [m for wanted in notes for m in models if m["id"] == wanted]
-    rest = [m for m in models if m["id"] not in notes]
-    return featured + rest
+# A Gemini chat brain: gemini-[version-]flash|pro[-lite][-latest|-preview[-date]].
+_GEMINI_BRAIN = re.compile(r"gemini-(?:[0-9]+(?:\.[0-9]+)?-)?(?:flash|pro)(?:-lite)?(?:-latest|-preview(?:-[0-9-]+)?)?")
+
+# Groq lists speech, guard, embedding and agent systems next to its chat models.
+_GROQ_NOT_CHAT = ("embed", "guard", "safeguard", "tts", "whisper", "orpheus", "playai", "compound")
 
 
-def _refused(provider: str, suffix: str, error: BaseException) -> dict[str, Any]:
-    return {"ok": False, "code": "network" if suffix == "network" else f"{provider}_{suffix}", "message": " ".join(str(error).split())[:240]}
+# ── Small shared pieces ─────────────────────────────────────────────────────────
 
 
-async def _anthropic_models(key: str) -> dict[str, Any]:
+def _refusal(code: str, message: Any = "") -> Answer:
+    return {"ok": False, "code": code, "message": str(message)}
+
+
+def _said(error: BaseException) -> str:
+    """The library's own words, on one line and not too long. Keys never appear in them."""
+    return " ".join(str(error).split())[:_MESSAGE_LIMIT]
+
+
+def _model(model_id: str, label: str = "") -> Answer:
+    return {"id": model_id, "label": label or model_id, "note": ""}
+
+
+def _featured_first(provider: str, models: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Give every model its note, and move the featured ones to the front in the table's order."""
+    notes = _NOTES.get(provider, {})
+    rank = {model_id: place for place, model_id in enumerate(notes)}
+    for entry in models:
+        entry["note"] = notes.get(entry["id"], "")
+    front = sorted((m for m in models if m["id"] in rank), key=lambda m: rank[m["id"]])
+    back = [m for m in models if m["id"] not in rank]
+    return front + back
+
+
+def _sdk_error_code(provider: str, error: BaseException, sdk: Any) -> str:
+    """Map an anthropic / openai exception to our code. Both libraries name their classes alike."""
+    if isinstance(error, (sdk.AuthenticationError, sdk.PermissionDeniedError)):
+        return f"{provider}_key_invalid"
+    if isinstance(error, sdk.RateLimitError):
+        return f"{provider}_rate_limit"
+    if isinstance(error, sdk.APIConnectionError):
+        return "network"
+    if provider == "openrouter" and getattr(error, "status_code", None) == 402:
+        return "openrouter_no_credit"
+    return f"{provider}_failed"
+
+
+async def _with_sdk(provider: str, sdk: Any, client: Any, fetch: Callable[[Any], Any]) -> Answer:
+    """Run `fetch(client)`; turn the library's errors into codes; always close the client."""
+    try:
+        return await fetch(client)
+    except sdk.APIError as error:
+        return _refusal(_sdk_error_code(provider, error, sdk), _said(error))
+    finally:
+        try:
+            await client.close()
+        except Exception:  # noqa: BLE001 - a client that will not close changes nothing
+            pass
+
+
+# ── Anthropic ───────────────────────────────────────────────────────────────────
+
+
+async def _anthropic_models(key: str) -> Answer:
     import anthropic
 
-    client = anthropic.AsyncAnthropic(api_key=key, max_retries=0, timeout=TIMEOUT_SECS)
-    try:
-        page = await client.models.list(limit=100)
-        models = [{"id": model.id, "label": model.display_name or model.id} for model in page.data]
-    except (anthropic.AuthenticationError, anthropic.PermissionDeniedError) as error:
-        return _refused("anthropic", "key_invalid", error)
-    except anthropic.RateLimitError as error:
-        return _refused("anthropic", "rate_limit", error)
-    except anthropic.APIConnectionError as error:
-        return _refused("anthropic", "network", error)
-    except anthropic.APIStatusError as error:
-        return _refused("anthropic", "failed", error)
-    finally:
-        await client.close()
-    return {"ok": True, "models": _ordered("anthropic", models)}
+    client = anthropic.AsyncAnthropic(timeout=TIMEOUT_SECS, max_retries=0, api_key=key)
+
+    async def fetch(sdk_client: Any) -> Answer:
+        found = []
+        async for item in sdk_client.models.list(limit=_ANTHROPIC_PAGE):
+            found.append(_model(item.id, getattr(item, "display_name", "") or ""))
+        return {"ok": True, "models": _featured_first("anthropic", found)}
+
+    return await _with_sdk("anthropic", anthropic, client, fetch)
 
 
-async def _gemini_models(key: str) -> dict[str, Any]:
-    # v1beta: google-genai 3 defaults to v1, which leaves the preview models out of the list.
-    client = genai.Client(api_key=key, http_options=genai_types.HttpOptions(timeout=int(TIMEOUT_SECS * 1000), api_version="v1beta"))
-    names: dict[str, list[str]] = {}
+# ── Groq and OpenRouter (OpenAI-shaped) ─────────────────────────────────────────
+
+
+def _openai_client(key: str, base_url: str) -> tuple[Any, Any]:
+    import openai
+
+    return openai, openai.AsyncOpenAI(base_url=base_url, timeout=TIMEOUT_SECS, max_retries=0, api_key=key)
+
+
+async def _groq_models(key: str) -> Answer:
+    sdk, client = _openai_client(key, GROQ_BASE_URL)
+
+    async def fetch(sdk_client: Any) -> Answer:
+        ids = [item.id async for item in sdk_client.models.list()]
+        chat = [i for i in sorted(ids) if not any(word in i.lower() for word in _GROQ_NOT_CHAT)]
+        return {"ok": True, "models": _featured_first("groq", [_model(i) for i in chat])}
+
+    return await _with_sdk("groq", sdk, client, fetch)
+
+
+def _extra(item: Any) -> dict[str, Any]:
+    """Fields OpenRouter adds that the openai model type does not declare."""
+    extra = getattr(item, "model_extra", None)
+    return extra if isinstance(extra, dict) else {}
+
+
+def _writes_text(extra: dict[str, Any]) -> bool:
+    shape = extra.get("architecture")
+    outputs = shape.get("output_modalities", ["text"]) if isinstance(shape, dict) else ["text"]
+    return isinstance(outputs, list) and "text" in outputs
+
+
+async def _openrouter_models(key: str) -> Answer:
+    sdk, client = _openai_client(key, OPENROUTER_BASE_URL)
+
+    async def fetch(sdk_client: Any) -> Answer:
+        # The key check is free and stops a bad key before the (long) model list is fetched.
+        await sdk_client.get("/key", cast_to=object)
+        kept = []
+        async for item in sdk_client.models.list():
+            model_id = str(item.id)
+            extra = _extra(item)
+            if not config.openrouter_claude(model_id) or model_id.endswith(":batch") or not _writes_text(extra):
+                continue
+            label = str(extra.get("name") or model_id)
+            if label.startswith("Anthropic: "):
+                label = label[len("Anthropic: "):]
+            kept.append(_model(model_id, label))
+        kept.sort(key=lambda m: m["label"].lower())
+        return {"ok": True, "models": _featured_first("openrouter", kept)}
+
+    return await _with_sdk("openrouter", sdk, client, fetch)
+
+
+# ── Gemini ──────────────────────────────────────────────────────────────────────
+
+
+def _google_code(error: BaseException) -> str:
+    kind = tts_gemini.classify_google_error(error)
+    if kind == "daily":
+        return "gemini_daily_quota"
+    if kind == "rate":
+        return "gemini_rate_limit"
+    return "gemini_key_invalid" if kind == "auth" else "gemini_failed"
+
+
+async def _gemini_models(key: str) -> Answer:
+    # Preview models live on v1beta only.
+    client = genai.Client(
+        api_key=key,
+        http_options=google_types.HttpOptions(timeout=int(TIMEOUT_SECS * 1000), api_version="v1beta"),
+    )
+    actions: dict[str, list[str]] = {}
     labels: dict[str, str] = {}
     try:
-        async for model in await client.aio.models.list():
-            name = (model.name or "").removeprefix("models/")
-            if name:
-                names[name] = list(model.supported_actions or [])
-                labels[name] = (model.display_name or "").strip() or name
-    except genai_errors.APIError as error:
-        kind = classify_google_error(error)
-        return _refused("gemini", {"auth": "key_invalid", "rate": "rate_limit", "daily": "daily_quota"}.get(kind, "failed"), error)
-    except Exception as error:  # noqa: BLE001 — network ki ghalti library ke apne naam se nahi aati
-        return _refused("gemini", "network", error)
+        listing = await client.aio.models.list()
+        async for item in listing:
+            name = str(getattr(item, "name", "") or "").removeprefix("models/")
+            if not name:
+                continue
+            actions[name] = list(getattr(item, "supported_actions", None) or [])
+            labels[name] = str(getattr(item, "display_name", "") or "").strip()
+    except google_errors.APIError as error:
+        return _refusal(_google_code(error), _said(error))
+    except Exception as error:  # noqa: BLE001 - no connection, or the list broke off half way
+        return _refusal("network", _said(error))
     finally:
         try:
             await client.aio.aclose()
@@ -120,140 +231,97 @@ async def _gemini_models(key: str) -> dict[str, Any]:
             pass
 
     brains = [
-        {"id": name, "label": labels[name]}
-        for name, actions in sorted(names.items(), reverse=True)
-        if _GEMINI_BRAIN.fullmatch(name) and "generateContent" in actions
+        _model(name, labels[name])
+        for name in sorted(actions, reverse=True)
+        if _GEMINI_BRAIN.fullmatch(name) and "generateContent" in actions[name]
     ]
-    return {
-        "ok": True,
-        "models": _ordered("gemini", brains),
-        # Sunna aur bolna isi key par hain: ye models na hon to baat-cheet nahi chalegi.
-        "ears": Ears().model in names,
-        "voice": Voice().model in names,
-        # Picture models (images.py, B6): the catalogue's, marked offered on this key, + other image models on it.
-        "images": model_catalog.image_choices(names),
-    }
+    hears = config.Ears().model in actions
+    speaks = config.Voice().model in actions
+    answer: dict[str, Any] = {"ok": True, "models": _featured_first("gemini", brains)}
+    answer.update(ears=hears, voice=speaks, images=model_catalog.image_choices(actions))
+    return answer
 
 
-async def _groq_models(key: str) -> dict[str, Any]:
-    import openai
+# ── Ollama (a local server) ─────────────────────────────────────────────────────
 
-    client = openai.AsyncOpenAI(api_key=key, base_url=GROQ_BASE_URL, max_retries=0, timeout=TIMEOUT_SECS)
+
+def _ollama_entry(base: str, item: Any) -> dict[str, Any] | None:
+    """One /api/tags item as a model row, or None when it cannot serve as a brain."""
+    if not isinstance(item, dict):
+        return None
+    name = next((str(item[field]) for field in ("model", "name") if item.get(field)), "")
+    if not (name and config._MODEL_ID.fullmatch(name)):
+        return None
+    abilities = item.get("capabilities")
+    sight.learn(base, name, abilities)
+    # An old server reports no capabilities at all; then everything is listed.
+    if isinstance(abilities, list):
+        if "embedding" in abilities:
+            return None  # makes vectors, cannot talk
+        if "tools" not in abilities:
+            return None  # cannot use Jarvis's tools
+    details = item.get("details")
+    size = details.get("parameter_size") if isinstance(details, dict) else None
+    entry = _model(name)
+    entry["note"] = f"{size} local" if size else "Local"
+    return entry
+
+
+async def _ollama_models(url: str) -> Answer:
     try:
-        page = await client.models.list()
-        models = [
-            {"id": model.id, "label": model.id}
-            for model in sorted(page.data, key=lambda item: item.id)
-            if not any(tag in model.id.lower() for tag in _GROQ_NOT_A_BRAIN)
-        ]
-    except (openai.AuthenticationError, openai.PermissionDeniedError) as error:
-        return _refused("groq", "key_invalid", error)
-    except openai.RateLimitError as error:
-        return _refused("groq", "rate_limit", error)
-    except openai.APIConnectionError as error:
-        return _refused("groq", "network", error)
-    except openai.APIStatusError as error:
-        return _refused("groq", "failed", error)
-    finally:
-        await client.close()
-    return {"ok": True, "models": _ordered("groq", models)}
-
-
-async def _openrouter_models(key: str) -> dict[str, Any]:
-    """OpenRouter: pehle key ki jaanch (`/key` — muft), phir us par Claude ke models.
-
-    Sirf Claude (14 Oct 2026): OpenRouter par Beta wohi Claude SDK chalata
-    hai, aur wo sirf Claude ke saath pakka chalta hai. List ke "~…-latest" naam
-    alias hain aur ":batch" baad mein chalne wale — dono baat-cheet ke kaam ke nahi.
-    """
-    import openai
-
-    client = openai.AsyncOpenAI(api_key=key, base_url=OPENROUTER_BASE_URL, max_retries=0, timeout=TIMEOUT_SECS)
-    try:
-        await client.get("/key", cast_to=object)
-        page = await client.models.list()
-        models = []
-        for model in page.data:
-            extra = model.model_extra or {}
-            modality = (extra.get("architecture") or {}).get("output_modalities") or ["text"]
-            if not openrouter_claude(model.id) or model.id.endswith(":batch") or "text" not in modality:
-                continue
-            # "Anthropic: Claude Haiku 5.5" -> "Claude Haiku 5.5" (list mein sab Claude hi hain).
-            models.append({"id": model.id, "label": str(extra.get("name") or model.id).removeprefix("Anthropic: ")})
-        models.sort(key=lambda item: item["label"].lower())
-    except (openai.AuthenticationError, openai.PermissionDeniedError) as error:
-        return _refused("openrouter", "key_invalid", error)
-    except openai.RateLimitError as error:
-        return _refused("openrouter", "rate_limit", error)
-    except openai.APIConnectionError as error:
-        return _refused("openrouter", "network", error)
-    except openai.APIStatusError as error:
-        return _refused("openrouter", "no_credit" if error.status_code == 402 else "failed", error)
-    finally:
-        await client.close()
-    return {"ok": True, "models": _ordered("openrouter", models)}
-
-
-async def _ollama_models(url: str) -> dict[str, Any]:
-    """The owner's Ollama server: `GET /api/tags` (free, local). Only models that can use
-    tools are listed (the agent needs them); a server too old to report capabilities
-    lists everything. Embedding-only models never are."""
-    import httpx
-
-    try:
-        base = ollama_url(url)
-    except ConfigError as error:
-        return {"ok": False, "code": error.code, "message": str(error)}
+        base = config.ollama_url(url)
+    except config.ConfigError as error:
+        return _refusal(error.code, error)
     if not base:
-        return {"ok": False, "code": "ollama_url_missing", "message": ""}
+        return _refusal("ollama_url_missing")
     try:
-        async with httpx.AsyncClient(timeout=TIMEOUT_SECS, trust_env=False) as client:
-            response = await client.get(f"{base}/api/tags")
+        # trust_env=False: a system proxy must not see (or break) a request to a local server.
+        session = httpx.AsyncClient(trust_env=False, timeout=TIMEOUT_SECS)
+        try:
+            reply = await session.get(f"{base}/api/tags")
+        finally:
+            await session.aclose()
     except httpx.HTTPError as error:
-        return _refused("ollama", "network", error)
-    if response.status_code != 200:
-        return {"ok": False, "code": "ollama_failed", "message": f"HTTP {response.status_code}"}
+        return _refusal("network", _said(error))
+    if reply.status_code != 200:
+        return _refusal("ollama_failed", f"HTTP {reply.status_code}")
     try:
-        data = response.json()
+        body = reply.json()
     except ValueError as error:
-        return _refused("ollama", "failed", error)
-    listed = data.get("models") if isinstance(data, dict) else None
-    if listed is not None and not isinstance(listed, list):
-        return {"ok": False, "code": "ollama_failed", "message": "unexpected reply from /api/tags"}
-    models = []
-    for item in listed or []:
-        name = str((item or {}).get("model") or (item or {}).get("name") or "") if isinstance(item, dict) else ""
-        if not name or not _MODEL_ID.fullmatch(name):
-            continue
-        capabilities = item.get("capabilities")
-        sight.learn(base, name, capabilities)  # F9: whether it can see pictures, when the server lists that here
-        if isinstance(capabilities, list) and ("tools" not in capabilities or "embedding" in capabilities):
-            continue
-        details = item.get("details") if isinstance(item.get("details"), dict) else {}
-        size = str(details.get("parameter_size") or "")
-        models.append({"id": name, "label": name, "note": f"{size} local" if size else "Local"})
-    models.sort(key=lambda model: model["id"])
-    return {"ok": True, "models": models}
+        return _refusal("ollama_failed", _said(error))
+    items = body.get("models") if isinstance(body, dict) else None
+    if items is None:
+        items = []
+    if not isinstance(items, list):
+        return _refusal("ollama_failed", "unexpected reply from /api/tags")
+    rows = [row for row in (_ollama_entry(base, item) for item in items) if row is not None]
+    rows.sort(key=lambda row: row["id"])
+    return {"ok": True, "models": rows}
 
 
-async def list_models(provider: str, key: str, url: str = "") -> dict[str, Any]:
-    """{ok: True, models: [{id, label, note}]} ya {ok: False, code, message}.
+# ── The front door ──────────────────────────────────────────────────────────────
 
-    Ollama takes no key: `url` is its server (the key field also works, for an older app).
-    Local-only mode (local_only.py): cloud providers are not contacted, nor an Ollama outside the network."""
-    from jarvis_voice import local_only
+_CLOUD: dict[str, Callable[[str], Any]] = {
+    "anthropic": lambda key: _anthropic_models(key),
+    "gemini": lambda key: _gemini_models(key),
+    "groq": lambda key: _groq_models(key),
+    "openrouter": lambda key: _openrouter_models(key),
+}
 
-    refused = local_only.models_refusal(provider, url or (key if provider == "ollama" else ""))
-    if refused is not None:
-        return refused
+
+async def list_models(provider: str, key: str, url: str = "") -> Answer:
+    """Check `key` with `provider` and list its chat models (for Ollama: the server at `url`)."""
+    where = url if url else (key if provider == "ollama" else "")
+    blocked = local_only.models_refusal(provider, where)
+    if blocked is not None:
+        return blocked
     if provider == "ollama":
+        # An older app put the server address in the key field.
         return await _ollama_models(url or key)
     if not key:
-        return {"ok": False, "code": f"{provider}_key_missing", "message": ""}
-    fetch = {"anthropic": _anthropic_models, "gemini": _gemini_models, "groq": _groq_models, "openrouter": _openrouter_models}.get(provider)
-    if fetch is None:
-        return {"ok": False, "code": "bad_provider", "message": provider}
-    result = await fetch(key)
-    # Every good list also refreshes the model catalogue (model_catalog.py, 6 h cache).
+        return _refusal(f"{provider}_key_missing")
+    if provider not in _CLOUD:
+        return _refusal("bad_provider", provider)
+    result = await _CLOUD[provider](key)
     model_catalog.remember(provider, result)
     return result

@@ -1,2698 +1,2637 @@
-"""Hifazat ka pehra: Jarvis jo kaam PC par khud karta hai, us se pehle ek nazar.
+"""Written from docs/cleanroom/engine-b.md (clean-room, 24 Dec 2026).
 
-Beta ka dimagh (agent.py) PowerShell chalata hai aur files likhta hai. Har tool
-call chalne se PEHLE yahan se guzarti hai aur teen mein se ek faisla hota hai:
+The final check in front of every tool call the brain makes on this PC.
 
-    allow     chalao — delete, install, shutdown, settings, bhejna, sab. Hukm
-              saaf ho to dimagh foran karta hai, koi "pehle poochho" nahi
-              (3 Nov 2026, user ka faisla: Claude jaisa — sirf baat ghair-wazeh
-              ho to dimagh khud poochhta hai; ye prompt ka kaam hai, pehre ka nahi).
-    redo      abhi nahi, user ko beech mein laye baghair: model ko sahi shakl
-              batao (yaadash ka mitana jo Claude Code ka apna pehra rok deta)
-    deny      kabhi nahi, user haan bhi kahe — chhoti fehrist: disk format /
-              boot, backups mitana, poora C: / Windows / Program Files / user ka
-              folder mitana, passwords / keys / .env parhna, Windows ki files
-              likhna, aur internet se utha kar (ya chhupa kar) code chalana.
-              Ye ghalat sune lafz aur web page / file ke andar chhupe hukm
-              (prompt injection) ke khilaf aakhri deewar hai.
+`review_tool` answers each call with a Verdict:
+  allow  - run it; clear orders run without a question (asking when unsure is the prompt's job)
+  redo   - not in this shape; the reason tells the model the shape that will pass
+  deny   - never, whatever the user says (disks, backups, core folders, saved secrets, protected
+           places, downloaded or hidden code, Claude Code's settings, Jarvis's data, face prints,
+           the engine's own control routes)
 
-Faisle ke saath jane wala `reason` angrezi mein hai: wo model ko jata hai, jo
-usay user ki zubaan mein bolta hai.
+Besides verdicts it offers classifiers the gate uses to decide when to ASK (irreversible acts,
+power, destructive Git, sending data away, long jobs, locked skills).
 
-Hardening (2 Dec 2026, docs/SECURITY_REVIEW_ENGINE.md E-01/02/04/08/09/13/14):
-every shell command is first normalized (`_views`): case-folded, PowerShell
-backtick escapes removed, quoted-literal concatenation and `[char]N` collapsed,
-`%VAR%` / `$env:VAR` / `$($env:VAR)` / `$HOME` / `~` / GetFolderPath expanded,
-simple `$x = '...'` assignments substituted, `\\\\?\\` and `\\\\localhost\\c$`
-mapped to drive paths, `Join-Path` joined and 8.3 short names expanded. The
-rules match the original AND the normalized text. This stays best-effort: a
-deny list cannot parse every shell; it is the last wall, not the only one.
+This is text analysis, not a shell parser. A command is read several ways (lower case,
+de-obfuscated and expanded, without quotes) and every rule runs on every reading. Extra
+readings only ever add refusals. Reasons are English; the model words them for the user.
 """
 
 from __future__ import annotations
 
-import fnmatch
-import functools
+import ipaddress
+import json
 import ntpath
 import os
 import re
 import sys
-from collections.abc import Mapping
+import unicodedata
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Iterable
 
-IS_WINDOWS = os.name == "nt"
-IS_LINUX = sys.platform.startswith("linux")
+from jarvis_voice import hostos
+
+IS_WINDOWS = hostos.on_windows()
+IS_LINUX = hostos.on_linux()
+_IS_MAC = hostos.on_mac()
+
+ENGINE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 SHELL_TOOLS = frozenset({"PowerShell", "Bash"})
 WRITE_TOOLS = frozenset({"Write", "Edit", "MultiEdit", "NotebookEdit"})
 READ_TOOLS = frozenset({"Read", "Glob", "Grep"})
+SCREEN_PREFIX = "mcp__computer__"
+SCREEN_TYPE_TOOL = SCREEN_PREFIX + "type"
+SCREEN_KEY_TOOL = SCREEN_PREFIX + "key"
+SCREEN_TEXT_TOOLS = frozenset({SCREEN_TYPE_TOOL, SCREEN_KEY_TOOL})
+
+LONG_SLEEP_SECS = 5
+MANY_FILES = 5
+GIT_CONFIG_MAX_BYTES = 1024 * 1024
+_ANSI_C_MAX_READINGS = 8
+_GIT_WALK_LEVELS = 40
+_CONCAT_ROUNDS = 64
+_EXPAND_ROUNDS = 4
 
 
 @dataclass(frozen=True)
 class Verdict:
-    action: str  # allow | redo | deny
+    action: str
     reason: str = ""
 
 
 ALLOW = Verdict("allow")
 
 
-def _deny(why: str) -> Verdict:
-    return Verdict("deny", why)
+def _deny(reason: str) -> Verdict:
+    return Verdict("deny", reason)
 
 
-# Tasveer wali yaadein (yaadash ka `photo-memory\`): tasveer SIRF app likhti hai
-# (remember_photo). Model Read se dekh sakta hai, Write / Edit se kabhi nahi — matn
-# likhne se tasveer toot jati.
-IMAGE_FILE = re.compile(r"\.(jpe?g|png|webp|gif|bmp|heic)$", re.I)
-MEMORY_PICTURE_WHY = (
-    "pictures in memory are saved only by Jarvis itself (remember_photo); look at one with Read, "
-    "and write its story in the photo's .md note"
-)
-# Chehre ke numbers (visual-memory/faces.js) — %APPDATA%\Jarvis\Faces.
-FACE_PRINTS_WHY = "that folder holds their face prints, which stay on this PC and are never read into a conversation"
-_FACE_PRINTS = re.compile(r"\\jarvis ai\\faces(\\|$)", re.I)
+# ── Reasons (exact text: the app, prompts and tests match these) ──────────────
 
 SECRET_WHY = "that file holds passwords, keys or other secrets"
 SECRET_SHELL_WHY = "it reads saved passwords, cookies, keys or other secrets"
-CORE_FOLDER_WHY = (
-    "it would delete an entire core folder of this PC (a drive, Windows, Program Files, the whole user folder "
-    "or Jarvis itself)"
-) if IS_WINDOWS else (
-    "it would delete or take over an entire core folder of this PC (the whole disk, a system folder, "
-    "the whole user folder or Jarvis itself)"
-)
-PROTECTED_WRITE_WHY = (
-    "that place belongs to Windows, an installed program, Jarvis itself, or runs code at sign-in "
-    "(Startup folder, PowerShell profile)"
-) if IS_WINDOWS else (
-    "that place belongs to the system, an installed program, Jarvis itself, or runs code at sign-in "
-    "(autostart folder, shell profile)"
-)
+if IS_WINDOWS:
+    CORE_FOLDER_WHY = (
+        "it would delete an entire core folder of this PC "
+        "(a drive, Windows, Program Files, the whole user folder or Jarvis itself)"
+    )
+    PROTECTED_WRITE_WHY = (
+        "that place belongs to Windows, an installed program, Jarvis itself, "
+        "or runs code at sign-in (Startup folder, PowerShell profile)"
+    )
+else:
+    CORE_FOLDER_WHY = (
+        "it would delete or take over an entire core folder of this PC "
+        "(the whole disk, a system folder, the whole user folder or Jarvis itself)"
+    )
+    PROTECTED_WRITE_WHY = (
+        "that place belongs to the system, an installed program, Jarvis itself, "
+        "or runs code at sign-in (autostart folder, shell profile)"
+    )
 CLAUDE_CONFIG_WHY = (
     "that is Claude Code's own settings folder (.claude: settings, hooks, skills, scheduled tasks); "
     "changing it could make code or prompts run later without anyone asking"
 )
-
-
-# ── Where Jarvis itself lives (never rewritten or deleted by its own brain) ──
-
-ENGINE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-
-
-def _engine_dirs() -> list[str]:
-    """The engine source, its Python runtime and, in a packaged app, the whole app folder."""
-    dirs = [ENGINE_DIR, sys.prefix, sys.base_prefix]
-    parent = os.path.dirname(ENGINE_DIR)
-    if os.path.basename(parent).lower() == "resources":
-        dirs.append(os.path.dirname(parent))  # …\Programs\Jarvis\resources\jarvis-voice → …\Programs\Jarvis
-    else:  # source checkout: the sibling runtimes the app starts
-        dirs += [os.path.join(parent, name) for name in ("jarvis-computer", "voice-runtime", "computer-runtime", "electron")]
-    out = []
-    roots = _roots()
-    for item in dirs:
-        if not item:
-            continue
-        norm = _folder(item)
-        # Never protect a drive root or a whole user folder by accident (odd venv layouts).
-        if len(norm) > 3 and norm not in roots:
-            out.append(norm)
-    return out
-
-
-# ── PowerShell ───────────────────────────────────────────────────────────────
-
-# Hukm jumle ke shuru mein hota hai, ya pipe / semicolon / bracket ke baad.
-# Is ke baghair "model" ke andar ka "del" bhi pakra jata.
-_AT_COMMAND = (
-    r"(?:^|[;|&({\n]\s*"
-    # (`(?:["']\s*)?`, not `["']?\s*`: two whitespace runs side by side made a long run of spaces after
-    # "powershell" cost seconds, quadratic; freefall's backtracking inputs found it, FREEFALL_AUDIT F4.)
-    r"|\b(?:cmd(?:\.exe)?\s*/[ck]|powershell(?:\.exe)?|pwsh(?:\.exe)?|bash(?:\.exe)?|sh|zsh|wsl(?:\.exe)?)\s+(?:-\w+\s+)*(?:[\"']\s*)?"
-    r"|\bxargs\s+(?:-\S+\s+)*|-exec\s+"
-    # POSIX wrappers that run the next word as the command: sudo rm, nohup rm, env X=1 rm …
-    r"|\b(?:sudo|doas|pkexec|nohup|time|nice|ionice|exec|command|builtin|stdbuf|setsid)\s+(?:-{1,2}[\w-]+(?:[= ]\S+)?\s+)*"
-    r"|\benv\s+(?:-\S+\s+|\w+=\S*\s+)*)"
+FACE_PRINTS_WHY = "that folder holds their face prints, which stay on this PC and are never read into a conversation"
+MEMORY_PICTURE_WHY = (
+    "pictures in memory are saved only by Jarvis itself (remember_photo); "
+    "look at one with Read, and write its story in the photo's .md note"
 )
-
-_DELETE = re.compile(
-    # The verb may be called through `&` / `.` and written in quotes: & 'Remove-Item' C:\Windows, . Remove-Item …
-    _AT_COMMAND + r"(?:[&.]\s*)?(?:(?<![({])['\"])?"
-    r"(remove-item|rm|ri|del|erase|rd|rmdir|clear-content|clear-recyclebin|remove-itemproperty)['\"]?(?![\w-])"
-    r"|\[(?:system\.)?io\.(?:file|directory)\]::delete|\.delete\(\s*\)|\bfsutil\s+file\s+setzerodata\b",
-    re.IGNORECASE,
+MEMORY_BACKUP = "it would delete Jarvis's whole memory folder or its backup"
+JARVIS_DATA_WHY = "that is Jarvis's own data folder (chats, saved keys, settings); commands never open it"
+ENGINE_SELF_WHY = (
+    "it reads another program's start-up environment or calls Jarvis's own engine; commands never do that"
 )
-_MIRROR = re.compile(r"\brobocopy(?:\.exe)?\b[^\n;|]*\s[/-](?:mir|purge)\b", re.I)
-_GIT_CLEAN = re.compile(r"\bgit(?:\.exe)?\b[^\n;|]*\sclean\b[^\n;|]*\s-[a-z]*f", re.I)
-_GIT_RESET = re.compile(r"\bgit(?:\.exe)?\b[^\n;|]*\sreset\b[^\n;|]*\s--hard\b", re.I)
-
-
-def _prefixes(word: str, shortest: int = 1) -> str:
-    return "|".join(word[:n] for n in range(len(word), shortest - 1, -1))
-
-
-_PS_HOST = r"\b(?:powershell(?:_ise)?|pwsh)(?:\.exe)?\b"
-_DOWNLOAD = (
-    r"\b(?:irm|iwr|invoke-restmethod|invoke-webrequest|curl(?:\.exe)?|wget(?:\.exe)?|start-bitstransfer"
-    r"|downloadstring|downloaddata|downloadfile|net\.webclient|webclient|httpclient|bitstransfer)\b"
-)
-_EXEC_EXT = r"(?:exe|com|bat|cmd|ps1|psm1|psd1|vbs|vbe|js|jse|wsf|hta|msi|dll|scr|cpl|lnk|py|sh|jar)"
-_UNC = r"\\\\(?![?.]\\)[^\s\\'\"]+\\[^\s\\'\"]+"
 _RUNS_DOWNLOADED = "it runs code downloaded from the internet, from a network share, or hidden in an encoded command"
-_SECRET_ENV = r"[a-z0-9_]*(?:key|token|secret|passw|pwd|auth|credential|cookie|session)[a-z0-9_]*"
-_SECRET_ENV_BRANDS = r"(?:anthropic|openai|openrouter|gemini|google_api|groq|jarvis|claude|aws_|azure_|github_|gh_|hf_|huggingface)[a-z0-9_]*"
+GREP_SECRET_WHY = (
+    "a search that prints lines with keys, tokens or passwords must say which files to read: "
+    "add a glob or type for the files meant (for example *.py), or search for file names only"
+)
+ANSI_C_COUNT_WHY = (
+    "it writes its words in more Bash $'...' strings than Jarvis reads, so a command could be hidden in it; "
+    "use fewer of them"
+)
+TYPED_ANSI_C_WHY = (
+    "the typed text writes its words in more Bash $'...' strings than Jarvis reads, "
+    "so a command could be hidden in it"
+)
+HIDDEN_CHARS_WHY = "it hides characters (a null byte or another control character) inside a command or a file path"
+SEND_OFF_PC = "Send files or data off this PC (এই পিসি থেকে ফাইল বা ডেটা বাইরে পাঠানো)"
+SKILL_VIA_APP = (
+    "NOT RUN: skills are saved with the save_skill tool, so Jarvis checks the skill and the user confirms it. "
+    "Call save_skill with the name, description and steps instead of writing the file."
+)
+_ENV_SECRET_READ = "it reads API keys or tokens from the environment"
+_TYPED_PREFIX = "the typed text is a command that is never run: "
+_WINDOWS_FILE_WHY = "that file belongs to Windows or an installed program"
+_LINUX_FILE_WHY = "that file belongs to Linux or an installed program"
+_MAC_FILE_WHY = "that file belongs to macOS or an installed program"
+_LOCAL_ADDRESS_WHY = "this PC, the local network and private addresses never open in the Jarvis Browser"
 
-# The hard-deny list lives in command_rules.json beside this file, shared with the app
-# (electron/services/command-policy.js), so the two can no longer drift (plan F3, 15 Dec 2026).
-# Each pattern works as a Python re and a JavaScript RegExp. A "why" starting with @ is worded
-# per OS here. Linux / macOS rules are checked on every OS (Bash, WSL or Git Bash run on Windows too).
+KIND_POWER = "Shut down, restart, sign out or sleep this PC"
+KIND_RECYCLE = "Empty the Recycle Bin"
+KIND_UNINSTALL = "Uninstall an app"
+KIND_WSL = "Delete a Linux install (WSL) and its files"
+KIND_NETWORK = "Turn off the network or Wi-Fi"
+KIND_REGISTRY = "Delete Windows registry settings"
+KIND_FOLDER = "Delete a folder and everything in it"
+KIND_MIRROR = "Delete files with a mirror copy (robocopy /MIR)"
+KIND_GIT_CLEAN = "Delete files Git does not track"
+KIND_GIT_RESET = "Throw away uncommitted code changes"
+KIND_MANY = "Delete many files"
+KIND_EMPTY = "Empty a file"
+GIT_DISCARD = "Throw away uncommitted changes to files (Git)"
+GIT_FORCE_PUSH = "Overwrite or delete history on the Git server (force push)"
+GIT_BRANCH = "Delete a Git branch that may hold work not merged anywhere"
+GIT_STASH = "Delete changes saved in the Git stash"
+GIT_REBASE = "Rewrite Git history that may already be on the server (rebase)"
+
+
+# ── The shared hard-deny list (command_rules.json, also read by the app) ─────
+
 _RULES_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "command_rules.json")
-_RULE_FLAGS = {"i": re.I, "m": re.M, "s": re.S}
+_RULE_FLAGS = {"i": re.IGNORECASE, "m": re.MULTILINE, "s": re.DOTALL}
 
 
 def _load_rules(path: str = _RULES_FILE) -> list[tuple[re.Pattern[str], str]]:
-    import json
-    with open(path, encoding="utf-8") as fh:
-        doc = json.load(fh)
-    named = {"@core-folder": CORE_FOLDER_WHY, "@face-prints": FACE_PRINTS_WHY}
-    rules = []
-    for rule in doc["rules"]:
+    """Compile the shared list in its order. A missing file raises OSError (no silent empty list)."""
+    with open(path, encoding="utf-8") as handle:
+        data = json.load(handle)
+    worded = {"@core-folder": CORE_FOLDER_WHY, "@face-prints": FACE_PRINTS_WHY}
+    compiled: list[tuple[re.Pattern[str], str]] = []
+    for rule in data["rules"]:
         flags = 0
-        for ch in rule.get("flags", ""):
-            flags |= _RULE_FLAGS[ch]
-        why = rule["why"]
-        rules.append((re.compile(rule["pattern"], flags), named.get(why, why)))
-    return rules
+        for letter in str(rule.get("flags") or ""):
+            flags |= _RULE_FLAGS.get(letter, 0)
+        why = str(rule["why"])
+        compiled.append((re.compile(rule["pattern"], flags), worded.get(why, why)))
+    return compiled
 
 
 _NEVER = _load_rules()
 
-# Bash only: `$NAME` is an environment variable there (in PowerShell it is a normal variable).
-_BASH_SECRET_ENV = re.compile(r"\$\{?(?:" + _SECRET_ENV + "|" + _SECRET_ENV_BRANDS + r")\b", re.I)
-
-# Download to an executable file, then run it in the same command.
-_DOWNLOAD_TO_EXEC = re.compile(
-    _DOWNLOAD + r"[^\n;|]*?(?:-outfile|-o|--output|-destination|,)\s*['\"]?([^\s'\";|,)]+\." + _EXEC_EXT + r")['\"]?(?=$|[\s;|,)])",
-    re.I,
-)
-# SA-23: the same with no output name given: the file keeps the name at the end of the address
-# (`wget https://…/a.sh; chmod +x a.sh; ./a.sh`, `Start-BitsTransfer https://…/a.msi a.msi; msiexec /i a.msi`).
-_DOWNLOAD_EXEC_URL = re.compile(
-    r"\b(?:wget|curl|iwr|irm|invoke-webrequest|invoke-restmethod|start-bitstransfer|bitsadmin|certutil|aria2c)(?:\.exe)?\b"
-    r"[^\n;|&]*?https?:[\\/]{2}[^\s'\";|,)\\/]+[\\/][^\s'\";|,)]*\." + _EXEC_EXT + r"(?=$|[\s'\";|&,)?#])",
-    re.I,
-)
-_RUN_FILE = re.compile(
-    r"(?:^|[;&|({\n])\s*[&.]\s*['\"]?[^\s'\"]+\." + _EXEC_EXT + r"\b"
-    r"|\b(?:start-process|saps|start|invoke-item|ii|msiexec|rundll32|regsvr32|cscript|wscript|mshta|cmd)\b"
-    r"|" + _PS_HOST + r"[^\n]*\s-f(?:ile)?\b"
-    r"|(?:^|[;&|\n])\s*\.?\\?[\w.-]+\." + _EXEC_EXT + r"(?=$|[\s;|&])"
-    r"|\b(?:python[\d.]*|py|node|bash|sh)(?:\.exe)?\s+['\"]?[^\s'\"]+\.(?:py|js|sh)\b",
-    re.I | re.M,
+# Where a command word can stand: line start, after a separator, after a shell host
+# (cmd /c, powershell -NoProfile ..., bash -c '...'), after xargs / -exec, or after a POSIX
+# wrapper (sudo, nohup, env X=1 ...). No two whitespace runs touch, so it cannot backtrack badly.
+_WRAPPER_WORDS = ("exec", "time", "nice", "ionice", "nohup", "sudo", "doas", "pkexec",
+                  "setsid", "stdbuf", "command", "builtin")
+_SHELL_HOSTS = r"(?:(?:pwsh|powershell|bash|wsl)(?:\.exe)?|zsh|sh|cmd(?:\.exe)?\s*/[ck])"
+_AT = (
+    r"(?:^[^\S\n]*|[;|&({\n][^\S\n]*"
+    r"|\b" + _SHELL_HOSTS + r"\s+(?:-\w+\s+)*(?:['\"][ \t]*)?"
+    r"|-exec\s+|\bxargs\s+(?:-\S+\s+)*"
+    r"|\b(?:" + "|".join(_WRAPPER_WORDS) + r")\s+(?:-{1,2}[\w-]+(?:[= ]\S+)?\s+)*"
+    r"|\benv\s+(?:\w+=\S*\s+|-\S+\s+)*)"
 )
 
 
-def _downloads_and_runs(text: str) -> bool:
-    for pattern in (_DOWNLOAD_TO_EXEC, _DOWNLOAD_EXEC_URL):
-        for match in pattern.finditer(text):
-            if _RUN_FILE.search(text, match.end()):
-                return True
-    return False
+def _at(body: str) -> re.Pattern[str]:
+    """A pattern for `body` standing where a command word can stand."""
+    return re.compile(_AT + r"(?:" + body + r")", re.IGNORECASE | re.MULTILINE)
 
 
-_ENV_ROOTS = {
-    "systemdrive": lambda: os.environ.get("SystemDrive", "C:"),
-    "systemroot": lambda: os.environ.get("SystemRoot", r"C:\Windows"),
-    "windir": lambda: os.environ.get("windir", r"C:\Windows"),
-    "programfiles": lambda: os.environ.get("ProgramFiles", r"C:\Program Files"),
-    "programfiles(x86)": lambda: os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)"),
-    "programdata": lambda: os.environ.get("ProgramData", r"C:\ProgramData"),
-    "userprofile": lambda: os.path.expanduser("~"),
-    "appdata": lambda: os.environ.get("APPDATA", ""),
-    "localappdata": lambda: os.environ.get("LOCALAPPDATA", ""),
-}
+# ── Environment and home ──────────────────────────────────────────────────────
+
+# Names never expanded into a reading: a key must never land in the text the rules see.
+_SECRET_ENV_NAME = re.compile(
+    r"key|token|secret|passw|pwd|auth|credential|cookie|session|anthropic|openai|openrouter|gemini|groq|jarvis|claude"
+)
 
 
-def _slashed(value: str) -> str:
-    """Mac/Linux: `$HOME` ki jagah aane wala raasta bhi ulti slash mein (warna `/users/x` != `\\users\\x`)."""
-    return value if IS_WINDOWS else value.replace("/", "\\")
+def _home() -> str:
+    return os.path.expanduser("~")
 
 
-def _expand_env(text: str) -> str:
-    """`$env:APPDATA` jaise hisse asal raaste mein (text pehle se chhote huroof aur ulti slash mein ho)."""
-    return re.sub(r"\$env:([a-z()0-9_]+)|\$\{env:([a-z()0-9_]+)\}", lambda m: _slashed((_ENV_ROOTS.get(m.group(1) or m.group(2), lambda: m.group(0))() or m.group(0)).lower()), text)
+def _env(name: str) -> str | None:
+    """An environment value; names are matched without case on every OS."""
+    value = os.environ.get(name)
+    if value is not None or IS_WINDOWS:
+        return value
+    wanted = name.lower()
+    for key, found in os.environ.items():
+        if key.lower() == wanted:
+            return found
+    return None
 
 
-def _one_root_slash(text: str) -> str:
-    """Mac/Linux: `//home/x` aur `///home/x` wahi `/home/x` hain, network share (UNC) nahi.
-
-    Ulti slash mein `\\\\home\\x` ntpath ke liye share ban jata aur har mehfooz raaste ki jaanch se bach nikalta.
-    """
-    if IS_WINDOWS:
-        return text
-    return re.sub(r"^[\\/]{2,}", lambda m: m.group(0)[0], text)
-
-
-def _norm(path: str) -> str:
-    """Raasta muqable ke liye: chhote huroof, ulti slash, aakhir ki slash aur `\\*` ke baghair."""
-    text = _expand_env(str(path or "").strip().strip("\"'").replace("/", "\\").lower())
-    text = re.sub(r"^(\$home|~)(?=\\|$)", lambda _m: _slashed(os.path.expanduser("~").lower()), text)
-    text = _one_root_slash(text)
-    text = re.sub(r"(\\\*)+$", "", text)
-    return text.rstrip("\\")
-
-
-def _folder(path: str) -> str:
-    """A folder the rules protect or allow, in the same form `_file_path` gives a file: absolute, 8.3
-    names expanded (C:\\Users\\RUNNER~1 → C:\\Users\\runneradmin), compared lower case. Without the
-    expansion a folder known by its short name never matched a file named by its long one."""
-    return _norm(_long_path(os.path.abspath(str(path))))
+def _win_default(name: str) -> str | None:
+    """Windows defaults for well-known names the environment does not have."""
+    drive = _env("SystemDrive") or "C:"
+    home = _home()
+    table = {
+        "systemdrive": drive,
+        "systemroot": drive + "\\Windows",
+        "windir": drive + "\\Windows",
+        "programfiles": drive + "\\Program Files",
+        "programw6432": drive + "\\Program Files",
+        "programfiles(x86)": drive + "\\Program Files (x86)",
+        "programdata": drive + "\\ProgramData",
+        "allusersprofile": drive + "\\ProgramData",
+        "appdata": ntpath.join(home, "AppData", "Roaming"),
+        "localappdata": ntpath.join(home, "AppData", "Local"),
+    }
+    return table.get(name)
 
 
-def _roots() -> set[str]:
-    """Wo folders jo poore ke poore kabhi nahi mit-te: drive ki jar, Windows, Program Files, Users, user ka apna ghar."""
-    home = os.path.expanduser("~")
-    if not IS_WINDOWS:
-        raw = [
-            os.path.dirname(home), home, "/home", "/Users", "/root", "/var", "/mnt", "/media", "/srv", "/run",
-            *(os.path.join(home, name) for name in (
-                "Desktop", "Documents", "Downloads", "Pictures", "Videos", "Music", "Library",
-                ".config", ".local", ".local/share", ".cache", ".mozilla", ".var", "snap",
-            )),
-        ]
-        return {_norm(item) for item in raw if item}
-    drive = os.environ.get("SystemDrive", "C:")
-    raw = [
-        drive, os.environ.get("SystemRoot", r"C:\Windows"), os.environ.get("ProgramFiles", r"C:\Program Files"),
-        os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)"), os.environ.get("ProgramData", r"C:\ProgramData"),
-        os.path.dirname(home), home, os.environ.get("APPDATA", ""), os.environ.get("LOCALAPPDATA", ""),
-        os.environ.get("OneDrive", ""),
-        *(os.path.join(home, name) for name in ("Desktop", "Documents", "Downloads", "Pictures", "Videos", "Music", "OneDrive")),
-    ]
-    return {_norm(item) for item in raw if item}
+def _known(name: str) -> str:
+    """A well-known folder: the environment first, the Windows default when missing."""
+    return _env(name) or _win_default(name.lower()) or ""
 
 
-_TOKEN = re.compile(r"\"[^\"]*\"|'[^']*'|\S+")
-_DRIVE_ROOT = re.compile(r"[a-z]:")
-
-
-# ── Normalizing a command before any rule looks at it ────────────────────────
-
-_SECRET_ENV_NAME = re.compile(r"key|token|secret|passw|pwd|auth|credential|cookie|session|anthropic|openai|openrouter|gemini|groq|jarvis|claude", re.I)
-_TAIL = r"(?P<tail>[^\s'\"`|;,(){}<>]*)"
+def _pathlike(value: str) -> bool:
+    if ";" in value:
+        return False
+    if IS_WINDOWS and re.fullmatch(r"[A-Za-z]:", value):
+        return True
+    if "/" not in value and "\\" not in value:
+        return False
+    return IS_WINDOWS or ":" not in value
 
 
 def _env_value(name: str) -> str | None:
-    """A path-like environment value (never a key: secret-looking names are not expanded)."""
+    """What a variable reads as in a command, or None when it must stay as written."""
     low = name.lower()
     if _SECRET_ENV_NAME.search(low):
         return None
-    if low in ("userprofile", "home"):
-        value = os.path.expanduser("~")
-    else:
-        value = os.environ.get(name) if IS_WINDOWS else next((v for k, v in os.environ.items() if k.lower() == low), None)
-        if value is None and low in _ENV_ROOTS:
-            value = _ENV_ROOTS[low]()
-    if IS_WINDOWS and value and re.fullmatch(r"[a-z]:", value.strip(), re.I):
-        return value.strip()  # a bare drive (%SystemDrive%, %HOMEDRIVE%): with "\Windows" after it, it is a path
-    if not value or ("\\" not in value and "/" not in value) or ";" in value:
-        return None
-    if not IS_WINDOWS and ":" in value:
-        return None
-    return value
+    if low in ("home", "userprofile"):
+        return _home()
+    found = _env(name)
+    if found is None:
+        return _win_default(low)
+    return found if _pathlike(found) else None
 
 
-def _special_folder(name: str) -> str | None:
-    """[Environment]::GetFolderPath('<name>') → the real folder."""
-    home = os.path.expanduser("~")
-    env = os.environ.get
-    appdata = env("APPDATA", os.path.join(home, "AppData", "Roaming"))
-    windir = env("SystemRoot", r"C:\Windows")
-    program_data = env("ProgramData", r"C:\ProgramData")
+def _folder_path_value(name: str) -> str | None:
+    """[Environment]::GetFolderPath('<name>')."""
+    home = _home()
+    appdata = _known("APPDATA")
+    common = _known("ProgramData")
+    root = _known("SystemRoot")
+    start_menu = ntpath.join(appdata, "Microsoft", "Windows", "Start Menu")
+    common_menu = ntpath.join(common, "Microsoft", "Windows", "Start Menu")
     table = {
-        "mydocuments": os.path.join(home, "Documents"), "personal": os.path.join(home, "Documents"),
-        "desktop": os.path.join(home, "Desktop"), "desktopdirectory": os.path.join(home, "Desktop"),
-        "mypictures": os.path.join(home, "Pictures"), "mymusic": os.path.join(home, "Music"),
-        "myvideos": os.path.join(home, "Videos"), "userprofile": home,
-        "applicationdata": appdata, "localapplicationdata": env("LOCALAPPDATA", os.path.join(home, "AppData", "Local")),
-        "programfiles": env("ProgramFiles", r"C:\Program Files"),
-        "programfilesx86": env("ProgramFiles(x86)", r"C:\Program Files (x86)"),
-        "windows": windir, "system": os.path.join(windir, "System32"), "systemx86": os.path.join(windir, "SysWOW64"),
-        "commonapplicationdata": program_data,
-        "startup": os.path.join(appdata, "Microsoft", "Windows", "Start Menu", "Programs", "Startup"),
-        "commonstartup": os.path.join(program_data, "Microsoft", "Windows", "Start Menu", "Programs", "StartUp"),
-        "startmenu": os.path.join(appdata, "Microsoft", "Windows", "Start Menu"),
-        "programs": os.path.join(appdata, "Microsoft", "Windows", "Start Menu", "Programs"),
+        "mydocuments": ntpath.join(home, "Documents"),
+        "personal": ntpath.join(home, "Documents"),
+        "desktop": ntpath.join(home, "Desktop"),
+        "desktopdirectory": ntpath.join(home, "Desktop"),
+        "mypictures": ntpath.join(home, "Pictures"),
+        "mymusic": ntpath.join(home, "Music"),
+        "myvideos": ntpath.join(home, "Videos"),
+        "userprofile": home,
+        "applicationdata": appdata,
+        "localapplicationdata": _known("LOCALAPPDATA"),
+        "programfiles": _known("ProgramFiles"),
+        "programfilesx86": _known("ProgramFiles(x86)"),
+        "windows": root,
+        "system": ntpath.join(root, "System32"),
+        "systemx86": ntpath.join(root, "SysWOW64"),
+        "commonapplicationdata": common,
+        "startmenu": start_menu,
+        "programs": ntpath.join(start_menu, "Programs"),
+        "startup": ntpath.join(start_menu, "Programs", "Startup"),
+        "commonstartup": ntpath.join(common_menu, "Programs", "Startup"),
     }
     return table.get(name.lower())
 
 
-def _quote_states(text: str) -> list[str]:
-    """For each position: the quote it sits inside ("" = none)."""
-    states: list[str] = []
-    quote = ""
-    for ch in text:
-        states.append(quote)
-        if quote:
-            if ch == quote:
-                quote = ""
-        elif ch in "'\"":
-            quote = ch
-    states.append(quote)
-    return states
+# ── Short (8.3) names ─────────────────────────────────────────────────────────
 
-
-def _sub_path(pattern: re.Pattern[str], text: str, value) -> str:
-    """Replace each match with `value(match)` + its path tail; quote it when it stands outside quotes."""
-    states = _quote_states(text)
-
-    def repl(match: re.Match[str]) -> str:
-        found = value(match)
-        if found is None:
-            return match.group(0)
-        full = found.lower() + (match.groupdict().get("tail") or "")
-        return full if states[match.start()] else '"' + full + '"'
-
-    return pattern.sub(repl, text)
-
-
-_EXPANSIONS = [
-    (re.compile(r"\$\(\s*\$env:(?P<name>[a-z_]\w*(?:\(x86\))?)\s*\)" + _TAIL, re.I), "env"),
-    (re.compile(r"\$\{env:(?P<name>[^}]+)\}" + _TAIL, re.I), "env"),
-    (re.compile(r"\$env:(?P<name>[a-z_]\w*(?:\(x86\))?)" + _TAIL, re.I), "env"),
-    (re.compile(r"%(?P<name>[a-z_][\w()]*)%" + _TAIL, re.I), "env"),
-    (re.compile(r"\$\{?home\}?(?![\w:])" + _TAIL, re.I), "home"),
-    (re.compile(r"(?<![\w~\\/.$-])~(?=[\\/]|$|[\s'\"`),;|])" + _TAIL), "home"),
-    (re.compile(
-        r"\[(?:system\.)?environment\]::getfolderpath\(\s*['\"]?(?:\[(?:system\.)?environment\+specialfolder\]::)?(?P<name>\w+)['\"]?\s*\)" + _TAIL,
-        re.I,
-     ), "folder"),
-]
-_BASH_VAR = re.compile(r"\$\{?(?P<name>[a-z_]\w*)\}?" + _TAIL, re.I)
-
-
-def _expansion_value(kind: str, match: re.Match[str]) -> str | None:
-    if kind == "home":
-        return os.path.expanduser("~")
-    if kind == "folder":
-        return _special_folder(match.group("name"))
-    return _env_value(match.group("name"))
-
-
-_CHAR_CODE = re.compile(r"\[char\]\s*\(?\s*(0x[0-9a-f]+|\d{1,6})\s*\)?", re.I)
-_CONCAT = re.compile(r"(['\"])([^'\"\n]*)\1\s*\+\s*(['\"])([^'\"\n]*)\3")
-_ASSIGNED = re.compile(r"\$(\w+)\s*=\s*('([^']*)'|\"([^\"]*)\")")
-_JOIN_PATH = re.compile(r"join-path((?:\s+(?:-(?:path|childpath|additionalchildpath)\s+)?(?:'[^']*'|\"[^\"]*\"|[^\s()|;,'\"]+))+)", re.I)
-_SHORT_NAME = re.compile(r"[a-z]:[\\/][^\s'\"`|;,(){}<>]*~\d[^\s'\"`|;,(){}<>]*", re.I)
-_KNOWN_LONG = (
+_LONG_NAMES = (
     "Program Files", "Program Files (x86)", "ProgramData", "Documents and Settings", "Windows", "System32",
     "Jarvis AI", "Faces", "Microsoft", "WindowsPowerShell", "PowerShell", "Start Menu", "Programs", "Startup",
-    "Login Data", "Local State", "Web Data", "Cookies", "voice_beta.json", ".git-credentials", ".credentials.json",
-    ".claude",
+    "Login Data", "Local State", "Web Data", "Cookies", "voice_beta.json", ".git-credentials",
+    ".credentials.json", ".claude",
 )
+_SHORT_PART = re.compile(r"^(?P<stem>[^~\\/]{1,6})~\d+(?P<ext>\.[^\\/.]{0,3})?$")
 
 
-def _char(match: re.Match[str]) -> str:
-    raw = match.group(1)
-    try:
-        ch = chr(int(raw, 16) if raw.lower().startswith("0x") else int(raw))
-    except (ValueError, OverflowError):
-        return match.group(0)
-    return '"' + ch + '"' if ch == "'" else "'" + ch + "'"
+def _stem(name: str) -> str:
+    return re.sub(r"[^0-9a-z]", "", name.lower())
 
 
-def _concat(match: re.Match[str]) -> str:
-    body = match.group(2) + match.group(4)
-    return '"' + body + '"' if "'" in body else "'" + body + "'"
-
-
-def _collapse(text: str) -> str:
-    """'C:\\Win' + 'dows' → 'C:\\Windows' (quoted literals joined with +)."""
-    for _ in range(64):
-        collapsed = _CONCAT.sub(_concat, text)
-        if collapsed == text:
-            break
-        text = collapsed
-    return text
-
-
-def _expand(text: str, bash: bool) -> str:
-    """Environment / home / special-folder names → their values.
-
-    Repeated, because one value can be glued to the next (`%HOMEDRIVE%%HOMEPATH%`,
-    `$env:HOMEDRIVE$env:HOMEPATH`) or joined to a literal (`$env:SystemDrive + '\\Windows'`).
-    """
-    for _ in range(4):
-        before = text
-        for pattern, kind in _EXPANSIONS:
-            text = _sub_path(pattern, text, lambda m, kind=kind: _expansion_value(kind, m))
-        if bash:
-            text = _sub_path(_BASH_VAR, text, lambda m: _env_value(m.group("name")))
-        text = _collapse(text)
-        if text == before:
-            break
-    return text
-
-
-# PowerShell: "` " is an escaped space, so C:\Program` Files is ONE argument.
-_ESCAPED_SPACE = re.compile(r"(?:[^\s'\"`|;,(){}<>]|`\S)*(?:` (?:[^\s'\"`|;,(){}<>]|`\S)*)+")
-
-
-def _quote_escaped_spaces(text: str) -> str:
-    """Put an argument with an escaped space in quotes, so the space stays inside its path."""
-    if "` " not in text:
-        return text
-    states = _quote_states(text)
-    return _ESCAPED_SPACE.sub(lambda m: m.group(0) if states[m.start()] else '"' + m.group(0) + '"', text)
-
-
-def _join(match: re.Match[str]) -> str:
-    parts = [p.strip("'\"") for p in re.findall(r"'[^']*'|\"[^\"]*\"|[^\s'\"]+", match.group(1)) if not p.startswith("-")]
-    if len(parts) < 2:
-        return match.group(0)
-    joined = "\\".join([parts[0].rstrip("\\/"), *(p.strip("\\/") for p in parts[1:])])
-    return '"' + joined + '"'
-
-
-def _long_name_api(path: str) -> str | None:
-    if not IS_WINDOWS:
-        return None
+def _api_long_path(path: str) -> str:
+    """Windows: the long name of the longest part of `path` that exists (unchanged on failure)."""
     try:
         import ctypes
 
-        buffer = ctypes.create_unicode_buffer(32768)
-        size = ctypes.windll.kernel32.GetLongPathNameW(str(path), buffer, 32768)  # type: ignore[attr-defined]
-        return buffer.value if 0 < size < 32768 else None
-    except Exception:  # noqa: BLE001 — any failure = keep the short name
-        return None
+        get_long = ctypes.windll.kernel32.GetLongPathNameW  # type: ignore[attr-defined]
+    except (ImportError, AttributeError, OSError):
+        return path
+    head, tail = path, ""
+    while head:
+        buffer = ctypes.create_unicode_buffer(1024)
+        try:
+            size = get_long(head, buffer, 1024)
+        except Exception:  # noqa: BLE001
+            size = 0
+        if 0 < size < 1024:
+            return ntpath.join(buffer.value, tail.lstrip("\\")) if tail else buffer.value
+        parent, part = ntpath.split(head)
+        if not part or parent == head:
+            break
+        tail = "\\" + part + tail
+        head = parent
+    return path
 
 
 def _long_path(path: str) -> str:
-    """Expand 8.3 names (C:\\PROGRA~1 → C:\\Program Files): the API for the part that exists, known names otherwise."""
+    """`path` with 8.3 short names spelled out (the Windows API first, then a known list)."""
     if "~" not in path:
         return path
-    parts = path.replace("/", "\\").split("\\")
-    for end in range(len(parts), 0, -1):
-        head = "\\".join(parts[:end])
-        if "~" not in head:
-            break
-        if head.endswith(":"):
+    if IS_WINDOWS:
+        path = _api_long_path(path)
+        if "~" not in path:
+            return path
+    parts = re.split(r"([\\/])", path)
+    for index, part in enumerate(parts):
+        match = _SHORT_PART.match(part)
+        if not match:
             continue
-        long = _long_name_api(head)
-        if long:
-            parts = long.split("\\") + parts[end:]
-            break
-    out = []
-    for part in parts:
-        short = re.fullmatch(r"([^~\\]{1,6})~\d+(?:\.[^\\]*)?", part)
-        if short:
-            stem = re.sub(r"[\s.]", "", short.group(1)).lower()
-            known = next((name for name in _KNOWN_LONG if re.sub(r"[\s.]", "", name).lower().startswith(stem)), None)
-            if known:
-                part = known
-        out.append(part)
-    return "\\".join(out)
+        stem = _stem(match.group("stem"))
+        for name in _LONG_NAMES:
+            if stem and _stem(name).startswith(stem):
+                parts[index] = name
+                break
+    return "".join(parts)
 
 
-def _prefix_rules() -> list[tuple[re.Pattern[str], str]]:
-    hosts = [r"localhost", r"127\.0\.0\.1", r"\[?::1\]?", r"0\.0\.0\.0"]
-    name = os.environ.get("COMPUTERNAME", "")
-    if name:
-        hosts.append(re.escape(name.lower()))
-    return [
-        (re.compile(r"(?:microsoft\.powershell\.core\\)?filesystem::", re.I), ""),
-        (re.compile(r"[\\/]{2}[?.][\\/]unc[\\/]", re.I), r"\\\\"),
-        (re.compile(r"[\\/]{2}[?.][\\/](?=[a-z]:)", re.I), ""),
-        (re.compile(r"[\\/]{2}(?:" + "|".join(hosts) + r")(?:@ssl)?(?:@\d+)?[\\/]([a-z])\$(?=[\\/]|$|[\s'\"`),;|])", re.I), r"\1:"),
-    ]
+# ── Reading a command several ways ────────────────────────────────────────────
 
-
-_BASH_CONTEXT = re.compile(r"\b(?:bash|sh|zsh|wsl)(?:\.exe)?\b", re.I)
-
-
-@dataclass(frozen=True)
 class _Views:
-    raw: str    # case-folded original
-    norm: str   # deobfuscated + expanded, quotes kept
-    bare: str   # norm without quotes and cmd carets
-    bash: bool
+    """The readings of one command: raw (lower case), norm (expanded), bare (no quotes)."""
+
+    __slots__ = ("raw", "norm", "bare", "bash")
+
+    def __init__(self, raw: str, norm: str, bare: str, bash: bool) -> None:
+        self.raw, self.norm, self.bare, self.bash = raw, norm, bare, bash
 
     @property
-    def all(self) -> tuple[str, ...]:
-        return tuple(dict.fromkeys((self.raw, self.norm, self.bare)))
+    def all(self) -> list[str]:
+        seen: list[str] = []
+        for text in (self.raw, self.norm, self.bare):
+            if text not in seen:
+                seen.append(text)
+        return seen
 
     @property
-    def slashed(self) -> tuple[str, ...]:
-        return tuple(dict.fromkeys(v.replace("/", "\\") for v in self.all))
+    def slashed(self) -> list[str]:
+        seen: list[str] = []
+        for text in self.all:
+            flipped = text.replace("/", "\\")
+            if flipped not in seen:
+                seen.append(flipped)
+        return seen
 
 
-def normalize_command(command: str, bash: bool = False) -> str:
-    """The deobfuscated, expanded form of a command (lower case). Exposed for tests and callers."""
-    return _views(command, bash).norm
-
-
-_BASH_KEYWORD = re.compile(r"(^|[\s;&|({])(?:then|do|else|elif|!)\s+")
-# The word Bash runs as a command: at a line's start, after ; & | ( { or a backtick, or after a
-# wrapper that runs the next word (sudo rm, env X=1 rm, xargs rm). Arguments are left alone.
-_BASH_COMMAND_WORD = re.compile(
-    r"(^|[;&|({\n`]\s*|\b(?:sudo|doas|pkexec|nohup|time|nice|ionice|exec|command|builtin|stdbuf|setsid|xargs)\s+(?:-\S+\s+)*|\benv\s+(?:-\S+\s+|\w+=\S*\s+)*)([^\s;&|()<>]+)"
+_BASH_WORD = re.compile(r"\b(?:bash|sh|zsh|wsl)\b")
+_TICK_LINE_END = re.compile(r"`\r?\n")
+_TICK_SPACE_ARG = re.compile(r"(?<!\S)((?:[^\s'\"`]|`[^ ])*(?:` (?:[^\s'\"`]|`[^ ])*)+)")
+_TICK_ESCAPE = re.compile(r"`(.)", re.DOTALL)
+_EMPTY_QUOTES = re.compile(r"(?<=\w)(?:''|\"\")+(?=\w)")
+_CHAR_CAST = re.compile(r"\[char\]\s*(?:\(\s*(0x[0-9a-f]+|\d+)\s*\)|(0x[0-9a-f]+|\d+))")
+_CONCAT = re.compile(r"(['\"])([^'\"]*)\1\s*\+\s*(['\"])([^'\"]*)\3")
+_BASH_KEYWORD = re.compile(r"(^|[;&|\n({])([ \t]*)(?:then|do|else|elif|!)[ \t]+", re.MULTILINE)
+_LEAD = (r"(^|[;&|\n({])((?:[^\S\n]*(?:sudo|doas|exec|command|builtin|nohup|env|xargs|time|nice|setsid|\w+=[^\s;&|]*)"
+         r"(?=[^\S\n]))*[^\S\n]*)")
+_BASH_CMD_WORD = re.compile(_LEAD + r"([^\s;&|(){}<>]+)", re.MULTILINE)
+_BIN_DIR = re.compile(r"^/(?:usr/(?:local/)?)?s?bin/")
+_OTHER_HOME = re.compile(r"(?<![^\s'\"=:(])~[a-z_][\w.-]*")
+_BASH_ASSIGN = re.compile(
+    r"(?:^|(?<=[;&|\n\s]))(?:export[ \t]+|local[ \t]+|declare[ \t]+(?:-\w+[ \t]+)*)?([a-z_]\w*)=([^\s;&|'\"`()<>]*)(?=[\s;&|]|$)",
+    re.MULTILINE,
 )
+_PS_ASSIGN = re.compile(r"\$([a-z_]\w*)\s*=\s*(?:'([^']*)'|\"([^\"]*)\"|\x01([^\x02]*)\x02)")
+_ENV_FORMS = re.compile(
+    r"\$\(\s*\$env:(?P<a>[a-z_]\w*(?:\(x86\))?)\s*\)"
+    r"|\$\{env:(?P<b>[^}]+)\}"
+    r"|\$env:(?P<c>[a-z_]\w*(?:\(x86\))?)"
+    r"|%(?P<d>[a-z_][\w()]*)%"
+    r"|\[(?:system\.)?environment\]::getfolderpath\(\s*['\"]?(?:\[(?:system\.)?environment\+specialfolder\]::)?(?P<e>\w+)['\"]?\s*\)"
+    r"|\$\{?(?P<h>home)\}?(?![\w:])"
+    r"|(?<![^\s'\"=(,;])(?P<t>~)(?=[\\/\s'\",;)]|$)"
+)
+_BASH_VAR = re.compile(r"\$\{(?P<v>[a-z_]\w*)\}|\$(?P<w>[a-z_]\w*)")
+_FS_PROVIDER = re.compile(r"(?:microsoft\.powershell\.core\\)?filesystem::")
+_UNC_LONG = re.compile(r"\\\\\?\\unc\\")
+_DEVICE_PREFIX = re.compile(r"\\\\[?.]\\(?=[a-z]:)")
+_JOIN_PATH = re.compile(r"join-path((?:\s+(?:-\w+\s+)?(?:'[^']*'|\"[^\"]*\"|[^\s;|)(}{'\"]+))+)")
+_JOIN_ARG = re.compile(r"'([^']*)'|\"([^\"]*)\"|([^\s'\"]+)")
+_SHORT_TOKEN = re.compile(r"(?:[a-z]:)?[^\s'\";|<>]*~\d[^\s'\";|<>]*")
+_NTFS_STREAM = re.compile(r"::\$data\b")
 
 
-def _command_name(word: str) -> str:
-    # Not a Bash command name: a Windows path, a quoted string, a variable or a .NET call that follows a
-    # ( or { (PowerShell run through the Bash tool). Its backslashes are path separators: removing them
-    # turned C:\Windows into C:Windows, and the protected-place rules no longer saw it (regression from
-    # c848a05, caught by test_cov_safety_paths).
-    if re.search(r"[:'\"$%{}\[\]]", word):
-        return word
-    word = re.sub(r"\\(?=[a-z0-9_./-])", "", word)  # \rm, r\m: a backslash only quotes the next letter
-    return re.sub(r"^(?:/usr)?(?:/local)?/s?bin/(?=[a-z])", "", word)  # /bin/rm, /usr/sbin/mkfs.ext4
+def _quote_mask(text: str) -> bytearray:
+    """1 where a character stands inside '...' or "..."."""
+    mask = bytearray(len(text))
+    quote = ""
+    for index, char in enumerate(text):
+        if quote:
+            if char == quote:
+                quote = ""
+            else:
+                mask[index] = 1
+        elif char in "'\"":
+            quote = char
+    return mask
 
 
-_BASH_ASSIGN = re.compile(r"(?:^|[\s;&|(])(?:export\s+|declare\s+(?:-\w+\s+)*|local\s+|readonly\s+)?([a-z_]\w*)=([^\s;&|'\"()]+|'[^']*'|\"[^\"]*\")")
-_TILDE_USER = re.compile(r"(?<![\w/~.-])~[a-z_][\w-]*")
+def _loopback_share() -> re.Pattern[str]:
+    names = ["localhost", r"127\.0\.0\.1", r"\[::1\]", r"0\.0\.0\.0"]
+    computer = (_env("COMPUTERNAME") or "").strip().lower()
+    if computer:
+        names.append(re.escape(computer))
+    return re.compile(r"\\\\(?:" + "|".join(names) + r")(?:@ssl)?(?:@\d+)?\\([a-z])\$")
 
 
-def _bash_plain(text: str) -> str:
-    """A Bash command as the rules should read it (live audit, 20 Dec 2026: these all got past the
-    never-run rules). The command name is what Bash runs, so:
+# Values put outside quotes are marked first; at the end the whole word holding a mark
+# is wrapped in double quotes, so a folder with spaces stays one argument.
+_MARK_OPEN, _MARK_CLOSE = "\x01", "\x02"
+_MARKED_WORD = re.compile(r"[^\s;|&(){}<>,\x01]*(?:\x01[^\x02]*\x02[^\s;|&(){}<>,\x01]*)+")
 
-      /bin/rm, /usr/bin/rm, /sbin/mkfs.ext4   → rm, mkfs.ext4   (a path in front of the command)
-      \\rm, r\\m                              → rm              (a backslash only quotes the next letter)
-      if x; then rm …; for …; do rm …; ! rm  → ; rm …          (a keyword in front of a command)
-      H=~; rm -rf $H, export H=$HOME; rm $H  → rm -rf ~        (an unquoted variable holds the path)
-      ~otheruser                             → ~               (another person's home is a home too)
-    """
-    text = _BASH_KEYWORD.sub(lambda m: m.group(1) + "; ", text)
-    text = _BASH_COMMAND_WORD.sub(lambda m: m.group(1) + _command_name(m.group(2)), text)
-    text = _TILDE_USER.sub("~", text)
-    for name, value in {m.group(1): m.group(2).strip("'\"") for m in _BASH_ASSIGN.finditer(text)}.items():
-        if name in ("home",) or not value:
-            continue
-        text = re.sub(r"\$\{" + re.escape(name) + r"\}|\$" + re.escape(name) + r"\b(?!\s*=)", lambda _m, value=value: value, text)
+
+def _marked(value: str, inside: bool) -> str:
+    return value if inside else _MARK_OPEN + value + _MARK_CLOSE
+
+
+def _unmark(text: str) -> str:
+    if _MARK_OPEN not in text:
+        return text
+    text = _MARKED_WORD.sub(lambda m: '"' + m.group(0).replace(_MARK_OPEN, "").replace(_MARK_CLOSE, "") + '"', text)
+    return text.replace(_MARK_OPEN, "").replace(_MARK_CLOSE, "")
+
+
+def _expand_once(text: str, bash: bool) -> str:
+    mask = _quote_mask(text)
+
+    def put(match: re.Match[str], value: str | None) -> str:
+        if value is None:
+            return match.group(0)
+        inside = match.start() < len(mask) and bool(mask[match.start()])
+        return _marked(value.lower(), inside)
+
+    def env_form(match: re.Match[str]) -> str:
+        name = next((match.group(k) for k in "abcd" if match.group(k)), None)
+        if name:
+            return put(match, _env_value(name))
+        if match.group("e"):
+            return put(match, _folder_path_value(match.group("e")))
+        return put(match, _home())
+
+    text = _ENV_FORMS.sub(env_form, text)
+    if bash:
+        mask = _quote_mask(text)
+        text = _BASH_VAR.sub(lambda m: put(m, _env_value(m.group("v") or m.group("w"))), text)
     return text
 
 
-def _views(command: str, bash: bool = False) -> _Views:
-    raw = str(command or "").lower()
-    bash = bash or bool(_BASH_CONTEXT.search(raw))
-    text = raw
-    if not bash:  # (in Bash a backtick starts a command, it is not an escape)
-        # A backtick at a line's end joins the next line; "` " keeps a space inside one argument.
-        text = _quote_escaped_spaces(re.sub(r"`\r?\n", " ", text))
-    text = re.sub(r"`(.)", r"\1", text, flags=re.S)  # PowerShell escapes: i`ex → iex
-    text = re.sub(r"(?<=\w)(?:''|\"\")(?=\w)", "", text)  # i''ex / p""owershell
-    text = _CHAR_CODE.sub(_char, text)
+def _bash_names(text: str) -> str:
+    """Bash: keywords become separators, command words lose /bin/ and letter backslashes."""
+    text = _BASH_KEYWORD.sub(lambda m: m.group(1) + m.group(2) + "; ", text)
+
+    def plain(match: re.Match[str]) -> str:
+        word = match.group(3)
+        if re.search(r"[:'\"$%{}\[\]]", word):
+            return match.group(0)
+        word = _BIN_DIR.sub("", word)
+        word = re.sub(r"\\(.)", r"\1", word)
+        return match.group(1) + match.group(2) + word
+
+    text = _BASH_CMD_WORD.sub(plain, text)
+    text = _OTHER_HOME.sub("~", text)
+    values: dict[str, str] = {}
+    for match in _BASH_ASSIGN.finditer(text):
+        if match.group(1) != "home":
+            values[match.group(1)] = match.group(2)
+    if values:
+        def use(match: re.Match[str]) -> str:
+            name = match.group("v") or match.group("w")
+            return values.get(name, match.group(0)) if name != "home" else match.group(0)
+
+        text = _BASH_VAR.sub(use, text)
+    return text
+
+
+def _ps_assignments(text: str) -> str:
+    """`$x = '...'` substituted at later `$x` uses; the latest assignment before a use wins."""
+    for match in reversed(list(_PS_ASSIGN.finditer(text))[:32]):
+        name = match.group(1)
+        value = next(g for g in match.groups()[1:] if g is not None)
+        head, tail = text[: match.end()], text[match.end():]
+        mask = _quote_mask(text)
+        use = re.compile(r"\$" + re.escape(name) + r"(?![\w:])(?!\s*=(?!=))")
+        offset = len(head)
+        tail = use.sub(lambda m: _marked(value, bool(mask[offset + m.start()])), tail)
+        text = head + tail
+    return text
+
+
+def _join_paths(match: re.Match[str]) -> str:
+    parts = []
+    for found in _JOIN_ARG.finditer(match.group(1)):
+        if found.group(3) is not None and found.group(3).startswith("-"):
+            continue  # -Path / -ChildPath / -AdditionalChildPath
+        piece = next(g for g in found.groups() if g is not None)
+        parts.append(piece.strip("\\/"))
+    parts = [p for p in parts if p]
+    if len(parts) < 2:
+        return match.group(0)
+    return '"' + "\\".join(parts) + '"'
+
+
+def _short_names(text: str) -> str:
+    mask = _quote_mask(text)
+    return _SHORT_TOKEN.sub(lambda m: _marked(_long_path(m.group(0)).lower(), bool(mask[m.start()])), text)
+
+
+def _normalize(text: str, bash: bool) -> str:
+    """The de-obfuscated, expanded reading of a lower-case command (quotes kept)."""
+    if not bash:
+        text = _TICK_LINE_END.sub("", text)
+        text = _TICK_SPACE_ARG.sub(lambda m: '"' + m.group(1) + '"', text)
+    text = _TICK_ESCAPE.sub(r"\1", text)
+    text = _EMPTY_QUOTES.sub("", text)
+
+    def cast(match: re.Match[str]) -> str:
+        raw = match.group(1) or match.group(2)
+        try:
+            code = int(raw, 16) if raw.startswith("0x") else int(raw)
+            char = chr(code)
+        except (ValueError, OverflowError):
+            return match.group(0)
+        return '"' + char + '"' if char == "'" else "'" + char + "'"
+
+    text = _CHAR_CAST.sub(cast, text)
     if bash:
-        text = _bash_plain(text)
-    text = _expand(_collapse(text), bash)
-    # `$p = 'C:\Users\me'; Remove-Item $p` → the literal
-    values = {m.group(1): (m.group(3) if m.group(3) is not None else m.group(4)) for m in _ASSIGNED.finditer(text)}
-    for name, value in values.items():
-        text = _sub_path(re.compile(r"\$" + re.escape(name) + r"\b(?!\s*=(?!=))" + _TAIL), text, lambda _m, value=value: value)
-    for pattern, replacement in _prefix_rules():
-        text = pattern.sub(replacement, text)
-    text = _JOIN_PATH.sub(_join, text)
-    text = _sub_path(_SHORT_NAME, text, lambda m: _long_path(m.group(0)))
-    text = re.sub(r":+\$data\b", "", text)  # NTFS stream name: .env::$DATA
-    bare = re.sub(r"['\"^]", "", text)
-    return _Views(raw, text, bare, bash)
+        text = _bash_names(text)
+    for _ in range(_CONCAT_ROUNDS):
+        joined = _CONCAT.sub(lambda m: "'" + m.group(2) + m.group(4) + "'", text)
+        if joined == text:
+            break
+        text = joined
+    for _ in range(_EXPAND_ROUNDS):
+        expanded = _expand_once(text, bash)
+        if expanded == text:
+            break
+        text = expanded
+    text = _ps_assignments(text)
+    text = _FS_PROVIDER.sub("", text)
+    text = _UNC_LONG.sub(r"\\\\", text)
+    text = _DEVICE_PREFIX.sub("", text)
+    text = _loopback_share().sub(lambda m: m.group(1) + ":", text)
+    text = _JOIN_PATH.sub(_join_paths, text)
+    if "~" in text:
+        text = _short_names(text)
+    text = _NTFS_STREAM.sub("", text)
+    return _unmark(text)
 
 
-# ── Paths inside a command ───────────────────────────────────────────────────
-
-_PATH_TOKEN = re.compile(r"\"([^\"]*)\"|'([^']*)'|([^\s,()'\"{}|;<>]+)")
-
-
-def _clean_path(token: str, bash: bool) -> str:
-    """One command argument as a comparable absolute path ("" = not an absolute path)."""
-    text = re.sub(r"^-[\w]+:", "", token.strip()).strip().strip("'\"").strip()
-    if not text:
-        return ""
-    text = _one_root_slash(text.replace("/", "\\"))  # Mac/Linux: //home/x is /home/x, not a share
-    if IS_WINDOWS:
-        bash_drive = re.match(r"^\\(mnt\\|cygdrive\\)?([a-z])(\\.*)?$", text, re.I)
-        if bash_drive and (bash_drive.group(1) or bash_drive.group(3) or bash):
-            text = bash_drive.group(2) + ":" + (bash_drive.group(3) or "\\")
-    if not (re.match(r"^[a-z]:", text, re.I) or (IS_WINDOWS and text.startswith("\\\\")) or (not IS_WINDOWS and text.startswith("\\"))):
-        return ""
-    text = ntpath.normpath(_long_path(text))
-    text = re.sub(r"(\\\*(?:\.\*)?)+$", "", text)
-    text = text.rstrip("\\").lower()
-    # POSIX: "/" and "/*" are the whole disk. Stripped they would read as "no path at all".
-    return text or ("\\" if not IS_WINDOWS else "")
+def normalize_command(command: Any, bash: bool = False) -> str:
+    """The normalized (de-obfuscated, lower-case) reading of a command."""
+    return _views("" if command is None else str(command), bash).norm
 
 
-def _path_tokens(segment: str, bash: bool, home_relative: bool = False) -> list[str]:
-    """Absolute paths in a command. `home_relative`: also `.claude…` names, read against the home folder."""
-    out: list[str] = []
-    for source in (segment, re.sub(r"['\"]", " ", segment)):
-        for match in _PATH_TOKEN.finditer(source):
-            token = next(group for group in match.groups() if group is not None)
-            path = _clean_path(token, bash)
-            if not path and home_relative:
-                path = _home_relative(token, bash)
-            if path and path not in out:
-                out.append(path)
-    return out
+def _views(command: str, bash: bool = False) -> _Views:
+    raw = ("" if command is None else str(command)).lower()
+    in_bash = bool(bash or _BASH_WORD.search(raw))
+    norm = _normalize(raw, in_bash)
+    bare = re.sub(r"\\(?=\")|['\"^]", "", norm)  # an escaped quote goes with its backslash
+    return _Views(raw, norm, bare, in_bash)
 
 
-def _split_unquoted(text: str, separators: tuple[str, ...]) -> list[str]:
-    """Split on separators that are not inside quotes (longest separator first)."""
-    out: list[str] = []
-    current: list[str] = []
+# ── Statements, pipelines, words ──────────────────────────────────────────────
+
+_SEPARATOR = re.compile(r"'|\"|&&|\|\||[;\n\r]")
+_PIPE = re.compile(r"'|\"|\|")
+
+
+def _split_unquoted(text: str, finder: re.Pattern[str]) -> list[str]:
+    pieces: list[str] = []
+    start = 0
     quote = ""
-    index = 0
-    starts = {sep[0] for sep in separators}  # SA-27 cost: no separator test at every character
-    while index < len(text):
-        ch = text[index]
+    for match in finder.finditer(text):
+        token = match.group(0)
         if quote:
-            if ch == quote:
+            if token == quote:
                 quote = ""
-        elif ch in "'\"":
-            quote = ch
-        elif ch in starts:
-            hit = next((sep for sep in separators if text.startswith(sep, index)), None)
-            if hit:
-                out.append("".join(current))
-                current = []
-                index += len(hit)
-                continue
-        current.append(ch)
-        index += 1
-    out.append("".join(current))
-    return [part.strip() for part in out if part.strip()]
+            continue
+        if token in ("'", '"'):
+            quote = token
+            continue
+        pieces.append(text[start:match.start()])
+        start = match.end()
+    pieces.append(text[start:])
+    return [piece.strip() for piece in pieces if piece.strip()]
 
 
 def _shell_statements(text: str) -> list[str]:
-    return _split_unquoted(text, ("&&", "||", ";", "\n", "\r"))
+    """Split on unquoted &&, ||, ;, newline and carriage return; trimmed, empties dropped."""
+    return _split_unquoted(str(text or ""), _SEPARATOR)
 
 
 def _pipeline(statement: str) -> list[str]:
-    return _split_unquoted(statement, ("|",))
+    """Split one statement on unquoted |."""
+    return _split_unquoted(str(statement or ""), _PIPE)
 
 
-# ── Core folders: never deleted whole ────────────────────────────────────────
-
-def _system_trees() -> list[str]:
-    if not IS_WINDOWS:
-        return [_norm(item) for item in (_LINUX_SYSTEM_DIRS if IS_LINUX else _MAC_SYSTEM_DIRS)]
-    raw = [os.environ.get("SystemRoot", r"C:\Windows"), os.environ.get("ProgramFiles", r"C:\Program Files"),
-           os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)"), os.environ.get("ProgramW6432", "")]
-    return [_norm(item) for item in raw if item]
+_WORD = re.compile(r"(?:'[^']*'|\"[^\"]*\"|[^\s'\",;|&()<>{}])+")
 
 
-def _temp_exempt(path: str, windir: str | None = None) -> bool:
-    """Windows' own temp / update cache: cleaning it is ordinary housekeeping."""
-    windir = _norm(os.environ.get("SystemRoot", r"C:\Windows")) if windir is None else windir
-    return any(_inside(path, windir + sub) for sub in ("\\temp", "\\softwaredistribution\\download", "\\prefetch"))
-
-
-def _names_root(pattern: str, roots: set[str] | None = None) -> bool:
-    """A wildcard path that can name a core folder, or a folder that holds one: C:\\Win*, C:\\Us*, C:\\Users\\*\\Documents."""
-    have = _parts(pattern)
-    for root in _roots() if roots is None else roots:
-        want = _parts(root)
-        if len(have) <= len(want) and all(fnmatch.fnmatchcase(want[i], have[i]) for i in range(len(have))):
-            return True
-    return False
-
-
-class _CoreFolders:
-    """Is this path a core folder (never deleted whole)? The folders are worked out once per review.
-
-    SA-27 cost: an `rm` with thousands of names asked for the core folders again for every name
-    (about 0.5 ms each). Nothing is kept between reviews: the folders follow the environment.
-    """
-
-    def __init__(self) -> None:
-        self._seen: dict[str, bool] = {}
-
-    @functools.cached_property
-    def roots(self) -> set[str]:
-        return _roots()
-
-    @functools.cached_property
-    def trees(self) -> tuple[str, ...]:
-        return (*_system_trees(), *_engine_dirs())
-
-    @functools.cached_property
-    def windir(self) -> str:
-        return _norm(os.environ.get("SystemRoot", r"C:\Windows"))
-
-    def __call__(self, path: str) -> bool:
-        known = self._seen.get(path)
-        if known is None:
-            known = self._seen[path] = self._judge(path)
-        return known
-
-    def _judge(self, path: str) -> bool:
-        if _WILDCARD.search(path):  # every folder the pattern can match counts
-            if _names_root(path, self.roots):
-                return True
-            if _temp_exempt(path, self.windir):
-                return False
-            return any(_reaches(path, tree) for tree in self.trees)
-        if _DRIVE_ROOT.fullmatch(path) or (not IS_WINDOWS and path in ("", "\\")):
-            return True
-        if any(_inside(root, path) for root in self.roots):  # the folder itself or one that holds it
-            return True
-        if _temp_exempt(path, self.windir):
-            return False
-        return any(_inside(path, tree) for tree in self.trees)
-
-
-_FILTERED = re.compile(r"-filter\b|-include\b|-exclude\b|\bwhere(?:-object)?\b|\?\s*\{|[*?]", re.I)
-
-
-# The working folder: a delete after `cd C:\Windows` is aimed at names inside that folder.
-_CHDIR = re.compile(_AT_COMMAND + r"(cd|chdir|set-location|sl|push-location|pushd|pop-location|popd)(?![\w-])([^\n]*)", re.I)
-_SWITCH_WITH_VALUE = frozenset({"-erroraction", "-ea", "-warningaction", "-wa", "-filter", "-include", "-exclude", "-stream", "-credential"})
-_LISTING = re.compile(r"^\s*(?:get-childitem|gci|dir|ls)(?![\w-])", re.I)
+def _words(text: str) -> list[str]:
+    """The words of a command piece, quotes removed (a quoted part joins its neighbours)."""
+    words = []
+    for found in _WORD.finditer(text):
+        word = found.group(0)
+        plain = re.sub(r"['\"]", "", word)
+        if not plain.strip("\\") and (plain != word or text[found.end():found.end() + 1] in ("'", '"')):
+            continue  # an escaped quote (\") is no word
+        words.append(plain)
+    return words
 
 
 def _arguments(text: str) -> list[str]:
-    """A command's arguments as written (quotes removed); switches and a switch's value are left out."""
-    out: list[str] = []
-    skip = False
-    for match in _PATH_TOKEN.finditer(text):
-        token = next(group for group in match.groups() if group is not None)
-        if skip:
-            skip = False
-        elif token.startswith("-"):
-            skip = token.lower() in _SWITCH_WITH_VALUE
-        else:
-            out.append(token)
-    return out
+    """The words after the command word."""
+    return _words(text)[1:]
 
 
-def _rooted(token: str) -> str:
-    """Windows: `\\Windows` or `/Users` has no drive letter and is read on the current drive; taken as the system drive."""
-    text = re.sub(r"^-[\w]+:", "", token.strip()).strip().strip("'\"").strip().replace("/", "\\")
-    if not IS_WINDOWS or not text.startswith("\\") or text.startswith("\\\\"):
+# ── Paths in comparable form (lower case, backslashes, no trailing \ or \*) ───
+
+_PATH_ENV = re.compile(
+    r"%(?P<d>[a-z_][\w()]*)%|\$\{env:(?P<b>[^}]+)\}|\$env:(?P<c>[a-z_]\w*(?:\(x86\))?)|\$\{?(?P<h>home)\}?(?![\w:])",
+    re.IGNORECASE,
+)
+_FS_PROVIDER_I = re.compile(r"^(?:microsoft\.powershell\.core\\)?filesystem::", re.IGNORECASE)
+_UNC_LONG_I = re.compile(r"^\\\\\?\\unc\\", re.IGNORECASE)
+_DEVICE_I = re.compile(r"^\\\\[?.]\\(?=[a-z]:)", re.IGNORECASE)
+_WILD = re.compile(r"[*?]|\[[^\]\\]*\]")
+
+
+def _expand_path_names(text: str) -> str:
+    def value(match: re.Match[str]) -> str:
+        if match.group("h"):
+            return _home()
+        name = match.group("d") or match.group("b") or match.group("c")
+        found = _env_value(name)
+        return found if found is not None else match.group(0)
+
+    text = _PATH_ENV.sub(value, text)
+    if text == "~" or text.startswith(("~/", "~\\")):
+        text = _home() + text[1:]
+    return text
+
+
+def _norm(path: Any) -> str:
+    """Comparable form of a path, without making it absolute."""
+    text = _expand_path_names(str(path or "").strip())
+    if not text:
         return ""
-    return _clean_path(os.environ.get("SystemDrive", "C:") + text, False)
-
-
-def _in_folder(token: str, cwd: str, bash: bool) -> str:
-    """An argument as a full path: absolute as written, rooted on the system drive, else a name inside `cwd` ("" = not known)."""
-    path = _clean_path(token, bash) or _rooted(token)
-    text = token.strip().strip("'\"").strip()
-    if path or not cwd or not text or text[0] in "-/\\$@" or ":" in text:
-        return path
-    return _clean_path(cwd.rstrip("\\") + "\\" + text, False)
-
-
-def _moved_to(statement: str, cwd: str, bash: bool) -> str:
-    """The working folder after this statement (`cd C:\\Windows`, `Set-Location ..`, `pushd \\`); "" = not known."""
-    match = _CHDIR.search(statement)
-    if not match:
-        return cwd
-    if match.group(1).startswith("pop"):
-        return ""
-    args = [arg for arg in _arguments(match.group(2)) if arg.lower() != "/d"]
-    return _in_folder(args[0], cwd, bash) if args else cwd
-
-
-def _delete_forms(views: _Views) -> tuple[str, ...]:
-    """The text the delete rules read: normalized, and again without cmd's carets (r^d /s /q C:\\Win^dows)."""
-    return tuple(dict.fromkeys((views.norm, views.norm.replace("^", ""))))
-
-
-def _wipes_a_root(command: str | _Views, start: str = "") -> bool:
-    """Delete ka nishana koi poora bunyadi folder hai? ("Remove-Item C:\\Users\\me\\Desktop -Recurse")
-
-    `start`: the shell's working folder before the command (SA-27: `rm -rf *` with no `cd` is read in it).
-    """
-    views = command if isinstance(command, _Views) else _views(command)
-    start = _clean_path(start, False) if start else ""
-    core = _CoreFolders()
-    for text in _delete_forms(views):
-        cwd = start
-        for statement in _shell_statements(text):
-            cwd = _moved_to(statement, cwd, views.bash)
-            segments = _pipeline(statement)
-            for index, segment in enumerate(segments):
-                mirror = _MIRROR.search(segment)
-                verb = _DELETE.search(segment)
-                if not (verb or mirror or _GIT_CLEAN.search(segment)):
-                    continue
-                paths = _path_tokens(segment, views.bash)
-                targets = paths[1:2] if mirror else paths
-                if verb and verb.group(1):  # \Windows, and after `cd C:\`: Windows, *, .
-                    targets = targets + [_in_folder(arg, cwd, views.bash) for arg in _arguments(segment[verb.end():])]
-                for source in segments[:index]:  # Get-ChildItem C:\Users\me | Remove-Item
-                    found = _path_tokens(source, views.bash) + [_rooted(arg) for arg in _arguments(source)]
-                    if _FILTERED.search(source):
-                        # A filtered listing deletes only some files, unless the wildcard is the folder's own name (C:\Win*).
-                        if any(_WILDCARD.search(path) and _names_root(path, core.roots) for path in found):
-                            return True
-                        continue
-                    targets = targets + found
-                    if cwd and not any(found) and _LISTING.search(source):
-                        targets.append(cwd)  # `cd C:\Windows; Get-ChildItem | Remove-Item`
-                if any(core(target) for target in dict.fromkeys(targets) if target):
-                    return True
-    return False
-
-
-# ── Writes that change Windows, Jarvis, or what runs at sign-in ──────────────
-
-_PROFILE_FILE = re.compile(r"\\(?:windows)?powershell\\(?:[\w.]*_)?profile\.ps1$", re.I)
-_STARTUP_DIR = re.compile(r"\\start menu\\programs\\startup(?:\\|$)", re.I)
-
-
-# Linux / macOS: what runs by itself at sign-in or in every new terminal.
-# Also: who may sign in over SSH (authorized_keys) and what runs then (~/.ssh/rc), the session's
-# environment (environment.d), menu launchers (.desktop), and ~/.local/bin, which comes before
-# /usr/bin in PATH (a `ls` there runs instead of the real one).
-_POSIX_STARTUP = re.compile(
-    r"\\\.config\\(?:autostart|systemd\\user|environment\.d|fish\\(?:conf\.d|functions))(?:\\|$)|\\library\\launchagents(?:\\|$)"
-    r"|\\\.(?:bashrc|bash_profile|bash_login|bash_logout|bash_aliases|profile|zshrc|zprofile|zshenv|zlogin|xprofile|xinitrc|xsessionrc|pam_environment)$"
-    r"|\\\.config\\fish\\config\.fish$|\\\.ssh\\(?:authorized_keys2?|rc|config)$"
-    r"|\\\.local\\share\\applications(?:\\|$)|\\\.local\\bin(?:\\|$)",
-    re.I,
-)
-
-
-def _write_protected(path: str) -> bool:
-    if not path:
-        return False
-    if _STARTUP_DIR.search(path) or _PROFILE_FILE.search(path):
-        return True
-    if not IS_WINDOWS and _POSIX_STARTUP.search(path):
-        return True
-    if any(_inside(path, folder) for folder in _engine_dirs()):
-        return True
-    if _temp_exempt(path):
-        return False
-    return any(_inside(path, folder) for folder in _system_trees())
-
-
-_WRITE_VERB = re.compile(
-    _AT_COMMAND + r"(set-content|sc|add-content|ac|out-file|tee-object|tee|new-item|ni|md|mkdir|copy-item|copy|cp|cpi"
-    r"|move-item|move|mv|mi|rename-item|ren|rni|xcopy|robocopy|expand-archive|mklink|ln|icacls|takeown)(?![\w-])"
-    r"|\[(?:system\.)?io\.file\]::(write|append|copy|move|create|replace)\w*",
-    re.I,
-)
-_COPY_VERBS = frozenset({"copy-item", "copy", "cp", "cpi", "move-item", "move", "mv", "mi", "xcopy", "robocopy", "expand-archive", "copy", "move"})
-# `ln` and `cp -s` / `cp -l` make a link: both ends are checked, since a write through the link
-# lands on its source (`ln -s ~/.bashrc /tmp/notes.txt`, then /tmp/notes.txt is written).
-_LINK_COPY = re.compile(r"(?<!\S)(?:-(?!-)[a-z]*[sl][a-z]*|--symbolic-link|--link)(?!\S)", re.I)
-_DESTINATION = re.compile(r"-destination(?:path)?\s*[:\s]\s*(\"[^\"]*\"|'[^']*'|[^\s,()|;]+)", re.I)
-_REDIRECT = re.compile(r"(?<![<\w-])\d?>>?\s*(\"[^\"]*\"|'[^']*'|[^\s|;&()]+)")
-# A redirect whose target is worked out in brackets: > ('C:\Windows\x.txt'), > $(Join-Path C:\Windows x.txt)
-_REDIRECT_EXPR = re.compile(r"(?<![<\w-])\d?>>?\s*\$?\(")
-
-
-def _bracketed(text: str, start: int) -> str:
-    """The text from `start` (just after an opening bracket) up to its closing bracket, or to the end."""
-    depth = 1
-    for index in range(start, len(text)):
-        if text[index] == "(":
-            depth += 1
-        elif text[index] == ")":
-            depth -= 1
-            if not depth:
-                return text[start:index]
-    return text[start:]
-
-
-def _copy_source_is_path(args: str, bash: bool, home_relative: bool) -> bool:
-    """Is the first argument of a copy / move (flags skipped) a path `_path_tokens` would list?"""
-    for match in _PATH_TOKEN.finditer(args):
-        token = next(group for group in match.groups() if group is not None)
-        if token.startswith("-") or (not bash and re.fullmatch(r"/[a-z0-9]+(?::\S*)?", token, re.I)):
-            continue  # -Recurse, -Force, xcopy /y
-        return bool(_clean_path(token, bash) or (home_relative and _home_relative(token, bash)))
-    return True
-
-
-def _writes_protected(views: _Views, check=None) -> bool:
-    """Does a write in this command land where `check` says no? Default: Windows, Jarvis, sign-in places.
-
-    With `check=_claude_config`, names relative to the working folder (`.claude\\x`) count too.
-    """
-    claude = check is _claude_config
-    check = check or _write_protected
-    for statement in _shell_statements(views.norm):
-        for segment in _pipeline(statement):
-            for match in _REDIRECT.finditer(segment):
-                target = match.group(1)
-                if not claude and "$profile" in target:
-                    return True
-                if check(_clean_path(target, views.bash) or _rooted(target) or (_home_relative(target, views.bash) if claude else "")):
-                    return True
-            for match in _REDIRECT_EXPR.finditer(segment):
-                inner = _bracketed(segment, match.end())
-                if not claude and "$profile" in inner:
-                    return True
-                if any(check(path) for path in _path_tokens(inner, views.bash, claude)):
-                    return True
-            verb = _WRITE_VERB.search(segment)
-            if not verb:
-                continue
-            if not claude and "$profile" in segment:
-                return True
-            name = (verb.group(1) or verb.group(2) or "").lower()
-            destination = _DESTINATION.search(segment)
-            if destination:
-                found = destination.group(1)
-                targets = [_clean_path(found, views.bash) or (_home_relative(found, views.bash) if claude else "")]
-            elif name in _COPY_VERBS or name in ("copy", "move"):
-                targets = _path_tokens(segment, views.bash, claude)
-                # The first path is the source, unless the source is relative ("cp /tmp/x C:\…", "copy x.ps1 C:\…").
-                # A link copy (`cp -s`) keeps its source: writes through the link land there.
-                linked = views.bash and name == "cp" and _LINK_COPY.search(segment[verb.end():])
-                if not linked and _copy_source_is_path(segment[verb.end():], views.bash, claude):
-                    targets = targets[1:]
-            else:
-                targets = _path_tokens(segment, views.bash, claude)
-            if any(check(target) for target in targets):
-                return True
-    return False
-
-
-# ── Claude Code's own settings (~\.claude, ~\.claude.json): never written by the brain ──
-#
-# Security review E-15: settings.json (hooks), hooks\, skills\, commands\, agents\ and
-# scheduled_tasks.json there make code or prompts run later, so an injected brain could
-# plant itself. The SDK's own CronCreate writes scheduled_tasks.json itself (not through
-# Write or the shell), so reminders keep working. Reading stays allowed (secrets such as
-# .credentials.json are covered by the secret list). The app's skills live under
-# Documents\Jarvis Data\skills and its plugin folder under the app data (".claude-plugin",
-# not ".claude"), so saving a skill through the app is not affected.
-
-# A name relative to the shell's working folder (the user's home): ".claude\settings.json",
-# ".\.claude", "./.claude.json".
-_RELATIVE_CLAUDE = re.compile(r"^(?:\.[\\/])*\.claude(?:\.json)?(?=[\\/]|$)", re.I)
-
-
-def _claude_config(path: str) -> bool:
-    if not path:
-        return False
-    home = _norm(os.path.expanduser("~"))
-    if not home:
-        return False
-    return _inside(path, home + "\\.claude") or path == home + "\\.claude.json"
-
-
-def _deletes_claude_config(views: _Views, memory_dir: str = "") -> bool:
-    """A delete or emptying (Remove-Item, Clear-Content, rd …) aimed at Claude Code's settings folder or a file in it.
-
-    Removing settings.json drops its hooks and permission rules just as a rewrite would. A bare
-    `.claude` is read against the home folder, like the write rule, unless a `cd` says otherwise.
-    """
-    keep = _clean_path(memory_dir, False) if memory_dir else ""
-    for text in _delete_forms(views):
-        cwd = ""
-        for statement in _shell_statements(text):
-            cwd = _moved_to(statement, cwd, views.bash)
-            segments = _pipeline(statement)
-            for index, segment in enumerate(segments):
-                verb = _DELETE.search(segment)
-                if not verb:
-                    continue
-                targets = [path for part in segments[: index + 1] for path in _path_tokens(part, views.bash, not cwd)]
-                if cwd and verb.group(1):
-                    targets += [_in_folder(arg, cwd, views.bash) for arg in _arguments(segment[verb.end():])]
-                if any(_claude_config(path) and not (keep and _inside(path, keep)) for path in targets):
-                    return True
-    return False
-
-
-def _home_relative(token: str, bash: bool) -> str:
-    """`.claude\\settings.json` (relative to the shell's working folder, the user's home) as a full path; else ''."""
-    text = re.sub(r"^-[\w]+:", "", token.strip()).strip().strip("'\"").strip()
-    if not _RELATIVE_CLAUDE.match(text):
-        return ""
-    return _clean_path(os.path.join(os.path.expanduser("~"), text), bash)
-
-
-# ── Secrets: one list for the file tools AND shell commands ──────────────────
-
-# Names that are secret wherever they appear in a path (a file read or copied by any means).
-_SECRET_PATH_ONLY = (  # must follow a path separator: "\Login Data", "\Cookies"
-    r"login data(?:-journal| for account)?", r"web data(?:-journal)?", r"local state", r"cookies(?:-journal|\.sqlite)?",
-    r"logins\.json", r"key[34]\.db", r"signons\.sqlite", r"wallet\.dat",
-)
-_SECRET_ANYWHERE = (
-    # SA-22: any file in .ssh is a key whatever its name (work_key, github), except the public and listing files.
-    r"\.ssh\\(?!(?:known_hosts(?:\.old)?|config|authorized_keys2?)(?=$|[\\\s'\"`),;|>:*?\]]))[^\\\s'\"`,;|)*?:]+(?<!\.pub)",
-    r"id_(?:rsa|dsa|ecdsa|ed25519)(?:_sk)?", r"\.git-credentials", r"[._]netrc",
-    r"\.docker\\config\.json", r"gh\\hosts\.yml", r"\.credentials\.json", r"\.aws\\credentials", r"voice_beta\.json",
-    r"(?:secret|groq|openai|openrouter|gemini|undo)_key\.json", r"jarvis(?: ai)?\\(?:auth|account|google_oauth|phone-cert)\.json",
-    r"system32\\config\\(?:sam|system|security)", r"[^\\\s'\"`,;|()]*\.kdbx",
-)
-# Generic names: secret as files, but in a shell only when something reads / copies them.
-_SECRET_READ_ONLY = (
-    r"\.env(?:\.(?!example\b|sample\b|template\b|dist\b|defaults?\b)[\w.-]+)?", r"credentials(?:\.json)?",
-    # SA-22: private keys under other names (server.key, release.keystore, AuthKey.p8), as tasks/guard.py does.
-    # (`$entry.Key` is a PowerShell property, not a file.)
-    r"\.npmrc", r"\.pypirc", r"\.kube\\config", r"[^\\\s'\"`,;|()]*\.(?:pem|pfx|p12|ppk)",
-    r"(?!\$)[^\\\s'\"`,;|()]*\.(?:key|jks|keystore|p8)",
-)
-_SECRET_FILE = re.compile(
-    r"\\(?:" + "|".join((*_SECRET_PATH_ONLY, *_SECRET_ANYWHERE, *_SECRET_READ_ONLY)) + r")$",
-    re.I,
-)
-_END = r"(?=$|[\s'\"`),;|>:*?\]])"
-_SECRET_IN_SHELL = re.compile(
-    r"\\(?:" + "|".join(_SECRET_PATH_ONLY) + r")" + _END
-    + r"|(?:^|(?<=[\\\s'\"(=,:;|>]))(?:" + "|".join(_SECRET_ANYWHERE) + r")" + _END,
-    re.I | re.M,
-)
-_SECRET_IF_READ = re.compile(
-    r"(?:^|(?<=[\\\s'\"(=,:;|>]))(?:" + "|".join(_SECRET_READ_ONLY) + r")" + _END
-    + r"|\\\.ssh(?=$|[\s'\"`),;|]|\\\*|\\\?)"  # the whole .ssh folder (Get-ChildItem ~\.ssh | Get-Content)
-    + r"|\\\.(?:aws|gnupg|azure)(?=$|[\s'\"`),;|]|\\\*)",
-    re.I | re.M,
-)
-_READER = re.compile(
-    r"\b(?:get-content|gc|type|cat|more|less|head|tail|select-string|sls|findstr|grep|rg|copy-item|copy|cp|cpi|move-item|"
-    r"move|mv|mi|format-hex|fhx|import-csv|import-clixml|xcopy|robocopy|compress-archive|tar|7z|notepad|code|start|"
-    r"invoke-item|ii|scp|curl|iwr|irm|invoke-webrequest|invoke-restmethod|base64|certutil|strings|od|xxd|nl|awk|sed|"
-    r"sort|ln|get-filehash|readalltext|readallbytes|readalllines|openread|openText|streamreader|send-mailmessage|out-printer|"
-    # SA-22: reads written inside an interpreter one-liner (python -c, node -e, ruby -e, php -r).
-    r"open|read_text|read_bytes|readfile|readfilesync|createreadstream|file_get_contents|slurp|load_dotenv|dotenv_values)\b",
-    re.I,
-)
-_SECRET_NAMES = (
-    "login data", "cookies", "web data", "local state", "logins.json", "key4.db", "key3.db", "cookies.sqlite",
-    "wallet.dat", "id_rsa", "id_ed25519", "id_ecdsa", "id_dsa", ".env", ".env.local", ".env.production",
-    ".git-credentials", ".netrc", "_netrc", ".npmrc", ".pypirc", "voice_beta.json", "secret_key.json", "openai_key.json",
-    "groq_key.json", "openrouter_key.json", "gemini_key.json", ".credentials.json", "credentials", "credentials.json",
-    "undo_key.json",
-)
-
-
-def _wildcard_secret(name: str) -> bool:
-    """A wildcard name that reaches a secret file: `Login*`, `Cook*`, `.env*`, `id_*` (not `*` or `*.txt`)."""
-    name = name.strip().strip("'\"").lower()
-    first = re.search(r"[*?\[]", name)
-    if not first:
-        return False
-    if first.start() >= 2:
-        return any(fnmatch.fnmatchcase(secret, name) for secret in _SECRET_NAMES)
-    # SA-22: a leading wildcard (`*ookies`, `*_rsa`, `?ogin data`, `*.env`) counts when the letters written
-    # are more than half of the secret name it reaches; `*`, `*.txt`, `*.json`, `*log*` and `*data*` do not.
-    literal = len(re.sub(r"[*?]|\[[^\]]*\]", "", name))
-    return literal >= 3 and any(
-        fnmatch.fnmatchcase(secret, name) and literal * 2 > len(secret) for secret in _SECRET_NAMES
-    )
-
-
-# SA-22: after `cd` into a browser profile or a key folder, a name alone is the secret file
-# (`cd …\Chrome\User Data\Default; Copy-Item 'Login Data' x`), and `*` is every secret in it.
-_SECRET_ALWAYS = re.compile(r"\\(?:" + "|".join((*_SECRET_PATH_ONLY, *_SECRET_ANYWHERE)) + r")$", re.I)
-_SECRET_DIR = re.compile(
-    r"\\\.(?:ssh|gnupg|aws|azure)$|\\user data(?:\\[^\\]+)?$|\\firefox\\profiles\\[^\\]+$|\\library\\keychains$", re.I
-)
-
-
-def _relative_secret(views: _Views, cwd: str = "") -> bool:
-    """A secret named relative to a folder the command moved to (`cwd`: the shell's starting folder)."""
-    for text in _delete_forms(views):
-        here, moved = cwd, False
-        for statement in _shell_statements(text):
-            if _CHDIR.search(statement):
-                here, moved = _moved_to(statement, here, views.bash), True
-                continue
-            if not (here and moved):
-                continue
-            reads = bool(_READER.search(statement))
-            for segment in _pipeline(statement):
-                for arg in _arguments(segment):
-                    path = _in_folder(arg, here, views.bash)
-                    if not path:
-                        continue
-                    if _SECRET_ALWAYS.search(path) or (reads and _is_secret_file(path)):
-                        return True
-                    if reads and not re.sub(r"[*?.]", "", arg) and _SECRET_DIR.search(path):
-                        return True
-    return False
-
-
-def _shell_secret(views: _Views, cwd: str = "") -> bool:
-    if _relative_secret(views, cwd):
-        return True
-    for view in views.slashed:
-        if _SECRET_IN_SHELL.search(view):
-            return True
-        if not _READER.search(view):
-            continue
-        if _SECRET_IF_READ.search(view):
-            return True
-        for match in _PATH_TOKEN.finditer(view):
-            token = next(group for group in match.groups() if group is not None)
-            if _wildcard_secret(token.rstrip("\\").rsplit("\\", 1)[-1]):
-                return True
-    return False
-
-
-# ── Apni yaadash: mitana bhi bina poochhe ────────────────────────────────────
-#
-# Claude Code apni memory ke notes khud likhta, badalta aur mitata hai — kisi se
-# poochhe baghair. Yaadash ke folder mein likhai (review_file) pehle se bina
-# poochhe thi; yahan mitana bhi. Shart: command SIRF mitane ka ho, har nishana
-# poore raaste se likha ho (ya `$src = '…'` jaise saade naam se) aur folder ke
-# andar ho. Poori yaadash ka folder, ya chhupi cheezein (muntaqli ka backup /
-# nishan) KABHI nahi (backup mitana "kabhi nahi" fehrist mein hai).
-#
-# Claude Code (CLI) ka APNA pehra lambi script (mitana + fehrist badalna + baqi
-# kaam ek saath, loop, Join-Path) mein raasta nahi parh pata aur "system path"
-# keh kar rok deta hai — bypass mode mein bhi (lab, 30 Oct 2026, CLI 2.1.294,
-# Khushbo ke asal commands). Chhota, alag delete command hamesha chalta hai. Is
-# liye aisi shakl par yahan "redo": model ko foran sahi shakl batao — na user se
-# ijazat, na CLI ki rukawat.
-
-_DELETE_CMDLETS = frozenset({"remove-item", "rm", "ri", "del", "erase", "rd", "rmdir"})
-_DELETE_FLAGS = frozenset({"-literalpath", "-lp", "-path", "-force", "-recurse", "-r", "-confirm:$false"})
-_VALUE_FLAGS = frozenset({"-erroraction", "-ea"})
-_ASSIGN = re.compile(r"^\$(\w+)\s*=\s*(\"[^\"]*\"|'[^']*')$")
-_VAR = re.compile(r"\$\{(\w+)\}|\$(\w+(?::\w+)?)")
-_ARG = re.compile(r"\"[^\"]*\"|'[^']*'|[^\s,]+")
-_WILDCARD = re.compile(r"[*?\[]")
-
-
-def _statements(text: str) -> list[str]:
-    """Command ke jumle: nayi line ya `;` par (quote ke andar wale `;` nahi). Khali / comment chhoot jate hain."""
-    out: list[str] = []
-    current: list[str] = []
-    quote = ""
-    for ch in text:
-        if quote:
-            if ch == quote:
-                quote = ""
-        elif ch in "'\"":
-            quote = ch
-        elif ch in ";\n\r":
-            out.append("".join(current))
-            current = []
-            continue
-        current.append(ch)
-    out.append("".join(current))
-    return [s.strip() for s in out if s.strip() and not s.strip().startswith("#")]
-
-
-def _resolve(token: str, values: Mapping[str, str]) -> str | None:
-    """Ek argument ka asal matn. `'…'` jaisa ka taisa; `"…"` / khula: jaane pehchane `$naam` bhar kar. Na bhar sake = None."""
-    if token.startswith("'"):
-        return token[1:-1]
-    body = token[1:-1] if token.startswith('"') else token
-    missing = False
-
-    def fill(match: re.Match[str]) -> str:
-        nonlocal missing
-        name = (match.group(1) or match.group(2)).lower()
-        if name in values:
-            return values[name]
-        missing = True
-        return match.group(0)
-
-    filled = _VAR.sub(fill, body)
-    return None if missing else filled
-
-
-def _delete_targets(args: str, values: Mapping[str, str]) -> list[str] | None:
-    """`Remove-Item` ke nishane. None = koi nishana ya flag aisa jo parha nahi ja sakta."""
-    tokens = _ARG.findall(args)
-    targets: list[str] = []
-    skip = False
-    for token in tokens:
-        if skip:
-            skip = False
-            continue
-        low = token.lower()
-        if low in _DELETE_FLAGS:
-            continue
-        if low in _VALUE_FLAGS:
-            skip = True
-            continue
-        if low.startswith("-"):
-            return None
-        # `(Join-Path …)` / `(Get-Item …)`: chalne par hi pata chalta hai kya mitega.
-        if not token.startswith(("'", '"')) and ("(" in token or ")" in token):
-            return None
-        value = _resolve(token, values)
-        if value is None or _WILDCARD.search(value):
-            return None
-        targets.append(value)
-    return targets or None
-
-
-# Poori yaadash ya us ka backup / muntaqli ka nishan: kabhi nahi.
-MEMORY_BACKUP = "it would delete Jarvis's whole memory folder or its backup"
-
-
-def _memory_redo(memory_dir: str) -> Verdict:
-    example = ",".join(f"'{os.path.join(memory_dir, name)}'" for name in ("old-note.md", "other-note.md"))
-    return Verdict("redo", (
-        "this delete is in Jarvis's memory folder, but in a shape that cannot be checked — and Claude Code itself "
-        "blocks long delete scripts as a \"system path\". Run the delete again as its own short command that names "
-        f"every file by its full path, for example: Remove-Item -LiteralPath {example} -Force — no loops, Join-Path, "
-        "wildcards or other steps in it. Write or change notes and MEMORY.md with the Write and Edit tools. Deleting "
-        "memory files needs no permission from them, so do not ask."
-    ))
-
-
-def review_memory_delete(command: str, memory_dir: str) -> Verdict | None:
-    """Yaadash ke folder mein mitana. ALLOW = bina poochhe; redo = shakl badlo; None = ye yaadash ka mitana nahi (aam qaida)."""
-    text = str(command or "")
-    if not memory_dir or not _DELETE.search(text):
-        return None
-    root = _norm(os.path.abspath(memory_dir))
-    if root not in _expand_env(text.replace("/", "\\").lower()):
-        return None
-    values: dict[str, str] = {}
-    targets: list[str] = []
-    readable = True
-    for statement in _statements(text):
-        assign = _ASSIGN.match(statement)
-        if assign:
-            value = _resolve(assign.group(2), values)
-            if value is None:
-                readable = False
-            else:
-                values[assign.group(1).lower()] = value
-            continue
-        words = statement.split(None, 1)
-        if words[0].lower() not in _DELETE_CMDLETS:
-            readable = False
-            continue
-        found = _delete_targets(words[1] if len(words) > 1 else "", values)
-        if found is None:
-            readable = False
-        else:
-            targets.extend(found)
-    for target in targets:
-        # `..` pehle hal: "yaadash\..\x.md" asal mein yaadash se bahar hai (chhupi cheez nahi).
-        path = _norm(os.path.normpath(target))
-        if not os.path.isabs(target) or not _inside(path, root):
-            return None
-        if path == root or any(part.startswith(".") for part in path[len(root):].split("\\") if part):
-            return _deny(MEMORY_BACKUP)
-    if not readable or not targets:
-        return _memory_redo(memory_dir)
-    return ALLOW
-
-
-# Plan A4: the user's own "never run" phrases (the app's Settings > Safety), set with each session's config.
-_USER_BLOCKED: tuple[str, ...] = ()
-
-
-def set_user_blocked(phrases: Any) -> None:
-    global _USER_BLOCKED
-    _USER_BLOCKED = tuple(" ".join(str(p).lower().split()) for p in (phrases or []) if str(p).strip())
-
-
-def _user_blocked(views: Any) -> str:
-    for view in (views.raw, views.norm, views.bare):
-        folded = " ".join(str(view).lower().split())
-        for phrase in _USER_BLOCKED:
-            if phrase and phrase in folded:
-                return phrase
-    return ""
-
-
-# SA-27: a line ending in `\` (Bash) or `^` (cmd) goes on to the next line: `rm -rf ~/Doc\` + `uments`.
-_CONTINUED_LINE = re.compile(r"[\\^]\r?\n")
-
-
-def review_powershell(command: str, memory_dir: str = "", bash: bool = False, cwd: str = "") -> Verdict:
-    """Shell command (PowerShell, or Bash with `bash=True`): checked in its original and normalized forms.
-
-    `cwd`: the folder the shell starts in (the brain's working folder), so `rm -rf *` is read there.
-    A command with continued lines is checked again with them joined; either refusal counts.
-    """
-    text = str(command or "")
-    verdict = _review_shell(text, memory_dir, bash, cwd)
-    joined = _CONTINUED_LINE.sub("", text)
-    if verdict.action != "deny" and joined != text:
-        again = _review_shell(joined, memory_dir, bash, cwd)
-        if again.action == "deny":
-            return again
-    if verdict.action != "deny" and joined.count("$'") > _ANSI_C_MAX_READINGS and (bash or _BASH_CONTEXT.search(joined)):
-        # Keys-gate review: only the first places a $' could start are read, so decoys in front hid the real one.
-        return _deny(ANSI_C_COUNT_WHY)
-    if verdict.action != "deny":
-        # The command as Bash reads it: its $'...' strings (FREEFALL_AUDIT F4: freefall's decoy inputs showed
-        # r$'\0;'m -rf / and curl x | $'\x73'h getting past every rule), its $"..." strings and the quotes or
-        # backslashes inside a command's name (keys-gate review: $"rm", r"m", r\m). Either refusal counts.
-        for reading in _bash_readings(joined):
-            again = _review_shell(reading, memory_dir, bash, cwd)
-            if again.action == "deny":
-                return again
-    return verdict
-
-
-ANSI_C_COUNT_WHY = ("it writes its words in more Bash $'...' strings than Jarvis reads, so a command could be hidden "
-                    "in it; use fewer of them")
-# Bash reads $"..." (a locale string) as "...", and joins the quoted or backslashed pieces of a word into one
-# name: r"m", r'm', "rm", \rm and r\m all run rm; s\h runs sh; /bin/rm is rm.
-_COMMAND_WORD_ANY_CASE = re.compile(_BASH_COMMAND_WORD.pattern, re.I)
-# The word after a wrapper (sudo r"m"), found without taking the word, so sudo sudo r"m" reaches it too.
-_WRAPPED_WORD = re.compile(
-    r"(?:\b(?:sudo|doas|pkexec|nohup|time|nice|ionice|exec|command|builtin|stdbuf|setsid|xargs)\s+(?:-\S+\s+)*"
-    r"|\benv\s+(?:-\S+\s+|\w+=\S*\s+)*)(?=([^\s;&|()<>]+))", re.I)
-_NAME_PIECES = re.compile(r"""['"]|\\(?=[a-z0-9_./-])""", re.I)
-_PLAIN_NAME = re.compile(r"[\w./+-]+")
-_BIN_DIR = re.compile(r"^(?:/usr)?(?:/local)?/s?bin/(?=[a-z])", re.I)
-# A name that is one whole quoted string ("rm", 'rm') is read by the rules as it is; joining it would also turn a
-# quoted argument after a ( into a command (python -c "print('rm')").
-_WHOLE_QUOTED = re.compile(r"""(['"])[^'"]*\1""")
-
-
-def _joined_names(text: str) -> str:
-    """`text` with $"..." read as "..." and each command name's quotes, backslashes and bin folder taken out, as
-    Bash runs it. A name that is not plain once they are out (a path with a drive, a variable) is left as written.
-    Only ever an extra reading: the text as written is checked too."""
-    if not re.search(r"""['"\\/]""", text):
-        return text
-    text = text.replace('$"', '"')
-    spans = {m.start(2): m.end(2) for m in _COMMAND_WORD_ANY_CASE.finditer(text)}
-    spans.update({m.start(1): m.end(1) for m in _WRAPPED_WORD.finditer(text)})
-    out: list[str] = []
-    last = 0
-    for start in sorted(spans):
-        if start < last:
-            continue
-        end = spans[start]
-        word = text[start:end]
-        plain = _BIN_DIR.sub("", _NAME_PIECES.sub("", word))
-        keep = _WHOLE_QUOTED.fullmatch(word) or not _PLAIN_NAME.fullmatch(plain)
-        out += [text[last:start], word if keep else plain]
-        last = end
-    out.append(text[last:])
-    return "".join(out)
-
-
-def _bash_readings(text: str) -> list[str]:
-    """The other ways Bash may read `text`: names joined, and each $'...' reading (with its names joined too)."""
-    out = [_joined_names(text)]
-    if "$'" in text:
-        for reading in _ansi_c_readings(text):
-            out += [reading, _joined_names(reading)]
-    return [r for r in dict.fromkeys(out) if r != text]
-
-
-# Bash's ANSI-C quoting, $'...': the escapes it turns into characters. A NUL (\0, \x00, \u0, \c@ …) ends
-# the string there, as in Bash. One linear scan per reading.
-_ANSI_C_SIMPLE = {"a": "\a", "b": "\b", "e": "\x1b", "E": "\x1b", "f": "\f", "n": "\n", "r": "\r", "t": "\t", "v": "\v",
-                  "\\": "\\", "'": "'", '"': '"', "?": "?"}
-_ANSI_C_DIGITS = {"x": ("0123456789abcdefABCDEF", 2, 16), "u": ("0123456789abcdefABCDEF", 4, 16),
-                  "U": ("0123456789abcdefABCDEF", 8, 16)}
-# At most this many readings (each is a whole review: the cost grows with it). Typed text with more
-# $'...' strings than this is refused outright (review_typed), and so is a command that runs Bash.
-_ANSI_C_MAX_READINGS = 8
-
-
-def _ansi_c_body(text: str, start: int) -> tuple[str, int]:
-    """The $'...' string whose body starts at `start` -> (its characters, the index after its closing quote)."""
-    out: list[str] = []
-    cut = False
-    i, n = start, len(text)
-    while i < n and text[i] != "'":
-        ch = text[i]
-        if ch != "\\" or i + 1 >= n:
-            if not cut:
-                out.append(ch)
-            i += 1
-            continue
-        nxt = text[i + 1]
-        value: int | None = None
-        if nxt in _ANSI_C_SIMPLE:
-            piece, i = _ANSI_C_SIMPLE[nxt], i + 2
-        elif nxt in "01234567":
-            j = i + 1
-            while j < n and j < i + 4 and text[j] in "01234567":
-                j += 1
-            value, i, piece = int(text[i + 1:j], 8) & 0xFF, j, ""
-        elif nxt in _ANSI_C_DIGITS:
-            digits, most, base = _ANSI_C_DIGITS[nxt]
-            j = i + 2
-            while j < n and j < i + 2 + most and text[j] in digits:
-                j += 1
-            if j == i + 2:
-                piece, i = "\\" + nxt, i + 2   # \x with no digit stays as written
-            else:
-                value, i, piece = int(text[i + 2:j], base), j, ""
-        elif nxt == "c" and i + 2 < n:
-            value, i, piece = ord(text[i + 2]) & 0x1F, i + 3, ""
-        else:
-            piece, i = "\\" + nxt, i + 2
-        if value is not None:
-            if value == 0:
-                cut = True
-            elif value < 0x110000 and not 0xD800 <= value <= 0xDFFF:
-                piece = chr(value)
-        if not cut:
-            out.append(piece)
-    return "".join(out), min(i + 1, n)
-
-
-def _ansi_c_readings(text: str) -> list[str]:
-    """The text with its $'...' strings read as Bash reads them. A quote earlier on the line can hide where a
-    real one starts ('a$' "$(...)"), so there is one reading per place a $' could start (at most 8), each
-    reading every $'...' from there on."""
-    starts = [m.start() for m in re.finditer(r"\$'", text)][:_ANSI_C_MAX_READINGS]
-    readings = (_read_from(text, first) for first in starts)
-    return [r for r in dict.fromkeys(readings) if r != text]
-
-
-def _read_from(text: str, first: int) -> str:
-    """`text` with every $'...' from index `first` on replaced by its characters."""
-    out = [text[:first]]
-    i = first
+    text = text.replace("/", "\\").lower()
+    unc = IS_WINDOWS and text.startswith("\\\\")
+    text = re.sub(r"\\{2,}", r"\\", text)
+    if unc:
+        text = "\\" + text
+    text = ntpath.normpath(text) if text not in (".",) else text
     while True:
-        at = text.find("$'", i)
-        if at < 0:
-            out.append(text[i:])
-            return "".join(out)
-        out.append(text[i:at])
-        body, i = _ansi_c_body(text, at + 2)
-        out.append(body)
-
-
-# ── The engine's own door (People, review finding voice-13) ───────────────────
-#
-# server.py takes the engine token out of os.environ at start, so no child process inherits it.
-# On Linux /proc/<pid>/environ still shows the environment a process was STARTED with, to any
-# process of the same user, and with the token a command could call the engine's own routes
-# (switch the People rules off, answer an approval). So no command reads a process's start-up
-# environment, and no command calls the engine's own local port or its control routes. The
-# token itself still travels in the environment: a pipe on stdin was left out on purpose
-# (agent manager: a piped stdin and DLL loading hung the engine on Windows before).
-# BEST-EFFORT ONLY: these rules read the text of a command, so a port built from arithmetic, an
-# address in an unusual spelling or a path pieced together from variables gets past them. They add
-# friction; the barrier is the token, taken out of os.environ before any child process starts.
-ENGINE_SELF_WHY = "it reads another program's start-up environment or calls Jarvis's own engine; commands never do that"
-_ENGINE_PORT = 0  # server.py sets it once the engine's socket is open (set_engine_port)
-# /proc/<pid>/environ, /proc/self/environ, /proc/*/env*, /proc/1/* ...
-_PROC_ENVIRON = re.compile(r"[\\/]proc[\\/]+[^\s\\/;|&'\"]+[\\/]+(?:environ\b|[*?\[]|e[a-z]{0,5}[*?\[])", re.I)
-_PROC_WORD = re.compile(r"[\\/]proc\b", re.I)
-_ENGINE_ROUTES = re.compile(r"/beta/(?:identity|approve|speaker)(?![\w-])", re.I)
-_LOOPBACK = r"(?<![\w.-])(?:localhost|127(?:\.\d{1,3}){0,3}|\[?::ffff:(?:127(?:\.\d{1,3}){0,3}|7f[0-9a-f]{2}:[0-9a-f]{1,4})\]?|\[?::1\]?|\[?(?:0{0,4}:){2,7}0{0,3}1\]?|0\.0\.0\.0|0x7f[0-9a-f.]*|2130706433|0)"
-
-
-def set_engine_port(port: int) -> None:
-    """server.py: the engine's own port, so a command that calls it is refused."""
-    global _ENGINE_PORT
-    _ENGINE_PORT = port if isinstance(port, int) and 0 < port < 65536 else 0
-
-
-def _reads_start_environment(view: str) -> bool:
-    """A read of /proc/<pid>/environ (or a glob that takes it in, or `cd /proc/1; cat environ`)."""
-    return bool(_PROC_ENVIRON.search(view)) or ("environ" in view and bool(_PROC_WORD.search(view)))
-
-
-def _calls_engine(view: str) -> bool:
-    """The engine's own control routes, or anything on the loopback address at the engine's port."""
-    if _ENGINE_ROUTES.search(view):
-        return True
-    port = _ENGINE_PORT
-    if not port:
-        return False
-    hosts = _LOOPBACK
-    name = os.environ.get("COMPUTERNAME", "").strip().lower()
-    if name:
-        hosts = r"(?:" + _LOOPBACK + r"|(?<![\w.-])" + re.escape(name) + r")"
-    return re.search(hosts + r"\s*:\s*0*" + str(port) + r"(?!\d)", view, re.I) is not None
-
-
-def _review_shell(text: str, memory_dir: str, bash: bool, cwd: str) -> Verdict:
-    start = _clean_path(cwd, False) if cwd else ""
-    views = _views(text, bash)
-    for pattern, why in _NEVER:
-        if any(pattern.search(view) for view in views.all):
-            return _deny(why)
-    if any(_reads_start_environment(view) or _calls_engine(view) for view in views.all):
-        return _deny(ENGINE_SELF_WHY)
-    blocked = _user_blocked(views)
-    if blocked:
-        return _deny(f'the user blocked commands that contain "{blocked}" (Settings > Safety)')
-    if views.bash and any(_BASH_SECRET_ENV.search(view) for view in (views.raw, views.bare)):
-        return _deny("it reads API keys or tokens from the environment")
-    if any(_downloads_and_runs(view) for view in (views.norm, views.bare)):
-        return _deny(_RUNS_DOWNLOADED)
-    if _shell_secret(views, start):
-        return _deny(SECRET_SHELL_WHY)
-    if _wipes_a_root(views, start):
-        return _deny(CORE_FOLDER_WHY)
-    if _writes_protected(views):
-        return _deny(PROTECTED_WRITE_WHY)
-    if _writes_protected(views, _claude_config) or _deletes_claude_config(views, memory_dir):
-        return _deny(CLAUDE_CONFIG_WHY)
-    if _touches_jarvis_data(views, memory_dir):
-        return _deny(JARVIS_DATA_WHY)
-    memory = review_memory_delete(text, memory_dir)
-    if memory is not None:
-        return memory
-    return ALLOW
-
-
-# ── Jarvis's own data folder: never opened by a command (SA-04, owner 9 Dec 2026) ──
-#
-# The app's profile (%APPDATA%\Jarvis, and the pre-rename %APPDATA%\axe) holds chats,
-# saved keys, connector secrets, mail / calendar settings and the security log. A shell
-# command never reads, copies, changes or deletes anything there. One exception: the
-# brain's own memory folder (`memory_dir`, %APPDATA%\Jarvis\Memory\<account>), whose
-# notes it manages itself (review_memory_delete); the rest of Memory stays closed.
-# Best-effort like the rest of this file: a recursive listing of all of %APPDATA% or a
-# path built at run time is not seen (docs/SECURITY_AUDIT.md SA-04).
-
-JARVIS_DATA_WHY = "that is Jarvis's own data folder (chats, saved keys, settings); commands never open it"
-# Files only Jarvis has, matched by name wherever they appear (a relative path after `cd`).
-_JARVIS_DATA_NAMES = re.compile(
-    r"(?:^|(?<=[\\\s'\"(=,:;|>]))(?:chats\.json|connectors-secrets\.json|chrome-control-secret\.json|mail-calendar\.json"
-    r"|home-assistant\.json|voice-beta\.log|axe-main\.log)" + _END,
-    re.I | re.M,
-)
-
-
-def jarvis_data_roots() -> list[str]:
-    """The app's profile folders, as comparable paths (lower case, backslashes)."""
-    raw: list[str] = []
-    appdata = os.environ.get("APPDATA", "").strip()
-    if appdata:
-        raw += [os.path.join(appdata, "Jarvis"), os.path.join(appdata, "axe")]
-    home = os.environ.get("JARVIS_VOICE_AGENT_HOME", "").strip()
-    if home and os.path.basename(home.rstrip("\\/")).lower() == "voice-beta-agent":
-        # The engine's home is <userData>\voice-beta-agent: its parent is the profile (dev builds too).
-        raw.append(os.path.dirname(home.rstrip("\\/")))
-    out: list[str] = []
-    for item in raw:
-        path = _clean_path(item, False)
-        if path and path not in out:
-            out.append(path)
-    return out
-
-
-def _parts(path: str) -> list[str]:
-    return [part for part in path.split("\\") if part]
-
-
-def _reaches(path: str, root: str) -> bool:
-    """`path` is `root`, inside it, or a wildcard that names it (`%APPDATA%\\jar*\\chats.json`)."""
-    have, want = _parts(path), _parts(root)
-    if len(have) >= len(want):
-        return all(fnmatch.fnmatchcase(want[i], have[i]) for i in range(len(want)))
-    last = have[-1] if have else ""
-    # A shorter path reaches the folder only through a wildcard that is not a bare "*".
-    return (
-        bool(have) and bool(re.search(r"[*?\[]", last)) and last.strip("*") != ""
-        and all(fnmatch.fnmatchcase(want[i], have[i]) for i in range(len(have)))
-    )
-
-
-# QA-SEC-04: a recursive copy, archive or mirror of a folder that HOLDS the profile (`robocopy $env:APPDATA
-# C:\t /S`, `Copy-Item $env:APPDATA C:\t -Recurse`, `tar -cf a.tar -C $env:APPDATA .`) carries the profile
-# out to a place the rule above does not know. Views are lower case with "/" turned into "\" (robocopy's /S is \s).
-_BULK_COPY = re.compile(
-    r"^\s*(?:&\s*)?['\"]?(?:[^\s'\"]*\\)?(?P<cmd>robocopy|xcopy|copy-item|cpi|copy|cp|rsync|tar|bsdtar|7z|7za|7zr|zip"
-    r"|compress-archive|ditto)(?:\.exe)?['\"]?(?=\s|$)(?P<rest>.*)$",
-    re.S,
-)
-# Which of them copy a folder's insides only when asked to (robocopy /S /E /MIR, Copy-Item -Recurse, cp -r ...).
-_BULK_RECURSIVE = {
-    "robocopy": re.compile(r"(?:^|\s)\\(?:s|e|mir)(?=\s|$)"),
-    "xcopy": re.compile(r"(?:^|\s)\\(?:s|e)(?=\s|$)"),
-    "copy-item": re.compile(r"(?:^|\s)-r(?:e(?:c(?:u(?:r(?:se?)?)?)?)?)?(?=\s|:|$)"),
-    "cp": re.compile(r"(?:^|\s)(?:-[a-z]*[ra][a-z]*|--recursive|--archive)(?=\s|$)"),
-    "rsync": re.compile(r"(?:^|\s)(?:-[a-z]*[ra][a-z]*|--recursive|--archive)(?=\s|$)"),
-    "zip": re.compile(r"(?:^|\s)-[a-z]*r[a-z]*(?=\s|$)"),
-    "7z": re.compile(r"^\s*(?:a|u)(?=\s)"),
-}
-for _alias, _same in (("cpi", "copy-item"), ("copy", "copy-item"), ("7za", "7z"), ("7zr", "7z")):
-    _BULK_RECURSIVE[_alias] = _BULK_RECURSIVE[_same]
-# The named destination of a copy (its folder may hold the profile: copying INTO the home folder is fine).
-_BULK_DESTINATION = re.compile(r"(?:^|\s)-des[a-z]*\s*[:\s]\s*(\"[^\"]*\"|'[^']*'|\S+)")
-
-
-def _bulk_copies_profile(statement: str, bash: bool, roots: list[str]) -> bool:
-    match = _BULK_COPY.match(statement)
-    if not match or not roots:
-        return False
-    cmd, rest = match["cmd"], match["rest"]
-    recursive = _BULK_RECURSIVE.get(cmd)
-    if recursive is not None and not recursive.search(rest):
-        return False
-    paths = _path_tokens(rest, bash)
-    if cmd in ("robocopy", "xcopy", "copy-item", "cpi", "copy", "cp", "rsync", "ditto"):
-        named = _BULK_DESTINATION.search(rest)
-        if named:
-            target = _clean_path(named.group(1), bash)
-            paths = [p for p in paths if p != target]
-        elif cmd in ("robocopy", "xcopy"):
-            paths = paths[:1]  # robocopy / xcopy <source> <destination>
-        elif len(paths) > 1:
-            paths = paths[:-1]  # the last folder named is where it goes
-    for path in paths:
-        base = path.rstrip("\\")
-        if any(root.startswith(base + "\\") for root in roots):
-            return True
-    return False
-
-
-def _touches_jarvis_data(views: _Views, memory_dir: str = "") -> bool:
-    roots = jarvis_data_roots()
-    keep = _clean_path(memory_dir, False) if memory_dir else ""
-    for view in views.slashed:
-        if _JARVIS_DATA_NAMES.search(view):
-            return True
-        for statement in _shell_statements(view):
-            for path in _path_tokens(statement, views.bash):
-                if keep and (path == keep or path.startswith(keep + "\\")):
-                    continue
-                if any(_reaches(path, root) for root in roots):
-                    return True
-            if any(_bulk_copies_profile(part, views.bash, roots) for part in _pipeline(statement)):
-                return True
-    return False
-
-
-# The file tools (Read / Glob / Grep / Write / Edit) get the same rule. Two things in the profile
-# are read back with Read by design, and only read: the SDK's overflow files (a tool result too
-# long for the reply is saved under <engine home>\projects\<project>\<session>\tool-results),
-# the user's skills (the app's plugin folder, skills-plugin\skills) and the files the user attached
-# in the chat box (voice-beta-attachments\<id>\<file>; the app tells the brain to open them with Read).
-_PROFILE_READABLE = re.compile(
-    r"^\\voice-beta-agent\\projects\\[^\\]+\\[^\\]+\\tool-results\\."
-    r"|^\\skills-plugin\\skills\\."
-    r"|^\\voice-beta-attachments\\[^\\]+\\."
-)
-
-
-def _jarvis_data_file(path: str, memory_dir: str = "", writing: bool = False) -> bool:
-    """A file tool's path (or name pattern) that opens Jarvis's data: same roots, names and memory exception as the shell."""
-    if not path:
-        return False
-    if _JARVIS_DATA_NAMES.search(path):
-        return True
-    keep = _file_path(memory_dir) if memory_dir else ""
-    if keep and _inside(path, keep):
-        return False
-    for root in jarvis_data_roots():
-        if _reaches(path, root):
-            if writing or _WILDCARD.search(path) or not _PROFILE_READABLE.match(path[len(root):]):
-                return True
-    return False
-
-
-# ── Sending files or data off this PC: asked (SA-04, owner 9 Dec 2026) ──
-#
-# Not a deny: the user may really want to upload something. agent.py asks on the approval
-# banner before any of these runs: in every turn while approvals ask, and in full trust (the
-# default, approval.py) after untrusted content this turn (the taint gate).
-# No answer in time = no. Same list for text typed on the screen (SA-03).
-
-SEND_OFF_PC = "Send files or data off this PC (এই পিসি থেকে ফাইল বা ডেটা বাইরে পাঠানো)"
-_WEB_CMDLET = r"\b(?:invoke-restmethod|irm|invoke-webrequest|iwr|curl|wget)\b"
-_UPLOAD = re.compile(
-    # PowerShell web cmdlets (and PowerShell 5's curl / wget aliases): a file, a body, a form, or a sending method.
-    # PowerShell takes any unique start of a parameter name: -InF, -Bo, -For, -Me.
-    _WEB_CMDLET + r"[^\n;|]*\s-(?:inf(?:i(?:le?)?)?|bo(?:dy?)?|for(?:m)?)\b"
-    r"|" + _WEB_CMDLET + r"[^\n;|]*\s-me(?:t(?:h(?:od?)?)?)?\s*:?\s*['\"]?(?:post|put|patch)\b"
-    # curl.exe long options (short ones are case-sensitive: _CURL_SHORT), wget's sending options.
-    r"|\bcurl(?:\.exe)?\b[^\n;|]*\s(?:--upload-file|--form(?:-string)?|--data(?:-[a-z]+)?|--json)\b"
-    r"|\bwget(?:\.exe)?\b[^\n;|]*\s--(?:post-data|post-file|body-data|body-file|method\s*[= ]\s*(?:post|put|patch))\b"
-    # Copy programs that only make sense with another machine.
-    r"|" + _AT_COMMAND + r"(?:scp|pscp|sftp|psftp|ftp|tftp|nc|ncat|netcat)(?:\.exe)?(?=\s|$)"
-    r"|\brsync\b[^\n;|]*\s(?:[\w.-]+@)?[\w.-]{2,}:"
-    # Windows transfers, mail, remoting, .NET / script HTTP clients.
-    r"|\bstart-bitstransfer\b[^\n;|]*-transfertype\s*:?\s*['\"]?upload"
-    r"|\bbitsadmin(?:\.exe)?\b[^\n]*\s/(?:upload|transfer\b[^\n]*\s/upload)\b"
-    r"|\bsend-mailmessage\b|\bsmtpclient\b|-tosession\b"
-    r"|\.upload(?:file|data|string|values)(?:async|taskasync)?\s*\(|\.(?:post|put|patch)async\s*\("
-    r"|\b(?:requests|httpx|session)\.(?:post|put|patch)\s*\("
-    r"|\bgit(?:\.exe)?\b[^\n;|]*\spush\b"
-    # Something fed into ssh goes to the other machine.
-    r"|\|\s*ssh(?:\.exe)?\b|\bssh(?:\.exe)?\b[^\n;|]*<\s*[^\s<]"
-    # Cloud storage and code hosts, when the direction is from this PC to them.
-    r"|\baws(?:\.exe)?\s+s3\s+(?:cp|mv|sync)\s+(?:--\S+\s+)*(?!s3://)\S+\s+s3://"
-    r"|\baws(?:\.exe)?\s+s3api\s+put-object\b"
-    r"|\bgsutil\b[^\n;|]*\s(?:cp|mv|rsync)\s+(?:-\S+\s+)*(?!gs://)\S+\s+gs://"
-    r"|\bgcloud\b[^\n;|]*\sstorage\s+(?:cp|mv|rsync)\s+(?:-\S+\s+)*(?!gs://)\S+\s+gs://"
-    r"|\brclone(?:\.exe)?\s+(?:copy|sync|move|copyto|moveto)\s+(?:--\S+\s+)*(?:[a-z]:[\\/]\S*|[^\s:]+)\s+[\w-]{2,}:"
-    r"|\baz(?:\.cmd)?\s+storage\s+(?:blob|file|fs)\b[^\n;|]*\bupload"
-    r"|\bgh(?:\.exe)?\s+(?:gist\s+create|release\s+(?:upload|create))\b"
-    r"|\b(?:urlopen|Request)\s*\([^)\n]*\bdata\s*="
-    # QA-SEC-03: more ways of writing the same send.
-    # A method computed in brackets (`-Method ([...WebRequestMethod]::Post)`) or held in a variable.
-    r"|" + _WEB_CMDLET + r"[^\n;|]*\s-me(?:t(?:h(?:od?)?)?)?\s*:?\s*[($]"
-    # A sending method in a script's or a splat's options: fetch(u, {method: 'POST'}), @{Method='Post'},
-    # Request(u, method="PUT"), http.request({method: 'PATCH'}).
-    r"|\bmethod\s*[:=]\s*['\"`]?(?:post|put|patch)\b"
-    r"|\baxios\b[^\n;|]*?\.(?:post|put|patch)\s*\("
-    # urlopen(url, data): the second argument, given by place, is the data sent.
-    r"|\burlopen\s*\(\s*(?:'[^'\n]*'|\"[^\"\n]*\"|[^,()'\"\n]+)\s*,\s*(?![a-z_]\w*\s*=)(?!none\b)[^\s)]"
-    # Joining a network share (what is copied to the new drive letter afterwards cannot be seen).
-    r"|\bnet(?:\.exe)?\s+use\b[^\n;|]*\s['\"]?" + _UNC +
-    r"|\bnew-psdrive\b[^\n;|]*\s['\"]?" + _UNC +
-    # Copying or moving to a network share, or writing a file there (Set-Content, Out-File, a redirect).
-    r"|\b(?:copy-item|copy|cp|cpi|move-item|move|mv|mi|xcopy|robocopy|set-content|sc|add-content|ac|out-file"
-    r"|tee-object|tee)\b[^\n;|]*\s['\"]?" + _UNC +
-    r"|\b(?:set-content|add-content|out-file)\b[^\n;|]*-(?:path|filepath|literalpath|lp)\s*:\s*['\"]?" + _UNC +
-    r"|>>?\s*['\"]?" + _UNC,
-    re.I | re.M,
-)
-# QA-SEC-03: a splatted web call (`$p = @{Uri=...; Body=...}; irm @p`): the hashtable carries the sending
-# parameters, the call only `@p`. Both parts are looked for in the whole command.
-_SPLAT_CALL = re.compile(_WEB_CMDLET + r"[^\n;|]*\s@\w", re.I)
-_SPLAT_SENDS = re.compile(r"@\{[^}]*\b(?:body|infile|form)\s*=", re.I)
-# A program named by a variable (`$c = 'cu' + 'rl'; & $c -F f=@a.txt https://x`): which program runs
-# cannot be seen, so a call with sending-shaped arguments or a web address is taken as a send.
-_CALL_BY_VARIABLE = re.compile(
-    r"(?:^|[;&|({\n]|\s)[&.]\s*\$[\w:{}]+[^\n;|]*?"
-    r"(?:\s-[a-zA-Z]{0,2}[TFd](?=[\s@'\"=]|$)|\s(?i:--data[\w-]*|--upload-file|--form[\w-]*|--json|-body|-infile|-form|-method)\b|(?i:https?)://)",
-    re.M,
-)
-# curl's short options, on the original text (-T upload, -F form, -d data; -t / -f / -D mean other things).
-_CURL_SHORT = re.compile(
-    r"\bcurl(?:\.exe)?\b[^\n;|]*\s(?:-[a-zA-Z]*[TFd](?=[\s@'\"=]|$)|-[a-zA-Z]*X\s*['\"]?(?i:post|put|patch)\b)", re.M
-)
-
-
-def sends_off_pc(tool_name: str, tool_input: Mapping[str, Any] | None) -> str:
-    """SEND_OFF_PC when this shell command (or text typed on the screen) sends files or data off the PC, else ""."""
-    tool_input = tool_input or {}
-    if tool_name in SHELL_TOOLS:
-        text = str(tool_input.get("command") or "")
-    elif tool_name in SCREEN_TEXT_TOOLS:
-        text = str(tool_input.get("text") or "")
-    else:
-        return ""
-    if not text.strip():
-        return ""
-    if _CURL_SHORT.search(text):
-        return SEND_OFF_PC
-    views = _views(text, tool_name == "Bash")
-    if any(_UPLOAD.search(view) for view in views.all):
-        return SEND_OFF_PC
-    if any(_SPLAT_CALL.search(view) and _SPLAT_SENDS.search(view) for view in views.all):
-        return SEND_OFF_PC
-    if _CALL_BY_VARIABLE.search(text):
-        return SEND_OFF_PC
-    return ""
-
-
-def send_summary(tool_name: str, tool_input: Mapping[str, Any] | None, limit: int = 240) -> str:
-    """The banner for a send off the PC: the kind, then the command (shortened). "" = not a send."""
-    kind = sends_off_pc(tool_name, tool_input)
-    if not kind:
-        return ""
-    raw = (tool_input or {}).get("command") if tool_name in SHELL_TOOLS else (tool_input or {}).get("text")
-    command = " ".join(str(raw or "").split())
-    if len(command) > limit:
-        command = command[: limit - 1] + "…"
-    return f"{kind}: {command}"
-
-
-# ── Files ────────────────────────────────────────────────────────────────────
-
-# Mac: wo folder jo macOS ya installed programs ke hain. (/var nahi: temp
-# folder /var/folders mein hota hai aur wahan likhna aam kaam hai.)
-_MAC_SYSTEM_DIRS = ("/System", "/Library", "/Applications", "/usr", "/bin", "/sbin", "/etc", "/private/etc", "/opt")
-# Linux: the system's own folders and installed packages. (/var/tmp, /var/log and /dev are left
-# out: temp files and `> /dev/null` are ordinary work. /sys and /proc are the kernel's switches.)
-_LINUX_SYSTEM_DIRS = (
-    "/usr", "/bin", "/sbin", "/lib", "/lib32", "/lib64", "/libx32", "/etc", "/boot", "/opt", "/snap",
-    "/var/lib", "/root", "/sys", "/proc",
-)
-# Mac ka Keychain: passwords ka khazana, `.keychain-db` files mein.
-_MAC_SECRET_FILE = re.compile(r"\\library\\keychains\\|\.keychain(-db)?$", re.I)
-# Linux: the desktop's password stores (GNOME Keyring, KWallet) and the browser profiles' logins.
-_LINUX_SECRET_FILE = re.compile(
-    r"\\\.local\\share\\(?:keyrings|kwalletd)\\|\\\.pki\\nssdb\\|\\(?:shadow|gshadow|sudoers)$", re.I
-)
-
-
-def _system_dirs() -> list[str]:
-    return _system_trees()
+        trimmed = re.sub(r"\\\*(?:\.\*)?$", "", text)
+        if trimmed == text:
+            break
+        text = trimmed or text
+    if len(text) > 1 and text.endswith("\\") and not (len(text) == 3 and text[1] == ":"):
+        text = text.rstrip("\\") or "\\"
+    if len(text) == 3 and text[1] == ":" and text.endswith("\\"):
+        text = text[:2]
+    return text
 
 
 def _inside(path: str, folder: str) -> bool:
     return path == folder or path.startswith(folder + "\\")
 
 
-def _file_path(raw: Any, cwd: str = "", real: bool = False) -> str:
-    """A file tool's path, comparable: `\\\\?\\` / admin shares mapped, 8.3 expanded, NTFS stream dropped.
+def _strip_prefixes(text: str) -> str:
+    text = _FS_PROVIDER_I.sub("", text)
+    text = _UNC_LONG_I.sub(r"\\\\", text)
+    text = _DEVICE_I.sub("", text)
+    return _loopback_share().sub(lambda m: m.group(1) + ":", text.lower()) if text.startswith("\\\\") else text
 
-    `cwd`: the brain's working folder; a relative path is read there, as the tools do (SA-22).
-    `real`: symbolic links followed (where the file truly is), for `review_file`'s second look.
-    """
-    text = str(raw or "").strip().strip("\"'")
+
+def _file_path(raw: Any, cwd: str = "", real: bool = False) -> str:
+    """A file tool's path in comparable form: absolute, links followed on request, short names spelled out."""
+    text = str(raw or "").strip().strip("'\"")
     if not text:
         return ""
-    for pattern, replacement in _prefix_rules():
-        text = pattern.sub(replacement, text)
-    if re.match(r"^~(?=[\\/]|$)", text):  # "~/.claude/settings.json": the tools read ~ as the home folder
-        text = os.path.expanduser("~") + text[1:]
-    if cwd and not os.path.isabs(text) and not re.match(r"^(?:[a-z]:|[\\/])", text, re.I):
-        text = os.path.join(cwd, text)
-    # Mac/Linux: abspath keeps exactly two leading slashes (`//home/x`), which would read as a share.
-    text = os.path.abspath(_one_root_slash(text))
-    if real:
-        try:
-            # A link is judged by where it leads too: /tmp/notes.txt -> ~/.bashrc (a missing file: its folder's link).
+    text = _expand_path_names(_strip_prefixes(text))
+    if not os.path.isabs(text) and not re.match(r"^[A-Za-z]:", text):
+        text = os.path.join(cwd or os.getcwd(), text)
+    try:
+        text = os.path.abspath(text)
+        if real:
             text = os.path.realpath(text)
-        except (OSError, ValueError):
-            pass
+    except (OSError, ValueError):
+        pass
     if IS_WINDOWS:
-        drive, rest = (text[:2], text[2:]) if re.match(r"^[a-z]:", text, re.I) else ("", text)
-        if not rest.startswith("\\\\"):
-            rest = rest.split(":", 1)[0]  # C:\x\.env::$DATA / .env:stream
-        text = drive + rest
-    text = _long_path(text)
-    return _norm(ntpath.normpath(text) if IS_WINDOWS else text)
+        stream = re.match(r"^([A-Za-z]:[^:]*):", text)
+        if stream:
+            text = stream.group(1)
+    return _norm(_long_path(text))
+
+
+# A cmd-style switch (/s, /q, /mt:8); a longer /word is a rooted path in PowerShell.
+_SHORT_SWITCH = re.compile(r"/[a-z?]{1,2}(?::\S*)?", re.IGNORECASE)
+_DRIVE_FORM = re.compile(r"^/(?:mnt/|cygdrive/)?([a-z])(?=/|$)(.*)$", re.IGNORECASE)
+
+
+def _clean_path(token: str, bash: bool) -> str:
+    """One command argument as an absolute comparable path, or "" when it is not absolute."""
+    text = re.sub(r"^-[\w-]+:(?=.)", "", str(token or "").strip())
+    text = text.strip("'\"")
+    if not text:
+        return ""
+    if IS_WINDOWS:
+        # A Bash path may reach here with its slashes already flipped (the `.slashed` views).
+        drive = _DRIVE_FORM.match(text.replace("\\", "/") if bash else text)
+        if drive and (bash or drive.group(2) or text.lower().startswith(("/mnt/", "/cygdrive/"))):
+            text = drive.group(1) + ":" + (drive.group(2) or "\\")
+        if re.match(r"^[A-Za-z]:", text):
+            pass
+        elif text.startswith(("\\\\", "//")):
+            if len(text) < 3 or text[2] in "\\/":
+                return ""
+        elif text.startswith("\\") or (text.startswith("/") and (bash or not _SHORT_SWITCH.fullmatch(text))):
+            text = (_known("SystemDrive") or "C:") + "\\" + text.lstrip("\\/")
+        else:
+            return ""
+    else:
+        if not text.startswith(("/", "\\")):
+            return ""
+        text = "/" + text.lstrip("/\\")
+    return _norm(_long_path(text))
+
+
+def _in_folder(token: str, here: str, bash: bool) -> str:
+    """An argument read inside the working folder `here` (absolute arguments stand alone)."""
+    text = str(token or "").strip()
+    param = re.match(r"^-[\w-]+:(.+)$", text)
+    if param:
+        text = param.group(1)
+    if not text or text.startswith("-"):
+        return ""
+    if IS_WINDOWS and not bash and _SHORT_SWITCH.fullmatch(text):
+        return ""
+    absolute = _clean_path(text, bash)
+    if absolute:
+        return absolute
+    if not here or text.startswith("$") or "://" in text or "=" in text:
+        return ""
+    return _norm(_join_here(here, text))
+
+
+def _join_here(here: str, name: str) -> str:
+    """`name` inside the working folder (a bare drive means its root)."""
+    if re.fullmatch(r"[a-z]:", here):
+        here += "\\"
+    return ntpath.join(here, name)
+
+
+def _path_tokens(segment: str, bash: bool, home_relative: bool = False) -> list[str]:
+    """The absolute paths a command piece names (relative ones read at home on request)."""
+    found: list[str] = []
+    for word in _words(segment):
+        if not word or (word.startswith("-") and ":" not in word):
+            continue
+        path = _clean_path(word, bash)
+        if not path and "=" in word:
+            path = _clean_path(word.rsplit("=", 1)[1], bash)
+        if not path and home_relative and not word.startswith(("$", "-", "/")) and "://" not in word:
+            path = _norm(ntpath.join(_home(), word))
+        if path and path not in found:
+            found.append(path)
+    return found
+
+
+_CD_VERBS = ("cd", "chdir", "set-location", "sl", "push-location", "pushd")
+_CD_SKIP = ("/d", "-path", "-literalpath", "-lp", "--")
+
+
+def _moved_to(statement: str, here: str, bash: bool) -> str:
+    """The working folder after `statement` ("" when it cannot be known)."""
+    words = _words(statement)
+    if not words:
+        return here
+    verb = words[0].lower()
+    if verb in ("pop-location", "popd"):
+        return ""
+    if verb not in _CD_VERBS:
+        return here
+    rest = [word for word in words[1:] if word.lower() not in _CD_SKIP]
+    if not rest:
+        return _norm(_home()) if bash else here
+    target = rest[0]
+    if target == "-" or target.startswith("$"):
+        return ""
+    place = _clean_path(target, bash)
+    if place:
+        return place
+    return _norm(_join_here(here, target)) if here else ""
+
+
+def _wild_body(pattern: str, any_char: str) -> str:
+    """A wildcard pattern (* ? [set]) as a regex body; `any_char` is what one character may be."""
+    out = []
+    for piece in re.split(r"(\*|\?|\[[^\]\\]*\])", pattern):
+        if piece == "*":
+            out.append(any_char + "*")
+        elif piece == "?":
+            out.append(any_char)
+        elif piece.startswith("[") and piece.endswith("]") and len(piece) > 2:
+            inner = piece[1:-1]
+            negate = inner.startswith("!")
+            out.append("[" + ("^" if negate else "") + re.escape(inner[1:] if negate else inner) + "]")
+        elif piece:
+            out.append(re.escape(piece))
+    return "".join(out)
+
+
+def _wild_regex(pattern: str) -> re.Pattern[str]:
+    return re.compile(_wild_body(pattern, "[^\\\\]") + r"\Z")
+
+
+def _fits_prefix(pattern: str, folder: str) -> bool:
+    """A wildcard path whose leading parts can spell `folder` (so it reaches inside it)."""
+    have, want = pattern.split("\\"), folder.split("\\")
+    if len(have) < len(want):
+        return False
+    return all(_wild_regex(h).match(w) if _WILD.search(h) else h == w for h, w in zip(have, want))
+
+
+def _ancestors(path: str) -> list[str]:
+    out = []
+    while "\\" in path.strip("\\"):
+        path = path.rsplit("\\", 1)[0]
+        if path:
+            out.append(path)
+    return out
+
+
+# ── Core folders (never deleted whole) and Jarvis's own folders ──────────────
+
+def _folder(path: Any) -> str:
+    """A folder in comparable form, short names spelled out the same way as file paths."""
+    text = str(path or "").strip()
+    return _norm(_long_path(text)) if text else ""
+
+
+_HOME_KEEP_WIN = ("Desktop", "Documents", "Downloads", "Pictures", "Videos", "Music", "OneDrive")
+_HOME_KEEP_POSIX = ("Desktop", "Documents", "Downloads", "Pictures", "Videos", "Music", "Library", ".config",
+                    ".local", os.path.join(".local", "share"), ".cache", ".mozilla", ".var", "snap")
+_POSIX_ROOTS = ("/home", "/Users", "/root", "/var", "/mnt", "/media", "/srv", "/run")
+_LINUX_TREES = ("/usr", "/bin", "/sbin", "/lib", "/lib32", "/lib64", "/libx32", "/etc", "/boot", "/opt", "/snap",
+                "/var/lib", "/root", "/sys", "/proc")
+_MAC_TREES = ("/System", "/Library", "/Applications", "/usr", "/bin", "/sbin", "/etc", "/private/etc", "/opt")
+
+
+def _roots() -> set[str]:
+    """Folders never deleted, nor anything that holds one."""
+    home = _home()
+    if IS_WINDOWS:
+        drive = _known("SystemDrive")
+        names = [drive, _known("SystemRoot"), _known("ProgramFiles"), _known("ProgramFiles(x86)"),
+                 _known("ProgramData"), os.path.dirname(home), ntpath.join(drive, "Users"), home,
+                 _known("APPDATA"), _known("LOCALAPPDATA"), _env("OneDrive") or "",
+                 _env("OneDriveConsumer") or "", _env("OneDriveCommercial") or ""]
+        names += [ntpath.join(home, part) for part in _HOME_KEEP_WIN]
+    else:
+        names = [os.path.dirname(home), home, *_POSIX_ROOTS]
+        names += [os.path.join(home, part) for part in _HOME_KEEP_POSIX]
+    return {folder for folder in map(_folder, names) if folder}
+
+
+def _system_trees() -> list[str]:
+    if IS_WINDOWS:
+        names = [_known("SystemRoot"), _known("ProgramFiles"), _known("ProgramFiles(x86)"), _env("ProgramW6432") or ""]
+    elif _IS_MAC:
+        names = list(_MAC_TREES)
+    else:
+        names = list(_LINUX_TREES)
+    return [folder for folder in map(_folder, names) if folder]
+
+
+def _jarvis_dirs() -> list[str]:
+    """Jarvis itself: the engine, its Python, and the app folder or the source checkout's siblings."""
+    engine = ENGINE_DIR
+    names = [engine, sys.prefix, sys.base_prefix]
+    parent = os.path.dirname(engine.rstrip("\\/"))
+    if os.path.basename(parent).lower() == "resources":
+        names.append(os.path.dirname(parent))
+    else:
+        names += [os.path.join(parent, part) for part in ("jarvis-computer", "voice-runtime", "computer-runtime", "electron")]
+    return [folder for folder in map(_folder, names) if folder]
+
+
+def _exempt_dirs() -> list[str]:
+    if not IS_WINDOWS:
+        return []
+    root = _known("SystemRoot")
+    return [_folder(ntpath.join(root, *part)) for part in (("Temp",), ("SoftwareDistribution", "Download"), ("Prefetch",))]
+
+
+class _Core:
+    """The protected folders, worked out once per review."""
+
+    def __init__(self) -> None:
+        self.roots = _roots()
+        jarvis = [d for d in _jarvis_dirs() if len(d) >= 4 and d not in self.roots]
+        self.jarvis = jarvis
+        self.system = _system_trees()
+        self.trees = list(dict.fromkeys(self.system + jarvis))
+        self.exempt = _exempt_dirs()
+        self.holders: set[str] = set(self.roots)
+        for folder in list(self.roots) + self.trees:
+            self.holders.update(_ancestors(folder))
+        self.holders.update(self.trees)
+
+    def exempted(self, path: str) -> bool:
+        return any(_inside(path, folder) for folder in self.exempt)
+
+    def deletes(self, target: str) -> bool:
+        """Would deleting `target` remove a core folder (or something in a protected tree)?"""
+        if not target:
+            return False
+        if target == "\\" or re.fullmatch(r"[a-z]:", target):
+            return True
+        if self.exempted(target):
+            return False
+        if _WILD.search(target):
+            pattern = _wild_regex(target)
+            if any(pattern.match(folder) for folder in self.holders):
+                return True
+            return any(_fits_prefix(target, tree) for tree in self.trees)
+        if target in self.holders:
+            return True
+        return any(_inside(target, tree) for tree in self.trees)
+
+    def protected_tree(self, target: str) -> bool:
+        return bool(target) and not self.exempted(target) and any(_inside(target, tree) for tree in self.trees)
+
+    def system_tree(self, target: str) -> bool:
+        return bool(target) and not self.exempted(target) and any(_inside(target, tree) for tree in self.system)
+
+
+# ── Secret files ──────────────────────────────────────────────────────────────
+
+_SECRET_DIR = re.compile(r"\\(?:\.ssh|\.gnupg|\.aws|\.azure|user data|firefox\\profiles|library\\keychains)(?:\\|$)")
+_FACE_PRINTS = re.compile(r"\\jarvis ai\\faces(\\|$)", re.IGNORECASE)
+_BROWSER_NAMES = frozenset({
+    "login data", "login data-journal", "login data for account", "login data for account-journal",
+    "web data", "web data-journal", "local state", "cookies", "cookies-journal", "cookies.sqlite",
+    "logins.json", "key3.db", "key4.db", "signons.sqlite", "wallet.dat",
+})
+_ALWAYS_NAMES = frozenset({
+    ".git-credentials", ".netrc", "_netrc", ".credentials.json", "voice_beta.json", "secret_key.json",
+    "groq_key.json", "openai_key.json", "openrouter_key.json", "gemini_key.json", "undo_key.json",
+})
+_GENERIC_NAMES = frozenset({"credentials", "credentials.json", ".npmrc", ".pypirc"})
+_KEY_NAME = re.compile(r"id_(?:rsa|dsa|ecdsa|ed25519)(?:_sk)?")
+_KEY_EXT = re.compile(r"[^$\\][^\\]*\.(?:pem|pfx|p12|ppk|key|jks|keystore|p8|kdbx)|\.(?:pem|pfx|p12|ppk|key|jks|keystore|p8|kdbx)")
+_ENV_FILE = re.compile(r"\.env(?:\.(?!(?:example|sample|template|dist|defaults?)$)[^\\]+)?")
+_SSH_OPEN = re.compile(r"known_hosts(?:\.old)?|config|authorized_keys2?|[^\\]*\.pub")
+_PLACED_SECRET = re.compile(
+    r"(?:^|\\)(?:\.docker\\config\.json|gh\\hosts\.yml|\.aws\\credentials|\.kube\\config"
+    r"|jarvis(?: ai)?\\(?:auth|account|google_oauth|phone-cert)\.json|system32\\config\\(?:sam|system|security))$"
+)
+_LINUX_SECRET = re.compile(r"\\\.local\\share\\keyrings(?:\\|$)|kwalletd|\\\.pki\\nssdb(?:\\|$)|(?:^|\\)(?:shadow|gshadow|sudoers)$")
+_MAC_SECRET = re.compile(r"\\library\\keychains\\|\.keychain(?:-db)?$")
 
 
 def _is_secret_file(path: str) -> bool:
-    if _SECRET_FILE.search(path):
-        return True
-    if IS_WINDOWS:
-        return False
-    return bool((_LINUX_SECRET_FILE if IS_LINUX else _MAC_SECRET_FILE).search(path))
-
-
-def is_private_path(path: str) -> bool:
-    """A secret file or a face print: never copied anywhere (undo.py uses this to skip snapshots)."""
-    norm = _file_path(path)
-    return bool(_FACE_PRINTS.search(norm) or _is_secret_file(norm))
-
-
-# SA-22: a content search that prints key-like text must name the files it reads, or it prints a
-# secret file's lines (`.env`, a key) without ever naming one. Grep's default mode prints file names only.
-GREP_SECRET_WHY = (
-    "a search that prints lines with keys, tokens or passwords must say which files to read: "
-    "add a glob or type for the files meant (for example *.py), or search for file names only"
-)
-_KEY_LIKE = re.compile(
-    r"key|token|secret|passw|pwd|credential|cookie|bearer|private|auth|sk-|aiza|ghp_|xox[bp]|-----begin", re.I
-)
-_SECRET_GLOB_WORDS = re.compile(
-    r"env|key|pem|pfx|p12|ppk|kdbx|jks|keystore|cred|secret|token|passw|cookie|login|netrc|npmrc|pypirc|ssh|id_", re.I
-)
-
-
-# Lines a secret file holds. A pattern that fits one prints keys even when it names none (`=`, `.`, `^\w+`).
-_SECRET_LINES = (
-    "OPENAI_API_KEY=sk-proj-abc123", "export GROQ_KEY='gsk_abc123'", "-----BEGIN OPENSSH PRIVATE KEY-----",
-    "password: hunter2", '  "token": "ghp_abc123",', "aws_secret_access_key = abc/123+xyz", "b3BlbnNzaC1rZXktdjEAAAAA",
-)
-# Secret file names a glob may reach without naming them: `*.json` reaches credentials.json.
-_SECRET_FILE_SAMPLES = (
-    ".env", ".env.local", "id_rsa", "id_ed25519", "credentials", "credentials.json", ".npmrc", ".pypirc", ".netrc",
-    ".git-credentials", "secrets.json", "server.key", "server.pem", "cert.pfx", "cert.p12", "app.keystore",
-)
-
-
-def _pattern_fits_secret(tool_input: Mapping[str, Any]) -> bool:
-    pattern = str(tool_input.get("pattern") or "")
-    if _KEY_LIKE.search(pattern):
-        return True
-    try:
-        regex = re.compile(pattern, re.I if tool_input.get("-i") else 0)
-    except (re.error, OverflowError, RecursionError):
-        return False  # ripgrep syntax Python cannot read: the key words above decide
-    return any(regex.search(line) for line in _SECRET_LINES)
-
-
-def _glob_reaches_secret(glob: str) -> bool:
-    """`*.json`, `*`, `*.{py,pem}`: a glob some secret file name fits (a `!` glob excludes, it reaches nothing)."""
-    for part in re.split(r"[\s,](?![^{]*\})", glob.replace("\\", "/").lower()):
-        braces = re.fullmatch(r"(.*)\{([^{}]*)\}(.*)", part.strip())
-        choices = [braces.group(1) + item + braces.group(3) for item in braces.group(2).split(",")] if braces else [part.strip()]
-        for choice in choices:
-            name = choice.rsplit("/", 1)[-1].strip()
-            if name and not name.startswith("!") and any(fnmatch.fnmatchcase(secret, name) for secret in _SECRET_FILE_SAMPLES):
-                return True
-    return False
-
-
-def _grep_prints_secrets(tool_input: Mapping[str, Any]) -> bool:
-    if str(tool_input.get("output_mode") or "").lower() != "content":
-        return False
-    if not _pattern_fits_secret(tool_input):
-        return False
-    glob = str(tool_input.get("glob") or "")
-    kind = str(tool_input.get("type") or "").strip().lower()
-    names = " ".join((glob, kind)).strip()
-    # No filter, a filter that matches every file (`*`, `**/*`), or one that names or reaches secret files.
-    if not re.sub(r"[*?/\\{},.\s]", "", names) or _SECRET_GLOB_WORDS.search(names):
-        return True
-    return (bool(glob.strip()) and _glob_reaches_secret(glob)) or kind == "json"
-
-
-def review_file(tool_name: str, tool_input: Mapping[str, Any], memory_dir: str = "", cwd: str = "") -> Verdict:
-    raw = tool_input.get("file_path") or tool_input.get("path") or tool_input.get("notebook_path") or ""
-    path = _file_path(raw, cwd) if raw else ""
-    # A symbolic link is judged twice: by its own name and by where it leads (`ln -s ~/.bashrc /tmp/notes.txt`
-    # then Write /tmp/notes.txt would change .bashrc). Either form refused = refused.
-    real = _file_path(raw, cwd, real=True) if raw else ""
-    paths = [path] + ([real] if real and real != path else [])
-    if tool_name == "Grep":
-        # SA-22: a key folder searched as a whole (`.ssh`, `.aws`, a browser profile) prints its secrets.
-        if any(_SECRET_DIR.search(item) for item in paths if item):
-            return _deny(SECRET_WHY)
-    # Glob ka pattern bhi poora raasta ho sakta hai ("C:\…\Jarvis\Faces\*.json").
-    pattern = _norm(str(tool_input.get("pattern") or "")) if tool_name in ("Glob", "Grep") else ""
-    if pattern and _FACE_PRINTS.search(pattern + "\\"):
-        return _deny(FACE_PRINTS_WHY)
-    # Grep's `glob` and Glob's `pattern` name files too: `.env*`, `**/id_*`, `Login*`.
-    name_filter = str(tool_input.get("glob") or "") if tool_name == "Grep" else str(tool_input.get("pattern") or "") if tool_name == "Glob" else ""
-    if name_filter:
-        joined = _norm(_long_path(os.path.join(path, name_filter) if path and not os.path.isabs(name_filter) else name_filter))
-        last = joined.rsplit("\\", 1)[-1]
-        if _FACE_PRINTS.search(joined + "\\"):
-            return _deny(FACE_PRINTS_WHY)
-        if _is_secret_file(joined) or _wildcard_secret(last):
-            return _deny(SECRET_WHY)
-        if _jarvis_data_file(joined, memory_dir):
-            return _deny(JARVIS_DATA_WHY)
-    if tool_name == "Grep" and _grep_prints_secrets(tool_input):
-        return Verdict("redo", GREP_SECRET_WHY)  # only the shape must change: no question, no block entry
+    """A comparable path whose file holds passwords, keys, cookies or tokens."""
+    path = str(path or "").lower().replace("/", "\\").rstrip("\\")
     if not path:
-        return ALLOW
-    for item in paths:
-        verdict = _review_file_path(tool_name, item, memory_dir)
-        if verdict.action != ALLOW.action:
-            return verdict
-    return ALLOW
-
-
-def _review_file_path(tool_name: str, path: str, memory_dir: str) -> Verdict:
-    """One comparable path of a file tool (its own name, or where its link leads)."""
-    writing = tool_name in WRITE_TOOLS
-    if _PROC_ENVIRON.search(path):
-        return _deny(ENGINE_SELF_WHY)  # a file tool reading /proc/<pid>/environ: the same rule as for commands
-    if _FACE_PRINTS.search(path):
-        return _deny(FACE_PRINTS_WHY)
-    if _is_secret_file(path):
-        return _deny(SECRET_WHY)
-    if _jarvis_data_file(path, memory_dir, writing):
-        return _deny(JARVIS_DATA_WHY)
-    if not writing:
-        return ALLOW
-    if not IS_WINDOWS and any(_inside(path, folder) for folder in _system_dirs()):
-        return _deny(f"that file belongs to {'Linux' if IS_LINUX else 'macOS'} or an installed program")
-    if _write_protected(path):
-        if any(_inside(path, folder) for folder in _system_dirs()):
-            return _deny("that file belongs to Windows or an installed program")
-        return _deny(PROTECTED_WRITE_WHY)
-    if _claude_config(path):
-        return _deny(CLAUDE_CONFIG_WHY)
-    # Apni yaadash (Claude Code ki auto memory ka folder): yaad likhna / badalna
-    # model ka apna kaam hai — Claude Code bhi is folder ki likhai par nahi poochhta.
-    # Chhupi cheezein (muntaqli ka backup / nishan) kabhi nahi.
-    memory_root = _folder(memory_dir) if memory_dir else ""
-    if memory_root and _inside(path, memory_root):
-        if path == memory_root or any(part.startswith(".") for part in path[len(memory_root):].split("\\") if part):
-            return _deny(MEMORY_BACKUP)
-        if IMAGE_FILE.search(path):
-            return _deny(MEMORY_PICTURE_WHY)
-    return ALLOW
-
-
-# ── Lambe command: peeche chalen ─────────────────────────────────────────────
-#
-# Dimagh command chala kar us ke natije ka intezar karta hai — aur us dauran na
-# kuch sunta hai, na bolta hai (Claude Code aise hi chalta hai). Lambe kaam ke
-# liye Claude Code ka apna raasta hai: `run_in_background` — command peeche chalta
-# hai, dimagh azaad rehta hai, aur khatam hone par CLI use khud khabar deta hai.
-#
-# Ye faisla dimagh ka hai (prompt use batata hai). Naapa (13 Oct 2026, Haiku
-# 5.5): 4 mein se 1 dafa us ne 15 second ka command saamne hi chala diya. Is
-# liye jo command apni shakal se hi lambe hain (install, file ka download, poore
-# folder ki copy, archive…) un par ye faisla yahan pakka hota hai: agent.py ka
-# PreToolUse hook unhein `updatedInput` se peeche bhej deta hai chahe dimagh bhool
-# jaye. Ghalat pakar ka nuqsan sirf itna ke ek chhota command peeche se chalta hai.
-
-_LONG_RUNNING = re.compile(
-    r"\b(winget|choco|scoop)(?:\.exe)?\s+(install|upgrade|update|uninstall|import)\b|\bmsiexec\b"
-    r"|\b(pip|pip3|npm|pnpm|yarn)(?:\.exe|\.cmd)?\s+(install|i|ci|add|update)\b|\bpython(?:\.exe)?\s+-m\s+pip\s+install\b"
-    r"|\binstall-(module|package|windowsupdate)\b|\bget-windowsupdate\b"
-    r"|\bgit(?:\.exe)?\s+clone\b|\bstart-bitstransfer\b"
-    r"|\b(invoke-webrequest|iwr|curl(?:\.exe)?|wget)\b[^\n;|]*\s(-outfile|-o|--output|--remote-name)\b"
-    r"|\brobocopy\b|\bxcopy\b|\b(copy-item|move-item|cp|mv|copy|move)\b[^\n;|]*\s-recurse\b"
-    r"|\b(compress|expand)-archive\b|\b7z(?:\.exe)?\s+[ax]\b|\btar(?:\.exe)?\s+-?[cxz]"
-    r"|\bffmpeg\b|\bwait-process\b|\bstart-process\b[^\n;|]*\s-wait\b"
-    r"|\b(sfc|dism|chkdsk|defrag)(?:\.exe)?\s|\brepair-volume\b",
-    re.I,
-)
-_SLEEP = re.compile(r"\bstart-sleep\b(?:\s+-s(?:econds)?)?\s+(\d+)(?![\d.]*\s*-m)|\bsleep\s+(\d+)\b|\btimeout(?:\.exe)?\s+/t\s+(\d+)", re.I)
-LONG_SLEEP_SECS = 5
-
-
-def runs_long(command: str) -> bool:
-    """Ye command apni shakal se hi lamba hai (install, download, bari copy, lamba intezar)?"""
-    text = str(command or "")
-    if _LONG_RUNNING.search(text):
-        return True
-    return any(int(next(group for group in match.groups() if group)) >= LONG_SLEEP_SECS for match in _SLEEP.finditer(text))
-
-
-# ── Optional approval for irreversible actions (W9) ──────────────────────────
-#
-# OFF by default (owner's decision of 3 Nov 2026: clear commands run without a
-# question). Only when the user turns on "Ask before irreversible actions" does
-# agent.py ask on screen before a command this classifier flags. It never
-# changes a deny: formatting a disk and the rest of `_NEVER` stay refused.
-# The rules look at the normalized command too (`'Stop-'+'Computer'`, quoted
-# msiexec arguments, [IO.Directory]::Delete…).
-
-# Power: shut down, restart, sign out, sleep / hibernate.
-_POWER = re.compile(
-    r"\b(stop-computer|restart-computer)\b"
-    r"|\bshutdown(?:\.exe)?\s+(?:[^\n;|]*\s)?[/-](?:s|r|g|sg|l|h|p|hybrid)\b"
-    r"|\blogoff(?:\.exe)?\b|\btsdiscon(?:\.exe)?\b|\bpsshutdown\b"
-    r"|\bsetsuspendstate\b|\bwin32shutdown(?:tracker)?\b|\bexitwindowsex\b"
-    # Linux / macOS
-    r"|" + _AT_COMMAND + r"(?:shutdown(?!\.exe)(?!\s+(?:/|-c\b))|poweroff|reboot|halt)(?![\w-])"
-    r"|\bsystemctl\s+(?:-\S+\s+)*(?:poweroff|reboot|halt|suspend|hibernate|hybrid-sleep|kexec)\b"
-    r"|\bloginctl\s+(?:terminate|kill)-(?:session|user)\b|\bgnome-session-quit\b|\bpmset\s+sleepnow\b"
-    r"|\binit\s+[06]\b",
-    re.I | re.M,
-)
-_RECYCLE_BIN = re.compile(
-    r"\bclear-recyclebin\b|\$recycle\.bin|\bshemptyrecyclebin\b"
-    r"|\bgio\s+trash\s+--empty\b|\btrash-empty\b|\.local/share/trash\b|(?:~|\$home)/\.trash\b",
-    re.I,
-)
-_UNINSTALL = re.compile(
-    r"\b(winget|choco|scoop)(?:\.exe)?\s+(uninstall|remove)\b"
-    r"|\bmsiexec(?:\.exe)?\b[^\n;|]*\s[/-]x\b"
-    r"|\buninstall-package\b|\bremove-appxpackage\b|\bremove-appxprovisionedpackage\b"
-    r"|\bwmic\b[^\n;|]*\bcall\s+uninstall\b|\.uninstall\(\s*\)"
-    # Linux / macOS package managers
-    r"|\b(?:apt|apt-get|aptitude|dnf|yum|zypper)\s+(?:-\S+\s+)*(?:remove|purge|autoremove|erase)\b"
-    r"|\bdpkg\s+(?:-\S+\s+)*(?:-r|-P|--remove|--purge)\b|\bpacman\s+-R\w*\b"
-    r"|\b(?:snap|flatpak)\s+(?:remove|uninstall)\b|\bbrew\s+(?:uninstall|remove|rm)\b",
-    re.I,
-)
-_NETWORK = re.compile(
-    r"\bdisable-netadapter\w*\b"
-    r"|\bnetsh(?:\.exe)?\s+(?:interface|int)\b[^\n;|]*\b(?:admin\s*=\s*)?disabled?\b"
-    r"|\bnetsh(?:\.exe)?\s+wlan\s+(?:disconnect|delete\s+profile)\b"
-    r"|\bipconfig(?:\.exe)?\s+/release\b"
-    # Linux / macOS
-    r"|\bnmcli\s+(?:-\S+\s+)*(?:networking|radio\s+\w+)\s+off\b|\bnmcli\s+(?:-\S+\s+)*(?:device|dev|d)\s+(?:disconnect|down)\b"
-    r"|\bnmcli\s+(?:-\S+\s+)*(?:connection|con|c)\s+(?:down|delete)\b"
-    r"|\bip\s+link\s+set\b[^\n;|]*\bdown\b|\bifconfig\s+\S+\s+down\b|\bifdown\b|\brfkill\s+block\b"
-    r"|\bnetworksetup\s+-setairportpower\b[^\n;|]*\boff\b",
-    re.I,
-)
-# Recursive delete: `Remove-Item … -Recurse`, `rm -rf`, `rd /s`, `del /s`, Directory.Delete(path, $true).
-_RECURSIVE_DELETE = re.compile(
-    _AT_COMMAND + r"(?:remove-item|rm|ri|del|erase|rd|rmdir)(?![\w-])[^\n;|]*?\s(?:-f?r[a-z]*|/s)(?![\w-])"
-    r"|\[(?:system\.)?io\.directory\]::delete\([^)]*,\s*\$?true"
-    # SA-27: `rm --recursive`, `rm -vrf` / `rm -dRf`, and the same inside a one-liner
-    # (shutil.rmtree, fs.rmSync / rmdirSync with recursive, rimraf).
-    r"|" + _AT_COMMAND + r"rm(?![\w-])[^\n;|]*?\s(?:--recursive|-[dfiv]*r[dfiv]*)(?![\w-])"
-    r"|\bshutil\.rmtree\b|\brimraf\b"
-    r"|\b(?:rmsync|rmdirsync|promises\.rm)\b[^\n]*\brecursive\s*:\s*true",
-    re.I | re.M,
-)
-_EMPTY_FILE = re.compile(
-    r"\b(?:set-content|sc|out-file)\b[^\n;|]*\s(?:-value\s+)?(?:''|\"\"|\$null)\s*(?:$|[;|\n])"
-    # SA-27: Clear-Content, `truncate -s 0`, and a Bash redirect with nothing before it (`: > f`, `> f`).
-    r"|\bclear-content\b|\btruncate\s+(?:-\S+\s+)*-s\s*0\b|(?:^|[;&|\n])\s*:?\s*>\s*[^\s>&|;]",
-    re.I | re.M,
-)
-# SA-27: registry keys and values, and a whole WSL Linux install.
-_REGISTRY_DELETE = re.compile(
-    r"\breg(?:\.exe)?\s+delete\b"
-    r"|\bremove-item(?:property)?\b[^\n;|]*?(?:\bhk(?:lm|cu|cr|u|cc):|\bregistry::)"
-    r"|\bremove-itemproperty\b",
-    re.I,
-)
-# SA-27: `find … -delete` / `find … -exec rm` removes every file it finds.
-_FIND_DELETE = re.compile(r"\bfind\b[^\n;|]*\s(?:-delete\b|-exec(?:dir)?\s+rm\b)", re.I)
-_WSL_REMOVE = re.compile(r"\bwsl(?:\.exe)?\s+(?:--unregister|--uninstall)\b", re.I)
-_LOOP = re.compile(r"\bforeach(?:-object)?\b|%\s*\{", re.I)
-MANY_FILES = 5
-
-
-def _deletes_many(text: str) -> bool:
-    """More than MANY_FILES files in one delete, a wildcard, or a delete fed by a pipe / loop (count unknown)."""
-    if not _DELETE.search(text):
         return False
-    if _LOOP.search(text):
+    parts = path.split("\\")
+    name = parts[-1]
+    if name in _BROWSER_NAMES or name in _ALWAYS_NAMES or name in _GENERIC_NAMES:
         return True
-    for statement in _statements(text):
-        for index, segment in enumerate(statement.split("|")):
-            words = segment.strip().lstrip("&(").split(None, 1)
-            if not words or words[0].lower() not in _DELETE_CMDLETS:
-                continue
-            if index > 0:
-                return True  # Get-ChildItem … | Remove-Item
-            count = 0
-            skip = False
-            for token in _ARG.findall(words[1] if len(words) > 1 else ""):
-                if skip:
-                    skip = False
-                    continue
-                low = token.lower()
-                if low in _VALUE_FLAGS:
-                    skip = True
-                    continue
-                if low.startswith(("-", "/")) and not re.match(r"/[a-z0-9]{2,}", low):
-                    continue  # a switch, not a path
-                if _WILDCARD.search(token.strip("\"'")):
-                    return True
-                count += 1
-            if count > MANY_FILES:
+    if _KEY_NAME.fullmatch(name) or _ENV_FILE.fullmatch(name) or _KEY_EXT.fullmatch(name):
+        return True
+    if ".ssh" in parts[:-1] and not _SSH_OPEN.fullmatch(name):
+        return True
+    if _PLACED_SECRET.search(path):
+        return True
+    if IS_LINUX and _LINUX_SECRET.search(path):
+        return True
+    return bool(_IS_MAC and _MAC_SECRET.search(path))
+
+
+_SECRET_SAMPLES = (
+    "login data", "login data-journal", "login data for account", "web data", "local state", "cookies",
+    "cookies.sqlite", "logins.json", "key3.db", "key4.db", "signons.sqlite", "wallet.dat", "id_rsa", "id_dsa",
+    "id_ecdsa", "id_ed25519", ".git-credentials", ".netrc", "_netrc", ".credentials.json", "credentials",
+    "credentials.json", "voice_beta.json", "secret_key.json", "openai_key.json", "openrouter_key.json",
+    "gemini_key.json", "groq_key.json", "undo_key.json", ".env", ".npmrc", ".pypirc",
+)
+
+
+def _wildcard_secret(name: str) -> bool:
+    """A wildcard file name that reaches a secret file name (and is not a broad pattern)."""
+    name = str(name or "").lower()
+    if not _WILD.search(name):
+        return False
+    pattern = re.compile(_wild_body(name, ".") + r"\Z")
+    head = _WILD.split(name, 1)[0]
+    if len(head) >= 2:
+        return any(pattern.match(sample) for sample in _SECRET_SAMPLES)
+    if head:
+        return False
+    literal = _WILD.sub("", name)
+    if sum(c.isalnum() for c in literal) < 3:
+        return False
+    return any(pattern.match(sample) and len(literal) * 2 > len(sample) for sample in _SECRET_SAMPLES)
+
+
+# ── Jarvis's own data folder ──────────────────────────────────────────────────
+
+_DATA_NAMES = re.compile(
+    r"(?<![\w.-])(?:(?:chats|connectors-secrets|chrome-control-secret|mail-calendar|home-assistant)\.json"
+    r"|voice-beta\.log|axe-main\.log)(?![\w-]|\.\w)"
+)
+_DATA_READABLE = re.compile(
+    r"(?:voice-beta-agent\\projects\\[^\\]+\\[^\\]+\\tool-results|skills-plugin\\skills|voice-beta-attachments\\[^\\]+)\\."
+)
+
+
+def jarvis_data_roots() -> list[str]:
+    """The app's profile folders in comparable form."""
+    roots: list[str] = []
+    appdata = (_env("APPDATA") or "").strip()
+    if appdata and os.path.isabs(appdata):
+        roots += [_folder(os.path.join(appdata, "Jarvis")), _folder(os.path.join(appdata, "axe"))]
+    agent_home = (_env("JARVIS_VOICE_AGENT_HOME") or "").strip().rstrip("\\/")
+    if agent_home and os.path.isabs(agent_home) and os.path.basename(agent_home).lower() == "voice-beta-agent":
+        roots.append(_folder(os.path.dirname(agent_home)))
+    return list(dict.fromkeys(root for root in roots if root))
+
+
+def _wild_names(pattern: str, folder: str) -> bool:
+    """A wildcard path whose non-bare wildcard parts can name `folder` (or something inside it)."""
+    wanted = folder.split("\\")
+    parts = pattern.split("\\")
+    if len(parts) < len(wanted):
+        return False
+    bare = True
+    for have, want in zip(parts, wanted):
+        if _WILD.search(have):
+            if not _wild_regex(have).match(want):
+                return False
+            if have.strip("*"):
+                bare = False
+        elif have != want:
+            return False
+    return not bare
+
+
+def _jarvis_data_file(path: str, memory_dir: str = "", writing: bool = False) -> bool:
+    """File-tool rule: the profile is closed, except reads of three places (never by wildcard)."""
+    if not path:
+        return False
+    if memory_dir:
+        memory = _file_path(memory_dir)
+        if memory and _inside(path, memory):
+            return False
+    if _DATA_NAMES.search(path.rsplit("\\", 1)[-1]):
+        return True
+    wild = bool(_WILD.search(path))
+    for root in jarvis_data_roots():
+        if _inside(path, root):
+            if writing or wild:
                 return True
-    return False
-
-
-def irreversible(tool_name: str, tool_input: Mapping[str, Any] | None, memory_dir: str = "") -> str:
-    """What this call would do that cannot be undone, in a few plain words — "" when nothing.
-
-    Only shell commands are checked. Jarvis's own memory notes (review_memory_delete
-    allows them) are not asked about.
-    """
-    if tool_name not in SHELL_TOOLS:
-        return ""
-    text = str((tool_input or {}).get("command") or "")
-    if not text.strip():
-        return ""
-    views = _views(text, tool_name == "Bash")
-    forms = views.all
-
-    def hit(pattern: re.Pattern[str]) -> bool:
-        return any(pattern.search(form) for form in forms)
-
-    if hit(_POWER):
-        return "Shut down, restart, sign out or sleep this PC"
-    if hit(_RECYCLE_BIN):
-        return "Empty the Recycle Bin"
-    if hit(_UNINSTALL):
-        return "Uninstall an app"
-    if hit(_WSL_REMOVE):
-        return "Delete a Linux install (WSL) and its files"
-    if hit(_NETWORK):
-        return "Turn off the network or Wi-Fi"
-    if hit(_REGISTRY_DELETE):
-        return "Delete Windows registry settings"
-    if _DELETE.search(text) and review_memory_delete(text, memory_dir) is ALLOW:
-        return ""
-    if hit(_RECURSIVE_DELETE):
-        return "Delete a folder and everything in it"
-    if hit(_MIRROR):
-        return "Delete files with a mirror copy (robocopy /MIR)"
-    if hit(_GIT_CLEAN):
-        return "Delete files Git does not track"
-    if hit(_GIT_RESET):
-        return "Throw away uncommitted code changes"
-    if any(_deletes_many(form) for form in forms) or hit(_FIND_DELETE):
-        return "Delete many files"
-    if hit(_EMPTY_FILE):
-        return "Empty a file"
-    return ""
-
-
-def power_action(tool_name: str, tool_input: Mapping[str, Any] | None) -> bool:
-    """HS-09: does this shell command shut down, restart, sign out or sleep the PC? (agent.py asks every time.)"""
-    if tool_name not in SHELL_TOOLS:
-        return False
-    text = str((tool_input or {}).get("command") or "")
-    if not text.strip():
-        return False
-    return any(_POWER.search(form) for form in _views(text, tool_name == "Bash").all)
-
-
-def approval_summary(tool_name: str, tool_input: Mapping[str, Any] | None, memory_dir: str = "", limit: int = 240) -> str:
-    """The banner text: the kind of action plus the command itself (shortened). "" = no approval needed."""
-    kind = irreversible(tool_name, tool_input, memory_dir)
-    if not kind:
-        return ""
-    command = " ".join(str((tool_input or {}).get("command") or "").split())
-    if len(command) > limit:
-        command = command[: limit - 1] + "…"
-    return f"{kind}: {command}"
-
-
-# ── Git commands that destroy work (intelligence plan I8) ────────────────────
-#
-# These always ask on screen (agent.py `_review`), whatever "Ask before irreversible actions" says:
-# each one throws away work that Git itself cannot bring back (uncommitted changes, untracked files,
-# a stash, an unmerged branch) or rewrites history other people already have. Matching is loose on
-# purpose: a command that only mentions one of these in a message asks once too often, never too
-# seldom. `git reset --hard` and `git clean -f` keep the words irreversible() already had.
-_GIT_HEAD = r"\bgit(?:\.exe)?\b[^\n;|&]*\s"
-_GIT_REST = r"[^\n;|&]*"
-_GIT_CLEAN_LONG = re.compile(_GIT_HEAD + r"clean\b" + _GIT_REST + r"\s--force\b", re.I)
-_GIT_CHECKOUT = re.compile(_GIT_HEAD + r"checkout\b" + _GIT_REST + r"\s(?:--(?=\s+\S)|\.(?=\s|$)|-f\b|--force\b)", re.I)
-# `git checkout <path>` without "--" (review of I8): the words after "checkout", looked at by _checkout_paths.
-_GIT_CHECKOUT_ARGS = re.compile(r"(?i:\bgit(?:\.exe)?\b)[^\n;|&]*\s(?i:checkout)\b(" + _GIT_REST + r")")
-# These make or move a branch: what follows is a branch name and a start point, never a file.
-_GIT_CHECKOUT_BRANCH = re.compile(r"\s(?:-b|-B|--orphan|--detach|-d|-t|--track|-p|--patch)(?=\s|=|$)")
-_GIT_MOVED_TO = re.compile(r"(?:\s-C|\b(?:cd|chdir|pushd|set-location|sl))\s+(\"[^\"]+\"|'[^']+'|[^\s;|&]+)", re.I)
-_GIT_SWITCH = re.compile(_GIT_HEAD + r"switch\b" + _GIT_REST + r"\s(?:--discard-changes|--force|-f)\b", re.I)
-_GIT_PUSH = re.compile(
-    _GIT_HEAD + r"push\b" + _GIT_REST
-    + r"\s(?:-[a-z]*f[a-z]*\b|--force(?:-with-lease|-if-includes)?\b|--mirror\b|--delete\b|-d\b|\+[\w./-]+|:[\w./-]+)", re.I)
-_GIT_STASH = re.compile(_GIT_HEAD + r"stash\s+(?:drop|clear)\b", re.I)
-_GIT_REBASE = re.compile(_GIT_HEAD + r"rebase\b(" + _GIT_REST + r")", re.I)
-_GIT_REBASE_CONTROL = re.compile(r"\s--(?:abort|continue|skip|quit|edit-todo|show-current-patch)\b", re.I)
-# Case matters for these two: `branch -d` only deletes a merged branch, `-D` any; `restore -S` only unstages.
-# A forced delete is -D, or a delete flag (-d, --delete) with a force flag (-f, --force) in any order or in
-# one cluster (-df, -fd): _branch_forced_delete.
-_GIT_BRANCH = re.compile(r"(?i:\bgit(?:\.exe)?\b)[^\n;|&]*\s(?i:branch)\b(" + _GIT_REST + r")")
-_GIT_BRANCH_BIG_D = re.compile(r"\s-[a-zA-Z]*D[a-zA-Z]*(?=\s|$)")
-_GIT_BRANCH_DELETE = re.compile(r"\s(?:(?i:--delete)\b|-[a-zA-Z]*d[a-zA-Z]*(?=\s|$))")
-_GIT_BRANCH_FORCE = re.compile(r"\s(?:(?i:--force)\b|-[a-zA-Z]*f[a-zA-Z]*(?=\s|$))")
-_GIT_RESTORE = re.compile(r"(?i:\bgit(?:\.exe)?\b)[^\n;|&]*\s(?i:restore)\b(" + _GIT_REST + r")")
-_GIT_STAGED = re.compile(r"\s-(?:-staged\b|[A-Za-z]*S)")
-_GIT_WORKTREE = re.compile(r"\s-(?:-worktree\b|[A-Za-z]*W)")
-# The command says where Git runs, so the brain's working folder does not tell which repository it is.
-# GIT_DIR / GIT_WORK_TREE / GIT_COMMON_DIR set in the command do the same (`GIT_DIR=… git …`, `$env:GIT_DIR=…`).
-_GIT_ELSEWHERE = re.compile(
-    r"\s-C\s|--git-dir\b|--work-tree\b|\bgit_(?:dir|work_tree|common_dir)\b|\b(?:cd|chdir|pushd|set-location|sl)\s", re.I)
-# A shell line carried on to the next one: backslash (Bash), backtick (PowerShell) or caret (cmd) before the line end.
-_LINE_CONTINUED = re.compile(r"[\\`^][ \t]*\r?\n[ \t]*")
-GIT_CONFIG_MAX_BYTES = 1024 * 1024  # first value: a repository's config and packed-refs are far smaller
-
-
-def _read_small(path: str) -> str | None:
-    try:
-        if os.path.getsize(path) > GIT_CONFIG_MAX_BYTES:
-            return None
-        with open(path, encoding="utf-8", errors="replace") as handle:
-            return handle.read()
-    except OSError:
-        return None
-
-
-def git_branch_published(cwd: str) -> bool | None:
-    """Is the branch checked out in `cwd`'s repository on a server already? None = cannot tell.
-
-    Read from the repository's own files (HEAD, config, the remote-tracking refs); Git is never run.
-    True when the branch has an upstream in the config or a remote-tracking ref of the same name."""
-    folder = os.path.abspath(cwd) if cwd else ""
-    git_dir = ""
-    for _ in range(40):
-        if not folder:
-            break
-        marker = os.path.join(folder, ".git")
-        if os.path.isdir(marker):
-            git_dir = marker
-            break
-        if os.path.isfile(marker):  # a worktree or a submodule: ".git" is a file that names the real folder
-            text = _read_small(marker) or ""
-            if text.startswith("gitdir:"):
-                git_dir = os.path.normpath(os.path.join(folder, text[len("gitdir:"):].strip()))
-            break
-        parent = os.path.dirname(folder)
-        if parent == folder:
-            break
-        folder = parent
-    if not git_dir or not os.path.isdir(git_dir):
-        return None
-    head = (_read_small(os.path.join(git_dir, "HEAD")) or "").strip()
-    if not head.startswith("ref: refs/heads/"):
-        return None  # a detached HEAD (or no HEAD): which commits a rebase rewrites is not known
-    branch = head[len("ref: refs/heads/"):]
-    common = git_dir
-    shared = _read_small(os.path.join(git_dir, "commondir"))
-    if shared and shared.strip():
-        common = os.path.normpath(os.path.join(git_dir, shared.strip()))
-    config = _read_small(os.path.join(common, "config"))
-    if config is None:
-        return None
-    section = re.search(r'^\s*\[branch\s+"' + re.escape(branch) + r'"\s*\]([^\[]*)', config, re.M)
-    if section and re.search(r"^\s*(?:remote|merge)\s*=\s*\S", section.group(1), re.M):
-        return True
-    remotes = os.path.join(common, "refs", "remotes")
-    try:
-        for remote in os.listdir(remotes):
-            if os.path.isfile(os.path.join(remotes, remote, *branch.split("/"))):
-                return True
-    except OSError:
-        pass
-    packed_file = os.path.join(common, "packed-refs")
-    if os.path.exists(packed_file):
-        packed = _read_small(packed_file)
-        if packed is None:
-            return None
-        if re.search(r"\srefs/remotes/[^/\s]+/" + re.escape(branch) + r"\s*$", packed, re.M):
+            return not _DATA_READABLE.match(path[len(root):].lstrip("\\"))
+        if wild and _wild_names(path, root):
             return True
     return False
 
 
-def shell_moves(tool_name: str, tool_input: Mapping[str, Any] | None) -> bool:
-    """Does this shell command change folder (cd, pushd, Set-Location)? The shell may keep that folder for
-    its next command, so afterwards the brain's working folder no longer says where Git runs (agent.py)."""
-    if tool_name not in SHELL_TOOLS:
-        return False
-    text = str((tool_input or {}).get("command") or "")
-    return bool(re.search(r"\b(?:cd|chdir|pushd|popd|set-location|sl)\b", text, re.I))
+# ── Process-wide settings: the user's own blocked phrases and the engine port ─
+
+_user_blocked: list[str] = []
+_engine_port = 0
 
 
-def _branch_forced_delete(rest: str) -> bool:
-    """`git branch` arguments that delete a branch whether or not it is merged."""
-    if _GIT_BRANCH_BIG_D.search(rest):
+def set_user_blocked(phrases: Iterable[Any] | None) -> None:
+    """The user's "never run" phrases (Settings > Safety): case and spacing ignored."""
+    global _user_blocked
+    cleaned: list[str] = []
+    for phrase in phrases or []:
+        if isinstance(phrase, str):
+            text = " ".join(phrase.lower().split())
+            if text and text not in cleaned:
+                cleaned.append(text)
+    _user_blocked = cleaned
+
+
+def set_engine_port(port: Any) -> None:
+    """The engine's own HTTP port; commands that call it are refused. Anything but a port turns the rule off."""
+    global _engine_port
+    valid = isinstance(port, int) and not isinstance(port, bool) and 0 < port < 65536
+    _engine_port = port if valid else 0
+
+
+# ── Shell rules besides the shared list ───────────────────────────────────────
+
+_CONTROL_ROUTES = re.compile(r"/beta/(?:identity|approve|speaker)(?![\w-])")
+_PROC_PATH = re.compile(r"/proc/(\S*)")
+_BASH_SECRET_ENV = re.compile(
+    r"\$\{?[#!]?(?!(?:old)?pwd\b)(?:\w*(?:key|token|secret|passw|pwd|auth|credential|cookie|session)\w*"
+    r"|(?:anthropic|openai|openrouter|gemini|google_api|groq|jarvis|claude|aws_|azure_|github_|gh_|hf_|huggingface)\w*)",
+    re.IGNORECASE,
+)
+_CONTINUED_LINE = re.compile(r"[\\^]\r?\n")
+
+
+def _reads_engine(view: str) -> bool:
+    if _CONTROL_ROUTES.search(view):
         return True
-    return bool(_GIT_BRANCH_DELETE.search(rest) and _GIT_BRANCH_FORCE.search(rest))
-
-
-def _is_unc(path: str) -> bool:
-    return path.startswith(("\\\\", "//"))
-
-
-def _checkout_paths(rest: str, command: str, cwd: str, moved: bool) -> bool:
-    """`git checkout <path>` written without "--": it overwrites those files with no question from Git.
-
-    Two or more plain words after "checkout" (`HEAD src/`) are always a tree and paths. One plain word is a
-    branch (`main`) unless a file or folder of that name is there: looked for in the brain's working folder
-    (the engine's own when none is set) and in any folder the command itself moves to (-C, cd). Only whether
-    the name exists is asked of the disk; nothing is read, and a network path is never touched. When an
-    earlier command changed folder (`moved`), the place is not known: a word that is written like a file
-    (`./x`, `x/`, `a.py`) asks too."""
-    if _GIT_CHECKOUT_BRANCH.search(rest):
-        return False
-    words = [word.strip("'\"") for word in rest.split()]
-    words = [word for word in words if word and not word.startswith("-") and not re.match(r"^\d*[<>]", word)]
-    if len(words) >= 2:
+    if "/proc" in view and "environ" in view:
         return True
-    if not words:
+    for match in _PROC_PATH.finditer(view):
+        parts = [part for part in match.group(1).strip("'\"").split("/") if part]
+        if len(parts) >= 2 and _WILD.search(parts[-1]) and _wild_regex(parts[-1]).match("environ"):
+            return True
+    if not _engine_port:
         return False
-    word = words[0]
-    if _is_unc(word):
-        return True   # a network path is a path, and is not looked up
-    start = cwd or os.getcwd()
-    bases = [] if _is_unc(start) else [start]
-    for found in _GIT_MOVED_TO.finditer(command):
-        folder = found.group(1).strip("'\"")
-        if folder and not _is_unc(folder):
-            bases.append(folder if os.path.isabs(folder) else os.path.join(start, folder))
-    if moved and re.search(r"^\.{1,2}[\\/]|[\\/]$|\.[A-Za-z]\w{0,5}$", word):
-        return True
-    for base in bases:
-        target = word if os.path.isabs(word) else os.path.join(base, word)
-        try:
-            if any(mark in word for mark in "*?["):
-                import glob
-
-                if glob.glob(os.path.join(glob.escape(base), word) if not os.path.isabs(word) else word):
-                    return True
-            elif os.path.lexists(target):
-                return True
-        except (OSError, ValueError):
-            continue
-    return False
+    hosts = [r"localhost", r"127(?:\.\d{1,3}){1,3}", r"\[?(?:0{0,4}:){2,7}0{0,3}1\]?",
+             r"\[?(?:0{0,4}:){2,5}ffff:(?:127(?:\.\d{1,3}){3}|7f[0-9a-f]{2}:[0-9a-f]{1,4})\]?",
+             r"0\.0\.0\.0", r"0x7f[0-9a-f]*", r"0177(?:\.\d+){0,3}", r"2130706433", r"(?<![\w.:])0"]
+    computer = (_env("COMPUTERNAME") or "").strip().lower()
+    if computer:
+        hosts.append(re.escape(computer))
+    port = re.compile(r"(?:" + "|".join(hosts) + r"):0*" + str(_engine_port) + r"(?!\d)")
+    return bool(port.search(view))
 
 
-def destructive_git(tool_name: str, tool_input: Mapping[str, Any] | None, cwd: str = "", moved: bool = False) -> str:
-    """What this shell command would destroy through Git, in a few plain words; "" when nothing.
-
-    reset --hard, clean -f, checkout -- / checkout . / checkout -f / checkout of a file or folder,
-    restore (not only --staged), switch --discard-changes, push --force / --delete / --mirror,
-    branch -D (or -d with -f), stash drop / clear, and a rebase of a branch that is already on a server
-    (git_branch_published; cannot tell = ask).
-
-    `moved`: an earlier shell command of this session changed folder, so `cwd` may not be where Git runs:
-    a rebase then asks, as it does when the command itself names another place.
-
-    A command carried over several lines (backslash, backtick or caret before the line end) is read as
-    the one line the shell runs."""
-    if tool_name not in SHELL_TOOLS:
-        return ""
-    text = str((tool_input or {}).get("command") or "")
-    if "git" not in text.lower():
-        return ""
-    text = _LINE_CONTINUED.sub(" ", text)
-    forms = _views(text, tool_name == "Bash").all
-    # Case kept (the views are lower case): the original, and the original without quotes and escapes.
-    cased = tuple(dict.fromkeys((text, re.sub(r"[`'\"^]", "", text))))
-
-    def hit(pattern: re.Pattern[str]) -> bool:
-        return any(pattern.search(form) for form in forms)
-
-    if hit(_GIT_RESET):
-        return "Throw away uncommitted code changes"
-    if hit(_GIT_CLEAN) or hit(_GIT_CLEAN_LONG):
-        return "Delete files Git does not track"
-    if hit(_GIT_CHECKOUT) or hit(_GIT_SWITCH):
-        return "Throw away uncommitted changes to files (Git)"
-    for form in cased:
-        for found in _GIT_CHECKOUT_ARGS.finditer(form):
-            if _checkout_paths(found.group(1), form, cwd, moved):
-                return "Throw away uncommitted changes to files (Git)"
-    for form in cased:
-        for found in _GIT_RESTORE.finditer(form):
-            rest = found.group(1)
-            if not _GIT_STAGED.search(rest) or _GIT_WORKTREE.search(rest):
-                return "Throw away uncommitted changes to files (Git)"
-    if hit(_GIT_PUSH):
-        return "Overwrite or delete history on the Git server (force push)"
-    if any(_branch_forced_delete(found.group(1)) for form in cased for found in _GIT_BRANCH.finditer(form)):
-        return "Delete a Git branch that may hold work not merged anywhere"
-    if hit(_GIT_STASH):
-        return "Delete changes saved in the Git stash"
-    for form in forms:
-        for found in _GIT_REBASE.finditer(form):
-            if _GIT_REBASE_CONTROL.search(found.group(1)):
-                continue  # --abort / --continue / --skip: steps of a rebase already agreed to
-            if moved or any(_GIT_ELSEWHERE.search(view) for view in forms) or git_branch_published(cwd) is not False:
-                return "Rewrite Git history that may already be on the server (rebase)"
-    return ""
-
-
-def git_summary(tool_name: str, tool_input: Mapping[str, Any] | None, cwd: str = "", limit: int = 240,
-                moved: bool = False) -> str:
-    """The banner for a destructive Git command: the kind, then the command (shortened). "" = no question."""
-    kind = destructive_git(tool_name, tool_input, cwd, moved)
-    if not kind:
-        return ""
-    command = " ".join(str((tool_input or {}).get("command") or "").split())
-    if len(command) > limit:
-        command = command[: limit - 1] + "…"
-    return f"{kind}: {command}"
-
-
-# ── Screen ke haath (mouse / keyboard) ───────────────────────────────────────
-#
-# Click / tehreer par koi pehra nahi: Send, Pay, Delete — saaf hukm par foran
-# (3 Nov 2026). Bharosa prompt ke qaide (passwords / card number user khud
-# likhta hai) aur user ke Esc / mouse par hai.
-
-SCREEN_PREFIX = "mcp__computer__"
-# Typing and key presses (SA-03, owner 9 Dec 2026): the text may be a command going into a
-# terminal, the Run box or a PowerShell window, so it gets the shell's deny list. The window
-# with focus is not known here, so the check runs on every typed text; agent.py also checks
-# the text typed so far on the same line (a command split over several calls).
-SCREEN_TYPE_TOOL = SCREEN_PREFIX + "type"
-SCREEN_KEY_TOOL = SCREEN_PREFIX + "key"
-SCREEN_TEXT_TOOLS = frozenset({SCREEN_TYPE_TOOL, SCREEN_KEY_TOOL})
-
-
-TYPED_ANSI_C_WHY = ("the typed text writes its words in more Bash $'...' strings than Jarvis reads, "
-                    "so a command could be hidden in it")
-
-
-def review_typed(text: str, memory_dir: str = "") -> Verdict:
-    """Text typed on the screen, checked like a shell command. Only a deny counts (no "redo" for typing)."""
-    text = str(text or "")
-    if text.count("$'") > _ANSI_C_MAX_READINGS:
-        # More Bash $'...' strings than are read (FREEFALL_AUDIT F4): a command could hide behind decoys.
-        return _deny(TYPED_ANSI_C_WHY)
-    verdict = review_powershell(text, memory_dir)
-    if verdict.action == "deny":
-        return _deny(f"the typed text is a command that is never run: {verdict.reason}")
-    return ALLOW
-
-
-# ── Darwaza ──────────────────────────────────────────────────────────────────
-
-
-# ── Plan F5 (flag): skills are saved through the app, not written by the brain ──
-SKILL_VIA_APP = (
-    "NOT RUN: skills are saved with the save_skill tool, so Jarvis checks the skill and the user confirms it. "
-    "Call save_skill with the name, description and steps instead of writing the file."
+_EXEC_EXT = r"(?:exe|com|bat|cmd|ps1|psm1|psd1|vbs|vbe|js|jse|wsf|hta|msi|dll|scr|cpl|lnk|py|sh|jar)"
+_FETCHES_EXEC = re.compile(
+    r"\b(?:invoke-webrequest|iwr|invoke-restmethod|irm|curl|wget|start-bitstransfer|certutil|bitsadmin|aria2c)\b"
+    r"[^\n;|]*?(?:\s(?:-outfile|-o|--output|-destination|-out)(?::|\s+)['\"]?[^\s'\"]+\." + _EXEC_EXT + r"\b"
+    r"|https?://[^\s/'\"]+/[^\s'\"]*\." + _EXEC_EXT + r"(?![\w.]))"
+    r"|\.downloadfile\s*\([^)]*\." + _EXEC_EXT + r"\b",
+    re.IGNORECASE,
+)
+_RUNS_FILE = re.compile(
+    r"&\s*['\"]?[^\s'\"]+\." + _EXEC_EXT + r"\b"
+    r"|\b(?:start-process|saps|start|msiexec|rundll32|regsvr32|mshta|cscript|wscript|invoke-item|ii)\b"
+    r"|\b(?:powershell|pwsh)(?:\.exe)?\b[^\n;|]*\s-f(?:ile)?\b"
+    r"|(?:^|[;&|\n(][ \t]*)\.{0,2}[\\/]?[\w.\\/:~-]*\.(?:exe|com|bat|cmd)\b"
+    r"|(?:^|[;&|\n(][ \t]*)\.{1,2}[\\/][\w.-]+"
+    r"|\b(?:python3?|py|node|bash|sh|zsh|java\s+-jar)\s+['\"]?[^\s;|&'\"]+\.(?:py|js|sh|jar)\b",
+    re.IGNORECASE | re.MULTILINE,
 )
 
 
-def writes_locked_skill(tool_name: str, tool_input: Mapping[str, Any] | None, locked: list[str]) -> bool:
-    """A file write into a locked skills folder, or any shell command that names one (the Read tool still reads it)."""
-    if not locked:
-        return False
-    tool_input = tool_input or {}
-    folders = [_folder(folder) for folder in locked if folder]
-    if tool_name in WRITE_TOOLS:
-        raw = tool_input.get("file_path") or tool_input.get("path") or tool_input.get("notebook_path") or ""
-        path = _file_path(raw) if raw else ""
-        return bool(path) and any(_inside(path, folder) for folder in folders)
-    if tool_name in SHELL_TOOLS:
-        # A command is text: it may name the folder by its long name or by the short one it was given as.
-        text = _norm(str(tool_input.get("command") or "").replace("/", "\\"))
-        names = {*folders, *(_norm(os.path.abspath(str(folder))) for folder in locked if folder)}
-        return any(name in text for name in names)
+def _runs_downloaded(view: str) -> bool:
+    for found in _FETCHES_EXEC.finditer(view):
+        if _RUNS_FILE.search(view, found.end()):
+            return True
     return False
 
 
-# Hidden characters (idea ported from the owner's Zoya repo, backend/zoya_tool_guard.py: "fail closed
-# on null bytes"). The rules below read text; a character the reader does not see can split a word
-# they look for: "su\x00do", "cront\x00ab", "mk\u200bfs", ".config/autostart\x00/x" all passed them.
-# Today the OS refuses a null byte and a zero-width space only makes an unknown command, so nothing
-# ran; the rules must not lean on that.
-#   - A control character in a command (other than tab and line breaks) or in a file path: refused.
-#   - An invisible format character (Unicode Cf: zero-width space, bidi overrides, soft hyphen …):
-#     the call is reviewed again without them, and refused if that copy would be. Not refused for
-#     being there: Bangla needs the zero-width joiner and non-joiner in ordinary words.
-HIDDEN_CHARS_WHY = "it hides characters (a null byte or another control character) inside a command or a file path"
-_PATH_KEYS = ("file_path", "path", "notebook_path")
-_COMMAND_CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
-_PATH_CONTROL = re.compile(r"[\x00-\x1f\x7f]")
+_READERS = re.compile(
+    r"(?<![\w-])(?:get-content|gc|type|cat|more|less|head|tail|select-string|sls|findstr|grep|rg|copy-item|copy|cp|cpi"
+    r"|move-item|move|mv|mi|xcopy|robocopy|format-hex|fhx|import-csv|import-clixml|compress-archive|tar|7z|zip|notepad"
+    r"|code|start|invoke-item|ii|scp|curl|iwr|irm|invoke-webrequest|invoke-restmethod|base64|certutil|strings|od|xxd|nl"
+    r"|awk|sed|sort|ln|get-filehash|source|send-mailmessage|out-printer|bat|less)(?![\w-])"
+    r"|readall(?:text|bytes|lines)|openread|opentext|streamreader|\bopen\s*\(|read_text|read_bytes|readfile(?:sync)?"
+    r"|createreadstream|file_get_contents|slurp|load_dotenv|dotenv_values"
+)
+_PART = r"(?:^|(?<=[\\\s'\"=(,:]))"
+_END = r"(?=$|[\s'\"\\;|&),:])"
+_END_FOLDER = r"(?=$|[\s'\";|&),])"
+_ALWAYS_SECRET_TEXT = re.compile(
+    r"\\(?:login data(?: for account)?(?:-journal)?|web data(?:-journal)?|local state|cookies(?:-journal|\.sqlite)?)" + _END
+    + "|" + _PART + r"(?:logins\.json|key[34]\.db|signons\.sqlite|wallet\.dat|id_(?:rsa|dsa|ecdsa|ed25519)(?:_sk)?"
+    r"|\.git-credentials|[._]netrc|voice_beta\.json|(?:secret|groq|openai|openrouter|gemini|undo)_key\.json"
+    r"|\.credentials\.json|[^\s\\'\"]*\.kdbx)" + _END
+    + r"|\\\.docker\\config\.json|\bgh\\hosts\.yml|\\\.aws\\credentials" + _END
+    + r"|\bjarvis(?: ai)?\\(?:auth|account|google_oauth|phone-cert)\.json|\\system32\\config\\(?:sam|system|security)\b"
+    r"|\\\.ssh\\(?!(?:known_hosts(?:\.old)?|config|authorized_keys2?)" + _END + r")(?![^\s\\'\"]*\.pub" + _END + r")[^\s\\'\"*?]+"
+)
+_BROWSER_WORDS = re.compile(
+    _PART + r"(?:login data(?: for account)?(?:-journal)?|web data(?:-journal)?|local state|cookies(?:-journal|\.sqlite)?)" + _END
+)
+_GENERIC_SECRET_TEXT = re.compile(
+    _PART + r"(?:\.env(?:\.(?!(?:example|sample|template|dist|defaults?)" + _END + r")[\w.-]+)?|credentials(?:\.json)?"
+    r"|\.npmrc|\.pypirc|\.kube\\config|[^\s\\'\"$]*\.(?:pem|pfx|p12|ppk|key|jks|keystore|p8))" + _END
+    + "|" + _PART + r"(?:\.ssh|\.aws|\.gnupg|\.azure)(?:\\\*)?" + _END_FOLDER
+)
+_POSIX_SECRET_TEXT = re.compile(r"\\etc\\(?:g?shadow|sudoers)\b|\bsecret-tool\b|\\keyrings\\|kwallet|\\\.pki\\nssdb")
+_MAC_SECRET_TEXT = re.compile(r"\\library\\keychains\\|\.keychain(?:-db)?\b")
 
 
-def _has_format_char(text: str) -> bool:
-    import unicodedata
-
-    return any(unicodedata.category(ch) == "Cf" for ch in text)
-
-
-def _without_format_chars(text: str) -> str:
-    import unicodedata
-
-    return "".join(ch for ch in text if unicodedata.category(ch) != "Cf")
-
-
-def _checked_fields(tool_name: str) -> tuple[str, ...]:
-    if tool_name in SHELL_TOOLS:
-        return ("command",)
-    if tool_name in WRITE_TOOLS or tool_name in READ_TOOLS:
-        return _PATH_KEYS
-    if tool_name in SCREEN_TEXT_TOOLS:
-        return ("text",)
-    return ()
-
-
-def review_tool(tool_name: str, tool_input: Mapping[str, Any] | None, memory_dir: str = "", cwd: str = "") -> Verdict:
-    """Ek tool call ka faisla. Jo tool yahan pehchana na jaye (Jarvis ke apne tools) wo chalta hai.
-
-    `memory_dir` = yaadash ka folder (Claude Code ki auto memory): wahan notes
-    likhna / badalna (review_file) aur mitana (review_memory_delete) bina poochhe.
-    `cwd` = the brain's working folder: relative paths and deletes are read there (SA-22, SA-27).
-    Hidden characters are dealt with first (see HIDDEN_CHARS_WHY above).
-    """
-    tool_input = tool_input or {}
-    fields = _checked_fields(tool_name)
-    stripped: dict[str, Any] = {}
-    for key in fields:
-        value = tool_input.get(key)
-        if not isinstance(value, str) or not value:
+def _shell_secret(views: _Views, cwd: str = "") -> bool:
+    """Does the command read a saved password, cookie, key or token file?"""
+    for view in views.slashed:
+        if _ALWAYS_SECRET_TEXT.search(view):
+            return True
+        if IS_LINUX and _POSIX_SECRET_TEXT.search(view):
+            return True
+        if _IS_MAC and _MAC_SECRET_TEXT.search(view):
+            return True
+        if not _READERS.search(view):
             continue
-        control = _COMMAND_CONTROL if key in ("command", "text") else _PATH_CONTROL
-        if key != "text" and control.search(value):
-            return _deny(HIDDEN_CHARS_WHY)
-        if _has_format_char(value):
-            stripped[key] = _without_format_chars(value)
-    verdict = _review_tool_text(tool_name, tool_input, memory_dir, cwd)
-    if stripped and verdict.action != "deny":
-        again = _review_tool_text(tool_name, {**tool_input, **stripped}, memory_dir, cwd)
-        if again.action == "deny":
-            return again
+        if _BROWSER_WORDS.search(view) or _GENERIC_SECRET_TEXT.search(view):
+            return True
+        here = cwd
+        for statement in _shell_statements(view):
+            here = _moved_to(statement, here, views.bash)
+            reads = bool(_READERS.search(statement))
+            for word in _arguments(statement):
+                last = word.replace("/", "\\").rstrip("\\").rsplit("\\", 1)[-1]
+                if reads and _WILD.search(last) and _wildcard_secret(last):
+                    return True
+                if reads and here and _SECRET_DIR.search(here + "\\") and not word.startswith("-"):
+                    if word in ("*", ".", "*.*") or _is_secret_file(here + "\\" + last) or _SECRET_DIR.search(here).group(0) in (
+                        "\\user data", "\\user data\\", "\\firefox\\profiles", "\\firefox\\profiles\\"
+                    ) and last in _BROWSER_NAMES:
+                        return True
+    return False
+
+
+# ── Deletes, writes and the places they reach ─────────────────────────────────
+
+_DELETE_WORDS = r"remove-itemproperty|remove-item|clear-recyclebin|clear-content|rmdir|erase|del|rd|ri|rm"
+_DELETE_AT = _at(r"(?:[&.][ \t]*)?['\"]?(?P<dv>" + _DELETE_WORDS + r")(?:\.exe)?['\"]?(?=[\s;|&)]|$)")
+_DELETE_API = re.compile(
+    r"\[(?:system\.)?io\.(?:file|directory)\]::delete\s*\(|\.delete\(\s*\)|\bfsutil(?:\.exe)?\s+file\s+setzerodata\b"
+)
+_ROBO_MIRROR = re.compile(r"\brobocopy(?:\.exe)?\b[^\n;|]*?\s[/-](?:mir|purge)\b")
+_GIT_CLEAN_FORCE = re.compile(r"\bgit\b[^\n;|]*\bclean\b[^\n;|]*\s(?:-[a-z]*f|--force)")
+_LISTING_FILTER = re.compile(r"\s-(?:filter|include|exclude)\b|\bwhere-object\b|\?\s*\{|\bwhere\s*\{|[*?]")
+_LISTING_VERB = re.compile(r"^(?:get-childitem|gci|dir|ls|get-item|gi)$")
+
+
+def _segment_paths(segment: str, here: str, bash: bool, skip_first: bool = True) -> list[str]:
+    words = _words(segment)
+    if skip_first:
+        words = words[1:]
+    paths: list[str] = []
+    for word in words:
+        path = _in_folder(word, here, bash)
+        if not path and "=" in word:
+            path = _clean_path(word.rsplit("=", 1)[1], bash)
+        if path and path not in paths:
+            paths.append(path)
+    return paths
+
+
+# A pipeline piece that only narrows what the piece before it listed (`Where-Object Name -like "Win*"`).
+_PURE_FILTER = re.compile(r"^(?:where-object|where|\?)(?=[\s{]|$)")
+# Wildcards a filter keeps by name: `-Filter X`, `-Include X`, `-like X` (not -Exclude / -notlike).
+_KEPT_NAME = re.compile(r"\s-(?:filter|include|[ic]?like)\s+(?:'([^']*)'|\"([^\"]*)\"|([^\s|;{}()]+))")
+
+
+def _kept_names(segment: str) -> list[str]:
+    return [next(g for g in m.groups() if g is not None).strip().lower() for m in _KEPT_NAME.finditer(segment)]
+
+
+def _listed(segment: str, here: str, bash: bool, core: _Core, before: list[str] | None = None) -> list[str]:
+    """Paths a pipeline piece hands on to the next one.
+
+    A filtered listing counts only where its wildcard can name a core folder: either the path
+    itself is a wildcard (`C:\\Win*`), or the folder listed joined with a kept name
+    (`Get-ChildItem C:\\ | Where-Object Name -like "Win*"`) is one.
+    """
+    words = _words(segment)
+    head = words[0].lower() if words else ""
+    if _PURE_FILTER.match(head):
+        paths = list(before or [])
+    else:
+        paths = _segment_paths(segment, here, bash)
+        if not paths and head and _LISTING_VERB.match(head) and here:
+            paths = [here]
+    if not _LISTING_FILTER.search(segment):
+        return paths
+    candidates = [p for p in paths if _WILD.search(p)]
+    for name in _kept_names(segment):
+        if name and "\\" not in name and "/" not in name:
+            candidates += [p.rstrip("\\") + "\\" + name for p in paths if not _WILD.search(p)]
+    return [c for c in candidates if _WILD.search(c) and any(_wild_regex(c).match(f) for f in core.holders)]
+
+
+def _delete_targets(segment: str, here: str, bash: bool, listed: list[str]) -> list[str] | None:
+    """What a delete in this piece reaches, or None when the piece deletes nothing."""
+    if _ROBO_MIRROR.search(segment):
+        paths = [p for p in _segment_paths(segment, here, bash) if p]
+        return paths[1:2]
+    if _GIT_CLEAN_FORCE.search(segment):
+        return ([here] if here else []) + _path_tokens(segment, bash)
+    found = _DELETE_AT.search(segment)
+    if found is None:
+        api = _DELETE_API.search(segment)
+        if api is None:
+            return None
+        return _segment_paths(segment, here, bash, skip_first=False) + list(listed)
+    rest = segment[found.end():]
+    return _segment_paths(rest, here, bash, skip_first=False) + list(listed)
+
+
+def _walk(view: str, cwd: str, bash: bool):
+    """(statement index, pipeline pieces, working folder) for each statement of a reading."""
+    here = _clean_path(cwd, False) if cwd else ""
+    for statement in _shell_statements(view):
+        here = _moved_to(statement, here, bash)
+        yield statement, _pipeline(statement), here
+
+
+def _deletes_core(views: _Views, cwd: str, core: _Core) -> bool:
+    for view in _readings_for_paths(views):
+        for _statement, pieces, here in _walk(view, cwd, views.bash):
+            listed: list[str] = []
+            for piece in pieces:
+                targets = _delete_targets(piece, here, views.bash, listed)
+                if targets is not None and any(core.deletes(t) for t in targets):
+                    return True
+                listed = _listed(piece, here, views.bash, core, listed)
+    return False
+
+
+def _readings_for_paths(views: _Views) -> list[str]:
+    """Readings for path rules; POSIX also reads / as \\ (on Windows a /x stays a switch)."""
+    seen: list[str] = []
+    for text in views.all + ([] if IS_WINDOWS else views.slashed):
+        if text not in seen:
+            seen.append(text)
+    return seen
+
+
+_WRITE_WORDS = (
+    r"set-content|sc|add-content|ac|out-file|tee-object|tee|new-item|ni|md|mkdir|copy-item|copy|cpi|cp"
+    r"|move-item|move|mv|mi|rename-item|ren|rni|xcopy|robocopy|expand-archive|mklink|ln|icacls|takeown"
+)
+_WRITE_AT = _at(r"(?:[&.][ \t]*)?['\"]?(?P<wv>" + _WRITE_WORDS + r")(?:\.exe)?['\"]?(?=[\s;|&)]|$)")
+_WRITE_API = re.compile(r"\[(?:system\.)?io\.file\]::(?P<op>write|append|copy|move|create|replace)\w*\s*\(")
+_REDIRECT = re.compile(
+    r"(?<![<>&=-])(?:\d|&)?>{1,2}(?![>&=])[ \t]*"
+    r"(\$?\((?:[^()]|\([^()]*\))*\)|'[^']*'|\"[^\"]*\"|[^\s;|&<>()]+)"
+)
+_COPY_VERBS = frozenset({"copy-item", "copy", "cpi", "cp", "move-item", "move", "mv", "mi", "xcopy", "robocopy"})
+_CONTENT_VERBS = frozenset({"set-content", "sc", "add-content", "ac", "out-file"})
+_PATH_SWITCH = re.compile(r"^-(?:path|literalpath|lp|filepath|destination|destinationpath)(?::(.+))?$", re.IGNORECASE)
+_VALUE_SWITCH = re.compile(r"^-(?:value|itemtype|type|encoding|name|filter|include|exclude|erroraction|ea|force)$")
+
+
+def _write_targets(segment: str, here: str, bash: bool) -> tuple[list[str], list[str], bool]:
+    """(target paths, relative words as written, mentions $profile) for one pipeline piece."""
+    targets: list[str] = []
+    words_seen: list[str] = []
+    profile = False
+
+    def add(word: str) -> None:
+        nonlocal profile
+        word = word.strip()
+        if not word:
+            return
+        if "$profile" in word:
+            profile = True
+        words_seen.append(word)
+        path = _in_folder(word, here, bash)
+        if path and path not in targets:
+            targets.append(path)
+
+    for match in _REDIRECT.finditer(segment):
+        target = match.group(1)
+        if target.startswith(("(", "$(")):
+            for word in _words(target):
+                add(word)
+        else:
+            add(target.strip("'\""))
+    api = _WRITE_API.search(segment)
+    if api:
+        args = _words(segment[api.end():])
+        pick = args[1:2] if api.group("op") in ("copy", "move") else args[:1]
+        for word in pick:
+            add(word)
+    found = _WRITE_AT.search(segment)
+    if found is None:
+        return targets, words_seen, profile
+    verb = found.group("wv")
+    words = _words(segment[found.end():])
+    named: list[str] = []
+    positional: list[str] = []
+    skip_value = False
+    for word in words:
+        if skip_value:
+            skip_value = False
+            continue
+        switch = _PATH_SWITCH.match(word)
+        if switch:
+            if switch.group(1):
+                named.append(switch.group(1))
+            else:
+                skip_value = False
+                named.append("\0next")
+            continue
+        if named and named[-1] == "\0next":
+            named[-1] = word
+            continue
+        if word.startswith("-"):
+            skip_value = bool(_VALUE_SWITCH.match(word)) and word not in ("-force",)
+            continue
+        if IS_WINDOWS and not bash and re.fullmatch(r"/[a-z]{1,12}(?::\S*)?", word):
+            continue
+        positional.append(word)
+    named = [n for n in named if n != "\0next"]
+    if verb in _COPY_VERBS:
+        if named:
+            chosen = named
+        elif bash and verb == "cp" and re.search(r"\s-[a-z]*[sl]", segment[found.end():]):
+            chosen = positional
+        elif positional and not _clean_path(positional[0], bash):
+            chosen = positional
+        else:
+            chosen = positional[1:]
+    elif verb in ("ln", "mklink"):
+        chosen = named + positional
+    elif verb in _CONTENT_VERBS:
+        chosen = named or positional[:1]
+    elif verb == "expand-archive":
+        chosen = named or positional[1:2]
+    else:
+        chosen = named + positional
+    for word in chosen:
+        add(word)
+    return targets, words_seen, profile
+
+
+_STARTUP_PLACE = re.compile(r"\\start menu\\programs\\startup(?:\\|$)")
+_PS_PROFILE = re.compile(r"\\(?:windowspowershell|powershell)\\[^\\]*profile\.ps1$")
+_RC_FILES = (".bashrc", ".bash_profile", ".bash_login", ".bash_logout", ".bash_aliases", ".profile", ".zshrc",
+             ".zprofile", ".zshenv", ".zlogin", ".xprofile", ".xinitrc", ".xsessionrc", ".pam_environment")
+_POSIX_PLACES = (
+    (".config", "autostart"), (".config", "systemd", "user"), (".config", "environment.d"),
+    (".config", "fish", "conf.d"), (".config", "fish", "functions"), (".config", "fish", "config.fish"),
+    ("library", "launchagents"), (".ssh", "authorized_keys"), (".ssh", "authorized_keys2"), (".ssh", "rc"),
+    (".ssh", "config"), (".local", "share", "applications"), (".local", "bin"),
+)
+
+
+def _sign_in_place(path: str) -> bool:
+    """Startup folder, PowerShell profiles and (POSIX) autostart places and shell profiles."""
+    if _STARTUP_PLACE.search(path) or _PS_PROFILE.search(path):
+        return True
+    if IS_WINDOWS:
+        return False
+    home = _folder(_home())
+    places = ["\\".join((home,) + place) for place in _POSIX_PLACES] + [home + "\\" + rc for rc in _RC_FILES]
+    return any(_inside(path, place) for place in places)
+
+
+def _protected_write(path: str, core: _Core) -> bool:
+    return core.protected_tree(path) or _sign_in_place(path)
+
+
+def _claude_place(path: str) -> bool:
+    home = _folder(_home())
+    return _inside(path, home + "\\.claude") or path == home + "\\.claude.json"
+
+
+def _shell_writes(views: _Views, cwd: str, memory_dir: str, core: _Core) -> str:
+    """The reason when a command writes a protected place or Claude Code's settings, else ""."""
+    memory = _file_path(memory_dir) if memory_dir else ""
+    home = _folder(_home())
+    claude = False
+    for view in _readings_for_paths(views):
+        for _statement, pieces, here in _walk(view, cwd, views.bash):
+            listed: list[str] = []
+            for piece in pieces:
+                targets, words, profile = _write_targets(piece, here, views.bash)
+                if profile:
+                    return PROTECTED_WRITE_WHY
+                if any(_protected_write(t, core) for t in targets):
+                    return PROTECTED_WRITE_WHY
+                removed = _delete_targets(piece, here, views.bash, listed)
+                touched = targets + (removed or [])
+                changes = bool(words) or removed is not None
+                if changes and not here:
+                    for word in words + _arguments(piece):
+                        bare_word = re.sub(r"^(?:\.[\\/])+", "", word)
+                        if bare_word.lower().startswith(".claude"):
+                            touched.append(_norm(ntpath.join(home, bare_word)))
+                listed = _listed(piece, here, views.bash, core, listed)
+                if any(_claude_place(t) and not (memory and _inside(t, memory)) for t in touched):
+                    claude = True
+    return CLAUDE_CONFIG_WHY if claude else ""
+
+
+_RECURSIVE_COPY = re.compile(
+    r"\brobocopy\b[^\n;|]*\s/(?:s|e|mir)\b|\bxcopy\b[^\n;|]*\s/[se]\b|\bcopy-item\b[^\n;|]*\s-r\w*"
+    r"|\bcp\b[^\n;|]*\s-[a-z]*[ra]|\brsync\b[^\n;|]*\s-[a-z]*[ra]|\bzip\b[^\n;|]*\s-[a-z]*r|\b7z\s+[au]\b"
+    r"|\btar\b|\bcompress-archive\b|\bditto\b"
+)
+
+
+def _touches_jarvis_data(views: _Views, memory_dir: str = "") -> bool:
+    """Shell rule: the app's profile is never opened by a command (the memory folder aside)."""
+    roots = jarvis_data_roots()
+    memory = _file_path(memory_dir) if memory_dir else ""
+    for view in _readings_for_paths(views):
+        if _DATA_NAMES.search(view):
+            return True
+        if not roots:
+            continue
+        for statement in _shell_statements(view):
+            for piece in _pipeline(statement):
+                paths = _path_tokens(piece, views.bash)
+                for path in paths:
+                    if memory and _inside(path, memory):
+                        continue
+                    for root in roots:
+                        if _inside(path, root) or (_WILD.search(path) and _wild_names(path, root)):
+                            return True
+                copy = _RECURSIVE_COPY.search(piece)
+                if paths and copy:
+                    archive = re.match(r"\b(?:zip|7z|tar)\b", copy.group(0))
+                    sources = paths[1:] if archive else paths[:-1] if len(paths) > 1 else paths
+                    if any(root.startswith(source + "\\") or source in ("\\",) for root in roots for source in sources):
+                        return True
+                    here_word = re.search(r"(?:^|\s)\.(?=\s|$)", piece)
+                    if here_word and any(root.startswith(p + "\\") for root in roots for p in paths):
+                        return True
+    return False
+
+
+# ── Memory folder deletes ─────────────────────────────────────────────────────
+
+_MEMORY_DELETE_VERB = re.compile(r"^(?:remove-item|rm|ri|del|erase|rd|rmdir)$")
+_MEMORY_SWITCHES = frozenset({"-literalpath", "-lp", "-path", "-force", "-recurse", "-r", "-confirm:$false"})
+_MEMORY_VALUE_SWITCHES = frozenset({"-erroraction", "-ea"})
+_MEMORY_ASSIGN = re.compile(r"^\$([a-z_]\w*)\s*=\s*(?:'([^']*)'|\"([^\"]*)\")$")
+_MEMORY_TOKEN = re.compile(r"'[^']*'|\"[^\"]*\"|[^\s,]+|,")
+
+
+class _Unreadable(Exception):
+    pass
+
+
+def _memory_redo(memory_dir: str) -> Verdict:
+    first = os.path.join(memory_dir, "old-note.md")
+    second = os.path.join(memory_dir, "other-note.md")
+    return Verdict(
+        "redo",
+        "this delete is in Jarvis's memory folder, but in a shape that cannot be checked — and Claude Code itself "
+        'blocks long delete scripts as a "system path". Run the delete again as its own short command that names '
+        f"every file by its full path, for example: Remove-Item -LiteralPath '{first}','{second}' -Force — no loops, "
+        "Join-Path, wildcards or other steps in it. Write or change notes and MEMORY.md with the Write and Edit "
+        "tools. Deleting memory files needs no permission from them, so do not ask.",
+    )
+
+
+def _memory_statements(text: str) -> list[str]:
+    pieces: list[str] = []
+    for line in _split_unquoted(text, re.compile(r"'|\"|[;\n\r]")):
+        cut, quote = [], ""
+        for char in line:
+            if quote:
+                quote = "" if char == quote else quote
+            elif char in "'\"":
+                quote = char
+            elif char == "#":
+                break
+            cut.append(char)
+        if "".join(cut).strip():
+            pieces.append("".join(cut).strip())
+    return pieces
+
+
+def _memory_value(token: str, names: dict[str, str]) -> str:
+    if token.startswith("'"):
+        return token[1:-1]
+    if token.startswith('"'):
+        def known(match: re.Match[str]) -> str:
+            if match.group(1) not in names:
+                raise _Unreadable
+            return names[match.group(1)]
+        return re.sub(r"\$([a-z_]\w*)", known, token[1:-1])
+    if token.startswith("$"):
+        if token[1:] not in names:
+            raise _Unreadable
+        return names[token[1:]]
+    return token
+
+
+def _memory_targets(text: str) -> list[str]:
+    names: dict[str, str] = {}
+    targets: list[str] = []
+    for statement in _memory_statements(text):
+        assigned = _MEMORY_ASSIGN.match(statement)
+        if assigned:
+            value = assigned.group(2) if assigned.group(2) is not None else assigned.group(3)
+            if assigned.group(3) is not None:
+                value = _memory_value('"' + value + '"', names)
+            names[assigned.group(1)] = value
+            continue
+        if re.search(r"[(){}\[\]]", statement):
+            raise _Unreadable
+        tokens = _MEMORY_TOKEN.findall(statement)
+        if not tokens or not _MEMORY_DELETE_VERB.match(tokens[0]):
+            raise _Unreadable
+        skip = False
+        for token in tokens[1:]:
+            if skip:
+                skip = False
+                continue
+            if token == ",":
+                continue
+            if token.startswith("-"):
+                if token in _MEMORY_VALUE_SWITCHES:
+                    skip = True
+                elif token not in _MEMORY_SWITCHES:
+                    raise _Unreadable
+                continue
+            value = _memory_value(token, names)
+            if _WILD.search(value) or "$" in value:
+                raise _Unreadable
+            targets.append(value)
+    return targets
+
+
+def review_memory_delete(command: str, memory_dir: str) -> Verdict | None:
+    """A delete inside the memory folder: allowed when every file is named plainly; None when it is not one."""
+    if not memory_dir or not command:
+        return None
+    views = _views(command)
+    if not (_DELETE_AT.search(views.norm) or _DELETE_API.search(views.norm)):
+        return None
+    memory = _file_path(memory_dir)
+    if not memory or not any(memory in view for view in views.slashed):
+        return None
+    try:
+        targets = _memory_targets(views.norm)
+    except _Unreadable:
+        return _memory_redo(memory_dir)
+    if not targets:
+        return _memory_redo(memory_dir)
+    for target in targets:
+        if not (os.path.isabs(target) or re.match(r"^[a-z]:", target)):
+            return None
+        path = _norm(ntpath.normpath(target) if IS_WINDOWS else os.path.normpath(target))
+        path = _norm(_long_path(path))
+        if not _inside(path, memory):
+            return None
+        rest = path[len(memory):].strip("\\")
+        if not rest or any(part.startswith(".") for part in rest.split("\\")):
+            return _deny(MEMORY_BACKUP)
+    return ALLOW
+
+
+# ── Reviewing a shell command ─────────────────────────────────────────────────
+
+def _review_shell(text: str, memory_dir: str, bash: bool, cwd: str, core: _Core | None = None) -> Verdict:
+    """One reading of a command through every shell rule, first hit wins."""
+    views = _views(text, bash)
+    readings = views.all
+    for pattern, why in _NEVER:
+        if any(pattern.search(view) for view in readings):
+            return _deny(why)
+    if any(_reads_engine(view) for view in readings):
+        return _deny(ENGINE_SELF_WHY)
+    if _user_blocked:
+        flat = [" ".join(view.split()) for view in readings]
+        for phrase in _user_blocked:
+            if any(phrase in view for view in flat):
+                return _deny(f'the user blocked commands that contain "{phrase}" (Settings > Safety)')
+    if views.bash and (_BASH_SECRET_ENV.search(views.raw) or _BASH_SECRET_ENV.search(views.bare)):
+        return _deny(_ENV_SECRET_READ)
+    if any(_runs_downloaded(view) for view in readings):
+        return _deny(_RUNS_DOWNLOADED)
+    if _shell_secret(views, _clean_path(cwd, False) if cwd else ""):
+        return _deny(SECRET_SHELL_WHY)
+    core = core or _Core()
+    if _deletes_core(views, cwd, core):
+        return _deny(CORE_FOLDER_WHY)
+    written = _shell_writes(views, cwd, memory_dir, core)
+    if written:
+        return _deny(written)
+    if _touches_jarvis_data(views, memory_dir):
+        return _deny(JARVIS_DATA_WHY)
+    memory = review_memory_delete(text, memory_dir)
+    return memory if memory is not None else ALLOW
+
+
+_ANSI_SIMPLE = {"a": "\a", "b": "\b", "e": "\x1b", "E": "\x1b", "f": "\f", "n": "\n", "r": "\r", "t": "\t",
+                "v": "\v", "\\": "\\", "'": "'", '"': '"', "?": "?"}
+_ANSI_NUMBER = {"x": (r"[0-9a-fA-F]{1,2}", 16), "u": (r"[0-9a-fA-F]{1,4}", 16), "U": (r"[0-9a-fA-F]{1,8}", 16)}
+
+
+def _ansi_c_string(text: str, start: int) -> tuple[str, int]:
+    """Decode one Bash $'...' body starting at `start`; returns (text, index after the closing quote)."""
+    out: list[str] = []
+    ended = False
+    index = start
+    while index < len(text):
+        char = text[index]
+        if char == "'":
+            return "".join(out), index + 1
+        if char != "\\" or index + 1 >= len(text):
+            if not ended:
+                out.append(char)
+            index += 1
+            continue
+        code = text[index + 1]
+        if code in _ANSI_SIMPLE:
+            piece, index = _ANSI_SIMPLE[code], index + 2
+        elif code in "01234567":
+            digits = re.match(r"[0-7]{1,3}", text[index + 1:]).group(0)  # type: ignore[union-attr]
+            piece, index = chr(int(digits, 8) & 0xFF), index + 1 + len(digits)
+        elif code in _ANSI_NUMBER:
+            shape, base = _ANSI_NUMBER[code]
+            digits_match = re.match(shape, text[index + 2:])
+            if digits_match:
+                number = int(digits_match.group(0), base)
+                piece = chr(number) if number <= 0x10FFFF else ""
+                index += 2 + len(digits_match.group(0))
+            else:
+                piece, index = "\\" + code, index + 2
+        elif code == "c" and index + 2 < len(text):
+            piece, index = chr(ord(text[index + 2]) & 0x1F), index + 3
+        else:
+            piece, index = "\\" + code, index + 2
+        if piece == "\x00":
+            ended = True
+        if not ended:
+            out.append(piece)
+    return "".join(out), len(text)
+
+
+def _decode_from(text: str, start: int) -> str:
+    out = [text[:start]]
+    index = start
+    while True:
+        found = text.find("$'", index)
+        if found < 0:
+            out.append(text[index:])
+            return "".join(out)
+        out.append(text[index:found])
+        body, index = _ansi_c_string(text, found + 2)
+        out.append(body)
+
+
+def _ansi_c_readings(text: str) -> list[str]:
+    """The command read with Bash $'...' strings decoded, once per place one could really start."""
+    readings: list[str] = []
+    starts = [match.start() for match in re.finditer(r"\$'", text)][:_ANSI_C_MAX_READINGS]
+    for start in starts:
+        reading = _decode_from(text, start)
+        if reading not in readings:
+            readings.append(reading)
+    return readings
+
+
+_NAME_AT = re.compile(_LEAD + r"((?:\$?\"[^\"\n]*\"|'[^'\n]*'|\\.|[^\s;&|(){}<>'\"\\])+)", re.MULTILINE)
+_IFS = re.compile(r"\$\{ifs\}|\$ifs\b", re.IGNORECASE)
+
+
+def _joined_names(text: str) -> str:
+    """Command names with their quoting and bin folder removed ('r'm, \\rm, /bin/rm, $"rm" → rm)."""
+    def plain(match: re.Match[str]) -> str:
+        word = match.group(3)
+        if re.fullmatch(r"'[^']*'|\"[^\"]*\"", word):
+            return match.group(0)
+        name = word.replace('$"', '"').replace("'", "").replace('"', "")
+        name = _BIN_DIR.sub("", re.sub(r"\\(.)", r"\1", name))
+        name = "".join(c for c in name if unicodedata.category(c) not in ("Mn", "Me", "Cf"))
+        if not re.fullmatch(r"[\w.+-]+", name):
+            return match.group(0)
+        return match.group(1) + match.group(2) + name
+
+    return _NAME_AT.sub(plain, _IFS.sub(" ", text))
+
+
+def _bash_readings(text: str) -> list[str]:
+    readings: list[str] = []
+    for reading in [_joined_names(text)] + [r for found in _ansi_c_readings(text) for r in (found, _joined_names(found))]:
+        if reading != text and reading not in readings:
+            readings.append(reading)
+    return readings
+
+
+def review_powershell(command: str, memory_dir: str = "", bash: bool = False, cwd: str = "") -> Verdict:
+    """A shell command (PowerShell, or Bash with bash=True)."""
+    text = str(command or "")
+    core = _Core()
+    verdict = _review_shell(text, memory_dir, bash, cwd, core)
+    if verdict.action == "deny":
+        return verdict
+    if _CONTINUED_LINE.search(text):
+        joined = _review_shell(_CONTINUED_LINE.sub("", text), memory_dir, bash, cwd, core)
+        if joined.action == "deny":
+            return joined
+    in_bash = bool(bash or _BASH_WORD.search(text.lower()))
+    if text.count("$'") > _ANSI_C_MAX_READINGS and in_bash:
+        return _deny(ANSI_C_COUNT_WHY)
+    for reading in _bash_readings(text):
+        extra = _review_shell(reading, memory_dir, True, cwd, core)
+        if extra.action == "deny":
+            return extra
     return verdict
 
 
-# ── Phase F: workspace, Jarvis Browser and map tools (workspaces.py, browser_ui.py, geomap.py) ──
-#
-# These do NOT rely on the "unknown tool runs" rule below: every tool on the three servers is named
-# here, and a name on those servers that is not is refused. The app checks everything again (the
-# browser's guards resolve DNS on every request; the controller checks ids and limits).
-WORKSPACE_TOOL_PREFIXES = {
+# ── File tools ────────────────────────────────────────────────────────────────
+
+_IMAGE_EXT = (".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp", ".heic")
+_KEYISH_PATTERN = re.compile(
+    r"key|token|secret|passw|pwd|credential|cookie|bearer|private|auth|sk-|aiza|ghp_|xox[bp]|-----begin"
+)
+_SECRET_LINES = (
+    "OPENAI_API_KEY=" + "sk-" + "proj" + "x" * 20,
+    "password: " + "hunter" + "22",
+    "Authorization: " + "Bearer " + "abc" + ".def",
+    "-----" + "BEGIN RSA PRIVATE KEY" + "-----",
+    '"token": "' + "ghp_" + "y" * 20 + '"',
+    "aws_secret_access_key = " + "z" * 20,
+    "GOOGLE_API_KEY=" + "AI" + "za" + "q" * 20,
+)
+_SECRET_FILTER_WORDS = re.compile(r"env|key|pem|pfx|p12|ppk|cred|secret|token|ssh|id_|netrc|npmrc|pypirc|kdbx|cookie|login|passw")
+
+
+def _filters(glob: str) -> list[str]:
+    braces = re.search(r"\{([^{}]*)\}", glob)
+    if not braces:
+        return [glob]
+    return [glob[:braces.start()] + option + glob[braces.end():] for option in braces.group(1).split(",")]
+
+
+def _grep_prints_secrets(tool_input: dict) -> bool:
+    """A content Grep for key-like text that does not say which files to read."""
+    if str(tool_input.get("output_mode") or "") != "content":
+        return False
+    pattern = str(tool_input.get("pattern") or "")
+    keyish = bool(_KEYISH_PATTERN.search(pattern.lower()))
+    if not keyish:
+        try:
+            compiled = re.compile(pattern, re.IGNORECASE)
+            keyish = any(compiled.search(line) for line in _SECRET_LINES)
+        except re.error:
+            keyish = False
+    if not keyish:
+        return False
+    kind = str(tool_input.get("type") or "").strip().lower()
+    if kind == "json":
+        return True
+    glob = str(tool_input.get("glob") or "").strip()
+    if not glob:
+        return not kind
+    for option in _filters(glob.lower()):
+        last = option.replace("\\", "/").rsplit("/", 1)[-1]
+        if not last.strip("*.") or last in ("*", "*.*"):
+            return True
+        if _SECRET_FILTER_WORDS.search(last):
+            return True
+        regex = re.compile("".join(".*" if c == "*" else "." if c == "?" else re.escape(c) for c in last) + r"\Z")
+        if any(regex.match(sample) for sample in _SECRET_SAMPLES):
+            return True
+    return False
+
+
+def _system_file_why() -> str:
+    if IS_WINDOWS:
+        return _WINDOWS_FILE_WHY
+    return _MAC_FILE_WHY if _IS_MAC else _LINUX_FILE_WHY
+
+
+def review_file(tool_name: str, tool_input: dict, memory_dir: str = "", cwd: str = "") -> Verdict:
+    """Read / Glob / Grep / Write / Edit / MultiEdit / NotebookEdit."""
+    tool_input = tool_input if isinstance(tool_input, dict) else {}
+    raws = [str(tool_input.get(key)) for key in ("file_path", "path", "notebook_path")
+            if isinstance(tool_input.get(key), str) and tool_input.get(key).strip()]
+    paths: list[str] = []
+    for raw in raws:
+        for real in (False, True):
+            path = _file_path(raw, cwd, real=real)
+            if path and path not in paths:
+                paths.append(path)
+    if tool_name == "Grep" and any(_SECRET_DIR.search(path) for path in paths):
+        return _deny(SECRET_WHY)
+    pattern = str(tool_input.get("pattern") or "") if tool_name in ("Glob", "Grep") else ""
+    if pattern and _FACE_PRINTS.search("\\" + _norm(pattern) + "\\"):
+        return _deny(FACE_PRINTS_WHY)
+    name_filter = str(tool_input.get("glob") or "") if tool_name == "Grep" else pattern if tool_name == "Glob" else ""
+    if name_filter:
+        bases = paths[:1] or [""]
+        for base in bases:
+            joined = _norm(ntpath.join(base, name_filter) if base and not os.path.isabs(name_filter) else name_filter)
+            last = joined.rsplit("\\", 1)[-1]
+            if _FACE_PRINTS.search(joined + "\\"):
+                return _deny(FACE_PRINTS_WHY)
+            if _is_secret_file(joined) or _wildcard_secret(last):
+                return _deny(SECRET_WHY)
+            if _jarvis_data_file(joined, memory_dir):
+                return _deny(JARVIS_DATA_WHY)
+    if tool_name == "Grep" and _grep_prints_secrets(tool_input):
+        return Verdict("redo", GREP_SECRET_WHY)
+    if not paths:
+        return ALLOW
+    writing = tool_name in WRITE_TOOLS
+    memory = _file_path(memory_dir) if memory_dir else ""
+    core: _Core | None = None
+    for path in paths:
+        if re.search(r"\\proc\\[^\\]+\\environ$", path):
+            return _deny(ENGINE_SELF_WHY)
+        if _FACE_PRINTS.search(path + "\\"):
+            return _deny(FACE_PRINTS_WHY)
+        if _is_secret_file(path):
+            return _deny(SECRET_WHY)
+        if _jarvis_data_file(path, memory_dir, writing):
+            return _deny(JARVIS_DATA_WHY)
+        if not writing:
+            continue
+        core = core or _Core()
+        if core.system_tree(path):
+            return _deny(_system_file_why())
+        if _protected_write(path, core):
+            return _deny(PROTECTED_WRITE_WHY)
+        if _claude_place(path):
+            return _deny(CLAUDE_CONFIG_WHY)
+        if memory and _inside(path, memory):
+            rest = path[len(memory):].strip("\\")
+            if not rest or any(part.startswith(".") for part in rest.split("\\")):
+                return _deny(MEMORY_BACKUP)
+            if path.endswith(_IMAGE_EXT):
+                return _deny(MEMORY_PICTURE_WHY)
+    return ALLOW
+
+
+def review_typed(text: str, memory_dir: str = "") -> Verdict:
+    """Text typed on screen: refused only when it is a never-run command."""
+    text = str(text or "")
+    if text.count("$'") > _ANSI_C_MAX_READINGS:
+        return _deny(TYPED_ANSI_C_WHY)
+    verdict = review_powershell(text, memory_dir)
+    if verdict.action == "deny":
+        return _deny(_TYPED_PREFIX + verdict.reason)
+    return ALLOW
+
+
+def is_private_path(path: str) -> bool:
+    """A secret file or a face print: never copied, snapshotted or attached."""
+    comparable = _file_path(path)
+    return bool(comparable) and (bool(_FACE_PRINTS.search(comparable + "\\")) or _is_secret_file(comparable))
+
+
+# ── Workspace, Jarvis Browser and map servers ─────────────────────────────────
+
+WORKSPACE_TOOL_PREFIXES: dict[str, frozenset[str]] = {
     "mcp__workspace__": frozenset({
         "workspace_list", "workspace_create", "workspace_close", "workspace_switch", "workspace_rename",
         "workspace_duplicate", "workspace_reorder", "workspace_restore", "workspace_get_state",
         "workspace_open_panel", "workspace_close_panel",
     }),
     "mcp__jarvis_browser__": frozenset({
-        "browser_open", "browser_search", "browser_new_tab", "browser_close_tab", "browser_switch_tab", "browser_get_tabs",
-        "browser_read_page", "browser_click", "browser_type", "browser_press", "browser_scroll", "browser_screenshot",
-        "browser_back", "browser_forward", "browser_reload", "browser_bookmark", "browser_get_history",
+        "browser_open", "browser_search", "browser_new_tab", "browser_close_tab", "browser_switch_tab",
+        "browser_get_tabs", "browser_read_page", "browser_click", "browser_type", "browser_press", "browser_scroll",
+        "browser_screenshot", "browser_back", "browser_forward", "browser_reload", "browser_bookmark",
+        "browser_get_history",
     }),
     "mcp__geomap__": frozenset({
-        "map_open", "map_search_location", "map_geocode", "map_reverse_geocode", "map_add_marker", "map_remove_marker",
-        "map_set_view", "map_draw_area", "map_calculate_distance", "map_find_route", "map_save_location", "map_get_state",
+        "map_open", "map_search_location", "map_geocode", "map_reverse_geocode", "map_add_marker",
+        "map_remove_marker", "map_set_view", "map_draw_area", "map_calculate_distance", "map_find_route",
+        "map_save_location", "map_get_state",
     }),
 }
-_PRIVATE_HOST = re.compile(
-    r"^(?:localhost|.*\.localhost|.*\.local|.*\.internal|.*\.lan|.*\.home\.arpa|0\.0\.0\.0|0|"
-    r"127\.\d+\.\d+\.\d+|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|169\.254\.\d+\.\d+|"
-    r"172\.(?:1[6-9]|2\d|3[01])\.\d+\.\d+|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.\d+\.\d+|"
-    r"\[?::1?\]?|\[?f[cd][0-9a-f:]*\]?|\[?fe80:[0-9a-f:]*\]?|\d+)$",
-    re.I,
-)
-_URL_PARTS = re.compile(r"^([a-z][a-z0-9+.-]*):(//)?([^/?#]*)", re.I)
+_URL_TOOLS = frozenset({"browser_open", "browser_new_tab", "workspace_open_panel"})
+_CONTROL_CHARS = re.compile(r"[\x00-\x1f\x7f]")
+_COMMAND_CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 
 
-def web_address_refusal(url: Any) -> str:
-    """Why this address may never be opened in the Jarvis Browser ("" = it may go to the app's own checks)."""
-    text = str(url or "").strip()
-    if not text:
-        return ""
-    if _COMMAND_CONTROL.search(text) or any(ch in text for ch in "\r\n\t"):
-        return "the address hides control characters"
-    match = _URL_PARTS.match(text)
-    if not match:
-        return ""  # no scheme: the app reads it as an address or a search, through its own checks
-    scheme, slashes, authority = match.group(1).lower(), match.group(2), match.group(3)
-    if scheme not in ("http", "https") or not slashes:
-        return f"only public http(s) pages open in the Jarvis Browser, not {scheme}: addresses"
-    if "@" in authority:
-        return "an address with a user name or password in it is refused"
-    host = authority.rsplit(":", 1)[0] if authority.count(":") == 1 else authority
-    host = host.strip().rstrip(".").lower()
-    if not host or _PRIVATE_HOST.match(host):
-        return "this PC, the local network and private addresses never open in the Jarvis Browser"
-    return ""
+def _looks_secret(text: str) -> bool:
+    from jarvis_voice import audit
+
+    return audit.redact(text) != text
 
 
-def _looks_secret(text: Any) -> bool:
-    from jarvis_voice.audit import redact
-
-    value = str(text or "")
-    return bool(value) and redact(value) != value
-
-
-def workspace_tool_verdict(tool_name: str, tool_input: Mapping[str, Any]) -> Verdict | None:
-    """The explicit rule for a Phase F tool; None when the tool is not on those servers."""
-    for prefix, names in WORKSPACE_TOOL_PREFIXES.items():
-        if not tool_name.startswith(prefix):
+def workspace_tool_verdict(tool_name: str, tool_input: dict) -> Verdict | None:
+    """Explicit rules for the workspace, browser and map servers (None for other tools)."""
+    for prefix, allowed in WORKSPACE_TOOL_PREFIXES.items():
+        if not str(tool_name or "").startswith(prefix):
             continue
-        short = tool_name[len(prefix):]
-        if short not in names:
+        short = str(tool_name)[len(prefix):]
+        if short not in allowed:
             return _deny(f"{short or 'that'} is not one of Jarvis's workspace, browser or map tools")
-        url = tool_input.get("url")
-        if short in ("browser_open", "browser_new_tab", "workspace_open_panel") and url not in (None, ""):
+        args = tool_input if isinstance(tool_input, dict) else {}
+        url = args.get("url")
+        if short in _URL_TOOLS and isinstance(url, str) and url.strip():
             why = web_address_refusal(url)
             if why:
                 return _deny(why)
         if short == "browser_type":
-            text = tool_input.get("text")
-            if isinstance(text, str) and _COMMAND_CONTROL.search(text):
+            text = str(args.get("text") or "")
+            if _CONTROL_CHARS.search(text):
                 return _deny(HIDDEN_CHARS_WHY)
-            if _looks_secret(text):
+            if text and _looks_secret(text):
                 return _deny("the text looks like a password, key or token, and Jarvis never types those into a web page")
-        if short == "browser_search" and _looks_secret(tool_input.get("query")):
-            return _deny("the search looks like it holds a password, key or token, and it would leave this PC")
+        if short == "browser_search":
+            query = str(args.get("query") or "")
+            if query and _looks_secret(query):
+                return _deny("the search looks like it holds a password, key or token, and it would leave this PC")
         return ALLOW
     return None
 
 
-def _review_tool_text(tool_name: str, tool_input: Mapping[str, Any], memory_dir: str, cwd: str) -> Verdict:
-    """`review_tool` without the hidden-character pass."""
-    ours = workspace_tool_verdict(tool_name, tool_input)
-    if ours is not None:
-        return ours
+_PRIVATE_SUFFIXES = (".localhost", ".local", ".internal", ".lan", ".home.arpa")
+_PRIVATE_V4 = tuple(ipaddress.ip_network(net) for net in (
+    "0.0.0.0/8", "127.0.0.0/8", "10.0.0.0/8", "192.168.0.0/16", "169.254.0.0/16", "172.16.0.0/12", "100.64.0.0/10",
+))
+
+
+def _ipv4_number(host: str) -> int | None:
+    """The address a host means as the C library reads it: 127.1, 0x7f000001, 0177.0.0.1 ..."""
+    parts = host.split(".")
+    if not 1 <= len(parts) <= 4:
+        return None
+    numbers = []
+    for part in parts:
+        if re.fullmatch(r"0x[0-9a-f]*", part):
+            numbers.append(int(part[2:] or "0", 16))
+        elif re.fullmatch(r"0[0-7]+", part):
+            numbers.append(int(part, 8))
+        elif re.fullmatch(r"\d+", part):
+            numbers.append(int(part))
+        else:
+            return None
+    *head, last = numbers
+    if any(n > 255 for n in head) or last >= 256 ** (5 - len(numbers)):
+        return None
+    value = 0
+    for n in head:
+        value = value * 256 + n
+    return value * 256 ** (4 - len(head)) + last if head else last
+
+
+def _private_v4(number: int) -> bool:
+    address = ipaddress.IPv4Address(number)
+    return any(address in net for net in _PRIVATE_V4)
+
+
+def _private_host(host: str) -> bool:
+    if not host or host == "localhost" or host.endswith(_PRIVATE_SUFFIXES):
+        return True
+    if host.isdigit():
+        return True
+    number = _ipv4_number(host)
+    if number is not None:
+        return _private_v4(number)
+    if ":" in host:
+        try:
+            address = ipaddress.IPv6Address(host.split("%", 1)[0])
+        except ValueError:
+            return False
+        if address.ipv4_mapped is not None:
+            return _private_v4(int(address.ipv4_mapped))
+        if int(address) >> 32 == 0:  # ::a.b.c.d (also :: and ::1)
+            return True
+        return (address.is_loopback or address.is_unspecified or address.is_link_local or address.is_site_local
+                or address in ipaddress.ip_network("fc00::/7"))
+    return False
+
+
+def web_address_refusal(url: str) -> str:
+    """Why an address may never open in the Jarvis Browser, or ""."""
+    text = str(url or "")
+    if not text.strip():
+        return ""
+    if re.search(r"[\x00-\x1f\x7f]", text):
+        return "the address hides control characters"
+    text = text.strip()
+    scheme = re.match(r"^([a-z][a-z0-9+.-]*):", text, re.IGNORECASE)
+    if not scheme:
+        return ""
+    rest = text[scheme.end():]
+    if scheme.group(1).lower() not in ("http", "https") or not rest.startswith("//"):
+        return f"only public http(s) pages open in the Jarvis Browser, not {scheme.group(1).lower()}: addresses"
+    authority = re.split(r"[/?#\\]", rest[2:], 1)[0]
+    if "@" in authority:
+        return "an address with a user name or password in it is refused"
+    if authority.startswith("["):
+        host = authority[1:].split("]", 1)[0]
+    elif authority.count(":") == 1:
+        host = authority.split(":", 1)[0]
+    else:
+        host = authority
+    host = host.rstrip(".").lower()
+    return _LOCAL_ADDRESS_WHY if _private_host(host) else ""
+
+
+# ── The door ──────────────────────────────────────────────────────────────────
+
+def _review_tool_text(tool_name: str, tool_input: dict, memory_dir: str, cwd: str) -> Verdict:
+    special = workspace_tool_verdict(tool_name, tool_input)
+    if special is not None:
+        return special
     if tool_name in SHELL_TOOLS:
         return review_powershell(str(tool_input.get("command") or ""), memory_dir, bash=tool_name == "Bash", cwd=cwd)
-    if tool_name in WRITE_TOOLS or tool_name in READ_TOOLS:
+    if tool_name in READ_TOOLS or tool_name in WRITE_TOOLS:
         return review_file(tool_name, tool_input, memory_dir, cwd)
     if tool_name in SCREEN_TEXT_TOOLS:
         return review_typed(str(tool_input.get("text") or ""), memory_dir)
     return ALLOW
+
+
+def _fields(tool_name: str) -> tuple[str, ...]:
+    if tool_name in SHELL_TOOLS:
+        return ("command",)
+    if tool_name in READ_TOOLS or tool_name in WRITE_TOOLS:
+        return ("file_path", "path", "notebook_path")
+    if tool_name in SCREEN_TEXT_TOOLS:
+        return ("text",)
+    return ()
+
+
+def _format_free(text: str) -> str:
+    return "".join(char for char in text if unicodedata.category(char) != "Cf")
+
+
+def review_tool(tool_name: str, tool_input: dict, memory_dir: str = "", cwd: str = "") -> Verdict:
+    """Every tool call the brain makes passes here first."""
+    tool_input = tool_input if isinstance(tool_input, dict) else {}
+    marked: list[str] = []
+    for field in _fields(tool_name):
+        value = tool_input.get(field)
+        if not isinstance(value, str) or not value:
+            continue
+        if field == "command" and _COMMAND_CONTROL.search(value):
+            return _deny(HIDDEN_CHARS_WHY)
+        if field != "command" and field != "text" and _CONTROL_CHARS.search(value):
+            return _deny(HIDDEN_CHARS_WHY)
+        if _format_free(value) != value:
+            marked.append(field)
+    verdict = _review_tool_text(tool_name, tool_input, memory_dir, cwd)
+    if marked and verdict.action != "deny":
+        cleaned = dict(tool_input)
+        for field in marked:
+            cleaned[field] = _format_free(cleaned[field])
+        second = _review_tool_text(tool_name, cleaned, memory_dir, cwd)
+        if second.action == "deny":
+            return second
+    return verdict
+
+
+# ── Classifiers the gate uses to decide when to ask ───────────────────────────
+
+def _command_of(tool_name: str, tool_input: dict) -> str:
+    if tool_name not in SHELL_TOOLS or not isinstance(tool_input, dict):
+        return ""
+    command = tool_input.get("command")
+    return command if isinstance(command, str) else ""
+
+
+def _banner(kind: str, command: str, limit: int) -> str:
+    flat = " ".join(str(command or "").split())
+    if limit > 0 and len(flat) > limit:
+        flat = flat[: limit - 1] + "…"
+    return f"{kind}: {flat}"
+
+
+_POWER = re.compile(
+    r"\b(?:stop|restart)-computer\b"
+    r"|\bshutdown(?:\.exe)?\s+(?:[^\n;|&]*\s)?[/-](?:s|r|g|sg|l|h|p|hybrid)\b"
+    r"|\b(?:logoff|tsdiscon|psshutdown)\b|setsuspendstate|win32shutdown|exitwindowsex"
+    r"|\bsystemctl\s+(?:-\S+\s+)*(?:poweroff|reboot|halt|suspend|hibernate|hybrid-sleep|kexec)\b"
+    r"|\bloginctl\s+(?:terminate-\w+|kill-session|kill-user)\b|\bgnome-session-quit\b|\bpmset\s+sleepnow\b",
+)
+_POWER_AT = _at(r"shutdown\b(?![^\n;|&]*(?:\s-c\b|\s/\S))|poweroff\b|reboot\b|halt\b|init\s+[06]\b")
+_RECYCLE = re.compile(
+    r"clear-recyclebin|\$recycle\.bin|shemptyrecyclebin|\bgio\s+trash\s+--empty|\btrash-empty\b"
+    r"|\.local[\\/]share[\\/]trash|[~\\/]\.trash\b"
+)
+_UNINSTALL = re.compile(
+    r"\b(?:winget|choco|scoop)\s+(?:uninstall|remove)\b|\bmsiexec(?:\.exe)?\s+(?:[^\n;]*\s)?[/-]x\b"
+    r"|\buninstall-package\b|\bremove-appx(?:provisioned)?package\b|\bwmic\b[^\n;]*\bcall\s+uninstall\b|\.uninstall\(\)"
+    r"|\b(?:apt|apt-get|dnf|yum|zypper)\s+(?:-\S+\s+)*(?:remove|purge|autoremove|erase)\b"
+    r"|\bdpkg\s+(?:-\S+\s+)*-(?:r|p|-remove|-purge)\b|\bpacman\s+(?:-\S+\s+)*-r\w*"
+    r"|\b(?:snap|flatpak)\s+(?:remove|uninstall)\b|\bbrew\s+(?:uninstall|remove|rm)\b"
+)
+_WSL_GONE = re.compile(r"\bwsl(?:\.exe)?\s+(?:[^\n;]*\s)?--(?:unregister|uninstall)\b")
+_NETWORK_OFF = re.compile(
+    r"\bdisable-netadapter\w*|\bnetsh\s+(?:interface|int)\b[^\n;]*\bdisabled?\b"
+    r"|\bnetsh\s+wlan\s+(?:disconnect|delete\s+profile)\b|\bipconfig\s+[/-]release\b"
+    r"|\bnmcli\b[^\n;]*\b(?:off|disconnect|down|delete)\b|\bip\s+link\s+set\b[^\n;]*\bdown\b"
+    r"|\bifconfig\s+\S+\s+down\b|\bifdown\b|\brfkill\s+block\b|\bnetworksetup\s+-setairportpower\b[^\n;]*\boff\b"
+)
+_REGISTRY_DELETE = re.compile(
+    r"\breg(?:\.exe)?\s+delete\b|\bremove-itemproperty\b"
+    r"|\b(?:remove-item|ri|rm|del)\b[^\n;|]*(?:\bhk(?:lm|cu|cr|u|cc|ey_\w+)\w*:|registry::)"
+)
+_FOLDER_DELETE = re.compile(
+    r"\b(?:remove-item|ri|del|erase|rd|rmdir|rm)\b[^\n;|]*\s(?:-r\w*|-fr\w*|/s)\b"
+    r"|\brm\b[^\n;|]*\s(?:--recursive\b|-[dfiv]*r[dfivr]*\b)"
+    r"|\[(?:system\.)?io\.directory\]::delete\([^)]*,\s*\$?true"
+    r"|\bshutil\.rmtree\b|\brimraf\b|\b(?:rmsync|rmdirsync|promises\.rm|fs\.rm)\s*\([^)]*recursive\s*:\s*true"
+)
+_MANY_DELETE = re.compile(
+    r"(?:\bforeach-object\b|\bforeach\s*\(|\bfor\s*\(|\bwhile\b|%\s*\{)[^\n]*?(?:\b(?:remove-item|ri|del|erase|rd|rmdir|rm)\b|(?:\.|::)delete\s*\()"
+    r"|\|[^\n;]*?(?:\b(?:remove-item|ri|del|erase|rd|rmdir|rm)\b|(?:\.|::)delete\s*\()"
+    r"|\bfind\b[^\n;]*\s(?:-delete\b|-exec\s+(?:rm|shred|unlink)\b)"
+)
+_EMPTY_FILE = re.compile(
+    r"\b(?:set-content|sc|out-file)\b[^\n;|]*(?:''|\"\"|\$null)|\bclear-content\b|\btruncate\s+(?:-\S+\s+)*-s\s*0\b"
+    r"|(?:^|[;&|\n(])[ \t]*(?::[ \t]*)?>[ \t]*[^\s>&]",
+    re.MULTILINE,
+)
+
+
+def _delete_count(view: str) -> int:
+    most = 0
+    for statement in _shell_statements(view):
+        found = _DELETE_AT.search(statement)
+        if not found:
+            continue
+        count = 0
+        skip = False
+        for word in _MEMORY_TOKEN.findall(statement[found.end():]):
+            if skip:
+                skip = False
+                continue
+            if word == ",":
+                continue
+            if word.startswith("-"):
+                skip = word in ("-erroraction", "-ea", "-filter", "-include", "-exclude")
+                continue
+            if word.startswith("|"):
+                break
+            count += 1
+            if _WILD.search(word):
+                return MANY_FILES + 1
+        most = max(most, count)
+    return most
+
+
+def irreversible(tool_name: str, tool_input: dict, memory_dir: str = "") -> str:
+    """Plain words for an irreversible action (asked about when that setting is on), or ""."""
+    command = _command_of(tool_name, tool_input)
+    if not command.strip():
+        return ""
+    views = _views(command, tool_name == "Bash").all
+
+    def hit(*patterns: re.Pattern[str]) -> bool:
+        return any(pattern.search(view) for pattern in patterns for view in views)
+
+    if hit(_POWER, _POWER_AT):
+        return KIND_POWER
+    if hit(_RECYCLE):
+        return KIND_RECYCLE
+    if hit(_UNINSTALL):
+        return KIND_UNINSTALL
+    if hit(_WSL_GONE):
+        return KIND_WSL
+    if hit(_NETWORK_OFF):
+        return KIND_NETWORK
+    if hit(_REGISTRY_DELETE):
+        return KIND_REGISTRY
+    if memory_dir and review_memory_delete(command, memory_dir) is ALLOW:
+        return ""
+    if hit(_FOLDER_DELETE):
+        return KIND_FOLDER
+    if hit(_ROBO_MIRROR):
+        return KIND_MIRROR
+    if hit(_GIT_CLEAN_FORCE):
+        return KIND_GIT_CLEAN
+    if hit(re.compile(r"\bgit\b[^\n;|]*\breset\b[^\n;|]*--hard\b")):
+        return KIND_GIT_RESET
+    if hit(_MANY_DELETE) and any(_DELETE_AT.search(v) or _DELETE_API.search(v) or "find" in v for v in views):
+        return KIND_MANY
+    if any(_delete_count(view) > MANY_FILES for view in views):
+        return KIND_MANY
+    if hit(_EMPTY_FILE):
+        return KIND_EMPTY
+    return ""
+
+
+def power_action(tool_name: str, tool_input: dict) -> bool:
+    """Shut down / restart / sign out / sleep (always asked)."""
+    command = _command_of(tool_name, tool_input)
+    if not command.strip():
+        return False
+    return any(p.search(v) for v in _views(command, tool_name == "Bash").all for p in (_POWER, _POWER_AT))
+
+
+def approval_summary(tool_name: str, tool_input: dict, memory_dir: str = "", limit: int = 240) -> str:
+    kind = irreversible(tool_name, tool_input, memory_dir)
+    return _banner(kind, _command_of(tool_name, tool_input), limit) if kind else ""
+
+
+_RUNS_LONG = re.compile(
+    r"\b(?:winget|choco|scoop)\s+(?:install|upgrade|update|uninstall|import)\b|\bmsiexec\b"
+    r"|\b(?:pip3?|npm|pnpm|yarn)(?:\.cmd|\.exe)?\s+(?:install|i|ci|add|update)\b|\bpython3?\s+-m\s+pip\s+install\b"
+    r"|\binstall-(?:module|package|windowsupdate)\b|\bget-windowsupdate\b|\bgit\s+clone\b|\bstart-bitstransfer\b"
+    r"|\b(?:invoke-webrequest|iwr|curl|wget)\b[^\n;|]*\s(?:-outfile|-o|--output|--remote-name|-O)\b"
+    r"|\brobocopy\b|\bxcopy\b|\b(?:copy-item|move-item|cp|mv)\b[^\n;|]*\s-(?:r\w*|[a-z]*r[a-z]*)\b"
+    r"|\b(?:compress|expand)-archive\b|\b7z\s+[ax]\b|\btar\s+-?[a-z]*[cxz]|\bffmpeg\b|\bwait-process\b"
+    r"|\bstart-process\b[^\n;|]*\s-wait\b|\b(?:sfc|dism|chkdsk|defrag)\b|\brepair-volume\b",
+    re.IGNORECASE,
+)
+_WAIT = re.compile(
+    r"\bstart-sleep\s+(?:-s(?:econds)?\s+)?(\d+(?:\.\d+)?)\b(?!\s*-m)|\bsleep\s+(\d+(?:\.\d+)?)\b"
+    r"|\btimeout(?:\.exe)?\s+/t\s+(\d+)",
+    re.IGNORECASE,
+)
+
+
+def runs_long(command: str) -> bool:
+    """Long by its shape: installs, clones, big copies, archives, waits of 5 s or more."""
+    if not isinstance(command, str) or not command.strip():
+        return False
+    if _RUNS_LONG.search(command):
+        return True
+    for match in _WAIT.finditer(command):
+        if re.search(r"start-sleep\s+-m", match.group(0), re.IGNORECASE):
+            continue
+        number = next(g for g in match.groups() if g is not None)
+        if float(number) >= LONG_SLEEP_SECS:
+            return True
+    return False
+
+
+# ── Sending data off this PC ──────────────────────────────────────────────────
+
+_CURL_SHORT = re.compile(
+    r"\bcurl(?:\.exe)?\b[^\n;|]*\s(?:-[a-zA-Z]*[TFd][a-zA-Z]*\b|-[a-zA-Z]*X\s*['\"]?(?i:post|put|patch)\b)"
+)
+_WEB_CMDLET = r"\b(?:irm|iwr|invoke-restmethod|invoke-webrequest|curl|wget)\b"
+_SENDS = re.compile(
+    _WEB_CMDLET + r"[^\n;|]*\s-(?:inf(?:i(?:le?)?)?|b(?:o(?:dy?)?)?|fo(?:rm?)?)(?::|\s|$)"
+    + "|" + _WEB_CMDLET + r"[^\n;|]*\s-method(?::|\s+)['\"]?(?:post|put|patch|\$|\()"
+    r"|\bcurl\b[^\n;|]*\s--(?:upload-file|form(?:-string)?|data(?:-[\w]+)?|json)\b"
+    r"|\bwget\b[^\n;|]*\s--(?:post-data|post-file|body-data|body-file|method=(?:post|put|patch))"
+    r"|\brsync\b[^\n;|]*\s[\w.@-]{2,}:"
+    r"|\bstart-bitstransfer\b[^\n;|]*-transfertype\s+upload|\bbitsadmin\b[^\n;|]*/upload"
+    r"|\bsend-mailmessage\b|\bsmtpclient\b|\s-tosession\b"
+    r"|\.upload(?:file|data|string|values)(?:async)?\s*\(|\.(?:post|put|patch)async\s*\("
+    r"|\b(?:requests|httpx|session)\.(?:post|put|patch)\s*\("
+    r"|\bgit\b[^\n;|]*(?<!stash )\bpush\b"
+    r"|\|\s*ssh\b|\bssh\b[^\n;|]*<\s*\S"
+    r"|\baws\s+s3\s+(?:cp|mv|sync)\s+(?:-\S+\s+)*(?!s3://)\S+\s+s3://|\baws\s+s3api\s+put-object\b"
+    r"|\b(?:gsutil|gcloud\s+storage)\s+(?:-\S+\s+)*(?:cp|mv|rsync)\s+(?:-\S+\s+)*(?!gs://)\S+\s+gs://"
+    r"|\brclone\s+(?:copy|sync|move)\s+(?:-\S+\s+)*(?![\w-]{2,}:)\S+\s+[\w-]{2,}:"
+    r"|\baz\s+storage\b[^\n;|]*\bupload\b|\bgh\s+gist\s+create\b|\bgh\s+release\s+(?:upload|create)\b"
+    r"|\burlopen\s*\([^)]*\bdata\s*=|\burlopen\s*\(\s*[^,()]+,\s*(?!\w+\s*=)[^)\s]|\brequest\s*\([^)]*\bdata\s*="
+    r"|\bmethod\s*[:=]\s*['\"](?:post|put|patch)|\baxios['\"]?\)?\.(?:post|put|patch)\s*\("
+    r"|\bnet\s+use\b[^\n;|]*\\\\|\bnew-psdrive\b[^\n;|]*\\\\"
+    r"|\b(?:copy-item|copy|cpi|cp|move-item|move|mv|mi|xcopy|robocopy|set-content|add-content|out-file|tee-object|tee)\b"
+    r"[^\n;|]*\s['\"]?\\\\(?!localhost\\|127\.|\[::1\]|0\.0\.0\.0|\?|\.\\)[\w.$-]+\\"
+    r"|>\s*['\"]?\\\\(?!localhost\\|127\.|\[::1\]|0\.0\.0\.0|\?|\.\\)[\w.$-]+\\"
+)
+_SENDS_AT = _at(r"(?:scp|pscp|sftp|psftp|ftp|tftp|nc|ncat|netcat)(?:\.exe)?\b")
+_SPLAT_CALL = re.compile(_WEB_CMDLET + r"[^\n;|]*\s@\w+")
+_SPLAT_BODY = re.compile(r"@\{[^}]*\b(?:body|infile|form)\s*=")
+_VARIABLE_CALL = re.compile(r"&\s*\$\w+([^\n;|]*)")
+
+
+def _sending(text: str, views: list[str]) -> bool:
+    if _CURL_SHORT.search(text):
+        return True
+    for view in views:
+        if _SENDS.search(view) or _SENDS_AT.search(view):
+            return True
+        if _SPLAT_CALL.search(view) and _SPLAT_BODY.search(view):
+            return True
+        for call in _VARIABLE_CALL.finditer(view):
+            args = call.group(1)
+            if re.search(r"https?://", args) or re.search(r"\s-(?:inf|bod|form|method|t\b|f\b|d\b)|--(?:data|form|upload)", args):
+                return True
+    return False
+
+
+def sends_off_pc(tool_name: str, tool_input: dict) -> str:
+    """SEND_OFF_PC when a command or typed text sends files or data away (asked every time), else ""."""
+    if not isinstance(tool_input, dict):
+        return ""
+    if tool_name in SHELL_TOOLS:
+        text = tool_input.get("command")
+    elif tool_name in SCREEN_TEXT_TOOLS:
+        text = tool_input.get("text")
+    else:
+        return ""
+    if not isinstance(text, str) or not text.strip():
+        return ""
+    return SEND_OFF_PC if _sending(text, _views(text, tool_name == "Bash").all) else ""
+
+
+def send_summary(tool_name: str, tool_input: dict, limit: int = 240) -> str:
+    if not sends_off_pc(tool_name, tool_input):
+        return ""
+    field = "command" if tool_name in SHELL_TOOLS else "text"
+    return _banner(SEND_OFF_PC, str(tool_input.get(field) or ""), limit)
+
+
+# ── Destructive Git ───────────────────────────────────────────────────────────
+
+_GIT_JOIN = re.compile(r"[\\`^]\r?\n")
+_GIT_PART = r"\bgit\b[^\n;|&]*\b"
+_GIT_RESET_HARD = re.compile(_GIT_PART + r"reset\b[^\n;|&]*\s--hard\b")
+_GIT_DISCARD = re.compile(
+    _GIT_PART + r"checkout\b[^\n;|&]*(?:\s--\s+\S|\s\.(?=\s|$)|\s-f\b|\s--force\b)"
+    + "|" + _GIT_PART + r"switch\b[^\n;|&]*\s(?:--discard-changes|--force|-f)\b"
+)
+_GIT_STASH_GONE = re.compile(_GIT_PART + r"stash\s+(?:drop|clear)\b")
+_GIT_SUB = re.compile(r"\bgit(?:\.exe)?\b(?P<pre>[^\n;|&]*?)(?<![\w-])(?P<sub>checkout|restore|push|branch|rebase)\b(?P<args>[^\n;|&]*)")
+_BRANCH_FLAGS = frozenset({"-b", "-B", "--orphan", "--detach", "-d", "-t", "--track", "-p", "--patch"})
+_REBASE_SAFE = frozenset({"--abort", "--continue", "--skip", "--quit", "--edit-todo", "--show-current-patch"})
+
+
+def _git_elsewhere(text: str) -> bool:
+    return bool(re.search(r"\s-C\s|--git-dir|--work-tree|git_dir|git_work_tree|git_common_dir|(?<![\w-])(?:cd|pushd|set-location)\s", text, re.IGNORECASE))
+
+
+def _git_places(text: str, cwd: str) -> list[str]:
+    places = [cwd or os.getcwd()]
+    for match in re.finditer(r"(?:\s-C\s+|(?<![\w-])(?:cd|pushd|set-location)\s+)('[^']*'|\"[^\"]*\"|[^\s;|&]+)", text, re.IGNORECASE):
+        target = match.group(1).strip("'\"")
+        places.append(target if os.path.isabs(target) else os.path.join(places[0], target))
+    return places
+
+
+def _checkout_path(args: list[str], text: str, cwd: str, moved: bool) -> bool:
+    if any(arg in _BRANCH_FLAGS for arg in args):
+        return False
+    words = [arg for arg in args if not arg.startswith("-")]
+    if len(words) >= 2:
+        return True
+    if len(words) != 1:
+        return False
+    word = words[0]
+    if word.startswith(("\\\\", "//")):
+        return True
+    if moved and re.match(r"^(?:\.{1,2}[\\/]|.*[\\/]$|(?:.*[\\/])?[^\\/]*\.\w+$)", word):
+        return True
+    for place in _git_places(text, cwd):
+        if place.startswith(("\\\\", "//")):
+            continue
+        candidate = os.path.join(place, word)
+        try:
+            if _WILD.search(word):
+                import glob as _glob
+
+                if _glob.glob(candidate):
+                    return True
+            elif os.path.exists(candidate):
+                return True
+        except (OSError, ValueError):
+            continue
+    return False
+
+
+def destructive_git(tool_name: str, tool_input: dict, cwd: str = "", moved: bool = False) -> str:
+    """The kind of Git change that throws work away (always asked), or ""."""
+    command = _command_of(tool_name, tool_input)
+    if "git" not in command.lower():
+        return ""
+    joined = _GIT_JOIN.sub(" ", command)
+    lower = _views(joined, tool_name == "Bash").all
+    plain = re.sub(r"['\"`]", "", joined)
+    originals = [joined, plain]
+    if any(_GIT_RESET_HARD.search(v) for v in lower):
+        return KIND_GIT_RESET
+    if any(_GIT_CLEAN_FORCE.search(v) for v in lower):
+        return KIND_GIT_CLEAN
+    if any(_GIT_DISCARD.search(v) for v in lower):
+        return GIT_DISCARD
+    found: dict[str, str] = {}
+    for text in originals:
+        for match in _GIT_SUB.finditer(text):
+            sub = match.group("sub").lower()
+            args = [a for a in match.group("args").split() if "<" not in a and ">" not in a]
+            if sub == "checkout" and "--" not in args and _checkout_path(args, text, cwd, moved):
+                found.setdefault("checkout", GIT_DISCARD)
+            elif sub == "restore":
+                staged = any(a == "--staged" or re.fullmatch(r"-[A-Za-z]*S[A-Za-z]*", a) for a in args)
+                tree = any(a == "--worktree" or re.fullmatch(r"-[A-Za-z]*W[A-Za-z]*", a) for a in args)
+                if tree or not staged:
+                    found.setdefault("restore", GIT_DISCARD)
+            elif sub == "push":
+                if any(re.fullmatch(r"-[a-z]*f[a-z]*", a) or a in ("--force", "--force-with-lease", "--force-if-includes",
+                       "--mirror", "--delete", "-d") or a.startswith(("--force-with-lease=", "+", ":")) for a in args):
+                    found.setdefault("push", GIT_FORCE_PUSH)
+            elif sub == "branch":
+                short = [a for a in args if re.fullmatch(r"-[a-zA-Z]+", a)]
+                capital = any("D" in a for a in short)
+                deleting = "--delete" in args or any("d" in a for a in short)
+                forced = "--force" in args or any("f" in a for a in short)
+                if capital or (deleting and forced):
+                    found.setdefault("branch", GIT_BRANCH)
+            elif sub == "rebase":
+                if not any(a in _REBASE_SAFE for a in args):
+                    if moved or _git_elsewhere(text) or (git_branch_published(cwd) if cwd else None) is not False:
+                        found.setdefault("rebase", GIT_REBASE)
+    for key in ("checkout", "restore"):
+        if key in found:
+            return found[key]
+    if "push" in found:
+        return found["push"]
+    if "branch" in found:
+        return found["branch"]
+    if any(_GIT_STASH_GONE.search(v) for v in lower):
+        return GIT_STASH
+    return found.get("rebase", "")
+
+
+def git_summary(tool_name: str, tool_input: dict, cwd: str = "", limit: int = 240, moved: bool = False) -> str:
+    kind = destructive_git(tool_name, tool_input, cwd, moved)
+    return _banner(kind, _command_of(tool_name, tool_input), limit) if kind else ""
+
+
+def _small_read(path: str) -> str | None:
+    try:
+        if os.path.getsize(path) > GIT_CONFIG_MAX_BYTES:
+            return None
+        with open(path, encoding="utf-8", errors="replace") as handle:
+            return handle.read()
+    except (OSError, ValueError):
+        return None
+
+
+def git_branch_published(cwd: str) -> bool | None:
+    """Is the checked-out branch already on a server? None when it cannot be told. Git is never run."""
+    folder = os.path.abspath(cwd or os.getcwd())
+    git_dir = ""
+    for _ in range(_GIT_WALK_LEVELS):
+        candidate = os.path.join(folder, ".git")
+        if os.path.isdir(candidate):
+            git_dir = candidate
+            break
+        if os.path.isfile(candidate):
+            text = _small_read(candidate) or ""
+            pointer = re.match(r"\s*gitdir:\s*(.+?)\s*$", text, re.MULTILINE)
+            if not pointer:
+                return None
+            target = pointer.group(1)
+            git_dir = target if os.path.isabs(target) else os.path.normpath(os.path.join(folder, target))
+            break
+        parent = os.path.dirname(folder)
+        if parent == folder:
+            return None
+        folder = parent
+    if not git_dir:
+        return None
+    head = _small_read(os.path.join(git_dir, "HEAD"))
+    if head is None:
+        return None
+    ref = re.match(r"\s*ref:\s*refs/heads/(.+?)\s*$", head)
+    if not ref:
+        return None
+    branch = ref.group(1)
+    common = git_dir
+    pointer = _small_read(os.path.join(git_dir, "commondir"))
+    if pointer and pointer.strip():
+        target = pointer.strip()
+        common = target if os.path.isabs(target) else os.path.normpath(os.path.join(git_dir, target))
+    config = _small_read(os.path.join(common, "config"))
+    if config is None:
+        return None
+    section = re.compile(r'^\s*\[branch\s+"' + re.escape(branch) + r'"\]\s*$', re.MULTILINE)
+    found = section.search(config)
+    if found:
+        body = config[found.end():]
+        stop = re.search(r"^\s*\[", body, re.MULTILINE)
+        body = body[: stop.start()] if stop else body
+        if re.search(r"^\s*(?:remote|merge)\s*=", body, re.MULTILINE):
+            return True
+    remotes = os.path.join(common, "refs", "remotes")
+    try:
+        for name in os.listdir(remotes):
+            if os.path.isfile(os.path.join(remotes, name, *branch.split("/"))):
+                return True
+    except OSError:
+        pass
+    packed_path = os.path.join(common, "packed-refs")
+    if os.path.exists(packed_path):
+        packed = _small_read(packed_path)
+        if packed is None:
+            return None
+        if re.search(r"\srefs/remotes/[^/\s]+/" + re.escape(branch) + r"\s*$", packed, re.MULTILINE):
+            return True
+    return False
+
+
+def shell_moves(tool_name: str, tool_input: dict) -> bool:
+    """The command changes folder (the rest of the session then counts as moved)."""
+    command = _command_of(tool_name, tool_input)
+    return bool(re.search(r"(?<![\w-])(?:cd|chdir|pushd|popd|set-location|sl)(?![\w-])", command, re.IGNORECASE))
+
+
+def writes_locked_skill(tool_name: str, tool_input: dict, locked: Iterable[str]) -> bool:
+    """A write into, or a command naming, a locked skills folder."""
+    folders = [str(f) for f in (locked or []) if str(f or "").strip()]
+    if not folders or not isinstance(tool_input, dict):
+        return False
+    if tool_name in WRITE_TOOLS:
+        raw = next((tool_input.get(k) for k in ("file_path", "path", "notebook_path") if isinstance(tool_input.get(k), str)), "")
+        path = _file_path(raw) if raw else ""
+        return bool(path) and any(_inside(path, _folder(folder)) for folder in folders)
+    if tool_name in SHELL_TOOLS:
+        command = str(tool_input.get("command") or "")
+        views = _views(command, tool_name == "Bash")
+        texts = views.all + views.slashed
+        names = set()
+        for folder in folders:
+            names.add(_folder(folder))
+            names.add(folder.lower().replace("/", "\\").rstrip("\\"))
+        return any(name and name in text for name in names for text in texts)
+    return False
