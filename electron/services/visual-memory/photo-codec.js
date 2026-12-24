@@ -1,194 +1,163 @@
-// Tasveer ko yaadash ke qabil banana — Electron ke `nativeImage` se, koi naya package nahi.
-//
-//   encodeMemoryPhoto  koi bhi tasveer (camera / chat / clipboard) → seedhi, zyada se
-//                      zyada 1600 px, JPEG 85. Yehi file yaadash ke folder mein jati hai.
-//   thumbnailDataUrl   panel ke album ke liye chhoti JPEG (data: URL — renderer ko
-//                      file:// ki pohanch nahi chahiye).
-//
-// ── ROTATION (EXIF) ─────────────────────────────────────────────────────────
-//
-// Phone ki tasveer aksar "terhi" save hoti hai aur saath ek nishan hota hai
-// (EXIF Orientation) ke dikhate waqt use kitna ghumana hai. Naap (23 Nov 2026,
-// Electron 34.5.8): `nativeImage` ye nishan NAZAR-ANDAAZ karta hai — Orientation 6
-// wali 40×20 tasveer 40×20 hi rehti hai. Isi liye nishan yahan khud parha jata
-// hai aur pixel khud ghumaye jate hain (sharp / Chromium bhi yehi karte hain).
-//
-// Dobara JPEG banane ka ek faida: EXIF poora utar jata hai — tasveer ke andar
-// chhupi jagah (GPS), phone ka naam aur waqt yaadash ke folder tak nahi pohnchte.
-//
-// Electron is file mein `require` nahi hota — `nativeImage` bahar se aata hai,
-// taake hisaab (EXIF, ghumana) seedha `node --test` mein parkha ja sake.
-
 'use strict';
+// Written from docs/cleanroom/stores.md (clean-room, 24 Dec 2026).
+//
+// Prepares a picture for memory with the nativeImage object the caller hands in: turned upright,
+// no side longer than 1600 px, stored as JPEG at quality 85; also small JPEG data URLs for the
+// album. nativeImage ignores the EXIF turn mark, so this file reads the mark and rotates the
+// pixels itself. Re-encoding throws away every EXIF field (place, camera, time).
 
-/** Itni bari file parhi hi nahi jati (40 MB — 48 MP ki phone tasveer bhi is se chhoti). */
-const MAX_INPUT_BYTES = 40 * 1024 * 1024;
+const MiB = 1024 * 1024;
+const MAX_INPUT_BYTES = 40 * MiB;
 const MEMORY_MAX_SIDE = 1600;
-const MEMORY_QUALITY = 85;
 const THUMB_SIDE = 360;
-const THUMB_QUALITY = 78;
+const MEMORY_QUALITY = 85;
+const PREVIEW_QUALITY = 78;
+const BYTES_PER_PIXEL = 4;
 
-// ── EXIF Orientation ────────────────────────────────────────────────────────
+function isJpeg(input) {
+  if (!Buffer.isBuffer(input) || input.length <= 3) return false;
+  return input[0] === 0xff && input[1] === 0xd8 && input[2] === 0xff;
+}
 
-/**
- * JPEG ke andar EXIF ka Orientation (1–8). Na mile, ghalat ho ya JPEG hi na ho = 1.
- * Sirf APP1 "Exif" ke IFD0 ka tag 0x0112 — poora EXIF parhne ki zaroorat nahi.
- * @param {Buffer} buf
- */
-function readExifOrientation(buf) {
-  if (!Buffer.isBuffer(buf) || buf.length < 4 || buf[0] !== 0xff || buf[1] !== 0xd8) return 1;
+// --- EXIF ----------------------------------------------------------------------------------
+
+// Pulls the turn mark out of a TIFF header that sits between `from` and `to` in `bytes`.
+function turnFromTiff(bytes, from, to) {
+  if (to - from < 8) return 1;
+  const order = bytes.toString('latin1', from, from + 2);
+  let short;
+  let long;
+  if (order === 'II') {
+    short = (o) => bytes.readUInt16LE(o);
+    long = (o) => bytes.readUInt32LE(o);
+  } else if (order === 'MM') {
+    short = (o) => bytes.readUInt16BE(o);
+    long = (o) => bytes.readUInt32BE(o);
+  } else {
+    return 1;
+  }
+  if (short(from + 2) !== 42) return 1;
+  const dir = from + long(from + 4);
+  if (dir + 2 > to) return 1;
+  const count = short(dir);
+  for (let k = 0, at = dir + 2; k < count; k += 1, at += 12) {
+    if (at + 12 > to) return 1;
+    if (short(at) !== 0x0112) continue;
+    if (short(at + 2) !== 3) return 1; // the mark is a SHORT
+    const mark = short(at + 8);
+    return mark >= 1 && mark <= 8 ? mark : 1;
+  }
+  return 1;
+}
+
+function readExifOrientation(bytes) {
+  if (!Buffer.isBuffer(bytes) || bytes.length < 4) return 1;
+  if (bytes[0] !== 0xff || bytes[1] !== 0xd8) return 1;
   let at = 2;
-  while (at + 4 <= buf.length) {
-    if (buf[at] !== 0xff) return 1;
-    const marker = buf[at + 1];
-    // Bhara hua 0xFF (padding) chhor do.
-    if (marker === 0xff) { at += 1; continue; }
-    // Tasveer ka data shuru (SOS) ya khatam (EOI) — EXIF is se pehle hi hota hai.
-    if (marker === 0xda || marker === 0xd9) return 1;
-    const length = buf.readUInt16BE(at + 2);
-    if (length < 2 || at + 2 + length > buf.length) return 1;
-    if (marker === 0xe1 && length >= 16 && buf.toString('latin1', at + 4, at + 10) === 'Exif\0\0') {
-      return orientationFromTiff(buf, at + 10, at + 2 + length);
-    }
-    at += 2 + length;
+  while (at + 1 < bytes.length) {
+    if (bytes[at] !== 0xff) return 1;
+    const kind = bytes[at + 1];
+    if (kind === 0xff) { at += 1; continue; } // fill byte
+    if (kind === 0xda || kind === 0xd9) return 1; // pixels or the end: no mark seen
+    if (at + 4 > bytes.length) return 1;
+    const span = bytes.readUInt16BE(at + 2);
+    const next = at + 2 + span;
+    if (span < 2 || next > bytes.length) return 1;
+    const isExif = kind === 0xe1 && span >= 16 && bytes.toString('latin1', at + 4, at + 10) === 'Exif\0\0';
+    if (isExif) return turnFromTiff(bytes, at + 10, next);
+    at = next;
   }
   return 1;
 }
 
-function orientationFromTiff(buf, start, end) {
-  if (start + 8 > end) return 1;
-  const order = buf.toString('latin1', start, start + 2);
-  const little = order === 'II';
-  if (!little && order !== 'MM') return 1;
-  const u16 = (off) => (little ? buf.readUInt16LE(off) : buf.readUInt16BE(off));
-  const u32 = (off) => (little ? buf.readUInt32LE(off) : buf.readUInt32BE(off));
-  if (u16(start + 2) !== 0x2a) return 1;
-  const ifd = start + u32(start + 4);
-  if (ifd + 2 > end) return 1;
-  const count = u16(ifd);
-  for (let i = 0; i < count; i += 1) {
-    const entry = ifd + 2 + i * 12;
-    if (entry + 12 > end) return 1;
-    if (u16(entry) !== 0x0112) continue;
-    // SHORT (3): qeemat value ke pehle do bytes mein.
-    const value = u16(entry + 2) === 3 ? u16(entry + 8) : 1;
-    return value >= 1 && value <= 8 ? value : 1;
-  }
-  return 1;
-}
+// --- turning pixels --------------------------------------------------------------------------
 
-// ── Pixel ghumana ───────────────────────────────────────────────────────────
+// For each mark: given an output column/row and the source size, the source column/row.
+const PICK = {
+  2: (c, r, sw) => [sw - 1 - c, r],
+  3: (c, r, sw, sh) => [sw - 1 - c, sh - 1 - r],
+  4: (c, r, sw, sh) => [c, sh - 1 - r],
+  5: (c, r) => [r, c],
+  6: (c, r, sw, sh) => [r, sh - 1 - c],
+  7: (c, r, sw, sh) => [sw - 1 - r, sh - 1 - c],
+  8: (c, r, sw) => [sw - 1 - r, c],
+};
 
-/**
- * Bitmap (4 byte fi pixel — rang ki tarteeb jo bhi ho, wohi rehti hai) ko EXIF
- * ke hisaab se seedha karo. Har naya pixel (x', y') purane (x, y) se aata hai.
- * @param {Buffer} data  width × height × 4
- * @param {number} width
- * @param {number} height
- * @param {number} orientation  1–8
- * @returns {{ data: Buffer, width: number, height: number }}
- */
-function orientBitmap(data, width, height, orientation) {
-  const o = Number(orientation) || 1;
-  if (o === 1 || o < 1 || o > 8) return { data, width, height };
-  const swap = o >= 5;
-  const outW = swap ? height : width;
-  const outH = swap ? width : height;
-  const out = Buffer.alloc(outW * outH * 4);
-  for (let y2 = 0; y2 < outH; y2 += 1) {
-    for (let x2 = 0; x2 < outW; x2 += 1) {
-      let x;
-      let y;
-      switch (o) {
-        case 2: x = width - 1 - x2; y = y2; break;                 // aaina (daayen-baayen)
-        case 3: x = width - 1 - x2; y = height - 1 - y2; break;    // 180°
-        case 4: x = x2; y = height - 1 - y2; break;                // aaina (upar-neeche)
-        case 5: x = y2; y = x2; break;                             // transpose
-        case 6: x = y2; y = height - 1 - x2; break;                // 90° seedhe haath
-        case 7: x = width - 1 - y2; y = height - 1 - x2; break;    // transverse
-        default: x = width - 1 - y2; y = x2; break;                // 8: 90° ulte haath
-      }
-      const from = (y * width + x) * 4;
-      const to = (y2 * outW + x2) * 4;
-      out[to] = data[from];
-      out[to + 1] = data[from + 1];
-      out[to + 2] = data[from + 2];
-      out[to + 3] = data[from + 3];
+function orientBitmap(pixels, srcW, srcH, mark) {
+  const pick = PICK[mark];
+  if (!pick) return { data: pixels, width: srcW, height: srcH };
+  const sideways = mark > 4;
+  const outW = sideways ? srcH : srcW;
+  const outH = sideways ? srcW : srcH;
+  const out = Buffer.alloc(outW * outH * BYTES_PER_PIXEL);
+  let write = 0;
+  for (let r = 0; r < outH; r += 1) {
+    for (let c = 0; c < outW; c += 1) {
+      const [sc, sr] = pick(c, r, srcW, srcH);
+      const read = (sr * srcW + sc) * BYTES_PER_PIXEL;
+      pixels.copy(out, write, read, read + BYTES_PER_PIXEL);
+      write += BYTES_PER_PIXEL;
     }
   }
   return { data: out, width: outW, height: outH };
 }
 
-// ── nativeImage ke saath ────────────────────────────────────────────────────
+// --- decode, shrink, turn ----------------------------------------------------------------------
 
-const isJpeg = (buf) => Buffer.isBuffer(buf) && buf.length > 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff;
+function load(input, native, longest) {
+  if (!Buffer.isBuffer(input) || !input.length) return { refused: 'empty' };
+  if (input.length > MAX_INPUT_BYTES) return { refused: 'too_big' };
+  let img = null;
+  try { img = native.createFromBuffer(input); } catch { img = null; }
+  if (!img || img.isEmpty()) return { refused: 'unreadable' };
+  const first = img.getSize() || {};
+  if (!(first.width > 0 && first.height > 0)) return { refused: 'unreadable' };
 
-/**
- * @param {Buffer} buf
- * @param {{ nativeImage: any, maxSide: number }} opts
- * @returns {{ ok: true, image: any, width: number, height: number } | { ok: false, reason: string }}
- */
-function decodeUpright(buf, { nativeImage, maxSide }) {
-  if (!Buffer.isBuffer(buf) || buf.length === 0) return { ok: false, reason: 'empty' };
-  if (buf.length > MAX_INPUT_BYTES) return { ok: false, reason: 'too_big' };
-  let image;
-  try { image = nativeImage.createFromBuffer(buf); } catch { return { ok: false, reason: 'unreadable' }; }
-  if (!image || image.isEmpty()) return { ok: false, reason: 'unreadable' };
-  const size = image.getSize();
-  if (!size || !(size.width > 0) || !(size.height > 0)) return { ok: false, reason: 'unreadable' };
-
-  // Pehle chhota, phir ghumao: kam pixel ghumane parte hain.
-  const scale = Math.min(1, maxSide / Math.max(size.width, size.height));
-  if (scale < 1) {
-    image = image.resize({
-      width: Math.max(1, Math.round(size.width * scale)),
-      height: Math.max(1, Math.round(size.height * scale)),
-      quality: 'best',
-    });
+  // Shrink before turning: fewer pixels to move.
+  const ratio = longest / Math.max(first.width, first.height);
+  if (ratio < 1) {
+    const w = Math.max(1, Math.round(first.width * ratio));
+    const h = Math.max(1, Math.round(first.height * ratio));
+    img = img.resize({ width: w, height: h, quality: 'best' });
   }
-  const orientation = isJpeg(buf) ? readExifOrientation(buf) : 1;
-  if (orientation !== 1) {
-    const now = image.getSize();
-    const bitmap = image.toBitmap();
-    if (bitmap && bitmap.length === now.width * now.height * 4) {
-      const turned = orientBitmap(bitmap, now.width, now.height, orientation);
-      image = nativeImage.createFromBitmap(turned.data, { width: turned.width, height: turned.height });
+
+  const mark = isJpeg(input) ? readExifOrientation(input) : 1;
+  if (mark !== 1) {
+    const { width: w, height: h } = img.getSize();
+    const raw = img.toBitmap();
+    if (raw && raw.length === w * h * BYTES_PER_PIXEL) {
+      const upright = orientBitmap(raw, w, h, mark);
+      img = native.createFromBitmap(upright.data, { width: upright.width, height: upright.height });
     }
   }
-  const finalSize = image.getSize();
-  return { ok: true, image, width: finalSize.width, height: finalSize.height };
+  const last = img.getSize();
+  return { img, width: last.width, height: last.height };
 }
 
-/**
- * Yaadash ki tasveer: seedhi, lambi taraf zyada se zyada 1600 px, JPEG 85, EXIF ke baghair.
- * @param {Buffer} buf  koi bhi tasveer jo nativeImage parh sake (JPEG / PNG …)
- * @param {{ nativeImage: any, maxSide?: number, quality?: number }} opts
- * @returns {{ ok: true, jpeg: Buffer, width: number, height: number } | { ok: false, reason: string }}
- */
-function encodeMemoryPhoto(buf, { nativeImage, maxSide = MEMORY_MAX_SIDE, quality = MEMORY_QUALITY }) {
-  const decoded = decodeUpright(buf, { nativeImage, maxSide });
-  if (!decoded.ok) return decoded;
-  const jpeg = decoded.image.toJPEG(quality);
-  if (!isJpeg(jpeg)) return { ok: false, reason: 'encode_failed' };
-  return { ok: true, jpeg, width: decoded.width, height: decoded.height };
+function encodeMemoryPhoto(input, { nativeImage, maxSide = MEMORY_MAX_SIDE, quality = MEMORY_QUALITY } = {}) {
+  const got = load(input, nativeImage, maxSide);
+  if (got.refused) return { ok: false, reason: got.refused };
+  const jpeg = got.img.toJPEG(quality);
+  return isJpeg(jpeg)
+    ? { ok: true, jpeg, width: got.width, height: got.height }
+    : { ok: false, reason: 'encode_failed' };
 }
 
-/** Album ke liye chhoti tasveer (data: URL). */
-function thumbnailDataUrl(buf, { nativeImage, side = THUMB_SIDE, quality = THUMB_QUALITY }) {
-  const decoded = decodeUpright(buf, { nativeImage, maxSide: side });
-  if (!decoded.ok) return decoded;
-  const jpeg = decoded.image.toJPEG(quality);
-  return { ok: true, dataUrl: `data:image/jpeg;base64,${jpeg.toString('base64')}`, width: decoded.width, height: decoded.height };
+function thumbnailDataUrl(input, { nativeImage, side = THUMB_SIDE, quality = PREVIEW_QUALITY } = {}) {
+  const got = load(input, nativeImage, side);
+  if (got.refused) return { ok: false, reason: got.refused };
+  const b64 = Buffer.from(got.img.toJPEG(quality)).toString('base64');
+  return { ok: true, dataUrl: 'data:image/jpeg;base64,' + b64, width: got.width, height: got.height };
 }
 
 module.exports = {
+  encodeMemoryPhoto,
+  thumbnailDataUrl,
+  readExifOrientation,
+  orientBitmap,
+  isJpeg,
   MAX_INPUT_BYTES,
   MEMORY_MAX_SIDE,
   MEMORY_QUALITY,
   THUMB_SIDE,
-  readExifOrientation,
-  orientBitmap,
-  encodeMemoryPhoto,
-  thumbnailDataUrl,
-  isJpeg,
 };

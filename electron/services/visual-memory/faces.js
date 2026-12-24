@@ -1,406 +1,395 @@
-// Jarvis chehre pehchanta hai — sirf isi PC par.
-//
-// ── KAHAN ───────────────────────────────────────────────────────────────────
-//
-//   %APPDATA%\Jarvis\Faces\<account>.json        chehre ke numbers (128 fi photo)
-//   %APPDATA%\Jarvis\Faces\<account>-<id>.jpg    jis photo se seekha (panel mein dikhti hai)
-//
-// Yaadash ke folder (…\Memory\<account>\) se BAHAR, jaan bujh kar: us folder ko AI
-// parhta hai aur jo AI parhta hai wo model ke server tak jata hai. Chehre ke numbers
-// aur chehre ki photo kabhi kisi server par nahi jate — AI ko sirf ek line milti hai
-// ("camera par user hai"). New voice ke pehre (safety.py) is folder ki har file AI ke
-// liye band rakhte hain.
-//
-// Encrypted at rest (privacy review, 23 Dec 2026; replaces the 23 Nov "plain files" call):
-// the face numbers are sealed with Electron safeStorage (face-vault.js), the same rule as Face
-// Lock: where that is not available, or on Linux only Chromium's 'basic_text' store, the face is
-// NOT saved (reason 'not_protected'); never a plain-text fallback. The price: the file is tied to
-// this OS account, so after a Windows reinstall the face is taught again.
-// An older plain file is read once, sealed and written back in its place (the plain copy is gone);
-// where sealing is not possible it is still read (it is already on disk) but never rewritten plain.
-// The photo (<account>-<id>.jpg) stays a JPEG: the same photo is also in the picture memories.
-//
-// Face Lock (taala) se KOI taalluq nahi (23 Nov 2026): chehra webcam ki saadi
-// photo se seekha jata hai, na Face Lock ka scan, na us ka darj chehra. Sirf model ki
-// files (SFace, 128 numbers) wohi hain jo app ke saath aati hain.
-//
-// ── KYA HAI ─────────────────────────────────────────────────────────────────
-//
-//   { version: 1, people: [{ id, name, relation, templates: [[128]…], photo, createdAt, updatedAt }] }
-//
-// Dhaancha kai logon ka hai (Phase 2: family ke chehre); Phase 1 ka panel sirf
-// user ka apna chehra (`relation: 'self'`) sikhata hai.
-//
-// Milana: cosine (dono unit length). 0.5 ya zyada = wohi insaan; 0.3 se kam aur
-// chehra saaf = koi aur; beech mein = pakka nahi (chup). SFace ke banane walon ki
-// "sab se sahi" had 0.363 hai; "kaun hai" mein ghalat naam lena zyada bura hai, is
-// liye had upar.
-//
-// Numbers kabhi log nahi hote, kabhi renderer ko wapas nahi jate.
-
 'use strict';
+// Written from docs/cleanroom/stores.md (clean-room, 24 Dec 2026).
+//
+// Owner face recognition, local to this PC. Each taught photo gives 128 numbers; they are stored
+// in the Faces folder, away from the notes the AI can read, and sealed by the vault before they
+// touch the disk. If the system offers no protected storage the face is simply not kept: there
+// is no unencrypted fallback. Nothing here logs or returns the numbers; callers see names, counts
+// and match scores only.
 
-const fs = require('fs');
 const path = require('path');
-const { writeAtomic } = require('../file-memory/store');
-const { createFaceVault } = require('./face-vault');
+const fs = require('fs');
+const vaults = require('./face-vault');
+const notes = require('../file-memory/store');
 
-const VERSION = 1;
-const DIM = 128;
-const MAX_PEOPLE = 24;
-const MAX_TEMPLATES = 12;
 const SELF = 'self';
 const MATCH_THRESHOLD = 0.5;
-/** Is se kam = saaf doosra insaan. Sikhane ki photos bhi aapas mein kam se kam itni milen. */
 const UNKNOWN_BELOW = 0.3;
-/** Ek "dekhne" mein zyada se zyada itni tasveerein aur fi tasveer itne chehre. */
-const MAX_FRAMES = 4;
-const MAX_FACES_PER_FRAME = 4;
 
-/** Faces ka root — yaadash ke root (…\Memory) ka padosi, generation se azaad. */
-function facesRootFor(appDataDir) {
-  return path.join(appDataDir, 'Jarvis', 'Faces');
+const LIMIT = { vectors: 12, people: 24, frames: 4, facesPerFrame: 4, size: 128 };
+const ACCOUNT_ID = /^[A-Za-z0-9_-]{1,80}$/;
+const ALBUM_NOTE = /^photo-memory\/[a-z0-9][a-z0-9-]{0,120}\.md$/;
+const ABOUT = 'Jarvis face recognition on this PC: numbers from your face photo. Never uploaded. "Forget my face" in Memory → Photos deletes it.';
+
+const facesRootFor = (appDataDir) => path.join(appDataDir, 'Jarvis', 'Faces');
+
+// ---- small helpers ------------------------------------------------------------------------
+
+function cleanId(raw) {
+  return String(raw ?? '').replace(/[^0-9A-Za-z-]/g, '').slice(0, 40);
 }
 
-const cleanName = (value) => String(value ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60);
-const cleanId = (value) => String(value || '').replace(/[^a-z0-9-]/gi, '').slice(0, 40);
+function cleanName(raw) {
+  const spaced = String(raw ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ');
+  return spaced.split(/\s+/).filter(Boolean).join(' ').slice(0, 60);
+}
 
-/** 128 numbers → unit length. Kuch bhi ghalat ho to `null`. */
-function normalize(raw) {
-  if (!raw || typeof raw.length !== 'number' || raw.length !== DIM) return null;
-  const out = new Array(DIM);
-  let sum = 0;
-  for (let i = 0; i < DIM; i += 1) {
-    const v = Number(raw[i]);
-    if (!Number.isFinite(v)) return null;
-    out[i] = v;
-    sum += v * v;
-  }
-  const norm = Math.sqrt(sum);
-  if (!(norm > 1e-6)) return null;
-  for (let i = 0; i < DIM; i += 1) out[i] /= norm;
-  return out;
+const sixPlaces = (x) => Math.round(x * 1e6) / 1e6;
+const errorCode = (fault) => (fault && fault.code) || 'error';
+const asNumber = (x) => (Number.isFinite(Number(x)) ? Number(x) : 0);
+
+// Unit-length copy of a valid 128-number vector, else null.
+function normalise(vec) {
+  if (!Array.isArray(vec) || vec.length !== LIMIT.size) return null;
+  if (!vec.every((x) => typeof x === 'number' && Number.isFinite(x))) return null;
+  const length = Math.hypot(...vec);
+  return length > 1e-6 ? vec.map((x) => x / length) : null;
 }
 
 function cosine(a, b) {
-  let dot = 0;
-  for (let i = 0; i < DIM; i += 1) dot += a[i] * b[i];
-  return dot;
+  let total = 0;
+  for (let i = 0; i < LIMIT.size; i += 1) total += a[i] * b[i];
+  return total;
 }
 
-/** Sikhane ki photos ke numbers: 1–12, sab sahi shakal, aur sab ek hi insaan (pehli se milte). */
 function prepareTemplates(raw) {
-  if (!Array.isArray(raw) || raw.length < 1 || raw.length > MAX_TEMPLATES) return { ok: false, reason: 'bad_input' };
-  const list = raw.map(normalize);
-  if (list.some((v) => !v)) return { ok: false, reason: 'bad_input' };
-  for (let i = 1; i < list.length; i += 1) {
-    if (cosine(list[0], list[i]) < UNKNOWN_BELOW) return { ok: false, reason: 'incoherent' };
-  }
-  return { ok: true, templates: list.map((t) => t.map((v) => Math.round(v * 1e6) / 1e6)) };
+  const badInput = { ok: false, reason: 'bad_input' };
+  if (!Array.isArray(raw) || raw.length === 0 || raw.length > LIMIT.vectors) return badInput;
+  const units = raw.map(normalise);
+  if (units.includes(null)) return badInput;
+  const [first, ...rest] = units;
+  if (rest.some((u) => cosine(first, u) < UNKNOWN_BELOW)) return { ok: false, reason: 'incoherent' };
+  return { ok: true, templates: units.map((u) => u.map(sixPlaces)) };
 }
 
-function sanitizePerson(raw) {
-  if (!raw || typeof raw !== 'object') return null;
-  // Pehle (isi din ke dev build mein) Face Lock se copy hua chehra — ab us se koi taalluq nahi.
-  if (raw.source === 'face-lock') return null;
-  const templates = Array.isArray(raw.templates) ? raw.templates.map(normalize).filter(Boolean).slice(0, MAX_TEMPLATES) : [];
-  if (templates.length === 0) return null;
-  const id = cleanId(raw.id);
-  if (!id) return null;
+// A stored person made safe, or null when it should be dropped.
+function tidyPerson(entry) {
+  if (!entry || typeof entry !== 'object') return null;
+  if (entry.source === 'face-lock') return null; // an old copy written by Face Lock
+  const id = cleanId(entry.id);
+  const vectors = [];
+  for (const v of Array.isArray(entry.templates) ? entry.templates : []) {
+    const u = normalise(v);
+    if (u && vectors.length < LIMIT.vectors) vectors.push(u.map(sixPlaces));
+  }
+  if (!id || vectors.length === 0) return null;
+  const fallbackRelation = id === SELF ? 'self' : 'other';
   return {
+    updatedAt: asNumber(entry.updatedAt),
+    createdAt: asNumber(entry.createdAt),
+    memory: typeof entry.memory === 'string' && ALBUM_NOTE.test(entry.memory) ? entry.memory : '',
+    photo: entry.photo === true,
+    templates: vectors,
+    relation: cleanName(entry.relation) || fallbackRelation,
+    name: cleanName(entry.name),
     id,
-    name: cleanName(raw.name),
-    relation: cleanName(raw.relation) || (id === SELF ? SELF : 'other'),
-    templates,
-    photo: raw.photo === true,
-    // Album mein is chehre ki aakhri tasveer wali yaad (photo-memory/…md) — sirf raasta.
-    memory: /^photo-memory\/[a-z0-9][a-z0-9-]{0,120}\.md$/.test(String(raw.memory || '')) ? String(raw.memory) : '',
-    createdAt: Number(raw.createdAt) || 0,
-    updatedAt: Number(raw.updatedAt) || 0,
   };
 }
 
+// Best match for one face: { person, score }; first person wins a tie.
+function bestMatch(people, unit) {
+  let winner = null;
+  let high = -Infinity;
+  for (const person of people) {
+    const score = person.templates.reduce((m, t) => Math.max(m, cosine(unit, t)), -Infinity);
+    if (score > high) {
+      high = score;
+      winner = person;
+    }
+  }
+  return { person: winner, score: high };
+}
+
+// ---- the store ----------------------------------------------------------------------------
+
 class FaceStore {
-  /**
-   * @param {{ rootDir: string, ownerProvider: () => string, now?: () => number,
-   *   log?: (level: string, msg: string) => void,
-   *   vault?: { check: () => { ok: boolean, code?: string }, seal: (text: string) => Promise<string>,
-   *     open: (parsed: object) => Promise<string>, isSealed: (parsed: object) => boolean } }} opts
-   */
-  constructor({ rootDir, ownerProvider, now = () => Date.now(), log = () => {}, vault = createFaceVault() }) {
+  constructor(options = {}) {
+    const { vault = vaults.createFaceVault(), log, now = Date.now, ownerProvider, rootDir } = options;
     this.rootDir = rootDir;
     this.vault = vault;
-    this.ownerProvider = ownerProvider;
-    this.now = now;
-    this.log = log;
-    this._cache = null; // { file, mtimeMs, people }
-    this._loading = null; // { key, promise }: one decrypt at a time
+    this._now = now;
+    this._log = log instanceof Function ? log : function quiet() {};
+    this._ownerOf = ownerProvider instanceof Function ? ownerProvider : () => '';
+    this._cache = null; // what was last read or written: { file, mtimeMs, people }
+    this._pending = null; // a first read in flight: { file, mtimeMs, promise }
   }
 
-  _owner() {
+  _accountId() {
+    let raw;
     try {
-      const owner = String(this.ownerProvider() || '');
-      return /^[A-Za-z0-9_-]{1,80}$/.test(owner) ? owner : '';
+      raw = String(this._ownerOf() ?? '');
     } catch {
       return '';
     }
+    return ACCOUNT_ID.test(raw) ? raw : '';
   }
 
-  /** Is account ki file. Sign out = '' (koi chehra nahi). */
   filePath() {
-    const owner = this._owner();
-    return owner ? path.join(this.rootDir, `${owner}.json`) : '';
+    const who = this._accountId();
+    if (!who) return '';
+    return path.join(this.rootDir, `${who}.json`);
   }
 
-  /** Is shakhs ki photo ka raasta ('' = sign out / ghalat id). */
   photoPath(id = SELF) {
-    const owner = this._owner();
-    const safe = cleanId(id);
-    return owner && safe ? path.join(this.rootDir, `${owner}-${safe}.jpg`) : '';
+    const who = this._accountId();
+    const tag = cleanId(id);
+    if (!who || !tag) return '';
+    return path.join(this.rootDir, `${who}-${tag}.jpg`);
   }
 
-  /**
-   * Is account ke chehre. Band file sirf ek baar kholi jati hai (async safeStorage) aur yaad rehti
-   * hai jab tak file wohi hai (raasta + mtime); ek waqt mein ek hi kholna.
-   */
+  canSave() {
+    try {
+      return this.vault.check();
+    } catch {
+      return { ok: false, code: 'secure_storage_unavailable' };
+    }
+  }
+
+  // ---- disk --------------------------------------------------------------------------------
+
   async _read() {
     const file = this.filePath();
     if (!file) return [];
-    let stat;
-    try { stat = fs.statSync(file); } catch { this._cache = null; return []; }
-    if (this._cache && this._cache.file === file && this._cache.mtimeMs === stat.mtimeMs) return this._cache.people;
-    const key = `${file}|${stat.mtimeMs}`;
-    if (this._loading && this._loading.key === key) return this._loading.promise;
-    const promise = this._load(file, stat).finally(() => { if (this._loading && this._loading.key === key) this._loading = null; });
-    this._loading = { key, promise };
+    let version;
+    try {
+      version = fs.statSync(file).mtimeMs;
+    } catch {
+      this._cache = null;
+      return [];
+    }
+    const same = (held) => held && held.file === file && held.mtimeMs === version;
+    if (same(this._cache)) return this._cache.people;
+    if (same(this._pending)) return this._pending.promise;
+    const promise = this._decode(file, version).finally(() => {
+      if (this._pending && this._pending.promise === promise) this._pending = null;
+    });
+    this._pending = { promise, mtimeMs: version, file };
     return promise;
   }
 
-  async _load(file, stat) {
-    let people = [];
+  async _decode(file, version) {
+    let people;
     let plain = false;
     try {
-      let raw = JSON.parse(fs.readFileSync(file, 'utf8'));
-      if (this.vault.isSealed(raw)) raw = JSON.parse(await this.vault.open(raw));
-      else plain = true;
-      people = (Array.isArray(raw && raw.people) ? raw.people : []).map(sanitizePerson).filter(Boolean).slice(0, MAX_PEOPLE);
+      const outer = JSON.parse(fs.readFileSync(file, 'utf8'));
+      plain = !this.vault.isSealed(outer);
+      const doc = plain ? outer : JSON.parse(await this.vault.open(outer));
+      const rows = doc && Array.isArray(doc.people) ? doc.people : [];
+      people = rows.map(tidyPerson).filter(Boolean).slice(0, LIMIT.people);
     } catch {
-      // Toota hua (ya kisi aur account / PC ka) file = koi chehra nahi (dobara sikhaya ja sakta hai).
-      // Kuch log nahi — us mein numbers hain.
+      // Broken, or sealed by another user or PC. Say nothing: the file holds face numbers.
       people = [];
       plain = false;
     }
-    if (plain && people.length > 0 && this.canSave().ok) {
-      // Purani saadi file: band kar ke usi jagah likho (saadi copy khatam). Na ho sake to waisi hi
-      // rehti hai (pehle se disk par hai) — saadi kabhi dobara nahi likhi jati.
-      try {
-        await this._write(people);
-        this.log('info', '[Faces] the face file was encrypted');
-        return people;
-      } catch (err) {
-        this.log('warn', `[Faces] the face file could not be encrypted: ${err && err.code ? err.code : 'error'}`);
-      }
-    }
-    this._cache = { file, mtimeMs: stat.mtimeMs, people };
+    this._cache = { people, mtimeMs: version, file };
+    if (plain && people.length > 0 && this.canSave().ok) await this._sealInPlace(people);
     return people;
   }
 
-  /** Can a face be saved on this PC (encrypted)? `{ ok, code? }` */
-  canSave() {
-    try { return this.vault.check(); } catch { return { ok: false, code: 'secure_storage_unavailable' }; }
+  async _sealInPlace(people) {
+    try {
+      await this._write(people);
+      this._log('info', '[Faces] the face file was encrypted');
+    } catch (fault) {
+      this._log('warn', `[Faces] the face file could not be encrypted: ${errorCode(fault)}`);
+    }
   }
 
   async _write(people) {
     const file = this.filePath();
-    if (!file) return false;
+    if (!file) return;
     if (people.length === 0) {
-      try { fs.unlinkSync(file); } catch (err) { if (err && err.code !== 'ENOENT') throw err; }
+      // Nobody left: no file at all (a missing one is fine).
       this._cache = null;
-      return true;
+      return fs.rmSync(file, { force: true });
     }
-    const body = {
-      version: VERSION,
-      about: 'Jarvis face recognition on this PC: numbers from your face photo. Never uploaded. "Forget my face" in Memory → Photos deletes it.',
-      people,
-    };
-    // Sealed first: a refusal (no protected store) rejects before anything touches the disk.
-    const sealed = await this.vault.seal(JSON.stringify(body));
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    writeAtomic(file, `${sealed}\n`);
-    try { this._cache = { file, mtimeMs: fs.statSync(file).mtimeMs, people }; } catch { this._cache = null; }
-    return true;
+    // Seal first: a refusal stops here, before anything is written.
+    const envelope = await this.vault.seal(JSON.stringify({ version: 1, about: ABOUT, people }));
+    fs.mkdirSync(this.rootDir, { recursive: true });
+    notes.writeAtomic(file, `${envelope}\n`);
+    this._cache = { people, mtimeMs: fs.statSync(file).mtimeMs, file };
   }
 
-  _statusOf(people) {
-    const owner = this._owner();
-    if (!owner) return { ok: false, reason: 'signed_out', people: [], self: null };
-    const list = people.map((p) => ({
-      id: p.id, name: p.name, relation: p.relation, templates: p.templates.length,
+  _writeFailed(fault) {
+    const code = errorCode(fault);
+    this._log('error', `[Faces] save failed: ${code}`);
+    const locked = String(code).startsWith('secure_storage_');
+    return { ok: false, reason: locked ? 'not_protected' : 'save_failed' };
+  }
+
+  // ---- status ------------------------------------------------------------------------------
+
+  _summary(people) {
+    if (!this._accountId()) return { ok: false, reason: 'signed_out', people: [], self: null };
+    const rows = people.map((p) => ({
+      updatedAt: p.updatedAt,
+      createdAt: p.createdAt,
       photo: p.photo && fs.existsSync(this.photoPath(p.id)),
-      createdAt: p.createdAt, updatedAt: p.updatedAt,
+      templates: p.templates.length,
+      relation: p.relation,
+      name: p.name,
+      id: p.id,
     }));
-    return { ok: true, people: list, self: list.find((p) => p.id === SELF) || null };
+    const self = rows.find((r) => r.id === SELF) || null;
+    return { ok: true, people: rows, self };
   }
-
-  // ── Bahar ke liye (numbers kabhi nahi) ────────────────────────────────────
 
   async status() {
-    if (!this._owner()) return this._statusOf([]);
-    return this._statusOf(await this._read());
+    const people = await this._read();
+    return this._summary(people);
   }
 
-  /** Sync, for side-effect-free probes: what is already open in memory (no decrypt). */
+  // Synchronous, never decrypts: shows only what is already open for the current file.
   peekStatus() {
     const file = this.filePath();
-    const people = this._cache && this._cache.file === file ? this._cache.people : [];
-    return this._statusOf(people);
+    const held = file && this._cache && this._cache.file === file ? this._cache.people : [];
+    return this._summary(held);
   }
 
   async hasFaces() {
-    return (await this._read()).length > 0;
+    const people = await this._read();
+    return people.length > 0;
   }
 
-  /**
-   * Webcam ki photo se chehra sikhao. `templates` = us photo (ya ek hi lamhe ki chand
-   * photos) ke numbers; `photo` = JPEG jo panel mein dikhti hai. Phase 1: sirf `self`.
-   * @param {{ templates: number[][], name?: string, photo?: Buffer|null, id?: string, relation?: string }} input
-   */
-  async enroll({ templates, name, photo = null, id = SELF, relation = SELF } = {}) {
-    if (!this._owner()) return { ok: false, reason: 'signed_out' };
-    const prepared = prepareTemplates(templates);
-    if (!prepared.ok) return { ok: false, reason: prepared.reason };
-    // Same rule as Face Lock: no protected store, no saved face (and no photo written either).
+  // ---- changes -----------------------------------------------------------------------------
+
+  async enroll(input = {}) {
+    const { relation = SELF, id = SELF, photo = null, name, templates } = input || {};
+    if (!this._accountId()) return { ok: false, reason: 'signed_out' };
+    const checked = prepareTemplates(templates);
+    if (!checked.ok) return { ok: false, reason: checked.reason };
     if (!this.canSave().ok) return { ok: false, reason: 'not_protected' };
-    const safeId = cleanId(id) || SELF;
+
+    const key = cleanId(id) || SELF;
     const all = await this._read();
-    const people = all.filter((p) => p.id !== safeId);
-    if (people.length >= MAX_PEOPLE) return { ok: false, reason: 'full' };
-    const before = all.find((p) => p.id === safeId);
-    const now = this.now();
+    const rest = all.filter((p) => p.id !== key);
+    if (rest.length >= LIMIT.people) return { ok: false, reason: 'full' };
+    const before = all.find((p) => p.id === key) || null;
+    const hasPhoto = Buffer.isBuffer(photo) && photo.length > 0;
     try {
-      if (Buffer.isBuffer(photo) && photo.length > 0) {
+      if (hasPhoto) {
         fs.mkdirSync(this.rootDir, { recursive: true });
-        writeAtomic(this.photoPath(safeId), photo);
+        notes.writeAtomic(this.photoPath(key), photo);
       }
-      people.unshift({
-        id: safeId,
-        name: cleanName(name) || (before && before.name) || '',
-        relation: cleanName(relation) || SELF,
-        templates: prepared.templates,
-        photo: Buffer.isBuffer(photo) && photo.length > 0 ? true : Boolean(before && before.photo),
-        memory: before ? before.memory : '',
-        createdAt: now,
-        updatedAt: now,
-      });
-      await this._write(people);
-    } catch (err) {
-      this.log('error', `[Faces] save failed: ${err && err.code ? err.code : 'error'}`);
-      return { ok: false, reason: err && /^secure_storage_/.test(String(err.code || '')) ? 'not_protected' : 'save_failed' };
+      const stamp = this._now();
+      const kept = before || { name: '', photo: false, memory: '' };
+      const person = { id: key, createdAt: stamp, updatedAt: stamp, templates: checked.templates };
+      person.name = cleanName(name) || kept.name || '';
+      person.relation = cleanName(relation) || 'self';
+      person.photo = hasPhoto || kept.photo === true;
+      person.memory = kept.memory || '';
+      await this._write([person].concat(rest));
+    } catch (fault) {
+      return this._writeFailed(fault);
     }
     return { ok: true, status: await this.status() };
   }
 
-  /** Album mein is chehre ki aakhri tasveer wali yaad ('' = nahi). */
   async memoryOf(id = SELF) {
-    const person = (await this._read()).find((p) => p.id === id);
-    return person ? person.memory || '' : '';
+    const all = await this._read();
+    for (const p of all) if (p.id === id) return p.memory || '';
+    return '';
   }
 
   async setMemory(id, rel) {
-    const people = (await this._read()).map((p) => ({ ...p }));
-    const person = people.find((p) => p.id === id);
-    if (!person) return false;
-    person.memory = /^photo-memory\/[a-z0-9][a-z0-9-]{0,120}\.md$/.test(String(rel || '')) ? String(rel) : '';
-    try { await this._write(people); return true; } catch { return false; }
+    const all = await this._read();
+    if (!all.some((p) => p.id === id)) return false;
+    const memory = typeof rel === 'string' && ALBUM_NOTE.test(rel) ? rel : '';
+    const next = all.map((p) => (p.id !== id ? p : Object.assign({}, p, { memory })));
+    try {
+      await this._write(next);
+    } catch {
+      return false;
+    }
+    return true;
   }
 
   async rename(id, name) {
-    const people = (await this._read()).map((p) => ({ ...p }));
-    const person = people.find((p) => p.id === id);
-    if (!person) return { ok: false, reason: 'not_found' };
-    person.name = cleanName(name);
-    person.updatedAt = this.now();
-    try { await this._write(people); } catch (err) { return { ok: false, reason: err && /^secure_storage_/.test(String(err.code || '')) ? 'not_protected' : 'save_failed' }; }
+    const all = await this._read();
+    if (!all.some((p) => p.id === id)) return { ok: false, reason: 'not_found' };
+    const updatedAt = this._now();
+    const label = cleanName(name);
+    const next = all.map((p) => (p.id !== id ? p : Object.assign({}, p, { name: label, updatedAt })));
+    try {
+      await this._write(next);
+    } catch (fault) {
+      return this._writeFailed(fault);
+    }
     return { ok: true, status: await this.status() };
   }
 
-  /** "Forget my face": us shakhs ke numbers aur photo foran. `id` na ho = sab. */
   async forget(id) {
     try {
       const all = await this._read();
-      const gone = id ? all.filter((p) => p.id === id) : all;
-      const kept = id ? all.filter((p) => p.id !== id) : [];
-      await this._write(kept);
-      const ids = new Set([...gone.map((p) => p.id), ...(id ? [cleanId(id)] : [SELF])]);
-      for (const one of ids) {
-        const file = this.photoPath(one);
-        if (file) { try { fs.unlinkSync(file); } catch (err) { if (err && err.code !== 'ENOENT') throw err; } }
-      }
+      const everyone = id === undefined || id === null;
+      const leaving = everyone ? all : all.filter((p) => p.id === id);
+      await this._write(everyone ? [] : all.filter((p) => p.id !== id));
+      const files = new Set(leaving.map((p) => this.photoPath(p.id)));
+      files.add(this.photoPath(everyone ? SELF : id));
+      files.forEach((file) => {
+        if (file) fs.rmSync(file, { force: true });
+      });
       return { ok: true, status: await this.status() };
-    } catch (err) {
-      this.log('error', `[Faces] forget failed: ${err && err.code ? err.code : 'error'}`);
+    } catch (fault) {
+      this._log('error', `[Faces] forget failed: ${errorCode(fault)}`);
       return { ok: false, reason: 'save_failed' };
     }
   }
 
-  /**
-   * Camera par kaun hai? `frames` = har tasveer ke chehre: [[{ embedding, clear }]].
-   * `clear` = chehra saaf tha (qareeb, seedha, roshni theek) — "pehchana nahi" ka
-   * faisla sirf saaf chehre par hota hai.
-   *
-   * @returns {{ ok: boolean, enrolled: boolean, known: Array<{ id: string, name: string, relation: string, score: number }>,
-   *   unknown: number, unclear: number, faces: number }}
-   */
+  // ---- recognition -------------------------------------------------------------------------
+
   async identify(frames) {
     const people = await this._read();
-    const empty = { ok: true, enrolled: people.length > 0, known: [], unknown: 0, unclear: 0, faces: 0 };
-    if (!Array.isArray(frames) || people.length === 0) return empty;
-    const best = new Map(); // id → score
-    const perFrame = [];
-    for (const frame of frames.slice(0, MAX_FRAMES)) {
-      const faces = Array.isArray(frame) ? frame.slice(0, MAX_FACES_PER_FRAME) : [];
-      const row = { faces: 0, known: new Set(), unknown: 0, unclear: 0 };
-      for (const face of faces) {
-        const vec = normalize(face && face.embedding);
-        if (!vec) continue;
-        row.faces += 1;
-        let top = { id: '', score: -1 };
-        for (const person of people) {
-          let score = -1;
-          for (const t of person.templates) score = Math.max(score, cosine(vec, t));
-          if (score > top.score) top = { id: person.id, score };
-        }
-        if (top.score >= MATCH_THRESHOLD) {
-          row.known.add(top.id);
-          best.set(top.id, Math.max(best.get(top.id) || 0, top.score));
-        } else if (top.score < UNKNOWN_BELOW && face.clear === true) {
-          row.unknown += 1;
+    if (people.length === 0 || !Array.isArray(frames)) {
+      return { ok: true, enrolled: people.length > 0, known: [], unknown: 0, unclear: 0, faces: 0 };
+    }
+
+    const seen = new Map(); // person id → highest score over all frames
+    const perFrame = frames.slice(0, LIMIT.frames).map((frame) => {
+      const counts = { faces: 0, unknown: 0, unclear: 0 };
+      const list = Array.isArray(frame) ? frame.slice(0, LIMIT.facesPerFrame) : [];
+      for (const face of list) {
+        const unit = face ? normalise(face.embedding) : null;
+        if (!unit) continue;
+        counts.faces += 1;
+        const { person, score } = bestMatch(people, unit);
+        if (score >= MATCH_THRESHOLD) {
+          const kept = seen.has(person.id) ? seen.get(person.id) : -Infinity;
+          seen.set(person.id, Math.max(kept, score));
+        } else if (face.clear === true && score < UNKNOWN_BELOW) {
+          counts.unknown += 1;
         } else {
-          row.unclear += 1;
+          counts.unclear += 1;
         }
       }
-      perFrame.push(row);
+      return counts;
+    });
+
+    // A known person looking away in one frame must not count as a stranger there.
+    const totals = { faces: 0, unknown: 0, unclear: 0 };
+    for (const c of perFrame) {
+      const spare = Math.max(0, c.faces - seen.size);
+      const strangers = Math.min(c.unknown, spare);
+      const fuzzy = Math.min(c.unclear, Math.max(0, spare - strangers));
+      totals.faces = Math.max(totals.faces, c.faces);
+      totals.unknown = Math.max(totals.unknown, strangers);
+      totals.unclear = Math.max(totals.unclear, fuzzy);
     }
-    const knownTotal = best.size;
-    // Ek hi insaan ek tasveer mein pehchana gaya aur doosri mein sar ghuma hua tha:
-    // us ko "ajnabi" na gino. Fi tasveer: chehre − (kul pehchane gaye), un mein se ajnabi.
-    let unknown = 0;
-    let unclear = 0;
-    let faces = 0;
-    for (const row of perFrame) {
-      faces = Math.max(faces, row.faces);
-      const room = Math.max(0, row.faces - knownTotal);
-      unknown = Math.max(unknown, Math.min(row.unknown, room));
-      unclear = Math.max(unclear, Math.min(row.unclear, Math.max(0, room - Math.min(row.unknown, room))));
-    }
-    const known = [...best.entries()]
-      .map(([id, score]) => {
-        const person = people.find((p) => p.id === id);
-        return { id, name: person ? person.name : '', relation: person ? person.relation : '', score: Math.round(score * 1000) / 1000 };
-      })
-      .sort((a, b) => (a.relation === SELF ? -1 : b.relation === SELF ? 1 : b.score - a.score));
-    return { ok: true, enrolled: true, known, unknown, unclear, faces };
+
+    const isSelf = (r) => (r.relation === 'self' ? 1 : 0);
+    const known = people
+      .filter((p) => seen.has(p.id))
+      .map(({ relation, name, id }) => ({ relation, name, id, score: Number(seen.get(id).toFixed(3)) }))
+      .sort((a, b) => isSelf(b) - isSelf(a) || b.score - a.score);
+    return { ok: true, enrolled: true, known, unknown: totals.unknown, unclear: totals.unclear, faces: totals.faces };
   }
 }
 
-module.exports = { FaceStore, facesRootFor, prepareTemplates, SELF, MATCH_THRESHOLD, UNKNOWN_BELOW };
+module.exports = {
+  UNKNOWN_BELOW,
+  MATCH_THRESHOLD,
+  SELF,
+  prepareTemplates,
+  facesRootFor,
+  FaceStore,
+};

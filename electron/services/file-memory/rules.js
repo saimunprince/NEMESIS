@@ -1,20 +1,13 @@
-// Yaadash ki hidayat jo dimagh ko milti hai. Apna koi matn nahi: sirf official.js
-// ke tukre jor kar.
-//
-//   New (Claude Agent SDK)  → buildAgentRules: "# Memory" (Write tool, asal folder)
-//                              + SDK docs ka system-reminder wala jumla. MEMORY.md
-//                              SDK KHUD pehle user message mein laata hai.
-
 'use strict';
+// Written from docs/cleanroom/stores.md (clean-room, 24 Dec 2026).
+//
+// The memory part of the brain's system prompt: the "# Memory" section followed by the note
+// about system reminders.
 
-const official = require('./official');
+const { memorySection, SYSTEM_REMINDER_NOTE } = require('./official');
 
-/**
- * New voice ke system prompt ka memory hissa (SDK custom prompt par ye hissa khud nahi bhejta).
- * @param {{ dir: string }} input  account ka asal folder
- */
-function buildAgentRules({ dir }) {
-  return `${official.memorySection({ dir })}\n\n${official.SYSTEM_REMINDER_NOTE}`;
+function buildAgentRules({ dir } = {}) {
+  return [memorySection({ dir }), SYSTEM_REMINDER_NOTE].join('\n\n');
 }
 
 module.exports = { buildAgentRules };
