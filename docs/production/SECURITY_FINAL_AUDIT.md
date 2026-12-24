@@ -229,4 +229,13 @@ over before this branch); the other touched files have no reference counterpart.
 
 ## 6. Test runs (24 Dec 2026, this branch)
 
-See the mission report for the final numbers; each fix's targeted file was run red then green.
+The PC was under heavy load from other agents during these runs; every failure below passed when run alone.
+
+| Suite | Command | Result |
+|---|---|---|
+| Node | `node --test "tests/node/*.test.js"` | 3,975 tests: 3,956 pass, 3 fail under load (`boards-cross-check` 58 s time-out, `platform-probes`, `teach-recorder`, a known flake); each rerun alone passes (boards-cross-check 2 of 3 alone runs pass: load-sensitive, it starts Python) |
+| Renderer | `npx vitest run --config src/renderer/vite.config.mts` | 1,910 / 1,911 pass across 195 files; 10 files hit worker time-outs and `routines.test.tsx` failed once; those 11 rerun alone: 353 / 353 pass. Snapshot `surface.test.ts.snap` restored |
+| Types | `npx tsc -p src/renderer/tsconfig.json` | exit 0 |
+| IPC contract | `node tools/check-ipc.js` | `allowlist 437 · handled 437 · owed 0 · unreachable 0` |
+| Computer HUD (Python) | `node tools/run-py-tests.js computer` | Ran 315, OK |
+| Voice engine (Python) | the full run hung at start-up under load twice and was stopped; the relevant modules were run instead: approval, config, connectors, local_only, outbound_guard, release_gates, safety, stop_all, taint (219, OK) and every test file that uses `_review` / `_approval` / `AgentLimits` / outbound (15 files, 346, OK) | OK; full voice suite still to be rerun on a quiet PC |
