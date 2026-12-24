@@ -1,60 +1,83 @@
 'use strict';
-// macOS adapter for the focused window (windows.active()): System Events through
-// `osascript`. Window titles need the Accessibility permission; without it every call fails and the
-// caller gives up (awareness-manager.js).
+// Written from docs/cleanroom/extras.md (clean-room, 24 Dec 2026).
 //
-// Written for macOS and never run on a Mac (docs/MACOS_SUPPORT.md). Moved here from
-// electron/services/platform-utils.js, which is retired as an OS detector.
+// macOS: which app is in front, and its front window's title, position and size.
+// The title is only readable with the Accessibility permission; without it osascript fails, the
+// promise rejects, and awareness-manager.js counts a miss (and stops asking after a few).
+// Required lazily and only on macOS; nothing runs at load time. Not yet run on a real Mac
+// (docs/MACOS_SUPPORT.md).
 
 const { exec } = require('child_process');
 
-// Promisified exec helper
-function execPromise(command, options = {}) {
-    return new Promise((resolve, reject) => {
-        exec(command, { timeout: 15000, ...options }, (error, stdout, stderr) => {
-            if (error) reject(error);
-            else resolve(stdout.toString().trim());
-        });
-    });
+const FIELD_SEP = '||';
+const RUN_LIMIT_MS = 10000;
+
+// The reply is one line: app name, title, pid, left, top, width, height, joined by FIELD_SEP.
+// Built as a list whose slots start as "" / 0 and are filled in where System Events can read them.
+const FRONT_APP_SCRIPT = [
+  'tell application "System Events"',
+  '  set proc to item 1 of (application processes where frontmost is true)',
+  '  set reply to {name of proc, "", unix id of proc, 0, 0, 0, 0}',
+  '  if (count of windows of proc) > 0 then',
+  '    set w to window 1 of proc',
+  '    try',
+  '      set item 2 of reply to (name of w as text)',
+  '    end try',
+  '    try',
+  '      set corner to position of w',
+  '      set item 4 of reply to item 1 of corner',
+  '      set item 5 of reply to item 2 of corner',
+  '    end try',
+  '    try',
+  '      set extent to size of w',
+  '      set item 6 of reply to item 1 of extent',
+  '      set item 7 of reply to item 2 of extent',
+  '    end try',
+  '  end if',
+  'end tell',
+  'set saved to AppleScript\'s text item delimiters',
+  `set AppleScript's text item delimiters to "${FIELD_SEP}"`,
+  'set joined to reply as text',
+  'set AppleScript\'s text item delimiters to saved',
+  'return joined',
+].join('\n');
+
+/** Wrap text as one single-quoted shell word (a quote inside becomes '\''). */
+function shellQuote(text) {
+  return `'${String(text).split("'").join("'\\''")}'`;
 }
 
-// ════════════════════════════════════════════════════════
-//  macOS: Active Window  (via AppleScript / osascript)
-//  NOTE: window titles require Accessibility permission.
-// ════════════════════════════════════════════════════════
-async function macGetActiveWindow() {
-    const script = `
-tell application "System Events"
-  set frontApp to first application process whose frontmost is true
-  set appName to name of frontApp
-  set winTitle to ""
-  try
-    set winTitle to name of front window of frontApp
-  end try
-  set appPid to unix id of frontApp
-  set posList to {0, 0}
-  set sizeList to {0, 0}
-  try
-    set posList to position of front window of frontApp
-    set sizeList to size of front window of frontApp
-  end try
-  return appName & "||" & winTitle & "||" & appPid & "||" & (item 1 of posList) & "||" & (item 2 of posList) & "||" & (item 1 of sizeList) & "||" & (item 2 of sizeList)
-end tell`;
+function toInt(text) {
+  const n = parseInt(String(text == null ? '' : text).trim(), 10);
+  return Number.isFinite(n) ? n : 0;
+}
 
-    const output = await execPromise(
-        `osascript -e '${script.replace(/'/g, "'\\''")}'`,
-        { timeout: 10000 }
-    );
-    const [appName, winTitle, pid, x, y, width, height] = output.split('||');
-    return {
-        title: winTitle || appName,
-        processName: appName,
-        pid: parseInt(pid, 10) || 0,
-        x: parseInt(x, 10) || 0,
-        y: parseInt(y, 10) || 0,
-        width: parseInt(width, 10) || 0,
-        height: parseInt(height, 10) || 0,
-    };
+function readFields(stdout) {
+  const parts = String(stdout || '').trim().split(FIELD_SEP);
+  const processName = parts[0] || '';
+  const rawTitle = parts[1] || '';
+  return {
+    title: rawTitle || processName,
+    processName,
+    pid: toInt(parts[2]),
+    x: toInt(parts[3]),
+    y: toInt(parts[4]),
+    width: toInt(parts[5]),
+    height: toInt(parts[6]),
+  };
+}
+
+function macGetActiveWindow() {
+  const command = `osascript -e ${shellQuote(FRONT_APP_SCRIPT)}`;
+  return new Promise((resolve, reject) => {
+    exec(command, { timeout: RUN_LIMIT_MS }, (err, stdout) => {
+      if (err) {
+        reject(err);
+        return;
+      }
+      resolve(readFields(stdout));
+    });
+  });
 }
 
 module.exports = { macGetActiveWindow };

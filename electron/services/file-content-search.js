@@ -1,50 +1,79 @@
 'use strict';
-/**
- * The folder walk of the document index (doc-index.js). The text search that used to live here
- * (`search-files-content`, E-14) was removed with its channel on 14 Dec 2026.
- *
- * Hard caps on depth and files listed. Symlinks and junctions are not followed. Every file is
- * checked against the read policy, so secret files (.env, keys) are skipped even when they sit
- * in an indexed folder.
- */
+// Written from docs/cleanroom/extras.md (clean-room, 24 Dec 2026).
+//
+// Folder walk for the document index (doc-index.js): finds candidate files by extension and returns
+// their path, size and modified time. It never opens a file. The name is historical: the text search
+// that once lived here is gone (14 Dec 2026), only the walk is left.
+//
+// Safety: links and junctions are never entered (one pointing at a drive root must not widen the
+// index), and every file returned has passed the caller's read policy, which keeps secrets out.
+
 const fs = require('fs');
 const path = require('path');
 
-const LIMITS = {
-  maxDepth: 5,
-  maxFilesScanned: 5000,
-};
+const LIMITS = { maxDepth: 5, maxFilesScanned: 5000 };
 
-/**
- * The walk (no dot folders, node_modules, __pycache__, symlinks or
- * junctions; every file through the read policy), listing files without reading them. Used by
- * the document index (doc-index.js).
- * @param {{ basePath: string, exts: string[], isReadable?: (p: string) => boolean, maxDepth?: number, maxFiles?: number, shouldStop?: () => boolean }} args
- * @returns {{ files: Array<{ path: string, size: number, mtimeMs: number }>, truncated: boolean }}
- */
-function listFiles({ basePath, exts, isReadable = () => true, maxDepth = LIMITS.maxDepth, maxFiles = LIMITS.maxFilesScanned, shouldStop = () => false }) {
-  const wanted = new Set((exts || []).map((e) => String(e).toLowerCase()));
+const SKIP_PREFIXES = ['.', 'node_modules', '__pycache__'];
+
+function skippedName(name) {
+  return SKIP_PREFIXES.some((prefix) => name.startsWith(prefix));
+}
+
+function readFolder(dir) {
+  try {
+    return fs.readdirSync(dir, { withFileTypes: true });
+  } catch {
+    return null;
+  }
+}
+
+function fileFacts(fullPath) {
+  try {
+    const st = fs.lstatSync(fullPath);
+    return st.isFile() ? { size: st.size, mtimeMs: st.mtimeMs } : null;
+  } catch {
+    return null;
+  }
+}
+
+function listFiles({
+  basePath,
+  exts,
+  isReadable = () => true,
+  maxDepth = LIMITS.maxDepth,
+  maxFiles = LIMITS.maxFilesScanned,
+  shouldStop = () => false,
+}) {
+  const wanted = new Set((Array.isArray(exts) ? exts : []).map((e) => String(e).toLowerCase()));
   const files = [];
   let truncated = false;
-  function walk(dir, depth) {
-    if (depth > maxDepth || truncated) return;
-    let entries;
-    try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+  if (wanted.size === 0 || !basePath) return { files, truncated };
+
+  // Depth-first with an explicit stack: [folder, depth].
+  const pending = [[basePath, 0]];
+  while (pending.length && !truncated) {
+    const [dir, depth] = pending.pop();
+    const entries = readFolder(dir);
+    if (!entries) continue;
     for (const entry of entries) {
-      if (files.length >= maxFiles || shouldStop()) { truncated = true; return; }
-      if (entry.name.startsWith('.') || entry.name === 'node_modules' || entry.name === '__pycache__') continue;
-      if (entry.isSymbolicLink()) continue;
-      const full = path.join(dir, entry.name);
-      if (entry.isDirectory()) { walk(full, depth + 1); continue; }
-      if (!entry.isFile() || !wanted.has(path.extname(entry.name).toLowerCase())) continue;
+      if (files.length >= maxFiles || shouldStop()) {
+        truncated = true;
+        break;
+      }
+      const name = entry.name;
+      if (skippedName(name) || entry.isSymbolicLink()) continue;
+      const full = path.join(dir, name);
+      if (entry.isDirectory()) {
+        if (depth + 1 <= maxDepth) pending.push([full, depth + 1]);
+        continue;
+      }
+      if (!entry.isFile()) continue;
+      if (!wanted.has(path.extname(name).toLowerCase())) continue;
       if (!isReadable(full)) continue;
-      try {
-        const st = fs.lstatSync(full);
-        if (st.isFile()) files.push({ path: full, size: st.size, mtimeMs: st.mtimeMs });
-      } catch { /* raced away */ }
+      const facts = fileFacts(full);
+      if (facts) files.push({ path: full, size: facts.size, mtimeMs: facts.mtimeMs });
     }
   }
-  walk(basePath, 0);
   return { files, truncated };
 }
 
