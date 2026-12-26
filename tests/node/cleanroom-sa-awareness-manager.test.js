@@ -291,3 +291,36 @@ test('switched off: a diary older than 18 h is deleted, a newer one kept', async
   for (let i = 0; i < 20 && fs.existsSync(diary); i += 1) await wait();
   assert.equal(fs.existsSync(diary), false);
 });
+
+// Production readiness 5A (26 Dec 2026): the look sign may hold the picture back for a moment
+// (sign.beforeCapture). A private window or this app coming to the front, or the PC locking, during
+// that wait used to be missed: the check after the picture looked only at "switched off" and Face Lock.
+test('checked again after the picture: a private window, this app or a locked PC that came up meanwhile means no picture', async (t) => {
+  const { mgr } = fresh(t);
+  const log = console.log; console.log = () => {};
+  const realSources = electronStub.desktopCapturer.getSources;
+  const thumb = { isEmpty: () => false, toJPEG: () => Buffer.from('jpeg') };
+  electronStub.desktopCapturer.getSources = async () => [{ display_id: '1', thumbnail: thumb }];
+  try {
+    mgr.start();
+    const child = spawned[0].child;
+    const flashes = [];
+    const signThat = (change) => ({ beforeCapture: async () => change(), flash: (ids) => flashes.push(ids) });
+    line(child, { app: 'Code', title: 'x', mic: '', display: false });
+    const ok = await mgr._capturerPicture(signThat(() => {}));
+    assert.equal(ok.ok, true, 'nothing changed: the picture is returned');
+    line(child, { app: 'Code', title: 'x', mic: '', display: false });
+    assert.deepEqual(await mgr._capturerPicture(signThat(() => line(child, { app: 'chrome', title: 'New Incognito tab', mic: '', display: false }))), { ok: false, error: 'private_window' });
+    line(child, { app: 'Code', title: 'y', mic: '', display: false });
+    assert.deepEqual(await mgr._capturerPicture(signThat(() => { focusedOwn = true; line(child, { app: 'electron', title: 'z', mic: '', display: false }); })), { ok: false, error: 'jarvis_window' });
+    focusedOwn = false;
+    line(child, { app: 'Code', title: 'w', mic: '', display: false });
+    assert.deepEqual(await mgr._capturerPicture(signThat(() => power.emit('lock-screen'))), { ok: false, error: 'locked' });
+    power.emit('unlock-screen');
+    assert.equal(flashes.length, 1, 'the sign flashes only for the picture that was returned');
+    mgr.stop();
+  } finally {
+    electronStub.desktopCapturer.getSources = realSources;
+    console.log = log;
+  }
+});
