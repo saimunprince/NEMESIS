@@ -47,6 +47,7 @@ import { getSelfState } from '../services/selfAwareness';
 import { ApprovalBanner } from '../features/approval/ApprovalBanner';
 import { useBrowserOverlay } from '../services/browser/overlay';
 import { SafeModeBanner } from '../features/status/SafeModeBanner';
+import { UploadConsent } from '../features/signin/UploadConsent';
 import { MemoryRecoveryBanner } from '../features/memory/MemoryRecoveryBanner';
 import { ClipboardOffer } from '../features/clipboard/ClipboardOffer';
 import { LockScreen } from '../features/facelock/LockScreen';
@@ -640,6 +641,7 @@ function Shell({ account }: { account: GateAccount }) {
       {diagOpen && <VoiceDiagnostics read={jarvis.diagnostics} onClose={closeDiag} />}
       <ApprovalBanner ipc={ipc} onCount={setApprovals} />
       <SafeModeBanner ipc={ipc} onOpenStatus={() => openPage('status')} />
+      <UploadConsent ipc={ipc} />
       <MemoryRecoveryBanner ipc={ipc} />
       <ClipboardOffer ipc={ipc} />
     </div>

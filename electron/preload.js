@@ -265,6 +265,8 @@ const CALLABLE = new Set([
   'access-check',
   'routines:list',
   'cloud-account:google',
+  'cloud-account:upload-ask',
+  'cloud-account:upload-answer',
   'geo:forget',
   'home:forget',
   'identity:profile-delete',

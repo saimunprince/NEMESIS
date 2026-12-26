@@ -1369,6 +1369,9 @@ function registerMainHandlers() {
     return afterAccountChange(result);
   });
 
+  // Owner rule, approval before data upload: local notes and to-dos go up only after the user's Yes (a real click), once per account.
+  require('./main/ipc/upload-consent-handlers').registerUploadConsent({ ipcMain, getAccount: () => services.account, getLocalData: () => services.localData, gesture: approvalGesture, isLocked: () => Boolean(services.faceLock?.isLocked?.()), log: console });
+
   // "Share anonymous usage statistics" (services/usage-sharing.js): off unless the user turns it on.
   registerUsageSharingHandlers({ handle, sharing: { status: () => services.usageSharing?.status() || { ok: true, on: false, chosen: false }, set: (on) => { if (!services.usageSharing) throw new Error('not ready'); return services.usageSharing.set(on); } }, isLocked: () => Boolean(services.faceLock?.isLocked?.()) });
   // REL-PRIVACY: the bundled privacy policy / terms / EULA, and "Delete all my data" (main/ipc/privacy-handlers.js).

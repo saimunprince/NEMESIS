@@ -256,6 +256,7 @@ test('uploadLocal: once per account per PC, across sign-out and sign-in again', 
   const tables = { notes: [{ id: 'n1', text: 'hello' }], tasks: [] };
   const posts = () => calls.filter((c) => c.url.includes('/rest/v1/')).length;
   await account.signIn({ email: 'new@x.com', password: 'secret1' });
+  assert.deepEqual(account.setUploadConsent(true), { ok: true, answer: 'yes' });
   assert.deepEqual(await account.uploadLocal(tables), { ok: true, sent: { notes: 1 } });
   assert.equal(posts(), 1);
   await account.signOut();
@@ -277,4 +278,43 @@ test('signInWithGoogle: the "is Google on" check has a time limit', async (t) =>
   const res = await account.signInWithGoogle({ openBrowser: () => {} });
   assert.equal(res.ok, false);
   assert.ok(signal instanceof AbortSignal);
+});
+
+// Owner rule (approval before data upload): local notes and to-dos go up only after the user said yes,
+// once per account; no answer means no upload; the answer is remembered per account.
+test('uploadLocal: nothing goes up until the user said yes for this account; a no is remembered', async (t) => {
+  let who = 'u1';
+  const calls = fakeFetch(t, (call) => (call.url.includes('/auth/v1/token')
+    ? { data: { access_token: jwt({ sub: who, email: `${who}@x.com`, exp: now() + 1000 }), refresh_token: `r-${who}`, user: { id: who, email: `${who}@x.com` } } }
+    : { status: 201 }));
+  const { account, keyStore, sessionFile } = setup(t);
+  const tables = { notes: [{ id: 'n1', text: 'hello' }], tasks: [{ id: 't1', title: 'milk' }] };
+  const posts = () => calls.filter((c) => c.url.includes('/rest/v1/')).length;
+
+  assert.equal(account.uploadConsent(), null, 'signed out: nothing to ask');
+  await account.signIn({ email: 'u1@x.com', password: 'secret1' });
+  assert.deepEqual(account.uploadConsent(), { answer: null, uploaded: false });
+  assert.deepEqual(await account.uploadLocal(tables), { ok: true, skipped: true, consent: 'none' });
+  assert.equal(posts(), 0, 'no answer: no upload');
+
+  assert.deepEqual(account.setUploadConsent(false), { ok: true, answer: 'no' });
+  assert.deepEqual(await account.uploadLocal(tables), { ok: true, skipped: true, consent: 'no' });
+  assert.equal(posts(), 0);
+  // Remembered across sign-out, sign-in and a new run.
+  await account.signOut();
+  await account.signIn({ email: 'u1@x.com', password: 'secret1' });
+  const again = createCloudAccount({ configFile: path.join(path.dirname(path.dirname(sessionFile)), 'cloud.json'), sessionFile, keyStore, log: quietLog });
+  assert.deepEqual(again.uploadConsent(), { answer: 'no', uploaded: false });
+
+  // Another account on this PC is asked on its own.
+  await account.signOut();
+  who = 'u2';
+  await account.signIn({ email: 'u2@x.com', password: 'secret1' });
+  assert.deepEqual(account.uploadConsent(), { answer: null, uploaded: false });
+  account.setUploadConsent(true);
+  assert.deepEqual(await account.uploadLocal(tables), { ok: true, sent: { notes: 1, tasks: 1 } });
+  assert.deepEqual(account.uploadConsent(), { answer: 'yes', uploaded: true });
+  assert.equal(JSON.stringify(keyStore.files.get(path.join(path.dirname(sessionFile), 'account-upload-consent.json'))).includes('hello'), false);
+  await account.signOut();
+  assert.deepEqual(account.setUploadConsent(true), { ok: false, code: 'signed_out' });
 });

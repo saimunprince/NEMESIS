@@ -65,6 +65,20 @@ function createCloudAccount({ configFile, sessionFile, keyStore, log = console }
     } catch { return []; }
   };
 
+  // Owner rule, approval before data upload: the user's answer to "copy this PC's notes and to-dos
+  // to the account?", per account ('yes' / 'no'). No answer means nothing goes up.
+  const consentFile = path.join(path.dirname(sessionFile), 'account-upload-consent.json');
+  const consents = () => {
+    try {
+      const saved = keyStore.readObject(consentFile)?.answers;
+      return saved && typeof saved === 'object' && !Array.isArray(saved) ? saved : {};
+    } catch { return {}; }
+  };
+  const consentOf = (userId) => {
+    const a = Object.prototype.hasOwnProperty.call(consents(), userId) ? consents()[userId] : null;
+    return a === 'yes' || a === 'no' ? a : null;
+  };
+
   const save = () => {
     try {
       if (session) { fs.mkdirSync(path.dirname(sessionFile), { recursive: true }); keyStore.writeObject(sessionFile, session); }
@@ -248,13 +262,36 @@ function createCloudAccount({ configFile, sessionFile, keyStore, log = console }
       return { ok: true, ...view() };
     },
 
+    /** For the page's one question: this account's answer, and whether the rows already went up. Null when signed out. */
+    uploadConsent() {
+      if (!session || !session.userId) return null;
+      return { answer: consentOf(session.userId), uploaded: (session.uploaded || []).includes(session.userId) || uploadedTo().includes(session.userId) };
+    },
+
+    /** The user answered the question (main checks the answer came from a real click first). */
+    setUploadConsent(yes) {
+      if (!session || !session.userId) return { ok: false, code: 'signed_out' };
+      const answer = yes === true ? 'yes' : 'no';
+      try {
+        fs.mkdirSync(path.dirname(consentFile), { recursive: true });
+        keyStore.writeObject(consentFile, { answers: { ...consents(), [session.userId]: answer } });
+      } catch (err) {
+        log.warn('[Account] could not save the upload answer:', err?.code || err?.message || err);
+        return { ok: false, code: 'write_failed' };
+      }
+      return { ok: true, answer };
+    },
+
     /**
      * First sign-in on this PC: the notes and to-dos made before there was an account go up to it.
-     * Rows the account already has (same id) are left alone. Done once per account per PC.
+     * Rows the account already has (same id) are left alone. Done once per account per PC, and only after the user said yes (setUploadConsent).
      */
     async uploadLocal(tables) {
       if (!config || !session) return { ok: false };
       if ((session.uploaded || []).includes(session.userId) || uploadedTo().includes(session.userId)) return { ok: true, skipped: true };
+      // Nothing leaves this PC until the user said yes for this account.
+      const consent = consentOf(session.userId);
+      if (consent !== 'yes') return { ok: true, skipped: true, consent: consent || 'none' };
       const token = await this.token();
       if (!token) return { ok: false };
       const sent = {};

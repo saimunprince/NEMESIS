@@ -1588,6 +1588,8 @@ export interface InvokeMap extends GeoInvokeMap {
   'auth-get-profile': [undefined, { email?: string; name?: string; avatar?: string | null; avatarUrl?: string | null } | Failure];
   'cloud-account:sign-out': [undefined, Loose & Partial<AccountState>];
   'cloud-account:google': [undefined, Loose & Partial<AccountState>];
+  'cloud-account:upload-ask': [undefined, { ok: true; ask: false } | { ok: true; ask: true; id: string; notes: number; tasks: number } | { ok: false; code?: string }];
+  'cloud-account:upload-answer': [{ id: string; yes: boolean }, { ok: true; answer: 'yes'; sent: Record<string, number> } | { ok: true; answer: 'no' } | { ok: false; code?: string; answer?: 'yes' }];
 
   // The floating window (features/presence)
   'presence:get-state': [undefined, import('../features/presence/protocol').PresenceState | Failure];
