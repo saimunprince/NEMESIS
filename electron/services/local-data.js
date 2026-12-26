@@ -146,8 +146,21 @@ function createLocalData({ userDataDir, log = console }) {
     let out = rows.slice();
     const order = query.get('order');
     if (order) {
-      const keys = order.split(',').map((part) => { const [col, ...mods] = part.split('.'); return { col, desc: mods.includes('desc') }; });
-      out.sort((a, b) => { for (const k of keys) { const c = cmp(a[k.col], b[k.col]); if (c) return k.desc ? -c : c; } return 0; });
+      // PostgREST: nulls last when ascending, first when descending, unless nullsfirst / nullslast says otherwise.
+      const keys = order.split(',').map((part) => {
+        const [col, ...mods] = part.split('.');
+        const desc = mods.includes('desc');
+        return { col, desc, nullsFirst: mods.includes('nullsfirst') ? true : mods.includes('nullslast') ? false : desc };
+      });
+      out.sort((a, b) => {
+        for (const k of keys) {
+          const an = a[k.col] == null, bn = b[k.col] == null;
+          if (an || bn) { if (an && bn) continue; return (an ? -1 : 1) * (k.nullsFirst ? 1 : -1); }
+          const c = cmp(a[k.col], b[k.col]);
+          if (c) return k.desc ? -c : c;
+        }
+        return 0;
+      });
     }
     const offset = Number(query.get('offset')) || 0;
     const limit = query.has('limit') ? Number(query.get('limit')) : null;

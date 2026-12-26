@@ -91,3 +91,21 @@ test('a missing file is a first run; an unreadable one is set aside, not overwri
   createLocalData({ userDataDir: dir, log: quiet });
   assert.deepEqual(fs.readdirSync(dir), ['local-data.json']);
 });
+
+test('order: nullsfirst / nullslast are honoured like PostgREST (the Done list puts undated rows last)', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ld-'));
+  const store = createLocalData({ userDataDir: dir, log: { warn() {} } });
+  const base = await store.start();
+  const { anonKey } = store.config();
+  const h = { apikey: anonKey, 'content-type': 'application/json', prefer: 'return=representation' };
+  try {
+    await fetch(`${base}/rest/v1/tasks`, { method: 'POST', headers: h, body: JSON.stringify([
+      { title: 'a', completed_at: '2026-12-01T10:00:00Z' }, { title: 'none', completed_at: null }, { title: 'b', completed_at: '2026-12-02T10:00:00Z' },
+    ]) });
+    const titles = async (order) => (await (await fetch(`${base}/rest/v1/tasks?order=${order}`, { headers: h })).json()).map((r) => r.title);
+    assert.deepEqual(await titles('completed_at.desc.nullslast'), ['b', 'a', 'none']);
+    assert.deepEqual(await titles('completed_at.desc'), ['none', 'b', 'a'], 'PostgREST default: desc puts nulls first');
+    assert.deepEqual(await titles('completed_at.asc'), ['a', 'b', 'none']);
+    assert.deepEqual(await titles('completed_at.asc.nullsfirst'), ['none', 'a', 'b']);
+  } finally { store.stop(); }
+});
