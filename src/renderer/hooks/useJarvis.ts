@@ -61,6 +61,8 @@ export interface Jarvis {
   hangup: () => void;
   newChat: () => void;
   openChat: (id: string) => void;
+  /** A chat deleted from the file (Earlier): out of this session's list too; the open one gives way to a new chat. */
+  forgetChat: (id: string) => void;
   dismissProblem: () => void;
   setSpeakReplies: (on: boolean) => void;
   /** Settings changed how Jarvis listens (push-to-talk or open mic). */
@@ -332,6 +334,26 @@ export function useJarvis(): Jarvis {
     [activeChatId, chats, switchTo],
   );
 
+  const forgetChat = useCallback(
+    (id: string) => {
+      savedSig.current.delete(id);
+      if (id === activeChatRef.current) {
+        // Not saved on the way out (switchTo would write it back): a new, empty chat takes its place.
+        pendingSave.current = null;
+        void session.hangup();
+        const fresh = newChatId();
+        activeChatRef.current = fresh;
+        setActiveChatId(fresh);
+        dispatch({ type: 'load', messages: [] });
+      } else if (pendingSave.current?.id === id) pendingSave.current = null;
+      const next = chatsRef.current.filter((c) => c.id !== id);
+      chatsRef.current = next;
+      saveChats(next);
+      setChats(next);
+    },
+    [session],
+  );
+
   const setSpeakReplies = useCallback((on: boolean) => {
     setSpeak(on);
     try {
@@ -345,5 +367,5 @@ export function useJarvis(): Jarvis {
   const diagnostics = useCallback(() => session.diagnostics(), [session]);
   const setListenMode = useCallback((mode: 'conversation' | 'ptt') => dispatch({ type: 'listen-mode', mode }), []);
 
-  return { state, chats, activeChatId, speakReplies, audioRef, levels, diagnostics, send, stop, startVoice, startRemoteVoice, stopVoice, localTurn, talk, hangup, newChat, openChat, dismissProblem, setSpeakReplies, setListenMode, saveError, cue };
+  return { state, chats, activeChatId, speakReplies, audioRef, levels, diagnostics, send, stop, startVoice, startRemoteVoice, stopVoice, localTurn, talk, hangup, newChat, openChat, forgetChat, dismissProblem, setSpeakReplies, setListenMode, saveError, cue };
 }
