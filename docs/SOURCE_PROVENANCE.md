@@ -1901,3 +1901,22 @@ Method: the nine old files were removed with `git rm` without being opened. New 
 | `electron/services/voice-beta/world.js` | 5.7 % (107 of 1882) | clean-room |
 
 Also in this round: `forgetSession` now has a caller. The engine emits a `notebook` stdout event when it announces a session (`agent.py`, one line). The manager routes it to `FilesPart._onNotebook`, which ties the notebook id to the open chat in `voice-beta-agent/chat-notebooks.json`. The `save-chats` handler in `main.js` compares the chat list before and after a save and calls `forgetDeletedChats`, which forgets the notebooks of removed chats. Tests: `tests/node/voice-notebook-forget.test.js`, `jarvis-voice/tests/test_notebook_event.py`. Notebooks made before this change are not in the index, so they are not swept.
+
+## Update, 26 Dec 2026: last shipped files over 8 % after the full remeasure (PROV-01)
+
+The full sweep (`tools/provenance/sweep.js`, added on this branch from `production-readiness-final`) still found eight shipped files at or over 8 % against 6e16a03 (the max of same / best, word runs of 8+). Each was restructured and reworded without opening the reference text, its history or Appendix B; only the measuring tools' numbers were used. Behaviour is unchanged: same exported names, same tool names and argument schemas, same strings that tests or other code pin, same date/time patterns (quickDue's compiled regular expressions and results were compared old against new), and the identity schema gained only SQL comments (no column, type or constraint changed).
+
+| File | Before | After | What changed |
+|---|---|---|---|
+| jarvis-voice/lean_prompt.md | 17.8 % | 0.0 % | written fresh from what the small-model prompt must do (persona, safety, speech, tools); the pinned sentences and placeholders kept; now measured by `tools/provenance/overlap.js` against the reference prompts taken together (DERIVED, since 6e16a03 has no file of that name) |
+| src/renderer/services/tools/media.ts | 13.4 % | 1.8 % | tool descriptions and comments reworded |
+| src/renderer/services/tools/webSearch.ts | 11.8 % | 0.0 % | tool description reworded |
+| src/renderer/services/tools/followUp.ts | 10.7 % | 5.9 % | tool description reworded (the accepted time formats stay as they are) |
+| src/renderer/features/lane/strings.ts | 9.6 % | 0.7 % | fallback hints and work-desk error texts reworded, en and bn, without the product name |
+| src/renderer/features/todos/quickDue.ts | 8.3 % | 2.1 % | name tables built from full names, patterns built from named pieces |
+| electron/services/identity/schema.js | 8.2 % | 0.0 % | SQL comments between columns, `currentVersion` restructured |
+| site/legal/index.html | 9.3 % | 5.5 % | page head of `tools/build-legal.js` reordered (all four legal pages rebuilt) |
+
+The tool surface snapshot (`src/renderer/services/tools/__snapshots__/surface.test.ts.snap`) was re-approved for the new descriptions; only description text and key order changed. `jarvis-voice/tests/test_echo_guard.py` quotes the lean prompt as fixtures and now quotes the new wording (9.1 % before, 8.4 % after; a test file, not shipped).
+
+Also fixed: `docs/legal/EULA.md` section 3 no longer says speech models are included; the offline speech models are downloaded on request, after the licence is shown and accepted, from their original publishers (site/legal/eula.html and build/eula.txt rebuilt).

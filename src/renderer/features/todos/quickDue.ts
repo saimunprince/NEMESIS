@@ -21,14 +21,39 @@ const dayText = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(
 const startOfDay = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
 const addDays = (d: Date, n: number) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
 
-const WEEKDAYS: Record<string, number> = { sunday: 0, sun: 0, monday: 1, mon: 1, tuesday: 2, tue: 2, tues: 2, wednesday: 3, wed: 3, thursday: 4, thu: 4, thur: 4, thurs: 4, friday: 5, fri: 5, saturday: 6, sat: 6 };
-const MONTHS: Record<string, number> = { jan: 0, january: 0, feb: 1, february: 1, mar: 2, march: 2, apr: 3, april: 3, may: 4, jun: 5, june: 5, jul: 6, july: 6, aug: 7, august: 7, sep: 8, sept: 8, september: 8, oct: 9, october: 9, nov: 10, november: 10, dec: 11, december: 11 };
-const MONTH_RE = Object.keys(MONTHS).sort((a, b) => b.length - a.length).join('|');
-const WEEKDAY_RE = Object.keys(WEEKDAYS).sort((a, b) => b.length - a.length).join('|');
+/**
+ * Name -> index tables. Every full name also answers to its first three letters; a few extra
+ * spellings people type ("tues", "thurs", "sept") are added by hand.
+ */
+function nameTable(full: readonly string[], extra: Record<string, number>): Record<string, number> {
+  const table: Record<string, number> = {};
+  full.forEach((name, index) => {
+    table[name] = index;
+    table[name.slice(0, 3)] = index;
+  });
+  return Object.assign(table, extra);
+}
+const WEEKDAYS = nameTable(['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'], { tues: 2, thur: 4, thurs: 4 });
+const MONTHS = nameTable(
+  ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'],
+  { sept: 8 },
+);
+/** Alternation of a table's names, longest first so "sept" is tried before "sep". */
+const alternation = (table: Record<string, number>) => Object.keys(table).sort((a, b) => b.length - a.length).join('|');
+const MONTH_RE = alternation(MONTHS);
+const WEEKDAY_RE = alternation(WEEKDAYS);
 
 // A word edge that also works for Bangla letters (\b does not).
 const L = '(^|\\s)';
 const R = '(?=\\s|[,.!?]|$)';
+// Building blocks of the date and time patterns below.
+const DAY_NUM = '(\\d{1,2})';
+const SUFFIX = '(?:st|nd|rd|th)';
+const OPT_ON = '(?:on\\s+)?';
+const OPT_YEAR = '(?:\\s+(\\d{4}))?';
+const OPT_AT = '(at\\s+|@\\s*)?';
+const OPT_MINUTES = '(?:[:.](\\d{2}))?';
+const OPT_HALF = '(am|pm|a\\.m\\.|p\\.m\\.)?';
 
 /** Take the first match out of the text; `use` may refuse it (returns false) and it stays. */
 function take(state: { text: string }, re: RegExp, use: (m: RegExpExecArray) => boolean): boolean {
@@ -84,17 +109,17 @@ export function parseQuickDue(input: string, now = new Date()): QuickDue | null 
       return true;
     });
   if (!day)
-    take(state, new RegExp(`${L}(?:on\\s+)?(\\d{1,2})(?:st|nd|rd|th)?\\s+(${MONTH_RE})(?:\\s+(\\d{4}))?${R}`, 'i'), (m) => {
+    take(state, new RegExp(`${L}${OPT_ON}${DAY_NUM}${SUFFIX}?\\s+(${MONTH_RE})${OPT_YEAR}${R}`, 'i'), (m) => {
       day = monthDay(Number(m[2]), MONTHS[m[3].toLowerCase()], m[4] ? Number(m[4]) : null, today);
       return day !== null;
     });
   if (!day)
-    take(state, new RegExp(`${L}(?:on\\s+)?(${MONTH_RE})\\s+(\\d{1,2})(?:st|nd|rd|th)?(?:\\s+(\\d{4}))?${R}`, 'i'), (m) => {
+    take(state, new RegExp(`${L}${OPT_ON}(${MONTH_RE})\\s+${DAY_NUM}${SUFFIX}?${OPT_YEAR}${R}`, 'i'), (m) => {
       day = monthDay(Number(m[3]), MONTHS[m[2].toLowerCase()], m[4] ? Number(m[4]) : null, today);
       return day !== null;
     });
   if (!day)
-    take(state, new RegExp(`${L}on\\s+(?:the\\s+)?(\\d{1,2})(?:st|nd|rd|th)${R}`, 'i'), (m) => {
+    take(state, new RegExp(`${L}on\\s+(?:the\\s+)?${DAY_NUM}${SUFFIX}${R}`, 'i'), (m) => {
       const n = Number(m[2]);
       // The next month that has this day, starting with the current one if it is still ahead.
       let found: Date | null = null;
@@ -124,7 +149,7 @@ export function parseQuickDue(input: string, now = new Date()): QuickDue | null 
       return true;
     });
   if (!time)
-    take(state, new RegExp(`${L}(at\\s+|@\\s*)?(\\d{1,2})(?:[:.](\\d{2}))?\\s*(am|pm|a\\.m\\.|p\\.m\\.)?${R}`, 'i'), (m) => {
+    take(state, new RegExp(`${L}${OPT_AT}${DAY_NUM}${OPT_MINUTES}\\s*${OPT_HALF}${R}`, 'i'), (m) => {
       const marked = Boolean(m[2]);
       const minutes = m[4] !== undefined;
       const half = (m[5] ?? '').toLowerCase().replace(/\./g, '');

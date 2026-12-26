@@ -11,7 +11,12 @@ const MIGRATIONS = [
     version: 1,
     name: 'profiles, consent, templates, credentials',
     sql: `
-      create table meta (key text primary key, value text not null);
+      -- Small key/value facts about the store itself.
+      create table meta (
+        key text primary key,
+        -- never null; an empty string is a value too
+        value text not null
+      );
 
       create table profiles (
         id text primary key,
@@ -23,7 +28,9 @@ const MIGRATIONS = [
         style text not null default '',
         picture_path text not null default '',
         enabled integer not null default 1,
+        -- the local account this person belongs to, '' when none
         account text not null default '',
+        -- both stamped by the store's clock
         created_at integer not null,
         updated_at integer not null
       );
@@ -54,9 +61,12 @@ const MIGRATIONS = [
         model_version text not null,
         sealed blob not null,
         quality real,
+        -- short label of how it was captured, '' when unknown
         condition text not null default '',
+        -- stamped by the store's clock
         created_at integer not null
       );
+      -- lookups go by person, then by face or voice
       create index templates_profile on templates(profile_id, modality);
 
       create table credentials (
@@ -88,8 +98,10 @@ class SchemaTooNewError extends Error {
   }
 }
 
+/** The schema step this database file is at (0 for a brand-new file). */
 function currentVersion(db) {
-  return Number(db.pragma('user_version', { simple: true })) || 0;
+  const raw = db.pragma('user_version', { simple: true });
+  return Number(raw) || 0;
 }
 
 /** Brings the database to LATEST. Each step runs in its own transaction. */

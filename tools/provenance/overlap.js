@@ -38,9 +38,11 @@ const FILES = [
   'jarvis-voice/characters/female_soulmate.toml',
 ];
 // Files with no same-name counterpart, compared against the reference prompts taken together: the two
-// golden copies of the built prompt (tests/test_prompt_surface.py), which contain prompt.md and agent_prompt.md.
+// golden copies of the built prompt (tests/test_prompt_surface.py), which contain prompt.md and agent_prompt.md,
+// and the short prompt for small local models (lean_prompt.md, written fresh on 26 Dec 2026: 17.8 % before, 0.0 % after).
 const PROMPTS = ['jarvis-voice/prompt.md', 'jarvis-voice/agent_prompt.md', 'jarvis-voice/work_prompt.md'];
 const DERIVED = {
+  'jarvis-voice/lean_prompt.md': PROMPTS,
   'jarvis-voice/tests/fixtures/prompt_surface_nt.txt': PROMPTS,
   'jarvis-voice/tests/fixtures/prompt_surface_posix.txt': PROMPTS,
 };
