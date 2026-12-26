@@ -377,6 +377,8 @@ function createGeoService({ userDataDir, keyStore, localOnly = require('../local
   return {
     status, setProvider, forget, test, setRouting, testRouting, geocode, reverse, search, route, tile,
     on: (fn) => { listeners.add(fn); return () => listeners.delete(fn); },
+    /** Face Lock went on or off: an open map panel reads the status again (it shows "locked" until then). */
+    lockChanged: () => emit({ type: 'changed' }),
     stats: () => ({ ...counts, cache: cache.stats(), tileLimit: limits.tile.stats(), apiLimit: limits.api.stats(), routeLimit: limits.route.stats() }),
     stop: () => { offLocal(); listeners.clear(); cache.clear(); },
   };

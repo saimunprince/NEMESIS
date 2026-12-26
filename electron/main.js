@@ -1927,7 +1927,7 @@ function buildServices() {
       if (state?.type === 'locked') { try { void services.teach?.emergency('locked'); } catch { /* */ } }
       if (state?.type === 'locked') { destroyAuxWindows(); try { services.devices?.locked(); } catch { /* */ } try { services.presence.handleLock(); } catch { /* */ } try { services.gesture.handleLock(); } catch { /* */ } try { void services.voiceBeta?.interruptWork?.(); } catch { /* */ } try { services.overlay?.clearPointer(); } catch { /* */ } try { services.overlay?.clearDrawing?.(); } catch { /* */ } try { void services.keyReveal?.clearNow(); } catch { /* */ } try { services.chromeControl?.onLocked(); } catch { /* */ } try { services.boards?.stopAll(); } catch { /* */ } }
       // Plan R19: the lock switches the engine's notes off at once, and unlocking brings them back.
-      if (state?.type === 'locked' || state?.type === 'unlocked') { try { void services.voiceBeta?.pushNotes?.(); } catch { /* */ } }
+      if (state?.type === 'locked' || state?.type === 'unlocked') { try { void services.voiceBeta?.pushNotes?.(); } catch { /* */ } try { services.geo?.lockChanged?.(); } catch { /* */ } }
       if (state?.type === 'unlocked') { try { services.routines?.onUnlock(); } catch { /* */ } try { services.contextReminders?.unlocked(); } catch { /* */ } try { services.proactive?.onUnlock(); } catch { /* */ } try { services.commitments?.onUnlock(); } catch { /* */ } }
     });
   } catch { /* optional */ }

@@ -455,3 +455,12 @@ test('MapTiler: the style sprite (/sprites/...) is served through the tile schem
   assert.ok(url && url.startsWith('https://api.maptiler.com/sprites/general/sprite.json?'), url);
   assert.equal(upstreamUrl('/sprites/../maps/x', '', 'K123456789'), null);
 });
+
+test('Face Lock turning on or off is told to open map panels (they re-read the status)', () => {
+  const { s } = service();
+  const seen = [];
+  s.on((e) => seen.push(e));
+  s.lockChanged();
+  assert.deepEqual(seen, [{ type: 'changed' }]);
+  s.stop();
+});
