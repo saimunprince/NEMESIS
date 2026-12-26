@@ -202,7 +202,7 @@ function createCloudAccount({ configFile, sessionFile, keyStore, log = console }
       if (!config) return { ok: false, message: 'Accounts are not set up in this build.' };
       // Ask first whether Google is switched on, so the browser does not open on an error page.
       try {
-        const probe = await fetch(`${config.url}/auth/v1/authorize?provider=google&redirect_to=${encodeURIComponent('http://127.0.0.1/callback')}`, { redirect: 'manual' });
+        const probe = await fetch(`${config.url}/auth/v1/authorize?provider=google&redirect_to=${encodeURIComponent('http://127.0.0.1/callback')}`, { redirect: 'manual', signal: AbortSignal.timeout(TIMEOUT_MS) });
         if (probe.status === 400) return { ok: false, message: 'Google sign-in is not switched on for this server yet. Use email for now.' };
       } catch { return { ok: false, message: 'Could not reach the account server. Check the internet connection.' }; }
       const verifier = crypto.randomBytes(48).toString('base64url');

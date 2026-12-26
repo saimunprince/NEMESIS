@@ -261,3 +261,14 @@ test('uploadLocal: once per account per PC, also after signing out and in again'
   assert.equal((await account.uploadLocal({ notes: [{ id: 'n1', text: 'a' }] })).skipped, true);
   assert.equal(uploads(), 1, 'a note deleted in the cloud is not sent back up');
 });
+
+test('signInWithGoogle: the "is Google on" check has a time limit', async (t) => {
+  let signal = null;
+  const original = globalThis.fetch;
+  globalThis.fetch = async (_url, init = {}) => { signal = init.signal; return { ok: false, status: 400, json: async () => null }; };
+  t.after(() => { globalThis.fetch = original; });
+  const { account } = setup(t);
+  const res = await account.signInWithGoogle({ openBrowser: () => {} });
+  assert.equal(res.ok, false);
+  assert.ok(signal instanceof AbortSignal);
+});
