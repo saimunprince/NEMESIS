@@ -2437,8 +2437,8 @@ function afterFirstPaint() {
   if (!wake.child && !wake.timer && !wake.gaveUp) startWakeWord();
   // Plan R3: two minutes up with no crash ends a new version's trial.
   setTimeout(() => {
-    // Only crashes of this run count (a helper that died since start); an unclean end of the run before does not.
-    const sinceStart = (crashRecords?.list() || []).filter((r) => r.kind !== 'app' && Number(r.at) >= RUN_STARTED_AT).length;
+    // Only crashes of this run count (a helper that died, a fault in main); an unclean end of the run before does not.
+    const sinceStart = require('./services/crash-records').crashesThisRun(crashRecords?.list() || [], RUN_STARTED_AT);
     if (!safeMode && sinceStart === 0) updateGuard?.confirm();
   }, SMOKE && Number(process.env.AXE_SMOKE_TRIAL_MS) > 0 ? Number(process.env.AXE_SMOKE_TRIAL_MS) : 2 * 60 * 1000).unref();
 }

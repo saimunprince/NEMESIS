@@ -101,4 +101,14 @@ function lastRunUnclean(dir, now = Date.now()) {
   } catch { return false; }
 }
 
-module.exports = { createCrashRecords, lastRunUnclean, KINDS };
+/**
+ * How many crashes this run had (records at or after `since`). The unclean end of the run before
+ * is recorded at this run's start, so it is left out by its reason; a fault of this run's own main
+ * process (also kind 'app') counts.
+ */
+function crashesThisRun(list, since) {
+  if (!Array.isArray(list)) return 0;
+  return list.filter((r) => r && Number(r.at) >= since && !(r.kind === 'app' && r.reason === 'unclean_exit')).length;
+}
+
+module.exports = { createCrashRecords, lastRunUnclean, crashesThisRun, KINDS };
