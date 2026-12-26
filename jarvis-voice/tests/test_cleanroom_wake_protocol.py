@@ -342,43 +342,6 @@ class ChooseMode(unittest.TestCase):
             self.assertEqual(wake.choose_mode([], {}), ("offline", "offline model ready"))
 
 
-class OnlineLoopEvents(unittest.TestCase):
-    class SR:
-        class UnknownValueError(Exception):
-            pass
-
-        class RequestError(Exception):
-            pass
-
-    class Rec:
-        def __init__(self, texts):
-            self.texts = list(texts)
-
-        def listen(self, source, phrase_time_limit=None):
-            self.limit = phrase_time_limit
-            if not self.texts:
-                raise OSError("done")
-            return "audio"
-
-        def recognize_google(self, audio):
-            item = self.texts.pop(0)
-            if isinstance(item, BaseException):
-                raise item
-            return item
-
-    def test_wake_word_event_shape(self):
-        lines = capture(self)
-        with_names(self)
-        rec = self.Rec(["Hey Jarvis open mail", "no trigger here", self.SR.RequestError("x")])
-        with self.assertRaises(OSError):
-            wake.online_loop(rec, None, self.SR, sleep=lambda s: None)
-        self.assertEqual(rec.limit, 10)
-        self.assertEqual(lines[0], {"type": "WAKE_WORD", "text": "hey jarvis open mail", "command": "hey open mail", "mode": "online"})
-        self.assertEqual(lines[1]["type"], "ERROR")
-        self.assertTrue(lines[1]["msg"])  # wording free
-        self.assertEqual(len(lines), 2)
-
-
 class OfflineListen(unittest.TestCase):
     """listen_offline with fakes: start messages, events, keyword file cleanup, mic errors."""
 

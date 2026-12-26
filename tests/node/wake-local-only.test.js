@@ -48,9 +48,12 @@ test('main.js restarts the wake listener when Local-only is switched', () => {
 
 test('wake_word_bg.py: only an explicit --mode online goes online; offline and auto never do (the rule main.js relies on)', () => {
   const py = fs.readFileSync(path.join(__dirname, '..', '..', 'wake_word_bg.py'), 'utf8').replace(/\r\n/g, '\n');
-  assert.match(py, /wanted = \(_arg\(argv, "--mode"\) or environ\.get\("JARVIS_WAKE_MODE"\) or "auto"\)/, 'the argument wins over the environment');
-  const body = py.slice(py.indexOf('def choose_mode('), py.indexOf('\ndef main('));
-  assert.match(body, /if wanted == "online":\n\s+return "online", "online mode requested"/);
+  const body = py.slice(py.indexOf('def choose_mode('), py.indexOf('\n# ── Listening'));
+  assert.match(body, /wanted = _flag\(argv, "--mode"\)\n\s+if wanted is None:\n\s+wanted = environ\.get\("JARVIS_WAKE_MODE"/, 'the argument wins over the environment');
+  assert.match(body, /if wanted == "online":\n\s+return "online", ONLINE_REASON/);
+  assert.match(py, /ONLINE_REASON = "online mode requested"/);
   assert.equal((body.match(/return "online"/g) || []).length, 1, 'no other way to online');
-  assert.match(body, /return "offline", problem\n/);
+  assert.match(body, /return "offline", problem if problem is not None else READY_REASON\n/);
+  // Owner decision W-1: the cloud recognizer itself is gone, so even --mode online cannot send audio.
+  assert.doesNotMatch(py, /recognize_google|import speech_recognition/);
 });

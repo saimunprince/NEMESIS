@@ -152,7 +152,7 @@
       "reason": "Existing OS check from before the platform layer; moves behind the Platform API in migration step 4."
     },
     "wake_word_bg.py": {
-      "lines": 3,
+      "lines": 2,
       "reason": "Existing OS check from before the platform layer; moves behind the Platform API in migration step 4."
     },
     "jarvis-voice/jarvis_voice/verify_done.py": {

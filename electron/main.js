@@ -850,8 +850,9 @@ function wakeSitePackages() {
  * the mic) on --extra-site, and the keyword-spotting model on --models-dir, always `--mode offline`.
  *
  * The online path (SpeechRecognition's Google recognizer with the library's built-in key, which is
- * meant for personal testing, and its GPL FLAC programs) is not used by the app any more (licence
- * clean-up, LIC-12): without the offline speech pack the listener is not started and says why.
+ * meant for personal testing, and its GPL FLAC programs) has been removed from the script (licence
+ * clean-up LIC-12, owner decision W-1, 24 Dec 2026): without the offline speech pack the listener
+ * is not started and says why.
  */
 function wakePython() {
   // Same relocation as the other engines: the venv is re-pointed at the bundled interpreter on this PC.

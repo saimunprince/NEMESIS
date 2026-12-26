@@ -250,58 +250,22 @@ class OnlineMatching(unittest.TestCase):
         self.assertEqual(wake.split_wake_text("nothing to see"), (None, "nothing to see"))
 
 
-class OnlineLoop(unittest.TestCase):
-    """A dead microphone ends the online loop; transcription failures are retried after a pause."""
+class OnlinePathRemoved(unittest.TestCase):
+    """Owner decision W-1 (24 Dec 2026): the cloud recognizer and its shared test key are gone."""
 
-    class SR:
-        class UnknownValueError(Exception):
-            pass
+    def test_no_online_recognizer_in_the_script(self):
+        text = (REPO / "wake_word_bg.py").read_text(encoding="utf-8")
+        for needle in ("recognize_" + "google", "import speech_" + "recognition"):
+            self.assertNotIn(needle, text)
+        self.assertFalse(hasattr(wake, "online_loop"))
 
-        class RequestError(Exception):
-            pass
-
-    class Recognizer:
-        def __init__(self, listens, results):
-            self.listens, self.results = list(listens), list(results)
-
-        def listen(self, source, phrase_time_limit=None):
-            item = self.listens.pop(0)
-            if isinstance(item, BaseException):
-                raise item
-            return item
-
-        def recognize_google(self, audio):
-            item = self.results.pop(0)
-            if isinstance(item, BaseException):
-                raise item
-            return item
-
-    def run_loop(self, listens, results):
-        lines, sleeps = [], []
-        saved = wake.emit
-        wake.emit = lines.append
-        try:
-            with self.assertRaises(OSError) as caught:
-                wake.online_loop(self.Recognizer(listens, results), None, self.SR, sleep=sleeps.append)
-        finally:
-            wake.emit = saved
-        return lines, sleeps, caught.exception
-
-    def test_a_dead_microphone_leaves_the_loop_at_once(self):
-        lines, sleeps, error = self.run_loop([OSError("the recorder stopped")], [])
-        self.assertEqual(lines, [])
-        self.assertEqual(sleeps, [])
-        self.assertIn("recorder stopped", str(error))
-
-    def test_transcription_failures_back_off_and_keep_listening(self):
-        lines, sleeps, _ = self.run_loop(
-            ["a1", "a2", "a3", "a4", "a5", ValueError("odd"), OSError("unplugged")],
-            [TimeoutError("read timed out"), self.SR.RequestError("down"), self.SR.UnknownValueError(),
-             "hey jarvis what time is it", "panic at the clinic"],
-        )
-        self.assertEqual([line["type"] for line in lines], ["ERROR", "ERROR", "WAKE_WORD", "ERROR"])
-        self.assertEqual(lines[2]["command"], "hey what time is it")
-        self.assertEqual(len(sleeps), 3)
+    def test_asking_for_online_fails_loudly(self):
+        out = subprocess.run([sys.executable, str(REPO / "wake_word_bg.py"), "--mode", "online"],
+                             capture_output=True, text=True, timeout=60)
+        self.assertEqual(out.returncode, 1)
+        msg = json.loads(out.stdout.strip().splitlines()[-1])
+        self.assertEqual(msg["type"], "ERROR")
+        self.assertTrue(msg["msg"].startswith("DEPENDENCY_MISSING: "))
 
 
 @unittest.skipUnless(SPOTTER_READY, "wake word model or sherpa-onnx missing")
