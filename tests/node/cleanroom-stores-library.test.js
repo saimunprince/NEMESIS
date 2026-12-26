@@ -205,6 +205,19 @@ test('setEnabled: a ".state.json" beside SKILL.md; a broken state counts as on',
   assert.deepEqual(library.setEnabled('../x', true), { ok: false, error: 'That skill could not be found.' });
 });
 
+test('setEnabled: the state file is written beside and renamed over, never written in place', (t) => {
+  const { library, skillsDir } = make(t);
+  write(skillsDir, 'weekly-report', GOOD);
+  const target = path.join(skillsDir, 'weekly-report', '.state.json');
+  const direct = [];
+  const original = fs.writeFileSync;
+  fs.writeFileSync = function (file, ...rest) { if (path.resolve(String(file)) === path.resolve(target)) direct.push(file); return original.call(this, file, ...rest); };
+  try { assert.deepEqual(library.setEnabled('weekly-report', false), { ok: true }); } finally { fs.writeFileSync = original; }
+  assert.deepEqual(direct, [], 'a torn write would read as "on" again');
+  assert.equal(library.read('weekly-report').enabled, false);
+  assert.deepEqual(fs.readdirSync(path.join(skillsDir, 'weekly-report')).filter((n) => n.endsWith('.tmp')), []);
+});
+
 test('remove: to the trash when given, else deleted; unknown names refused', async (t) => {
   const trashed = [];
   const { library, skillsDir } = make(t, { trash: async (p) => { trashed.push(p); } });

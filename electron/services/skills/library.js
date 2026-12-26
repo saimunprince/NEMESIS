@@ -838,7 +838,8 @@ class SkillsLibrary {
   setEnabled(name, enabled) {
     const folder = this._skillFolder(name);
     if (!folder) return { ok: false, error: NOT_FOUND };
-    fs.writeFileSync(path.join(folder, STATE_FILE), JSON.stringify({ enabled: enabled !== false }));
+    // Atomic: a torn state file reads as "on", which would turn a skill the user switched off back on.
+    writeAtomic(path.join(folder, STATE_FILE), JSON.stringify({ enabled: enabled !== false }));
     return { ok: true };
   }
 
