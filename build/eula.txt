@@ -32,12 +32,18 @@ not:
 3. Third-party and open-source components
 
 The Software includes components made by others, such as the Electron
-framework, a Python runtime, speech and voice models, and libraries. Each is
-licensed under its own terms, which are listed in the licenses folder
-installed with the Software and in its third-party notices. Where a
-component's own licence gives you rights (for example to receive its source
-code, or to modify or replace it), those rights apply to that component, and
-nothing in this Agreement limits them.
+framework, a Python runtime and libraries. Each is licensed under its own
+terms, which are listed in the licenses folder installed with the Software and
+in its third-party notices. Where a component's own licence gives you rights
+(for example to receive its source code, or to modify or replace it), those
+rights apply to that component, and nothing in this Agreement limits them.
+
+The offline speech and voice models are not included in the installer. If you
+turn on offline speech, the Software shows you each model's licence and, only
+after you agree, downloads the models from their original publishers to your
+computer. Those models are licensed to you by their publishers under the terms
+shown, not by us under this Agreement, and some of them allow non-commercial
+or research use only.
 
 Some features use online services you choose and pay for yourself (such as AI
 providers you connect with your own keys). Those services are not part of the

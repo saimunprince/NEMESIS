@@ -81,11 +81,11 @@ const NAV = '<nav><a href="privacy.html">Privacy Policy</a><a href="terms.html">
 
 function page(title, body) {
   return `<!DOCTYPE html>
-<html lang="en">
+<html lang="en" dir="ltr">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
+<meta name="viewport" content="initial-scale=1, width=device-width">
 <title>${esc(title)}</title>
 <style>${STYLE}</style>
 </head>
