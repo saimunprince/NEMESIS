@@ -99,7 +99,8 @@ export async function renamePastChat(ipc: IpcClient, id: string, title: string):
   const at = res.findIndex((c) => c && typeof c === 'object' && (c as StoredChat).id === id);
   if (at < 0) return { ok: false, text: cx('pastChat.renameGone') };
   const next = res.slice();
-  next[at] = { ...(res[at] as StoredChat), title: clean };
+  // titleSet: the chat's next turn (chats:upsert, chat-store.js) keeps this title instead of the automatic one.
+  next[at] = { ...(res[at] as StoredChat), title: clean, titleSet: true };
   const saved = await ipc.invoke('save-chats', next);
   if (!saved || (saved as { ok?: boolean }).ok === false || (saved as { success?: boolean }).success === false) {
     return { ok: false, text: (saved as { message?: string })?.message || cx('pastChat.renameError') };

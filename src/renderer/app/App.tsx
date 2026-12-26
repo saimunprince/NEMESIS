@@ -619,6 +619,8 @@ function Shell({ account }: { account: GateAccount }) {
               // Taken off the list here: the file is written in the background, so reading it back now could still show it.
               const goneId = pastOpen.id;
               setPast((list) => (Array.isArray(list) ? list.filter((c) => c.id !== goneId) : list));
+              // Also out of this session's chats, or its next save would put it back in the file.
+              jarvis.forgetChat(goneId);
               setPastOpen(null);
             }}
           />

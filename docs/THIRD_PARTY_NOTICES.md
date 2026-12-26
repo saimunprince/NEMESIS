@@ -163,6 +163,8 @@ Build-only tools that are not shipped: `electron-builder` 26.x (MIT), `@electron
 
 ### 2.2 Libraries inside the prebuilt renderer bundle (`dist/`)
 
+**Update, 26 Dec 2026:** this bundle was deleted on 14 Dec 2026 (LICENSING_AND_ATTRIBUTION.md, update of that date) and nothing in this subsection ships any more, except the onnxruntime-web and MediaPipe files in `dist/facelock/` and `dist/mediapipe/`, which stay (section 8). The table is kept as the record of the 3 Dec tree.
+
 `dist/` is a prebuilt bundle with no package manifest. The entries below were identified from licence banners and identifiers inside the files. **This subsection is not complete**: the main bundle (`dist/assets/index-*.js`, 4.2 MB) carries 59 `SPDX-License-Identifier: Apache-2.0` banners and other code whose packages cannot all be named without the original build manifest.
 
 | Name | Version | Licence | URL |
@@ -190,6 +192,7 @@ Updated 2026-12-09 (commit acd6f94): the rows above three.js were added. The bui
 | @mediapipe/tasks-vision | 0.10.35 | Apache-2.0 (`package.json`; **no licence or NOTICE file ships in the package**) | the `meshLoader` chunk; its WASM is the copy in `dist/mediapipe/wasm/` (identical to the package's `wasm/` files after line-ending normalisation, checked 2026-12-09) | https://github.com/google-ai-edge/mediapipe |
 | Transitive packages that can reach the bundle | as locked | MIT: @babel/runtime 7.29.17, bowser 2.15.1, clone-deep 4.0.1, dequal 2.0.3, events 3.3.0, is-plain-object 2.0.4, isobject 3.0.1, kind-of 6.0.3, lodash 4.18.1, shallow-clone 3.0.1, typed-emitter 2.1.0, uuid 11.1.1, @sentry/* 8.55.2 (not found in the built bundle); 0BSD: tslib 2.9.1; Apache-2.0: rxjs 7.8.2; BSD-2-Clause: @daily-co/daily-js 0.94.0 (replaced by a stub at build time, `src/renderer/vite.config.mts` alias) | the dependency closure from `pnpm-lock.yaml`; tree-shaking drops some of it. A build-time licence report is needed for an exact list | per package |
 | Ultron orb by Sagar Tamang | not known | MIT, as stated in the design file the owner supplied ("Sagar Tamang's Ultron orb (MIT)"). **The original licence text and copyright line are not in this repository and were not read from upstream**; they must be added here before a release. | `orbScene.ts` is a TypeScript port of the orb scene in that design file, changed for this app | not recorded |
+| maplibre-gl and its map libraries (added 26 Dec 2026 from `node_modules/*/package.json`; they were already in the generated shipped notices) | maplibre-gl 6.23.0 | BSD-3-Clause: maplibre-gl 6.23.0, @mapbox/vector-tile 3.0.0, pbf 5.2.1; BSD-2-Clause: @mapbox/tiny-sdf 2.3.0, @mapbox/unitbezier 1.0.0; ISC: @mapbox/point-geometry 1.1.0, @maplibre/geojson-vt 7.1.1, @maplibre/maplibre-gl-style-spec 27.6.0, earcut 3.2.5, kdbush 4.1.0, potpack 2.1.0, quickselect 3.0.0, tinyqueue 3.0.0; MIT: @mapbox/jsonlint-lines-primitives 2.0.3, @maplibre/vt-pbf 4.3.5, gl-matrix 3.4.4, json-stringify-pretty-compact 4.0.0, murmurhash-js 1.0.0 (no licence file in the package), protocol-buffers-schema 3.6.1; MIT OR Apache-2.0: @maplibre/mlt 1.6.1 | bundled by Vite for the map view (`src/renderer/features/geomap/mapView.ts`) | https://github.com/maplibre/maplibre-gl-js |
 
 ## 3. Voice engine (voice-runtime/venv)
 
@@ -407,6 +410,7 @@ These are binaries that sit inside the packages listed above and carry their own
 | x264 (`libx264-165`) | bundled with av 17.1.0 | GPL-2.0-or-later | voice-runtime `av.libs/` | https://www.videolan.org/developers/x264.html |
 | x265 (`libx265`) | bundled with av 17.1.0 | GPL-2.0-or-later | voice-runtime `av.libs/` | https://www.x265.org/ |
 | zlib | bundled with av 17.1.0 | Zlib | voice-runtime `av.libs/` | https://zlib.net/ |
+| autocommand (vendored inside setuptools; added 26 Dec 2026) | 2.2.2, inside setuptools | LGPL-3.0 ("License: LGPLv3" in its `METADATA`; `LICENSE` in its `.dist-info`). Pure Python, unmodified, used only by setuptools' own vendored `jaraco.text` command line; the app never imports it | `setuptools/_vendor/autocommand/` in voice-runtime, computer-runtime and wake-runtime (setuptools 84.2.1) and in python-runtime (setuptools 84.0.0) | https://github.com/Lucretiel/autocommand |
 
 Interpreter: CPython 3.11.16 (python-build-standalone build installed by `uv`) ships in `python-runtime/python/` under the PSF License Version 2 (`python-runtime/python/LICENSE.txt`); the build also bundles OpenSSL (Apache-2.0), Tcl/Tk (BSD-style), SQLite (public domain), bzip2, libffi, zlib and others whose licence texts must be collected from the python-build-standalone distribution. Microsoft Visual C++ runtime DLLs (`vcruntime140*.dll`) are redistributable under Microsoft's Visual Studio redistribution terms. URL: https://www.python.org/ and https://github.com/astral-sh/python-build-standalone
 
@@ -440,8 +444,12 @@ Models fetched at run time by the user's own tools (for example Ollama models ch
 | Barlow | `dist/onboarding/fonts/barlow-latin-{400,500}-normal.woff2` (the sign-in result page, `electron/services/login-result-page.js`) | SIL Open Font License 1.1 (per upstream; the OFL text is not shipped next to the fonts) | https://github.com/jpt/barlow |
 | Barlow Condensed | `dist/onboarding/fonts/barlow-condensed-latin-{500,600}-normal.woff2` (same page) | SIL Open Font License 1.1 (same note) | https://github.com/jpt/barlow |
 | Orbitron (own UI) | `@fontsource/orbitron` 5.3.1, latin 600 and 700 `woff2`, bundled into `dist/next/assets/` | SIL Open Font License 1.1, "Copyright 2018 The Orbitron Project Authors" (`node_modules/@fontsource/orbitron/LICENSE`; the OFL text is not copied into the bundle) | https://github.com/theleagueof/orbitron |
+| Orbitron (phone page copy; added 26 Dec 2026) | `phone/orbitron-700.woff2` | SIL Open Font License 1.1; byte-identical to `@fontsource/orbitron` `files/orbitron-latin-700-normal.woff2` (SOURCE_PROVENANCE.md 0.2). No OFL text sits beside it in `phone/` | https://github.com/theleagueof/orbitron |
+| Supabase JS client (phone page; added 26 Dec 2026) | `phone/vendor/supabase-js-2.120.1.umd.js` (the `dist/umd/supabase.js` of `@supabase/supabase-js` 2.120.1, with auth-js, functions-js, postgrest-js, realtime-js and storage-js inside) | MIT, "Copyright (c) 2020 Supabase"; the package `LICENSE` ships beside it as `phone/vendor/supabase-js-2.120.1.LICENSE.txt` (LICENSING_AND_ATTRIBUTION.md, update of 19 Dec 2026, remediation D01) | https://github.com/supabase/supabase-js |
 
 Images, sounds and video in `dist/tour`, `videos/` and `phone/` have **no licence information in this repository**. They came with the reference app port and are treated in [SOURCE_PROVENANCE.md](SOURCE_PROVENANCE.md), not here.
+
+**Update, 26 Dec 2026:** `dist/tour` narration and `videos/` were deleted on 22 and 23 Dec 2026. What is left in `phone/` and `dist/` without licence information is the logo set (`build/icon.ico`, `build/icon.png`, `build/icon.icns` (made from the source by `tools/make-logo.py --mac`), `build/logo-source.webp`, `dist/icon.*`, `dist/logo_withoutbackground.png`, `phone/emblem.png`, `phone/logo.png`): authorship not recorded (PROV-06). The two macOS tray images `electron/assets/trayTemplate*.png` are drawn by code in `tools/make-logo.py` (`tray_template`: a ring and a letter; commit `36247a6`, 23 Dec 2026), not taken from the logo files.
 
 ## 10. How this file is generated
 

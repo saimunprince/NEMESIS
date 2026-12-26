@@ -60,3 +60,28 @@ test('the Settings switch is in Settings > Interface, before the screen extras',
   assert.ok(at > 0, 'ScreenControlGroup is rendered');
   assert.ok(at < src.indexOf('<WalkthroughGroup'), 'it comes before the walkthrough switch');
 });
+
+// Production readiness 5A (26 Dec 2026): the emergency-stop key is held while the engine has screen hands.
+// main.js read that once at start, so a user who switched screen control on in Settings had hands with no
+// stop key until a restart. saveConfig now tells main (onScreenSwitched) whenever the screen choice changes.
+test('switching screen control tells main, so the emergency-stop key follows at once', () => {
+  const { mgr, done } = manager();
+  try {
+    const calls = [];
+    mgr.onScreenSwitched = (on) => calls.push(on);
+    mgr.saveConfig({ mode: 'custom', provider: 'anthropic', keys: { anthropic: 'sk-test' } });
+    assert.deepEqual(calls, [], 'a save without the screen choice says nothing');
+    mgr.saveConfig({ screen: 'claude' });
+    assert.deepEqual(calls, [mgr.screenHandsOn()]);
+    mgr.saveConfig({ screen: 'off' });
+    assert.equal(calls.length, 2);
+    assert.equal(calls[1], false);
+    mgr.saveConfig({ screen: 'yes' });
+    assert.equal(calls.length, 2, 'a refused save says nothing');
+  } finally { done(); }
+});
+
+test('main.js keeps the emergency-stop key in step with the screen switch', () => {
+  const src = fs.readFileSync(path.join(__dirname, '../../electron/main.js'), 'utf8');
+  assert.ok(/voiceBeta\.onScreenSwitched\s*=\s*\(on\)\s*=>[^\n]*setHeld\('engine-screen', on\)/.test(src), 'main.js sets onScreenSwitched to setHeld');
+});

@@ -132,3 +132,23 @@ test('PS-02 a whole list (delete / rename) replaces the kept list and waiting up
   assert.equal(await store.save('[{"id":'), false, 'text that is not valid JSON is refused, not written');
   assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), []);
 });
+
+// Production readiness 5A (26 Dec 2026): a title the user gave in Earlier (renamePastChat sets titleSet)
+// was wiped by the chat's next turn, because each upsert carries the automatic title.
+test('upsert keeps a title the user set; an automatic title still updates', async () => {
+  const file = path.join(tmpDir(), 'chats.json');
+  fs.writeFileSync(file, JSON.stringify([
+    { id: 'mine', title: 'My trip plan', titleSet: true, messages: [], timestamp: 1 },
+    { id: 'auto', title: 'Old auto', messages: [], timestamp: 1 },
+  ]));
+  const store = createChatStore({ getFilePath: () => file, logger: quiet, debounceMs: 5 });
+  const turn = [{ id: 'm1', role: 'user', text: 'hi', timestamp: 2 }];
+  await store.upsert({ id: 'mine', title: 'hi', messages: turn, timestamp: 2 });
+  await store.upsert({ id: 'auto', title: 'New auto', messages: turn, timestamp: 2 });
+  const list = await store.load();
+  const mine = list.find((c) => c.id === 'mine');
+  assert.equal(mine.title, 'My trip plan');
+  assert.equal(mine.titleSet, true);
+  assert.deepEqual(mine.messages, turn, 'the rest of the turn is still saved');
+  assert.equal(list.find((c) => c.id === 'auto').title, 'New auto');
+});

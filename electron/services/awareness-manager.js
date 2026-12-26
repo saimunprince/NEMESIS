@@ -573,14 +573,19 @@ class AwarenessManager {
     };
   }
 
-  async captureScreen() {
+  /** Why a picture may not be taken now, or null. Asked before the picture and again after it. */
+  _lookRefusal() {
     const f = this._focus;
-    let refusal = null;
-    if (!this.running) refusal = 'awareness_off';
-    else if (f && f.private) refusal = 'private_window'; // a title kept from the model is not pictured either
-    else if (f && f.own) refusal = 'jarvis_window'; // it would only comment on its own logs
-    else if (this._sig.pcLocked) refusal = 'locked';
-    else if (appIsLocked()) refusal = 'app_locked';
+    if (!this.running) return 'awareness_off';
+    if (f && f.private) return 'private_window'; // a title kept from the model is not pictured either
+    if (f && f.own) return 'jarvis_window'; // it would only comment on its own logs
+    if (this._sig.pcLocked) return 'locked';
+    if (appIsLocked()) return 'app_locked';
+    return null;
+  }
+
+  async captureScreen() {
+    const refusal = this._lookRefusal();
     if (refusal) return { ok: false, error: refusal };
     try {
       const gate = require('../platform/permissions').permissionGate('screen', 'An Awareness screen picture');
@@ -593,11 +598,11 @@ class AwarenessManager {
     }
   }
 
-  // Checked again after the picture: switched off or Face Lock closed meanwhile means no picture.
+  // Checked again after the picture (the look sign may have held it back a moment): switched off, a private
+  // window or this app in front, the PC locked or Face Lock closed meanwhile means no picture.
   _stillAllowed() {
-    if (!this.running) return { ok: false, error: 'awareness_off' };
-    if (appIsLocked()) return { ok: false, error: 'app_locked' };
-    return null;
+    const refusal = this._lookRefusal();
+    return refusal ? { ok: false, error: refusal } : null;
   }
 
   // Linux: the desktop portal takes it quietly (desktopCapturer would ask each time on Wayland).

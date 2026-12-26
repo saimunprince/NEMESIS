@@ -14,11 +14,21 @@ import { Group, Toggle } from './ui';
 export function ScreenControlGroup({ ipc }: { ipc: IpcClient }) {
   const [on, setOn] = useState<boolean | null>(null);
   const [note, setNote] = useState<'saved' | 'failed' | null>(null);
+  // What the platform layer says about the screen hands here (capabilities.js 'screen.hands'); '' = works or unknown.
+  const [where, setWhere] = useState<'' | 'unavailable' | 'needsProgram'>('');
   useEffect(() => {
     let live = true;
     void ipc.invoke('voice-beta:get-config').then((r) => {
       if (live && r && r.ok === true) setOn(r.screen?.aim === 'claude');
     });
+    void Promise.resolve(ipc.invoke('platform:capabilities'))
+      .then((caps) => {
+        const status = caps && caps.ok === true ? caps.capabilities?.['screen.hands']?.status : undefined;
+        if (!live) return;
+        if (status === 'Pending' || status === 'Unsupported by platform') setWhere('unavailable');
+        else if (status === 'Requires dependency') setWhere('needsProgram');
+      })
+      .catch(() => {});
     return () => {
       live = false;
     };
@@ -30,6 +40,11 @@ export function ScreenControlGroup({ ipc }: { ipc: IpcClient }) {
       title={t('screenCtl.title')}
       hint={note === 'saved' ? t('screenCtl.saved') : note === 'failed' ? t('screenCtl.failed') : on ? undefined : t('screenCtl.off', { name })}
     >
+      {where && (
+        <p className="nx-set-hint" data-kind="warn">
+          {t(where === 'unavailable' ? 'screenCtl.unavailable' : 'screenCtl.needsProgram')}
+        </p>
+      )}
       <Toggle
         label={t('screenCtl.label', { name })}
         checked={on}

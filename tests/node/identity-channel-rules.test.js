@@ -113,3 +113,13 @@ test('real service: off lets all through; enforced, the proven Owner opens mail,
   assert.equal(refused && refused.code, 'prove_first');
   assert.equal(rules.check('voice-beta:get-config', svc), null);
 });
+
+// Production readiness 5A (26 Dec 2026): Chrome control's allowlist and pairing were half covered: a guest
+// could not remove a site or switch it off, yet could add a site (widen what the assistant may drive) or pair
+// an extension. Every change to Chrome control now asks the same rule; status and stop stay open.
+test('every Chrome control change asks personal_accounts; status and stop stay open', () => {
+  for (const channel of ['chrome:set', 'chrome:remove-site', 'chrome:add-site', 'chrome:pair', 'chrome:unpair']) {
+    assert.equal(rules.actionFor(channel), 'personal_accounts', channel);
+  }
+  for (const channel of ['chrome:status', 'chrome:stop']) assert.equal(rules.actionFor(channel), '', channel);
+});

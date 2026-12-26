@@ -146,6 +146,12 @@ function checkWakeWord(s) {
     return result('wake_word', 'fail', 'wake_gave_up', { reason });
   }
   if (s.restarting) return result('wake_word', 'warn', 'wake_restarting');
+  // Main did not start it (Local-only without the offline model, no offline pack, no runtime): paused, not "starting".
+  if (!s.running && (s.paused || s.localOnlyPaused)) {
+    const why = s.paused || 'local_only';
+    const reason = ['local_only', 'no_pack', 'runtime'].includes(why) ? why : 'unknown';
+    return result('wake_word', 'warn', 'wake_paused', { reason });
+  }
   return result('wake_word', 'ok', s.running ? 'wake_listening' : 'wake_starting');
 }
 

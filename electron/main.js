@@ -352,7 +352,7 @@ const services = {
   faceLock: null, voiceBeta: null, presence: null, gesture: null, ptt: null,
   notifyCenter: null, hardwareMonitor: null,
 };
-const wake = { child: null, restarts: 0, timer: null, enabled: false, name: '', startedAt: 0, lastError: '', gaveUp: null, localOnlyPaused: false };
+const wake = { child: null, restarts: 0, timer: null, enabled: false, name: '', startedAt: 0, lastError: '', gaveUp: null, localOnlyPaused: false, paused: null };
 // T-016: a listener that keeps failing quickly is not restarted for ever. After this many quick
 // failures in a row it stops, says why (self-check, a notification), and waits for the switch.
 const WAKE_MAX_TRIES = 6;
@@ -368,7 +368,7 @@ function wakeReason(text) {
 /** For the self-check: on, listening, restarting, or stopped after repeated failures (and why). */
 function wakeStatus() {
   const enabled = Boolean(wakeSettings().enabled);
-  return { enabled, running: Boolean(wake.child), restarting: Boolean(wake.timer), gaveUp: wake.gaveUp, localOnlyPaused: Boolean(wake.localOnlyPaused) };
+  return { enabled, running: Boolean(wake.child), restarting: Boolean(wake.timer), gaveUp: wake.gaveUp, localOnlyPaused: Boolean(wake.localOnlyPaused), paused: wake.paused || null };
 }
 
 // ─── keys (reference key-store envelope) ─────────────────────────────────────
@@ -898,6 +898,7 @@ function stopWakeWord({ sync = false } = {}) {
 function startWakeWord() {
   stopWakeWord();
   const s = wakeSettings();
+  wake.paused = null;
   if (!s.enabled) return;
   const py = wakePython();
   const script = path.join(RES_ROOT, 'wake_word_bg.py');
@@ -905,14 +906,16 @@ function startWakeWord() {
     // Licence clean-up: the wake word runs only offline, from the offline speech pack (Settings > Voice).
     wake.lastError = 'Wake word paused: it needs the offline speech pack, which is not installed. Settings > Voice > Offline speech pack.';
     console.log('[WakeWord] not started: offline speech pack not installed');
+    wake.paused = 'no_pack';
     return;
   }
-  if (!py || !fs.existsSync(script)) { console.warn('[WakeWord] runtime missing — run "pnpm engines:setup wake"'); return; }
+  if (!py || !fs.existsSync(script)) { console.warn('[WakeWord] runtime missing — run "pnpm engines:setup wake"'); wake.paused = 'runtime'; return; }
   // QA-INV-01: with Local-only mode on the listener runs offline only (services/wake-local-only.js);
   // without the offline model it is not started, so no microphone audio goes to the online recognizer.
   const lo = require('./services/wake-local-only').wakeArgsForLocalOnly(py.wakeArgs, require('./services/local-only').enabled());
   if (!lo.ok) {
     wake.localOnlyPaused = true;
+    wake.paused = 'local_only';
     wake.lastError = lo.message;
     console.log(`[WakeWord] not started: ${lo.code}`);
     return;
@@ -977,9 +980,9 @@ function startWakeWord() {
         services.notifyCenter?.notify?.({
           key: 'wake-word-gave-up',
           title: 'Wake word stopped',
-          body: reason === 'microphone'
+          body: named(reason === 'microphone'
             ? 'Jarvis could not open the microphone for the wake word. Check the microphone, then switch the wake word off and on.'
-            : 'The wake word kept failing to start. Open Status › Self-check for the reason, then switch it off and on.',
+            : 'The wake word kept failing to start. Open Status › Self-check for the reason, then switch it off and on.'),
           priority: 'normal',
         });
       } catch { /* the log line above is enough */ }
@@ -1805,6 +1808,8 @@ function buildServices() {
   // is held while the engine has screen hands (Windows or a Wayland portal desktop, screen setting on). Taken by another app: status says so.
   services.voiceBeta.onEmergencyStop = () => { void services.emergencyStop.stopAll('voice', { skip: ['engine'] }); };
   try { services.emergencyStop.setHeld('engine-screen', services.voiceBeta.screenHandsOn()); } catch (err) { console.warn('[EmergencyStop] shortcut:', err?.message || err); }
+  // Switched on or off in Settings later: the key follows at once, not at the next start.
+  services.voiceBeta.onScreenSwitched = (on) => { try { services.emergencyStop.setHeld('engine-screen', on); } catch (err) { console.warn('[EmergencyStop] shortcut:', err?.message || err); } };
   services.voiceBeta.setFileMemory(services.fileMemory);
   // People, each person's own memory: the work desk's memory tools and notes folder follow the person at the screen.
   services.voiceBeta.setMemoryScope(services.memoryScope);
