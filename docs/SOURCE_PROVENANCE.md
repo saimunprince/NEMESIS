@@ -1901,3 +1901,7 @@ Method: the nine old files were removed with `git rm` without being opened. New 
 | `electron/services/voice-beta/world.js` | 5.7 % (107 of 1882) | clean-room |
 
 Also in this round: `forgetSession` now has a caller. The engine emits a `notebook` stdout event when it announces a session (`agent.py`, one line). The manager routes it to `FilesPart._onNotebook`, which ties the notebook id to the open chat in `voice-beta-agent/chat-notebooks.json`. The `save-chats` handler in `main.js` compares the chat list before and after a save and calls `forgetDeletedChats`, which forgets the notebooks of removed chats. Tests: `tests/node/voice-notebook-forget.test.js`, `jarvis-voice/tests/test_notebook_event.py`. Notebooks made before this change are not in the index, so they are not swept.
+
+## Remeasure, 26 Dec 2026 (production readiness mission 4)
+
+Full sweep of all 2,164 tracked text files against the 148 reference-derived files of `6e16a03` with the new `tools/provenance/sweep.js` (same measure as `overlap.js`). All 29 files this section marked still derived or specced are now under 8 %. 34 files remain at or over 8 %; one of them is new and ships: `jarvis-voice/lean_prompt.md`, 17.8 %. The tables, the status of every file and the licence audit are in `docs/production/LICENSING_AND_PROVENANCE_FINAL.md`. PROV-01 stays open for the files listed there, and for the git history.
