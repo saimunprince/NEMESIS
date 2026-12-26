@@ -1629,7 +1629,7 @@ Checks: `node --test "tests/node/*.test.js"` 4250 tests, 4233 pass, 16 skipped, 
 
 Branch `worktree-agent-a2990f46f6b1e4060`, on `37af880`. Measure: the logic of `tools/provenance/overlap.js` (share of a file's words inside a run of 8 or more words found in the same order in the reference, read from the port commit `6e16a03`; under 8 % is background). Files with a same-path counterpart in `6e16a03` are compared with it. Files with no counterpart are compared with the reference file(s) they came from (column "Compared with"): the `agent.py` split (PROV-08) with `agent.py` + `agent_service.py`, the `voice-beta-manager.js` split (PROV-08) with `voice-beta-manager.js` + `voice-beta-handlers.js`, `file-content-search.js` with `system-handlers.js`, `command_rules.json` with `safety.py`, `src/renderer/index.html` with `dist/index.html`, `preload-high-risk.test.js` with `preload.js`. Scope: the 127 files of the PROV-01 list above (all still in the tree), the 18 PROV-08 split files, and the extra files named for this round. Values after the comment rewording of this branch (settings.toml, requirements.txt).
 
-Summary: **25 files are still at or over 8 % and not clean-room.** 22 of them are code now specced for a clean-room rewrite (groups below; a content sweep found 6 more files over the line, also specced, see below); 3 are functional lists or boilerplate classed low risk (`jarvis-voice/requirements.txt`, `package.json`, `src/renderer/index.html`; `settings.toml` fell to 3.0 % once its prose comments were reworded). The 6 clean-room files over 8 % (`aim.py`, `skills/library.js`, `ears.py`, `life.py`, `visual-memory/service.js`, `visual-memory/photos.js`) are over because of strings their specs fix; they are recorded in their own updates above and are not counted as derived. `key-store.js` (7.0 %) and `jarvis-computer/requirements.txt` (0.0 %), still in the PROV-01 list, are now under the line.
+Summary: **25 files are still at or over 8 % and not clean-room.** 22 of them are code now specced for a clean-room rewrite (groups below; a content sweep found 6 more files over the line, also specced, see below); 3 are functional lists or boilerplate classed low risk (`jarvis-voice/requirements.txt`, `package.json`, `src/renderer/index.html`; `settings.toml` fell to 3.0 % once its prose comments were reworded). The 6 clean-room files that were over 8 % here (`aim.py`, `skills/library.js`, `ears.py`, `life.py`, `visual-memory/service.js`, `visual-memory/photos.js`) were reworded on main afterwards and are now under the line (5.5, 6.7, 6.6, 3.5, 3.3, 6.2 %; corrected in the table on 24 Dec by the extras round). `key-store.js` (7.0 %) and `jarvis-computer/requirements.txt` (0.0 %), still in the PROV-01 list, are now under the line.
 
 | File | Compared with | Overlap | Status |
 | --- | --- | ---: | --- |
@@ -1653,16 +1653,16 @@ Summary: **25 files are still at or over 8 % and not clean-room.** 22 of them ar
 | `electron/preload.js` | same path | 33.0 % (496 of 1501) | **still derived**: spec `preload` |
 | `jarvis-voice/jarvis_voice/agent_voice.py` | `agent.py` + `agent_service.py` | 30.2 % (588 of 1949) | **still derived**: spec `agent-parts` |
 | `electron/services/voice-beta/config.js` | `voice-beta-manager.js` + `voice-beta-handlers.js` | 29.1 % (1243 of 4278) | **still derived**: spec `voice-beta` |
-| `jarvis-voice/jarvis_voice/aim.py` | same path | 25.2 % (295 of 1171) | clean-room (over 8 %: strings its spec fixes, see its update above) |
+| `jarvis-voice/jarvis_voice/aim.py` | same path | 5.5 % (64 of 1172) | clean-room (was 25.2 % before the follow-up rewording on main; remeasured 24 Dec) |
 | `electron/services/voice-beta/screen.js` | `voice-beta-manager.js` + `voice-beta-handlers.js` | 20.5 % (235 of 1144) | **still derived**: spec `voice-beta` |
-| `electron/services/skills/library.js` | same path | 16.6 % (775 of 4661) | clean-room (over 8 %: strings its spec fixes, see its update above) |
+| `electron/services/skills/library.js` | same path | 6.7 % (327 of 4881) | clean-room (was 16.6 % before the follow-up rewording on main; remeasured 24 Dec) |
 | `jarvis-voice/jarvis_voice/agent_gate.py` | `agent.py` + `agent_service.py` | 15.9 % (1064 of 6712) | **still derived**: spec `agent-parts` |
 | `package.json` | same path | 13.7 % (77 of 563) | functional list / boilerplate, low risk, lawyer to confirm |
 | `wake_word_bg.py` | same path | 12.6 % (523 of 4159) | **still derived**: spec `wake-word` |
-| `jarvis-voice/jarvis_voice/ears.py` | same path | 12.0 % (574 of 4772) | clean-room (over 8 %: strings its spec fixes, see its update above) |
-| `jarvis-voice/jarvis_voice/life.py` | same path | 11.7 % (274 of 2343) | clean-room (over 8 %: strings its spec fixes, see its update above) |
-| `electron/services/visual-memory/service.js` | same path | 10.5 % (136 of 1300) | clean-room (over 8 %: strings its spec fixes, see its update above) |
-| `electron/services/visual-memory/photos.js` | same path | 9.4 % (189 of 2011) | clean-room (over 8 %: strings its spec fixes, see its update above) |
+| `jarvis-voice/jarvis_voice/ears.py` | same path | 6.6 % (340 of 5153) | clean-room (was 12.0 % before the follow-up rewording on main; remeasured 24 Dec) |
+| `jarvis-voice/jarvis_voice/life.py` | same path | 3.5 % (83 of 2405) | clean-room (was 11.7 % before the follow-up rewording on main; remeasured 24 Dec) |
+| `electron/services/visual-memory/service.js` | same path | 3.3 % (44 of 1341) | clean-room (was 10.5 % before the follow-up rewording on main; remeasured 24 Dec) |
+| `electron/services/visual-memory/photos.js` | same path | 6.2 % (125 of 2032) | clean-room (was 9.4 % before the follow-up rewording on main; remeasured 24 Dec) |
 | `electron/services/file-content-search.js` | `system-handlers.js` | 8.2 % (23 of 281) | **still derived**: spec `extras` |
 | `electron/services/file-memory/migrate.js` | same path | 7.9 % (199 of 2514) | clean-room |
 | `jarvis-voice/jarvis_voice/gemini_relay.py` | same path | 7.9 % (710 of 8991) | clean-room |
@@ -1819,3 +1819,24 @@ PROV-01 and PROV-08 stay open until the 29 specced files (the 28 over the line p
 | `electron/preload.js` | 33.0 % | 1.1 % |
 
 Behaviour change on top of the spec (owner finding O-1 closed): `electronAPI.on()` now only subscribes to named main-to-page event channels (62, the renderer's `EventMap` plus its locally typed listeners); any other channel is refused with a logged warning and a no-op unsubscribe. Tests: `tests/node/cleanroom-preload-bridge.test.js` (refusal test, `EventMap` coverage test). `node tools/check-ipc.js`: 437 / 437, owed 0, unreachable 0.
+
+## Update, 24 Dec 2026: clean-room rewrite of group "extras" (PROV-01; branch `worktree-wf_c5b19f96-5fb-5`)
+
+The six files of `docs/cleanroom/extras.md` (`electron/platform/adapters/macos/windows.js`, `src/renderer/services/tools/labels.ts`, `electron/services/identity/match.js`, `electron/services/file-content-search.js`, `jarvis-voice/jarvis_voice/input_watch.py`, `electron/services/memory/llm-direct.js`) were deleted unread (`git rm`) as the first step and written again from the spec, the black-box tests named there and the callers. The implementer never opened the old files, their git history, commit `6e16a03` or the appendices of this document. Each file carries the header `Written from docs/cleanroom/extras.md (clean-room, 24 Dec 2026).` (Python: in the module docstring; `input_watch.py` keeps the MIT attribution to freefall in its own words). No test was edited.
+
+Overlap with the reference (8-word runs, logic of `tools/provenance/overlap.js`, each file against the reference file named in the spec at `6e16a03`; only the percentages were looked at):
+
+| File | Compared with | Before | After |
+|---|---|---:|---:|
+| `electron/platform/adapters/macos/windows.js` | `platform-utils.js` | 73.7 % | **2.0 %** (8 of 404) |
+| `src/renderer/services/tools/labels.ts` | `agent.py` | 37.2 % | **0.0 %** (0 of 162) |
+| `electron/services/identity/match.js` | `facelock-core.js` | 25.5 % | **7.0 %** (65 of 925) |
+| `electron/services/file-content-search.js` | `system-handlers.js` | 8.2 % | **2.9 %** (9 of 309) |
+| `jarvis-voice/jarvis_voice/input_watch.py` | `esc_guard.py` | 12.7 % | **4.1 %** (64 of 1554) |
+| `electron/services/memory/llm-direct.js` | `web-search.js` | 9.8 % | **6.0 %** (77 of 1289) |
+
+Contracts kept: every export, return shape and exact string of the spec (verdicts and reasons, `DEFAULTS`, `LIMITS`, the Windows constants and `INPUT_TAG`, the wire formats and error codes of the digest call, the `||` separator and `exec` with `timeout: 10000`). Every user-facing text the spec lists as "not a contract" is new wording (all 18 tool labels, the `LOST` sentence and the watch's error texts, the thrown error message of the digest call). Safety gates unchanged: no link following in the folder walk, the read policy asked for every file, no `recognized` without the accept and margin rules, the input hooks listen only and fail closed for the hands, no key or text in any log. Small choice: `maxOutputTokens` must be a finite positive number (an infinite one falls back to 2000).
+
+The "Remeasure, 24 Dec 2026" table above was corrected in the same round: `aim.py`, `skills/library.js`, `ears.py`, `life.py`, `visual-memory/service.js` and `visual-memory/photos.js` were reworded on main after that measure and now read 5.5, 6.7, 6.6, 3.5, 3.3 and 6.2 % (`node tools/provenance/overlap.js --files`).
+
+Checks: the clean-room tests of the group pass (mac window 5, match 13, file walk 9, llm-direct 15, labels 5, input watch 19), together with the identity, doc-index, memory and usage tests and the input-watch callers' tests (`test_freefall_f1`, `test_cleanroom_eb_tightening_screen`, `test_live_eye`, `test_mac_desk`, `test_uia_press`: 198 OK). Full suites: node 4250 tests, 4233 pass, 16 skipped, 1 load flake (`eval-runner.test.js`, 42 of 42 alone); vitest 2246, 1 load flake (`wallpaper.test.tsx`, 13 of 13 alone); voice 5889 run with 18 failures and 7 errors under load in agent, mail, home, turn-watch, speak-first, identity-gate and diarize tests that do not touch this group, all passing when rerun alone; computer 315 OK; `check-ipc` 437 of 437; `tsc` clean.
