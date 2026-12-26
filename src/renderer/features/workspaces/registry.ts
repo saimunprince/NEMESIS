@@ -35,6 +35,8 @@ export interface PanelContext {
   cue?: (text: string) => Promise<boolean>;
   /** This PC's live numbers, already polled by the home screen (null before the first answer). */
   metrics: SystemMetrics | null;
+  /** Set when main refused or failed the last reading ('' or absent otherwise). */
+  metricsError?: string;
   /** Files Jarvis made in this session (from the conversation). */
   madeFiles: MadeFile[];
   /** The workspace's panels (a panel type that allows one per workspace, like `browser`, checks it). */

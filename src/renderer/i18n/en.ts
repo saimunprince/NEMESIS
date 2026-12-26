@@ -3270,6 +3270,7 @@ export const en = {
   'ws.mon.processes': "processes",
   'ws.mon.none': "Not measured",
   'ws.mon.waiting': "Waiting for the first reading…",
+  'ws.mon.failed': "The PC numbers could not be read right now.",
   'ws.mon.choose': "Choose what to show",
   // REL-PRIVACY (Settings > Account, About) and PS-03 (damaged memory notice)
   'privacy.group': "Your data",

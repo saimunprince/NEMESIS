@@ -43,7 +43,12 @@ function MonitoringPanel({ state, save, ctx }: PanelProps<MonitoringPanelState>)
   const toggle = (k: MetricKey) => save({ hidden: state.hidden.includes(k) ? state.hidden.filter((x) => x !== k) : [...state.hidden, k] });
   return (
     <div className="nx-ws-mon">
-      {!m && (
+      {!m && ctx.metricsError && (
+        <p className="nx-set-hint" role="status">
+          {t('ws.mon.failed')}
+        </p>
+      )}
+      {!m && !ctx.metricsError && (
         <p className="nx-set-loading" role="status">
           <span className="nx-spinner" aria-hidden="true" /> {t('ws.mon.waiting')}
         </p>

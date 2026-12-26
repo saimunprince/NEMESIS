@@ -88,6 +88,8 @@ interface Props {
   wakeHeard: boolean;
   /** This PC's numbers (system:metrics), or null before the first answer. */
   metrics: SystemMetrics | null;
+  /** Set when the last reading failed (the Monitoring panel says so instead of waiting). */
+  metricsError?: string;
   /** Stored memories, or null when memory is off or not read yet. */
   memories: number | null;
   hub: VisualHub;
@@ -148,7 +150,7 @@ export function stageCore(core: CoreState, deskJobs: number): CoreState {
  * The home screen: the orb fills it, this PC's and Jarvis's readings curve round the orb, the
  * state and the words of the turn sit under it, and one bar at the bottom takes speech and typing.
  */
-export function Stage({ jarvis, ipc, core, sub, wakeHeard, metrics, memories, hub, hubOpen, onHubClose, onCommand, onDetails, drawerOpen, assemble = 1, covered = false }: Props) {
+export function Stage({ jarvis, ipc, core, sub, wakeHeard, metrics, metricsError = '', memories, hub, hubOpen, onHubClose, onCommand, onDetails, drawerOpen, assemble = 1, covered = false }: Props) {
   const { state } = jarvis;
   const [orb, setOrb] = useState<Orb | null>(null);
   const voiceOn = state.voice === 'on';
@@ -219,7 +221,7 @@ export function Stage({ jarvis, ipc, core, sub, wakeHeard, metrics, memories, hu
       {!hubOpen && !covered && <Hud orb={orb} gauges={gauges} tools={sub.tools} />}
       {hubOpen && (
         <div className="nx-home-hub">
-          <WorkspaceHub hub={hub} onClose={onHubClose} ipc={ipc} onExplain={jarvis.cue} metrics={metrics} madeFiles={madeFiles} messages={jarvis.state.messages} />
+          <WorkspaceHub hub={hub} onClose={onHubClose} ipc={ipc} onExplain={jarvis.cue} metrics={metrics} metricsError={metricsError} madeFiles={madeFiles} messages={jarvis.state.messages} />
         </div>
       )}
 

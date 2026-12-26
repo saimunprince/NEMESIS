@@ -102,6 +102,7 @@ export interface WorkspaceHubProps {
   onClose?: () => void;
   onExplain?: (cue: string) => Promise<boolean>;
   metrics?: SystemMetrics | null;
+  metricsError?: string;
   madeFiles?: MadeFile[];
   /** The conversation's messages (the Research panel shows the answer to its own question). */
   messages?: readonly ChatLine[];
@@ -130,7 +131,7 @@ const routerFor = (hub: VisualHub) => {
  * gesture lands in a `visual` panel of the active workspace (one is opened when there is none). If
  * the workspaces cannot be read at all, the plain Visual Hub is shown instead, with a note.
  */
-export function WorkspaceHub({ hub, ipc, onClose, onExplain, metrics = null, madeFiles = [], messages, store: givenStore, router: givenRouter }: WorkspaceHubProps) {
+export function WorkspaceHub({ hub, ipc, onClose, onExplain, metrics = null, metricsError = '', madeFiles = [], messages, store: givenStore, router: givenRouter }: WorkspaceHubProps) {
   const client = ipc ?? sharedIpc();
   const store = useMemo(() => givenStore ?? workspaceStoreFor(client), [givenStore, client]);
   const router = useMemo(() => givenRouter ?? routerFor(hub), [givenRouter, hub]);
@@ -436,7 +437,7 @@ export function WorkspaceHub({ hub, ipc, onClose, onExplain, metrics = null, mad
     );
   }
 
-  const ctx: PanelContext | null = active ? { ipc: client, workspaceId: active.id, hub, hubState, router, cue: onExplain, metrics, madeFiles, panels: active.panels ?? [], messages } : null;
+  const ctx: PanelContext | null = active ? { ipc: client, workspaceId: active.id, hub, hubState, router, cue: onExplain, metrics, metricsError, madeFiles, panels: active.panels ?? [], messages } : null;
   const titleOf = (panel: WorkspacePanel) => panel.title || (panelDefinition(panel.type) ? t(panelDefinition(panel.type)!.title) : panel.type);
   const iconOf = (panel: WorkspacePanel) => panelDefinition(panel.type)?.icon ?? 'info';
   const renderBody = (panel: WorkspacePanel) => {

@@ -3237,6 +3237,7 @@ export const bn: Record<keyof typeof en, string> = {
   'ws.mon.processes': "প্রসেস",
   'ws.mon.none': "মাপা যায়নি",
   'ws.mon.waiting': "প্রথম হিসাবের অপেক্ষা…",
+  'ws.mon.failed': "এই মুহূর্তে পিসির হিসাব পড়া গেল না।",
   'ws.mon.choose': "কী দেখাবে বেছে নিন",
   // REL-PRIVACY (Settings > Account, About) and PS-03 (damaged memory notice)
   'privacy.group': "আপনার ডেটা",

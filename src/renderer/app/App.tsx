@@ -504,6 +504,7 @@ function Shell({ account }: { account: GateAccount }) {
           sub={sub}
           wakeHeard={wakeHeard}
           metrics={system.metrics}
+          metricsError={system.error}
           memories={memories}
           hub={hub}
           hubOpen={visualOpen}
