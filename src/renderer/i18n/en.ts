@@ -1258,6 +1258,7 @@ export const en = {
   'mfiles.deleteFailed': "The file could not be deleted.",
   'mfiles.deleteQ': "Delete this file?",
   'mfiles.folderFailed': "The folder could not be opened.",
+  'mfiles.tooLong': "This file is too long to save (64,000 characters at most).",
   'photos.album': "Picture memories",
   'photos.add': "Remember a picture",
   'photos.choose': "Choose a picture (JPG or PNG)",

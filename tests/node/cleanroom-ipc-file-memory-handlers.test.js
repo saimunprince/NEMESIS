@@ -44,7 +44,7 @@ test('valid calls reach the service; strings are clipped, non-strings become emp
   calls.length = 0;
   assert.deepEqual(await invoke('file-memory:read', { path: 'notes/a.md' }), { ok: true, text: 'hi' });
   await invoke('file-memory:read', { path: 'x'.repeat(600) });
-  await invoke('file-memory:save', { path: 5, text: 'y'.repeat(70 * 1024) });
+  await invoke('file-memory:save', { path: 5, text: 'y'.repeat(64 * 1024) });
   await invoke('file-memory:delete', { path: ['a'] });
   await invoke('file-memory:list', undefined);
   assert.deepEqual(calls[0], ['read', 'notes/a.md']);
@@ -53,6 +53,13 @@ test('valid calls reach the service; strings are clipped, non-strings become emp
   assert.equal(calls[2][2].length, 64 * 1024);
   assert.deepEqual(calls[3], ['remove', '']);
   assert.deepEqual(calls[4], ['list']);
+});
+
+test('a text over the limit is refused, never cut and saved as if whole', async () => {
+  calls.length = 0;
+  const r = await invoke('file-memory:save', { path: 'notes/a.md', text: 'y'.repeat(64 * 1024 + 1) });
+  assert.deepEqual(r, { ok: false, reason: 'too_long' });
+  assert.equal(calls.length, 0);
 });
 
 test('a wrong argument shape is bad_input with a readable text; the service is not called', async () => {

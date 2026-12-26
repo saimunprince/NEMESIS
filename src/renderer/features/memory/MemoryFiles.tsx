@@ -9,6 +9,10 @@ import { LoadError, Loading, SaveStatus, useSaveState } from '../settings/ui';
 
 type List = { kind: 'loading' } | { kind: 'off'; reason: string } | { kind: 'error' } | { kind: 'ready'; notes: MemoryFile[] };
 
+const OFF_REASONS = new Set(['disabled', 'signed_out', 'not_initialised']);
+/** The longest text main saves (electron/main/ipc/file-memory-handlers.js LIMITS.text). */
+const MAX_TEXT = 65536;
+
 export function fileSize(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes < 0) return '';
   return bytes < 1024 ? `${bytes} B` : `${(bytes / 1024).toFixed(1)} KB`;
@@ -27,7 +31,8 @@ export function MemoryFiles({ ipc }: { ipc: IpcClient }) {
   const load = useCallback(async () => {
     const res = await ipc.invoke('file-memory:list');
     if (res && res.ok === true && Array.isArray(res.notes)) setList({ kind: 'ready', notes: res.notes.filter((n) => n && typeof n.path === 'string') });
-    else if (res && res.ok === false && typeof res.reason === 'string') setList({ kind: 'off', reason: res.reason });
+    // Only "switched off" and "not available" are states; anything else (a crash, bad input) is an error with a retry.
+    else if (res && res.ok === false && typeof res.reason === 'string' && OFF_REASONS.has(res.reason)) setList({ kind: 'off', reason: res.reason });
     else setList({ kind: 'error' });
   }, [ipc]);
 
@@ -59,7 +64,8 @@ export function MemoryFiles({ ipc }: { ipc: IpcClient }) {
       setSaved(text);
       act.saved();
       void load();
-    } else act.failed((res && typeof res.text === 'string' && res.text) || t('common.notSavedPlain'));
+    } else if (res && res.ok === false && res.reason === 'too_long') act.failed(t('mfiles.tooLong'));
+    else act.failed((res && typeof res.text === 'string' && res.text) || t('common.notSavedPlain'));
   };
 
   const remove = async () => {
@@ -121,7 +127,7 @@ export function MemoryFiles({ ipc }: { ipc: IpcClient }) {
             <label className="nx-visually-hidden" htmlFor="nx-mfile-text">
               {t('mfiles.text')}
             </label>
-            <textarea id="nx-mfile-text" className="nx-input nx-mfile-text" value={text} onChange={(e) => { act.reset(); setText(e.target.value); }} spellCheck={false} />
+            <textarea id="nx-mfile-text" className="nx-input nx-mfile-text" value={text} maxLength={MAX_TEXT} onChange={(e) => { act.reset(); setText(e.target.value); }} spellCheck={false} />
             <div className="nx-set-actions">
               <button type="button" className="nx-btn nx-btn-primary" onClick={() => void save()} disabled={act.busy || text === saved}>
                 {t('common.save')}

@@ -1229,6 +1229,7 @@ export const bn: Record<keyof typeof en, string> = {
   'mfiles.deleteFailed': "ফাইল মোছা গেল না।",
   'mfiles.deleteQ': "এই ফাইল মুছবেন?",
   'mfiles.folderFailed': "ফোল্ডার খোলা গেল না।",
+  'mfiles.tooLong': "ফাইলটি সেভ করার জন্য খুব বড় (সর্বোচ্চ ৬৪,০০০ অক্ষর)।",
   'photos.album': "ছবির স্মৃতি",
   'photos.add': "একটা ছবি মনে রাখো",
   'photos.choose': "ছবি বেছে নিন (JPG বা PNG)",

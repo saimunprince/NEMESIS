@@ -38,7 +38,11 @@ function registerFileMemoryHandlers({ getFileMemoryService } = {}) {
 
   handle('file-memory:list', guarded((files) => files.list()));
   handle('file-memory:read', guarded((files, input) => files.read(pathIn(input))));
-  handle('file-memory:save', guarded((files, input) => files.save(pathIn(input), V.clip(input.text, LIMITS.text))));
+  handle('file-memory:save', guarded((files, input) => {
+    // Refused, never cut: a clipped text answered ok would lose the end of the file without a word.
+    if (typeof input.text === 'string' && input.text.length > LIMITS.text) return { ok: false, reason: 'too_long' };
+    return files.save(pathIn(input), V.clip(input.text, LIMITS.text));
+  }));
   handle('file-memory:delete', guarded((files, input) => files.remove(pathIn(input))));
   handle('file-memory:open-folder', guarded(async (files) => {
     const where = files.folder();
