@@ -194,3 +194,13 @@ test('keys whose cooldown is over are forgotten by the flush timer', () => {
   assert.equal(nc.notify({ key: 'old', title: 'Old' }).status, 'delivered');
   nc.stop();
 });
+
+test('a desktop that cannot show notifications (the sink says false) is not counted as delivered', () => {
+  const nc = createNotifyCenter({
+    userDataDir: tmpDir(),
+    showNotification: () => false,
+    now: () => at(12),
+    log: silent,
+  });
+  assert.deepEqual(nc.notify({ key: 'r', title: 'Reminder', priority: 'urgent' }), { ok: false, error: 'not_delivered' });
+});

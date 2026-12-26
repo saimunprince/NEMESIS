@@ -2315,8 +2315,10 @@ function buildNotifyServices(userDataDir) {
       showNotification: ({ title, body, urgent }) => {
         // An urgent alert (a reminder that is due, a critically low battery, an overheating CPU)
         // also sounds the alarm in the Jarvis window, whatever the interface-sounds switch says.
-        if (urgent) { try { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('notify:urgent', { title: String(title || '').slice(0, 120) }); } catch { /* window gone */ } }
-        if (Notification.isSupported && !Notification.isSupported()) return;
+        let inWindow = false;
+        if (urgent) { try { if (mainWindow && !mainWindow.isDestroyed()) { mainWindow.webContents.send('notify:urgent', { title: String(title || '').slice(0, 120) }); inWindow = true; } } catch { /* window gone */ } }
+        // false: nothing was shown anywhere, so notify-center does not count it as delivered.
+        if (Notification.isSupported && !Notification.isSupported()) return inWindow;
         new Notification({ title: named(title || APP_NAME), body: named(body || ''), silent: false, ...(urgent ? { urgency: 'critical' } : null) }).show();
       },
       sendToPhone: (text) => services.phonePush?.send(text),
