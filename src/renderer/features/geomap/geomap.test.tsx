@@ -526,6 +526,14 @@ describe('Phase H: Jarvis never silently overwrites an unsaved user edit', () =>
     expect(screen.getByRole('button', { name: 'Marker 1' })).toBeTruthy();
   });
 
+  it('a save that fails (not a conflict) says so instead of staying silent', async () => {
+    setup({ 'geo:map-save': { ok: false, code: 'locked' } });
+    await waitFor(() => expect(fake.maps).toHaveLength(1));
+    fireEvent.click(screen.getByRole('button', { name: enGeo['geo.tool.marker'] }));
+    act(() => fake.maps[0].emit('click', { lngLat: { lat: 5, lng: 6 } }));
+    expect(await screen.findByText(enGeo['geo.saveFailed'])).toBeTruthy();
+  });
+
   it("Jarvis's change arriving while the user's edit waits to be saved keeps both", async () => {
     let current: unknown = { workspaceId: WS, provider: 'maptiler', style: 'streets-v2', center: { lat: 1, lng: 1 }, zoom: 5, bearing: 0, pitch: 0, layers: { markers: [] }, updatedAt: 10 };
     const saves: { baseUpdatedAt?: number; layers: { markers: { id: string }[] } }[] = [];

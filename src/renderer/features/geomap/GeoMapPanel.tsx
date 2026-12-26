@@ -178,7 +178,10 @@ export function GeoMapPanel({ ipc, workspaceId = null, initialState, onStateChan
           changed.current = true;
           setState(mergeGeoMap(from.state, current.current ?? state, remote));
           setNote(t('geo.merged'));
+          return;
         }
+        // Any other refusal (locked, signed out, a disk error): said, not dropped in silence.
+        setNote(t('geo.saveFailed'));
       })();
     }, saveDelayMs);
     return () => clearTimeout(timer);

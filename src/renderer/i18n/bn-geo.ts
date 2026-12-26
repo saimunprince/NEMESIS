@@ -63,6 +63,7 @@ export const bnGeo: Record<keyof typeof enGeo, string> = {
   'geo.err.bad_key': 'এটি এই প্রোভাইডারের key বলে মনে হচ্ছে না।',
   'geo.err.bad_request': 'এই মান ব্যবহার করা যায় না।',
   'geo.merged': 'আপনি এডিট করার সময় এই ম্যাপ অন্য কোথাও (assistant বা আরেকটি map panel থেকে) বদলেছে। দুটো পরিবর্তনই রাখা হয়েছে।',
+  'geo.saveFailed': 'ম্যাপের পরিবর্তন সেভ করা গেল না। এটি স্ক্রিনে থাকছে; পরের পরিবর্তনে আবার চেষ্টা হবে।',
   'geo.err.failed': 'কাজ হয়নি। আবার চেষ্টা করুন।',
   'geo.set.nav': 'ম্যাপ প্রোভাইডার',
   'geo.set.navNote': 'ম্যাপ টাইল ও জায়গা খোঁজা',

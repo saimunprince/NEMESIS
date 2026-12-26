@@ -65,6 +65,7 @@ export const enGeo = {
   'geo.err.bad_key': 'That does not look like a key for this provider.',
   'geo.err.bad_request': 'That value cannot be used.',
   'geo.merged': 'This map was changed somewhere else (by the assistant or another map panel) while you were editing it. Both changes were kept.',
+  'geo.saveFailed': 'The map change could not be saved. It stays on screen; the next change tries again.',
   'geo.err.failed': 'It did not work. Try again.',
   'geo.set.nav': 'Map provider',
   'geo.set.navNote': 'Map tiles and place search',
