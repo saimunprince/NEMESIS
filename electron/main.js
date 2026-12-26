@@ -603,6 +603,8 @@ function createMainWindow() {
         .then(({ response }) => (response === 0 ? win.webContents.reload() : app.quit()));
     }
   });
+  // Windows shutdown or sign-out: Electron ends the app without before-quit.
+  win.on('session-end', () => flushOnSessionEnd());
   win.on('closed', () => {
     mainWindow = null;
     // Nothing of the session outlives its window: the gesture camera stops and the side windows close, so the app can quit.
@@ -2772,6 +2774,23 @@ app.whenReady().then(async () => {
   try { dialog.showErrorBox(named(APP_NAME), String(err?.message || err)); } catch { /* ignore */ }
   app.exit(1);
 });
+
+/**
+ * Windows is shutting down or the user signs out: there is no time for the async shutdown steps,
+ * so what can be written synchronously is written, and the exit is marked clean (it is not a crash).
+ */
+function flushOnSessionEnd() {
+  quitting = true;
+  console.log('[Shutdown] Windows session ending');
+  const steps = [
+    () => problems.flush(),
+    () => services.localData?.stop(),
+    () => services.chatStore?.flushSync?.(),
+    () => services.toolStats?.flush?.(),
+    () => crashRecords?.cleanExit(),
+  ];
+  for (const step of steps) { try { step(); } catch (err) { console.warn('[Shutdown] session end:', err?.message || err); } }
+}
 
 app.on('before-quit', (event) => {
   try { problems.flush(); } catch { /* disk */ }
