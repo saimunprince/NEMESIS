@@ -1,111 +1,153 @@
-"""Per-turn run record: tools called, errors, time, and the `run` event at the end of a turn.
-Split out of agent.py as a mixin."""
+"""Written from docs/cleanroom/agent-parts.md (clean-room, 24 Dec 2026).
+
+`RunsMixin`: what one turn of the brain did, in numbers. Which tools ran, how many failed, how many
+the gate refused or held for a spoken OK, how long they took, and one `run` event at the end of a turn
+in which work was done or which failed. The event feeds the admin's product insights and the
+self-awareness feature, so it carries counts, short tool names and a machine error word only, never
+the user's words, tool arguments, tool output or error details.
+
+People's "REFUSED FOR NOW:" answers (an unclear or ambiguous speaker, a broken identity check, "prove
+it first") count as refused, like every other refusal (owner finding 7 of the spec).
+"""
 
 from __future__ import annotations
 
 import time
-from typing import Any, TYPE_CHECKING
 
 from jarvis_voice import bg_gate, logcid, self_state
-from jarvis_voice.agent_labels import _Run, guard_kind, run_kind, RUN_MAX_TOOLS, run_tool_name
+from jarvis_voice.agent_labels import RUN_MAX_TOOLS, _Run, _refusal_text, guard_kind, run_kind, run_tool_name
 
-if TYPE_CHECKING:
-    from jarvis_voice.agent_sdk import ToolResultBlock
+_CALLS, _ERRORS, _MS = 0, 1, 2   # positions in a tools entry: [calls, errors, ms]
+# People's answers for "not now" (agent_gate): a refusal, though guard_kind only knows "REFUSED:".
+_PEOPLE_LATER_PREFIX = "REFUSED FOR NOW:"
+
+
+def _hand_back_kind(content):
+    """"refused", "held" or "" for a call the gate gave back without running it."""
+    found = guard_kind(content)
+    if not found and _refusal_text(content).startswith(_PEOPLE_LATER_PREFIX):
+        found = "refused"
+    return found
+
+
+def _whole_steps(value):
+    """The step count, or 0 for anything that is not a non-negative int (True is not a count)."""
+    if isinstance(value, bool) or not isinstance(value, int):
+        return 0
+    return max(value, 0)
+
+
+def _tool_rows(tools):
+    """The busiest tools first, at most RUN_MAX_TOOLS of them, as event rows."""
+    busiest = sorted(tools.items(), key=lambda item: item[1][_CALLS], reverse=True)
+    rows = []
+    for short, numbers in busiest[:RUN_MAX_TOOLS]:
+        rows.append({"name": short, "calls": numbers[_CALLS], "errors": numbers[_ERRORS], "ms": numbers[_MS]})
+    return rows
 
 
 class RunsMixin:
-    """Per-turn run record (part of AgentBrain)."""
+    """Per-turn counts. Expects the brain's `_run`, `_cid`, `_config`, `_nothing_heard`, `_learn`
+    and `_emit`; uses `_effort_turn_over` when the brain has it."""
 
-    # ── Kaam ka hisaab ("run") ──────────────────────────────────────────────
+    def _run_begin(self, trigger):
+        """A turn starts. A line said in the middle of work joins the record already open."""
+        self._run = self._run or _Run(trigger=trigger, started=time.monotonic())
+        bg_gate.turn_started(id(self))     # background shell commands are tied to this turn
+        # Keep the caller's log id when one is bound; otherwise this turn gets a new one.
+        bound = logcid.current()
+        self._cid = bound if bound and bound != self._cid else logcid.new_cid("v")
 
-    def _run_begin(self, trigger: str) -> None:
-        """Turn shuru — hisaab ek hi dafa khulta hai (kaam ke beech ka jumla wohi turn hai)."""
+    def _open_run(self):
+        """The open record, opened as a user turn when a call arrives with none open."""
         if self._run is None:
-            self._run = _Run(trigger=trigger, started=time.monotonic())
-            bg_gate.turn_started(id(self))   # local brain: stop background jobs, the user's turn comes first
-            # New turn, new correlation id — or the caller's (a work task binds its own before `say`).
-            inherited = logcid.current()
-            self._cid = inherited if inherited and inherited != self._cid else logcid.new_cid("v")
+            self._run_begin_quietly()
+        return self._run
 
-    def _run_tool(self, key: str, name: str) -> None:
-        """Pehre se guzra tool chala."""
-        self._run_begin("user")
-        run = self._run
-        assert run is not None
+    def _run_begin_quietly(self):
+        self._run = _Run(trigger="user", started=time.monotonic())
+
+    @staticmethod
+    def _tool_entry(run, short):
+        entry = run.tools.get(short)
+        if entry is None:
+            entry = run.tools[short] = [0, 0, 0]
+        return entry
+
+    def _run_tool(self, key, name):
+        """A call passed the gate."""
+        run = self._open_run()
         short = run_tool_name(name)
+        run.keys[key] = short          # so the result and its time find the tool again
+        self._tool_entry(run, short)[_CALLS] += 1
         run.tool_calls += 1
-        run.keys[key] = short
-        run.tools.setdefault(short, [0, 0, 0])[0] += 1
 
-    def _run_time(self, key: str, ms: int | None) -> None:
-        """Tool kitni der chala: us ke naam ke hisaab mein jor do (Status → tools; ms ki ginti, kuch aur nahi)."""
+    def _run_time(self, key, ms):
         run = self._run
         if run is None or ms is None or ms < 0:
             return
-        counts = run.tools.get(run.keys.get(key, ""))
-        if counts is not None:
-            counts[2] += ms
+        entry = run.tools.get(run.keys.get(key))
+        if entry is not None:
+            entry[_MS] += ms
 
-    def _run_result(self, block: ToolResultBlock, ran: bool) -> None:
-        """Tool ka natija: chala hua tool nakaam (`is_error`), ya pehre ne rad / roka (chala hi nahi)."""
+    def _run_result(self, block, ran):
+        """A tool result came back; `ran` is False when the gate handed the call back."""
         run = self._run
         if run is None:
             return
-        if ran:
-            if block.is_error:
-                run.tool_errors += 1
-                counts = run.tools.get(run.keys.get(block.tool_use_id, ""))
-                if counts is not None:
-                    counts[1] += 1
-                self._learn(run.keys.get(block.tool_use_id, ""), block.content)
-                # Self-awareness (off by default): the kind of failure, for the app's reflection. Never its text.
-                self_state.note_failure(run, run.keys.get(block.tool_use_id, ""), block.content)
+        content = getattr(block, "content", None)
+        if not ran:
+            verdict = _hand_back_kind(content)
+            if verdict:
+                setattr(run, verdict, getattr(run, verdict) + 1)    # "refused" or "held"
             return
-        kind = guard_kind(block.content)
-        if kind == "refused":
-            run.refused += 1
-        elif kind == "held":
-            run.held += 1
+        if getattr(block, "is_error", False):
+            short = run.keys.get(getattr(block, "tool_use_id", None)) or "tool"
+            self._tool_entry(run, short)[_ERRORS] += 1
+            run.tool_errors += 1
+            self._learn(short, content)
+            self_state.note_failure(run, short, content)
 
-    def _run_check(self, status: str) -> None:
-        """Verified completion (verify_done.py): what the check of one finished call found, counted for the run."""
+    def _run_check(self, status):
         run = self._run
         if run is not None and status:
-            run.checks[status] = run.checks.get(status, 0) + 1
+            run.checks[status] = 1 + run.checks.get(status, 0)
 
-    def _run_claim_held(self) -> None:
-        """A claim of done work that no tool made true was held back (honesty.py), counted for the run."""
-        if self._run is not None:
-            self._run.claims_held += 1
+    def _run_claim_held(self):
+        """The honesty guard kept a claim back in this turn."""
+        run = self._run
+        if run is not None:
+            run.claims_held = run.claims_held + 1
 
-    async def _run_end(self, status: str, error_kind: str = "", *, steps: Any = 0) -> None:
-        """Turn khatam: kaam hua ho (ya ghalti) to EK "run" paigham. Sirf baat / chup = kuch nahi."""
+    async def _run_end(self, status, error_kind="", *, steps=0):
         bg_gate.turn_ended(id(self))
-        self._nothing_heard.turn_over()  # every turn end, failed ones too (unheard.py window starts)
-        run, self._run = self._run, None
+        # The "did not catch that" counter starts over with every turn.
+        self._nothing_heard.turn_over()
+        run = self._run
+        self._run = None
         if run is None:
             return
-        effort = getattr(self, "_effort_turn_over", None)
-        if effort is not None:
-            effort(run, status)  # plan I15: did this turn fail? (agent_effort.py)
-        if status != "failed" and not (run.tool_calls or run.refused or run.held):
+        # Plan I15: the effort ladder learns from how the turn went.
+        effort_hook = getattr(self, "_effort_turn_over", None)
+        if callable(effort_hook):
+            effort_hook(run, status)
+        failed = status == "failed"
+        # A turn that only talked is not worth an event; one that failed always is.
+        if not failed and not (run.tool_calls or run.refused or run.held):
             return
-        kind = (run.error_kind or run_kind(error_kind) or "unknown") if status == "failed" else ""
-        tools = sorted(run.tools.items(), key=lambda item: -item[1][0])[:RUN_MAX_TOOLS]
-        # Self-awareness (self_state.py): the run's checks, failure kinds and held claims. None while its
-        # switch is off, and the event is then exactly what it was.
-        facts = self_state.run_facts(run)
-        await self._emit("run", {
-            **({"self": facts} if facts is not None else {}),
-            "mode": "new" if self._config.voice else "classic",
-            "trigger": run.trigger,
-            "status": status,
-            "error_kind": kind,
-            "steps": steps if isinstance(steps, int) and steps >= 0 else 0,
-            "tool_calls": run.tool_calls,
-            "tool_errors": run.tool_errors,
-            "held": run.held,
-            "refused": run.refused,
-            "duration_ms": max(0, round((time.monotonic() - run.started) * 1000)),
-            "tools": [{"name": name, "calls": calls, "errors": errors, "ms": ms} for name, (calls, errors, ms) in tools],
-        })
+        event = {}
+        about_me = self_state.run_facts(run)     # None when self-awareness is off
+        if about_me is not None:
+            event["self"] = about_me
+        elapsed = round(1000 * (time.monotonic() - run.started))
+        event["trigger"] = run.trigger
+        event["mode"] = "new" if self._config.voice else "classic"
+        event["status"] = status
+        reason = run.error_kind or run_kind(error_kind) or "unknown"
+        event["error_kind"] = reason if failed else ""
+        event["steps"] = _whole_steps(steps)
+        event["duration_ms"] = max(int(elapsed), 0)
+        for counter in ("tool_calls", "tool_errors", "refused", "held"):
+            event[counter] = getattr(run, counter)
+        event["tools"] = _tool_rows(run.tools)
+        await self._emit("run", event)

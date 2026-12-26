@@ -1,44 +1,49 @@
-"""The Claude Agent SDK, imported once the engine's environment is clean.
+"""Written from docs/cleanroom/agent-parts.md (clean-room, 24 Dec 2026).
 
-Every module of the brain (agent.py and the parts split out of it) takes SDK names from here, so the
-cleanup below always runs before the SDK loads, whichever module is imported first.
+Where every brain module gets its Claude Agent SDK names.
+
+Importing this module first scrubs the engine's own environment so that nothing the user set up for
+their personal Claude Code (another endpoint, a key, a cloud route) can leak into Jarvis's brain
+process. All the brain needs is passed on explicitly through `AgentConfig.env`. The bundled CLI is
+used, so the SDK's version probe is switched off as well.
 """
 
 from __future__ import annotations
 
+import importlib
 import os
 
-# SDK ka process is engine ka mahaul (environment) wirse mein leta hai. User ki
-# machine par us ke apne Claude Code ki settings ho sakti hain (kisi aur server
-# ka pata, koi aur key, Bedrock/Vertex ka raasta) — wo Jarvis ke dimagh ko ghalat
-# jagah bhej deti. Engine ko in mein se kisi ki zaroorat nahi; jo chahiye wo
-# `AgentConfig.env` mein saaf likha jata hai.
-for _name in list(os.environ):
-    if _name.startswith(("ANTHROPIC_", "CLAUDE_", "CLAUDECODE")):
-        os.environ.pop(_name, None)
+_FOREIGN_PREFIXES = ("ANTHROPIC_", "CLAUDE_", "CLAUDECODE")
 
-# SDK har connect par pehle `claude -v` alag process chala kar version jaanchta
-# hai — phir asli process. Hamara CLI SDK ke andar hi bundled hai (SDK pehle wohi
-# chunta hai, `_find_bundled_cli`), is liye ye jaanch hamesha paas hoti hai aur
-# sirf ek izafi 245 MB exe ka uthna hai: thande / antivirus wale PC par seconds.
-# SDK ka apna sarkari switch; sirf engine ke apne process mein (upar wali safai ke baad).
-os.environ["CLAUDE_AGENT_SDK_SKIP_VERSION_CHECK"] = "1"
 
-from claude_agent_sdk import (  # noqa: E402
-    AssistantMessage,
-    ClaudeAgentOptions,
-    ClaudeSDKClient,
-    HookMatcher,
-    PermissionResultAllow,
-    PermissionResultDeny,
-    ResultMessage,
-    StreamEvent,
-    SystemMessage,
-    TaskNotificationMessage,
-    TaskStartedMessage,
-    TaskUpdatedMessage,
-    ToolResultBlock,
-    UserMessage,
-    create_sdk_mcp_server,
-    tool,
-)
+def _scrub_environment() -> None:
+    doomed = [key for key in os.environ if key.startswith(_FOREIGN_PREFIXES)]
+    for key in doomed:
+        del os.environ[key]
+    os.environ["CLAUDE_AGENT_SDK_SKIP_VERSION_CHECK"] = "1"
+
+
+_scrub_environment()
+
+# The SDK is loaded only now, after the scrub (it reads the environment when it starts the CLI).
+_sdk = importlib.import_module("claude_agent_sdk")
+
+# Clients, options and hooks.
+ClaudeSDKClient = _sdk.ClaudeSDKClient
+ClaudeAgentOptions = _sdk.ClaudeAgentOptions
+HookMatcher = _sdk.HookMatcher
+PermissionResultDeny = _sdk.PermissionResultDeny
+PermissionResultAllow = _sdk.PermissionResultAllow
+# In-process tools.
+tool = _sdk.tool
+create_sdk_mcp_server = _sdk.create_sdk_mcp_server
+# What the client sends back.
+StreamEvent = _sdk.StreamEvent
+UserMessage = _sdk.UserMessage
+AssistantMessage = _sdk.AssistantMessage
+ToolResultBlock = _sdk.ToolResultBlock
+ResultMessage = _sdk.ResultMessage
+SystemMessage = _sdk.SystemMessage
+TaskStartedMessage = _sdk.TaskStartedMessage
+TaskUpdatedMessage = _sdk.TaskUpdatedMessage
+TaskNotificationMessage = _sdk.TaskNotificationMessage

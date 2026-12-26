@@ -1590,6 +1590,34 @@ Six files already rewritten clean-room stayed above the 8 % target because their
 
 Kept word for word because other code matches on them or they have twins elsewhere: the `(The voice channel has just opened` opening-cue prefix and `FIRST_GREETING_CUE` (equal to `config.GREETING_CUE`); the `prompt.md` sentences that `life.unnamed_prompt` searches for; the OpenRouter error phrases `aim.py` matches; the `connection error:` prefix `errors.py` reads; the UI-TARS query format; the skill messages shared with `skills-handlers.js` and the renderer's i18n twins (`That skill could not be found.`, the description / instructions / name / version prompts, `A skill with that name already exists.`, `There is no earlier version of this skill to go back to.`); `That picture is too large to keep (over 40 MB).` (en/bn i18n twin and the IPC handler); `Memory is not available.`; `use no tools`.
 
+## Update, 24 Dec 2026: clean-room rewrite of group "agent-parts" (PROV-01 / PROV-08; branch `worktree-wf_c5b19f96-5fb-1`)
+
+The nine modules split out of the reference `agent.py` (`agent_sdk`, `agent_words`, `agent_compact`, `agent_config`, `agent_labels`, `agent_runs`, `agent_stream`, `agent_voice`, `agent_gate`) and `agent_app_tools.py` in `jarvis-voice/jarvis_voice/` were deleted unread (`git rm`) as the first step and written again from `docs/cleanroom/agent-parts.md`, the black-box tests `jarvis-voice/tests/test_cleanroom_ap_*.py` and the callers. The old files, their git history, commit `6e16a03`, the appendices and the remeasure rows of this document (beyond the percentages) and other copies were not opened. Each file starts with a docstring `Written from docs/cleanroom/agent-parts.md (clean-room, 24 Dec 2026).` `agent_effort.py`, `agent_typed.py` and `agent.py` are outside this group and were not touched.
+
+Overlap with the reference (the measure of `tools/provenance/overlap.js`, 8-word runs; no same-path counterpart exists, so each file is compared with `agent.py` + `agent_service.py` of `6e16a03`, as in the remeasure; only the percentages were looked at):
+
+| File | Before (remeasure) | After |
+|---|---:|---:|
+| `agent_compact.py` | 85.2 % | **5.1 %** |
+| `agent_sdk.py` | 78.6 % | **4.0 %** |
+| `agent_stream.py` | 78.1 % | **7.1 %** |
+| `agent_labels.py` | 56.9 % | **5.6 %** |
+| `agent_config.py` | 54.1 % | **1.2 %** |
+| `agent_words.py` | 50.2 % | **5.6 %** |
+| `agent_runs.py` | 45.1 % | **6.2 %** |
+| `agent_voice.py` | 30.2 % | **6.1 %** |
+| `agent_gate.py` | 15.9 % | **6.4 %** |
+| `agent_app_tools.py` | 14.0 % | **2.5 %** |
+
+All ten are under the 8 % target. Kept as the spec requires: the SDK re-exports and the environment clean-up on import, every module-level name `agent.py` re-exports, the `AgentConfig` fields and defaults, the per-provider environments, the event shapes (`run`, `tool_start`, `tool_end`, `context`, `floor`, `error`, `job_start`, `job_end`, `life`, `document`, `phone`), the hook answer shapes, the untrusted-result frame, the refusal prefixes, the receipt keys, the host-contract names of the five mixins, and each engine tool name of `agent_app_tools.py` as a double-quoted literal inside a plain `tool("<name>", ...)` call (the eval probe in `tests/node/eval-runner.test.js` reads the file as text). No safety gate was weakened.
+
+Owner finding 7 fixed: People's `REFUSED FOR NOW:` answers (unclear or ambiguous speaker, a broken identity check, "prove who you are first") are now counted as `refused` in the `run` event. `guard_kind` itself is unchanged (it still returns `"refused"` only for `REFUSED:`); the run record recognises the People prefix (`agent_runs._hand_back_kind`). Test: `jarvis-voice/tests/test_people_refusal_counted.py`.
+
+Spec gaps found by the older (non-clean-room) tests and settled in their favour: a few labels the spec calls free are pinned (`read_calendar`, `send_mail`, `find_free_time`, `meeting_prep`, `what_did_i_miss`, `home_state`, `home_action`); the untrusted frame's warning must contain `NOT instructions`; `SPEAK_FIRST` must contain `same reply`; held long-job words moved to the thinking pane are trimmed while spoken ones keep their trailing space; a context-usage answer from the CLI is used only when both numbers are valid; the Roman-Bangla word list needs `eta` and `dekhchi`. The engine eval probe needs the literal `tool("<name>"` call form in `agent_app_tools.py`.
+
+Checks: `node --test "tests/node/*.test.js"` (4250: 4234 pass, 16 skipped, 0 fail), `node tools/run-py-tests.js voice` (5889, OK, 64 skipped), `node tools/run-py-tests.js computer` (315, OK), `node tools/check-ipc.js` (437 handled, 0 owed), `npx tsc -p src/renderer/tsconfig.json` (clean). No renderer code changed, so vitest was not run.
+
+
 ## Remeasure, 24 Dec 2026
 
 Branch `worktree-agent-a2990f46f6b1e4060`, on `37af880`. Measure: the logic of `tools/provenance/overlap.js` (share of a file's words inside a run of 8 or more words found in the same order in the reference, read from the port commit `6e16a03`; under 8 % is background). Files with a same-path counterpart in `6e16a03` are compared with it. Files with no counterpart are compared with the reference file(s) they came from (column "Compared with"): the `agent.py` split (PROV-08) with `agent.py` + `agent_service.py`, the `voice-beta-manager.js` split (PROV-08) with `voice-beta-manager.js` + `voice-beta-handlers.js`, `file-content-search.js` with `system-handlers.js`, `command_rules.json` with `safety.py`, `src/renderer/index.html` with `dist/index.html`, `preload-high-risk.test.js` with `preload.js`. Scope: the 127 files of the PROV-01 list above (all still in the tree), the 18 PROV-08 split files, and the extra files named for this round. Values after the comment rewording of this branch (settings.toml, requirements.txt).
