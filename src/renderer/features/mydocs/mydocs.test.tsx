@@ -155,6 +155,16 @@ describe('MyDocumentsGroup', () => {
     expect(await screen.findByText(dx('mydocs.err.already_covered'))).toBeTruthy();
   });
 
+  it('closing the folder picker without a choice is not an error', async () => {
+    const { ipc } = client({ 'docindex:status': status(), 'docindex:add-folder': { ok: false, code: 'cancelled' } });
+    const user = userEvent.setup();
+    const { container } = render(<MyDocumentsGroup ipc={ipc} />);
+    await user.click(await screen.findByRole('button', { name: dx('mydocs.addFolder') }));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+    expect(screen.queryByText(dx('mydocs.err.cancelled'))).toBeNull();
+  });
+
   it('locked: shows nothing of the index', async () => {
     const { ipc } = client({ 'docindex:status': { ok: false, code: 'locked' } });
     render(<MyDocumentsGroup ipc={ipc} />);

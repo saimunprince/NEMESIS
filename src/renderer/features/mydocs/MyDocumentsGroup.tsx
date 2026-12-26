@@ -52,7 +52,9 @@ export function MyDocumentsGroup({ ipc }: { ipc: IpcClient }) {
     save.saving();
     const res = await fn();
     if (!res.ok) {
-      save.failed(docsError(res));
+      // Closing the folder picker is a choice, not a failure (as in the notes folder section).
+      if ('code' in res && res.code === 'cancelled') save.reset();
+      else save.failed(docsError(res));
       return;
     }
     if ('folders' in res) setStatus(res);
