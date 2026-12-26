@@ -111,7 +111,7 @@ test('emergencyStop without an engine: HUD cleared, task stopped, engine false',
 
 test('emergencyStop with an engine: stop-all request and the answer summary', async () => {
   const { mgr } = manager();
-  mgr.child = {}; mgr.state = 'ready';
+  mgr.child = {}; mgr.state = 'ready'; mgr._stopRetryMs = 1;
   const calls = [];
   mgr._request = async (m, r, b) => { calls.push([m, r, b]); return { status: 200, data: { latched: true, hands: true, live: 'yes', desks: '2', approvals: 1, tasks: ['a', 'b', 'c'] } }; };
   assert.deepEqual(await mgr.emergencyStop(''), { ok: true, engine: true, latched: true, hands: true, live: false, desks: 2, approvals: 1, tasks: 3 });
@@ -123,7 +123,8 @@ test('emergencyStop with an engine: stop-all request and the answer summary', as
   assert.equal(bad.ok, false);
   assert.match(bad.error, /503/);
   mgr._request = async () => { throw Object.assign(new Error('x'), { code: 'engine_unreachable' }); };
-  assert.deepEqual(await mgr.emergencyStop('app'), { ok: false, error: 'engine_unreachable' });
+  // Security fix BL-03: the stop is tried 3 times before it reports a failure.
+  assert.deepEqual(await mgr.emergencyStop('app'), { ok: false, error: 'engine_unreachable', attempts: 3 });
 });
 
 test('declineOpenAsks: local questions answered no, engine banner closed', () => {
