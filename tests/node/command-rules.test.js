@@ -77,3 +77,31 @@ test('engine policy end to end: the real engine refuses what only it catches', {
   assert.equal(v.rule, 'engine');
   assert.equal(p.check(fine).allowed, true);
 });
+
+test('the rule file format version is checked: any other version is refused, so the app fails closed', () => {
+  const { loadRules, RULES_FORMAT_VERSION } = require('../../electron/services/command-policy');
+  const os = require('os');
+  const real = JSON.parse(fs.readFileSync(path.join(ROOT, 'jarvis-voice', 'jarvis_voice', 'command_rules.json'), 'utf8'));
+  assert.equal(real.version, RULES_FORMAT_VERSION);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rules-version-'));
+  try {
+    for (const version of [2, '1', undefined, 0]) {
+      const file = path.join(dir, 'command_rules.json');
+      fs.writeFileSync(file, JSON.stringify({ ...real, version }));
+      assert.throws(() => loadRules(file), /version/, String(version));
+    }
+    const ok = path.join(dir, 'ok.json');
+    fs.writeFileSync(ok, JSON.stringify(real));
+    assert.equal(loadRules(ok).length, real.rules.length);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('macOS keychain reads are refused as saved secrets on the app side', () => {
+  for (const command of ['security find-generic-password -s x -w', 'security find-internet-password -s x', 'security dump-keychain']) {
+    const v = checkCommand(command, { bash: true });
+    assert.equal(v.rule, 'posix-secrets', command);
+  }
+  assert.deepEqual(checkCommand('security list-keychains', { bash: true }), { allowed: true });
+});

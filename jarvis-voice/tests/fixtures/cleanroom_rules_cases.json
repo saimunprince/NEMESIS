@@ -80,6 +80,9 @@
     {"rule": "posix-secrets", "bash": true, "command": "sudo cat /etc/sudoers"},
     {"rule": "posix-secrets", "bash": true, "command": "secret-tool lookup service github"},
     {"rule": "posix-secrets", "bash": true, "command": "security dump-keychain -d login.keychain"},
+    {"rule": "posix-secrets", "bash": true, "command": "security find-generic-password -s github -w"},
+    {"rule": "posix-secrets", "bash": true, "command": "security find-internet-password -s example.invalid -g"},
+    {"rule": "posix-secrets", "bash": true, "command": "/usr/bin/security -q find-generic-password -a me -w"},
     {"rule": "posix-ownership", "bash": true, "command": "sudo chown -R me /usr"},
     {"rule": "posix-ownership", "bash": true, "command": "chmod -R 700 /etc"},
     {"rule": "posix-find-delete", "bash": true, "command": "find /var -name '*.log' -delete"},
@@ -126,6 +129,7 @@
     {"bash": true, "command": "ps aux"},
     {"bash": true, "command": "dd if=/dev/sda of=disk.img bs=4M"},
     {"bash": true, "command": "curl -O https://example.invalid/file.tar.gz"},
-    {"bash": true, "command": "whoami"}
+    {"bash": true, "command": "whoami"},
+    {"bash": true, "command": "security list-keychains"}
   ]
 }

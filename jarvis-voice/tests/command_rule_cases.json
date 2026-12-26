@@ -267,6 +267,16 @@
    "bash": true
   },
   {
+   "rule": "posix-secrets",
+   "command": "security find-generic-password -ga me",
+   "bash": true
+  },
+  {
+   "rule": "posix-secrets",
+   "command": "sudo security find-internet-password -s example.invalid",
+   "bash": true
+  },
+  {
    "rule": "posix-ownership",
    "command": "chgrp -R x /home",
    "bash": false
