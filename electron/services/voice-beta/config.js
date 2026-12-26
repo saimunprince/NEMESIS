@@ -152,6 +152,10 @@ class ConfigPart {
       return { ok: false, code: own ? err.code : 'save_failed' };
     }
     if (has(p, 'drawOnScreen')) this._drawSwitched(p.drawOnScreen);
+    // main.js holds the emergency-stop key while the engine has screen hands: it hears every change.
+    if (has(p, 'screen') && typeof this.onScreenSwitched === 'function') {
+      try { this.onScreenSwitched(this.screenHandsOn()); } catch (err) { console.warn('[VoiceBeta] screen switch hook:', err?.message || err); }
+    }
     return this.getConfig();
   }
 

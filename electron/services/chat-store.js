@@ -289,7 +289,8 @@ function createChatStore({
 
     const list = memory.list.slice();
     const at = list.findIndex((c) => c && c.id === chat.id);
-    if (at >= 0) list[at] = { ...list[at], ...chat };
+    // A title the user gave in Earlier (titleSet) outlives the automatic title each turn carries.
+    if (at >= 0) list[at] = list[at].titleSet === true ? { ...list[at], ...chat, title: list[at].title, titleSet: true } : { ...list[at], ...chat };
     else list.unshift(chat);
     memory = { file, list };
 

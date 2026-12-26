@@ -27,6 +27,20 @@ export function describeStartFailure(result: Failure): Problem {
     case 'engine_unreachable':
     case 'engine_stopped':
       return { title: t('error.engineUnreachable'), detail };
+    // Cloud mode (voice-beta-manager.js _openCloudSession): the gateway's answer, in words the user can act on.
+    case 'cloud_signin':
+      return { title: t('error.cloudSignin') };
+    case 'cloud_no_plan':
+      return { title: t('error.cloudNoPlan') };
+    case 'cloud_not_live':
+      return { title: t('error.cloudNotLive') };
+    case 'cloud_limit': {
+      const at = /^resets_at=(.+)$/.exec(result.message || '')?.[1];
+      const when = at ? new Date(at) : null;
+      return when && !Number.isNaN(when.getTime()) ? { title: t('error.cloudLimit'), detail: t('error.cloudLimitResets', { time: when.toLocaleString() }) } : { title: t('error.cloudLimit') };
+    }
+    case 'cloud_unavailable':
+      return { title: t('error.cloudUnavailable'), detail };
     default:
       return { title: t('error.engineFailed'), detail: detail || result.code };
   }

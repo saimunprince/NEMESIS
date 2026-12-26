@@ -109,3 +109,10 @@ describe('self-check (page side)', () => {
     expect(doctorLine({ id: 'engine_answers', status: 'fail', code: 'answers_no' })).not.toContain('Jarvis');
   });
 });
+
+describe('wake word paused (production readiness 5A)', () => {
+  it('says paused and why, in words', () => {
+    expect(doctorLine({ id: 'wake_word', status: 'warn', code: 'wake_paused', data: { reason: 'no_pack' } })).toBe('Paused: the offline speech pack is not installed (Settings > Voice).');
+    expect(doctorLine({ id: 'wake_word', status: 'warn', code: 'wake_paused', data: { reason: 'local_only' } })).toContain('Local-only');
+  });
+});
