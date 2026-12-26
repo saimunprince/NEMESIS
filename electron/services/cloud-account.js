@@ -55,6 +55,16 @@ function createCloudAccount({ configFile, sessionFile, keyStore, log = console }
     if (saved && saved.refreshToken) session = saved;
   } catch { /* start signed out */ }
 
+  // Accounts this PC's local notes and to-dos already went up to (uploadLocal). Beside the session file,
+  // not in the session: a sign-in, sign-out or token refresh replaces the session.
+  const uploadedFile = path.join(path.dirname(sessionFile), 'account-uploaded.json');
+  const uploadedTo = () => {
+    try {
+      const saved = keyStore.readObject(uploadedFile);
+      return Array.isArray(saved?.users) ? saved.users.filter((u) => typeof u === 'string') : [];
+    } catch { return []; }
+  };
+
   const save = () => {
     try {
       if (session) { fs.mkdirSync(path.dirname(sessionFile), { recursive: true }); keyStore.writeObject(sessionFile, session); }
@@ -244,7 +254,7 @@ function createCloudAccount({ configFile, sessionFile, keyStore, log = console }
      */
     async uploadLocal(tables) {
       if (!config || !session) return { ok: false };
-      if ((session.uploaded || []).includes(session.userId)) return { ok: true, skipped: true };
+      if ((session.uploaded || []).includes(session.userId) || uploadedTo().includes(session.userId)) return { ok: true, skipped: true };
       const token = await this.token();
       if (!token) return { ok: false };
       const sent = {};
@@ -261,8 +271,10 @@ function createCloudAccount({ configFile, sessionFile, keyStore, log = console }
           sent[name] = rows.length;
         } catch (err) { log.warn(`[Account] could not upload local ${name}:`, err?.message || err); return { ok: false, sent }; }
       }
-      session.uploaded = [...(session.uploaded || []), session.userId];
-      save();
+      try {
+        fs.mkdirSync(path.dirname(uploadedFile), { recursive: true });
+        keyStore.writeObject(uploadedFile, { users: [...new Set([...uploadedTo(), session.userId])] });
+      } catch (err) { log.warn('[Account] could not note the upload:', err?.code || err?.message || err); }
       return { ok: true, sent };
     },
 

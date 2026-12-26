@@ -245,3 +245,25 @@ test('token: signing out while the refresh is on its way gives null and does not
   assert.equal(account.status().signedIn, false);
   assert.equal(await account.token(), null);
 });
+
+// Production readiness 5A (26 Dec 2026): "done once per account per PC" was kept on the session object,
+// which every sign-in, sign-out and token refresh replaces: each sign-in sent the local notes and to-dos
+// again (rows deleted in the account came back). The record now lives beside the session file.
+test('uploadLocal: once per account per PC, across sign-out and sign-in again', async (t) => {
+  const access = jwt({ sub: 'u9', email: 'new@x.com', exp: now() + 1000 });
+  const calls = fakeFetch(t, (call) => (call.url.includes('/auth/v1/token') ? { data: { access_token: access, refresh_token: 'r9', user: { id: 'u9', email: 'new@x.com' } } } : { status: 201 }));
+  const { account, keyStore } = setup(t);
+  const tables = { notes: [{ id: 'n1', text: 'hello' }], tasks: [] };
+  const posts = () => calls.filter((c) => c.url.includes('/rest/v1/')).length;
+  await account.signIn({ email: 'new@x.com', password: 'secret1' });
+  assert.deepEqual(await account.uploadLocal(tables), { ok: true, sent: { notes: 1 } });
+  assert.equal(posts(), 1);
+  await account.signOut();
+  await account.signIn({ email: 'new@x.com', password: 'secret1' });
+  assert.deepEqual(await account.uploadLocal(tables), { ok: true, skipped: true });
+  assert.equal(posts(), 1, 'no second upload');
+  // A new run of the app (a new service on the same files) remembers it too.
+  const again = createCloudAccount({ configFile: [...keyStore.files.keys()][0].replace(/profile[\\/].*$/, 'cloud.json'), sessionFile: [...keyStore.files.keys()].find((f) => f.endsWith('account.json')), keyStore, log: quietLog });
+  assert.deepEqual(await again.uploadLocal(tables), { ok: true, skipped: true });
+  assert.equal(posts(), 1);
+});
