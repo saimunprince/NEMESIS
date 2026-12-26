@@ -26,4 +26,13 @@ describe('safe mode notice', () => {
     fireEvent.click(screen.getByText('Start normally'));
     expect(invoke).toHaveBeenCalledWith('safe-mode:leave');
   });
+
+  it('a refused normal start frees the button again', async () => {
+    const invoke = vi.fn(async (ch: string) => (ch === 'safe-mode:status' ? { ok: true, on: true, crashes: 3 } : { ok: false, code: 'ipc_failed' }));
+    render(<SafeModeBanner ipc={{ invoke } as unknown as IpcClient} onOpenStatus={() => {}} />);
+    const button = await screen.findByText('Start normally');
+    fireEvent.click(button);
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith('safe-mode:leave'));
+    await waitFor(() => expect((button as HTMLButtonElement).disabled).toBe(false));
+  });
 });

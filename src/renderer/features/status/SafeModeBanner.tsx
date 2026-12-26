@@ -26,7 +26,11 @@ export function SafeModeBanner({ ipc, onOpenStatus }: { ipc: IpcClient; onOpenSt
           type="button"
           className="nx-btn"
           disabled={leaving}
-          onClick={() => { setLeaving(true); void ipc.invoke('safe-mode:leave').catch(() => setLeaving(false)); }}
+          onClick={() => {
+            setLeaving(true);
+            // invoke never throws: a refusal comes back as ok:false, and the button is freed again.
+            void ipc.invoke('safe-mode:leave').then((r) => { if (!r?.ok) setLeaving(false); }, () => setLeaving(false));
+          }}
         >
           {t('safe.leave')}
         </button>
