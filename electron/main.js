@@ -1803,6 +1803,8 @@ function buildServices() {
   // is held while the engine has screen hands (Windows or a Wayland portal desktop, screen setting on). Taken by another app: status says so.
   services.voiceBeta.onEmergencyStop = () => { void services.emergencyStop.stopAll('voice', { skip: ['engine'] }); };
   try { services.emergencyStop.setHeld('engine-screen', services.voiceBeta.screenHandsOn()); } catch (err) { console.warn('[EmergencyStop] shortcut:', err?.message || err); }
+  // Switched on or off in Settings later: the key follows at once, not at the next start.
+  services.voiceBeta.onScreenSwitched = (on) => { try { services.emergencyStop.setHeld('engine-screen', on); } catch (err) { console.warn('[EmergencyStop] shortcut:', err?.message || err); } };
   services.voiceBeta.setFileMemory(services.fileMemory);
   // People, each person's own memory: the work desk's memory tools and notes folder follow the person at the screen.
   services.voiceBeta.setMemoryScope(services.memoryScope);
