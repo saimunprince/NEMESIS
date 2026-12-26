@@ -90,6 +90,13 @@ test('Electron smoke job: virtual display, the CI smoke tool, screenshot kept', 
   assert.ok(steps('smoke').some((s) => /upload-artifact/.test(String(s.uses))));
 });
 
+test('the provenance overlap check runs in CI: the node job checks out full history', () => {
+  // tests/node/provenance-overlap.test.js skips itself when the reference commit is not in the clone.
+  const checkout = steps('node').find((s) => /^actions\/checkout@/.test(String(s.uses)));
+  assert.ok(checkout, 'node job checks out');
+  assert.strictEqual((checkout.with || {})['fetch-depth'], 0, 'node job fetch-depth: 0');
+});
+
 test('the SBOM freshness check runs in CI', () => {
   assert.ok(steps('node').some((s) => runOf(s).includes('node tools/sbom.js --check')));
 });

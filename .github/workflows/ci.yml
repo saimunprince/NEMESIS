@@ -23,6 +23,10 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+        with:
+          # Full history: tests/node/provenance-overlap.test.js reads the reference commit 6e16a03 from
+          # git and skips itself in a shallow clone, so without this the provenance check never ran here.
+          fetch-depth: 0
       # The version comes from package.json `packageManager` (pnpm@10.x): naming it here too makes
       # the action stop with "Multiple versions of pnpm specified".
       - uses: pnpm/action-setup@v4
