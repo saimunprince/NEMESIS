@@ -76,11 +76,14 @@ function createApiBridge({ account, appVersion, billing, appConfig = null, bridg
     const project = account.publicConfig();
     if (!project) return { ok: false, error: 'This build has no server set up.' };
     const token = await account.token();
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
     try {
       const res = await fetch(`${project.url}/rest/v1/${table}`, {
         method: 'POST',
         headers: { apikey: project.key, 'Content-Type': 'application/json', Prefer: 'return=minimal', ...(token ? { Authorization: `Bearer ${token}` } : null) },
         body: JSON.stringify(row),
+        signal: controller.signal,
       });
       if (res.ok) return { ok: true };
       // PostgREST names the problem in "code" (PGRST204 = the table has no such column).
@@ -91,6 +94,8 @@ function createApiBridge({ account, appVersion, billing, appConfig = null, bridg
     } catch (err) {
       log.warn(`[Bridge] ${table}:`, err?.message || err);
       return { ok: false, error: 'Could not reach the server. Check your internet connection and try again.' };
+    } finally {
+      clearTimeout(timer);
     }
   }
 

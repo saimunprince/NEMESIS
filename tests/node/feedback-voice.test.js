@@ -227,3 +227,11 @@ test('the log never carries the sound, the token or the key', async (t) => {
   assert.ok(all.length > 0);
   for (const secret of [SOUND.toString('base64'), 'user-jwt', 'public-key']) assert.equal(all.includes(secret), false);
 });
+
+test('the feedback row is sent with a time limit, so a stalled server cannot leave the dialog sending for ever', async (t) => {
+  const s = await setup(t, { on: false });
+  await s.send({ rating: 5, message: 'fine' });
+  const insert = s.calls.find((c) => c.url.includes('/rest/v1/feedback'));
+  assert.ok(insert, 'row sent');
+  assert.ok(insert.init.signal instanceof AbortSignal, 'insert has an abort signal');
+});
