@@ -101,6 +101,7 @@ function registerVoiceBetaHandlers({ getVoiceBetaManager } = {}) {
   ipcMain.handle('voice-beta:approve-answer', route('voice-beta:approve-answer', false, answerApproval));
   ipcMain.handle('voice-beta:reminders', async () => {
     const found = await require('../../services/voice-reminders').readReminders();
+    if (found && found.ok === false) return { ok: false, code: found.code || 'unreadable' };
     return { ok: true, items: Array.isArray(found?.items) ? found.items : [] };
   });
 }

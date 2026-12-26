@@ -17,7 +17,7 @@ function setup(t, items, { live = false } = {}) {
   fs.writeFileSync(stateFile, JSON.stringify({ version: 1, baseline: 0, fired: {} }));
   const ctx = { clock: 0, live, items, sent: [] };
   ctx.make = () => createReminderWatch({
-    readReminders: async () => ({ ok: true, items: ctx.items }),
+    readReminders: async () => (ctx.fail ? { ok: false, code: 'unreadable', items: [] } : { ok: true, items: ctx.items }),
     isSessionLive: async () => ctx.live,
     notify: async (n) => { ctx.sent.push(n); },
     stateFile,
@@ -86,4 +86,26 @@ test('deleted by the user before its 7 days: dropped, not carried on', async (t)
   await ctx.watch.tick();
   assert.deepEqual(ctx.watch.kept(), []);
   assert.equal(ctx.sent.filter((n) => n.body === 'Take the medicine').length, 1, 'only the 2 Dec slot while it existed');
+});
+
+test('a failed read of the harness file keeps the kept copies and the Settings removals', async (t) => {
+  const ctx = setup(t, [daily('m5', at(2026, 12, 1, 8, 0)), daily('m6', at(2026, 12, 1, 8, 0), 'Water the plants')]);
+  ctx.clock = at(2026, 12, 2, 9, 1);
+  await ctx.watch.tick();
+  ctx.clock = at(2026, 12, 9, 9, 1);
+  await ctx.watch.tick();
+  assert.equal(ctx.watch.forget('m6'), true);
+  assert.deepEqual(ctx.watch.kept().map((r) => r.id), ['m5']);
+  const shown = ctx.sent.filter((n) => n.body === 'Water the plants').length;
+
+  // The harness file is caught half-written: the reader says the read failed.
+  ctx.fail = true;
+  ctx.clock = at(2026, 12, 9, 12, 0);
+  await ctx.watch.tick();
+  ctx.fail = false;
+  ctx.watch = ctx.make();
+  assert.deepEqual(ctx.watch.kept().map((r) => r.id), ['m5'], 'kept copy survives a failed read');
+  ctx.clock = at(2026, 12, 10, 9, 1);
+  await ctx.watch.tick();
+  assert.equal(ctx.sent.filter((n) => n.body === 'Water the plants').length, shown, 'm6 stays removed');
 });

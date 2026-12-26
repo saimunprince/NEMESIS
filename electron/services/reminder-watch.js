@@ -214,6 +214,12 @@ function createReminderWatch({
       if (await followUpTick(nowMs, null, result)) saveState();
       return result;
     }
+    if (raw && raw.ok === false) {
+      // A failed read is not an empty list: keepUp would drop the kept copies and the removals.
+      log?.warn?.('[ReminderWatch] could not read reminders:', raw.code || 'failed');
+      if (await followUpTick(nowMs, null, result)) saveState();
+      return result;
+    }
     const read = Array.isArray(raw) ? raw : Array.isArray(raw?.items) ? raw.items : [];
     const kept = keepUp(read, nowMs);
     const items = kept.list;

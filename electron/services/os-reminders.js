@@ -359,6 +359,8 @@ function createOsReminders({
     } catch (err) {
       return { ...result, ok: false, errors: [`read: ${err?.message || err}`] };
     }
+    // A failed read is not an empty list: every task would be deleted.
+    if (raw && raw.ok === false) return { ...result, ok: false, errors: [`read: ${raw.code || 'failed'}`] };
     const items = Array.isArray(raw) ? raw : Array.isArray(raw?.items) ? raw.items : [];
     const wanted = plan(items, now(), horizonMs);
 

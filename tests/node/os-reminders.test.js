@@ -53,7 +53,7 @@ function setup(t, { items = [], platform = 'win32', scheduler = fakeScheduler(),
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const ctx = { items, clock: NOW, scheduler, dir };
   ctx.svc = createOsReminders({
-    readReminders: async () => ({ ok: true, items: ctx.items }),
+    readReminders: async () => (ctx.fail ? { ok: false, code: 'unreadable', items: [] } : { ok: true, items: ctx.items }),
     launch: launch || { command: 'C:\\Program Files\\Jarvis\\Jarvis.exe', args: [] },
     stateFile: path.join(dir, 'os-reminders.json'),
     runner: scheduler.runner,
@@ -305,4 +305,14 @@ test('removeAll (Delete all my data): every \\Jarvis\\reminder-* task goes and t
   assert.deepEqual(r.removed.sort(), ['a1', 'b2']);
   assert.equal(ctx.scheduler.tasks.size, 0);
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(ctx.dir, 'os-reminders.json'), 'utf8')).tasks, {});
+});
+
+test('a failed read of the harness file removes no scheduled task', async (t) => {
+  const ctx = setup(t, { items: [oneShot('a1', '30 14 3 12 *'), oneShot('b2', '0 16 3 12 *')] });
+  await ctx.svc.sync();
+  ctx.fail = true;
+  const res = await ctx.svc.sync();
+  assert.equal(res.ok, false);
+  assert.deepEqual(res.removed, []);
+  assert.equal(ctx.scheduler.tasks.size, 2);
 });

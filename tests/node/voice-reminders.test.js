@@ -63,3 +63,15 @@ test('readReminders: reads <home>/.claude/scheduled_tasks.json; missing / too bi
   fs.writeFileSync(file, JSON.stringify({ tasks: [task()], pad: 'x'.repeat(1024 * 1024) }));
   assert.deepEqual(await readReminders(home), { ok: true, items: [] });
 });
+
+test('readReminders: a file that is there but cannot be read as JSON is a failed read, not an empty list', async (t) => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-reminders-'));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  const file = remindersFile(home);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, '{"tasks": [{"id": "abc", "cr'); // caught half-written by the harness
+  const read = await readReminders(home);
+  assert.equal(read.ok, false);
+  assert.equal(read.code, 'unreadable');
+  assert.deepEqual(read.items, []);
+});

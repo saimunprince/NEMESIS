@@ -54,16 +54,25 @@ function parseReminders(raw) {
 
 async function readReminders(home) {
   const nothing = { ok: true, items: [] };
+  // A file that is there but cannot be read (or is caught half-written) is a failed read, never an
+  // empty list: callers would take every reminder as deleted.
+  const failed = { ok: false, code: 'unreadable', items: [] };
+  let text;
   try {
     const where = remindersFile(home);
     const info = await fs.promises.stat(where);
     // The harness does not read a larger file either.
     if (!info.isFile() || info.size > CAP.fileBytes) return nothing;
-    const text = await fs.promises.readFile(where, 'utf8');
-    return { ok: true, items: parseReminders(text) };
-  } catch {
-    return nothing;
+    text = await fs.promises.readFile(where, 'utf8');
+  } catch (err) {
+    return err && err.code === 'ENOENT' ? nothing : failed;
   }
+  try {
+    JSON.parse(text);
+  } catch {
+    return failed;
+  }
+  return { ok: true, items: parseReminders(text) };
 }
 
 module.exports = { readReminders, parseReminders, remindersFile };
