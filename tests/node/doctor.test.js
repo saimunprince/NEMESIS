@@ -208,8 +208,8 @@ test('main.js records why it did not start the wake word listener', () => {
 
 test('the wake word give-up notice uses the chosen assistant name (named), not a fixed "Jarvis"', () => {
   const src = fs.readFileSync(path.join(__dirname, '../../electron/main.js'), 'utf8');
-  const at = src.indexOf("key: 'wake-word-gave-up'");
-  assert.ok(at > 0);
-  const body = src.slice(at, src.indexOf('priority:', at));
-  assert.ok(/body: named\(/.test(body), 'body goes through named()');
+  const text = src.indexOf('could not open the microphone for the wake word');
+  assert.ok(text > 0);
+  const body = src.slice(src.lastIndexOf('body:', text), text);
+  assert.ok(/^body: named\(/.test(body), 'body goes through named()');
 });
