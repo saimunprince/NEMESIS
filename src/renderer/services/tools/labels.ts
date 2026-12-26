@@ -1,25 +1,30 @@
-/** A short label for an app tool's line in the chat (when the engine sent no activity line of its own). */
-const LABELS: Record<string, string> = {
-  remember: 'Saving to memory',
-  recall: 'Checking memory',
-  forget: 'Forgetting a memory',
-  correct_memory: 'Correcting a memory',
-  follow_up: 'Noting a follow-up',
-  manage_notes: 'Working with notes',
-  manage_tasks: 'Working with to-dos',
-  web_search: 'Searching the web',
-  take_screenshot: 'Looking at the screen',
-  clipboard_read: 'Reading the clipboard',
-  clipboard_write: 'Copying to the clipboard',
-  send_notification: 'Sending a notification',
-  play_media: 'Finding the video',
-  media_control: 'Controlling the music',
-  show_visual: 'Visual Hub',
-  open_info_panel: 'Info panel',
-  show_screen: 'Opening a screen',
-  switch_character: 'Switching character',
-};
+// Written from docs/cleanroom/extras.md (clean-room, 24 Dec 2026).
+//
+// The chat's one-line summary for an app tool call when the engine sent no activity line itself.
+
+const PHRASES: Readonly<Record<string, string>> = Object.freeze({
+  remember: 'Noting this down',
+  recall: 'Looking through what I know',
+  forget: 'Letting that memory go',
+  correct_memory: 'Fixing a stored fact',
+  follow_up: 'Setting a follow-up',
+  manage_notes: 'Working on your notes',
+  manage_tasks: 'Updating your task list',
+  web_search: 'Looking it up online',
+  take_screenshot: 'Capturing the screen',
+  clipboard_read: 'Reading what you copied',
+  clipboard_write: 'Putting text on the clipboard',
+  send_notification: 'Sending a notice',
+  play_media: 'Starting playback',
+  media_control: 'Adjusting playback',
+  show_visual: 'Opening it in Visual Hub',
+  open_info_panel: 'Bringing up the info panel',
+  show_screen: 'Showing a screen',
+  switch_character: 'Changing persona',
+});
 
 export function toolLabel(name: string): string {
-  return LABELS[name] || (name ? name.replace(/_/g, ' ') : 'Tool');
+  if (!name) return 'Tool';
+  if (Object.prototype.hasOwnProperty.call(PHRASES, name)) return PHRASES[name];
+  return name.split('_').join(' ');
 }

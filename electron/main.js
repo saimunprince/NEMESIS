@@ -873,8 +873,9 @@ function wakeSitePackages() {
  * the mic) on --extra-site, and the keyword-spotting model on --models-dir, always `--mode offline`.
  *
  * The online path (SpeechRecognition's Google recognizer with the library's built-in key, which is
- * meant for personal testing, and its GPL FLAC programs) is not used by the app any more (licence
- * clean-up, LIC-12): without the offline speech pack the listener is not started and says why.
+ * meant for personal testing, and its GPL FLAC programs) has been removed from the script (licence
+ * clean-up LIC-12, owner decision W-1, 24 Dec 2026): without the offline speech pack the listener
+ * is not started and says why.
  */
 function wakePython() {
   // Same relocation as the other engines: the venv is re-pointed at the bundled interpreter on this PC.
@@ -1104,10 +1105,16 @@ function registerMainHandlers() {
   handle('save-chats', async (chats) => {
     // Anything that is not a chat list is refused, never saved as an empty history.
     if (!Array.isArray(chats) && typeof chats !== 'string') return { success: false, error: 'bad_chats' };
+    let before = null;
+    try { before = await services.chatStore.load(); } catch { before = null; }
     const saved = await services.chatStore.save(chats);
     if (saved === false) return { success: false, error: 'write_failed' };
+    let list = null;
+    try { list = typeof chats === 'string' ? JSON.parse(chats) : chats; } catch { list = null; }
     // The chats that changed go on to the memory store as turns (services/memory/chat-feed.js).
-    try { chatFeed.feed(typeof chats === 'string' ? JSON.parse(chats) : chats); } catch { /* memory never fails a save */ }
+    try { if (list) chatFeed.feed(list); } catch { /* memory never fails a save */ }
+    // A deleted chat takes its voice agent notebook with it (voice-beta/files.js forgetDeletedChats).
+    try { if (Array.isArray(before) && Array.isArray(list)) services.voiceBeta?.forgetDeletedChats?.(before, list); } catch { /* the save already succeeded */ }
     return OK;
   });
   // PS-02: one chat per turn. The store keeps the list and writes a moment later (chat-store.js upsert).

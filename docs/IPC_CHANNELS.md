@@ -2,7 +2,7 @@
 
 Every channel the renderer may call, taken from the code on 3 Dec 2026.
 
-- **Source of truth:** the allowlist in `electron/preload.js` (`INVOKE_CHANNELS`, between the `@generated-ipc-allowlist` markers). `node tools/check-ipc.js` compares it with the registered handlers; the count at the last recount is under "Totals" below.
+- **Source of truth:** the allowlist in `electron/preload.js` (`CALLABLE`, between the `@generated-ipc-allowlist` markers). `node tools/check-ipc.js` compares it with the registered handlers; the count at the last recount is under "Totals" below.
 - **How this file was made:** a script mapped each allowlisted channel to the file and line that registers its handler (`ipcMain.handle`, `ipcMain.on`, main.js `handle()` and `jsonPair()`); purpose, validation and sensitivity were then filled in by reading each handler. Line numbers are those of 3 Dec 2026 and will drift.
 - Related: [SYSTEM_BOUNDARIES.md](SYSTEM_BOUNDARIES.md) (boundary 1), [THREAT_MODEL.md](THREAT_MODEL.md).
 
@@ -16,7 +16,7 @@ Every channel the renderer may call, taken from the code on 3 Dec 2026.
 
 Things the allowlist does **not** do:
 
-- `electronAPI.on(channel, cb)` (main → renderer events) is **not filtered**: any channel name can be listened to. Listening grants no power, but any page script can read every event main sends to that window (for example `clipboard-actions:offer` carries clipboard text, `voice-beta:approve` carries the approval id).
+- `electronAPI.on(channel, cb)` (main → renderer events) is filtered by a second list in `electron/preload.js` (`EVENTS`, written in double quotes so the text parsers do not count it as callable channels): only the event channels the renderer subscribes to (the `EventMap` in `src/renderer/types/ipc.ts` plus a few locally typed listeners). Any other name is refused (logged, no-op unsubscribe). A new main → renderer event needs its name added to `EVENTS`; `tests/node/cleanroom-preload-bridge.test.js` checks every `EventMap` key is on it. Page scripts can still read every listed event main sends to that window (for example `clipboard-actions:offer` carries clipboard text, `voice-beta:approve` carries the approval id).
 - `app-config:sync` is called by the preload itself with `ipcRenderer.sendSync`. It is also in the allowlist.
 - The allowlist is the same for every window. Info panels, the presence overlay and the gesture HUD load the same preload and can call every channel (the sender gate passes them because they are app pages).
 

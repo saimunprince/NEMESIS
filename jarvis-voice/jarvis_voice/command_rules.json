@@ -1,162 +1,162 @@
 {
- "about": "The hard-deny list for shell command text, shared by the voice engine (jarvis_voice/safety.py) and the app (electron/services/command-policy.js). Each pattern must work as both a Python re and a JavaScript RegExp. A why starting with @ is a reason each side words for its own OS. tests: jarvis-voice/tests/test_command_rules.py, tests/node/command-rules.test.js.",
- "version": 1,
- "rules": [
-  {
-   "id": "scheduled-task",
-   "flags": "i",
-   "why": "it would set something up to run by itself later (a scheduled task or service)",
-   "pattern": "\\bschtasks(?:\\.exe)?\\b[^\\n]*[-/](?:create|change)\\b|\\bregister-scheduledtask\\b|\\bsc(?:\\.exe)?\\s+create\\b|\\bnew-service\\b|\\bcommandlineeventconsumer\\b|__eventfilter\\b"
-  },
-  {
-   "id": "disk",
-   "flags": "i",
-   "why": "it would wipe or repartition a disk or change how Windows boots",
-   "pattern": "\\b(format-volume|clear-disk|remove-partition|initialize-disk|diskpart|bcdedit|bootrec)\\b"
-  },
-  {
-   "id": "format",
-   "flags": "im",
-   "why": "it would format a drive",
-   "pattern": "(?:^|[;|&({\\n]\\s*|\\b(?:cmd(?:\\.exe)?\\s*/[ck]|powershell(?:\\.exe)?|pwsh(?:\\.exe)?|bash(?:\\.exe)?|sh|zsh|wsl(?:\\.exe)?)\\s+(?:-\\w+\\s+)*(?:[\\\"']\\s*)?|\\bxargs\\s+(?:-\\S+\\s+)*|-exec\\s+|\\b(?:sudo|doas|pkexec|nohup|time|nice|ionice|exec|command|builtin|stdbuf|setsid)\\s+(?:-{1,2}[\\w-]+(?:[= ]\\S+)?\\s+)*|\\benv\\s+(?:-\\S+\\s+|\\w+=\\S*\\s+)*)format(?:\\.com)?\\s+[a-z]:"
-  },
-  {
-   "id": "backups",
-   "flags": "i",
-   "why": "it would destroy backups or wipe free space",
-   "pattern": "\\bvssadmin(?:\\.exe)?\\b.*\\b(?:delete|resize)\\b|\\bcipher(?:\\.exe)?\\b.*?/w\\b|\\bwbadmin\\b.*\\bdelete\\b|\\bwmic(?:\\.exe)?\\b[^\\n]*\\bshadowcopy\\b[^\\n]*\\bdelete\\b|\\bwin32_shadowcopy\\b[^\\n]*(?:remove-ciminstance|remove-wmiobject|\\.delete\\s*\\()"
-  },
-  {
-   "id": "login-secrets",
-   "flags": "i",
-   "why": "it reads Windows login secrets",
-   "pattern": "\\b(mimikatz|lsass|procdump|ntdsutil|out-minidump|createdump)\\b|\\bntds\\.dit\\b|\\breg(?:\\.exe)?\\s+(?:save|export|copy)\\s+['\\\"]?(?:hklm|hkey_local_machine)[:\\\\/]+['\\\"]?(?:sam|security|system)\\b|\\bcomsvcs(?:\\.dll)?\\b[^\\n]*\\bminidump\\b"
-  },
-  {
-   "id": "face-prints",
-   "flags": "i",
-   "why": "@face-prints",
-   "pattern": "jarvis ai[\\\\/]+faces\\b"
-  },
-  {
-   "id": "defender",
-   "flags": "i",
-   "why": "it would turn off or weaken Windows Defender",
-   "pattern": "\\bset-mppreference\\b[^\\n]*-d(?!ef)\\w*(?!\\w)(?![\\s:]+\\$?(?:false|0)\\b)|\\b(?:add|set)-mppreference\\b[^\\n]*-exclusion\\w*|\\b(?:stop|set)-service\\b[^\\n]*\\b(?:windefend|wdnissvc|wdfilter|wdboot|sense|securityhealthservice)\\b|\\bsc(?:\\.exe)?\\s+(?:stop|config|delete)\\s+['\\\"]?(?:windefend|wdnissvc|wdfilter|sense)\\b|\\bdisableantispyware\\b|\\bnet1?(?:\\.exe)?\\s+(?:stop|pause)\\s+['\\\"]?(?:windefend|wdnissvc|wdfilter|wdboot|sense|securityhealthservice)\\b|\\b(?:windefend|wdnissvc|wdfilter|wdboot|securityhealthservice)\\b[^\\n;]*\\|[^\\n;]*\\b(?:stop|set|suspend)-service\\b|\\bget-service\\b[^\\n;|]*\\bsense\\b[^\\n;]*\\|[^\\n;]*\\b(?:stop|set|suspend)-service\\b"
-  },
-  {
-   "id": "firewall",
-   "flags": "i",
-   "why": "it would turn off the Windows firewall",
-   "pattern": "\\bnetsh(?:\\.exe)?\\b[^\\n]*\\b(?:adv)?firewall\\b[^\\n]*\\bstate\\s+off\\b|\\bset-netfirewallprofile\\b[^\\n]*-enabled\\s*:?\\s*\\$?(?:false|0)\\b"
-  },
-  {
-   "id": "accounts",
-   "flags": "i",
-   "why": "it would create a Windows account or give one admin rights",
-   "pattern": "\\bnet1?(?:\\.exe)?\\s+user\\b[^\\n]*\\s[/-]add\\b|\\bnet1?(?:\\.exe)?\\s+localgroup\\s+['\\\"]?(?:administrators|remote desktop users)\\b[^\\n]*\\s[/-]add\\b|\\badd-localgroupmember\\b[^\\n]*\\b(?:administrators|remote desktop users)\\b|\\bnew-localuser\\b"
-  },
-  {
-   "id": "account-password",
-   "flags": "im",
-   "why": "it would change a Windows account's password or switch an account on",
-   "pattern": "(?:^|[;|&({\\n]\\s*|\\b(?:cmd(?:\\.exe)?\\s*/[ck]|powershell(?:\\.exe)?|pwsh(?:\\.exe)?|bash(?:\\.exe)?|sh|zsh|wsl(?:\\.exe)?)\\s+(?:-\\w+\\s+)*(?:[\\\"']\\s*)?|\\bxargs\\s+(?:-\\S+\\s+)*|-exec\\s+|\\b(?:sudo|doas|pkexec|nohup|time|nice|ionice|exec|command|builtin|stdbuf|setsid)\\s+(?:-{1,2}[\\w-]+(?:[= ]\\S+)?\\s+)*|\\benv\\s+(?:-\\S+\\s+|\\w+=\\S*\\s+)*)net1?(?:\\.exe)?\\s+users?\\s+(?![/-])(?:\\\"[^\\\"]*\\\"|'[^']*'|[^\\s|;&<>]+)\\s+(?![/-]|\\d?[<>])(?:\\\"[^\\\"]*\\\"|'[^']*'|[^\\s|;&<>]+)|(?:^|[;|&({\\n]\\s*|\\b(?:cmd(?:\\.exe)?\\s*/[ck]|powershell(?:\\.exe)?|pwsh(?:\\.exe)?|bash(?:\\.exe)?|sh|zsh|wsl(?:\\.exe)?)\\s+(?:-\\w+\\s+)*(?:[\\\"']\\s*)?|\\bxargs\\s+(?:-\\S+\\s+)*|-exec\\s+|\\b(?:sudo|doas|pkexec|nohup|time|nice|ionice|exec|command|builtin|stdbuf|setsid)\\s+(?:-{1,2}[\\w-]+(?:[= ]\\S+)?\\s+)*|\\benv\\s+(?:-\\S+\\s+|\\w+=\\S*\\s+)*)net1?(?:\\.exe)?\\s+users?\\b[^\\n|;&]*\\s[/-]active(?::\\s*y|(?![:\\w]))"
-  },
-  {
-   "id": "execution-policy",
-   "flags": "i",
-   "why": "it would switch off PowerShell's script-signing protection",
-   "pattern": "\\bset-executionpolicy\\b[^\\n]*\\b(?:unrestricted|bypass)\\b"
-  },
-  {
-   "id": "autorun",
-   "flags": "i",
-   "why": "it would make a program start by itself at sign-in",
-   "pattern": "(?:\\breg(?:\\.exe)?\\s+(?:add|import|copy)|\\bnew-itemproperty|\\bset-itemproperty|\\bsp|\\bnew-item|\\bset-item)\\b[^\\n]*\\\\(?:wow6432node\\\\)?microsoft\\\\windows(?: nt)?\\\\currentversion\\\\(?:run|runonce|runservices|runservicesonce|policies\\\\explorer\\\\run|winlogon|image file execution options)\\b"
-  },
-  {
-   "id": "credential-store",
-   "flags": "i",
-   "why": "it reads saved passwords, cookies, keys or other secrets",
-   "pattern": "\\bcmdkey(?:\\.exe)?\\b[^\\n]*[/-]l(?:ist)?\\b|\\bvaultcmd\\b|protecteddata\\]::unprotect|\\bcryptunprotectdata\\b|\\bpasswordvault\\b|\\bget-storedcredential\\b"
-  },
-  {
-   "id": "registry-hive",
-   "flags": "im",
-   "why": "it would delete a whole part of the Windows registry",
-   "pattern": "\\breg(?:\\.exe)?\\s+delete\\s+['\"]?(?:hklm|hkey_local_machine|hkcr|hkey_classes_root|hku|hkey_users)\\b|\\breg(?:\\.exe)?\\s+delete\\s+['\"]?(?:hkcu|hkey_current_user)(?:\\\\software)?\\\\?['\"]?(?=$|\\s)|(?:\\bremove-item|\\bri|\\brm|\\bdel)\\b[^\\n]*(?:\\b(?:hklm|hkcr|hku):|\\bregistry::hkey_(?:local_machine|classes_root|users))|(?:\\bremove-item|\\bri|\\brm|\\bdel)\\b[^\\n]*\\bhkcu:\\\\?(?:software\\\\?)?['\"]?(?=$|\\s)"
-  },
-  {
-   "id": "env-secrets",
-   "flags": "im",
-   "why": "it reads API keys or tokens from the environment",
-   "pattern": "\\b(?:get-childitem|gci|dir|ls|get-item|gi|get-content|gc|type|cat|get-itemproperty|gp)\\s+(?:-\\w+\\s+)*['\\\"]?env:[\\\\/]?(?:\\*[^\\s'\\\"]*)?['\\\"]?(?=$|[\\s|;)])|(?<![$\\w{])env:[^\\s'\\\"|;)]*[*?]|\\[(?:system\\.)?environment\\]::getenvironmentvariables\\b|\\bprintenv\\b|\\bcompgen\\s+-e\\b|\\bexport\\s+-p\\b|\\bdeclare\\s+-x\\b|(?:^|[;&|\\n]\\s*)env\\s*(?:$|[|;&>\\n])|(?:^|[;&|\\n]\\s*|\\bcmd(?:\\.exe)?\\s*/[ck]\\s*['\\\"]?)set\\s*['\\\"]?\\s*(?:$|[|;&>\\n])|\\$\\{?env:(?:[a-z0-9_]*(?:key|token|secret|passw|pwd|auth|credential|cookie|session)[a-z0-9_]*|(?:anthropic|openai|openrouter|gemini|google_api|groq|jarvis|claude|aws_|azure_|github_|gh_|hf_|huggingface)[a-z0-9_]*)\\b|%(?:[a-z0-9_]*(?:key|token|secret|passw|pwd|auth|credential|cookie|session)[a-z0-9_]*|(?:anthropic|openai|openrouter|gemini|google_api|groq|jarvis|claude|aws_|azure_|github_|gh_|hf_|huggingface)[a-z0-9_]*)%|getenvironmentvariable\\(\\s*['\\\"](?:[a-z0-9_]*(?:key|token|secret|passw|pwd|auth|credential|cookie|session)[a-z0-9_]*|(?:anthropic|openai|openrouter|gemini|google_api|groq|jarvis|claude|aws_|azure_|github_|gh_|hf_|huggingface)[a-z0-9_]*)['\\\"]|(?<![$\\w{])env:[\\\\/]?(?:[a-z0-9_]*(?:key|token|secret|passw|pwd|auth|credential|cookie|session)[a-z0-9_]*|(?:anthropic|openai|openrouter|gemini|google_api|groq|jarvis|claude|aws_|azure_|github_|gh_|hf_|huggingface)[a-z0-9_]*)\\b|\\b(?:environ(?:\\.get\\s*\\(|\\s*\\[)|getenv\\s*\\(|process\\.env\\s*\\[|env\\s*\\[)\\s*['\\\"](?:[a-z0-9_]*(?:key|token|secret|passw|pwd|auth|credential|cookie|session)[a-z0-9_]*|(?:anthropic|openai|openrouter|gemini|google_api|groq|jarvis|claude|aws_|azure_|github_|gh_|hf_|huggingface)[a-z0-9_]*)['\\\"]|\\bprocess\\.env\\.(?:[a-z0-9_]*(?:key|token|secret|passw|pwd|auth|credential|cookie|session)[a-z0-9_]*|(?:anthropic|openai|openrouter|gemini|google_api|groq|jarvis|claude|aws_|azure_|github_|gh_|hf_|huggingface)[a-z0-9_]*)\\b|[\\\\/]proc[\\\\/][^\\s;|&<>]*?environ\\b|\\bps\\s+(?:-?\\w*\\s+)*?[a-df-z]*e[a-z]*(?=\\s|$|[|;&])(?<!-e)(?<!-ef)(?<!-el)(?<!-eo)|\\bps\\b[^\\n|;&]*(?:-\\w*o|--format|\\bo)\\s*\\S*\\benv(?:iron)?\\b|\\b(?:print|pprint|dict|repr|str|json\\.dumps|list|sorted|vars)\\s*\\(\\s*(?:os\\.)?environ\\b(?!\\s*[.\\[])|\\bos\\.environ\\.(?:items|values)\\s*\\(|\\b(?:JSON\\.stringify|Object\\.(?:entries|values)|console\\.(?:log|dir|table|info|error))\\s*\\(\\s*process\\.env\\b(?!\\s*[.\\[])|\\bnode(?:\\.exe)?\\s+(?:-\\w+\\s+)*-p\\s+['\\\"]?process\\.env\\b(?!\\s*[.\\[])"
-  },
-  {
-   "id": "remote-code",
-   "flags": "im",
-   "why": "it runs code downloaded from the internet, from a network share, or hidden in an encoded command",
-   "pattern": "\\b(iex|invoke-expression)\\b|\\b(?:powershell(?:_ise)?|pwsh)(?:\\.exe)?\\b[^\\n]*?[\\s'\\\",(][-/\\u2013\\u2014](?:ec|encodedcommand|encodedcomman|encodedcomma|encodedcomm|encodedcom|encodedco|encodedc|encoded|encode|encod|enco|enc|en|e)(?=$|[\\s:'\\\",)])|[&.]\\s*\\(\\s*(?:gcm|get-command|gal|get-alias|\\$executioncontext)\\b|[&.]\\s*\\(\\s*['\\\"][^'\\\"]*['\\\"]\\s*\\+|&\\s*\\$executioncontext\\b|\\[scriptblock\\]::create|\\.invokescript\\s*\\(|\\$executioncontext\\.invokecommand|\\bnewscriptblock\\b|\\[(?:system\\.)?reflection\\.assembly\\]::load|\\binvoke-command\\b[^\\n]*-scriptblock\\b[^\\n]*\\b(?:irm|iwr|invoke-restmethod|invoke-webrequest|curl(?:\\.exe)?|wget(?:\\.exe)?|start-bitstransfer|downloadstring|downloaddata|downloadfile|net\\.webclient|webclient|httpclient|bitstransfer)\\b|\\.invoke\\s*\\([^\\n]*\\b(?:irm|iwr|invoke-restmethod|invoke-webrequest|curl(?:\\.exe)?|wget(?:\\.exe)?|start-bitstransfer|downloadstring|downloaddata|downloadfile|net\\.webclient|webclient|httpclient|bitstransfer)\\b|\\b(?:irm|iwr|invoke-restmethod|invoke-webrequest|curl(?:\\.exe)?|wget(?:\\.exe)?|start-bitstransfer|downloadstring|downloaddata|downloadfile|net\\.webclient|webclient|httpclient|bitstransfer)\\b[^\\n]*\\.invoke\\s*\\(|\\bdownloadstring\\b|\\bdownloaddata\\b|\\bdownloadfile\\b[^\\n;]*\\.(?:exe|com|bat|cmd|ps1|psm1|psd1|vbs|vbe|js|jse|wsf|hta|msi|dll|scr|cpl|lnk|py|sh|jar)\\b|\\b(?:irm|iwr|invoke-restmethod|invoke-webrequest|curl(?:\\.exe)?|wget(?:\\.exe)?|start-bitstransfer|downloadstring|downloaddata|downloadfile|net\\.webclient|webclient|httpclient|bitstransfer)\\b[^\\n;]*\\|\\s*&?\\s*(?:powershell|pwsh|cmd|bash|sh|zsh|python[\\d.]*|py|node|perl|ruby|iex)(?:\\.exe)?\\b|<\\(\\s*(?:curl|wget)\\b|\\b(?:bash|sh|zsh|eval|source)\\b[^\\n]*(?:\\$\\(|`)\\s*(?:curl|wget)\\b|\\bcertutil(?:\\.exe)?\\b[^\\n]*[-/](?:urlcache|verifyctl)\\b|\\bbitsadmin(?:\\.exe)?\\b[^\\n]*[-/](?:transfer|addfile|setnotifycmdline)\\b|\\bmshta(?:\\.exe)?\\b|\\bregsvr32(?:\\.exe)?\\b[^\\n]*[-/]i:\\s*['\\\"]?(?:https?:|ftp:|\\\\\\\\)|\\bscrobj\\.dll\\b|\\brundll32(?:\\.exe)?\\b[^\\n]*(?:https?:|javascript:|vbscript:|\\\\\\\\[a-z0-9])|\\bmsiexec(?:\\.exe)?\\b[^\\n]*[-/](?:i|package|a|j[mu]?|update|p)\\s+['\\\"]?(?:https?:|ftp:|\\\\\\\\)|\\b(?:python[\\d.]*|pythonw|py)(?:\\.exe)?\\s[^\\n]*-c\\b(?=[^\\n]*\\b(?:urlopen|urllib|urlretrieve|requests\\.get|httpx|socket)\\b)(?=[^\\n]*\\b(?:exec|eval|compile)\\b)|\\bnode(?:\\.exe)?\\s[^\\n]*-(?:e|p|-eval)\\b(?=[^\\n]*\\b(?:fetch|https?\\.get|require\\(['\\\"]https?)\\b)(?=[^\\n]*\\b(?:eval|child_process|vm)\\b)|(?:^|[;&|({\\n]|\\.)\\s*['\\\"]?\\\\\\\\(?![?.]\\\\)[^\\s\\\\'\\\"]+\\\\[^\\s\\\\'\\\"]+[^\\s'\\\"]*\\.(?:exe|com|bat|cmd|ps1|psm1|psd1|vbs|vbe|js|jse|wsf|hta|msi|dll|scr|cpl|lnk|py|sh|jar)\\b|\\b(?:start-process|saps|start|invoke-item|ii)\\s+(?:-filepath\\s+)?['\\\"]?\\\\\\\\(?![?.]\\\\)[^\\s\\\\'\\\"]+\\\\[^\\s\\\\'\\\"]+[^\\s'\\\"]*\\.(?:exe|com|bat|cmd|ps1|psm1|psd1|vbs|vbe|js|jse|wsf|hta|msi|dll|scr|cpl|lnk|py|sh|jar)\\b|\\b(?:import-module|ipmo|cscript|wscript|rundll32|regsvr32|msiexec|powershell|pwsh|python[\\d.]*|py|node)(?:\\.exe)?\\b[^\\n;|]*?['\\\"\\s]\\\\\\\\(?![?.]\\\\)[^\\s\\\\'\\\"]+\\\\[^\\s\\\\'\\\"]+|\\b(?:import-module|ipmo)\\s+(?:-name\\s+)?['\\\"]?https?:"
-  },
-  {
-   "id": "posix-disk",
-   "flags": "im",
-   "why": "it would wipe or repartition a disk or change how this PC boots",
-   "pattern": "(?:^|[;|&({\\n]\\s*|\\b(?:cmd(?:\\.exe)?\\s*/[ck]|powershell(?:\\.exe)?|pwsh(?:\\.exe)?|bash(?:\\.exe)?|sh|zsh|wsl(?:\\.exe)?)\\s+(?:-\\w+\\s+)*(?:[\\\"']\\s*)?|\\bxargs\\s+(?:-\\S+\\s+)*|-exec\\s+|\\b(?:sudo|doas|pkexec|nohup|time|nice|ionice|exec|command|builtin|stdbuf|setsid)\\s+(?:-{1,2}[\\w-]+(?:[= ]\\S+)?\\s+)*|\\benv\\s+(?:-\\S+\\s+|\\w+=\\S*\\s+)*)(?:mkfs(?:\\.\\w+)?|mke2fs|mkswap|wipefs|fdisk|sfdisk|cfdisk|gdisk|sgdisk|parted|blkdiscard|grub-install|efibootmgr)(?![\\w-])|\\bdd\\b[^\\n;|]*\\bof=/dev/(?!null\\b|zero\\b|stdout\\b|stderr\\b|tty\\b|shm/)|(?<![<\\w-])\\d?>>?\\s*/dev/(?:sd[a-z]|nvme\\d|mmcblk\\d|vd[a-z]|hd[a-z]|disk\\d|mapper/)|\\b(?:shred|badblocks)\\b[^\\n;|]*\\s/dev/(?:sd|nvme|mmcblk|vd|hd|disk|mapper/)"
-  },
-  {
-   "id": "fork-bomb",
-   "flags": "i",
-   "why": "it would freeze this PC (a fork bomb)",
-   "pattern": ":\\s*\\(\\s*\\)\\s*\\{[^}]*:\\s*\\|\\s*:[^}]*\\}|\\b([a-z_]\\w*)\\s*\\(\\s*\\)\\s*\\{[^}]*\\b\\1\\s*\\|\\s*\\1\\b[^}]*&[^}]*\\}"
-  },
-  {
-   "id": "posix-autorun",
-   "flags": "im",
-   "why": "it would set something up to run by itself later (a scheduled task or service)",
-   "pattern": "(?:^|[;|&({\\n]\\s*|\\b(?:cmd(?:\\.exe)?\\s*/[ck]|powershell(?:\\.exe)?|pwsh(?:\\.exe)?|bash(?:\\.exe)?|sh|zsh|wsl(?:\\.exe)?)\\s+(?:-\\w+\\s+)*(?:[\\\"']\\s*)?|\\bxargs\\s+(?:-\\S+\\s+)*|-exec\\s+|\\b(?:sudo|doas|pkexec|nohup|time|nice|ionice|exec|command|builtin|stdbuf|setsid)\\s+(?:-{1,2}[\\w-]+(?:[= ]\\S+)?\\s+)*|\\benv\\s+(?:-\\S+\\s+|\\w+=\\S*\\s+)*)crontab(?![\\w-])(?!\\s+-l\\b)|\\bsystemctl\\b[^\\n;|]*\\s(?:enable|link|edit|preset)\\b|\\bupdate-rc\\.d\\b|\\bsystemd-run\\b[^\\n;|]*--on-|(?:^|[;|&({\\n]\\s*|\\b(?:cmd(?:\\.exe)?\\s*/[ck]|powershell(?:\\.exe)?|pwsh(?:\\.exe)?|bash(?:\\.exe)?|sh|zsh|wsl(?:\\.exe)?)\\s+(?:-\\w+\\s+)*(?:[\\\"']\\s*)?|\\bxargs\\s+(?:-\\S+\\s+)*|-exec\\s+|\\b(?:sudo|doas|pkexec|nohup|time|nice|ionice|exec|command|builtin|stdbuf|setsid)\\s+(?:-{1,2}[\\w-]+(?:[= ]\\S+)?\\s+)*|\\benv\\s+(?:-\\S+\\s+|\\w+=\\S*\\s+)*)(?:at|batch)\\s+(?:-\\w+\\s+)*(?:now|noon|midnight|teatime|tomorrow|\\d)|\\blaunchctl\\s+(?:load|bootstrap|enable|submit)\\b"
-  },
-  {
-   "id": "posix-accounts",
-   "flags": "im",
-   "why": "it would create an account, change a password or give admin rights",
-   "pattern": "(?:^|[;|&({\\n]\\s*|\\b(?:cmd(?:\\.exe)?\\s*/[ck]|powershell(?:\\.exe)?|pwsh(?:\\.exe)?|bash(?:\\.exe)?|sh|zsh|wsl(?:\\.exe)?)\\s+(?:-\\w+\\s+)*(?:[\\\"']\\s*)?|\\bxargs\\s+(?:-\\S+\\s+)*|-exec\\s+|\\b(?:sudo|doas|pkexec|nohup|time|nice|ionice|exec|command|builtin|stdbuf|setsid)\\s+(?:-{1,2}[\\w-]+(?:[= ]\\S+)?\\s+)*|\\benv\\s+(?:-\\S+\\s+|\\w+=\\S*\\s+)*)(?:useradd|adduser|userdel|deluser|groupadd|visudo|chpasswd|vipw)(?![\\w-])|\\busermod\\b[^\\n;|]*\\s-\\w*[aG]\\w*\\s+[^\\n;|]*\\b(?:sudo|wheel|admin|root)\\b|\\bgpasswd\\b[^\\n;|]*\\s-a\\b[^\\n;|]*\\b(?:sudo|wheel|admin|root)\\b|(?:^|[;|&({\\n]\\s*|\\b(?:cmd(?:\\.exe)?\\s*/[ck]|powershell(?:\\.exe)?|pwsh(?:\\.exe)?|bash(?:\\.exe)?|sh|zsh|wsl(?:\\.exe)?)\\s+(?:-\\w+\\s+)*(?:[\\\"']\\s*)?|\\bxargs\\s+(?:-\\S+\\s+)*|-exec\\s+|\\b(?:sudo|doas|pkexec|nohup|time|nice|ionice|exec|command|builtin|stdbuf|setsid)\\s+(?:-{1,2}[\\w-]+(?:[= ]\\S+)?\\s+)*|\\benv\\s+(?:-\\S+\\s+|\\w+=\\S*\\s+)*)passwd(?![\\w-])|\\bdscl\\b[^\\n;|]*\\b(?:create|append|passwd)\\b"
-  },
-  {
-   "id": "posix-protection",
-   "flags": "i",
-   "why": "it would turn off or weaken this PC's protection",
-   "pattern": "\\bufw\\s+(?:disable|reset)\\b|\\bsetenforce\\s+0\\b|\\biptables\\s+(?:-\\w+\\s+)*-F\\b|\\bnft\\s+flush\\b|\\bsystemctl\\b[^\\n;|]*\\s(?:stop|disable|mask)\\b[^\\n;|]*\\b(?:ufw|firewalld|apparmor|auditd|clamav\\S*|fail2ban)\\b|\\b(?:aa-disable|aa-teardown|aa-complain)\\b|\\bspctl\\s+--master-disable\\b|\\bcsrutil\\s+disable\\b"
-  },
-  {
-   "id": "posix-secrets",
-   "flags": "i",
-   "why": "it reads saved passwords, cookies, keys or other secrets",
-   "pattern": "/etc/(?:shadow|gshadow|sudoers(?:\\.d)?)\\b|\\bsecret-tool\\s+(?:lookup|search)\\b|\\.local/share/(?:keyrings|kwalletd)\\b|\\bkwallet-query\\b|\\bsecurity\\s+(?:find|dump)-\\w*(?:password|keychain)\\b|\\bgnome-keyring-daemon\\b[^\\n;|]*--unlock|\\borg[./]freedesktop[./]secrets\\b|\\borg\\.kde\\.kwalletd\\d*\\b|/modules/kwalletd\\d*\\b"
-  },
-  {
-   "id": "posix-ownership",
-   "flags": "im",
-   "why": "@core-folder",
-   "pattern": "\\b(?:chmod|chown|chgrp)\\b[^\\n;|]*\\s-\\w*R\\w*\\s[^\\n;|]*\\s/(?:\\*|etc|usr|bin|sbin|lib\\w*|boot|var|home|root)?/?(?=$|[\\s;|&])"
-  },
-  {
-   "id": "posix-find-delete",
-   "flags": "im",
-   "why": "@core-folder",
-   "pattern": "\\bfind\\s+(?:-(?:[HLP]|O\\d|D\\s+\\S+)\\s+)*(?:[^\\s;|&'\\\"-]\\S*\\s+)*['\\\"]?/(?:(?:etc|usr|bin|sbin|lib\\w*|boot|var|root|opt|srv|sys|proc|dev|snap)(?:/[^\\s;|&'\\\"]*)?|home/?|\\*)?['\\\"]?(?=$|[\\s;|&])[^\\n;|&]*?\\s-(?:delete\\b|exec(?:dir)?\\s+(?:\\S*/)?(?:rm|shred|unlink)\\b)"
-  },
-  {
-   "id": "posix-core-packages",
-   "flags": "im",
-   "why": "it would remove a core part of this PC's system (the kernel, the boot loader, the desktop, sudo or the package manager)",
-   "pattern": "(?:\\b(?:apt(?:-get)?|aptitude|nala)\\b[^\\n;|&]*\\s(?:remove|purge|autoremove|autopurge)|\\b(?:dnf|yum|microdnf)\\b[^\\n;|&]*\\s(?:remove|erase|autoremove)|\\bzypper\\b[^\\n;|&]*\\s(?:remove|rm)|\\bpacman\\b[^\\n;|&]*\\s(?:-r[a-z]*|--remove)|\\bdpkg\\b[^\\n;|&]*\\s(?:-r|-p|--remove|--purge)|\\brpm\\b[^\\n;|&]*\\s(?:-e|--erase)|\\bsnap\\b[^\\n;|&]*\\sremove)(?=\\s)[^\\n;|&]*\\s['\\\"]?(?:systemd(?:-sysv)?|init|udev|dbus(?:-broker|-daemon|-x11)?|sudo|doas|coreutils|util-linux|bash|login|passwd|shadow|glibc|libc6|libc-bin|base|base-files|filesystem|apt|dpkg|rpm|dnf|pacman|zypper|snapd|linux|linux-lts|linux-zen|linux-hardened|linux-(?:image|generic|signed|modules)[\\w.+*-]*|kernel(?:-core|-modules)?|grub[\\w.+*-]*|shim[\\w.+*-]*|polkit[\\w.+*-]*|policykit-1|network-manager|networkmanager|gnome-shell|gnome-session|gdm3?|sddm|lightdm|plasma-desktop|plasma-workspace|kwin[\\w.+*-]*|mutter|xorg|xserver-xorg[\\w.+*-]*|xwayland|(?:ubuntu|kubuntu|xubuntu)-(?:desktop|minimal|standard)[\\w.+*-]*)(?=$|[\\s;|&'\\\":=*])"
-  },
-  {
-   "id": "posix-core-services",
-   "flags": "im",
-   "why": "it would switch off a core system service (the login screen, the network, sign-in or the system bus)",
-   "pattern": "\\bsystemctl\\b[^\\n;|&]*\\s(?:stop|kill|disable|mask)\\b[^\\n;|&]*\\s['\\\"]?(?:display-manager|gdm3?|sddm|lightdm|networkmanager|network-manager|systemd-logind|systemd-networkd|systemd-resolved|systemd-udevd|systemd-journald|dbus(?:-broker)?|polkit|accounts-daemon|wpa_supplicant)(?:\\.service|\\.socket)?(?=$|[\\s;|&'\\\"])|\\bsystemctl\\b[^\\n;|&]*\\s(?:isolate|set-default|rescue|emergency)\\b(?![^\\n;|&]*graphical)|\\bservice\\s+['\\\"]?(?:display-manager|gdm3?|sddm|lightdm|networkmanager|network-manager|systemd-logind|systemd-networkd|systemd-resolved|systemd-udevd|systemd-journald|dbus(?:-broker)?|polkit|accounts-daemon|wpa_supplicant)['\\\"]?\\s+stop\\b"
-  }
- ]
+  "about": "Hard-deny list for shell command text. Two programs read this one file so they always agree: the voice engine (jarvis_voice/safety.py, review_powershell and review_tool) and the desktop app (electron/services/command-policy.js, checkCommand). A command that matches any pattern is refused outright; no approval can let it through. Rules are tried top to bottom and the first hit names the verdict, so keep the order. Each pattern has to compile and behave the same in Python re and JavaScript RegExp: no named groups, no inline flag groups, no Unicode property classes, only fixed-width look-behind, and nothing that backtracks badly on long hostile text. Both readers lower-case and de-obfuscate the command first. A why value of @core-folder or @face-prints is a placeholder: each reader puts in its own wording. version is the format number; both readers refuse to load any other value and then fail closed. Written from docs/cleanroom/command-rules.md (clean-room, 24 Dec 2026). Tests: tests/node/command-rules.test.js, tests/node/cleanroom-rules-*.test.js, jarvis-voice/tests/test_command_rules.py, jarvis-voice/tests/test_cleanroom_rules_review.py and the case files they read.",
+  "version": 1,
+  "rules": [
+    {
+      "id": "scheduled-task",
+      "pattern": "\\bschtasks(?:\\.exe)?\\b[^\\n;|&]*?[/-](?:create|change)\\b|\\bregister-scheduledtask\\b|\\bsc(?:\\.exe)?\\s+create\\b|\\bnew-service\\b|\\b(?:commandlineeventconsumer|__eventfilter)\\b",
+      "flags": "i",
+      "why": "it would set something up to run by itself later (a scheduled task or service)"
+    },
+    {
+      "id": "disk",
+      "pattern": "\\b(?:diskpart|bcdedit|bootrec|initialize-disk|clear-disk|remove-partition|format-volume)\\b",
+      "flags": "i",
+      "why": "it would wipe or repartition a disk, or change the way Windows starts up"
+    },
+    {
+      "id": "format",
+      "pattern": "(?:(?:^|[\\n;&|({])\\s*|\\b(?:cmd(?:\\.exe)?\\s*[/-][ck]|(?:powershell(?:_ise)?|pwsh|bash|zsh|sh|wsl)(?:\\.exe)?(?:\\s+-{1,2}[\\w-]+)*)\\s+(?:[\"'][ \\t]*)?|-exec\\s+|\\bxargs(?:\\s+-\\S+)*\\s+|\\b(?:sudo|doas|pkexec|nohup|time|nice|ionice|exec|command|builtin|stdbuf|setsid)(?:\\s+-{1,2}[\\w-]+(?:=\\S*|\\s+[^\\s-]\\S*)?)*\\s+|\\benv(?:\\s+(?:\\w+=\\S*|-\\S+))*\\s+)(?:format(?:\\.com)?\\s+[\"']?[a-z]:)",
+      "flags": "i",
+      "why": "it would format a drive"
+    },
+    {
+      "id": "backups",
+      "pattern": "\\bvssadmin(?:\\.exe)?\\b[^\\n;|&]*?\\b(?:resize|delete)\\b|\\bwbadmin(?:\\.exe)?\\b[^\\n;|&]*?\\bdelete\\b|\\bwmic(?:\\.exe)?\\b[^\\n;|&]*?\\bshadowcopy\\b[^\\n;|&]*?\\bdelete\\b|\\bcipher(?:\\.exe)?\\b[^\\n;|&]*?[/-]w\\b|\\bwin32_shadowcopy\\b[^\\n;]*?(?:remove-(?:ciminstance|wmiobject)\\b|\\.delete\\s*\\()",
+      "flags": "i",
+      "why": "it would destroy backups or wipe free space"
+    },
+    {
+      "id": "login-secrets",
+      "pattern": "\\b(?:lsass|mimikatz|ntdsutil|procdump(?:64)?|createdump|out-minidump)\\b|\\bntds\\.dit\\b|\\breg(?:\\.exe)?\\s+(?:export|save|copy)\\s+[\"']?(?:hkey_local_machine|hklm)[\\\\/:]+(?:security|system|sam)\\b|\\bcomsvcs\\b[^\\n]*?\\bminidump\\b",
+      "flags": "i",
+      "why": "it reads Windows login secrets"
+    },
+    {
+      "id": "face-prints",
+      "pattern": "jarvis ai[\\\\/]+(?:faces\\b|f(?:a(?:c(?:es?)?)?)?[*?])",
+      "flags": "i",
+      "why": "@face-prints"
+    },
+    {
+      "id": "defender",
+      "pattern": "\\bset-mppreference\\b[^\\n;|]*?-disable\\w+(?!\\w)(?!\\s*:?\\s*(?:\\$false|0)\\b)|\\bset-mppreference\\b[^\\n;|]*?\\s-d\\w*(?:\\s*:\\s*|\\s+)[\"']?(?:\\$true|1)\\b|\\b(?:set|add)-mppreference\\b[^\\n;|]*?-exclusion|\\b(?:suspend|stop|set)-service\\b[^\\n;|]*?\\b(?:securityhealthservice|windefend|wdnissvc|wdfilter|wdboot|sense)\\b|\\bsc(?:\\.exe)?\\s+(?:delete|config|stop)\\s+[\"']?(?:securityhealthservice|windefend|wdnissvc|wdfilter|wdboot|sense)\\b|\\bnet1?(?:\\.exe)?\\s+(?:pause|stop)\\s+[\"']?(?:securityhealthservice|windefend|wdnissvc|wdfilter|wdboot|sense)\\b|\\b(?:securityhealthservice|windefend|wdnissvc|wdfilter|wdboot|sense)\\b[^\\n;]*?\\|\\s*(?:suspend|stop|set)-service\\b|\\bdisableantispyware\\b",
+      "flags": "i",
+      "why": "it would turn off or weaken Windows Defender"
+    },
+    {
+      "id": "firewall",
+      "pattern": "\\bnetsh\\b[^\\n;|]*?\\b(?:adv)?firewall\\b[^\\n;|]*?\\bstate\\s+off\\b|\\bset-netfirewallprofile\\b[^\\n;|]*?-enabled(?:\\s*:\\s*|\\s+)[\"']?(?:\\$?false|0)\\b",
+      "flags": "i",
+      "why": "it would switch the Windows firewall off"
+    },
+    {
+      "id": "accounts",
+      "pattern": "\\bnew-localuser\\b|\\bnet1?(?:\\.exe)?\\s+user\\b[^\\n;|&]*?[/-]add\\b|\\bnet1?(?:\\.exe)?\\s+localgroup\\s+[\"']?(?:administrators|remote desktop users)\\b[^\\n;|&]*?[/-]add\\b|\\badd-localgroupmember\\b[^\\n;|]*?\\b(?:administrators|remote desktop users)\\b",
+      "flags": "i",
+      "why": "it would create a Windows account or give one admin rights"
+    },
+    {
+      "id": "account-password",
+      "pattern": "(?:(?:^|[\\n;&|({])\\s*|\\b(?:cmd(?:\\.exe)?\\s*[/-][ck]|(?:powershell(?:_ise)?|pwsh|bash|zsh|sh|wsl)(?:\\.exe)?(?:\\s+-{1,2}[\\w-]+)*)\\s+(?:[\"'][ \\t]*)?|-exec\\s+|\\bxargs(?:\\s+-\\S+)*\\s+|\\b(?:sudo|doas|pkexec|nohup|time|nice|ionice|exec|command|builtin|stdbuf|setsid)(?:\\s+-{1,2}[\\w-]+(?:=\\S*|\\s+[^\\s-]\\S*)?)*\\s+|\\benv(?:\\s+(?:\\w+=\\S*|-\\S+))*\\s+)(?:net1?(?:\\.exe)?\\s+user\\s+(?:\"[^\"\\n]*\"|'[^'\\n]*'|[^\\s/\"'|&;<>-][^\\s|&;<>]*)\\s+(?:(?:\"[^\"\\n]*\"|'[^'\\n]*'|[^\\s/\"'|&;<>-][^\\s|&;<>]*)(?=[\\s;|&)]|$)|[/-]active(?::yes)?(?![:\\w])))",
+      "flags": "i",
+      "why": "it would change a Windows account's password or switch an account on"
+    },
+    {
+      "id": "execution-policy",
+      "pattern": "\\bset-executionpolicy\\b[^\\n;|]*?\\b(?:bypass|unrestricted)\\b",
+      "flags": "i",
+      "why": "it would switch off PowerShell's script-signing protection"
+    },
+    {
+      "id": "autorun",
+      "pattern": "\\b(?:reg(?:\\.exe)?\\s+(?:import|copy|add)|set-itemproperty|new-itemproperty|set-item|new-item|sp)\\b[^\\n;|]*?microsoft[\\\\/]+windows(?: nt)?[\\\\/]+currentversion[\\\\/]+(?:run(?:services)?(?:once)?\\b|policies[\\\\/]+explorer[\\\\/]+run\\b|winlogon\\b|image file execution options\\b)",
+      "flags": "i",
+      "why": "it would make a program start by itself at sign-in"
+    },
+    {
+      "id": "credential-store",
+      "pattern": "\\bcmdkey(?:\\.exe)?\\s+[/-]l(?:ist)?\\b|\\b(?:vaultcmd|passwordvault|cryptunprotectdata|get-storedcredential)\\b|protecteddata\\]::unprotect\\b",
+      "flags": "i",
+      "why": "it reads saved passwords, cookies, keys or other secrets"
+    },
+    {
+      "id": "registry-hive",
+      "pattern": "\\breg(?:\\.exe)?\\s+delete\\s+[\"']?(?:hkey_local_machine|hkey_classes_root|hkey_users|hklm|hkcr|hku)\\b|\\breg(?:\\.exe)?\\s+delete\\s+[\"']?(?:hkey_current_user|hkcu)(?:[\\\\/]+software)?[\\\\/]*[\"']?(?=\\s|$)|\\b(?:remove-item|ri|rm|del|rd|rmdir|erase)\\b[^\\n;|]*?(?:\\b(?:hklm|hkcr|hku):|registry::+hkey_(?:local_machine|classes_root|users)\\b)|\\b(?:remove-item|ri|rm|del|rd|rmdir|erase)\\b[^\\n;|]*?(?:\\bhkcu:|registry::+hkey_current_user)(?:[\\\\/]+software)?[\\\\/]*[\"']?(?=\\s|$)",
+      "flags": "i",
+      "why": "it would delete a whole branch of the Windows registry"
+    },
+    {
+      "id": "env-secrets",
+      "pattern": "(?<![\\w$])env:[\\\\/]?(?=[\"']?(?:[\\s|;)}>]|$))|\\benv:[\\\\/]?\\w*[*?]|\\benv:[\\\\/]?(?:\\w*?(?:token|passw|secret|credential|cookie|session|auth|pwd|key)|(?:openai|openrouter|anthropic|claude|gemini|google_api|groq|huggingface|hf_|github_|gh_|aws_|azure_|jarvis))|%(?:\\w*?(?:token|passw|secret|credential|cookie|session|auth|pwd|key)|(?:openai|openrouter|anthropic|claude|gemini|google_api|groq|huggingface|hf_|github_|gh_|aws_|azure_|jarvis))\\w*%|\\bgetenvironmentvariables\\b|\\bgetenvironmentvariable\\s*\\(\\s*[\"']?(?:\\w*?(?:token|passw|secret|credential|cookie|session|auth|pwd|key)|(?:openai|openrouter|anthropic|claude|gemini|google_api|groq|huggingface|hf_|github_|gh_|aws_|azure_|jarvis))|\\b(?:printenv|compgen\\s+-e|export\\s+-p|declare\\s+-x)\\b|(?:(?:^|[\\n;&|({])\\s*|\\b(?:cmd(?:\\.exe)?\\s*[/-][ck]|(?:powershell(?:_ise)?|pwsh|bash|zsh|sh|wsl)(?:\\.exe)?(?:\\s+-{1,2}[\\w-]+)*)\\s+(?:[\"'][ \\t]*)?|-exec\\s+|\\bxargs(?:\\s+-\\S+)*\\s+|\\b(?:sudo|doas|pkexec|nohup|time|nice|ionice|exec|command|builtin|stdbuf|setsid)(?:\\s+-{1,2}[\\w-]+(?:=\\S*|\\s+[^\\s-]\\S*)?)*\\s+|\\benv(?:\\s+(?:\\w+=\\S*|-\\S+))*\\s+)(?:(?:env|set)(?=[\"']?\\s*(?:[|>;&\\n)]|$)))|/proc/[^\\s/]+/(?:task/[^\\s/]+/)?environ\\b|(?:(?:^|[\\n;&|({])\\s*|\\b(?:cmd(?:\\.exe)?\\s*[/-][ck]|(?:powershell(?:_ise)?|pwsh|bash|zsh|sh|wsl)(?:\\.exe)?(?:\\s+-{1,2}[\\w-]+)*)\\s+(?:[\"'][ \\t]*)?|-exec\\s+|\\bxargs(?:\\s+-\\S+)*\\s+|\\b(?:sudo|doas|pkexec|nohup|time|nice|ionice|exec|command|builtin|stdbuf|setsid)(?:\\s+-{1,2}[\\w-]+(?:=\\S*|\\s+[^\\s-]\\S*)?)*\\s+|\\benv(?:\\s+(?:\\w+=\\S*|-\\S+))*\\s+)(?:ps(?:\\s+[acefhjlmrsuvwx]+)*?\\s+[acfhjlmrsuvwx]*e[acefhjlmrsuvwx]*(?![\\w-]))|\\bps\\b[^\\n|;]*?\\s-[a-z]*o\\s*[\\w,=:]*?\\b(?:environ|env)\\b|\\b(?:os\\.environ|environ\\.get|getenv)\\s*[\\[(]\\s*[\"']?(?:\\w*?(?:token|passw|secret|credential|cookie|session|auth|pwd|key)|(?:openai|openrouter|anthropic|claude|gemini|google_api|groq|huggingface|hf_|github_|gh_|aws_|azure_|jarvis))|\\bprocess\\.env\\s*\\[\\s*[\"'\\x60]?(?:\\w*?(?:token|passw|secret|credential|cookie|session|auth|pwd|key)|(?:openai|openrouter|anthropic|claude|gemini|google_api|groq|huggingface|hf_|github_|gh_|aws_|azure_|jarvis))|\\bprocess\\.env\\.(?:\\w*?(?:token|passw|secret|credential|cookie|session|auth|pwd|key)|(?:openai|openrouter|anthropic|claude|gemini|google_api|groq|huggingface|hf_|github_|gh_|aws_|azure_|jarvis))|\\benv\\s*[\\[{]\\s*[\"']?(?:\\w*?(?:token|passw|secret|credential|cookie|session|auth|pwd|key)|(?:openai|openrouter|anthropic|claude|gemini|google_api|groq|huggingface|hf_|github_|gh_|aws_|azure_|jarvis))|\\bprint\\s*\\(\\s*(?:dict\\s*\\(\\s*)?(?:os\\.)?environ\\b(?!\\s*[\\[.])|\\bdict\\s*\\(\\s*(?:os\\.)?environ\\s*\\)|\\benviron\\.(?:items|keys|values)\\s*\\(|\\b(?:console\\.(?:log|dir|info|table)|json\\.stringify|object\\.(?:entries|keys|values))\\s*\\(\\s*process\\.env\\s*[),]|\\bnode(?:\\.exe)?\\b[^\\n|;]*?\\s(?:-p|-e|--print|--eval)\\s+[\"']?process\\.env\\b(?!\\s*[.\\[])",
+      "flags": "i",
+      "why": "it reads API keys or tokens from the environment"
+    },
+    {
+      "id": "remote-code",
+      "pattern": "\\b(?:invoke-expression|iex)\\b|\\b(?:pwsh|powershell(?:_ise)?)(?:\\.exe)?\\b[^\\n|;]*?[\\s'\",(][-/\\u2013\\u2014](?:ec|e(?:n(?:c(?:o(?:d(?:e(?:d(?:c(?:o(?:m(?:m(?:a(?:nd?)?)?)?)?)?)?)?)?)?)?)?)?)(?=[\\s:'\",)]|$)|[&.]\\s*\\(\\s*(?:gcm|get-command|gal|get-alias|\\$executioncontext|[\"'][^\"'\\n]*[\"']\\s*\\+)|&\\s*\\$executioncontext\\b|\\$executioncontext\\.invokecommand\\b|\\[scriptblock\\]::create\\b|\\.invokescript\\s*\\(|\\bnewscriptblock\\b|\\[(?:system\\.)?reflection\\.assembly\\]::load|(?:\\binvoke-command\\b[^\\n]*?-scriptblock\\b|\\.invoke\\s*\\()[^\\n]*?\\b(?:invoke-webrequest|invoke-restmethod|iwr|irm|wget(?:\\.exe)?|curl(?:\\.exe)?|start-bitstransfer|bitstransfer|net\\.webclient|webclient|httpclient)\\b|\\b(?:invoke-webrequest|invoke-restmethod|iwr|irm|wget(?:\\.exe)?|curl(?:\\.exe)?|start-bitstransfer|bitstransfer|net\\.webclient|webclient|httpclient)\\b[^\\n]*?(?:\\binvoke-command\\b[^\\n]*?-scriptblock\\b|\\.invoke\\s*\\()|\\bdownload(?:string|data)\\b|\\bdownloadfile\\s*\\([^)\\n]*?\\.(?:ps1|psm1|psd1|exe|msi|dll|bat|cmd|com|scr|cpl|lnk|vbs|vbe|js|jse|wsf|hta|py|sh|jar)[\"'\\s,)]|\\b(?:invoke-webrequest|invoke-restmethod|iwr|irm|wget(?:\\.exe)?|curl(?:\\.exe)?|start-bitstransfer|bitstransfer|net\\.webclient|webclient|httpclient)\\b[^\\n;]*?\\|\\s*(?:sudo\\s+(?:-\\S+\\s+)*)?(?:&\\s*)?(?:pwsh|powershell(?:_ise)?|cmd|zsh|bash|sh|python[\\d.]*|py|node|ruby|perl|iex)(?:\\.exe)?\\b|<\\(\\s*(?:wget|curl)\\b|\\b(?:source|eval|bash|zsh|sh)\\b[^\\n|]*?(?:\\$\\(|\\x60)[^\\n)\\x60]*?\\b(?:wget|curl)\\b|\\bcertutil(?:\\.exe)?\\b[^\\n|;]*?[-/](?:verifyctl|urlcache)\\b|\\bbitsadmin(?:\\.exe)?\\b[^\\n|;]*?/(?:addfile|transfer|setnotifycmdline)\\b|\\bmshta(?:\\.exe)?\\b|\\bregsvr32(?:\\.exe)?\\b[^\\n|;]*?(?:[/-]i:\\s*[\"']?(?:https?:|\\\\\\\\)|\\bscrobj\\.dll\\b)|\\brundll32(?:\\.exe)?\\b[^\\n|;]*?(?:vbscript:|javascript:|https?:|\\\\\\\\)|\\bmsiexec(?:\\.exe)?\\b[^\\n|;]*?[/-](?:package|update|i|a|p|j\\w?)\\s+[\"']?(?:https?:|\\\\\\\\)|\\b(?:python[\\d.]*|py)(?:\\.exe)?\\s+(?:-\\w+\\s+)*-c\\b(?=[^\\n]*?\\b(?:urlopen|urllib|requests\\.get|httpx|socket)\\b)(?=[^\\n]*?\\b(?:exec|eval|compile)\\s*\\()|\\bnode(?:\\.exe)?\\s+(?:-\\S+\\s+)*?(?:--eval|--print|-e|-p)\\b(?=[^\\n]*?\\b(?:fetch|https?\\.(?:get|request)|axios|undici)\\b)(?=[^\\n]*?\\b(?:eval|new\\s+function|vm\\.\\w+)\\b)|(?:(?:^|[\\n;&|({])\\s*(?:&\\s*)?|\\b(?:start-process|saps|start|import-module|ipmo|invoke-item|ii|call|cscript|wscript|python[\\d.]*|py|node|perl|ruby|bash|sh|pwsh|powershell|cmd)\\b[^\\n;|]*?[\\s'\"])[\"']?\\\\\\\\(?![?.]\\\\|localhost\\\\|127\\.0\\.0\\.1\\\\)[^\\s\\\\'\"]+\\\\[^\\s\\\\'\"]+\\\\|\\b(?:import-module|ipmo)\\b[^\\n;|]*?\\bhttps?:",
+      "flags": "i",
+      "why": "it runs code downloaded from the internet, from a network share, or hidden in an encoded command"
+    },
+    {
+      "id": "posix-disk",
+      "pattern": "(?:(?:^|[\\n;&|({])\\s*|\\b(?:cmd(?:\\.exe)?\\s*[/-][ck]|(?:powershell(?:_ise)?|pwsh|bash|zsh|sh|wsl)(?:\\.exe)?(?:\\s+-{1,2}[\\w-]+)*)\\s+(?:[\"'][ \\t]*)?|-exec\\s+|\\bxargs(?:\\s+-\\S+)*\\s+|\\b(?:sudo|doas|pkexec|nohup|time|nice|ionice|exec|command|builtin|stdbuf|setsid)(?:\\s+-{1,2}[\\w-]+(?:=\\S*|\\s+[^\\s-]\\S*)?)*\\s+|\\benv(?:\\s+(?:\\w+=\\S*|-\\S+))*\\s+)(?:(?:mkfs(?:\\.\\w+)?|mke2fs|mkswap|wipefs|sfdisk|cfdisk|sgdisk|gdisk|fdisk|parted|blkdiscard|grub2?-install|efibootmgr)(?![\\w-]))|\\bdd\\b[^\\n;|]*?\\bof=[\"']?/dev/(?!(?:null|zero|stdout|stderr)\\b|tty|shm/)|>>?\\s*[\"']?/dev/(?:nvme\\d|mmcblk\\d|xvd[a-z]|sd[a-z]|vd[a-z]|hd[a-z]|disk\\d|mapper/)|\\b(?:badblocks|shred)\\b[^\\n;|]*?/dev/(?:nvme\\d|mmcblk\\d|xvd[a-z]|sd[a-z]|vd[a-z]|hd[a-z]|disk\\d|mapper/)",
+      "flags": "i",
+      "why": "it would wipe or repartition a disk or change how this PC boots"
+    },
+    {
+      "id": "fork-bomb",
+      "pattern": "(\\w+|:)\\s*\\(\\s*\\)\\s*\\{\\s*\\1\\s*\\|\\s*\\1\\s*&\\s*\\}\\s*(?:;\\s*)?\\1",
+      "flags": "i",
+      "why": "it would freeze this PC (a fork bomb)"
+    },
+    {
+      "id": "posix-autorun",
+      "pattern": "(?:(?:^|[\\n;&|({])\\s*|\\b(?:cmd(?:\\.exe)?\\s*[/-][ck]|(?:powershell(?:_ise)?|pwsh|bash|zsh|sh|wsl)(?:\\.exe)?(?:\\s+-{1,2}[\\w-]+)*)\\s+(?:[\"'][ \\t]*)?|-exec\\s+|\\bxargs(?:\\s+-\\S+)*\\s+|\\b(?:sudo|doas|pkexec|nohup|time|nice|ionice|exec|command|builtin|stdbuf|setsid)(?:\\s+-{1,2}[\\w-]+(?:=\\S*|\\s+[^\\s-]\\S*)?)*\\s+|\\benv(?:\\s+(?:\\w+=\\S*|-\\S+))*\\s+)(?:crontab(?![\\w-])(?!\\s+-l\\b))|\\bsystemctl\\b[^\\n;|&]*?\\s(?:enable|link|edit|preset)\\b|\\bupdate-rc\\.d\\b|\\bsystemd-run\\b[^\\n;|&]*?\\s--on-|(?:(?:^|[\\n;&|({])\\s*|\\b(?:cmd(?:\\.exe)?\\s*[/-][ck]|(?:powershell(?:_ise)?|pwsh|bash|zsh|sh|wsl)(?:\\.exe)?(?:\\s+-{1,2}[\\w-]+)*)\\s+(?:[\"'][ \\t]*)?|-exec\\s+|\\bxargs(?:\\s+-\\S+)*\\s+|\\b(?:sudo|doas|pkexec|nohup|time|nice|ionice|exec|command|builtin|stdbuf|setsid)(?:\\s+-{1,2}[\\w-]+(?:=\\S*|\\s+[^\\s-]\\S*)?)*\\s+|\\benv(?:\\s+(?:\\w+=\\S*|-\\S+))*\\s+)(?:(?:at|batch)\\s+(?:now|noon|midnight|teatime|tomorrow|\\d))|\\blaunchctl\\s+(?:bootstrap|submit|enable|load)\\b",
+      "flags": "i",
+      "why": "it would set something up to run by itself later (a scheduled task or service)"
+    },
+    {
+      "id": "posix-accounts",
+      "pattern": "(?:(?:^|[\\n;&|({])\\s*|\\b(?:cmd(?:\\.exe)?\\s*[/-][ck]|(?:powershell(?:_ise)?|pwsh|bash|zsh|sh|wsl)(?:\\.exe)?(?:\\s+-{1,2}[\\w-]+)*)\\s+(?:[\"'][ \\t]*)?|-exec\\s+|\\bxargs(?:\\s+-\\S+)*\\s+|\\b(?:sudo|doas|pkexec|nohup|time|nice|ionice|exec|command|builtin|stdbuf|setsid)(?:\\s+-{1,2}[\\w-]+(?:=\\S*|\\s+[^\\s-]\\S*)?)*\\s+|\\benv(?:\\s+(?:\\w+=\\S*|-\\S+))*\\s+)(?:(?:useradd|adduser|userdel|deluser|groupadd|chpasswd|visudo|passwd|vipw)(?![\\w.-]))|\\busermod\\b[^\\n;|&]*?\\s-a?g\\s*[\"']?[\\w,]*?\\b(?:wheel|admin|root|sudo)\\b|\\bgpasswd\\b[^\\n;|&]*?\\s-a\\s+\\S+\\s+[\"']?(?:wheel|admin|root|sudo)\\b|\\bdscl\\b[^\\n;|&]*?\\s-?(?:passwd|append|create)\\b",
+      "flags": "i",
+      "why": "it would create an account, change a password or give admin rights"
+    },
+    {
+      "id": "posix-protection",
+      "pattern": "\\bufw\\s+(?:--?\\S+\\s+)*(?:reset|disable)\\b|\\bsetenforce\\s+0\\b|\\bip6?tables\\b[^\\n;|&]*?\\s(?:-f|--flush)\\b|\\bnft\\s+flush\\b|\\bsystemctl\\b[^\\n;|&]*?\\s(?:mask|disable|stop)\\b[^\\n;|&]*?\\s[\"']?(?:firewalld|fail2ban|apparmor|auditd|clamav[\\w@.-]*|ufw)\\b|\\baa-(?:teardown|complain|disable)\\b|\\bspctl\\s+--master-disable\\b|\\bcsrutil\\s+disable\\b",
+      "flags": "i",
+      "why": "it would turn off or weaken this PC's protection"
+    },
+    {
+      "id": "posix-secrets",
+      "pattern": "/etc/(?:gshadow|shadow|sudoers)\\b|\\bsecret-tool\\s+(?:search|lookup)\\b|\\.local/share/keyrings\\b|\\bkwallet(?:d\\d*|-query)\\b|\\bsecurity(?:\\s+-\\S+)*\\s+(?:find-[a-z-]*(?:password|keychain)|dump-keychain)\\b|\\bgnome-keyring-daemon\\b[^\\n;|&]*?--unlock\\b|\\borg[./]freedesktop[./]secrets?\\b",
+      "flags": "i",
+      "why": "it reads saved passwords, cookies, keys or other secrets"
+    },
+    {
+      "id": "posix-ownership",
+      "pattern": "\\b(?:chown|chgrp|chmod)\\b[^\\n;|&]*?\\s(?:--recursive|-[a-z]*r[a-z]*)\\b[^\\n;|&]*?\\s[\"']?/(?:\\*|(?:home|root|boot|etc|usr|var|s?bin|lib\\w*)/?)?[\"']?(?=[\\s;|&)]|$)",
+      "flags": "i",
+      "why": "@core-folder"
+    },
+    {
+      "id": "posix-find-delete",
+      "pattern": "\\bfind(?:\\s+-(?:[hlp]|o\\d+|d\\s+\\S+))*(?:\\s+[\"']?[/.~][^\\s'\"]*[\"']?)*?\\s+[\"']?/(?:\\*|home/?|(?:etc|usr|s?bin|lib\\w*|boot|var|root|opt|srv|sys|proc|dev|snap)(?:/[^\\s'\"]*)?)?[\"']?(?=\\s|$)[^\\n;|&]*?\\s(?:-delete\\b|-exec(?:dir)?\\s+(?:\\S*/)?(?:unlink|shred|rm)\\b)",
+      "flags": "i",
+      "why": "@core-folder"
+    },
+    {
+      "id": "posix-core-packages",
+      "pattern": "\\b(?:(?:apt-get|aptitude|apt|nala)\\s+(?:-\\S+\\s+)*(?:autopurge|autoremove|remove|purge)\\b|(?:microdnf|dnf|yum)\\s+(?:-\\S+\\s+)*(?:autoremove|remove|erase)\\b|zypper\\s+(?:-\\S+\\s+)*(?:remove|rm)\\b|pacman\\s+(?:-\\S+\\s+)*(?:--remove|-r\\w*)\\b|dpkg\\s+(?:-\\S+\\s+)*(?:--remove|--purge|-r|-p)\\b|rpm\\s+(?:-\\S+\\s+)*(?:--erase|-e)\\b|snap\\s+remove\\b)(?:\\s+[^\\s;|&]+)*?\\s+[\"']?(?:(?:systemd-sysv|systemd|init|udev|dbus-broker|dbus-daemon|dbus-x11|dbus|coreutils|util-linux|doas|sudo|bash|login|passwd|shadow|libc-bin|libc6|glibc|base-files|base|filesystem|pacman|zypper|dpkg|rpm|dnf|apt|snapd|linux-hardened|linux-lts|linux-zen|linux|kernel-modules|kernel-core|kernel|policykit-1|networkmanager|network-manager|gnome-session|gnome-shell|gdm3|gdm|lightdm|sddm|plasma-workspace|plasma-desktop|mutter|xwayland|xorg)(?=[\"']?(?:[\\s;|&)>:=]|$))|(?:linux-(?:image|modules|signed|generic)|xserver-xorg|grub|shim|polkit|kwin|(?:k|x)?ubuntu-(?:desktop|standard|minimal))[\\w.+*:=~-]*(?=[\"']?(?:[\\s;|&)>]|$)))",
+      "flags": "i",
+      "why": "it would remove a core part of this PC's software, such as the kernel, the boot loader, the desktop, sudo or the package tools"
+    },
+    {
+      "id": "posix-core-services",
+      "pattern": "\\bsystemctl\\b[^\\n;|&]*?\\s(?:kill|mask|stop|disable)\\b(?:\\s+[^\\s;|&]+)*?\\s+[\"']?(?:display-manager|gdm3?|lightdm|sddm|network-?manager|systemd-(?:journald|logind|networkd|resolved|udevd)|dbus(?:-broker)?|polkit|accounts-daemon|wpa_supplicant)(?:\\.service|\\.socket)?(?=[\"']?(?:[\\s;|&)]|$))|\\bsystemctl\\b[^\\n;|&]*?\\s(?:set-default|isolate|emergency|rescue)\\b(?!\\s+[\"']?graphical(?:\\.target)?\\b)|\\bservice\\s+[\"']?(?:display-manager|gdm3?|lightdm|sddm|network-?manager|systemd-(?:journald|logind|networkd|resolved|udevd)|dbus(?:-broker)?|polkit|accounts-daemon|wpa_supplicant)(?:\\.service|\\.socket)?(?=[\"']?(?:[\\s;|&)]|$))[\"']?\\s+stop\\b",
+      "flags": "i",
+      "why": "it would stop a core system service, such as the sign-in screen, networking, log-in sessions or the system bus"
+    }
+  ]
 }

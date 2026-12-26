@@ -115,9 +115,14 @@ function rulesFile() {
   return candidates.find((file) => fs.existsSync(file)) || candidates[candidates.length - 1];
 }
 
+// The only rule-file format this reader knows. Any other `version` is refused (fail closed):
+// a newer format could carry a meaning this code would silently get wrong.
+const RULES_FORMAT_VERSION = 1;
+
 function loadRules(file = rulesFile()) {
   const named = { '@core-folder': WHY.coreFolder, '@face-prints': WHY.facePrints };
   const doc = JSON.parse(fs.readFileSync(file, 'utf8'));
+  if (doc.version !== RULES_FORMAT_VERSION) throw new Error(`unknown rule file version ${JSON.stringify(doc.version)}`);
   return doc.rules.map((rule) => [rule.id, new RegExp(rule.pattern, rule.flags || ''), named[rule.why] || rule.why]);
 }
 
@@ -789,4 +794,4 @@ function setUserBlocked(phrases) {
   userBlocked = Array.isArray(phrases) ? phrases.filter((p) => typeof p === 'string' && p.trim()) : [];
 }
 
-module.exports = { checkCommand, normalizeCommand, setUserBlocked, MAX_COMMAND_LENGTH };
+module.exports = { checkCommand, normalizeCommand, setUserBlocked, loadRules, MAX_COMMAND_LENGTH, RULES_FORMAT_VERSION };

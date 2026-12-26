@@ -1,358 +1,390 @@
-"""AgentBrain's in-process tools: name, phone, capabilities, undo, open, remember / recall /
-forget, research. Split out of agent.py as a mixin; AgentBrain inherits it."""
+"""Written from docs/cleanroom/agent-parts.md (clean-room, 24 Dec 2026).
+
+`AppToolsMixin`: the tools the brain runs inside the engine itself, with no round trip to the app
+(the phone message is only an engine stdout event): the character choosing its own name, a note to
+the phone, the list of what Jarvis can do, undo of its own file changes, lean mode's
+open / remember / recall / forget, and deep research.
+
+tests/node/eval-runner.test.js reads this file as text: every tool name of the eval catalogue that
+lives here must be written as a double-quoted literal ("choose_my_name", "message_phone",
+"what_can_you_do", "undo_last_change", "list_recent_changes", "deep_research").
+
+No handler raises for a store, lean or research failure: the model gets an error text instead.
+"""
 
 from __future__ import annotations
 
 import asyncio
-from typing import Any, TYPE_CHECKING
+import re
+from typing import Any
 
 from loguru import logger
 
-from jarvis_voice import honesty, host, hostos, lean, research, undo
-from jarvis_voice.agent_sdk import tool
+from jarvis_voice import hostos
 from jarvis_voice.agent_words import _clip
 
-if TYPE_CHECKING:
-    from jarvis_voice.agent_sdk import ClaudeSDKClient
+PHONE_TEXT_CHARS = 300
+RESEARCH_SOURCES_MAX = 6
+_DEPTHS = ["quick", "normal", "deep"]
+_DISCONNECT_SECS = 5.0
+_WHITESPACE = re.compile(r"\s+")
+
+
+def _answer(text: str, error: bool = False) -> dict[str, Any]:
+    out: dict[str, Any] = {"content": [{"type": "text", "text": text}]}
+    if error:
+        out["is_error"] = True
+    return out
+
+
+def tool(name: str, description: str, schema: dict) -> Any:
+    """`agent_sdk.tool`, looked up when called (tests patch the SDK module). Kept as a plain `tool(
+    "<name>", ...)` call so the eval probe finds each tool name in this file."""
+    from jarvis_voice import agent_sdk
+
+    return agent_sdk.tool(name, description, schema)
+
+
+def _yes(value: Any) -> bool:
+    return value is True or str(value).strip().lower() == "true"
 
 
 class AppToolsMixin:
-    """In-process app tools (part of AgentBrain)."""
+    """The brain's in-process tools (part of AgentBrain)."""
+
+    # ── The character's own name ─────────────────────────────────────────────
 
     def _name_tool(self) -> Any:
-        """`choose_my_name`: us ka khud chuna hua naam (ya user ka diya hua) — hamesha ke liye us ka."""
-        life = self._config.life
+        description = (
+            "Pick the name you will go by from now on, once you have settled on one together with them. "
+            "It must be a real first name of 2 to 24 letters."
+        )
+        schema = {"type": "object", "properties": {
+            "name": {"type": "string", "description": "The first name you chose (2 to 24 letters)."},
+        }, "required": ["name"]}
 
-        async def handler(args: dict[str, Any]) -> dict[str, Any]:
-            name = life.set_name((args or {}).get("name"))
-            if not name:
-                return {
-                    "content": [{"type": "text", "text": "That name did not save — use a real first name of 2 to 24 letters. Choose again."}],
-                    "is_error": True,
-                }
-            await self._emit("life", {"character": life.character_id, "name": name})
-            # Wo naam bol chuki hoti hai (pehle bolo, phir tool): baat dohrana awaaz mein ajeeb lagta hai.
-            # Pehle kuch na bola ho (tool pehle chala) to jawab khula rehta hai.
-            self._hush_rest = self._spoke
-            return {"content": [{"type": "text", "text": (
-                f"Saved: your name is {name} now, and it stays yours. They already heard what you said, so end your turn here — "
-                "no need to repeat yourself or mention the saving."
-            )}]}
+        async def handler(args: Any) -> dict[str, Any]:
+            life = self._config.life
+            wanted = str((args or {}).get("name") or "")
+            saved = life.set_name(wanted) if life is not None else ""
+            if not saved:
+                return _answer("That name was not kept: use one real first name of 2 to 24 letters.", error=True)
+            await self._emit("life", {"character": life.character_id, "name": saved})
+            self._hush_rest = self._spoke  # they already heard it: the rest of the reply is not spoken
+            return _answer(
+                f"Saved: you are {saved} now, and the name stays yours. They have already heard it, so end "
+                "this turn without saying it again or mentioning that it was saved."
+            )
 
-        return tool(
-            "choose_my_name",
-            "Keep the name you chose for yourself — or the one they gave you — so it stays yours from now on. Call it quietly in the "
-            "same reply where you say the name, without waiting for their reaction. It is not a task, so it needs no announcement.",
-            {"type": "object", "properties": {"name": {"type": "string", "description": 'Only the name, e.g. "Zoya".'}}, "required": ["name"]},
-        )(handler)
+        return tool("choose_my_name", description, schema)(handler)
+
+    # ── A note to their phone ────────────────────────────────────────────────
 
     def _phone_tool(self) -> Any:
-        """`message_phone`: a short notification on the user's phone (the app sends it)."""
+        description = (
+            "Send a short message to their phone through the Jarvis phone app, for something they should "
+            f"see when they are away from the computer. Plain text, at most {PHONE_TEXT_CHARS} characters."
+        )
+        schema = {"type": "object", "properties": {
+            "text": {"type": "string", "description": f"The message, at most {PHONE_TEXT_CHARS} characters."},
+        }, "required": ["text"]}
 
-        async def handler(args: dict[str, Any]) -> dict[str, Any]:
-            text = " ".join(str((args or {}).get("text") or "").split())[:300]
+        async def handler(args: Any) -> dict[str, Any]:
+            from jarvis_voice import host
+
+            text = _WHITESPACE.sub(" ", str((args or {}).get("text") or "")).strip()[:PHONE_TEXT_CHARS]
             if not text:
-                return {"content": [{"type": "text", "text": "Nothing was sent: write the message in `text`."}], "is_error": True}
+                return _answer("Nothing was sent: the message was empty.", error=True)
             host.emit("phone", text=text)
-            return {"content": [{"type": "text", "text": (
-                "Sent to their phone. It arrives as a notification if they turned on notifications in the Jarvis phone app."
-            )}]}
+            return _answer("Sent to their phone. It shows up there if notifications are switched on in the "
+                           "Jarvis phone app.")
 
-        return tool(
-            "message_phone",
-            "Send a short notification to their phone (the Jarvis phone app). Use it when they ask you to send something to their "
-            "phone, and when a reminder or something important comes up while they are away from this computer (no answer from "
-            "them, or the moment note says they stepped away). One or two plain sentences, in the language you are speaking.",
-            {"type": "object", "properties": {"text": {"type": "string", "description": "The message, at most 300 characters."}}, "required": ["text"]},
-        )(handler)
+        return tool("message_phone", description, schema)(handler)
+
+    # ── What Jarvis can do ───────────────────────────────────────────────────
 
     def _capabilities_tool(self) -> Any:
-        """`what_can_you_do`: the full capability list of this session, the off items with their reasons."""
-        from jarvis_voice.capabilities import full_text
+        caps = list(self._config.capabilities or [])
+        description = (
+            "List what you can and cannot do in this session, and why some things are switched off. Use it "
+            "when they ask what you can do, or before you say that something is impossible."
+        )
+        schema = {"type": "object", "properties": {
+            "detail": {"type": "boolean", "description": "true for the longer list with every item."},
+        }}
 
-        from jarvis_voice import self_state
+        async def handler(args: Any) -> dict[str, Any]:
+            from jarvis_voice import capabilities, self_state
 
-        caps = list(self._config.capabilities)
-
-        async def handler(args: dict[str, Any]) -> dict[str, Any]:
             detail = (args or {}).get("detail") is True
-            # Self-awareness on (self_state.py): the app's capability registry answers, with a reason and an
-            # alternative for what is off. Off, or no list from the app: the engine's own list, as before.
-            channel = getattr(self, "_speaker_channel", None)
-            text = await self_state.registry_capabilities(channel() if callable(channel) else "voice", caps, detail) if self_state.active() else None
-            return {"content": [{"type": "text", "text": text or full_text(caps, detail=detail)}]}
+            text = None
+            if self_state.active():
+                channel_of = getattr(self, "_speaker_channel", None)
+                channel = channel_of() if callable(channel_of) else "voice"
+                text = await self_state.registry_capabilities(channel, caps, detail)
+            if not text:
+                text = capabilities.full_text(caps, detail=detail)
+            return _answer(text)
 
-        return tool(
-            "what_can_you_do",
-            "The full list of what you can do in this conversation, including what is turned off and why. Use it when they ask "
-            "what you can do, or why something is not working. Set `detail` to true to also get the tool and skill names.",
-            {"type": "object", "properties": {"detail": {"type": "boolean", "description": "Also list tool and skill names (default false)."}}},
-        )(handler)
+        return tool("what_can_you_do", description, schema)(handler)
+
+    # ── Undo of its own file changes ─────────────────────────────────────────
 
     def _undo_tools(self) -> list[Any]:
-        """`undo_last_change` and `list_recent_changes` (undo.py)."""
+        from jarvis_voice import undo
+
         store = self._undo
-        limit = getattr(store, "max_changes", undo.MAX_CHANGES)   # the store's own limit (a first value)
-        assert store is not None
+        limit = getattr(store, "max_changes", None) or undo.MAX_CHANGES
+        shell = "PowerShell command" if hostos.IS_WINDOWS else "command"
+        undo_description = (
+            f"Put back the files you changed or deleted yourself, with Write, Edit or a {shell}. Use it "
+            f"when they want your change reversed. Only your own last {limit} changes are kept. A file "
+            "someone changed after you is left alone unless force is true, and force is only for after "
+            "they confirmed it."
+        )
+        undo_schema = {"type": "object", "properties": {
+            "count": {"type": "integer", "description": f"How many of your latest changes to put back (at most {limit})."},
+            "whole_request": {"type": "boolean",
+                              "description": "true puts back every change made for their last request together."},
+            "force": {"type": "boolean",
+                      "description": "true also overwrites later edits; only after they said yes to that."},
+        }}
+        list_description = (
+            f"Show your recent file changes that can still be put back (the newest {limit} are kept), "
+            "grouped by the request they were made for."
+        )
 
-        def reply(text: str) -> dict[str, Any]:
-            return {"content": [{"type": "text", "text": text}]}
-
-        async def undo_handler(args: dict[str, Any]) -> dict[str, Any]:
+        async def undo_handler(args: Any) -> dict[str, Any]:
             args = args or {}
             try:
                 count = int(args.get("count") or 1)
             except (TypeError, ValueError):
                 count = 1
-            force = args.get("force") is True or str(args.get("force")).lower() == "true"
+            force = _yes(args.get("force"))
             try:
                 if args.get("whole_request") is True:
-                    # Plan I8: everything the last request changed, together.
-                    return reply(await asyncio.to_thread(store.undo_turn, force))
-                return reply(await asyncio.to_thread(store.undo, count, force))
-            except Exception as error:  # noqa: BLE001
-                return {"content": [{"type": "text", "text": f"Undo did not work: {error}"}], "is_error": True}
+                    text = await asyncio.to_thread(store.undo_turn, force)
+                else:
+                    text = await asyncio.to_thread(store.undo, count, force)
+            except Exception as exc:
+                return _answer(f"Undo did not work: {type(exc).__name__}: {exc}", error=True)
+            return _answer(str(text))
 
-        async def list_handler(_args: dict[str, Any]) -> dict[str, Any]:
+        async def list_handler(args: Any) -> dict[str, Any]:
             try:
-                return reply(await asyncio.to_thread(store.list_recent))
-            except Exception as error:  # noqa: BLE001
-                return {"content": [{"type": "text", "text": f"Could not read recent changes: {error}"}], "is_error": True}
+                text = await asyncio.to_thread(store.list_recent)
+            except Exception as exc:
+                return _answer(f"The list of changes could not be read: {type(exc).__name__}: {exc}", error=True)
+            return _answer(str(text))
 
         return [
-            tool(
-                "undo_last_change",
-                "Undo your own most recent file change(s) on this PC: a file you wrote or edited goes back to its previous content, "
-                "a file you created is deleted, a file you deleted / moved / renamed with one simple " + ("PowerShell " if hostos.IS_WINDOWS else "") + "command comes back. "
-                "Use it when they say \"undo that\" or \"put it back\". When they mean everything you just did for one request "
-                "(\"undo all of that\"), use whole_request=true. It refuses when the file was changed since; use force=true "
-                "only after they confirm. Your memory folder is not covered.",
-                {"type": "object", "properties": {
-                    "count": {"type": "integer", "description": f"How many recent changes to undo, newest first (default 1, at most {limit})."},
-                    "whole_request": {"type": "boolean", "description": "Undo every file change made for the last request that changed files, together (count is ignored). Default false."},
-                    "force": {"type": "boolean", "description": "Undo even if the file changed since (loses the newer changes). Default false."},
-                }},
-            )(undo_handler),
-            tool(
-                "list_recent_changes",
-                f"List your recent file changes that can be undone (newest first, at most {limit}; more when one request made more).",
-                {"type": "object", "properties": {}},
-            )(list_handler),
+            tool("undo_last_change", undo_description, undo_schema)(undo_handler),
+            tool("list_recent_changes", list_description, {"type": "object", "properties": {}})(list_handler),
         ]
 
-    async def _file_made(self, made: Any) -> None:
-        """documents.py made or changed a file: the app's chat shows it as a card (agent_service "document")."""
-        await self._emit("document", made.event())
+    # ── Lean mode ────────────────────────────────────────────────────────────
 
     def _open_tool(self) -> Any:
-        """Lean mode's `open`: an app by its Start menu name, or an http(s) page (lean.open_target)."""
+        from jarvis_voice import lean
 
-        @tool(lean.OPEN_TOOL, lean.OPEN_DESCRIPTION, lean.OPEN_SCHEMA)
-        async def handler(args: dict[str, Any]) -> dict[str, Any]:
+        async def handler(args: Any) -> dict[str, Any]:
             try:
-                ok, text = await asyncio.to_thread(lean.open_target, args.get("target"))
-            except Exception as error:  # noqa: BLE001 — the brain gets a plain answer, never a crash
-                ok, text = False, f"It could not be opened ({type(error).__name__})."
-            logger.info(f"Agent: open — {'ok' if ok else 'not run'}")
-            return {"content": [{"type": "text", "text": text}], **({} if ok else {"is_error": True})}
+                ok, text = await asyncio.to_thread(lean.open_target, (args or {}).get("target"))
+            except Exception as exc:
+                ok, text = False, f"Could not open it ({type(exc).__name__})."
+            return _answer(text, error=not ok)
 
-        return handler
+        return tool(lean.OPEN_TOOL, lean.OPEN_DESCRIPTION, lean.OPEN_SCHEMA)(handler)
 
     def _remember_tool(self) -> Any:
-        """Lean mode's `remember`: one fact in, a note + its MEMORY.md line in the memory folder (lean.save_memory)."""
-        memory_dir = self._config.memory_dir
+        from jarvis_voice import lean
 
-        @tool(lean.REMEMBER_TOOL, lean.REMEMBER_DESCRIPTION, lean.REMEMBER_SCHEMA)
-        async def handler(args: dict[str, Any]) -> dict[str, Any]:
-            closed = self._memory_closed()  # People: memory is closed for this person
+        async def handler(args: Any) -> dict[str, Any]:
+            closed = self._memory_closed()
             if closed:
-                return {"content": [{"type": "text", "text": closed}], "is_error": True}
+                return _answer(closed, error=True)
+            fact = self._their_fact((args or {}).get("fact"))
             try:
-                ok, text = await asyncio.to_thread(lean.save_memory, memory_dir, self._their_fact((args or {}).get("fact")))
-            except Exception as error:  # noqa: BLE001 — the brain gets a plain answer, never a crash
-                ok, text = False, f"Nothing was saved ({type(error).__name__})."
-            logger.info(f"Agent: remember — {'saved' if ok else 'not saved'}")
+                ok, text = await asyncio.to_thread(lean.save_memory, self._config.memory_dir, fact)
+            except Exception as exc:
+                ok, text = False, f"Not saved ({type(exc).__name__})."
             self._memory_changed(text)
-            return {"content": [{"type": "text", "text": text}], **({} if ok else {"is_error": True})}
+            return _answer(text, error=not ok)
 
-        return handler
+        return tool(lean.REMEMBER_TOOL, lean.REMEMBER_DESCRIPTION, lean.REMEMBER_SCHEMA)(handler)
 
     def _recall_tool(self) -> Any:
-        """Lean mode's `recall`: the memory folder's notes that match a few words (lean.recall_memory)."""
-        memory_dir = self._config.memory_dir
+        from jarvis_voice import lean
 
-        @tool(lean.RECALL_TOOL, lean.RECALL_DESCRIPTION, lean.RECALL_SCHEMA)
-        async def handler(args: dict[str, Any]) -> dict[str, Any]:
-            closed = self._memory_closed()  # People: memory is closed for this person
+        async def handler(args: Any) -> dict[str, Any]:
+            closed = self._memory_closed()
             if closed:
-                return {"content": [{"type": "text", "text": closed}], "is_error": True}
+                return _answer(closed, error=True)
+            query = (args or {}).get("query")
+            folder = self._config.memory_dir
             try:
-                ok, text = await asyncio.to_thread(lean.recall_memory, memory_dir, (args or {}).get("query"))
-            except Exception as error:  # noqa: BLE001 — the brain gets a plain answer, never a crash
-                ok, text = False, f"Memory could not be read ({type(error).__name__})."
+                ok, text = await asyncio.to_thread(lean.recall_memory, folder, query)
+            except Exception as exc:
+                ok, text = False, f"Memory could not be read ({type(exc).__name__})."
             if ok:
-                text = await self._lean_recall_again((args or {}).get("query"), text, memory_dir)
-            logger.info(f"Agent: recall — {'ok' if ok else 'failed'}")
-            return {"content": [{"type": "text", "text": text}], **({} if ok else {"is_error": True})}
+                text = await self._lean_recall_again(query, text, folder)
+            return _answer(text, error=not ok)
 
-        return handler
+        return tool(lean.RECALL_TOOL, lean.RECALL_DESCRIPTION, lean.RECALL_SCHEMA)(handler)
 
-    async def _lean_recall_again(self, query: Any, text: str, memory_dir: str) -> str:
-        """Plan I14 (off by default): a typed turn's `recall` that found nothing, once more in other words."""
-        from jarvis_voice import recall_retry
+    async def _lean_recall_again(self, query: Any, text: str, folder: str) -> str:
+        """Plan I14: nothing matched, so look once more with other words (recall_retry decides)."""
+        from jarvis_voice import lean, recall_retry
 
         async def search(words: str) -> tuple[bool, str]:
-            return await asyncio.to_thread(lean.recall_memory, memory_dir, words)
+            return await asyncio.to_thread(lean.recall_memory, folder, words)
 
         try:
-            again = await recall_retry.for_brain(self, query, text, search)
+            better = await recall_retry.for_brain(self, query, text, search)
         except asyncio.CancelledError:
             raise
-        except Exception as error:  # noqa: BLE001 — the first answer stands
-            logger.warning(f"Agent: recall again failed — {type(error).__name__}")
+        except Exception as exc:
+            logger.debug(f"brain: second lean memory search failed — {type(exc).__name__}: {exc}")
             return text
-        return text if again is None else again
+        return better or text
 
     def _forget_tool(self) -> Any:
-        """Lean mode's `forget`: deletes the one matching note and its MEMORY.md line (lean.forget_memory)."""
-        memory_dir = self._config.memory_dir
+        from jarvis_voice import honesty, lean
 
-        @tool(lean.FORGET_TOOL, lean.FORGET_DESCRIPTION, lean.FORGET_SCHEMA)
-        async def handler(args: dict[str, Any]) -> dict[str, Any]:
-            closed = self._memory_closed()  # People: memory is closed for this person
+        async def handler(args: Any) -> dict[str, Any]:
+            closed = self._memory_closed()
             if closed:
-                return {"content": [{"type": "text", "text": closed}], "is_error": True}
+                return _answer(closed, error=True)
             self._lean_forget_ran = True
             try:
-                ok, text = await asyncio.to_thread(lean.forget_memory, memory_dir, (args or {}).get("query"))
-            except Exception as error:  # noqa: BLE001 — the brain gets a plain answer, never a crash
-                ok, text = False, f"Nothing was deleted ({type(error).__name__})."
-            logger.info(f"Agent: forget — {_clip(text, 120) if ok else 'failed'}")
+                ok, text = await asyncio.to_thread(lean.forget_memory, self._config.memory_dir, (args or {}).get("query"))
+            except Exception as exc:
+                ok, text = False, f"Nothing was deleted ({type(exc).__name__})."
             self._memory_changed(text)
-            if ok and text.startswith(lean.FORGET_DONE):
-                # Only a real deletion makes a "deleted" claim true (several / no matches delete nothing).
+            if ok and str(text).startswith(lean.FORGET_DONE):
                 await self._claims_made_true(frozenset({honesty.FORGOT}))
-            return {"content": [{"type": "text", "text": text}], **({} if ok else {"is_error": True})}
+            return _answer(text, error=not ok)
 
-        return handler
+        return tool(lean.FORGET_TOOL, lean.FORGET_DESCRIPTION, lean.FORGET_SCHEMA)(handler)
 
-    def _research_route(self) -> tuple[str, dict[str, str], Any, str]:
-        """(model, env, thinking, provider) for deep_research's writing calls.
+    # ── Research ─────────────────────────────────────────────────────────────
 
-        The conversation brain's own current route, as before. Plan I10: when the user marked a
-        strong brain in Settings, the first brain of `brain_ladder.route("research")` instead (the
-        task runner builds its environment, as it does for background tasks). Any problem there
-        falls back to the brain's own route; the provider name is only for the usage log.
+    def _research_tool(self) -> Any:
+        description = (
+            "Research a question properly: search the web, read the best pages and write a short report "
+            "with its sources. It takes a while, so tell them first that you are on it. depth quick reads "
+            "about 3 pages, normal about 6, deep about 12. sources: up to "
+            f"{RESEARCH_SOURCES_MAX} links or local files they named (web pages, PDF, Word, text or Markdown files)."
+        )
+        schema = {"type": "object", "properties": {
+            "question": {"type": "string", "description": "What to find out, in full."},
+            "depth": {"type": "string", "enum": list(_DEPTHS), "description": "quick, normal (the usual) or deep."},
+            "sources": {"type": "array", "items": {"type": "string"},
+                        "description": f"Links or file paths they gave, at most {RESEARCH_SOURCES_MAX}."},
+        }, "required": ["question"]}
 
-        The runner marks every route but its last "give up fast" (CLAUDE_CODE_MAX_RETRIES), for a
-        task that walks on to the next brain. Research uses this one route, so that mark is taken
-        off: the strong brain gets its normal retries. `_research_ask` hands over if it still fails.
-        """
+        async def handler(args: Any) -> dict[str, Any]:
+            from jarvis_voice import research
+
+            args = args or {}
+            question = str(args.get("question") or "").strip()
+            if not question:
+                return _answer("Nothing to research: the question was empty.", error=True)
+            depth = str(args.get("depth") or "normal").strip().lower() or "normal"
+            raw = args.get("sources")
+            sources = [str(item) for item in raw[:RESEARCH_SOURCES_MAX]] if isinstance(raw, list) else None
+            names = {getattr(spec, "name", "") for spec in (self._config.app_tools or [])}
+            if self._call_app is not None and "web_search" in names:
+                search = research.app_search(self._call_app)
+            else:
+                search = research.plain_search
+            try:
+                outcome = await research.run(question, ask=self._research_ask(), search=search, depth=depth,
+                                             sources=sources)
+            except Exception as exc:
+                logger.warning(f"brain: research stopped — {type(exc).__name__}: {exc}")
+                return _answer(f"The research failed this time ({_clip(str(exc) or type(exc).__name__, 200)}). "
+                               "What it found so far is kept, so running it again carries on from there.",
+                               error=True)
+            return _answer(research.tool_text(outcome), error=not outcome.ok)
+
+        return tool("deep_research", description, schema)(handler)
+
+    def _past_research_tool(self) -> Any:
+        from jarvis_voice import research_history
+
+        async def handler(args: Any) -> dict[str, Any]:
+            text, failed = await asyncio.to_thread(research_history.tool_text, args or {})
+            answer = _answer(text)
+            answer["is_error"] = bool(failed)  # always present: "nothing saved" is an answer, not an error
+            return answer
+
+        return tool(research_history.TOOL_NAME, research_history.TOOL_DESCRIPTION,
+                    research_history.TOOL_SCHEMA)(handler)
+
+    # ── Other ────────────────────────────────────────────────────────────────
+
+    async def _file_made(self, made: Any) -> None:
+        await self._emit("document", made.event())
+
+    def _research_route(self) -> tuple[str, dict, Any, str]:
+        """(model, env, thinking, provider) for research's writing calls."""
         from jarvis_voice import brain_ladder
 
         config = self._config
-        label = config.ladder[config.rung].label if config.ladder else config.brain_label
-        usual = (config.model, dict(config.env), config.thinking, brain_ladder.provider_of(label))
+        ladder = list(config.ladder or [])
+        label = ladder[config.rung].label if ladder and 0 <= config.rung < len(ladder) else config.brain_label
+        own = (config.model, dict(config.env), config.thinking, brain_ladder.provider_of(label))
         try:
-            from jarvis_voice.tasks.runner import get_runner
+            from jarvis_voice.tasks import runner as runner_mod
 
-            runner = get_runner()
-            if not str(getattr(runner.settings, "strong_brain", "") or ""):
-                return usual
+            runner = runner_mod.get_runner()
+            if not getattr(runner.settings, "strong_brain", None):
+                return own
             routes = runner.routes("research")
-        except Exception as error:  # noqa: BLE001 — routing must never stop the research
-            logger.debug(f"Agent: research route not used — {type(error).__name__}")
-            return usual
-        if not routes:
-            return usual
-        first = routes[0]
-        env = dict(first.env)
-        if env.get("CLAUDE_CODE_MAX_RETRIES") == brain_ladder.FAST_FAIL_RETRIES:
-            del env["CLAUDE_CODE_MAX_RETRIES"]
-        return first.model, env, first.thinking, brain_ladder.provider_of(first.label)
+            if not routes:
+                return own
+            strong = routes[0]
+            env = dict(strong.env)
+            if env.get("CLAUDE_CODE_MAX_RETRIES") == brain_ladder.FAST_FAIL_RETRIES:
+                env.pop("CLAUDE_CODE_MAX_RETRIES")  # research waits for its own brain, it does not fail over fast
+            return strong.model, env, strong.thinking, brain_ladder.provider_of(strong.label)
+        except Exception as exc:
+            logger.debug(f"brain: research uses the brain's own route — {type(exc).__name__}: {exc}")
+            return own
 
     def _research_ask(self) -> Any:
-        """The writing call deep_research uses (research.Ask).
-
-        Nothing marked: the brain's own route, as before. A strong brain marked: that brain, and
-        when one of its calls fails (it raises before any text is returned) the same prompt goes
-        to the brain's own route, which then writes the rest of this research too. So "if the
-        strong brain cannot be reached, the usual order is used" holds here as it does for tasks.
-        """
-        from jarvis_voice import brain_ladder
+        """The ask function research writes with; a failing strong brain hands over to the brain's own."""
+        from jarvis_voice import brain_ladder, research
 
         config = self._config
         model, env, thinking, provider = self._research_route()
-        first = research.sdk_ask(model, env, thinking=thinking, provider=provider)
-        label = config.ladder[config.rung].label if config.ladder else config.brain_label
-        own = (config.model, brain_ladder.provider_of(label))
-        if (model, provider) == own:
-            return first
-        usual = research.sdk_ask(config.model, dict(config.env), thinking=config.thinking, provider=own[1])
-        strong_ok = True
+        chosen = research.sdk_ask(model, env, thinking=thinking, provider=provider)
+        ladder = list(config.ladder or [])
+        label = ladder[config.rung].label if ladder and 0 <= config.rung < len(ladder) else config.brain_label
+        own_provider = brain_ladder.provider_of(label)
+        if model == config.model and provider == own_provider:
+            return chosen
+        state = {"own": None}
 
         async def ask(prompt: str) -> str:
-            nonlocal strong_ok
-            if strong_ok:
+            if state["own"] is None:
                 try:
-                    return await first(prompt)
-                except Exception as error:  # noqa: BLE001 — a stop (CancelledError) is not caught here
-                    strong_ok = False
-                    logger.warning(f"Agent: deep_research — the strong brain {provider}:{model} failed "
-                                   f"({type(error).__name__}); the brain's own route writes the rest")
-            return await usual(prompt)
+                    return await chosen(prompt)
+                except asyncio.CancelledError:
+                    raise
+                except Exception as exc:
+                    logger.warning(f"brain: the strong brain failed on research ({_clip(str(exc), 120)}) — "
+                                   "the brain's own route takes over")
+                    state["own"] = research.sdk_ask(config.model, dict(config.env), thinking=config.thinking,
+                                                    provider=own_provider)
+            return await state["own"](prompt)
 
         return ask
 
-    def _research_tool(self) -> Any:
-        """`deep_research`: plan → search → fetch → cited report, quotes checked in code (research.py)."""
-        config = self._config
-        tool_names = {spec.name for spec in config.app_tools}
-        search = research.app_search(self._call_app) if self._call_app is not None and "web_search" in tool_names else research.plain_search
-
-        async def handler(args: dict[str, Any]) -> dict[str, Any]:
-            question = str((args or {}).get("question") or "").strip()
-            if not question:
-                return {"content": [{"type": "text", "text": "Nothing was researched: write the question in `question`."}], "is_error": True}
-            depth = str((args or {}).get("depth") or "normal").lower()
-            sources = (args or {}).get("sources")
-            try:
-                outcome = await research.run(
-                    question, ask=self._research_ask(), search=search, depth=depth,
-                    sources=[str(item) for item in sources][:6] if isinstance(sources, list) else None,
-                )
-            except Exception as error:  # noqa: BLE001
-                logger.warning(f"Agent: deep_research failed — {type(error).__name__}: {error}")
-                return {"content": [{"type": "text", "text": f"Research failed: {error}. Progress is saved; running it again continues."}], "is_error": True}
-            return {"content": [{"type": "text", "text": research.tool_text(outcome)}], "is_error": not outcome.ok}
-
-        return tool(
-            "deep_research",
-            "Research a question properly on the web: plans sub-questions, reads several pages, and saves a Markdown report with "
-            "numbered sources and quotes checked against the pages (Documents/Jarvis Data/research). Takes a few minutes. Use it when "
-            "they ask you to research, investigate or compare something in depth — not for a quick fact (use web search for that). "
-            "Running the same question again continues an unfinished run.",
-            {"type": "object", "properties": {
-                "question": {"type": "string", "description": "The research question, in English, self-contained."},
-                "depth": {"type": "string", "enum": ["quick", "normal", "deep"], "description": "quick ≈5 pages, normal ≈8, deep ≈12."},
-                "sources": {"type": "array", "items": {"type": "string"}, "description":
-                    "Optional: links, or local .txt/.md/.html/.pdf files from Documents, Desktop or Downloads, to read first (at most 6)."},
-            }, "required": ["question"]},
-        )(handler)
-
-    def _past_research_tool(self) -> Any:
-        """`past_research`: list / search reports saved by earlier deep_research runs (research_history.py)."""
-        from jarvis_voice import research_history
-
-        async def handler(args: dict[str, Any]) -> dict[str, Any]:
-            text, is_error = await asyncio.to_thread(research_history.tool_text, args or {})
-            return {"content": [{"type": "text", "text": text}], "is_error": is_error}
-
-        return tool(research_history.TOOL_NAME, research_history.TOOL_DESCRIPTION, research_history.TOOL_SCHEMA)(handler)
-
     @staticmethod
-    async def _disconnect(client: ClaudeSDKClient) -> None:
+    async def _disconnect(client: Any) -> None:
         try:
-            await asyncio.wait_for(client.disconnect(), timeout=5)
-        except Exception as error:  # noqa: BLE001
-            logger.debug(f"While stopping the agent process: {error}")
+            await asyncio.wait_for(client.disconnect(), _DISCONNECT_SECS)
+        except Exception as exc:  # closing is best effort
+            logger.debug(f"brain: disconnect — {type(exc).__name__}: {exc}")

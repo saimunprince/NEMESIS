@@ -36,6 +36,7 @@ WINDOW_SECS, OVERLAP and the word lists are first values, not tuned on real use.
 from __future__ import annotations
 
 import json
+import math
 import re
 import threading
 import time
@@ -220,7 +221,8 @@ def record(reasons: tuple[str, ...], *, acted: bool, how: str = "", skipped: str
     """Append one line (words from the fixed lists only). None = nothing written. Never raises."""
     ts = time.time() if now is None else float(now)
     entry = {
-        "ts": round(ts, 3),
+        # Cut, not rounded, to the millisecond: a rounded-up stamp could lie past a read made in the same clock tick.
+        "ts": math.floor(ts * 1000) / 1000,
         "reasons": [reason for reason in dict.fromkeys(reasons) if reason in REASONS],
         "acted": bool(acted),
         "how": how if how in HOWS else "",
