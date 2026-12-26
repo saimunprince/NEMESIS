@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import type { IpcClient } from '../../services/ipc';
 import type { DeviceList, DevicePermission, PhoneDevice, TrustedDevice } from '../../types/ipc';
 import { deviceError, dx, type DeviceKey } from './deviceStrings';
-import { Group, Toggle } from './ui';
+import { Group, LoadError, Toggle } from './ui';
 import './devices.css';
 
 /**
@@ -103,15 +103,19 @@ export function DevicesGroup({ ipc }: { ipc: IpcClient }) {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [phones, setPhones] = useState<PhoneDevice[] | null>(null);
+  // A read that failed is said, with a retry; signed out is not a failure (the phone section says to sign in).
+  const [listFailed, setListFailed] = useState(false);
+  const [phonesFailed, setPhonesFailed] = useState(false);
 
   const load = useCallback(async () => {
     const r = await ipc.invoke('devices:list');
-    if (isList(r)) setList(r);
+    if (isList(r)) { setList(r); setListFailed(false); } else setListFailed(true);
   }, [ipc]);
 
   const loadPhones = useCallback(async () => {
     const r = await ipc.invoke('phone:devices');
     setPhones(r && r.ok === true && Array.isArray(r.devices) ? r.devices.filter((d) => d && typeof d.id === 'string' && d.id) : null);
+    setPhonesFailed(Boolean(r && r.ok === false && (r as { code?: string }).code !== 'signed_out'));
   }, [ipc]);
 
   useEffect(() => {
@@ -174,6 +178,7 @@ export function DevicesGroup({ ipc }: { ipc: IpcClient }) {
             </div>
           </div>
         )}
+        {!list && listFailed && <LoadError text={dx('dev.loadFailed')} onRetry={() => void load()} />}
         {list && !list.readable && <p className="nx-set-empty">{dx('dev.unreadable')}</p>}
         {list && list.readable && !list.protected && <p className="nx-set-empty">{dx('dev.unprotected')}</p>}
         {list && list.readable && !devices.length && (
@@ -198,6 +203,7 @@ export function DevicesGroup({ ipc }: { ipc: IpcClient }) {
         )}
       </Group>
       <Group title={dx('dev.notifyTitle')} hint={dx('dev.notifyHint')}>
+        {!phones && phonesFailed && <LoadError text={dx('dev.notifyFailed')} onRetry={() => void loadPhones()} />}
         {phones && !phones.length && <p className="nx-set-empty">{dx('dev.notifyNone')}</p>}
         {phones && phones.length > 0 && (
           <ul className="nx-device-list">

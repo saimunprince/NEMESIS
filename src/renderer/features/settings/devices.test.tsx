@@ -33,6 +33,12 @@ describe('linked devices', () => {
     expect(screen.getByText(DEVICES_EN['dev.relink'])).toBeTruthy();
   });
 
+  it('a list that cannot be read says so with a retry, instead of showing nothing', async () => {
+    setup({ 'devices:list': { ok: false, code: 'not_ready' }, 'phone:devices': { ok: false, code: 'network' } });
+    expect(await screen.findByText(DEVICES_EN['dev.loadFailed'])).toBeTruthy();
+    expect(await screen.findByText(DEVICES_EN['dev.notifyFailed'])).toBeTruthy();
+  });
+
   it('without protected storage: says a phone cannot be linked here', async () => {
     setup({ 'devices:list': listOf({ protected: false }) });
     expect(await screen.findByText(DEVICES_EN['dev.unprotected'])).toBeTruthy();
