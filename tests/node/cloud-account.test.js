@@ -245,3 +245,19 @@ test('token: signing out while the refresh is on its way gives null and does not
   assert.equal(account.status().signedIn, false);
   assert.equal(await account.token(), null);
 });
+
+test('uploadLocal: once per account per PC, also after signing out and in again', async (t) => {
+  const access = jwt({ sub: 'u7', email: 'me@x.com', exp: now() + 1000 });
+  const calls = fakeFetch(t, (call) => (call.url.includes('/auth/v1/token') ? { data: { access_token: access, refresh_token: 'r7', user: { id: 'u7', email: 'me@x.com' } } } : { status: 201, data: null }));
+  const { account } = setup(t);
+  const uploads = () => calls.filter((c) => c.url.includes('/rest/v1/notes')).length;
+  await account.signIn({ email: 'me@x.com', password: 'secret1' });
+  assert.equal((await account.uploadLocal({ notes: [{ id: 'n1', text: 'a' }] })).ok, true);
+  assert.equal(uploads(), 1);
+  await account.signIn({ email: 'me@x.com', password: 'secret1' }); // signed in again: a new session object
+  assert.equal((await account.uploadLocal({ notes: [{ id: 'n1', text: 'a' }] })).skipped, true);
+  await account.signOut();
+  await account.signIn({ email: 'me@x.com', password: 'secret1' });
+  assert.equal((await account.uploadLocal({ notes: [{ id: 'n1', text: 'a' }] })).skipped, true);
+  assert.equal(uploads(), 1, 'a note deleted in the cloud is not sent back up');
+});
