@@ -1,105 +1,102 @@
 'use strict';
-// Usage and the per-turn run record the engine reports.
-// Part of VoiceBetaManager (../voice-beta-manager.js): these methods are copied onto its prototype there,
-// as if written in the class; `this` is the manager.
+// Written from docs/cleanroom/voice-beta.md section 5 (clean-room, 24 Dec 2026).
+//
+// Engine usage totals for the status panel, the per-turn run record (event `run`) reduced to known
+// values, and self-awareness facts (event `self_fact`).
+// Mixed into VoiceBetaManager (../voice-beta-manager.js): `this` is the manager.
 
-const {
-  RUN_KIND,
-  RUN_MAX_TOOLS,
-  RUN_MODES,
-  RUN_ROUTES,
-  RUN_STATUSES,
-  RUN_TOOL,
-  RUN_TRIGGERS,
-  WORK_ORIGINS,
-  clean,
-  selfRunFacts,
-  selfFact,
-} = require('./shared');
+const vb = require('./shared');
+
+const COUNT_CAP = 10000;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** A whole, non-negative, capped number; anything else is 0. */
+function count(value, cap = COUNT_CAP) {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? Math.min(Math.floor(value), cap) : 0;
+}
+
+function toolRows(raw) {
+  const rows = [];
+  const seen = new Set();
+  for (const item of Array.isArray(raw) ? raw : []) {
+    if (rows.length >= vb.RUN_MAX_TOOLS) break;
+    if (!item || typeof item !== 'object' || typeof item.name !== 'string') continue;
+    if (!vb.RUN_TOOL.test(item.name) || seen.has(item.name)) continue;
+    seen.add(item.name);
+    rows.push({ name: item.name, calls: count(item.calls), errors: count(item.errors), ms: count(item.ms, DAY_MS) });
+  }
+  return rows;
+}
 
 class RunsPart {
-  /** Usage totals and provider health for the status panel (engine /usage). */
   async usage(args = {}) {
-    if (!this.child || this.state !== 'ready') return { ok: false, code: 'engine_off', message: 'The voice engine is not running.' };
-    const days = Math.max(1, Math.min(Number(args?.days) || 30, 366));
+    const running = this.state === 'ready' && Boolean(this.child);
+    if (!running) return { ok: false, code: 'engine_off', message: 'The voice engine is not running.' };
+    const wanted = Math.round(Number(args?.days) || 30);
+    const days = wanted < 1 ? 1 : Math.min(wanted, 366);
+    let reply;
     try {
-      const res = await this._request('GET', `/usage?days=${days}`);
-      return res.data?.ok ? { ok: true, usage: res.data.usage, health: res.data.health } : { ok: false, code: 'engine_error' };
-    } catch (err) {
-      return { ok: false, code: 'engine_error', message: clean(err?.message, 200) };
+      reply = await this._request('GET', '/usage?days=' + days);
+    } catch (problem) {
+      return { ok: false, code: 'engine_error', message: vb.clean(problem?.message, 200) };
     }
+    const body = reply && reply.data;
+    return body && body.ok ? { ok: true, usage: body.usage, health: body.health } : { ok: false, code: 'engine_error' };
   }
 
+  /** Event `run`: one finished turn, kept as known values only (no engine free text). */
   _onRun(message) {
     try {
-      if (!RUN_MODES.has(message?.mode) || !RUN_STATUSES.has(message?.status)) return;
-      const count = (value, max) => {
-        const n = Number(value);
-        return Number.isFinite(n) && n > 0 ? Math.min(Math.floor(n), max) : 0;
-      };
-      const tools = [];
-      for (const item of Array.isArray(message.tools) ? message.tools : []) {
-        if (tools.length >= RUN_MAX_TOOLS) break;
-        const name = typeof item?.name === 'string' ? item.name : '';
-        if (!RUN_TOOL.test(name) || tools.some((tool) => tool.name === name)) continue;
-        tools.push({ name, calls: count(item.calls, 10000), errors: count(item.errors, 10000), ms: count(item.ms, 24 * 60 * 60 * 1000) });
-      }
-      const errorKind = typeof message.error_kind === 'string' && RUN_KIND.test(message.error_kind) ? message.error_kind : '';
+      const m = message && typeof message === 'object' ? message : {};
+      if (!vb.RUN_MODES.has(m.mode) || !vb.RUN_STATUSES.has(m.status)) return;
+      let errorKind = '';
+      if (m.status === 'failed') errorKind = typeof m.error_kind === 'string' && vb.RUN_KIND.test(m.error_kind) ? m.error_kind : 'unknown';
       const run = {
-        mode: message.mode,
+        mode: m.mode,
         route: this._runRoute(),
-        trigger: RUN_TRIGGERS.has(message.trigger) ? message.trigger : 'user',
-        status: message.status,
-        errorKind: message.status === 'failed' ? (errorKind || 'unknown') : '',
-        steps: count(message.steps, 10000),
-        toolCalls: count(message.tool_calls, 10000),
-        toolErrors: count(message.tool_errors, 10000),
-        held: count(message.held, 10000),
-        refused: count(message.refused, 10000),
-        durationMs: count(message.duration_ms, 24 * 60 * 60 * 1000),
-        tools,
+        trigger: vb.RUN_TRIGGERS.has(m.trigger) ? m.trigger : 'user',
+        status: m.status,
+        errorKind,
+        steps: count(m.steps),
+        toolCalls: count(m.tool_calls),
+        toolErrors: count(m.tool_errors),
+        held: count(m.held),
+        refused: count(m.refused),
+        durationMs: count(m.duration_ms, DAY_MS),
+        tools: toolRows(m.tools),
       };
-      if (run.mode === 'classic') run.origin = WORK_ORIGINS.has(message.origin) ? message.origin : 'task';
-      // A New-lane run belongs to the chat its conversation was opened for (only for memory's look back:
-      // main's telemetry keeps a fixed list of fields, and this is not one).
-      else if (this._session?.chat) run.chat = this._session.chat;
-      // Self-awareness on (services/self reflection.js): the run's checks, failure kinds and held claims,
-      // as the engine sent them. Off, or nothing sent: the run is exactly what it was.
+      if (m.mode === 'classic') run.origin = vb.WORK_ORIGINS.has(m.origin) ? m.origin : 'task';
+      if (m.mode === 'new' && this._session && this._session.chat) run.chat = this._session.chat;
       if (this._selfOn?.() === true) {
-        const facts = selfRunFacts(message.self);
+        const facts = vb.selfRunFacts(m.self);
         if (facts) run.self = facts;
       }
       this._recordRun(run);
     } catch (err) {
-      console.warn('[VoiceBeta] run accounting failed (ignored):', err?.message || err);
+      console.warn('[VoiceBeta] run record dropped:', err?.code || err?.message || 'error');
     }
   }
 
-  /**
-   * Self-awareness (services/self decisions.js): a fact the engine sends only while that switch is on
-   * (event "self_fact", jarvis_voice/self_state.py). Handed to `onSelfFact` when main set one; dropped
-   * while the switch is off. Never logged, never sent to a window.
-   */
+  /** Event `self_fact`: handed to self-awareness only; never logged or shown. */
   _onSelfFact(message) {
     try {
       if (this._selfOn?.() !== true || typeof this.onSelfFact !== 'function') return;
-      const fact = selfFact(message);
+      const fact = vb.selfFact(message);
       if (fact) this.onSelfFact(fact);
     } catch (err) {
-      console.warn('[VoiceBeta] self fact failed (ignored):', err?.code || err?.name || 'error');
+      console.warn('[VoiceBeta] self fact dropped:', err?.code || 'error');
     }
   }
 
-  /** Kaam kis raaste par chala: "cloud" | "anthropic" | "openrouter" | "gemini" | "unknown". */
+  /** Which route a run went on, for telemetry: 'cloud', a known provider, or 'unknown'. */
   _runRoute() {
+    let route = 'unknown';
     try {
-      const config = this._read();
-      if (this._mode(config) === 'cloud') return 'cloud';
-      const provider = this._provider(config);
-      return RUN_ROUTES.has(provider) ? provider : 'unknown';
-    } catch {
-      return 'unknown';
-    }
+      const settings = this._read();
+      const brain = this._mode(settings) === 'cloud' ? 'cloud' : this._provider(settings);
+      if (brain === 'cloud' || vb.RUN_ROUTES.has(brain)) route = brain;
+    } catch { route = 'unknown'; }
+    return route;
   }
 }
 

@@ -370,6 +370,8 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
     async def _announce_session(self, *, resumed: bool) -> None:
         if self._config.persist and self._config.session_id:
             await self._emit("session", {"id": self._config.session_id, "resumed": resumed})
+            # The app ties the notebook to the open chat, so deleting the chat deletes it too.
+            host.emit("notebook", id=self._config.session_id)
 
     async def _read_notebook(self) -> None:
         """A resumed chat: its length, whether it was ever summarised, and the language last spoken."""

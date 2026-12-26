@@ -1084,10 +1084,16 @@ function registerMainHandlers() {
   handle('save-chats', async (chats) => {
     // Anything that is not a chat list is refused, never saved as an empty history.
     if (!Array.isArray(chats) && typeof chats !== 'string') return { success: false, error: 'bad_chats' };
+    let before = null;
+    try { before = await services.chatStore.load(); } catch { before = null; }
     const saved = await services.chatStore.save(chats);
     if (saved === false) return { success: false, error: 'write_failed' };
+    let list = null;
+    try { list = typeof chats === 'string' ? JSON.parse(chats) : chats; } catch { list = null; }
     // The chats that changed go on to the memory store as turns (services/memory/chat-feed.js).
-    try { chatFeed.feed(typeof chats === 'string' ? JSON.parse(chats) : chats); } catch { /* memory never fails a save */ }
+    try { if (list) chatFeed.feed(list); } catch { /* memory never fails a save */ }
+    // A deleted chat takes its voice agent notebook with it (voice-beta/files.js forgetDeletedChats).
+    try { if (Array.isArray(before) && Array.isArray(list)) services.voiceBeta?.forgetDeletedChats?.(before, list); } catch { /* the save already succeeded */ }
     return OK;
   });
   // PS-02: one chat per turn. The store keeps the list and writes a moment later (chat-store.js upsert).

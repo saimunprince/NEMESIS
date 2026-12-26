@@ -1883,3 +1883,21 @@ Owner decision W-1 applied (safety / licence clean-up): the online path is remov
 Other changes: platform-guard allowlist for `wake_word_bg.py` lowered from 3 to 2 (one `os.name`, one `sys.platform` line). `tests/node/wake-local-only.test.js`'s source-pattern check of `choose_mode` was re-pointed at the new structure and now also asserts the recognizer is absent. A comment in `electron/main.js` `wakePython` was updated; no behaviour change there.
 
 Checks: `node --test "tests/node/*.test.js"` 4250 tests, 4234 pass, 0 fail, 16 skipped (a first run alongside the Python suite had one load flake in `fs-policy-drives`; clean when rerun on its own); `node tools/run-py-tests.js voice` 5884 tests OK, 64 skipped (a first run under the same load had the known `test_diarize` helper timing flake; clean on rerun); `node tools/run-py-tests.js computer` 315 OK; `node tools/check-ipc.js` 437 handled, 0 owed; `npx tsc -p src/renderer/tsconfig.json` clean; `tools/platform-guard.js` counts `wake_word_bg.py` at 2. The three wake test files together: 58 tests OK, 2 skipped (no microphone reader in the test interpreter; model sample WAVs trimmed). Real-model wake tests ran (BPE agreement with the model's sample keywords, keyword text, real spotter hits and non-hits); a manual start with the real model and PyAudio printed `Listening offline for Hey Jarvis, Jarvis or Bartholomew.`
+
+## Update, 24 Dec 2026: clean-room rewrite of group "voice-beta" (PROV-01 / PROV-08; branch `worktree-agent-a6f5b425477ca7f6d`)
+
+Method: the nine old files were removed with `git rm` without being opened. New code was written only from `docs/cleanroom/voice-beta.md`, its black-box tests, and the callers (`voice-beta-manager.js`, `voice-beta-handlers.js`, preload, `main.js`). Git history of the old files, commit `6e16a03` and the appendix of this file were not read. Overlap: the logic of `tools/provenance/overlap.js` (share of words inside a run of 8 or more words found in order in the reference). These files have no same-path counterpart in `6e16a03`, so, as in the Remeasure above, the reference is `voice-beta-manager.js` + `voice-beta-handlers.js` at `6e16a03`. Only percentages were looked at, never reference text.
+
+| File | Overlap | Status |
+| --- | ---: | --- |
+| `electron/services/voice-beta/shared.js` | 3.6 % (88 of 2416) | clean-room |
+| `electron/services/voice-beta/config.js` | 7.0 % (187 of 2683) | clean-room |
+| `electron/services/voice-beta/providers.js` | 3.4 % (33 of 957) | clean-room |
+| `electron/services/voice-beta/files.js` | 5.9 % (53 of 899) | clean-room |
+| `electron/services/voice-beta/runs.js` | 1.7 % (9 of 535) | clean-room |
+| `electron/services/voice-beta/screen.js` | 5.1 % (40 of 779) | clean-room |
+| `electron/services/voice-beta/visual.js` | 2.1 % (16 of 769) | clean-room |
+| `electron/services/voice-beta/work.js` | 3.2 % (56 of 1739) | clean-room |
+| `electron/services/voice-beta/world.js` | 5.7 % (107 of 1882) | clean-room |
+
+Also in this round: `forgetSession` now has a caller. The engine emits a `notebook` stdout event when it announces a session (`agent.py`, one line). The manager routes it to `FilesPart._onNotebook`, which ties the notebook id to the open chat in `voice-beta-agent/chat-notebooks.json`. The `save-chats` handler in `main.js` compares the chat list before and after a save and calls `forgetDeletedChats`, which forgets the notebooks of removed chats. Tests: `tests/node/voice-notebook-forget.test.js`, `jarvis-voice/tests/test_notebook_event.py`. Notebooks made before this change are not in the index, so they are not swept.

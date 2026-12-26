@@ -1,177 +1,170 @@
 'use strict';
-// Checking a brain's key or server, listing Ollama models, and web search for the engine.
-// Part of VoiceBetaManager (../voice-beta-manager.js): these methods are copied onto its prototype there,
-// as if written in the class; `this` is the manager.
+// Written from docs/cleanroom/voice-beta.md section 3 (clean-room, 24 Dec 2026).
+//
+// Brain providers: checking a key (or an Ollama server) through the engine's model list, reading an
+// Ollama server's models straight from it, and the brain's web search along the conversation's route.
+// Mixed into VoiceBetaManager (../voice-beta-manager.js): `this` is the manager.
 
 const webSearch = require('../web-search');
-const {
-  MAX_OLLAMA_MODELS,
-  MODEL_ID,
-  OLLAMA_TAGS_TIMEOUT_MS,
-  PROVIDERS,
-  clean,
-  cleanKey,
-  cleanOllamaUrl,
-} = require('./shared');
+const vb = require('./shared');
 
-/** "4.0B" -> 4, "671M" -> 0.671, "8x7B" -> 56; anything else -> null (not known). */
+const { clean } = vb;
+
+function localOnly() {
+  try { return require('../local-only'); } catch { return null; }
+}
+const localOnlyOn = () => Boolean(localOnly()?.enabled());
+
+/** "4.0B" → 4, "671M" → 0.671, "8x7B" → 56; anything else → null. */
 function parameterBillions(value) {
-  const match = /^\s*(?:(\d+)\s*x\s*)?(\d+(?:\.\d+)?)\s*([BbMm])\s*$/.exec(String(value ?? ''));
+  const match = /^\s*(?:(\d+(?:\.\d+)?)\s*x\s*)?(\d+(?:\.\d+)?)\s*([bm])\s*$/i.exec(String(value ?? ''));
   if (!match) return null;
-  const each = Number(match[2]) * (match[3].toLowerCase() === 'm' ? 0.001 : 1);
-  const total = each * (match[1] ? Number(match[1]) : 1);
-  return Number.isFinite(total) && total > 0 ? Math.round(total * 1000) / 1000 : null;
+  const times = match[1] ? Number(match[1]) : 1;
+  const unit = match[3].toLowerCase() === 'm' ? 0.001 : 1;
+  const billions = Math.round(times * Number(match[2]) * unit * 1000) / 1000;
+  return Number.isFinite(billions) && billions > 0 ? billions : null;
 }
 
+const refusedLocally = (what) => ({
+  ok: false,
+  code: 'local_only_refused',
+  message: `Local-only mode is on, so ${what} was not contacted.`,
+});
+
 class ProvidersPart {
-  /** Provider se models ki list — yehi chabi ki jaanch bhi hai. `key` na ho to mehfooz wali. */
   async checkProvider({ provider, key, url } = {}) {
-    // The spare Gemini key is checked as a Gemini key (typed: that key; saved: the saved spare).
     if (provider === 'geminiBackup') {
-      const spare = cleanKey(key) || this._read().keys.geminiBackup;
+      let spare = vb.cleanKey(key);
+      if (!spare) {
+        try { spare = this._read().keys.geminiBackup || ''; } catch { spare = ''; }
+      }
       if (!spare) return { ok: false, code: 'gemini_key_missing' };
       return this.checkProvider({ provider: 'gemini', key: spare });
     }
-    if (!PROVIDERS.includes(provider)) return { ok: false, code: 'bad_provider' };
-    // Local-only mode (services/local-only.js, L01): a cloud provider is not contacted, not even to check a key.
-    if (provider !== 'ollama' && require('../local-only').enabled()) {
-      return { ok: false, code: 'local_only_refused', message: `Local-only mode is on, so ${provider} (a cloud service) is not contacted.` };
-    }
-    const config = this._read();
+    if (!vb.PROVIDERS.includes(provider)) return { ok: false, code: 'bad_provider' };
+    if (provider !== 'ollama' && localOnlyOn()) return refusedLocally('this cloud provider');
+
+    let body;
     if (provider === 'ollama') {
-      // Ollama: no key — the check is its model list (GET /api/tags) at the given or saved server.
-      const draftUrl = cleanOllamaUrl(url || key);
-      if (draftUrl === null) return { ok: false, code: 'ollama_bad_url' };
-      const useUrl = draftUrl || config.ollamaUrl;
-      if (!useUrl) return { ok: false, code: 'ollama_url_missing' };
-      // Local-only mode: an Ollama outside this PC / the LAN is refused here, before the engine
-      // (whose own switch follows the last config it got, maybe none yet) is asked to contact it.
-      const localOnly = require('../local-only');
-      if (localOnly.refuses(useUrl)) {
-        return { ok: false, code: 'local_only_refused', message: 'Local-only mode is on, and that Ollama address is not on this PC or your local network, so it was not contacted.' };
+      let server = vb.cleanOllamaUrl(url || key);
+      if (server === null) return { ok: false, code: 'ollama_bad_url' };
+      if (!server) server = this._savedOllamaUrl();
+      if (!server) return { ok: false, code: 'ollama_url_missing' };
+      if (localOnlyOn() && localOnly().refuses(server)) return refusedLocally('that server (it is not on this PC or the local network)');
+      body = { provider: 'ollama', url: server };
+    } else {
+      let secret = vb.cleanKey(key);
+      if (!secret) {
+        try { secret = this._brainKey(this._read(), provider); } catch { secret = ''; }
       }
-      this._cancelIdleStop();
-      try {
-        await this._ensureEngine();
-        const result = await this._request('POST', '/beta/models', { provider, url: useUrl });
-        return result.data && typeof result.data === 'object' ? result.data : { ok: false, code: 'engine_failed' };
-      } catch (err) {
-        return { ok: false, code: err?.code || 'engine_failed', message: err?.message || String(err) };
-      }
+      if (!secret) return { ok: false, code: `${provider}_key_missing` };
+      body = { provider, key: secret };
     }
-    const draft = cleanKey(key);
-    const useKey = draft || this._brainKey(config, provider);
-    if (!useKey) return { ok: false, code: `${provider}_key_missing` };
-    this._cancelIdleStop();
+
     try {
+      this._cancelIdleStop();
       await this._ensureEngine();
-      const result = await this._request('POST', '/beta/models', { provider, key: useKey });
-      return result.data && typeof result.data === 'object' ? result.data : { ok: false, code: 'engine_failed' };
+      const res = await this._request('POST', '/beta/models', body);
+      const data = res ? res.data : null;
+      if (!data || typeof data !== 'object') return { ok: false, code: 'engine_failed' };
+      return data;
     } catch (err) {
       return { ok: false, code: err?.code || 'engine_failed', message: err?.message || String(err) };
     }
   }
 
-  /**
-   * The model names on an Ollama server (GET {url}/api/tags), straight from the main process:
-   * no engine start, no key, 3 s timeout. `url` = the address being typed (LAN allowed, same
-   * rules as cleanOllamaUrl); empty = the saved one. Never throws.
-   *
-   * @returns {Promise<{ok: true, url: string, models: string[]} | {ok: false, code: string, message?: string}>}
-   */
+  _savedOllamaUrl() {
+    try { return this._read().ollamaUrl || ''; } catch { return ''; }
+  }
+
+  /** The models an Ollama server offers, asked of it directly (no engine, no key). Never throws. */
   async ollamaModels({ url } = {}) {
-    const draft = cleanOllamaUrl(url);
-    if (draft === null) return { ok: false, code: 'ollama_bad_url' };
-    const useUrl = draft || this._read().ollamaUrl;
-    if (!useUrl) return { ok: false, code: 'ollama_url_missing' };
+    let server = vb.cleanOllamaUrl(url);
+    if (server === null) return { ok: false, code: 'ollama_bad_url' };
+    if (!server) server = this._savedOllamaUrl();
+    if (!server) return { ok: false, code: 'ollama_url_missing' };
+
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), OLLAMA_TAGS_TIMEOUT_MS);
+    const timer = setTimeout(() => controller.abort(), vb.OLLAMA_TAGS_TIMEOUT_MS);
     try {
-      const response = await this._fetch(`${useUrl}/api/tags`, { method: 'GET', signal: controller.signal, redirect: 'error' });
-      if (!response.ok) return { ok: false, code: 'ollama_http', message: `The server answered ${response.status}.` };
-      const data = await response.json().catch(() => null);
-      if (!data || !Array.isArray(data.models)) return { ok: false, code: 'ollama_not_ollama', message: 'That address did not answer like an Ollama server.' };
-      const models = [];
-      // Roamies plan R9: each model's size in billions of parameters, as the server reports it
-      // ("4.0B", "671M"), so Settings can suggest Lite mode for a small one. Missing = not known.
-      const sizes = {};
-      for (const item of data.models) {
-        const name = clean(item?.name ?? item?.model, 120);
-        // Embedding-only models (nomic-embed-text, mxbai-embed-large, ...) cannot chat: not offered.
-        if (MODEL_ID.test(name) && !/embed/i.test(name) && !models.includes(name)) {
-          models.push(name);
-          const size = parameterBillions(item?.details?.parameter_size);
-          if (size !== null) sizes[name] = size;
-        }
-        if (models.length >= MAX_OLLAMA_MODELS) break;
+      const res = await this._fetch(`${server}/api/tags`, { method: 'GET', signal: controller.signal, redirect: 'error' });
+      if (!res || !res.ok) {
+        return { ok: false, code: 'ollama_http', message: `The server answered HTTP ${res ? res.status : '?'}.` };
       }
-      // `sizes` only when the server reported one, so the answer is unchanged otherwise.
-      return { ok: true, url: useUrl, models, ...(Object.keys(sizes).length ? { sizes } : {}) };
+      let body = null;
+      try { body = await res.json(); } catch { body = null; }
+      if (!body || !Array.isArray(body.models)) {
+        return { ok: false, code: 'ollama_not_ollama', message: 'That address did not answer like an Ollama server.' };
+      }
+      const models = [];
+      const sizes = {};
+      for (const item of body.models) {
+        if (models.length >= vb.MAX_OLLAMA_MODELS) break;
+        if (!item || typeof item !== 'object') continue;
+        const name = clean(item.name || item.model, 120);
+        if (!vb.MODEL_ID.test(name) || /embed/i.test(name) || models.includes(name)) continue;
+        models.push(name);
+        const size = parameterBillions(item.details && item.details.parameter_size);
+        if (size !== null) sizes[name] = size;
+      }
+      const out = { ok: true, url: server, models };
+      if (Object.keys(sizes).length > 0) out.sizes = sizes;
+      return out;
     } catch (err) {
-      const timedOut = err?.name === 'AbortError';
-      return { ok: false, code: timedOut ? 'ollama_timeout' : 'ollama_unreachable', message: timedOut ? 'No answer within 3 seconds.' : 'Could not reach that address.' };
+      if (err && err.name === 'AbortError') {
+        return { ok: false, code: 'ollama_timeout', message: 'The server did not answer in time.' };
+      }
+      return { ok: false, code: 'ollama_unreachable', message: clean(err?.message || 'The server could not be reached.', 200) };
     } finally {
       clearTimeout(timer);
     }
   }
 
-  /**
-   * Dimagh ka `web_search` tool (renderer lib/beta/agent.ts se). Raasta wohi
-   * jis par baat-cheet chal rahi hai: Jarvis Cloud = gateway; Custom API =
-   * user ki Gemini key, phir Claude ki apni search (dimagh wali key par).
-   * Tafseel web-search.js mein. Kabhi throw nahi karta.
-   *
-   * @returns {Promise<{ok: boolean, text: string, via?: string}>}  `text` seedha dimagh ko jata hai.
-   */
+  /** The brain's web_search tool. Never throws. */
   async webSearch({ query } = {}) {
-    const q = webSearch.cleanQuery(query);
-    if (!q) return { ok: false, text: 'query parameter is required and must be a non-empty string.' };
-    const result = await this._searchRaw(q);
-    if (result.ok) {
-      console.log(`[VoiceBeta] web search (${result.mode}) → ${result.via}`);
-      return { ok: true, via: result.via, text: webSearch.formatResult(result) || 'No results found.' };
+    const asked = webSearch.cleanQuery(query);
+    if (!asked) return { ok: false, text: 'Nothing to look up: call web_search again with the words to search for.' };
+    const found = await this._searchRaw(asked);
+    if (!found.ok) {
+      console.warn(`[VoiceBeta] search for the brain failed on ${found.mode}: ${found.code}`);
+      return { ok: false, text: webSearch.failureText(found), code: found.code };
     }
-    console.warn(`[VoiceBeta] web search (${result.mode}) failed: ${result.code}${result.reason ? ` — ${result.reason}` : ''}`);
-    return { ok: false, code: result.code, text: webSearch.failureText(result) };
+    console.log(`[VoiceBeta] search for the brain answered on ${found.mode} by ${found.via || '?'}`);
+    const shown = webSearch.formatResult(found);
+    return { ok: true, text: shown || 'No results came back for that search.', via: found.via };
   }
 
-  /**
-   * Ek web search, kachcha natija (matn + sources alag) — `webSearch` (dimagh ka tool)
-   * aur Your world ka brief dono isi se. Kabhi throw nahi karta.
-   *
-   * @returns {Promise<{ok: boolean, mode: string, via?: string, text?: string, sources?: Array<{title: string, uri: string}>, code?: string, reason?: string}>}
-   */
+  /** One search on the route of the current conversation (or the saved one). Never throws; names the mode. */
   async _searchRaw(q) {
-    const config = this._read();
-    const mode = this._session?.mode || this._mode(config);
-    let result;
+    let mode = 'custom';
+    let answer;
     try {
-      if (mode === 'cloud') {
-        const access = await this._getCloudAccess().catch(() => null);
-        if (!access?.ok || !access.gateway || !access.token) {
-          result = { ok: false, code: access?.code === 'cloud_unavailable' ? 'search_network' : 'cloud_signin' };
-        } else {
-          const url = String(access.gateway).replace(/^ws(s?):/, 'http$1:').replace(/\/+$/, '');
-          result = await webSearch.searchCloud({ url, token: access.token, query: q, fetchImpl: this._fetch });
-        }
-      } else {
-        const provider = this._session?.provider || this._provider(config);
-        result = await webSearch.searchWithOwnKeys({
-          query: q,
-          fetchImpl: this._fetch,
-          keys: {
-            gemini: this._geminiKey(config).key,
-            // Claude ki search sirf us key par jis se dimagh chalta hai (user ka apna bill).
-            anthropic: provider === 'anthropic' ? config.keys.anthropic : '',
-            openrouter: provider === 'openrouter' ? this._openRouterKey(config).key : '',
-          },
-          log: (line) => console.warn(`[VoiceBeta] web search: ${line}`),
-        });
-      }
-    } catch (err) {
-      result = { ok: false, code: 'search_network', reason: err?.message || String(err) };
+      const settings = this._read();
+      mode = this._session?.mode || this._mode(settings);
+      answer = mode === 'cloud' ? await this._searchOnCloud(q) : await this._searchOnOwnKeys(q, settings);
+    } catch (problem) {
+      answer = { ok: false, code: 'search_network', reason: problem?.message || String(problem) };
     }
-    return { ...result, mode };
+    return Object.assign({}, answer || { ok: false, code: 'search_network' }, { mode });
+  }
+
+  async _searchOnCloud(q) {
+    let pass = null;
+    try { pass = await this._getCloudAccess(); } catch { pass = null; }
+    const usable = pass && pass.ok && pass.gateway && pass.token;
+    if (!usable) return { ok: false, code: pass?.code === 'cloud_unavailable' ? 'search_network' : 'cloud_signin' };
+    const base = String(pass.gateway).replace(/\/+$/, '').replace(/^ws(s?):/i, 'http$1:');
+    return webSearch.searchCloud({ query: q, url: base, token: pass.token, fetchImpl: this._fetch });
+  }
+
+  _searchOnOwnKeys(q, settings) {
+    const brain = this._session?.provider || this._provider(settings);
+    // Claude's or OpenRouter's search runs only on the key that already runs the brain; Gemini's on its key.
+    const keys = { gemini: this._geminiKey(settings).key, anthropic: '', openrouter: '' };
+    if (brain === 'anthropic') keys.anthropic = settings.keys.anthropic;
+    if (brain === 'openrouter') keys.openrouter = this._openRouterKey(settings).key;
+    const log = (line) => console.log('[VoiceBeta] search: ' + line);
+    return webSearch.searchWithOwnKeys({ keys, log, query: q, fetchImpl: this._fetch });
   }
 }
 
