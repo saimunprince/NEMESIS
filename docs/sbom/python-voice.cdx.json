@@ -1,7 +1,7 @@
 {
   "bomFormat": "CycloneDX",
   "specVersion": "1.6",
-  "serialNumber": "urn:uuid:1f165ab7-6d3e-51d1-8705-74b6fb33d53e",
+  "serialNumber": "urn:uuid:adb74e4a-d4c5-5d08-aa02-27229f8eaab2",
   "version": 1,
   "metadata": {
     "tools": {
@@ -27,7 +27,7 @@
       },
       {
         "name": "jarvis:source-sha256",
-        "value": "00e7fed6e749b0bafc5179dd071a2d7e8effab286cb057b9450f5d13dc1b4663"
+        "value": "64241b15a63ee96ae0eb3600678db24764044e45612e5dc00b174ce1ad6a0105"
       },
       {
         "name": "jarvis:licences-from",
