@@ -64,6 +64,27 @@ describe('voice session', () => {
     expect(actions.length).toBe(before);
   });
 
+  it('a missing voice runtime is told in plain words, not with folders and developer commands', async () => {
+    const raw = 'Python (voice-runtime): voice-runtime folder not found. Run `npm run engines:setup`, or set JARVIS_VOICE_PYTHON. In dev these were also checked: C:\\x\\venv\\Scripts\\python.exe';
+    const { ipc, actions, session } = make({ 'voice-beta:status': { ok: true, state: 'error', error: { code: 'runtime_missing', message: raw } } });
+    await session.init();
+    ipc.emit('voice-beta:state', { state: 'error', error: { code: 'runtime_missing', message: raw } });
+    const engine = actions.filter((a) => a.type === 'engine') as Array<{ error?: string | null }>;
+    expect(engine.length).toBe(2);
+    for (const a of engine) {
+      expect(a.error).toMatch(/voice engine/i);
+      expect(a.error).not.toMatch(/engines:setup|JARVIS_VOICE_PYTHON|python\.exe/);
+    }
+  });
+
+  it('other engine errors keep their own message', async () => {
+    const { ipc, actions, session } = make();
+    await session.init();
+    ipc.emit('voice-beta:state', { state: 'error', error: { code: 'engine_exited', message: 'The engine stopped (code 1).' } });
+    const last = actions.filter((a) => a.type === 'engine').pop() as { error?: string | null };
+    expect(last.error).toBe('The engine stopped (code 1).');
+  });
+
   it('a fatal engine error ends the call', async () => {
     const { rtc, actions, session } = make();
     await session.send('hi');

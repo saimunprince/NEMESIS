@@ -24,6 +24,9 @@ export function describeStartFailure(result: Failure): Problem {
       const missing = (result.missing ?? []).map((k) => KEY_NAMES[k] || k).join(', ') || '?';
       return { title: t('error.keyMissing', { missing }), detail: t('error.keyMissingDetail') };
     }
+    case 'runtime_missing':
+      // The raw text names folders and a developer command; it stays in the log and Diagnostics.
+      return { title: t('error.engineFailed'), detail: t('error.runtimeMissing') };
     case 'engine_unreachable':
     case 'engine_stopped':
       return { title: t('error.engineUnreachable'), detail };
@@ -80,4 +83,14 @@ export function describeEngineError(message: EngineErrorMessage): Problem {
   const code = String(message.code || '');
   const known = /key_invalid|auth/.test(code) ? t('error.keyRefused') : /rate_limit/.test(code) ? t('brainError.rate_limit') : /no_credit/.test(code) ? t('brainError.no_credit') : /daily_quota/.test(code) ? t('error.dailyQuota') : /ollama_unreachable/.test(code) ? t('error.ollamaUnreachable') : null;
   return { title: known ?? t(`error.part.${part}` as const), detail };
+}
+
+/**
+ * The detail line for an engine state error (voice-beta:state). Known codes get a plain sentence; the
+ * manager's raw message (folders, developer commands) stays in the log and the Diagnostics export.
+ */
+export function describeEngineState(error: { code?: string; message?: string } | null | undefined): string | null {
+  if (!error) return null;
+  if (error.code === 'runtime_missing') return t('error.runtimeMissing');
+  return error.message || error.code || null;
 }

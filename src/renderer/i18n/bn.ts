@@ -72,6 +72,7 @@ export const bn: Record<keyof typeof en, string> = {
   'voice.hangupHint': "কথোপকথন শেষ করে ইঞ্জিন ছেড়ে দিন",
   'problem.dismiss': "বন্ধ করুন",
   'error.engine': "ভয়েস ইঞ্জিনে একটি সমস্যা হয়েছে।",
+  'error.runtimeMissing': "এই পিসিতে ভয়েস ইঞ্জিনের ফাইল নেই, তাই ভয়েস চালু হতে পারছে না। অ্যাপটি আবার ইনস্টল করলে ফাইলগুলো ফিরে আসবে।",
   'error.sendFailed': "মেসেজ পাঠানো গেল না।",
   'error.notInApp': "এই পাতার জন্য Jarvis অ্যাপ লাগবে।",
   'error.notInAppDetail': "ইঞ্জিনের সাথে কথা বলতে Jarvis থেকে খুলুন।",

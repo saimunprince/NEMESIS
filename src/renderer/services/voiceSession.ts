@@ -23,7 +23,7 @@ import { createEngineClient, type EngineClient, type FetchLike } from './engine'
 import { MicManager } from './micManager';
 import { currentCharacter, speakerName } from './persona';
 import { speakingAs } from './recast';
-import { describeEngineError, describeStartFailure, describeConnectError, describeMicError } from './errors';
+import { describeEngineError, describeEngineState, describeStartFailure, describeConnectError, describeMicError } from './errors';
 import { createToolRegistry, type ToolRegistry } from './tools/registry';
 import { toolLabel } from './tools/labels';
 import { t } from '../i18n';
@@ -184,7 +184,7 @@ export class VoiceSession {
       if (this.disposed) return;
       this.diag.engine = String(payload.state || '');
       if (payload.error) this.noteError(payload.error?.message || payload.error?.code || 'engine error');
-      dispatch({ type: 'engine', state: payload.state, error: payload.error?.message || payload.error?.code || null });
+      dispatch({ type: 'engine', state: payload.state, error: describeEngineState(payload.error) });
       if ((payload.state === 'stopped' || payload.state === 'error') && this.online) this.dropCall();
     });
     // The live interpreter keeps the microphone open: it stops the moment the app locks.
@@ -196,7 +196,7 @@ export class VoiceSession {
     const status = await ipc.invoke('voice-beta:status');
     if (status.ok) {
       this.diag.engine = String(status.state || '');
-      dispatch({ type: 'engine', state: status.state, error: status.error?.message || null });
+      dispatch({ type: 'engine', state: status.state, error: describeEngineState(status.error) });
     }
     await this.readListenMode();
   }

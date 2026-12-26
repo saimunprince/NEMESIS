@@ -80,6 +80,7 @@ export const en = {
   'problem.dismiss': 'Dismiss',
 
   'error.engine': 'The voice engine reported a problem.',
+  'error.runtimeMissing': 'The voice engine’s files are missing on this PC, so voice cannot start. Reinstalling the app puts them back.',
   'error.sendFailed': 'The message could not be sent.',
   'error.notInApp': 'This page needs the Jarvis app.',
   'error.notInAppDetail': 'Open it from Jarvis to talk to the engine.',
