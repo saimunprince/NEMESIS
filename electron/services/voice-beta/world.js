@@ -1,422 +1,370 @@
 'use strict';
-// World briefs, routines and the soul's moments: runs through the engine and their events.
-// Part of VoiceBetaManager (../voice-beta-manager.js): these methods are copied onto its prototype there,
-// as if written in the class; `this` is the manager.
+// Written from docs/cleanroom/voice-beta.md section 9 (clean-room, 24 Dec 2026).
+//
+// "Your world" briefs (the brain reads the notes folder read-only and asks this process for web
+// searches), routines (the same brief engine, answered back to the main process instead of the
+// World page), and the soul's thoughts (awareness on the brain, tools limited to the notes folder).
+// Mixed into VoiceBetaManager (../voice-beta-manager.js): `this` is the manager.
 
 const webSearch = require('../web-search');
-const {
-  MAX_SOUL_IMAGES,
-  MAX_SOUL_IMAGE_CHARS,
-  MAX_SOUL_PROMPT_CHARS,
-  MAX_SOUL_SYSTEM_CHARS,
-  MAX_SOUL_TEXT_CHARS,
-  MAX_WORLD_BRIEF_CHARS,
-  MAX_WORLD_PROMPT_CHARS,
-  MAX_WORLD_SEARCHES,
-  MAX_WORLD_SOURCES,
-  MAX_WORLD_SYSTEM_CHARS,
-  SOUL_IMAGE,
-  SOUL_MODES,
-  SOUL_STATUSES,
-  SOUL_STEP_TOOLS,
-  WORK_ID,
-  WORLD_SEARCH_ASK,
-  WORLD_STATUSES,
-  WORLD_STEP_TOOLS,
-  clean,
-  localBrainSkipLine,
-} = require('./shared');
+const vb = require('./shared');
+
+const { clean } = vb;
+const ROUTINE_WAIT_MS = 6 * 60 * 1000;
+const LONG_SYSTEM = 'The system prompt is too long.';
+
+const goodRun = (id) => typeof id === 'string' && vb.WORK_ID.test(id);
+const trimmed = (v) => (typeof v === 'string' ? v.trim() : '');
+const n0 = (v) => Number(v) || 0;
+const asObject = (v) => (v && typeof v === 'object' ? v : {});
+const no = (code, message) => (message ? { ok: false, code, message } : { ok: false, code });
+const routeName = (route) => (route.mode === 'cloud' ? 'cloud' : route.provider);
+const finiteCost = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : undefined);
+
+/** A job that did not start: the local-brain line for the two hold codes, else one warning. */
+function noteNotStarted(job, code, silent) {
+  const held = vb.localBrainSkipLine(job, code);
+  if (held) {
+    console.log(held);
+    return;
+  }
+  if (!silent) console.warn(`[VoiceBeta] ${job}: not started (${code})`);
+}
+
+/** Only sources whose link is https reach the page. */
+function safeSources(list, most) {
+  const kept = [];
+  for (const s of Array.isArray(list) ? list : []) {
+    if (kept.length === most) break;
+    const link = s && typeof s.uri === 'string' ? s.uri : '';
+    if (!/^https:\/\//i.test(link)) continue;
+    kept.push({ title: clean(s.title, 160), uri: link.slice(0, 2000) });
+  }
+  return kept;
+}
+
+const BRIEF_FAILED = { status: 'failed', error: 'engine_stopped', detail: '', text: '', sources: [], searches: 0, reads: 0, ms: 0 };
+const THOUGHT_FAILED = { status: 'failed', error: 'engine_stopped', detail: '', text: '', writes: [], reads: 0, ms: 0, model: '' };
 
 class WorldPart {
-  // ── Your world ka brief (engine world.py — wohi Claude Agent SDK dimagh) ──
+  // ── briefs ──────────────────────────────────────────────────────────────
 
-  /**
-   * Baayan panel "Your world": user ka APNA dimagh (wohi raasta jo work desk ke kaam
-   * ka hai) yaadash ka folder parhta hai, web par dhoondta hai aur brief likhta hai.
-   * Dimagh ke paas sirf parhne ke tools hain, aur wo bhi sirf yaadash ke folder par
-   * (engine ka pehra); web search yahin main process mein chalti hai (`_onWorld`).
-   * Foran lautta hai; qadam aur brief `voice-beta:world` par aate hain. Kabhi throw nahi karta.
-   *
-   * @returns {Promise<{ok: true, run: string, route: string, memory: boolean} | {ok: false, code: string, message?: string}>}
-   */
-  async worldRun({ run, system, prompt } = {}) {
-    const runId = String(run || '');
-    const systemText = typeof system === 'string' ? system.trim() : '';
-    const promptText = typeof prompt === 'string' ? prompt.trim() : '';
-    if (!WORK_ID.test(runId) || !systemText || !promptText) return { ok: false, code: 'bad_request' };
-    if (systemText.length > MAX_WORLD_SYSTEM_CHARS) return { ok: false, code: 'bad_request', message: 'system prompt too long' };
-    // UI-03: a stop that comes while this run is still starting (the engine is waking up) is
-    // remembered here, and the run then never reaches the engine.
-    const starting = this._worldStartingRuns();
-    starting.set(runId, false);
-    try {
-      return await this._worldRunStart(runId, systemText, promptText, starting);
-    } finally {
-      starting.delete(runId);
-    }
-  }
-
-  /** Runs between worldRun's call and the engine's answer: run id -> stop asked (UI-03). */
+  /** Brief runs being started, each with "a stop was asked" (UI-03). */
   _worldStartingRuns() {
-    if (!(this._worldStarting instanceof Map)) this._worldStarting = new Map();
+    this._worldStarting = this._worldStarting || new Map();
     return this._worldStarting;
   }
 
-  async _worldRunStart(runId, systemText, promptText, starting) {
-    const config = this._read();
-    const route = this._workRoute(config);
-    // Har nakaami log mein (jarvis_main.log): panel sirf "na ho saka" dikhata hai, wajah yahan.
-    const refuse = (code, message = '') => {
-      const held = localBrainSkipLine('world brief', code);
-      if (held) console.log(held);
-      else console.warn(`[VoiceBeta] world brief could not start: ${code}${message ? ` — ${String(message).slice(0, 200)}` : ''}`);
-      return { ok: false, code, ...(message ? { message } : null) };
-    };
-    const stoppedEarly = () => {
-      console.log('[VoiceBeta] world brief stopped before it started');
-      return { ok: false, code: 'stopped' };
-    };
-    if (!route.ok) return refuse(route.code);
-    this._cancelIdleStop();
+  async worldRun({ run, system, prompt } = {}) {
+    const sys = trimmed(system);
+    const ask = trimmed(prompt);
+    if (!goodRun(run) || !sys || !ask) return no('bad_request');
+    if (sys.length > vb.MAX_WORLD_SYSTEM_CHARS) return no('bad_request', LONG_SYSTEM);
+    const pending = this._worldStartingRuns();
+    pending.set(run, false);
     try {
-      await this._ensureEngine();
-      let cloud = null;
-      if (route.mode === 'cloud') {
-        const opened = await this._workCloudSession(config);
-        if (!opened.ok) return refuse(opened.code, opened.message);
-        if (opened.cloud.brain_provider !== 'anthropic') return refuse('cloud_no_agent');
-        cloud = opened.cloud;
-      }
-      // Wohi config jo work desk ke kaam ko jata hai — kirdar ke baghair, aur Gemini ki
-      // chabi sirf tab jab dimagh khud Gemini ho (search ki chabiyan engine tak jati hi nahi).
-      const payload = this._enginePayload(config, null, cloud, null);
-      if (payload.keys) {
-        const brainIsGemini = payload.brain?.provider === 'gemini';
-        payload.keys = { ...payload.keys, gemini: brainIsGemini ? payload.keys.gemini : '', gemini_backup: '' };
-      }
-      // Yaadash ka folder renderer se nahi: seedha FileMemoryService ka is waqt ka account
-      // folder (sign out / yaadash band = khali, aur dimagh ko file tools milte hi nahi).
-      const memoryDir = this._worldMemoryDir();
-      // Stopped while the engine was waking up: nobody wants this brief any more.
-      if (starting.get(runId)) return stoppedEarly();
-      // Jawab se pehle hi yaad: engine ki pehli khabar (stdout) is jawab se pehle bhi aa sakti hai.
-      this._worldRuns.add(runId);
-      const res = await this._request('POST', '/world/run', {
-        run: runId,
-        system: systemText,
-        prompt: promptText.slice(0, MAX_WORLD_PROMPT_CHARS),
-        config: payload,
-        max_searches: MAX_WORLD_SEARCHES,
-        ...(memoryDir ? { memory_dir: memoryDir } : null),
-      });
-      if (res.status !== 200 || !res.data?.ok) {
-        this._worldRuns.delete(runId);
-        return refuse(res.data?.code || 'world_rejected', res.data?.message || '');
-      }
-      const via = route.mode === 'cloud' ? 'cloud' : route.provider;
-      console.log(`[VoiceBeta] world brief started — route ${via}, memory folder ${res.data.memory ? 'found' : 'not found'}`);
-      // A stop that came while the engine was taking the run may have reached it first: say it again.
-      if (starting.get(runId)) await this._worldStopEngine(runId);
-      return { ok: true, run: runId, route: via, memory: Boolean(res.data.memory) };
-    } catch (err) {
-      this._worldRuns.delete(runId);
-      return refuse(err?.code || 'engine_failed', err?.message || String(err));
+      return await this._worldRunStart(run, sys, ask, pending);
     } finally {
+      pending.delete(run);
       this._idleAfterVisual();
     }
   }
 
-  /**
-   * A routine (electron/services/routines.js) on the brief's brain: the same route, tools and guard
-   * as "Write my brief" (memory folder read-only + the app's web search; no screen, no shell, no
-   * files elsewhere), but run by the main process and answered here instead of on the World page.
-   * Resolves { ok: true, text, sources } or { ok: false, code, message }. Never throws.
-   */
-  async runRoutine({ run, system, prompt, timeoutMs = 6 * 60 * 1000 } = {}) {
-    const runId = String(run || '');
-    if (!WORK_ID.test(runId)) return { ok: false, code: 'bad_request' };
-    let resolveDone;
-    const done = new Promise((resolve) => { resolveDone = resolve; });
-    // Before the run starts: the engine's first event may come before worldRun answers.
-    this._routineWaiters.set(runId, resolveDone);
-    const started = await this.worldRun({ run: runId, system, prompt });
-    if (!started.ok) {
-      this._routineWaiters.delete(runId);
-      return { ok: false, code: started.code || 'engine_failed', message: started.message || '' };
-    }
-    let timer;
-    const timeout = new Promise((resolve) => { timer = setTimeout(() => resolve(null), timeoutMs); });
-    const event = await Promise.race([done, timeout]);
-    clearTimeout(timer);
-    if (!event) {
-      this._routineWaiters.delete(runId);
-      void this.worldStop({ run: runId });
-      return { ok: false, code: 'timeout', message: 'The routine took too long and was stopped.' };
-    }
-    if (event.status !== 'done') return { ok: false, code: event.error || event.status || 'failed', message: event.detail || '' };
-    return { ok: true, text: String(event.text || ''), sources: Array.isArray(event.sources) ? event.sources : [] };
-  }
-
-  /** Chalta brief roko. Hamesha khula. */
-  async worldStop({ run } = {}) {
-    const runId = String(run || '');
-    if (!WORK_ID.test(runId)) return { ok: false, code: 'bad_request' };
-    // Still starting (UI-03): remember the stop, so worldRun does not start it.
-    const starting = this._worldStartingRuns();
-    const early = starting.has(runId) && !this._worldRuns.has(runId);
-    if (starting.has(runId)) starting.set(runId, true);
-    if (early) return { ok: true, stopped: true };
-    return this._worldStopEngine(runId);
-  }
-
-  async _worldStopEngine(runId) {
-    if (!this.child || this.state !== 'ready') return { ok: true, stopped: false };
+  async _worldRunStart(runId, systemText, promptText, starting) {
+    const refuse = (code, message) => {
+      noteNotStarted('world brief', code, false);
+      return no(code, message);
+    };
     try {
-      const res = await this._request('POST', '/world/stop', { run: runId });
-      return { ok: true, stopped: Boolean(res.data?.stopped) };
-    } catch {
-      return { ok: true, stopped: false };
-    }
-  }
+      const settings = this._read();
+      const route = this._workRoute(settings);
+      if (!route.ok) return refuse(route.code, route.message);
+      this._cancelIdleStop();
+      await this._ensureEngine();
+      const opened = await this._jobCloud(settings, route);
+      if (!opened.ok) return refuse(opened.code, opened.message);
+      const engineConfig = this._jobPayload(settings, opened.cloud);
+      const notes = this._worldMemoryDir();
+      if (starting.get(runId) === true) return no('stopped');
 
-  /** FileMemoryService ka is waqt ka account folder (na ho to ''). */
-  _worldMemoryDir() {
-    // People, each person's own memory: the notes of the person at the screen, or none.
-    if (this._memoryScope?.active?.()) { try { return this._memoryScope.notesDir('typed'); } catch { return ''; } }
-    if (!this.fileMemory || typeof this.fileMemory.folder !== 'function') return '';
-    try {
-      const actual = String(this.fileMemory.folder() || '');
-      return actual ? this._memoryDir(actual) : '';
-    } catch {
-      return '';
-    }
-  }
-
-  /** Engine ki "world" khabar (stdout): search yahin chalti hai, baqi saaf ho kar renderer ko. */
-  _onWorld(message) {
-    const run = String(message.run || '');
-    const kind = String(message.kind || '');
-    if (!WORK_ID.test(run) || !this._worldRuns.has(run)) return;
-    if (kind === 'search') {
-      void this._worldSearch(run, String(message.id || ''), message.query, Number(message.n) || 0);
-    } else if (kind === 'started') {
-      this._sendWorld({ run, kind, memory: Boolean(message.memory) });
-    } else if (kind === 'step') {
-      const tool = String(message.tool || '');
-      if (!WORLD_STEP_TOOLS.has(tool)) return;
-      this._sendWorld({ run, kind, tool, detail: clean(message.detail, 120), n: Number(message.n) || 0 });
-    } else if (kind === 'done') {
-      this._worldRuns.delete(run);
-      const status = WORLD_STATUSES.has(message.status) ? message.status : 'failed';
-      // Sirf ginti aur code — brief ka matn / yaadon ke naam log mein kabhi nahi.
-      console.log(`[VoiceBeta] world brief ${status}${message.error ? ` (${clean(message.error, 40)}${message.detail ? `: ${clean(message.detail, 200)}` : ''})` : ''} — ${Number(message.reads) || 0} memories, ${Number(message.searches) || 0} searches, ${Math.round((Number(message.ms) || 0) / 1000)} s`);
-      const sources = (Array.isArray(message.sources) ? message.sources : [])
-        .filter((s) => s && /^https:\/\//i.test(String(s.uri || '')))
-        .slice(0, MAX_WORLD_SOURCES)
-        .map((s) => ({ uri: String(s.uri).slice(0, 2000), title: clean(s.title, 160) }));
-      this._sendWorld({
-        run,
-        kind,
-        status,
-        error: clean(message.error, 40),
-        detail: clean(message.detail, 300),
-        text: typeof message.text === 'string' ? message.text.slice(0, MAX_WORLD_BRIEF_CHARS) : '',
-        sources,
-        searches: Number(message.searches) || 0,
-        reads: Number(message.reads) || 0,
-        ms: Number(message.ms) || 0,
-        ...(Number.isFinite(message.cost_usd) ? { costUsd: Number(message.cost_usd) } : null),
-      });
-      this._idleAfterVisual();
-    }
-  }
-
-  /**
-   * Brief ke dimagh ne web search maangi: wohi raaste jo dimagh ke `web_search` tool
-   * ke hain (Cloud = gateway; Custom API = user ki chabiyan). Natija engine ko wapas
-   * (matn + asli links); renderer ko sirf "kya dhoonda aur mila ya nahi".
-   */
-  async _worldSearch(run, id, rawQuery, n) {
-    const query = webSearch.cleanQuery(rawQuery);
-    this._sendWorld({ run, kind: 'step', tool: 'search', detail: clean(query, 120), n });
-    const result = query ? await this._searchRaw(`${query}. ${WORLD_SEARCH_ASK}`) : { ok: false, code: 'bad_request' };
-    if (!result.ok) console.warn(`[VoiceBeta] world search failed: ${result.code}${result.reason ? ` — ${result.reason}` : ''}`);
-    this._sendWorld({ run, kind: 'searched', ok: Boolean(result.ok), code: result.ok ? '' : clean(result.code, 40), n });
-    const body = result.ok
-      ? { ok: true, text: String(result.text || '').slice(0, 6000), sources: (result.sources || []).filter((s) => s && s.uri).slice(0, 10) }
-      : { ok: false, text: `The web search is not available right now (${result.code || 'error'}). Carry on with what you already found.`, sources: [] };
-    try {
-      await this._request('POST', '/world/search-result', { run, id, ...body });
-    } catch { /* engine ja chuka: brief "engine_stopped" ban kar khatam hota hai */ }
-  }
-
-  _sendWorld(event) {
-    // A routine's run (routines.js) is answered here and never shown on the World page.
-    const waiter = this._routineWaiters.get(event?.run);
-    if (waiter) {
-      if (event.kind === 'done') {
-        this._routineWaiters.delete(event.run);
-        waiter(event);
+      // Known before asking: the engine may print its first event before it answers.
+      this._worldRuns.add(runId);
+      const request = { max_searches: vb.MAX_WORLD_SEARCHES, config: engineConfig, run: runId };
+      request.prompt = promptText.slice(0, vb.MAX_WORLD_PROMPT_CHARS);
+      request.system = systemText;
+      if (notes) request.memory_dir = notes;
+      const reply = await this._request('POST', '/world/run', request);
+      const body = asObject(reply && reply.data);
+      if (!reply || reply.status !== 200 || !body.ok) {
+        this._worldRuns.delete(runId);
+        return refuse(body.code || 'world_rejected', body.message);
       }
+      console.log(`[VoiceBeta] brief ${runId} running on ${routeName(route)}; notes folder: ${notes ? 'yes' : 'no'}`);
+      if (starting.get(runId) === true) void this._worldStopEngine(runId);
+      return { ok: true, run: runId, route: routeName(route), memory: Boolean(body.memory) };
+    } catch (problem) {
+      this._worldRuns.delete(runId);
+      return refuse(problem?.code || 'engine_failed', problem?.message || String(problem));
+    }
+  }
+
+  /** A brief answered to the caller (routines.js), never shown on the World page. Never throws. */
+  async runRoutine({ run, system, prompt, timeoutMs = ROUTINE_WAIT_MS } = {}) {
+    if (!goodRun(run)) return no('bad_request');
+    let hear;
+    const heard = new Promise((resolve) => { hear = resolve; });
+    // Waiting before the start: the final event can come before worldRun returns.
+    this._routineWaiters.set(run, hear);
+    const begun = await this.worldRun({ run, system, prompt });
+    if (!begun || !begun.ok) {
+      this._routineWaiters.delete(run);
+      return { ok: false, code: begun?.code || 'engine_failed', message: begun?.message || '' };
+    }
+    let clock;
+    const giveUp = new Promise((resolve) => { clock = setTimeout(resolve, timeoutMs, null); });
+    const last = await Promise.race([heard, giveUp]);
+    clearTimeout(clock);
+    if (last === null) {
+      this._routineWaiters.delete(run);
+      void this.worldStop({ run });
+      return { ok: false, code: 'timeout', message: 'The routine ran too long, so it was stopped.' };
+    }
+    if (last.status === 'done') {
+      return { ok: true, text: String(last.text || ''), sources: Array.isArray(last.sources) ? last.sources : [] };
+    }
+    return { ok: false, code: last.error || last.status || 'failed', message: last.detail || '' };
+  }
+
+  async worldStop({ run } = {}) {
+    if (!goodRun(run)) return no('bad_request');
+    const pending = this._worldStartingRuns();
+    if (pending.has(run)) {
+      pending.set(run, true);
+      // Not asked of the engine yet: the start itself sees the mark and gives up.
+      if (!this._worldRuns.has(run)) return { ok: true, stopped: true };
+    }
+    return this._worldStopEngine(run);
+  }
+
+  _worldStopEngine(runId) {
+    return this._stopOnEngine('/world/stop', { run: runId });
+  }
+
+  /** The notes folder a brief may read: chosen by this process, never by the page. */
+  _worldMemoryDir() {
+    if (this._peopleMode()) {
+      try { return this._memoryScope.notesDir('typed') || ''; } catch { return ''; }
+    }
+    const files = this.fileMemory;
+    if (!files || typeof files.folder !== 'function') return '';
+    try { return this._memoryDir(files.folder()) || ''; } catch { return ''; }
+  }
+
+  /** Engine event `world`. */
+  _onWorld(message) {
+    const evt = asObject(message);
+    const { run, kind } = evt;
+    if (!goodRun(run) || !this._worldRuns.has(run)) return;
+    switch (kind) {
+      case 'search':
+        void this._worldSearch(run, String(evt.id), evt.query, n0(evt.n));
+        return;
+      case 'started':
+        this._sendWorld({ run, kind, memory: Boolean(evt.memory) });
+        return;
+      case 'step':
+        if (vb.WORLD_STEP_TOOLS.has(evt.tool)) this._sendWorld({ run, kind, n: n0(evt.n), tool: evt.tool, detail: clean(evt.detail, 120) });
+        return;
+      case 'done':
+        this._worldDone(evt);
+        return;
+      default:
+    }
+  }
+
+  _worldDone(evt) {
+    const { run, kind } = evt;
+    this._worldRuns.delete(run);
+    const outcome = {
+      run,
+      kind,
+      status: vb.WORLD_STATUSES.has(evt.status) ? evt.status : 'failed',
+      error: clean(evt.error, 40),
+      detail: clean(evt.detail, 300),
+      text: typeof evt.text === 'string' ? evt.text.slice(0, vb.MAX_WORLD_BRIEF_CHARS) : '',
+      sources: safeSources(evt.sources, vb.MAX_WORLD_SOURCES),
+      reads: n0(evt.reads),
+      searches: n0(evt.searches),
+      ms: n0(evt.ms),
+    };
+    const cost = finiteCost(evt.cost_usd);
+    if (cost !== undefined) outcome.costUsd = cost;
+    const tag = outcome.error ? `/${outcome.error}` : '';
+    console.log(`[VoiceBeta] brief ${run} ${outcome.status}${tag} after ${(outcome.ms / 1000).toFixed(1)} s (${outcome.searches} searches, ${outcome.reads} reads)`);
+    this._sendWorld(outcome);
+    this._idleAfterVisual();
+  }
+
+  /** The brief's brain wants a web search: this process runs it, then hands the result back. */
+  async _worldSearch(run, id, rawQuery, n) {
+    const words = webSearch.cleanQuery(rawQuery);
+    this._sendWorld({ run, kind: 'step', tool: 'search', n, detail: clean(words, 120) });
+    let found = { ok: false, code: 'bad_request' };
+    if (words) {
+      try { found = await this._searchRaw(`${words}. ${vb.WORLD_SEARCH_ASK}`); } catch { found = { ok: false, code: 'search_network' }; }
+    }
+    const good = Boolean(found && found.ok);
+    const why = good ? '' : clean(found && found.code, 40);
+    if (!good) console.warn(`[VoiceBeta] brief search gave nothing (${why})`);
+    this._sendWorld({ run, kind: 'searched', n, ok: good, code: why });
+    const answer = { id, run, ok: good, sources: [] };
+    if (good) {
+      answer.text = String(found.text || '').slice(0, 6000);
+      answer.sources = (Array.isArray(found.sources) ? found.sources : []).filter((s) => s && s.uri).slice(0, 10);
+    } else {
+      answer.text = `No web search is possible at the moment (reason: ${why || 'unknown'}). Finish the brief with what you have.`;
+    }
+    try { await this._request('POST', '/world/search-result', answer); } catch { /* the brief goes on without it */ }
+  }
+
+  /** A routine's events stop here: only its final one reaches its waiter. */
+  _sendWorld(event) {
+    const waiter = this._routineWaiters.get(event.run);
+    if (!waiter) {
+      this._sendToWindow('voice-beta:world', event);
       return;
     }
-    try {
-      const win = this.mainWindow;
-      if (win && !win.isDestroyed()) win.webContents.send('voice-beta:world', event);
-    } catch { /* window ja chuki */ }
+    if (event.kind !== 'done') return;
+    this._routineWaiters.delete(event.run);
+    waiter(event);
   }
 
-  /** Engine band ho gaya: chalte briefs renderer mein "atke" na rahein. */
   _failOpenWorlds() {
-    for (const run of this._worldRuns) {
-      this._sendWorld({ run, kind: 'done', status: 'failed', error: 'engine_stopped', detail: '', text: '', sources: [], searches: 0, reads: 0, ms: 0 });
-    }
+    const open = Array.from(this._worldRuns);
     this._worldRuns.clear();
+    for (const run of open) this._sendWorld({ run, kind: 'done', ...BRIEF_FAILED });
   }
 
-  // ── Jarvis ki Ruh (engine soul.py — awareness ka dimagh, Claude Agent SDK) ──
+  // ── the soul ────────────────────────────────────────────────────────────
 
-  /**
-   * Awareness ki ek soch Ruh se: user ka apna dimagh-raasta (Cloud / apni Claude ya
-   * OpenRouter key / muft Gemini — wohi jo work desk ke kaam ka), halka Claude, aur
-   * tools sirf yaadash ke folder ke (engine ka pehra). Yaadash Claude Code ki OFFICIAL
-   * auto memory hai — wohi folder aur wohi "# Memory" hidayat jo New voice ki hai
-   * (FileMemoryService.agentSetup). Foran lautta hai; qadam aur jawab `voice-beta:soul`
-   * par. Kabhi throw nahi karta.
-   *
-   * @returns {Promise<{ok: true, run: string, route: string} | {ok: false, code: string, message?: string}>}
-   */
+  /** The notes folder and its rules for a thought, or the refusal code. */
+  async _soulNotes() {
+    if (this._peopleMode()) {
+      let ownerThere = false;
+      try { ownerThere = this._memoryScope.ownerAtScreen() === true; } catch { ownerThere = false; }
+      if (!ownerThere) return { code: 'no_memory' };
+    }
+    const files = this.fileMemory;
+    if (!files || typeof files.agentSetup !== 'function') return { code: 'no_memory' };
+    let ready = null;
+    try { ready = await files.agentSetup(); } catch { ready = null; }
+    const folder = ready && ready.ok && ready.dir ? this._memoryDir(ready.dir) : '';
+    return folder ? { folder, rules: ready.rules || '' } : { code: 'no_memory' };
+  }
+
   async soulThink({ run, mode, system, prompt, images } = {}) {
-    const runId = String(run || '');
-    const kind = SOUL_MODES.has(mode) ? mode : '';
-    const systemText = typeof system === 'string' ? system.trim() : '';
-    const promptText = typeof prompt === 'string' ? prompt.trim() : '';
-    if (!WORK_ID.test(runId) || !kind || !systemText || !promptText) return { ok: false, code: 'bad_request' };
-    if (systemText.length > MAX_SOUL_SYSTEM_CHARS) return { ok: false, code: 'bad_request', message: 'system prompt too long' };
-    const pictures = (Array.isArray(images) ? images : [])
-      .filter((url) => typeof url === 'string' && url.length <= MAX_SOUL_IMAGE_CHARS && SOUL_IMAGE.test(url))
-      .slice(0, MAX_SOUL_IMAGES);
-    const config = this._read();
-    const route = this._workRoute(config);
-    // Nakaami ki wajah log mein; renderer chupke se purane halke dimagh par soch leta hai.
-    const refuse = (code, message = '') => {
-      const held = localBrainSkipLine(`soul ${kind}`, code);
-      if (held) console.log(held);
-      else if (code !== 'busy') console.warn(`[VoiceBeta] soul thought could not start: ${code}${message ? ` — ${String(message).slice(0, 200)}` : ''}`);
-      return { ok: false, code, ...(message ? { message } : null) };
+    const sys = trimmed(system);
+    const ask = trimmed(prompt);
+    if (!goodRun(run) || !vb.SOUL_MODES.has(mode) || !sys || !ask) return no('bad_request');
+    if (sys.length > vb.MAX_SOUL_SYSTEM_CHARS) return no('bad_request', LONG_SYSTEM);
+    const shots = [];
+    for (const img of Array.isArray(images) ? images : []) {
+      if (shots.length === vb.MAX_SOUL_IMAGES) break;
+      if (typeof img === 'string' && img.length <= vb.MAX_SOUL_IMAGE_CHARS && vb.SOUL_IMAGE.test(img)) shots.push(img);
+    }
+    const refuse = (code, message) => {
+      noteNotStarted(`soul ${mode}`, code, code === 'busy');
+      return no(code, message);
     };
-    if (!route.ok) return refuse(route.code);
-    // People, each person's own memory: these thoughts live in the Owner's notes, so they run only
-    // while the Owner is the one at the screen and nobody else may be there.
-    if (this._memoryScope?.active?.()) { let own = false; try { own = this._memoryScope.ownerAtScreen() === true; } catch { own = false; } if (!own) return refuse('no_memory'); }
-    if (!this.fileMemory || typeof this.fileMemory.agentSetup !== 'function') return refuse('no_memory');
-    let setup = null;
-    try { setup = await this.fileMemory.agentSetup(); } catch { setup = null; }
-    const memoryDir = setup && setup.ok && setup.dir ? this._memoryDir(setup.dir) : '';
-    // Yaadash nahi (sign out / band) = ruh nahi: us ka poora wujood yaadash hai.
-    if (!memoryDir) return refuse('no_memory');
-    this._cancelIdleStop();
     try {
+      const settings = this._read();
+      const route = this._workRoute(settings);
+      if (!route.ok) return refuse(route.code, route.message);
+      const notes = await this._soulNotes();
+      if (!notes.folder) return refuse(notes.code);
+      this._cancelIdleStop();
       await this._ensureEngine();
-      let cloud = null;
-      if (route.mode === 'cloud') {
-        const opened = await this._workCloudSession(config);
-        if (!opened.ok) return refuse(opened.code, opened.message);
-        if (opened.cloud.brain_provider !== 'anthropic') return refuse('cloud_no_agent');
-        cloud = opened.cloud;
-      }
-      const payload = this._enginePayload(config, null, cloud, null);
-      if (payload.keys) {
-        const brainIsGemini = payload.brain?.provider === 'gemini';
-        payload.keys = { ...payload.keys, gemini: brainIsGemini ? payload.keys.gemini : '', gemini_backup: '' };
-      }
-      this._soulRuns.add(runId);
-      const res = await this._request('POST', '/soul/think', {
-        run: runId,
-        mode: kind,
-        // App ka prompt + Claude Code ki official "# Memory" hidayat (custom prompt par SDK khud nahi bhejta).
-        system: `${systemText}\n\n${String(setup.rules || '')}`.trim(),
-        prompt: promptText.slice(0, MAX_SOUL_PROMPT_CHARS),
-        images: pictures,
-        config: payload,
-        memory_dir: memoryDir,
+      const opened = await this._jobCloud(settings, route);
+      if (!opened.ok) return refuse(opened.code, opened.message);
+      const engineConfig = this._jobPayload(settings, opened.cloud);
+      this._soulRuns.add(run);
+      const reply = await this._request('POST', '/soul/think', {
+        memory_dir: notes.folder,
+        config: engineConfig,
+        images: shots,
+        prompt: ask.slice(0, vb.MAX_SOUL_PROMPT_CHARS),
+        system: [sys, notes.rules].join('\n\n').trim(),
+        mode,
+        run,
       });
-      if (res.status !== 200 || !res.data?.ok) {
-        this._soulRuns.delete(runId);
-        return refuse(res.data?.code || 'soul_rejected', res.data?.message || '');
+      const body = asObject(reply && reply.data);
+      if (!reply || reply.status !== 200 || !body.ok) {
+        this._soulRuns.delete(run);
+        return refuse(body.code || 'soul_rejected', body.message);
       }
-      const via = route.mode === 'cloud' ? 'cloud' : route.provider;
-      return { ok: true, run: runId, route: via };
-    } catch (err) {
-      this._soulRuns.delete(runId);
-      return refuse(err?.code || 'engine_failed', err?.message || String(err));
+      return { ok: true, run, route: routeName(route) };
+    } catch (problem) {
+      this._soulRuns.delete(run);
+      return refuse(problem?.code || 'engine_failed', problem?.message || String(problem));
     } finally {
       this._idleAfterVisual();
     }
   }
 
-  /** Chalti soch roko (awareness band hui). Hamesha khula. */
   async soulStop({ run } = {}) {
-    const runId = String(run || '');
-    if (!WORK_ID.test(runId)) return { ok: false, code: 'bad_request' };
-    if (!this.child || this.state !== 'ready') return { ok: true, stopped: false };
-    try {
-      const res = await this._request('POST', '/soul/stop', { run: runId });
-      return { ok: true, stopped: Boolean(res.data?.stopped) };
-    } catch {
-      return { ok: true, stopped: false };
+    if (!goodRun(run)) return no('bad_request');
+    return this._stopOnEngine('/soul/stop', { run });
+  }
+
+  /** Engine event `soul`. */
+  _onSoul(message) {
+    const evt = asObject(message);
+    const { run, kind } = evt;
+    if (!goodRun(run) || !this._soulRuns.has(run)) return;
+    if (kind === 'started') {
+      this._sendSoul({ run, kind, images: n0(evt.images) });
+    } else if (kind === 'step' && vb.SOUL_STEP_TOOLS.has(evt.tool)) {
+      this._sendSoul({ run, kind, n: n0(evt.n), tool: evt.tool, action: clean(evt.action, 12), file: clean(evt.file, 120) });
+    } else if (kind === 'done') {
+      this._soulDone(evt);
     }
   }
 
-  /** Engine ki "soul" khabar (stdout) — saaf kar ke renderer ko. Note ka matn kabhi log mein nahi. */
-  _onSoul(message) {
-    const run = String(message.run || '');
-    const kind = String(message.kind || '');
-    if (!WORK_ID.test(run) || !this._soulRuns.has(run)) return;
-    if (kind === 'started') {
-      this._sendSoul({ run, kind, images: Number(message.images) || 0 });
-    } else if (kind === 'step') {
-      const tool = String(message.tool || '');
-      if (!SOUL_STEP_TOOLS.has(tool)) return;
-      this._sendSoul({ run, kind, tool, file: clean(message.file, 120), action: clean(message.action, 12), n: Number(message.n) || 0 });
-    } else if (kind === 'done') {
-      this._soulRuns.delete(run);
-      const status = SOUL_STATUSES.has(message.status) ? message.status : 'failed';
-      const writes = (Array.isArray(message.writes) ? message.writes : [])
-        .filter((w) => w && typeof w.file === 'string')
-        .slice(0, 20)
-        .map((w) => ({ file: clean(w.file, 120), action: w.action === 'created' ? 'created' : 'updated' }));
-      console.log(`[VoiceBeta] soul (${clean(message.mode, 8)}) ${status}${message.error ? ` (${clean(message.error, 40)}${message.detail ? `: ${clean(message.detail, 200)}` : ''})` : ''} — ${Number(message.reads) || 0} read, ${writes.length} written, ${Math.round((Number(message.ms) || 0) / 100) / 10} s`);
-      this._sendSoul({
-        run,
-        kind,
-        status,
-        error: clean(message.error, 40),
-        detail: clean(message.detail, 300),
-        text: typeof message.text === 'string' ? message.text.slice(0, MAX_SOUL_TEXT_CHARS) : '',
-        writes,
-        reads: Number(message.reads) || 0,
-        ms: Number(message.ms) || 0,
-        model: clean(message.model, 80),
-        ...(Number.isFinite(message.cost_usd) ? { costUsd: Number(message.cost_usd) } : null),
-      });
-      this._idleAfterVisual();
-    }
+  _soulDone(evt) {
+    const { run, kind } = evt;
+    this._soulRuns.delete(run);
+    const notesTouched = (Array.isArray(evt.writes) ? evt.writes : [])
+      .filter((w) => w && typeof w.file === 'string')
+      .slice(0, 20)
+      .map((w) => ({ action: w.action === 'created' ? 'created' : 'updated', file: clean(w.file, 120) }));
+    const outcome = {
+      run,
+      kind,
+      status: vb.SOUL_STATUSES.has(evt.status) ? evt.status : 'failed',
+      error: clean(evt.error, 40),
+      detail: clean(evt.detail, 300),
+      model: clean(evt.model, 80),
+      text: typeof evt.text === 'string' ? evt.text.slice(0, vb.MAX_SOUL_TEXT_CHARS) : '',
+      writes: notesTouched,
+      reads: n0(evt.reads),
+      ms: n0(evt.ms),
+    };
+    const cost = finiteCost(evt.cost_usd);
+    if (cost !== undefined) outcome.costUsd = cost;
+    const tag = outcome.error ? `/${outcome.error}` : '';
+    console.log(`[VoiceBeta] thought ${run} (${clean(evt.mode, 12) || '?'}) ${outcome.status}${tag} after ${(outcome.ms / 1000).toFixed(1)} s, ${notesTouched.length} notes written`);
+    this._sendSoul(outcome);
+    this._idleAfterVisual();
   }
 
   _sendSoul(event) {
-    try {
-      const win = this.mainWindow;
-      if (win && !win.isDestroyed()) win.webContents.send('voice-beta:soul', event);
-    } catch { /* window ja chuki */ }
+    this._sendToWindow('voice-beta:soul', event);
   }
 
-  /** Engine band ho gaya: chalti sochein renderer mein "atki" na rahein. */
   _failOpenSouls() {
-    for (const run of this._soulRuns) {
-      this._sendSoul({ run, kind: 'done', status: 'failed', error: 'engine_stopped', detail: '', text: '', writes: [], reads: 0, ms: 0, model: '' });
-    }
+    const open = Array.from(this._soulRuns);
     this._soulRuns.clear();
+    for (const run of open) this._sendSoul({ run, kind: 'done', ...THOUGHT_FAILED });
   }
 }
 

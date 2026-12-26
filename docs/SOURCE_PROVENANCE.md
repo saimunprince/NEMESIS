@@ -1774,3 +1774,21 @@ Owner findings raised by the specs (details in each spec; none fixed here, no so
 - extras: a window title containing `||` shifts the macOS window fields; `input_watch` on a non-Windows desktop makes the hands refuse every action; `llm-direct` stops trying other Gemini models after one empty answer.
 
 PROV-01 and PROV-08 stay open until the 29 specced files (the 28 over the line plus `command_rules.json`) are rewritten (stage 2) and re-measured.
+
+## Update, 24 Dec 2026: clean-room rewrite of group "voice-beta" (PROV-01 / PROV-08; branch `worktree-agent-a6f5b425477ca7f6d`)
+
+Method: the nine old files were removed with `git rm` without being opened. New code was written only from `docs/cleanroom/voice-beta.md`, its black-box tests, and the callers (`voice-beta-manager.js`, `voice-beta-handlers.js`, preload, `main.js`). Git history of the old files, commit `6e16a03` and the appendix of this file were not read. Overlap: the logic of `tools/provenance/overlap.js` (share of words inside a run of 8 or more words found in order in the reference). These files have no same-path counterpart in `6e16a03`, so, as in the Remeasure above, the reference is `voice-beta-manager.js` + `voice-beta-handlers.js` at `6e16a03`. Only percentages were looked at, never reference text.
+
+| File | Overlap | Status |
+| --- | ---: | --- |
+| `electron/services/voice-beta/shared.js` | 3.6 % (88 of 2416) | clean-room |
+| `electron/services/voice-beta/config.js` | 7.0 % (187 of 2683) | clean-room |
+| `electron/services/voice-beta/providers.js` | 3.4 % (33 of 957) | clean-room |
+| `electron/services/voice-beta/files.js` | 5.9 % (53 of 899) | clean-room |
+| `electron/services/voice-beta/runs.js` | 1.7 % (9 of 535) | clean-room |
+| `electron/services/voice-beta/screen.js` | 5.1 % (40 of 779) | clean-room |
+| `electron/services/voice-beta/visual.js` | 2.1 % (16 of 769) | clean-room |
+| `electron/services/voice-beta/work.js` | 3.2 % (56 of 1739) | clean-room |
+| `electron/services/voice-beta/world.js` | 5.7 % (107 of 1882) | clean-room |
+
+Also in this round: `forgetSession` now has a caller. The engine emits a `notebook` stdout event when it announces a session (`agent.py`, one line). The manager routes it to `FilesPart._onNotebook`, which ties the notebook id to the open chat in `voice-beta-agent/chat-notebooks.json`. The `save-chats` handler in `main.js` compares the chat list before and after a save and calls `forgetDeletedChats`, which forgets the notebooks of removed chats. Tests: `tests/node/voice-notebook-forget.test.js`, `jarvis-voice/tests/test_notebook_event.py`. Notebooks made before this change are not in the index, so they are not swept.

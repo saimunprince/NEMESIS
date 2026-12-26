@@ -50,7 +50,7 @@ const CLOUD_CODE_BY_STATUS = { 401: 'cloud_signin', 402: 'cloud_no_plan', 403: '
 
 // stdout events handed as they are to a part method named _on<Event>.
 const TO_PART = new Set([
-  'approve', 'board', 'browser', 'chrome', 'connector', 'guide', 'live', 'memory', 'notes', 'phone',
+  'approve', 'board', 'browser', 'chrome', 'connector', 'guide', 'live', 'memory', 'notebook', 'notes', 'phone',
   'pointer', 'run', 'screen', 'self', 'soul', 'task', 'visual', 'work', 'world',
 ]);
 

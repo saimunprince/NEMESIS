@@ -1,87 +1,118 @@
 'use strict';
-// The engine using the screen: its screen and pointer events, the overlay, the mouse.
-// Part of VoiceBetaManager (../voice-beta-manager.js): these methods are copied onto its prototype there,
-// as if written in the class; `this` is the manager.
+// Written from docs/cleanroom/voice-beta.md section 6 (clean-room, 24 Dec 2026).
+//
+// The engine's screen events become HUD overlay events; the engine's share of the emergency stop;
+// closing open approval questions; the pointer-preview switch in the engine payload.
+// Mixed into VoiceBetaManager (../voice-beta-manager.js): `this` is the manager.
 
-const {
-  clean,
-} = require('./shared');
 const { supports } = require('../../platform/supports');
+const vb = require('./shared');
+
+const { clean } = vb;
+const DEFAULT_TASK_LABEL = 'Working on your screen';
+const END_STATUSES = ['done', 'stopped', 'interrupted'];
+const MARK_PHASES = new Set(['target', 'acted', 'check']);
 
 class ScreenPart {
-  // ── Screen ka kaam (engine ke haath: mouse / keyboard) ────────────────────
-
-  /**
-   * Engine ki khabar: screen ka kaam shuru hua / ek qadam / khatam.
-   * `task` user ka apna jumla hai — sirf us ki apni screen ke HUD par jata hai, log mein nahi.
-   */
-  _onScreen(message) {
-    const phase = String(message.phase || '');
-    if (phase === 'start') {
-      // Freefall F16 (voice-beta/live.js): while Live runs its sign stays the HUD's task; a brain screen task
-      // runs under it (its marks draw on the Live task) and never takes it down.
-      if (this._live && this._screen && this._screen.id === this._live.id) return;
-      this._endScreen('stopped');
-      this._screenRuns += 1;
-      const maxSteps = Number.isInteger(message.max_steps) && message.max_steps > 0 ? message.max_steps : undefined;
-      this._screen = { id: `beta-${this._screenRuns}`, maxSteps };
-      // Jarvis ki window apni jagah rehti hai: dimagh khud taskbar / Alt+Tab se
-      // doosri app par jata hai (config.py ki screen hidayat).
-      this._overlayEvent({
-        // `engine`: this run is the engine's own; its inputs send their own marks (computer-overlay.js keeps a drawing until one does).
-        event: 'task_queued', id: this._screen.id, source: 'voice', engine: true, max_steps: maxSteps,
-        task: clean(message.task, 200) || 'Working on your screen',
-      });
-      this._overlayEvent({ event: 'task_started', id: this._screen.id, max_steps: maxSteps });
-    } else if (phase === 'step' && this._screen) {
-      this._overlayEvent({
-        event: 'step', id: this._screen.id, step: Number(message.step) || 0, max_steps: this._screen.maxSteps,
-        thought: clean(message.label, 120), action: '',
-      });
-    } else if ((phase === 'target' || phase === 'acted' || phase === 'check') && this._screen) {
-      // One action's target box, ripple and refusal (computer-overlay.js, overlay-marks.js); a refusal
-      // also goes to the page's step view (voice-beta:screen). Cut to safe fields there first.
-      const marks = require('../overlay-marks');
-      let mark = marks.cleanScreenMark(phase, message);
-      if (mark && mark.preview === true) {
-        // Pointer preview (F15): worded here in the app's language, and only while the switch is still on
-        // (read again per event, so turning it off stops it at once, also in a running conversation).
-        const { preview, verb, name, ...plain } = mark;   // eslint-disable-line no-unused-vars
-        mark = this._pointerPreviewOn() ? { ...plain, preview: true, status: marks.previewStatus(mark, this._language?.() === 'bn' ? 'bn' : 'en') } : plain;
-      }
-      // S05 / T-047: a check with risk 'high' (a shell in front of typing) is written down beside the rule table, log-only.
-      if (phase === 'check') require('../safety').observeScreenCheck(message);
-      this._overlayEvent({ event: 'screen_mark', id: this._screen.id, ...mark });
-      if (mark.phase === 'check' && mark.ok === false) this._sendToWindow?.('voice-beta:screen', { ...mark, at: Date.now() });
-    } else if (phase === 'end') {
-      this._endScreen(['done', 'stopped', 'interrupted'].includes(message.status) ? message.status : 'done', Number(message.steps) || undefined);
-    } else if (phase === 'stop_all') {
-      // The engine stopped everything by itself (engine stop_all.py, e.g. a spoken stop): the app's
-      // own parts follow (main.js wires this to the emergency stop, its engine part skipped).
-      this._endScreen('stopped');
-      this._overlayEvent({ event: 'draw_clear' });   // free drawing (voice-beta/draw.js): a stop that began in the engine takes it down too
-      if (typeof this.onEmergencyStop === 'function') {
-        try { this.onEmergencyStop(clean(message.reason, 40) || 'voice'); } catch (err) { console.warn('[VoiceBeta] emergency stop:', err?.message || err); }
-      }
+  /** Every HUD event goes through here; a HUD failure is only a warning. */
+  _overlayEvent(event) {
+    try {
+      this.overlay?.event(event);
+    } catch (err) {
+      console.warn('[VoiceBeta] HUD event not shown:', err?.message || err);
     }
   }
 
-  // ── The emergency stop (electron/services/emergency-stop.js) ─────────────
+  _liveOwnsScreen() {
+    return Boolean(this._screen && this._live && this._screen.id === this._live.id);
+  }
 
-  /**
-   * Does the engine get screen hands? The app's screen setting is `_aim()` (config.js), and the hands
-   * work where the platform layer says 'screen.hands' (Windows; a Linux Wayland desktop through the
-   * screen-sharing portal). main.js holds Ctrl+Alt+Esc while this is true.
-   */
+  _onScreen(message) {
+    const m = message && typeof message === 'object' ? message : {};
+    const phase = m.phase;
+    if (phase === 'start') return this._screenStart(m);
+    if (phase === 'end') {
+      const status = END_STATUSES.includes(m.status) ? m.status : 'done';
+      return this._endScreen(status, Number(m.steps) || undefined);
+    }
+    if (phase === 'stop_all') return this._screenStopAll(m);
+    if (!this._screen) return undefined;
+    if (phase === 'step') {
+      return this._overlayEvent({
+        event: 'step',
+        id: this._screen.id,
+        step: Number(m.step) || 0,
+        max_steps: this._screen.maxSteps,
+        thought: clean(m.label, 120),
+        action: '',
+      });
+    }
+    if (MARK_PHASES.has(phase)) return this._screenMark(phase, m);
+    return undefined;
+  }
+
+  _screenStart(m) {
+    // Live mode's own screen task is left to Live.
+    if (this._live && this._liveOwnsScreen()) return;
+    this._endScreen('stopped');
+    this._screenRuns += 1;
+    const id = `beta-${this._screenRuns}`;
+    const maxSteps = Number.isInteger(m.max_steps) && m.max_steps > 0 ? m.max_steps : undefined;
+    this._screen = { id, maxSteps };
+    // The task text is the user's words: the HUD shows it, no log carries it.
+    const task = clean(m.task, 200) || DEFAULT_TASK_LABEL;
+    this._overlayEvent({ event: 'task_queued', id, source: 'voice', engine: true, max_steps: maxSteps, task });
+    this._overlayEvent({ event: 'task_started', id, max_steps: maxSteps });
+  }
+
+  _screenMark(phase, m) {
+    const marks = require('../overlay-marks');
+    const mark = marks.cleanScreenMark(phase, m);
+    if (!mark) return;
+    if (mark.preview === true) {
+      const wording = { ...mark };
+      delete mark.preview;
+      delete mark.verb;
+      delete mark.name;
+      if (this._pointerPreviewOn()) {
+        mark.preview = true;
+        mark.status = marks.previewStatus(wording, this._language() === 'bn' ? 'bn' : 'en');
+      }
+    }
+    if (phase === 'check') {
+      try { require('../safety').observeScreenCheck(m); } catch { /* log only */ }
+    }
+    this._overlayEvent({ event: 'screen_mark', id: this._screen.id, ...mark });
+    if (mark.phase === 'check' && mark.ok === false) {
+      this._sendToWindow('voice-beta:screen', { ...mark, at: Date.now() });
+    }
+  }
+
+  _screenStopAll(m) {
+    this._endScreen('stopped');
+    this._overlayEvent({ event: 'draw_clear' });
+    if (typeof this.onEmergencyStop !== 'function') return;
+    try {
+      this.onEmergencyStop(clean(m.reason, 40) || 'voice');
+    } catch (err) {
+      console.warn('[VoiceBeta] emergency stop hook failed:', err?.message || err);
+    }
+  }
+
+  _endScreen(status, steps) {
+    if (!this._screen) return;
+    if (this._live && this._liveOwnsScreen()) return;
+    const { id } = this._screen;
+    this._screen = null;
+    this._overlayEvent({ event: 'task_done', id, status, steps, summary: '' });
+    if (this._live) this._showLiveSign();
+  }
+
+  /** main.js holds the emergency hotkey while this is true. */
   screenHandsOn() {
     return supports('screen.hands') && this._aim() !== 'off';
   }
 
-  /**
-   * Emergency stop, the engine's part: its screen work, work desks, open approval questions and
-   * screen-holding tasks stop (engine POST /beta/stop-all), and it refuses new screen input until
-   * the user's next turn. The HUD shows "stopping" at once. No engine = nothing of it to stop.
-   */
   async emergencyStop(reason) {
     this._overlayEvent({ event: 'pointer_clear' });
     if (this._screen) this._overlayEvent({ event: 'stopping', id: this._screen.id });
@@ -89,84 +120,68 @@ class ScreenPart {
       this._endScreen('stopped');
       return { ok: true, engine: false };
     }
+    let answer;
     try {
       const res = await this._request('POST', '/beta/stop-all', { reason: clean(reason, 40) || 'app' });
-      if (res.status !== 200) return { ok: false, error: `engine answered ${res.status}` };
-      const d = res.data || {};
-      return {
-        ok: true, engine: true, latched: d.latched === true, hands: d.hands === true, live: d.live === true,
-        desks: Number(d.desks) || 0, approvals: Number(d.approvals) || 0, tasks: Array.isArray(d.tasks) ? d.tasks.length : 0,
-      };
+      if (res.status !== 200) {
+        answer = { ok: false, error: `engine answered ${res.status}` };
+      } else {
+        const d = res.data || {};
+        answer = {
+          ok: true,
+          engine: true,
+          latched: d.latched === true,
+          hands: d.hands === true,
+          live: d.live === true,
+          desks: Number(d.desks) || 0,
+          approvals: Number(d.approvals) || 0,
+          tasks: Array.isArray(d.tasks) ? d.tasks.length : 0,
+        };
+      }
     } catch (err) {
-      return { ok: false, error: clean(err?.code || 'engine_unreachable', 40) };
-    } finally {
-      this._endScreen('stopped');
+      answer = { ok: false, error: clean(err?.code || 'engine_unreachable', 40) };
     }
+    this._endScreen('stopped');
+    return answer;
   }
 
-  /**
-   * Emergency stop: every approval question on the banner is answered no. The app's own questions
-   * (askUser) settle here; the engine's are declined by the engine itself (/beta/stop-all), so here
-   * their banner only closes.
-   */
+  /** Answers every open question "no": the app's own and the engine's banner. */
   declineOpenAsks() {
-    const local = [...(this._localAsks?.values() || [])];
-    for (const settle of local) {
-      try { settle(false); } catch { /* one broken question never keeps the others open */ }
+    let local = 0;
+    if (this._localAsks) {
+      for (const settle of Array.from(this._localAsks.values())) {
+        local += 1;
+        try { settle(false); } catch { /* the others still get their answer */ }
+      }
     }
-    const engineAsks = this._approvals?.size?.() || 0;
-    if (engineAsks) {
+    const engine = this._approvals ? this._approvals.size() : 0;
+    if (engine > 0) {
       this._approvals.clear();
       this._sendApprovalClosed(null);
     }
-    return { ok: true, declined: local.length + engineAsks };
+    return { ok: true, declined: local + engine };
   }
 
-  /**
-   * "Show me how" (engine screen.py point_at): ring + label at each step, drawn by the
-   * HUD process (computer-overlay.js -> overlay_hud.py). Nothing is clicked. `clear` when
-   * the hands act, or the conversation ends.
-   */
   _onPointer(message) {
-    if (message.phase === 'show') {
-      this._overlayEvent({ event: 'pointer', steps: Array.isArray(message.steps) ? message.steps.slice(0, 8) : [] });
-    } else {
-      this._overlayEvent({ event: 'pointer_clear' });
+    if (message && message.phase === 'show') {
+      const steps = Array.isArray(message.steps) ? message.steps.slice(0, 8) : [];
+      this._overlayEvent({ event: 'pointer', steps });
+      return;
     }
+    this._overlayEvent({ event: 'pointer_clear' });
   }
 
-  // ── Pointer preview (FREEFALL_AUDIT.md F15) ───────────────────────────────
-
-  /** The voice config's `pointerPreview` switch (Settings > Interface), off by default; read from the saved file. */
+  /** Read again for every event, so switching it off stops previews at once. */
   _pointerPreviewOn() {
     try { return this._read().pointerPreview === true; } catch { return false; }
   }
 
-  /**
-   * The engine payload with the pointer preview switch (VoiceBetaManager._enginePayload): `screen.pointer_preview`
-   * only while the switch is on and the screen hands are on for this brain; otherwise the payload is unchanged.
-   */
   _pointerPreviewPayload(payload, config) {
     if (!payload || typeof payload !== 'object' || !config || config.pointerPreview !== true) return payload;
-    const screen = payload.screen && typeof payload.screen === 'object' ? payload.screen : null;
-    if (!screen || !screen.aim || screen.aim === 'off') return payload;
+    const screen = payload.screen;
+    if (!screen || typeof screen !== 'object' || !screen.aim || screen.aim === 'off') return payload;
     payload.screen = { ...screen, pointer_preview: true };
     return payload;
-  }
-
-  _endScreen(status, steps) {
-    const screen = this._screen;
-    if (!screen) return;
-    // Freefall F16: the Live sign ends only when Live does (live.js _liveEnded clears `_live` first).
-    if (this._live && screen.id === this._live.id) return;
-    this._screen = null;
-    this._overlayEvent({ event: 'task_done', id: screen.id, status, steps, summary: '' });
-    // Freefall F16 (voice-beta/live.js): while Live runs, its sign comes back once another screen task ends.
-    if (this._live && screen.id !== this._live.id) this._showLiveSign();
-  }
-
-  _overlayEvent(event) {
-    try { this.overlay?.event(event); } catch (err) { console.warn('[VoiceBeta] overlay:', err?.message || err); }
   }
 }
 
