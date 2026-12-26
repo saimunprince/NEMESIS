@@ -940,17 +940,19 @@ function createRoutines({
     void checkSensors();
   }
 
+  let firstTimer = null;
   function start() {
     if (timer) return;
     timer = timers.setInterval(() => { try { tick(); } catch (err) { warn(`tick: ${err?.message || err}`); } }, tickMs);
     try { timer?.unref?.(); } catch { /* ignore */ }
     // First pass a little after start: the brain and the window are not up yet.
-    const first = timers.setTimeout(() => { try { tick(); } catch { /* ignore */ } }, Math.min(20000, tickMs));
-    try { first?.unref?.(); } catch { /* ignore */ }
+    firstTimer = timers.setTimeout(() => { firstTimer = null; try { tick(); } catch { /* ignore */ } }, Math.min(20000, tickMs));
+    try { firstTimer?.unref?.(); } catch { /* ignore */ }
   }
 
   function stop() {
     if (timer) { try { timers.clearInterval(timer); } catch { /* ignore */ } timer = null; }
+    if (firstTimer) { try { timers.clearTimeout(firstTimer); } catch { /* ignore */ } firstTimer = null; }
   }
 
   /** Face Lock opened: run what waited, deliver what was held. */

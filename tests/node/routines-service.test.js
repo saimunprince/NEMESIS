@@ -289,3 +289,22 @@ test('a broken file is kept as .bad and the service starts empty', () => {
   assert.equal(h.svc.list().routines.length, 0);
   assert.ok(fs.existsSync(path.join(dir, 'routines.json.bad')));
 });
+
+test('stop() also cancels the first pass that start() set up', () => {
+  const pending = new Set();
+  const svc = createRoutines({
+    userDataDir: tmpDir(),
+    notify: () => ({ ok: true }),
+    log: { log() {}, warn() {} },
+    timers: {
+      setInterval: () => ({ interval: true }),
+      clearInterval() {},
+      setTimeout: (fn) => { const h = { fn }; pending.add(h); return h; },
+      clearTimeout: (h) => { pending.delete(h); },
+    },
+  });
+  svc.start();
+  assert.equal(pending.size, 1);
+  svc.stop();
+  assert.equal(pending.size, 0, 'no tick runs after stop (for example during Delete all my data)');
+});
