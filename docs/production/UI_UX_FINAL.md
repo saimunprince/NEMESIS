@@ -40,7 +40,7 @@ answered empty. On a loaded PC with several agents' GPU-heavy windows this happe
 fine: the next frame draws normally. Our bug was the harness: a single try, and `tools/ci-smoke.js` counts any
 `screenshot failed` as fatal, so one dropped copy failed CI.
 
-**Fix** (`5a8fc57`). `electron/services/smoke-capture.js` `captureWindow()` captures with
+**Fix** (`bed4945`). `electron/services/smoke-capture.js` `captureWindow()` captures with
 `{ stayHidden: false, stayAwake: true }`, treats an empty image as a failed try, asks for a new frame
 (`webContents.invalidate()`) and tries again, up to 4 times with growing waits (0.5, 1, 1.5 s). Both capture places
 in the smoke harness (`electron/main.js`, step shots and the closing shot) use it and log
@@ -115,7 +115,7 @@ nothing is measured yet.
 
 ## 4. Defect fixed
 
-**Voice engine error card showed developer text** (`030342a`). With the voice runtime missing, the chat card said:
+**Voice engine error card showed developer text** (`3bdafc2`). With the voice runtime missing, the chat card said:
 "Python (voice-runtime): voice-runtime folder not found. Run \`npm run engines:setup\`, or set JARVIS_VOICE_PYTHON.
 In dev these were also checked: C:\\...\\python.exe | ..." — folder paths of the PC, a developer command and an
 environment variable, in English even in Bangla. A packaged app with a damaged install would show the same.

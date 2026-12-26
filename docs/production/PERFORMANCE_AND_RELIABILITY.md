@@ -156,8 +156,8 @@ Before a schema upgrade the memory database is copied (`copyBeforeUpgrade`), and
 
 | Commit | What |
 |---|---|
-| `5a8fc57` | Smoke screenshots try again when the compositor drops the copy (`UnknownVizError`), see `docs/production/UI_UX_FINAL.md` section 1; the quit names slow steps (section 6). Test: `tests/node/smoke-capture.test.js` (7 tests). |
-| (this doc's commit) | `tools/perf/win-startup-idle.ps1` and this report. |
+| `bed4945` | Smoke screenshots try again when the compositor drops the copy (`UnknownVizError`), see `docs/production/UI_UX_FINAL.md` section 1; the quit names slow steps (section 6). Test: `tests/node/smoke-capture.test.js` (7 tests). |
+| `119d4b8` (+ id fix-up) | `tools/perf/win-startup-idle.ps1` and this report. |
 
 ## 10. Open items
 
@@ -168,8 +168,11 @@ Before a schema upgrade the memory database is copied (`copyBeforeUpgrade`), and
    `quick_check` on open and a clear message, as the workspaces store does.
 3. **Smoke runs write to the real Documents folder.** `ensureJarvisDirectories` creates `Documents\Jarvis Data` even
    with `AXE_PROFILE=jarvis-smoke`. Harmless (empty folders), but a test run should not touch the user's documents.
-4. **Unrelated failing test on this branch:** `tests/node/cleanroom-vb-screen.test.js` "emergencyStop with an engine"
-   expects `{ok:false, error:'engine_unreachable'}` but the retry added in `07eeff5` now also returns `attempts: 3`.
-   Pre-existing (from the merge `7ea39b6`), not touched here.
-5. The voice engine's own idle CPU and memory, and its exit on quit with a real engine running, need a run on a PC
+4. The voice engine's own idle CPU and memory, and its exit on quit with a real engine running, need a run on a PC
    with the voice runtime installed (`pnpm engines:setup`), outside this worktree.
+
+## 11. Checks after rebasing on `production-readiness-final` (`7b1ba62`)
+
+`node --test "tests/node/*.test.js"`: 4,328 tests, 0 failed. `npx vitest run --config src/renderer/vite.config.mts`:
+211 files, 2,274 tests passed (snapshot file restored afterwards). `npx tsc -p src/renderer/tsconfig.json`: clean.
+`node tools/check-ipc.js`: 439 handled, 0 owed.
