@@ -184,3 +184,24 @@ test('tools: a tool that keeps failing is flagged by name; a few failures are no
   assert.deepEqual(checkTools({ calls: 20, tools: [{ name: 'Read', calls: 10, okRate: 70 }, { name: 'web', calls: 10, okRate: 40 }] }).data, { name: 'web', rate: 40, calls: 10, more: 1 });
   assert.equal(checkTools({ calls: 6, tools: [{ name: 'Read', calls: 6, okRate: 50 }] }).code, 'tools_failing');
 });
+
+// Production readiness 5A (26 Dec 2026): a listener that main did not start (Local-only with no offline
+// model, the offline speech pack or the wake runtime missing) was reported as "Starting." for ever.
+test('the wake word row says paused, and why, when main did not start the listener', () => {
+  const { checkWakeWord } = require('../../electron/services/doctor');
+  const lo = checkWakeWord({ enabled: true, running: false, restarting: false, gaveUp: null, localOnlyPaused: true });
+  assert.deepEqual([lo.status, lo.code, lo.data.reason], ['warn', 'wake_paused', 'local_only']);
+  for (const reason of ['no_pack', 'runtime', 'local_only']) {
+    const r = checkWakeWord({ enabled: true, running: false, paused: reason });
+    assert.deepEqual([r.status, r.code, r.data.reason], ['warn', 'wake_paused', reason]);
+  }
+  assert.equal(checkWakeWord({ enabled: true, running: false, paused: 'C:\\odd' }).data.reason, 'unknown');
+  assert.equal(checkWakeWord({ enabled: true, running: true, paused: null }).code, 'wake_listening');
+  assert.equal(checkWakeWord({ enabled: true, running: false, paused: null }).code, 'wake_starting');
+});
+
+test('main.js records why it did not start the wake word listener', () => {
+  const src = fs.readFileSync(path.join(__dirname, '../../electron/main.js'), 'utf8');
+  for (const reason of ['no_pack', 'runtime', 'local_only']) assert.ok(src.includes(`wake.paused = '${reason}'`), reason);
+  assert.ok(/paused: wake\.paused \|\| null/.test(src), 'wakeStatus passes it on');
+});
