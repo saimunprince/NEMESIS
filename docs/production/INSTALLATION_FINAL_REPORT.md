@@ -1,0 +1,96 @@
+# Installation and distribution final report (production readiness, mission 8)
+
+Date: 26 Dec 2026. Branch: `production-readiness-final` (base 7ea39b6). Read: `electron-builder.yml`,
+`build/installer.nsh`, `tools/prepare-dist.js`, `tools/check-package.js`, `tools/setup-runtimes.js`,
+`tools/fetch-offline-models.js`, `tools/build-linux.js`, `tools/build-mac.js`,
+`electron/services/addons/*`, `electron/services/update-signature.js`, README "Uninstall".
+No installer was built for this report.
+
+## Verdict
+
+Packaging is well-structured and guarded (content check, licence check, fuses, asar integrity,
+consent-gated downloads, a signed-update gate). It is **not ready for public distribution**: every
+build is **unsigned**, there is **no updater**, and **no clean-machine install has been run** on any
+system.
+
+## 1. Targets
+
+| System | Target | Built here | Clean-machine run |
+|---|---|---|---|
+| Windows 10/11 x64 | NSIS, per-user, choose folder, desktop + Start menu shortcuts, EULA page | Yes, by hand on the Windows 11 dev PC (last: `Jarvis-Setup-1.0.0.exe`, 23 Dec) | **Not run** (dev PC only) |
+| Ubuntu / Debian x64 | `.deb` (xz) and `.tar.gz` | CI `package` job builds the unpacked folder only | **Not run** |
+| Pop!_OS | same `.deb` | earlier hand builds (16 Dec) | **Not run** for this branch |
+| Arch | `pacman` target (`pnpm dist:arch`) and `packaging/arch/PKGBUILD` | Never built | **Not run** |
+| macOS 13+ Apple Silicon | `.dmg` arm64 (`pnpm dist:mac`, on a Mac only) | Never built | **Not run** |
+
+AppImage is deliberately not offered (needs libfuse2, missing on current Ubuntu).
+
+## 2. Runtimes and models
+
+- **Bundled in the installer**: Electron; a real copy of CPython 3.11 (`prepare-dist.js` stages it and
+  refuses a venv link, INS-06); the voice, computer and wake venvs; the Chrome and GNOME extensions;
+  legal texts and generated third-party notices. Linux venv `bin/python` links are left out; the app
+  builds its own stand-in venvs under `~/.local/state/jarvis/venvs`.
+- **Not bundled, fetched only on consent**: the Claude Code CLI (brain), the offline speech pack
+  (sherpa-onnx and the voices / wake-word model) and the larger Whisper ears. `addons:install`
+  refuses without `consent: true` from the card that shows the terms; Local-only mode refuses every
+  download; downloads are https-only to an allow-list of hosts and checked against pinned sha256 /
+  sha512 (CLI `INTEGRITY` for version 2.1.318; model hashes after extraction). The installer filter
+  removes `models/**`, sherpa-onnx and the SDK's `_bundled/` CLI, and `check-package.js` fails a
+  package that still holds any of them.
+- `tools/fetch-offline-models.js` is a developer tool (pinned hashes, `--verify`); it is not in the
+  package.
+
+## 3. Uninstall
+
+- **Windows**: `build/installer.nsh` `customUnInstall` removes the `\Jarvis\reminder-*` scheduled
+  tasks and the start-with-Windows Run / StartupApproved values, and skips that on an update
+  (`--updated`). `deleteAppDataOnUninstall: false`: user data (`%APPDATA%\jarvis`, which also holds
+  downloaded add-ons, and `Documents\Jarvis Data`) is kept. There is **no option in the uninstaller
+  to remove data**; README tells the user which folders to delete by hand. Not checked on a real
+  uninstall (INS-01 open).
+- **Linux / macOS**: the package manager cannot reach the home folder; README lists the manual
+  commands (systemd user timers, autostart entry, GNOME extension, helper venvs). Not run.
+
+## 4. Upgrade path
+
+- No auto-update (`publish: null`, no `autoUpdater`). Upgrading means running a newer installer over
+  the old one. NSIS runs the old uninstaller with `--updated`, which keeps reminders, startup entry
+  and data. The data folder name is fixed (`jarvis`, `USER_DATA_NAME` in `electron/main.js`) and a
+  legacy-profile migration runs at start, so data survives a rename of the product.
+- Same app id (`com.jarvis.desktop`) across builds. Version is `1.0.0`; there has been no second
+  release to test an upgrade from. **Upgrade over an older install: not run.**
+
+## 5. Signing
+
+- **Windows: unsigned.** No certificate, no signing config. Checked: `Get-AuthenticodeSignature` on
+  the 23 Dec `Jarvis-Setup-1.0.0.exe` and `win-unpacked\Jarvis.exe` returns `NotSigned`. SmartScreen
+  will warn every user.
+- **macOS: unsigned** unless `CSC_LINK`/`CSC_NAME` and the Apple notarisation variables are set on
+  the build Mac; `tools/build-mac.js` prints "UNSIGNED build" and signs ad hoc. No certificate exists.
+- **Linux: unsigned** `.deb` / `.tar.gz`, no repository or GPG key.
+- Electron fuses are set (`runAsNode` off, asar integrity validation, only load from asar, no
+  NODE_OPTIONS / inspect).
+
+## 6. Update security
+
+`electron/services/update-signature.js` is the gate any future updater must pass: Ed25519 signature
+over a manifest, key built into the app, file name + size + SHA-512 checked on a private copy, no
+downgrade. `RELEASE_KEYS` is empty, so every update is refused (`no_key`) until the owner makes a
+release key. With no updater wired in, this is a verifier only. Owner decision: certificate and
+release key.
+
+## 7. Package check
+
+`node tools/check-package.js C:\ai-agent\NEMESIS\release\win-unpacked` (the 23 Dec Windows build
+from the main checkout, not a build of this branch): "no development tools and no licence problems
+found in the package", 3321 asar entries. The tool's own tests (`tests/node/ci-config.test.js`) pass.
+CI runs the same check on a Linux unpacked build each push (`package` job, green).
+
+## 8. Not verified
+
+- Any install, first start, upgrade or uninstall on a clean machine: Windows 11 (only the dev PC,
+  which has the developer's runtimes and profile), Ubuntu, Pop!_OS, Arch and macOS are **not run**.
+- The NSIS uninstall step (tasks and Run value removal) on a real uninstall.
+- Add-on downloads from the real publishers in a packaged build on a clean profile.
+- A build of this branch: the installer is to be built by the coordinator.
