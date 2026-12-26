@@ -978,9 +978,9 @@ function startWakeWord() {
         services.notifyCenter?.notify?.({
           key: 'wake-word-gave-up',
           title: 'Wake word stopped',
-          body: reason === 'microphone'
+          body: named(reason === 'microphone'
             ? 'Jarvis could not open the microphone for the wake word. Check the microphone, then switch the wake word off and on.'
-            : 'The wake word kept failing to start. Open Status › Self-check for the reason, then switch it off and on.',
+            : 'The wake word kept failing to start. Open Status › Self-check for the reason, then switch it off and on.'),
           priority: 'normal',
         });
       } catch { /* the log line above is enough */ }

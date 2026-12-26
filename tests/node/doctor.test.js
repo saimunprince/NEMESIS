@@ -205,3 +205,11 @@ test('main.js records why it did not start the wake word listener', () => {
   for (const reason of ['no_pack', 'runtime', 'local_only']) assert.ok(src.includes(`wake.paused = '${reason}'`), reason);
   assert.ok(/paused: wake\.paused \|\| null/.test(src), 'wakeStatus passes it on');
 });
+
+test('the wake word give-up notice uses the chosen assistant name (named), not a fixed "Jarvis"', () => {
+  const src = fs.readFileSync(path.join(__dirname, '../../electron/main.js'), 'utf8');
+  const at = src.indexOf("key: 'wake-word-gave-up'");
+  assert.ok(at > 0);
+  const body = src.slice(at, src.indexOf('priority:', at));
+  assert.ok(/body: named\(/.test(body), 'body goes through named()');
+});
