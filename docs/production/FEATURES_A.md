@@ -220,7 +220,7 @@ Ten fixes, one commit each (plus one commit that fixes a test). Each fix has a t
 | Check | Command | Result |
 |---|---|---|
 | Node | `node --test --test-reporter=dot "tests/node/*.test.js"` | 4,311 top-level results, 4,310 pass, **1 fail**: `cleanroom-vb-screen.test.js` "emergencyStop with an engine" (expects no `attempts` field). This failure was already there: it fails the same way at the base commit `7ea39b6`, it comes from the BL-04 retry (`07eeff5`), and `origin/production-readiness-final` has since fixed it (`9fdc9b5`, test only). Not caused by this mission. |
-| Renderer | `npx vitest run --config src/renderer/vite.config.mts` (then `git checkout` of `surface.test.ts.snap`) | 206 files, 2,249 tests, all pass |
+| Renderer | `npx vitest run --config src/renderer/vite.config.mts` (then `git checkout` of `surface.test.ts.snap`) | 208 files, 2,258 tests, all pass |
 | Types | `npx tsc -p src/renderer/tsconfig.json` | exit 0 |
 | IPC contract | `node tools/check-ipc.js` | `allowlist 437 · handled 437 · owed 0 · unreachable 0` (no channel added) |
 | Python | none touched | not run |
