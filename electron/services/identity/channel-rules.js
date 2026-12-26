@@ -36,6 +36,7 @@ const CHANNELS = Object.freeze(new Set([
   'lessons:set', 'lessons:clear', 'routines:set-settings', 'meeting:settings-set', 'teach:set-enabled',
   'boards:set-enabled', 'skills-toggle', 'skills-install-enable', 'skills-delete', 'skills-save',
   'browser:settings-set', 'browser:clear-data', 'browser:history-clear', 'chrome:set', 'chrome:remove-site',
+  'chrome:add-site', 'chrome:pair', 'chrome:unpair',
   'geo:set-provider', 'geo:set-routing',
   // Settings: what the assistant may read or do on this PC
   'clipboard-actions:set', 'cli-commands:set-enabled', 'notif-reader:set', 'docindex:set', 'devices:set-permissions',
