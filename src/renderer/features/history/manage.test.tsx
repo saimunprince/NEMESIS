@@ -40,13 +40,14 @@ describe('chat search', () => {
 });
 
 describe('rename an earlier chat', () => {
-  it('writes the file back with only that title changed', async () => {
+  it('writes the file back with only that title changed (marked as set by the user)', async () => {
     const { bridge, invoke } = fakeBridge({ 'load-chats': file, 'save-chats': { success: true } });
     const res = await renamePastChat(createIpcClient(bridge), 'a', '  Sylhet   weekend ');
     expect(res).toEqual({ ok: true, title: 'Sylhet weekend' });
     const saved = invoke.mock.calls.find(([channel]) => channel === 'save-chats')![1] as typeof file;
     expect(saved).toHaveLength(2);
-    expect(saved[0]).toEqual({ ...file[0], title: 'Sylhet weekend' });
+    // titleSet: the chat's next turn keeps this title (chat-store.js upsert).
+    expect(saved[0]).toEqual({ ...file[0], title: 'Sylhet weekend', titleSet: true });
     expect(saved[1]).toBe(file[1]);
   });
 
