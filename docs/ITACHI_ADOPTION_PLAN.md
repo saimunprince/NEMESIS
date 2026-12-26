@@ -502,6 +502,7 @@ phone page about 1,400 lines, 834 test files. ITACHI is about 11,650 lines.
 | 6 | Every ITACHI skill and feature exists in NEMESIS. |
 | 7 | Plan only for now. Nothing is built until the owner says go. |
 | 8 | (26 December) Every feature Jarvis has today is shown in ITACHI's style, not only the home screen: each page, panel, setting, dialog and separate window of 11.4 gets the same glass, motion, sound and live readings. Nothing keeps the old look. The feel is futuristic and everything is dynamic: values move as they change, panels arrive and leave, nothing is a still page. |
+| 9 | (26 December) The centre behaves exactly as ITACHI's eye does today: same place, same size in the cockpit, the dial and voice ring round it, the same reactions to listening, thinking, speaking, approval and deep focus, the same stepping aside when a panel opens, the same resting form. Only the picture is swapped: where ITACHI draws its eye, Jarvis draws its own orb (holo or aura, by character). |
 
 One reading of rule 2 is used throughout: where Jarvis is already stricter or richer
 than ITACHI (listed in 11.2), the Jarvis part stays and ITACHI's shape is put round it.
