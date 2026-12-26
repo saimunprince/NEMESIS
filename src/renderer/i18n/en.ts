@@ -2953,6 +2953,8 @@ export const en = {
   'screenCtl.off': "Screen control is off: {name} does not see or use your screen until you turn it on.",
   'screenCtl.saved': "Saved. It applies from the next conversation.",
   'screenCtl.failed': "The setting could not be saved.",
+  'screenCtl.unavailable': "Screen control does not work on this system yet: the switch is kept, but nothing will use the screen.",
+  'screenCtl.needsProgram': "Screen control needs a program that is not installed on this PC. On an X11 desktop, install xdotool.",
   // Roamies plan R4: "Show me how" guided walkthrough (Settings > Interface). {name} = the assistant's name.
   'walk.title': "Show me how",
   'walk.label': "Guided walkthroughs on the screen",

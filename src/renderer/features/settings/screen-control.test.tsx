@@ -85,3 +85,36 @@ describe('Screen control switch (QA-INV-06)', () => {
     }
   });
 });
+
+// Production readiness 5A (26 Dec 2026): the switch was shown as if it worked everywhere; where the platform
+// layer says the screen hands are not built (macOS, wlroots) or need a missing program, it now says so.
+describe('Screen control switch where screen hands do not work', () => {
+  const caps = (status: string) => ({ ok: true, os: 'linux', arch: 'x64', sessionType: 'wayland', desktop: '', packageKind: '', environment: 'linux-wayland-wlroots', secretsBackend: '', capabilities: { 'screen.hands': { status, reason: 'x' } } });
+
+  it('says it does not work on this system when the platform layer says Pending or Unsupported', async () => {
+    for (const status of ['Pending', 'Unsupported by platform']) {
+      const fake = fakeBridge({ 'voice-beta:get-config': { ...BASE, screen: { aim: 'off', chosen: false } }, 'platform:capabilities': caps(status) });
+      render(<ScreenControlGroup ipc={createIpcClient(fake.bridge)} />);
+      await screen.findByText(en['screenCtl.unavailable']);
+      cleanup();
+    }
+  });
+
+  it('says a program is missing when it needs one, and nothing when it works', async () => {
+    const missing = fakeBridge({ 'voice-beta:get-config': { ...BASE, screen: { aim: 'off', chosen: false } }, 'platform:capabilities': caps('Requires dependency') });
+    render(<ScreenControlGroup ipc={createIpcClient(missing.bridge)} />);
+    await screen.findByText(en['screenCtl.needsProgram']);
+    cleanup();
+    const works = fakeBridge({ 'voice-beta:get-config': { ...BASE, screen: { aim: 'off', chosen: false } }, 'platform:capabilities': caps('Implemented but not manually verified') });
+    render(<ScreenControlGroup ipc={createIpcClient(works.bridge)} />);
+    await screen.findByRole('checkbox', { name: label() });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(screen.queryByText(en['screenCtl.unavailable'])).toBeNull();
+    expect(screen.queryByText(en['screenCtl.needsProgram'])).toBeNull();
+  });
+
+  it('has the lines in Bangla too', () => {
+    expect(bn['screenCtl.unavailable']).toBeTruthy();
+    expect(bn['screenCtl.needsProgram']).toBeTruthy();
+  });
+});
