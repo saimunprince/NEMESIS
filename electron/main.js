@@ -2499,9 +2499,18 @@ async function shutdownServices() {
     ['devices', () => services.devices?.flush()],
     ['keys', () => keyStore.flush()],
   ];
+  const began = Date.now();
   for (const [name, fn] of steps) {
-    try { await Promise.race([Promise.resolve(fn()), new Promise((r) => setTimeout(r, 2500))]); } catch (err) { console.warn(`[Shutdown] ${name}:`, err?.message || err); }
+    const t = Date.now();
+    let timer = null;
+    try {
+      const capped = await Promise.race([Promise.resolve(fn()).then(() => 'done'), new Promise((r) => { timer = setTimeout(() => r('cap'), 2500); })]);
+      // A slow step is named in the log, so a slow quit can be traced to its service.
+      if (capped === 'cap') console.warn(`[Shutdown] ${name}: still running after 2.5 s, moving on`);
+      else if (Date.now() - t > 300) console.log(`[Shutdown] ${name}: ${Date.now() - t} ms`);
+    } catch (err) { console.warn(`[Shutdown] ${name}:`, err?.message || err); } finally { clearTimeout(timer); }
   }
+  console.log(`[Shutdown] services closed in ${Date.now() - began} ms`);
 }
 
 // ─── lifecycle ────────────────────────────────────────────────────────────────
@@ -2684,6 +2693,8 @@ app.whenReady().then(async () => {
   await loadMainWindow();
 
   if (SMOKE) {
+    // Screenshots try again when the compositor drops the copy (UnknownVizError): services/smoke-capture.js.
+    const { captureWindow } = require('./services/smoke-capture');
     if (process.env.AXE_SMOKE_VOICE === '1') {
       setTimeout(() => {
         console.log('[Smoke] warming the voice engine (voice-beta workWarm)');
@@ -2747,7 +2758,7 @@ app.whenReady().then(async () => {
               mainWindow.webContents.setBackgroundThrottling(false);
               if (!mainWindow.isVisible()) mainWindow.show();
               await new Promise((r) => setTimeout(r, Number(step.settle) || 700));
-              const img = await mainWindow.webContents.capturePage();
+              const { image: img } = await captureWindow(mainWindow.webContents, { log: (m) => console.warn(m) });
               const out = path.join(app.getPath('userData'), 'logs', `step-${String(step.shot).replace(/[^\w.-]/g, '')}.png`);
               fs.mkdirSync(path.dirname(out), { recursive: true });
               fs.writeFileSync(out, img.toPNG());
@@ -2766,10 +2777,10 @@ app.whenReady().then(async () => {
         if (!mainWindow.isVisible()) mainWindow.show();
         mainWindow.focus();
         await new Promise((r) => setTimeout(r, 800));
-        const img = await mainWindow.webContents.capturePage();
+        const { image: img, attempts } = await captureWindow(mainWindow.webContents, { log: (m) => console.warn(m) });
         const out = path.join(LOG_DIR, 'smoke.png');
         fs.writeFileSync(out, img.toPNG());
-        console.log('[Smoke] screenshot', out, img.getSize());
+        console.log('[Smoke] screenshot', out, img.getSize(), attempts > 1 ? `(try ${attempts})` : '');
       } catch (err) { console.warn('[Smoke] screenshot failed:', err?.message || err); }
       app.quit();
     }, Number(process.env.AXE_SMOKE_MS) || 25000);
