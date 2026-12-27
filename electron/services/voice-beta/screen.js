@@ -11,6 +11,9 @@ const { supports } = require('../../platform/supports');
 // 3 tries x the request time-out stays inside most stops; the stop's own 8 s cap reports the rest.
 const STOP_TRIES = 3;
 const STOP_RETRY_MS = 250;
+// SEC-41: three tries and their pauses fit in the emergency stop's 8 s (TARGET_WAIT_MS). The engine
+// refuses new input before it waits for anything, so asking again after this is safe.
+const STOP_REQUEST_MS = 2200;
 const vb = require('./shared');
 
 const { clean } = vb;
@@ -138,7 +141,7 @@ class ScreenPart {
         if (!this.child) { error = 'engine_stopped'; break; }
         attempts += 1;
         try {
-          const res = await this._request('POST', '/beta/stop-all', { reason: why });
+          const res = await this._request('POST', '/beta/stop-all', { reason: why }, STOP_REQUEST_MS);
           if (res.status !== 200) { error = `engine answered ${res.status}`; continue; }
           const d = res.data || {};
           if (d.latched !== true) { error = 'latch_not_confirmed'; continue; }

@@ -316,3 +316,17 @@ test('engine stop: latched but never confirmed is reported as unconfirmed (ok fa
   assert.equal(answer.error, 'latch_not_confirmed');
   mgr.child = null;
 });
+
+test('SEC-41: a hung engine is given up in time for every try to fit the 8 s cap', async (t) => {
+  const { mgr } = engineManager(t);
+  mgr.child = {}; mgr.port = 1; mgr.token = 'x'; mgr.state = 'ready';
+  mgr._fetch = (_url, { signal }) => new Promise((_, no) => signal.addEventListener('abort', () => no(new Error('aborted'))));
+  const keep = setInterval(() => {}, 500); // the manager's own timers do not hold the process
+  const began = Date.now();
+  try {
+    const answer = await mgr.emergencyStop('shortcut');
+    assert.equal(answer.ok, false);
+    assert.equal(answer.attempts, 3);
+    assert.ok(Date.now() - began < 8000);
+  } finally { clearInterval(keep); mgr.child = null; }
+});

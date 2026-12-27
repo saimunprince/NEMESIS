@@ -51,7 +51,7 @@ test('no window in electron/ loads the preload without the DevTools rule', () =>
   }
   assert.deepEqual(offenders, []);
   const main = fs.readFileSync(path.join(ELECTRON, 'main.js'), 'utf8');
-  assert.match(/function baseWebPreferences[\s\S]*?\n\}/.exec(main)?.[0] || '', /devTools: IS_DEV/);
+  assert.match(/function baseWebPreferences[\s\S]*?\n\}/.exec(main)?.[0] || '', /appWebPreferences\(\{\}, \{ devTools: IS_DEV \}\)/);
 });
 
 test('the side windows named in QA-SEC-07 use the shared settings', () => {

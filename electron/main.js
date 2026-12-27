@@ -468,15 +468,7 @@ const CLOUD_OFF = (error = 'not_logged_in') => ({ success: false, error });
 // ─── windows ──────────────────────────────────────────────────────────────────
 
 function baseWebPreferences() {
-  return {
-    preload: path.join(__dirname, 'preload.js'),
-    contextIsolation: true,
-    nodeIntegration: false,
-    sandbox: true,
-    webviewTag: false,
-    devTools: IS_DEV,
-    spellcheck: false,
-  };
+  return require('./services/app-window-prefs').appWebPreferences({}, { devTools: IS_DEV });
 }
 // The interface is the one built from src/renderer into dist/next (pnpm ui:build; pnpm dist builds it).
 // Every window of the app is a page of it: the main window, and by `?mode=` the info panel, the
@@ -1962,7 +1954,7 @@ function buildServices() {
   powerMonitor.on('lock-screen', () => { try { void services.voiceBeta?.stopLive?.('lock'); } catch { /* */ } });
   // Linux: Electron sends no lock events there; the desktop's screen saver is watched and re-sent on powerMonitor.
   const stopLockWatch = require('./services/linux-session-lock').watchSessionLock((name) => { console.log(`[SessionLock] ${name}`); powerMonitor.emit(name); });
-  app.once('will-quit', stopLockWatch);
+  process.once('exit', stopLockWatch); // also after app.exit(), which skips will-quit
 
   buildNotifyServices(userDataDir);
   // What Jarvis does on its own: timed quiet, silenced suggestion kinds, automatic follow-ups.

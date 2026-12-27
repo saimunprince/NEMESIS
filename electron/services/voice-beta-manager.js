@@ -824,11 +824,11 @@ class VoiceBetaManager {
 
   // ── HTTP to the engine (loopback only; the token header on every call) ──
 
-  async _request(method, route, body) {
+  async _request(method, route, body, timeoutMs = REQUEST_TIMEOUT_MS) {
     const { child, port, token } = this;
     if (!child || !port || !token) throw codedError('engine_stopped', 'Engine is not running.');
     const controller = new AbortController();
-    const timer = unrefTimer(setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS));
+    const timer = unrefTimer(setTimeout(() => controller.abort(), timeoutMs));
     const init = { method, signal: controller.signal, headers: { 'content-type': 'application/json' } };
     init.headers[engineAuth.TOKEN_HEADER] = token;
     if (body !== undefined) init.body = JSON.stringify(body);
