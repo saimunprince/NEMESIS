@@ -1688,6 +1688,9 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
         self._tool_started.clear()
         self._current_tool = None
         self._active_skills.clear()
+        # The turn's run record (agent_runs.py) ends after this: it keeps whether outside content was read.
+        if self._taint and getattr(self, "_run", None) is not None:
+            self._run.outside = True
         self._taint = [taint.ATTACHED_FILE] if self._held_attach else []
         self._held_attach = False
         self._typed_line = ""

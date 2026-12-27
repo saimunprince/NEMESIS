@@ -1796,6 +1796,8 @@ function buildServices() {
       services.toolStats?.record?.(run?.tools);
       // Plan D4: a finished task with several tool calls may be looked back on (off unless the user turned it on).
       try { services.memory?.noteRun?.(run); } catch { /* memory is optional */ }
+      // A turn that read a web page, mail, a file or the screen: its conversation is marked in memory (store.js `external`).
+      try { (services.memoryScope || services.memory)?.noteOutside?.(run); } catch { /* memory is optional */ }
       // Self-awareness (services/self): a turn in which something went wrong gets one reflection (rules only), and a
       // finished run may start the daily roll-up. Nothing happens while its switch is off.
       try { services.self?.onRun?.(run); } catch { /* self-awareness is optional */ }

@@ -315,6 +315,11 @@ class MemoryStore {
     return out;
   }
 
+  /** The assistant read outside content during this conversation; false when there is no such session yet. */
+  markExternal(key) {
+    return Number(this.q('UPDATE sessions SET external_content = 1 WHERE id = ?').run(key).changes) > 0;
+  }
+
   endSession(channel, sessionId) {
     const key = sessionKey(channel, tidy(sessionId));
     this._patch('sessions', key, { ended_at: this.now() });

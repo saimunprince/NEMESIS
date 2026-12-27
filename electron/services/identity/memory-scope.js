@@ -610,6 +610,20 @@ function createMemoryScope({
     return out;
   }
 
+  /**
+   * A finished turn that read outside content (MemoryService.noteOutside): a chat's turns may lie in
+   * several people's stores, so the Owner's and every open one is told.
+   */
+  function noteOutside(run) {
+    const stores = [ownerMemory(), ...[...people.values()].map((entry) => entry.memory)];
+    let marked = 0;
+    for (const store of stores) {
+      if (!store || typeof store.noteOutside !== 'function') continue;
+      try { if (store.noteOutside(run).marked) marked += 1; } catch (err) { warn('outside content not noted', err); }
+    }
+    return { marked };
+  }
+
   // ── the speaker state ──────────────────────────────────────────────────────
 
   function currentSpeakerState() {
@@ -848,6 +862,7 @@ function createMemoryScope({
     notesDir,
     ownerAtScreen,
     fileTurns,
+    noteOutside,
     speakerState: () => speakerState(identity, { times: t }),
     refresh,
     identityEvent,
