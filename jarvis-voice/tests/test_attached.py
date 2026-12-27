@@ -460,10 +460,10 @@ class InTheBrain(BrainCase):
         self.assertIn("open them with read_attached_file", query)
         self.assertIn(taint.ATTACHED_FILE, brain._taint)
         await self.feed(message_start(), text_delta("Ok."), *message_end(), result())
-        self.assertEqual(brain._taint, [], "cleared at the turn's end, like every taint")
+        self.assertEqual(brain._taint, [taint.ATTACHED_FILE], "R11: the file's words stay in the conversation, so the mark stays")
         await brain.say("thanks")
         self.assertEqual(self.client.queries[1], "thanks")
-        self.assertEqual(brain._taint, [])
+        self.assertEqual(brain._taint, [taint.ATTACHED_FILE])
         await self.feed(message_start(), text_delta("Sure."), *message_end(), result())
 
     async def test_a_line_with_files_sent_mid_job_keeps_its_taint_past_the_running_turns_end(self) -> None:
@@ -477,13 +477,14 @@ class InTheBrain(BrainCase):
         await self.feed(*message_end(), result())  # the CLI answers the first line on its own
         self.assertEqual(brain._taint, [taint.ATTACHED_FILE], "the queued line's turn is still outside content")
         await self.feed(message_start(), text_delta("Heard it."), *message_end(), result())
-        self.assertEqual(brain._taint, [], "held for one turn end only")
+        self.assertEqual(brain._taint, [taint.ATTACHED_FILE], "R11: kept for the rest of the conversation")
         # A line without files mid-job holds nothing.
         await brain.say("next")
         await self.feed(message_start())
         await brain.say("and this", mid_job=True)
         await self.feed(*message_end(), result())
-        self.assertEqual(brain._taint, [])
+        self.assertFalse(brain._held_attach)
+        self.assertEqual(brain._taint, [taint.ATTACHED_FILE])
 
 
 if __name__ == "__main__":

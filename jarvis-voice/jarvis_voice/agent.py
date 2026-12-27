@@ -382,6 +382,7 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
             return (notebook_context(home, session) or 0, bool(notebook_summarized(home, session)),
                     notebook_last_words(home, session) or "")
 
+        await self._restore_taint(home, session)
         try:
             used, summarized, last = await asyncio.to_thread(read)
         except Exception as exc:  # the ring is only a display
@@ -394,6 +395,18 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
             self._ctx_used = used
         if used or summarized:
             await self._tell_context()
+
+    async def _restore_taint(self, home: str, session: str) -> None:
+        """A resumed chat still holds what it read from outside: the mark comes back with it (taint.py)."""
+        try:
+            calls = await asyncio.to_thread(agent_compact.notebook_tool_calls, home, session)
+            found = [taint.source(name, args) for name, args in calls]
+        except Exception as exc:
+            # Cannot tell what this chat read: ask, as after outside content.
+            logger.warning(f"brain: the notebook's tool calls were not read — {type(exc).__name__}: {exc}")
+            found = [taint.EARLIER_TALK]
+        for source in found:
+            self._add_taint(source)
 
     def _resume_lost(self, text: str) -> bool:
         return bool(self.resuming and not self._settled and RESUME_MISSING in str(text or ""))
@@ -1688,7 +1701,9 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
         self._tool_started.clear()
         self._current_tool = None
         self._active_skills.clear()
-        self._taint = [taint.ATTACHED_FILE] if self._held_attach else []
+        # What was read from outside stays in the brain's context after the turn, so the mark stays too.
+        if self._held_attach and taint.ATTACHED_FILE not in self._taint:
+            self._taint = [*self._taint, taint.ATTACHED_FILE]
         self._held_attach = False
         self._typed_line = ""
         self._receipts = {}

@@ -417,7 +417,7 @@ class FullTrustGate(unittest.TestCase):
             self.assertFalse(allowed, name)
             self.assertEqual(message, taint.REFUSED)
         self.assertEqual(len(self.asked), 3)
-        self.assertIn("read a web page this turn and now wants to click item 2", self.asked[0]["summary"])
+        self.assertIn("read a web page in this conversation and now wants to click item 2", self.asked[0]["summary"])
         # Reading, scrolling and the map do not ask.
         self.assertEqual(self.decide(brain, "mcp__jarvis_browser__browser_scroll", {"direction": "down"}), (True, ""))
         self.assertEqual(self.decide(brain, "mcp__geomap__map_add_marker", {"lat": 1, "lng": 2}), (True, ""))

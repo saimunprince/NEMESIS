@@ -1,20 +1,23 @@
-"""Taint gate (security review E-06 part 2): prompt-injection defence for one turn.
+"""Taint gate (security review E-06 part 2): prompt-injection defence for one conversation.
 
-Once the brain has read untrusted content in the current turn (a web page, search
-results, the screen, the camera, the clipboard, a downloaded file, messages, research
-sources), a later shell command, background task start, scheduled prompt, or file
-change outside Jarvis's own data folders, note to a running background task, or screen typing /
-key press, in the SAME turn needs the user's approval on screen (approval.APPROVALS).
+Once the brain has read untrusted content (a web page, search results, the screen, the
+camera, the clipboard, a downloaded file, messages, research sources), a later shell
+command, background task start, scheduled prompt, or file change outside Jarvis's own data
+folders, note to a running background task, or screen click, drag, pointer move, typing /
+key press needs the user's approval on screen (approval.APPROVALS). The mark stays for the
+rest of the conversation, in later turns too: what was read is still in the brain's context
+(and a summary of it after the context is compacted), so it can still steer a later action.
 
-Active in every turn that read untrusted content, whatever "Ask before irreversible
+Active after untrusted content was read, whatever "Ask before irreversible
 actions" (`approve_irreversible`) says (owner decision 9 Dec 2026, SECURITY_AUDIT.md
 SA-02), and in both approvals modes: in "full-trust" (the default, approval.py) this gate and
 the hard-deny list are the two safeties left; a send off the PC is asked here too (agent.py).
-A turn that read nothing untrusted gets no extra question. The hard-deny list
+A conversation that read nothing untrusted gets no extra question. The hard-deny list
 in safety.py is applied first and is never relaxed by an approval here.
 
 This module is pure (no I/O): which tools taint, which calls are gated, and the
-banner text. agent.py keeps the per-turn state and clears it at turn end.
+banner text. agent.py keeps the state for the conversation (it is not cleared at turn end,
+and a resumed conversation gets it back from its notebook).
 """
 
 from __future__ import annotations
@@ -32,9 +35,22 @@ START_TASK_TOOL = "mcp__tasks__start_task"
 STEER_TASK_TOOL = "mcp__tasks__steer_task"
 SCHEDULE_TOOL = "CronCreate"
 # Screen control (screen.py, mcp__computer__*): typing text and pressing keys or shortcuts
-# act on whatever window has focus. Clicks are not gated (they are how the screen is read).
+# act on whatever window has focus.
 SCREEN_TYPE_TOOL = "mcp__computer__type"
 SCREEN_KEY_TOOL = "mcp__computer__key"
+# The pointer: a click, drag or move lands wherever the text that was read says to aim it.
+# Tool -> the words for the banner. Scrolling and zooming only change what is seen.
+SCREEN_POINTER_TOOLS = {
+    "mcp__computer__left_click": "click",
+    "mcp__computer__double_click": "double-click",
+    "mcp__computer__right_click": "right-click",
+    "mcp__computer__triple_click": "triple-click",
+    "mcp__computer__left_click_drag": "drag",
+    "mcp__computer__mouse_move": "move the pointer",
+    "mcp__computer__click_element": "click a control",
+    "mcp__computer__click_text": "click the text",
+}
+SCREEN_ACT_TOOLS = frozenset({SCREEN_TYPE_TOOL, SCREEN_KEY_TOOL, *SCREEN_POINTER_TOOLS})
 # Plan R19: a note written into the user's notes folder (notes.py): a file change outside Jarvis's own folders.
 NOTES_WRITE_TOOL = "mcp__notes__notes_write"
 # Intelligence plan I1 (the memory card, off by default in the app): while a conversation starts from
@@ -65,6 +81,8 @@ RESEARCH = "research sources"
 TASK_RESULTS = "a background task's results"
 CALENDAR = "calendar events from other people"
 DOCUMENTS = "text from the user's documents"
+# A resumed conversation whose notebook could not be read: what it read earlier is not known.
+EARLIER_TALK = "an earlier part of this conversation that could not be checked"
 # A user-added MCP connector (connectors.py): whatever its server returns is third-party text.
 CONNECTOR = "a connector's results"
 # A skill the user installed from the web (the app's Skills page, plan R14): its SKILL.md is someone
@@ -484,7 +502,8 @@ def gated_action(
     """What this call would do that needs approval after untrusted content — "" when it is not gated.
 
     Every shell command, background task start or note to a running task, scheduled prompt,
-    pin write on a board (boards.py), and screen typing / key press is gated. A file change
+    pin write on a board (boards.py), and screen click, drag, pointer move, typing / key press
+    is gated. A file change
     is gated unless its target is inside one of `safe_dirs` (Jarvis Data, the memory folder)
     and not inside one of `gated_dirs` (files or folders there that later brains read as instructions).
     A file change with no path fails closed. `memory_card` (plan I1): the conversation started from
@@ -492,14 +511,14 @@ def gated_action(
     after a web page or a mail would be read by every later conversation, a lasting prompt injection.
     Closing a promise (follow_up with done) saves nothing and is not gated.
 
-    `sources` = what tainted the turn. When the screen is the only source (owner, 9 Dec 2026),
-    screen typing and key presses are not gated (shell, file changes, background tasks and
-    scheduled prompts still are): screen control stays usable, and typed
+    `sources` = what tainted the conversation. When the screen is the only source (owner, 9 Dec 2026),
+    screen clicks, pointer moves, typing and key presses are not gated (shell, file changes,
+    background tasks and scheduled prompts still are): screen control stays usable, and typed
     text still gets safety.py's deny list (SA-03).
     """
     args = args or {}
     names = {s for s in sources if s}
-    if names and names <= {SCREEN} and name in (SCREEN_TYPE_TOOL, SCREEN_KEY_TOOL):
+    if names and names <= {SCREEN} and name in SCREEN_ACT_TOOLS:
         return ""
     if name in SHELL_TOOLS:
         return f"run: {_clip(args.get('command'), SUMMARY_LIMIT)}"
@@ -515,6 +534,11 @@ def gated_action(
         times = args.get("repeat")
         again = f" ({int(times)} times)" if isinstance(times, int) and not isinstance(times, bool) and times > 1 else ""
         return f"press keys on the screen: {_clip(args.get('text'), 80)}{again}"
+    if name in SCREEN_POINTER_TOOLS:
+        where = next((args.get(key) for key in ("target", "query", "name", "number", "start_target", "coordinate", "start_coordinate")
+                      if args.get(key) not in (None, "")), None)
+        at = f": {_clip(where, 80)}" if where is not None else ""
+        return f"{SCREEN_POINTER_TOOLS[name]} on the screen{at}"
     if name == SCHEDULE_TOOL:
         when = _clip(args.get("cron"), 40)
         repeat = ", repeating" if args.get("recurring") is True else ""
@@ -574,7 +598,7 @@ def describe_sources(sources: Iterable[str]) -> str:
 
 def summary(sources: Iterable[str], action: str, kind: str = "") -> str:
     """The approval banner: why Jarvis is asking, then what it wants to do."""
-    text = f"Jarvis read {describe_sources(sources)} this turn and now wants to {action}"
+    text = f"Jarvis read {describe_sources(sources)} in this conversation and now wants to {action}"
     return f"{kind}. {text}" if kind else text
 
 
@@ -585,7 +609,7 @@ def audit_label(sources: Iterable[str]) -> str:
 
 
 REFUSED = (
-    "REFUSED: this turn you read untrusted content (web, screen, clipboard, files or messages), so this "
+    "REFUSED: in this conversation you read untrusted content (web, screen, clipboard, files or messages), so this "
     "action needed their approval on screen, and they declined it (or did not answer in time). It was not run. "
     "Do not retry it or do the same thing another way; tell them briefly that it was not done."
 )

@@ -255,13 +255,13 @@ class Banner(unittest.TestCase):
     def test_summary(self):
         self.assertEqual(
             taint.summary([taint.WEB_PAGE], "run: Get-Date"),
-            "Jarvis read a web page this turn and now wants to run: Get-Date",
+            "Jarvis read a web page in this conversation and now wants to run: Get-Date",
         )
         self.assertEqual(
             taint.summary([taint.WEB_PAGE, taint.SCREEN], "run: rm -rf build", "Delete a folder and everything in it"),
-            "Delete a folder and everything in it. Jarvis read a web page and the screen this turn and now wants to run: rm -rf build",
+            "Delete a folder and everything in it. Jarvis read a web page and the screen in this conversation and now wants to run: rm -rf build",
         )
-        self.assertEqual(taint.summary([], "run: x"), "Jarvis read untrusted content this turn and now wants to run: x")
+        self.assertEqual(taint.summary([], "run: x"), "Jarvis read untrusted content in this conversation and now wants to run: x")
 
     def test_audit_label(self):
         self.assertEqual(taint.audit_label([taint.WEB_PAGE, taint.CLIPBOARD]), "a_web_page,the_clipboard")

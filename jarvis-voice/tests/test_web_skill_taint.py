@@ -108,13 +108,14 @@ class WebSkillTaint(unittest.TestCase):
         self.decide(brain, "Skill", {"skill": "jarvis:"})
         self.assertEqual(brain._taint, [])
 
-    def test_the_turn_end_clears_it(self):
+    def test_the_turn_end_keeps_it(self):
+        # R11: the skill's text is still in the conversation after the turn.
         brain = self.brain()
         self.decide(brain, "Skill", {"skill": "from-web"})
         result = mock.Mock(is_error=False, session_id="", terminal_reason="")
         with mock.patch.object(brain, "_record_brain_use", mock.AsyncMock()):
             asyncio.run(brain._on_result(result))
-        self.assertEqual(brain._taint, [])
+        self.assertEqual(brain._taint, [taint.WEB_SKILL])
 
 
 if __name__ == "__main__":

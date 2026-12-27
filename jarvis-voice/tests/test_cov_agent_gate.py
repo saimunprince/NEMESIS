@@ -228,7 +228,7 @@ class AskingOnTheBanner(GateCase):
         self.assertEqual((allowed, message), (False, taint.REFUSED))
         self.assertEqual(
             self.channel.sent[0]["summary"],
-            "Delete a folder and everything in it. Jarvis read a web page and the clipboard this turn and now wants to "
+            "Delete a folder and everything in it. Jarvis read a web page and the clipboard in this conversation and now wants to "
             "run: Remove-Item build -Recurse",
         )
         asked = [fields for kind, fields in self.audits if kind == "approval"]

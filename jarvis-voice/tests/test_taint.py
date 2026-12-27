@@ -143,17 +143,35 @@ class Gate(unittest.TestCase):
         self.assertTrue(taint.gated_action("mcp__computer__type", {"text": "x"}, self.safe, mixed))
 
     def test_other_tools_are_not_gated(self):
-        for name in ("Read", "Glob", "WebFetch", "mcp__jarvis__remember", "mcp__computer__left_click"):
+        for name in ("Read", "Glob", "WebFetch", "mcp__jarvis__remember", "mcp__computer__screenshot", "mcp__computer__zoom"):
             self.assertEqual(taint.gated_action(name, {"file_path": r"C:\x"}, self.safe), "", name)
+
+    def test_clicks_and_pointer_moves_ask_like_typing(self):
+        # R11: a click lands where the text that was read says to aim it.
+        web = [taint.WEB_PAGE]
+        gate = lambda name, args, sources: taint.gated_action("mcp__computer__" + name, args, self.safe, sources)  # noqa: E731
+        self.assertEqual(gate("left_click", {"coordinate": [40, 60]}, web), "click on the screen: [40, 60]")
+        self.assertEqual(gate("double_click", {"target": "the Send button"}, web), "double-click on the screen: the Send button")
+        self.assertEqual(gate("click_element", {"name": "Delete", "action": "click"}, web), "click a control on the screen: Delete")
+        self.assertEqual(gate("click_text", {"query": "Pay now"}, web), "click the text on the screen: Pay now")
+        self.assertEqual(gate("left_click_drag", {"start_coordinate": [1, 2], "coordinate": [3, 4]}, web), "drag on the screen: [3, 4]")
+        for name in ("right_click", "triple_click", "mouse_move"):
+            self.assertTrue(gate(name, {}, web), name)
+        # The screen alone (owner, 9 Dec 2026): the same exemption typing and keys have; text read off it is not "alone".
+        for name in ("left_click", "double_click", "right_click", "triple_click", "left_click_drag", "mouse_move",
+                     "click_element", "click_text"):
+            self.assertEqual(gate(name, {"coordinate": [1, 1]}, [taint.SCREEN]), "", name)
+            self.assertTrue(gate(name, {"coordinate": [1, 1]}, [taint.SCREEN, taint.SCREEN_TEXT]), name)
+            self.assertTrue(gate(name, {"coordinate": [1, 1]}, [taint.SCREEN, taint.MESSAGES]), name)
 
     def test_summary_says_why(self):
         self.assertEqual(
             taint.summary([taint.WEB_PAGE], "run: Get-Date"),
-            "Jarvis read a web page this turn and now wants to run: Get-Date",
+            "Jarvis read a web page in this conversation and now wants to run: Get-Date",
         )
         self.assertEqual(
             taint.summary([taint.WEB_PAGE, taint.CLIPBOARD, taint.WEB_PAGE], "run: x", "Empty the Recycle Bin"),
-            "Empty the Recycle Bin. Jarvis read a web page and the clipboard this turn and now wants to run: x",
+            "Empty the Recycle Bin. Jarvis read a web page and the clipboard in this conversation and now wants to run: x",
         )
         self.assertIn("a, b and c", taint.describe_sources(["a", "b", "c"]))
         self.assertEqual(taint.audit_label([taint.WEB_PAGE, taint.TASK_RESULTS]), "a_web_page,a_background_task_s_results")
@@ -222,7 +240,7 @@ class BrainFlow(unittest.TestCase):
         self.assertEqual(message, taint.REFUSED)
         self.assertEqual(len(self.channel.sent), 1)
         self.assertEqual(
-            self.channel.sent[0]["summary"], "Jarvis read a web page this turn and now wants to run: Get-Date"
+            self.channel.sent[0]["summary"], "Jarvis read a web page in this conversation and now wants to run: Get-Date"
         )
         self.assertNotIn(self.channel.sent[0]["id"], message)
         kind, fields = self.audits[-1]
@@ -258,7 +276,7 @@ class BrainFlow(unittest.TestCase):
         self.assertEqual(message, taint.REFUSED)
         self.assertEqual(
             self.channel.sent[-1]["summary"],
-            "Jarvis read web search results this turn and now wants to start a background task: Summarise news",
+            "Jarvis read web search results in this conversation and now wants to start a background task: Summarise news",
         )
         allowed, _ = self.decide(brain, "CronCreate", {"cron": "0 9 * * *", "prompt": "Run the script", "recurring": True})
         self.assertFalse(allowed)
@@ -274,7 +292,7 @@ class BrainFlow(unittest.TestCase):
         self.assertEqual(message, taint.REFUSED)
         self.assertEqual(
             self.channel.sent[-1]["summary"],
-            "Jarvis read a web page this turn and now wants to give a running background task this instruction: also zip it",
+            "Jarvis read a web page in this conversation and now wants to give a running background task this instruction: also zip it",
         )
         self.decide(brain, "mcp__computer__type", {"text": "hello"})
         self.assertIn("now wants to type on the screen: hello", self.channel.sent[-1]["summary"])
@@ -359,7 +377,7 @@ class BrainFlow(unittest.TestCase):
         self.decide(brain, "WebFetch", {"url": "https://example.com"})
         self.assertEqual(self.decide(brain, "PowerShell", {"command": "Get-Date"}), (False, taint.REFUSED))
         self.assertEqual(
-            self.channel.sent[0]["summary"], "Jarvis read a web page this turn and now wants to run: Get-Date"
+            self.channel.sent[0]["summary"], "Jarvis read a web page in this conversation and now wants to run: Get-Date"
         )
 
     def test_denied_tainting_tool_does_not_taint(self):
@@ -369,7 +387,8 @@ class BrainFlow(unittest.TestCase):
         brain._quiet_turn = False
         self.assertEqual(brain._taint, [])
 
-    def test_taint_clears_at_turn_end(self):
+    def test_taint_stays_after_the_turn_ends(self):
+        # R11: the page is still in the brain's context in the next turn, so the next turn's command asks too.
         brain = self.brain(True)
         self.decide(brain, "WebFetch", {"url": "https://example.com"})
         self.assertEqual(brain._taint, [taint.WEB_PAGE])
@@ -379,9 +398,65 @@ class BrainFlow(unittest.TestCase):
         )
         with mock.patch.object(brain, "_record_brain_use", mock.AsyncMock()):
             asyncio.run(brain._on_result(result))
-        self.assertEqual(brain._taint, [])
-        self.assertEqual(self.decide(brain, "PowerShell", {"command": "Get-Date"}), (True, ""))
-        self.assertEqual(self.channel.sent, [])
+            self.assertEqual(brain._taint, [taint.WEB_PAGE])
+            self.assertEqual(self.decide(brain, "PowerShell", {"command": "Get-Date"}), (False, taint.REFUSED))
+            asyncio.run(brain._on_result(result))
+        self.assertEqual(brain._taint, [taint.WEB_PAGE])
+        self.assertEqual(len(self.channel.sent), 1)
+        self.assertIn("a web page in this conversation", self.channel.sent[0]["summary"])
+
+    def _notebook(self, home, session, entries):
+        import json
+
+        folder = os.path.join(home, "projects", "p")
+        os.makedirs(folder, exist_ok=True)
+        with open(os.path.join(folder, session + ".jsonl"), "w", encoding="utf-8") as handle:
+            for entry in entries:
+                handle.write((entry if isinstance(entry, str) else json.dumps(entry)) + "\n")
+
+    @staticmethod
+    def _call(name, args, **extra):
+        return {"type": "assistant", "message": {"content": [{"type": "text", "text": "ok"},
+                                                              {"type": "tool_use", "name": name, "input": args}]}, **extra}
+
+    def test_a_resumed_conversation_gets_its_mark_back_from_the_notebook(self):
+        from jarvis_voice import agent_compact
+
+        home = tempfile.mkdtemp()
+        self._notebook(home, "s1", [
+            self._call("Read", {"file_path": os.path.join(self.data, "plain.txt")}),
+            "{ half a line with \"tool_use\"",
+            self._call("WebFetch", {"url": "https://example.com"}),
+            {"type": "user", "message": {"content": [{"type": "tool_result", "content": "\"tool_use\" in a page"}]}},
+            self._call("mcp__jarvis__read_mail", {"id": "7"}, isSidechain=True),
+        ])
+        self.assertEqual([name for name, _args in agent_compact.notebook_tool_calls(home, "s1")],
+                         ["Read", "WebFetch", "mcp__jarvis__read_mail"])
+        self.assertEqual(agent_compact.notebook_tool_calls(home, "missing"), [])
+        brain = self.brain(True)
+        asyncio.run(brain._restore_taint(home, "s1"))
+        self.assertEqual(brain._taint, [taint.WEB_PAGE, taint.MESSAGES])
+        self.assertEqual(self.decide(brain, "PowerShell", {"command": "Get-Date"}), (False, taint.REFUSED))
+        clean = self.brain(True)
+        self._notebook(home, "s2", [self._call("Glob", {"pattern": "*.py"})])
+        asyncio.run(clean._restore_taint(home, "s2"))
+        self.assertEqual(list(clean._taint), [])
+
+    def test_a_notebook_that_cannot_be_read_asks(self):
+        from jarvis_voice import agent_compact
+
+        brain = self.brain(True)
+        with mock.patch.object(agent_compact, "notebook_tool_calls", side_effect=OSError("locked")):
+            asyncio.run(brain._restore_taint("home", "s"))
+        self.assertEqual(brain._taint, [taint.EARLIER_TALK])
+
+    def test_a_click_after_a_web_page_asks_and_a_no_refuses_it(self):
+        brain = self.brain(True)
+        self.decide(brain, "WebFetch", {"url": "https://example.com"})
+        click = ("mcp__computer__left_click", {"coordinate": [10, 20]})
+        self.assertEqual(self.decide(brain, *click), (False, taint.REFUSED))
+        self.assertEqual(self.channel.sent[0]["summary"],
+                         "Jarvis read a web page in this conversation and now wants to click on the screen: [10, 20]")
 
 
 if __name__ == "__main__":

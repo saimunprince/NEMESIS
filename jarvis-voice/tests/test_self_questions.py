@@ -312,7 +312,7 @@ class RecordsAreOutsideContentTests(unittest.TestCase):
         self.assertTrue(taint.gated_action(taint.SCREEN_TYPE_TOOL, {"text": "x"}, sources=sources))
         self.assertEqual(
             taint.summary(sources, "run: x"),
-            "Jarvis read records of its own earlier work this turn and now wants to run: x",
+            "Jarvis read records of its own earlier work in this conversation and now wants to run: x",
         )
         self.assertEqual(taint.audit_label(sources), "records_of_its_own_earlier_work")
 

@@ -541,7 +541,7 @@ class CloseTests(unittest.TestCase):
         tools, backend, _s = make(approvals=approvals, sources=self.live_sources(taint.WEB_PAGE))
         out = call(tools, wt.CLOSE_TOOL, window="11", confirmed=True)
         self.assertEqual(text(out), taint.REFUSED)
-        self.assertIn("Jarvis read a web page and the screen this turn", approvals.asked[0][0])
+        self.assertIn("Jarvis read a web page and the screen in this conversation", approvals.asked[0][0])
         self.assertEqual(approvals.asked[0][1], "a_web_page,the_screen")
         self.assertEqual(backend.calls, [])
 

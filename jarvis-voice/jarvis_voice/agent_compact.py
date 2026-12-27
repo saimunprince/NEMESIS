@@ -228,6 +228,28 @@ def notebook_summarized(home, session_id):
     return False
 
 
+def notebook_tool_calls(home, session_id):
+    """Every tool call in the session's notebooks, as (name, arguments): what a resumed chat has read.
+    The whole file, not its tail: a call from long ago is still in the context, or in its summary."""
+    calls = []
+    for path in _notebooks(home, session_id):
+        with open(path, "rb") as handle:
+            for raw in handle:
+                if b'"tool_use"' not in raw:
+                    continue
+                try:
+                    entry = json.loads(raw.decode("utf-8", errors="replace"))
+                except ValueError:
+                    continue
+                inner = entry.get("message") if isinstance(entry, dict) and entry.get("type") == "assistant" else None
+                parts = inner.get("content") if isinstance(inner, dict) else None
+                for part in parts if isinstance(parts, list) else ():
+                    if isinstance(part, dict) and part.get("type") == "tool_use" and part.get("name"):
+                        args = part.get("input")
+                        calls.append((str(part["name"]), args if isinstance(args, dict) else {}))
+    return calls
+
+
 def _spoken_text(reply):
     parts = reply.get("content") if reply is not None else None
     if not isinstance(parts, list):
