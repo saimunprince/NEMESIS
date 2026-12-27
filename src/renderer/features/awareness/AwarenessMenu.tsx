@@ -2,10 +2,10 @@ import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { IpcClient } from '../../services/ipc';
 import { Icon } from '../../components/Icon';
-import { CHARACTER, CHARACTER_EVENT, currentCharacter, currentPersona } from '../../services/persona';
+import { CHARACTER, CHARACTER_EVENT, currentCharacter } from '../../services/persona';
 import { providerName } from '../../hooks/useDashboard';
-import { awarenessConsented, awarenessEnabled, saveAwarenessEnabled, useAwarenessView, type AwarenessView } from '../../services/awareness';
-import { AwarenessBrain, REST_MS } from './brain';
+import { awarenessConsented, saveAwarenessEnabled, useAwarenessView, type AwarenessView } from '../../services/awareness';
+import { REST_MS, type AwarenessBrain } from './brain';
 import { ThoughtsPage } from './ThoughtsPage';
 import { CameraControl } from './CameraControl';
 import { at } from './strings';
@@ -54,22 +54,18 @@ export function stateLine(view: AwarenessView, name: string, now = Date.now()): 
 
 interface Props {
   ipc: IpcClient;
-  /** Jarvis's lock screen is up, or its state is not known yet: Awareness does nothing. */
-  locked: boolean;
-  /** A conversation turn is under way or someone is speaking: no thought starts, nothing is said. */
-  busy: boolean;
-  /** Hand Jarvis a line to say first (useJarvis `cue`). */
-  cue: (text: string) => Promise<boolean>;
+  /** The mind the app shell keeps running (useAwarenessMind): this menu switches it, it never makes one. */
+  mind: Pick<AwarenessBrain, 'start' | 'stop' | 'retry'>;
   /** Settings → AI keys. */
   onOpenKeys: () => void;
 }
 
 /**
  * Awareness, from the top bar: the switch, what it is doing or needs, what it captures and where
- * that goes, and the way to its thoughts. This component also keeps the mind running for as long
- * as the app is open (features/awareness/brain.ts).
+ * that goes, and the way to its thoughts. The mind itself runs in the app shell
+ * (features/awareness/useAwarenessMind.ts), also while this menu is not on screen.
  */
-export function AwarenessMenu({ ipc, locked, busy, cue, onOpenKeys }: Props) {
+export function AwarenessMenu({ ipc, mind, onOpenKeys }: Props) {
   const view = useAwarenessView();
   const [open, setOpen] = useState(false);
   useBrowserOverlay(open, 'awareness-menu');
@@ -79,32 +75,6 @@ export function AwarenessMenu({ ipc, locked, busy, cue, onOpenKeys }: Props) {
   // Where a thought would go, as Settings has it now ('' until read).
   const [place, setPlace] = useState('');
   const wrap = useRef<HTMLDivElement>(null);
-
-  const live = useRef({ locked, busy, cue });
-  live.current = { locked, busy, cue };
-  const brain = useRef<AwarenessBrain | null>(null);
-  if (!brain.current) {
-    brain.current = new AwarenessBrain({
-      ipc,
-      locked: () => live.current.locked,
-      busy: () => live.current.busy,
-      cue: (text) => live.current.cue(text),
-      persona: async () => {
-        const { character: c, awareness } = await currentPersona(ipc);
-        return { id: c.id, name: c.name || CHARACTER.name, prompt: c.prompt, awareness };
-      },
-    });
-  }
-
-  // As the app opens: on only when the saved setting says on. Off is also told to the main
-  // process, which then drops an old day's notes.
-  useEffect(() => {
-    const mind = brain.current!;
-    void (awarenessEnabled() ? mind.start() : mind.stop());
-    return () => mind.dispose();
-  }, []);
-
-  useEffect(() => brain.current?.refresh(), [locked, busy]);
 
   const readName = () => void currentCharacter(ipc).then((c) => setName(c.name || CHARACTER.name), () => setName(CHARACTER.name));
   useEffect(readName, [ipc]);
@@ -124,7 +94,7 @@ export function AwarenessMenu({ ipc, locked, busy, cue, onOpenKeys }: Props) {
       () => on && setPlace(''),
     );
     // Something may have been set up since the brain refused.
-    brain.current?.retry();
+    mind.retry();
     const onDown = (e: MouseEvent) => {
       if (wrap.current && !wrap.current.contains(e.target as Node)) setOpen(false);
     };
@@ -140,12 +110,12 @@ export function AwarenessMenu({ ipc, locked, busy, cue, onOpenKeys }: Props) {
   const turnOn = () => {
     saveAwarenessEnabled(true);
     setAsking(false);
-    void brain.current!.start({ fresh: true });
+    void mind.start({ fresh: true });
   };
   const toggle = () => {
     if (view.enabled) {
       saveAwarenessEnabled(false);
-      void brain.current!.stop();
+      void mind.stop();
     } else if (awarenessConsented()) turnOn();
     else setAsking(true);
   };

@@ -75,8 +75,6 @@ export function ChatPanel({ jarvis, onCommand, dock = true, onSettings }: { jarv
           }} onStop={jarvis.stop} />
         </div>
       )}
-      {/* The bot's voice (remote WebRTC track). */}
-      <audio ref={jarvis.audioRef} autoPlay hidden />
     </main>
   );
 }

@@ -22,6 +22,8 @@ import { BillingButton } from '../features/billing/BillingButton';
 import { BillingPanel } from '../features/billing/BillingPanel';
 import { AwarenessFlag, AwarenessMenu } from '../features/awareness/AwarenessMenu';
 import { useAwarenessView } from '../services/awareness';
+import { useAwarenessMind } from '../features/awareness/useAwarenessMind';
+import { MeetingHost } from '../features/meeting/MeetingNotes';
 import { Explore } from '../features/explore/Explore';
 import { ExploreButton } from '../features/explore/ExploreButton';
 import { cameraInUse, useGesture } from '../features/visual/gesture';
@@ -359,6 +361,12 @@ function Shell({ account }: { account: GateAccount }) {
   useBrowserOverlay(settingsOpen || page !== null || pastOpen !== null || drawer !== null || launcher || tour || explore || billingOpen, 'app-cover');
   // Awareness: while it looks at the screen the privacy strip shows the screen flag.
   const aware = useAwarenessView();
+  // The Awareness mind runs here, not in its menu: it keeps going whatever is on screen.
+  const mind = useAwarenessMind(ipc, {
+    locked: isLocked,
+    busy: jarvis.state.turn !== 'idle' || jarvis.state.botSpeaking || jarvis.state.userSpeaking || jarvis.state.connection === 'starting' || jarvis.state.connection === 'connecting',
+    cue: jarvis.cue,
+  });
   // Gesture control holds the camera while it is on: the privacy strip says so.
   const gesture = useGesture(ipc);
   useEffect(() => {
@@ -454,7 +462,10 @@ function Shell({ account }: { account: GateAccount }) {
   }, [booting, locked]);
 
   return (
-    <>
+    // Meeting notes record from here, not from the privacy strip (which only shows them).
+    <MeetingHost>
+    {/* The bot's voice (remote WebRTC track): played from the shell, whether or not the conversation is on screen. */}
+    <audio ref={jarvis.audioRef} autoPlay hidden />
     <CharacterSwitchFx />
     {lock.status?.locked && <LockScreen ipc={ipc} status={lock.status} onStatus={lock.apply} />}
     <div className="nx-app" hidden={locked} aria-hidden={locked || undefined} data-booting={booting && !locked ? 'true' : undefined}>
@@ -475,8 +486,7 @@ function Shell({ account }: { account: GateAccount }) {
           <FeedbackButton ipc={ipc} />
           <ExploreButton onOpen={startExplore} open={explore} />
           <DesktopMenu ipc={ipc} />
-          {/* Stays mounted for the app's lifetime: it runs the awareness loop. */}
-          <AwarenessMenu ipc={ipc} locked={isLocked} busy={jarvis.state.turn !== 'idle' || jarvis.state.botSpeaking || jarvis.state.userSpeaking || jarvis.state.connection === 'starting' || jarvis.state.connection === 'connecting'} cue={jarvis.cue} onOpenKeys={() => openSettings('keys')} />
+          <AwarenessMenu ipc={ipc} mind={mind} onOpenKeys={() => openSettings('keys')} />
           <button type="button" className="nx-icon-btn" data-tour="launcher" aria-label={t('launch.button')} title={t('launch.button')} aria-haspopup="dialog" onClick={() => setLauncher(true)}>
             <Icon name="search" />
           </button>
@@ -516,7 +526,7 @@ function Shell({ account }: { account: GateAccount }) {
           covered={settingsOpen || page !== null || pastOpen !== null}
         />
         </ErrorBoundary>
-        {/* Closed, the drawer is off the screen and out of reach of the keyboard; its parts stay mounted (the voice plays through the conversation). */}
+        {/* Closed, the drawer is off the screen and out of reach of the keyboard; its parts stay mounted. */}
         <aside id="nx-drawer" className="nx-drawer" data-open={drawer ? 'true' : undefined} aria-label={t('drawer.label')} {...(drawer ? {} : ({ inert: '' } as object))}>
           <div className="nx-drawer-head">
             <div className="nx-drawer-tabs" role="tablist" aria-label={t('drawer.label')}>
@@ -645,6 +655,6 @@ function Shell({ account }: { account: GateAccount }) {
       <MemoryRecoveryBanner ipc={ipc} />
       <ClipboardOffer ipc={ipc} />
     </div>
-    </>
+    </MeetingHost>
   );
 }

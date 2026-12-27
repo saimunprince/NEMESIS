@@ -6,7 +6,7 @@ import userEvent from '@testing-library/user-event';
 import { createIpcClient } from '../../services/ipc';
 import { fakeBridge } from '../../test/fakes';
 import { pick } from '../../test/select';
-import { MeetingNotes, buildNote, clock, dueText, remindText } from './MeetingNotes';
+import { MeetingHost, MeetingNotes, buildNote, clock, dueText, remindText } from './MeetingNotes';
 import { MEETING_BN, MEETING_EN, meetingError, pieceError, summaryError } from './strings';
 import { remindAction } from '../../services/meeting';
 import { PieceCutter, pcm16Base64, MAX_PIECE_SECS, MIN_PIECE_SECS, RATE, type CaptureMedia } from '../../services/meetingCapture';
@@ -122,7 +122,7 @@ describe('the sound pieces', () => {
 describe('meeting notes', () => {
   it('offers when a call app holds the microphone, never starts by itself', async () => {
     const s = setup();
-    render(<MeetingNotes ipc={s.ipc} media={s.media} fetchImpl={s.fetchImpl} />);
+    render(<MeetingHost ipc={s.ipc} media={s.media} fetchImpl={s.fetchImpl}><MeetingNotes /></MeetingHost>);
     act(() => s.emit('awareness:event', { type: 'tick', micInCallBy: 'Zoom' }));
     expect(await screen.findByText('Zoom is using your microphone. Take notes of this meeting?')).toBeTruthy();
     expect(s.invoke).not.toHaveBeenCalledWith('meeting:start', expect.anything());
@@ -135,7 +135,7 @@ describe('meeting notes', () => {
 
   it('no offer when the setting is off', async () => {
     const s = setup({ 'meeting:status': status({ settings: { offer: false, keepAudio: false, summary: true } }) });
-    render(<MeetingNotes ipc={s.ipc} media={s.media} />);
+    render(<MeetingHost ipc={s.ipc} media={s.media}><MeetingNotes /></MeetingHost>);
     act(() => s.emit('awareness:event', { type: 'tick', micInCallBy: 'Teams' }));
     await new Promise((r) => setTimeout(r, 20));
     expect(screen.queryByText(/Take notes/)).toBeNull();
@@ -144,7 +144,7 @@ describe('meeting notes', () => {
   it('start panel says where speech goes, the consent line; then records with a red badge, Stop saves to Notes', async () => {
     const user = userEvent.setup();
     const s = setup();
-    render(<MeetingNotes ipc={s.ipc} media={s.media} fetchImpl={s.fetchImpl} />);
+    render(<MeetingHost ipc={s.ipc} media={s.media} fetchImpl={s.fetchImpl}><MeetingNotes /></MeetingHost>);
     act(() => s.emit('awareness:event', { type: 'tick', micInCallBy: 'Zoom' }));
     await user.click(await screen.findByRole('button', { name: 'Take notes' }));
     expect(await screen.findByText(/Speech is written down by: Google \(Gemini speech-to-text, with your own Gemini key\)/)).toBeTruthy();
@@ -172,10 +172,59 @@ describe('meeting notes', () => {
     expect(body).toContain('Written down by: Google');
   });
 
+  it('Wave 0 R13: the recording goes on while its card is off screen, and stops when the recorder goes', async () => {
+    const user = userEvent.setup();
+    const s = setup();
+    const { rerender, unmount } = render(<MeetingHost ipc={s.ipc} media={s.media} fetchImpl={s.fetchImpl}><MeetingNotes /></MeetingHost>);
+    act(() => window.dispatchEvent(new CustomEvent('jarvis:meeting-start')));
+    await user.click(await screen.findByRole('button', { name: 'Start recording' }));
+    expect(await screen.findByText('Others in the meeting must be told that it is being recorded.')).toBeTruthy();
+    // The privacy strip (the card and the badge) leaves the screen.
+    rerender(<MeetingHost ipc={s.ipc} media={s.media} fetchImpl={s.fetchImpl} />);
+    expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull();
+    expect(s.invoke).not.toHaveBeenCalledWith('meeting:stop', expect.anything());
+    expect(s.stopped).not.toContain('audio');
+    act(() => s.feed(MAX_PIECE_SECS + 1));
+    await waitFor(() => expect(s.invoke).toHaveBeenCalledWith('meeting:piece', expect.objectContaining({ id: session.id, seq: 0 })));
+    // Back on screen: the same recording, still running.
+    rerender(<MeetingHost ipc={s.ipc} media={s.media} fetchImpl={s.fetchImpl}><MeetingNotes /></MeetingHost>);
+    expect(screen.getAllByText(/Recording meeting 00:0\d/).length).toBeGreaterThan(0);
+    expect(s.invoke.mock.calls.filter((c) => c[0] === 'meeting:start')).toHaveLength(1);
+    unmount();
+    expect(s.invoke).toHaveBeenCalledWith('meeting:stop', { id: session.id });
+    expect(s.stopped).toEqual(expect.arrayContaining(['audio', 'system', 'context']));
+  });
+
+  it('Wave 0 R13: two cards on screen share one recorder; a card with no recorder does nothing', async () => {
+    const user = userEvent.setup();
+    const s = setup();
+    render(
+      <>
+        <MeetingHost ipc={s.ipc} media={s.media} fetchImpl={s.fetchImpl}>
+          <MeetingNotes />
+          <MeetingNotes />
+        </MeetingHost>
+        <MeetingNotes />
+      </>,
+    );
+    act(() => s.emit('awareness:event', { type: 'tick', micInCallBy: 'Zoom' }));
+    const take = await screen.findAllByRole('button', { name: 'Take notes' });
+    expect(take).toHaveLength(2);
+    expect(s.invoke.mock.calls.filter((c) => c[0] === 'meeting:status')).toHaveLength(1);
+    await user.click(take[0]);
+    await user.click((await screen.findAllByRole('button', { name: 'Start recording' }))[0]);
+    await waitFor(() => expect(screen.getAllByText('Others in the meeting must be told that it is being recorded.')).toHaveLength(2));
+    expect(s.invoke.mock.calls.filter((c) => c[0] === 'meeting:start')).toHaveLength(1);
+    expect(s.media.getUserMedia).toHaveBeenCalledTimes(1);
+    act(() => s.feed(MAX_PIECE_SECS + 1));
+    await waitFor(() => expect(s.invoke).toHaveBeenCalledWith('meeting:piece', expect.anything()));
+    expect(s.invoke.mock.calls.filter((c) => c[0] === 'meeting:piece')).toHaveLength(1);
+  });
+
   it('says so when only the microphone could be recorded', async () => {
     const user = userEvent.setup();
     const s = setup({}, { system: false });
-    render(<MeetingNotes ipc={s.ipc} media={s.media} />);
+    render(<MeetingHost ipc={s.ipc} media={s.media}><MeetingNotes /></MeetingHost>);
     act(() => window.dispatchEvent(new CustomEvent('jarvis:meeting-start')));
     await user.click(await screen.findByRole('button', { name: 'Start recording' }));
     expect(await screen.findByText(/only your microphone is in the notes/)).toBeTruthy();
@@ -184,7 +233,7 @@ describe('meeting notes', () => {
   it('a closed microphone: nothing records, the meeting is dropped', async () => {
     const user = userEvent.setup();
     const s = setup({}, { micFails: true });
-    render(<MeetingNotes ipc={s.ipc} media={s.media} />);
+    render(<MeetingHost ipc={s.ipc} media={s.media}><MeetingNotes /></MeetingHost>);
     act(() => window.dispatchEvent(new CustomEvent('jarvis:meeting-start')));
     await user.click(await screen.findByRole('button', { name: 'Start recording' }));
     expect(await screen.findByText(/microphone could not be opened/)).toBeTruthy();
@@ -193,7 +242,7 @@ describe('meeting notes', () => {
 
   it('cannot start without a speech path, and says why', async () => {
     const s = setup({ 'meeting:status': status({ route: '', code: 'gemini_key_missing' }) });
-    render(<MeetingNotes ipc={s.ipc} media={s.media} />);
+    render(<MeetingHost ipc={s.ipc} media={s.media}><MeetingNotes /></MeetingHost>);
     act(() => window.dispatchEvent(new CustomEvent('jarvis:meeting-start')));
     expect(await screen.findByText(/needs your Gemini key/)).toBeTruthy();
     expect((screen.getByRole('button', { name: 'Start recording' }) as HTMLButtonElement).disabled).toBe(true);
@@ -202,7 +251,7 @@ describe('meeting notes', () => {
   it('Face Lock stops the recording at once', async () => {
     const user = userEvent.setup();
     const s = setup();
-    render(<MeetingNotes ipc={s.ipc} media={s.media} />);
+    render(<MeetingHost ipc={s.ipc} media={s.media}><MeetingNotes /></MeetingHost>);
     act(() => window.dispatchEvent(new CustomEvent('jarvis:meeting-start')));
     await user.click(await screen.findByRole('button', { name: 'Start recording' }));
     await screen.findByText(/must be told/);
@@ -215,7 +264,7 @@ describe('meeting notes', () => {
   it('main stopping it (signed out) stops the capture', async () => {
     const user = userEvent.setup();
     const s = setup();
-    render(<MeetingNotes ipc={s.ipc} media={s.media} />);
+    render(<MeetingHost ipc={s.ipc} media={s.media}><MeetingNotes /></MeetingHost>);
     act(() => window.dispatchEvent(new CustomEvent('jarvis:meeting-start')));
     await user.click(await screen.findByRole('button', { name: 'Start recording' }));
     await screen.findByText(/must be told/);
@@ -299,7 +348,7 @@ describe('plan D3: action items and follow-ups', () => {
 
   async function recordAndStop(s: ReturnType<typeof setup>) {
     const user = userEvent.setup();
-    render(<MeetingNotes ipc={s.ipc} media={s.media} fetchImpl={s.fetchImpl} />);
+    render(<MeetingHost ipc={s.ipc} media={s.media} fetchImpl={s.fetchImpl}><MeetingNotes /></MeetingHost>);
     act(() => window.dispatchEvent(new CustomEvent('jarvis:meeting-start')));
     await user.click(await screen.findByRole('button', { name: 'Start recording' }));
     await screen.findByText(/must be told/);
@@ -369,7 +418,7 @@ describe('plan D3: action items and follow-ups', () => {
   it('two Stop clicks at once write the notes once', async () => {
     const user = userEvent.setup();
     const s = setup({ 'meeting:finish': finished() });
-    render(<MeetingNotes ipc={s.ipc} media={s.media} fetchImpl={s.fetchImpl} />);
+    render(<MeetingHost ipc={s.ipc} media={s.media} fetchImpl={s.fetchImpl}><MeetingNotes /></MeetingHost>);
     act(() => window.dispatchEvent(new CustomEvent('jarvis:meeting-start')));
     await user.click(await screen.findByRole('button', { name: 'Start recording' }));
     await screen.findByText(/must be told/);

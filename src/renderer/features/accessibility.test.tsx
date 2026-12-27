@@ -26,7 +26,7 @@ import { Tour } from './tour/Tour';
 import { LogsView } from './logs/LogsView';
 import { PresenceOverlay } from './presence/PresenceOverlay';
 import { DesktopMenu } from './presence/DesktopMenu';
-import { MeetingNotes } from './meeting/MeetingNotes';
+import { MeetingHost, MeetingNotes } from './meeting/MeetingNotes';
 import { MemoriesChip } from './assist/MemoriesChip';
 import { InfoPanelWindow } from './windows/InfoPanelWindow';
 import { tabStops } from '../components/focusTrap';
@@ -294,7 +294,7 @@ describe('the other pages, panels and windows (plan D14, second pass)', () => {
       'facelock:status': { ok: true, enabled: false, locked: false },
       'meeting:status': { ok: true, session: null, settings: { offer: true, keepAudio: false, summary: true }, route: 'google', brain: 'anthropic' },
     });
-    render(<MeetingNotes ipc={createIpcClient(fake.bridge)} />);
+    render(<MeetingHost ipc={createIpcClient(fake.bridge)}><MeetingNotes /></MeetingHost>);
     await settle();
     act(() => fake.emit('awareness:event', { type: 'tick', micInCallBy: 'Zoom' }));
     const take = await screen.findByRole('button', { name: 'Take notes' });

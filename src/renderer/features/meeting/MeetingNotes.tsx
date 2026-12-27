@@ -1,5 +1,5 @@
 import { dateFormat } from '../../i18n';
-import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react';
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactElement, type ReactNode } from 'react';
 import { ipc as sharedIpc, type IpcClient } from '../../services/ipc';
 import {
   closeMeeting,
@@ -98,18 +98,39 @@ export function remindText(answer: RemindAnswer, action: MeetingAction): string 
 
 type On = (channel: string, callback: (payload: unknown) => void) => () => void;
 
+/** What the recorder (MeetingHost) hands the cards that show it (MeetingNotes). */
+interface Meeting {
+  phase: Phase;
+  setPhase: (phase: Phase) => void;
+  locked: boolean;
+  reminders: Record<number, RemindState>;
+  /** "Not now" on the offer: not offered again during this call. */
+  dismiss: (app: string) => void;
+  openPrep: (app: string) => Promise<void>;
+  start: () => Promise<void>;
+  stop: () => Promise<void>;
+  finish: (id: string) => Promise<void>;
+  retrySave: () => Promise<void>;
+  close: (deleteAudio?: boolean) => Promise<void>;
+  deleteAudio: () => Promise<void>;
+  remind: (index: number, action: MeetingAction) => Promise<void>;
+  reveal: (file: string) => void;
+}
+
+const MeetingContext = createContext<Meeting | null>(null);
+
 /**
- * Meeting notes (B7), mounted in the privacy strip:
+ * Meeting notes (B7). The recorder lives in MeetingHost, mounted once by the app shell, so a
+ * recording goes on whichever screen is shown; MeetingNotes (in the privacy strip) only shows it:
  *  - the OFFER when a call app holds the microphone (never starts by itself),
  *  - the start panel (where the speech goes, summary / keep-recording choices, the consent line),
  *  - while recording: a red "Recording meeting" badge with a one-click Stop, and a card with the
  *    reminder that others must be told,
  *  - at the end: the notes saved to Notes.
- * Face Lock (and sign-out, which unmounts this) stops the recording at once.
+ * Face Lock (and sign-out, which unmounts the host) stops the recording at once.
  */
-export function MeetingNotes({ ipc = sharedIpc(), media, fetchImpl }: { ipc?: IpcClient; media?: CaptureMedia | null; fetchImpl?: FetchLike }) {
+export function MeetingHost({ ipc = sharedIpc(), media, fetchImpl, children }: { ipc?: IpcClient; media?: CaptureMedia | null; fetchImpl?: FetchLike; children?: ReactNode }) {
   const [phase, setPhase] = useState<Phase>({ kind: 'idle' });
-  const [now, setNow] = useState(() => Date.now());
   const phaseRef = useRef(phase);
   phaseRef.current = phase;
   const capture = useRef<MeetingCapture | null>(null);
@@ -123,30 +144,6 @@ export function MeetingNotes({ ipc = sharedIpc(), media, fetchImpl }: { ipc?: Ip
   const reminding = useRef(new Set<number>());
   const lock = useFaceLock(ipc);
   const locked = lock.status?.locked === true;
-  // The card changes under the keyboard (Take notes, Start, Stop): the focus goes to the new card
-  // instead of falling out of the app, if it was on the card or the badge.
-  const cardRef = useRef<HTMLDivElement>(null);
-  const hadFocus = useRef(false);
-  const follow = {
-    onFocus: () => {
-      hadFocus.current = true;
-    },
-    onBlur: (e: React.FocusEvent) => {
-      if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget as Node)) hadFocus.current = false;
-    },
-  };
-  useEffect(() => {
-    const active = document.activeElement;
-    if (!hadFocus.current || (active && active !== document.body)) return;
-    if (cardRef.current) cardRef.current.focus();
-    else hadFocus.current = false;
-  }, [phase.kind]);
-  /** Escape on a card that only asks or tells (never one that would throw notes away). */
-  const escapeTo = (leave: () => void) => (e: React.KeyboardEvent) => {
-    if (e.key !== 'Escape') return;
-    e.stopPropagation();
-    leave();
-  };
 
   const endCapture = useCallback(() => {
     const c = capture.current;
@@ -374,6 +371,49 @@ export function MeetingNotes({ ipc = sharedIpc(), media, fetchImpl }: { ipc?: Ip
     [ipc],
   );
 
+  const dismiss = (app: string) => {
+    dismissed.current.add(app);
+    setPhase({ kind: 'idle' });
+  };
+  const reveal = (file: string) => void revealRecording(ipc, file);
+
+  return <MeetingContext.Provider value={{ phase, setPhase, locked, reminders, dismiss, openPrep, start, stop, finish, retrySave, close, deleteAudio, remind, reveal }}>{children}</MeetingContext.Provider>;
+}
+
+/** The meeting badge and card. Nothing is drawn (and nothing records) without a MeetingHost above it. */
+export function MeetingNotes() {
+  const meeting = useContext(MeetingContext);
+  return meeting ? <MeetingCards meeting={meeting} /> : null;
+}
+
+function MeetingCards({ meeting }: { meeting: Meeting }) {
+  const { phase, setPhase, locked, reminders, dismiss, openPrep, start, stop, finish, retrySave, close, deleteAudio, remind, reveal } = meeting;
+  const [now, setNow] = useState(() => Date.now());
+  // The card changes under the keyboard (Take notes, Start, Stop): the focus goes to the new card
+  // instead of falling out of the app, if it was on the card or the badge.
+  const cardRef = useRef<HTMLDivElement>(null);
+  const hadFocus = useRef(false);
+  const follow = {
+    onFocus: () => {
+      hadFocus.current = true;
+    },
+    onBlur: (e: React.FocusEvent) => {
+      if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget as Node)) hadFocus.current = false;
+    },
+  };
+  useEffect(() => {
+    const active = document.activeElement;
+    if (!hadFocus.current || (active && active !== document.body)) return;
+    if (cardRef.current) cardRef.current.focus();
+    else hadFocus.current = false;
+  }, [phase.kind]);
+  /** Escape on a card that only asks or tells (never one that would throw notes away). */
+  const escapeTo = (leave: () => void) => (e: React.KeyboardEvent) => {
+    if (e.key !== 'Escape') return;
+    e.stopPropagation();
+    leave();
+  };
+
   // The badge's clock.
   useEffect(() => {
     if (phase.kind !== 'recording') return;
@@ -407,24 +447,14 @@ export function MeetingNotes({ ipc = sharedIpc(), media, fetchImpl }: { ipc?: Ip
         ref={cardRef}
         tabIndex={-1}
         {...follow}
-        onKeyDown={escapeTo(() => {
-          dismissed.current.add(phase.app);
-          setPhase({ kind: 'idle' });
-        })}
+        onKeyDown={escapeTo(() => dismiss(phase.app))}
       >
         <p className="nx-meet-text">{phase.app ? mt('meet.offer', { app: phase.app }) : mt('meet.offerNoApp')}</p>
         <div className="nx-meet-row">
           <button type="button" className="nx-btn nx-btn-primary nx-btn-small" onClick={() => void openPrep(phase.app)}>
             {mt('meet.offerTake')}
           </button>
-          <button
-            type="button"
-            className="nx-btn nx-btn-small"
-            onClick={() => {
-              dismissed.current.add(phase.app);
-              setPhase({ kind: 'idle' });
-            }}
-          >
+          <button type="button" className="nx-btn nx-btn-small" onClick={() => dismiss(phase.app)}>
             {mt('meet.offerLater')}
           </button>
         </div>
@@ -565,7 +595,7 @@ export function MeetingNotes({ ipc = sharedIpc(), media, fetchImpl }: { ipc?: Ip
           )}
           {audio && (
             <>
-              <button type="button" className="nx-btn nx-btn-small" onClick={() => void revealRecording(ipc, audio)}>
+              <button type="button" className="nx-btn nx-btn-small" onClick={() => reveal(audio)}>
                 {mt('meet.showAudio')}
               </button>
               <button type="button" className="nx-btn nx-btn-small" onClick={() => void deleteAudio()}>
