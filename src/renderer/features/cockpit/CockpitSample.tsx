@@ -113,24 +113,27 @@ function demoIpc(): IpcClient {
   } as IpcClient;
 }
 
+const LONG_REPLY = 'Three things today. The 3 pm meeting comes first: the agenda is the launch date and who signs off the budget. After that the weekly report goes out, and it still needs the numbers of last week from the sales sheet. The last one is the call with the supplier at six; they asked for a rate, so have the old invoice open before you dial.';
+
 /** The whole cockpit home with a made-up conversation: only for looking at it on this page. */
-function CockpitDemo({ ipc, bn }: { ipc: IpcClient; bn: boolean }) {
+function CockpitDemo({ ipc, bn, rest, query }: { ipc: IpcClient; bn: boolean; rest: boolean; query: URLSearchParams }) {
+  const long = query.get('answer') === '1';
   const hub = useMemo(() => visualHubFor(ipc), [ipc]);
   const jarvis = useMemo(() => {
     const state: ChatState = {
       ...initialChatState,
-      connection: 'online',
-      messages: [
+      connection: rest ? 'offline' : 'online',
+      messages: rest ? [] : [
         { id: 'u1', role: 'user', text: bn ? 'আজ আমার কী কী কাজ আছে?' : 'What is on my plate today?' },
-        { id: 'a1', role: 'assistant', text: bn ? 'আজ তিনটি কাজ আছে। সবচেয়ে আগে বিকেল ৩টার মিটিং, তারপর রিপোর্ট পাঠানো।' : 'Three things today. The 3 pm meeting comes first, then the report goes out.' },
+        { id: 'a1', role: 'assistant', text: long ? LONG_REPLY : bn ? 'আজ তিনটি কাজ আছে। সবচেয়ে আগে বিকেল ৩টার মিটিং, তারপর রিপোর্ট পাঠানো।' : 'Three things today. The 3 pm meeting comes first, then the report goes out.' },
       ] as ChatState['messages'],
     };
     const nothing = () => {};
     return { state, levels: () => ({ mic: 0, bot: 0 }), send: nothing, stop: nothing, startVoice: nothing, stopVoice: nothing, talk: nothing, hangup: nothing, cue: nothing } as unknown as Jarvis;
-  }, [bn]);
+  }, [bn, rest, long]);
   return (
     <>
-      <Cockpit jarvis={jarvis} ipc={ipc} core="idle" sub={{ mic: 'off', speaking: false, brain: 'idle', tools: [], memory: false, vision: false } as never} wakeHeard={false} metrics={null} memories={0} hub={hub} hubOpen={false} onHubClose={() => {}} onDetails={() => {}} drawerOpen={false} />
+      <Cockpit jarvis={jarvis} ipc={ipc} core="idle" sub={{ mic: 'off', speaking: false, brain: 'idle', tools: [], memory: false, vision: false } as never} preview={{ deep: query.get('deep') === '1', controls: query.get('controls') === '1', answer: long }} wakeHeard={false} metrics={null} memories={0} hub={hub} hubOpen={false} onHubClose={() => {}} onDetails={() => {}} drawerOpen={false} />
       <div className="ck-sample-tag ck-sample-tag-top" lang={bn ? 'bn' : 'en'}>
         {bn ? 'চেহারার নমুনা: কথোপকথন ও সংখ্যা বানানো।' : 'Sample of the look: the conversation and the numbers are made up.'}
       </div>
@@ -193,7 +196,7 @@ export default function CockpitSample() {
   }, [scale, off.x, off.y]);
 
   const bn = language() === 'bn';
-  if (view === 'cockpit') return <CockpitDemo ipc={ipc} bn={bn} />;
+  if (view === 'cockpit') return <CockpitDemo ipc={ipc} bn={bn} rest={query.get('rest') === '1'} query={query} />;
   const say = (en: string, bangla: string) => (bn ? bangla : en);
   const time = dateFormat({ hour: 'numeric', minute: '2-digit' }).format(now);
   const date = dateFormat({ weekday: 'long', day: 'numeric', month: 'long' }).format(now);

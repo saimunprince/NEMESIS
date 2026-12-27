@@ -8,14 +8,16 @@
  * ("better one window fewer than two on top of each other"). In a small window each column keeps
  * one panel only (plan row U11).
  */
-export type PanelId = 'system' | 'cores' | 'voice' | 'storage' | 'accounts';
+export type PanelId = 'system' | 'cores' | 'voice' | 'today' | 'storage' | 'accounts';
 export type Side = 'left' | 'right';
 
-export const PANEL_IDS: readonly PanelId[] = ['system', 'cores', 'voice', 'storage', 'accounts'];
-export const HOME_SIDE: Record<PanelId, Side> = { system: 'left', cores: 'left', voice: 'left', storage: 'right', accounts: 'right' };
+export const PANEL_IDS: readonly PanelId[] = ['system', 'cores', 'voice', 'today', 'storage', 'accounts'];
+/** The panels with a cell on the dock, in ITACHI's order; Cores and Voice are shown from Controls. */
+export const DOCK_PANELS: readonly PanelId[] = ['today', 'system', 'storage', 'accounts'];
+export const HOME_SIDE: Record<PanelId, Side> = { system: 'left', cores: 'left', voice: 'left', today: 'right', storage: 'right', accounts: 'right' };
 /** ITACHI's sizes. The Accounts panel grows with its rows; this is its height with one row. */
-export const PANEL_WIDTH: Record<PanelId, number> = { system: 360, cores: 360, voice: 360, storage: 440, accounts: 440 };
-export const PANEL_HEIGHT: Record<PanelId, number> = { system: 262, cores: 306, voice: 168, storage: 236, accounts: 110 };
+export const PANEL_WIDTH: Record<PanelId, number> = { system: 360, cores: 360, voice: 360, today: 440, storage: 440, accounts: 440 };
+export const PANEL_HEIGHT: Record<PanelId, number> = { system: 262, cores: 306, voice: 168, today: 170, storage: 236, accounts: 110 };
 export const PANELS_KEY = 'jarvis_cockpit_panels';
 /** Below this scale of the stage a column keeps one panel. */
 export const FOLD_BELOW = 0.6;
@@ -101,6 +103,27 @@ export function saveOpenPanels(storage: Pick<Storage, 'setItem'> | null, open: r
   } catch {
     // Private mode: the choice lasts for this page only.
   }
+}
+
+/** One thing is read at a time: the window ITACHI's eye moves aside for (`Slot` and `HudFront` in its `App.cs` and `Hud.cs`). */
+export function readingPlace(width: number, height: number, stageW: number, stageH: number): { x: number; y: number } {
+  return {
+    x: Math.max(430, stageW - 54 - 440 - 34 - width),
+    y: Math.max(136, Math.min(stageH * 0.455 - height / 2, Math.max(136, stageH - 146 - height))),
+  };
+}
+
+/** Where the centre stands and how large it is: at rest, in deep focus, and beside what is being read. */
+export function hudFront(reading: { x: number } | null, deep: boolean, stageW: number, stageH: number): { x: number; y: number; r: number } {
+  const l = 54 + 360 + 20;
+  const r = stageW - 54 - 440 - 20;
+  const y = stageH * 0.455;
+  if (reading) {
+    const room = reading.x - 20 - l;
+    if (room > 250) return { x: l + room / 2, y, r: Math.min(deep ? 118 : 104, room / 2 / 2.45) };
+    return { x: (l + r) / 2, y: stageH - 240, r: 44 };
+  }
+  return { x: stageW / 2, y: deep ? stageH * 0.475 : y, r: deep ? 178 : 122 };
 }
 
 /** Open a closed panel (it becomes the newest) or close an open one. */

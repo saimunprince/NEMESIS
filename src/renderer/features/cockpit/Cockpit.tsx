@@ -31,13 +31,16 @@ import { deskLine } from '../lane/DeskStatus';
 import { useDesk } from '../lane/useDesk';
 import { lx } from '../lane/strings';
 import { CommandBar } from '../stage/CommandBar';
-import { activityLine, lastError, stageCore, turnWords } from '../stage/Stage';
+import { activityLine, lastError, stageCore, turnWords, turnWordsWhole } from '../stage/Stage';
 import { saveHomeStyle } from '../../services/homeStyle';
-import { DOCK_H, Dock, PANEL_TITLE, dockWidth, type DockAction } from './Dock';
+import { DOCK_H, Dock, PANEL_TITLE, SHORT, dockWidth, type DockAction } from './Dock';
 import { HudDial, HudFrame, dialScale } from './HudFrame';
-import { FOLD_BELOW, PANEL_HEIGHT, PANEL_IDS, PANEL_WIDTH, ROOM, SIDE_GAP, layoutPanels, panelTurn, readOpenPanels, saveOpenPanels, togglePanel, type PanelId, type Placed } from './panelHost';
+import { DOCK_PANELS, FOLD_BELOW, PANEL_HEIGHT, PANEL_IDS, PANEL_WIDTH, ROOM, SIDE_GAP, hudFront, layoutPanels, panelTurn, readOpenPanels, readingPlace, saveOpenPanels, togglePanel, type PanelId, type Placed } from './panelHost';
 import { ck, type CockpitKey } from './strings';
 import { AccountsPanel, accountsHeight, useAccounts } from './panels/AccountsPanel';
+import { AnswerPanel, answerStay } from './panels/AnswerPanel';
+import { CONTROLS_W, ControlsPanel, controlsHeight, type ControlGroup } from './panels/ControlsPanel';
+import { TodayPanel, todayLayout, useToday } from './panels/TodayPanel';
 import { CoresPanel } from './panels/CoresPanel';
 import { StepsPanel } from './panels/StepsPanel';
 import { StoragePanel } from './panels/StoragePanel';
@@ -49,10 +52,30 @@ export const STAGE = { w: 1920, h: 1040 };
 /** Where the centre sits (45.5% down) and the radius ITACHI gives its eye there. */
 export const CENTRE = { x: STAGE.w / 2, y: STAGE.h * 0.455 };
 export const DIAL_R = 122;
-const DIAL_S = dialScale(DIAL_R);
-/** Under the dial: where the type bar and the words of the turn start. */
-const UNDER_DIAL = CENTRE.y + DIAL_S * 262 + 26;
+/** The Jarvis orb stands where ITACHI's iris does: this part of the eye's radius. The eye's own rings are drawn round it. */
+export const ORB_PART = 0.6;
 const DOCK_TOP = STAGE.h - DOCK_H - 40;
+/** Tone.Cyan of ITACHI's `Motion.cs`: the cockpit's accent, and the hue its orb takes. */
+export const COCKPIT_BLUE = 0x2494ff;
+/** Deep focus: the gold of `--ck-gold`. */
+export const COCKPIT_GOLD = 0xffa326;
+/** A reply this long or longer is read in the Answer panel; a shorter one is a caption (ITACHI's `Acts.cs`). */
+export const ANSWER_FROM = 110;
+export const ANSWER_W = 480;
+const REST = { x: CENTRE.x, y: CENTRE.y, r: DIAL_R };
+/** Controls: a button per panel and Close all, four across; three for the look. */
+const CONTROLS_H = controlsHeight([
+  { cols: 4, buttons: { length: PANEL_IDS.length + 1 } },
+  { cols: 3, buttons: { length: 3 } },
+]);
+
+export type Front = { x: number; y: number; r: number };
+
+/** The Answer panel's height for its text: about 52 letters a line, at most what stands above the type bar. */
+export function answerHeight(text: string): number {
+  const lines = text.split('\n').reduce((n, part) => n + Math.max(1, Math.ceil(part.length / 52)), 0);
+  return Math.min(544, 48 + Math.min(24, lines) * 24 + 8 + 24);
+}
 
 /** The camera distance at which the orb's shell is `part` of half the box's height. */
 export function distanceFor(part: number): number {
@@ -67,15 +90,16 @@ export function distanceFor(part: number): number {
 }
 
 /** The stage's scale and offset in a box, and the orb's frame that makes its shell the eye's size at the eye's place. */
-export function fitStage(w: number, h: number): { scale: number; x: number; y: number; frame: { lift: number; distance: number } } {
+export function fitStage(w: number, h: number, front: Front = REST): { scale: number; x: number; y: number; frame: { lift: number; distance: number; shift: number } } {
   const scale = Math.max(0.01, Math.min(w / STAGE.w, h / STAGE.h));
   const x = (w - STAGE.w * scale) / 2;
   const y = (h - STAGE.h * scale) / 2;
-  const shellPx = DIAL_R * scale;
+  const shellPx = ORB_PART * front.r * scale;
   // orbFraming moves the camera back in a short box; undo that, the cockpit sets the size itself.
   const back = h < 720 ? 1.3 : h < 860 ? 1.16 : 1;
-  const liftPx = h / 2 - (y + CENTRE.y * scale);
-  return { scale, x, y, frame: { lift: Math.round(liftPx) / Math.max(1, h), distance: Math.round((distanceFor(shellPx / (Math.max(1, h) / 2)) / back) * 100) / 100 } };
+  const liftPx = h / 2 - (y + front.y * scale);
+  const shiftPx = x + front.x * scale - w / 2;
+  return { scale, x, y, frame: { lift: Math.round(liftPx) / Math.max(1, h), distance: Math.round((distanceFor(shellPx / (Math.max(1, h) / 2)) / back) * 100) / 100, shift: Math.round(shiftPx) / Math.max(1, w) } };
 }
 
 const MIC_CHIP: Record<Subsystems['mic'], CockpitKey> = { off: 'chipMicOff', open: 'chipMicOpen', hearing: 'chipHearing' };
@@ -121,9 +145,11 @@ interface Props {
   drawerOpen: boolean;
   assemble?: number;
   covered?: boolean;
+  /** For the sample page only: start in deep focus or with Controls open. */
+  preview?: { deep?: boolean; controls?: boolean; answer?: boolean };
 }
 
-export function Cockpit({ jarvis, ipc, core, sub, wakeHeard, metrics, metricsError = '', memories, hub, hubOpen, onHubClose, onCommand, onDetails, drawerOpen, assemble = 1, covered = false }: Props) {
+export function Cockpit({ jarvis, ipc, core, sub, wakeHeard, metrics, metricsError = '', memories, hub, hubOpen, onHubClose, onCommand, onDetails, drawerOpen, assemble = 1, covered = false, preview }: Props) {
   const { state } = jarvis;
   const client = useMemo(() => ipc ?? sharedIpc(), [ipc]);
   const section = useRef<HTMLElement>(null);
@@ -132,7 +158,10 @@ export function Cockpit({ jarvis, ipc, core, sub, wakeHeard, metrics, metricsErr
   const orb = useRef<Orb | null>(null);
   const [box, setBox] = useState({ w: window.innerWidth, h: window.innerHeight });
   const [now, setNow] = useState(() => new Date());
-  const [centre, setCentre] = useState(CENTRE);
+  const [front, setFront] = useState<Front>(REST);
+  const [deep, setDeep] = useState(Boolean(preview?.deep));
+  const [dim, setDim] = useState(false);
+  const [controls, setControls] = useState(Boolean(preview?.controls));
   const [open, setOpen] = useState<PanelId[]>(() => readOpenPanels(pageStorage()));
   const [typing, setTyping] = useState(false);
 
@@ -144,7 +173,6 @@ export function Cockpit({ jarvis, ipc, core, sub, wakeHeard, metrics, metricsErr
   const toolsLive = Math.max(sub.tools.length, jobs.length);
   const classic = useLane() === 'classic';
   const voiceOn = state.voice === 'on';
-  const lineOpen = state.connection === 'online' || state.connection === 'connecting' || state.connection === 'starting';
   const busy = state.turn !== 'idle' || state.botSpeaking;
   const { you, say } = turnWords(state);
   const activity = activityLine(state, core, sub, wakeHeard);
@@ -152,10 +180,25 @@ export function Cockpit({ jarvis, ipc, core, sub, wakeHeard, metrics, metricsErr
   const urgent = core === 'error' || core === 'approval' || Boolean(lastError(state));
   const quiet = (core === 'offline' || core === 'idle') && !wakeHeard && state.background.count === 0;
   const laneNote = urgent ? '' : jobs.length ? deskNote : classic && quiet ? deskNote || lx('lane.stageNote') : '';
-  const second = stepLine(say, laneNote, activity, core, urgent);
-  // ITACHI has no bar at rest: it opens for typing. Here it also stands whenever one of its controls is needed
-  // (Stop, hang up, hold-to-talk), so nothing the classic home can do is out of reach.
-  const barOpen = typing || busy || voiceOn || state.voice === 'starting' || lineOpen || jobs.length > 0;
+  // A long reply is read in the Answer panel; one that was closed, or that was there when the cockpit opened, is not shown again.
+  const whole = turnWordsWhole(state).say;
+  const longSay = whole.length >= ANSWER_FROM ? whole : '';
+  const [gone, setGone] = useState(preview?.answer ? '' : longSay);
+  const answerOn = Boolean(longSay) && gone !== longSay && !controls;
+  // As in ITACHI, the words of a turn stay a short while after it and then leave: nothing stands under the dial at rest.
+  const [fresh, setFresh] = useState(false);
+  useEffect(() => {
+    if (busy) {
+      setFresh(true);
+      return;
+    }
+    const timer = setTimeout(() => setFresh(false), Math.max(5, say.length / 14) * 1000);
+    return () => clearTimeout(timer);
+  }, [busy, say]);
+  const second = stepLine(answerOn || !fresh ? '' : say, laneNote, activity, core, urgent);
+  // ITACHI has no bar at rest: it opens for typing. Here it also stands while a turn or a desk job runs,
+  // so Stop is always in reach.
+  const barOpen = typing || busy || jobs.length > 0;
 
   // The box the cockpit has (the drawer takes part of the window when open).
   useEffect(() => {
@@ -180,22 +223,46 @@ export function Cockpit({ jarvis, ipc, core, sub, wakeHeard, metrics, metricsErr
     return () => clearInterval(clock);
   }, [covered]);
 
-  const fit = useMemo(() => fitStage(box.w, box.h), [box.w, box.h]);
-  const folded = fit.scale < FOLD_BELOW;
-
-  // The dial follows where the orb really is.
+  // One thing is read at a time, and the centre moves aside for it (ITACHI's `Reading` and `HudFront`).
+  const readH = controls ? CONTROLS_H : answerOn ? answerHeight(longSay) : 0;
+  const readW = controls ? CONTROLS_W : ANSWER_W;
+  const reading = useMemo(() => (readH ? { ...readingPlace(readW, readH, STAGE.w, STAGE.h), width: readW, height: readH } : null), [readW, readH]);
+  const target = useMemo(() => hudFront(reading, deep, STAGE.w, STAGE.h), [reading, deep]);
   useEffect(() => {
-    if (covered) return;
-    const read = () => {
-      const info = orb.current?.screenInfo();
-      if (!info || !info.r) return;
-      const x = (info.x - fit.x) / fit.scale;
-      const y = (info.y - fit.y) / fit.scale;
-      setCentre((c) => (Math.abs(c.x - x) < 0.5 && Math.abs(c.y - y) < 0.5 ? c : { x, y }));
+    if (!motionOn() || typeof requestAnimationFrame !== 'function') {
+      setFront(target);
+      return;
+    }
+    let raf = 0;
+    let from: Front | null = null;
+    const began = performance.now();
+    const step = (now: number) => {
+      const k = Math.min(1, (now - began) / 520);
+      const e = 1 - (1 - k) ** 3;
+      setFront((was) => {
+        from ??= was;
+        return { x: from.x + (target.x - from.x) * e, y: from.y + (target.y - from.y) * e, r: from.r + (target.r - from.r) * e };
+      });
+      if (k < 1) raf = requestAnimationFrame(step);
     };
-    const timer = setInterval(read, 400);
-    return () => clearInterval(timer);
-  }, [fit.scale, fit.x, fit.y, covered]);
+    raf = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(raf);
+  }, [target]);
+
+  const fit = useMemo(() => fitStage(box.w, box.h, front), [box.w, box.h, front]);
+  const folded = fit.scale < FOLD_BELOW;
+  const centre = front;
+  const dialS = dialScale(front.r);
+
+  // A new long reply closes Controls; it leaves by itself once it has been up long enough after the turn.
+  useEffect(() => {
+    if (longSay) setControls(false);
+  }, [longSay]);
+  useEffect(() => {
+    if (!answerOn || busy) return;
+    const timer = setTimeout(() => setGone(longSay), answerStay(longSay) * 1000);
+    return () => clearTimeout(timer);
+  }, [answerOn, busy, longSay]);
 
   // Parallax (plan row U20): each layer moves its own small amount against the pointer (ITACHI's `Lean`).
   useEffect(() => {
@@ -235,8 +302,10 @@ export function Cockpit({ jarvis, ipc, core, sub, wakeHeard, metrics, metricsErr
     });
   }, []);
 
+  const today = useToday(client, open.includes('today') && !covered);
+  const todayH = todayLayout(today.rows ?? []).height;
   const count = accounts.list?.length ?? 0;
-  const heights = useMemo(() => ({ ...PANEL_HEIGHT, accounts: accountsHeight(count) }), [count]);
+  const heights = useMemo(() => ({ ...PANEL_HEIGHT, accounts: accountsHeight(count), today: todayH }), [count, todayH]);
   const { placed } = useMemo(() => layoutPanels(open, folded, ROOM, heights), [open, folded, heights]);
   const slot = (id: PanelId | 'steps', side: 'left' | 'right', y: number, height: number, onClose?: () => void) => {
     const width = id === 'steps' ? PANEL_WIDTH.storage : PANEL_WIDTH[id];
@@ -272,6 +341,49 @@ export function Cockpit({ jarvis, ipc, core, sub, wakeHeard, metrics, metricsErr
     }
   };
 
+  const openControls = (on: boolean) => {
+    // One thing is read at a time: Controls takes the Answer's place.
+    if (on) setGone(longSay);
+    setControls(on);
+  };
+  const showAll = (ids: readonly PanelId[]) =>
+    setOpen(() => {
+      saveOpenPanels(pageStorage(), ids);
+      return [...ids];
+    });
+  const groups: ControlGroup[] = [
+    {
+      label: ck('controlsShow'),
+      cols: 4,
+      buttons: [...PANEL_IDS.map((id) => ({ id, label: ck(SHORT[id]), on: open.includes(id), onPress: () => toggle(id) })), { id: 'none', label: ck('closeAll'), onPress: () => showAll([]) }],
+    },
+    {
+      label: ck('controlsLook'),
+      cols: 3,
+      buttons: [
+        { id: 'deep', label: ck('shortDeep'), on: deep, onPress: () => setDeep((was) => !was) },
+        { id: 'dim', label: ck('darkVisor'), on: dim, onPress: () => setDim((was) => !was) },
+        { id: 'classic', label: ck('classicHome'), onPress: () => void saveHomeStyle('classic') },
+      ],
+    },
+  ];
+
+  // ITACHI's two keys: Ctrl+Alt+V talks, Ctrl+Alt+Space types. Only while the cockpit is in view.
+  const keys = useRef({ talk: () => {}, type: () => {} });
+  keys.current = { talk: () => (classic || state.voice === 'starting' ? undefined : voiceOn ? jarvis.stopVoice() : jarvis.startVoice()), type: () => setTyping(true) };
+  useEffect(() => {
+    if (covered || hubOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (!e.ctrlKey || !e.altKey || e.repeat) return;
+      if (e.code === 'KeyV') keys.current.talk();
+      else if (e.code === 'Space') keys.current.type();
+      else return;
+      e.preventDefault();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [covered, hubOpen]);
+
   // Talk does what the bar's microphone does; Type opens the bar; Close leaves the cockpit.
   const actions: DockAction[] = [
     {
@@ -282,6 +394,8 @@ export function Cockpit({ jarvis, ipc, core, sub, wakeHeard, metrics, metricsErr
       onPress: () => (voiceOn ? jarvis.stopVoice() : jarvis.startVoice()),
     },
     { id: 'type', label: ck('dockType'), on: typing, onPress: () => setTyping((was) => !was) },
+    { id: 'deep', label: ck('dockDeep'), on: deep, onPress: () => setDeep((was) => !was) },
+    { id: 'controls', label: ck('dockControls'), on: controls, onPress: () => openControls(!controls) },
     { id: 'close', label: ck('dockClose'), on: false, onPress: () => void saveHomeStyle('classic') },
   ];
   const engine = engineChip(state.connection);
@@ -289,9 +403,16 @@ export function Cockpit({ jarvis, ipc, core, sub, wakeHeard, metrics, metricsErr
   const date = dateFormat({ weekday: 'long', day: 'numeric', month: 'long' }).format(now);
   const stateWord = t(`core.${shown}` as MessageKey);
   const lang = language();
-  const dockW = dockWidth(PANEL_IDS.length + actions.length);
+  const dockW = dockWidth(DOCK_PANELS.length + actions.length);
   // In the window's own pixels: under the dial, down to the dock.
-  const under = { top: Math.round(fit.y + UNDER_DIAL * fit.scale), bottom: Math.round(box.h - (fit.y + DOCK_TOP * fit.scale) + 6), left: Math.round(fit.x + centre.x * fit.scale) };
+  // Beside something being read they stand in the middle, under whichever ends lower.
+  const underY = Math.max(front.y + dialS * 262 + 26, reading ? reading.y + reading.height + 26 : 0);
+  const under = { top: Math.round(fit.y + underY * fit.scale), bottom: Math.round(box.h - (fit.y + DOCK_TOP * fit.scale) + 6), left: Math.round(fit.x + (reading ? STAGE.w / 2 : front.x) * fit.scale) };
+  const readSlot = () => {
+    const r = reading!;
+    const turn = panelTurn(r.x, r.y, r.width, r.height, STAGE.w, STAGE.h);
+    return { place: { x: r.x, y: r.y, width: r.width, height: r.height }, side: 'right' as const, yaw: (Math.abs(turn.yaw) * 180) / Math.PI, pitch: turn.pitch, origin: centre };
+  };
 
   const panel = (p: Placed) => {
     const s = slot(p.id, p.side, p.y, p.height, () => toggle(p.id));
@@ -302,6 +423,8 @@ export function Cockpit({ jarvis, ipc, core, sub, wakeHeard, metrics, metricsErr
         return <CoresPanel key={p.id} ipc={client} {...s} />;
       case 'storage':
         return <StoragePanel key={p.id} ipc={client} {...s} />;
+      case 'today':
+        return <TodayPanel key={p.id} data={today} {...s} />;
       case 'accounts':
         return <AccountsPanel key={p.id} ipc={client} accounts={accounts} {...s} />;
       default:
@@ -310,8 +433,8 @@ export function Cockpit({ jarvis, ipc, core, sub, wakeHeard, metrics, metricsErr
   };
 
   return (
-    <section ref={section} className="nx-home ck-home" aria-label={assistantName()} data-core={shown} data-hub={hubOpen ? 'true' : undefined} data-drawer={drawerOpen ? 'true' : undefined} data-folded={folded ? 'true' : undefined} style={{ '--ck-scale': fit.scale } as CSSProperties}>
-      <OrbLayer state={shown} levels={jarvis.levels} agents={toolsLive} memories={memories ?? 0} label={stateWord} frame={fit.frame} onOrb={(o) => (orb.current = o)} assemble={assemble} covered={covered} pictures={pictures} />
+    <section ref={section} className="nx-home ck-home" aria-label={assistantName()} data-core={shown} data-hub={hubOpen ? 'true' : undefined} data-drawer={drawerOpen ? 'true' : undefined} data-dim={dim ? 'true' : undefined} data-folded={folded ? 'true' : undefined} style={{ '--ck-scale': fit.scale, '--nx-deep': deep ? 1 : 0 } as CSSProperties}>
+      <OrbLayer state={shown} levels={jarvis.levels} agents={toolsLive} memories={memories ?? 0} label={stateWord} frame={fit.frame} tint={deep ? COCKPIT_GOLD : COCKPIT_BLUE} onOrb={(o) => (orb.current = o)} assemble={assemble} covered={covered} pictures={pictures} />
       <div className="ck-visor" />
       {/* The state for a screen reader, whichever panels are open. */}
       <p className="nx-visually-hidden" aria-live="polite">
@@ -325,7 +448,7 @@ export function Cockpit({ jarvis, ipc, core, sub, wakeHeard, metrics, metricsErr
       <div ref={stage} className="ck-stage" style={{ width: STAGE.w, height: STAGE.h, transform: `translate(${fit.x}px, ${fit.y}px) scale(${fit.scale})` }}>
         <svg width={STAGE.w} height={STAGE.h} viewBox={`0 0 ${STAGE.w} ${STAGE.h}`} aria-hidden="true">
           <HudFrame w={STAGE.w} b={STAGE.h} />
-          {!hubOpen && <HudDial cx={centre.x} cy={centre.y} s={DIAL_S} now={now} />}
+          {!hubOpen && <HudDial cx={centre.x} cy={centre.y} s={dialS} now={now} />}
         </svg>
         <div className="ck-crown ck-par ck-par-clock" lang={lang}>
           <div className="ck-crown-name">{assistantName()}</div>
@@ -350,6 +473,8 @@ export function Cockpit({ jarvis, ipc, core, sub, wakeHeard, metrics, metricsErr
         {!hubOpen && !covered && (
           <div className="ck-depth ck-par ck-par-panels">
             {placed.map(panel)}
+            {reading && controls && <ControlsPanel groups={groups} onClose={() => setControls(false)} {...readSlot()} />}
+            {reading && !controls && answerOn && <AnswerPanel title={ck('answerTitle')} body={longSay} onClose={() => setGone(longSay)} {...readSlot()} />}
             {showSteps && <StepsPanel status="working" steps={steps.map((text) => ({ text, state: 'now' as const }))} {...slot('steps', 'right', stepsY, stepsHeight)} />}
           </div>
         )}
@@ -372,7 +497,7 @@ export function Cockpit({ jarvis, ipc, core, sub, wakeHeard, metrics, metricsErr
         )}
         {/* With the bar open there is room for one strip: the reply or the step. */}
         <div className="ck-captions" data-short={barOpen ? 'true' : undefined}>
-        {you && !barOpen && (
+        {you && fresh && !barOpen && (
           <p className="ck-caption ck-caption-you" title={you}>
             {you}
           </p>

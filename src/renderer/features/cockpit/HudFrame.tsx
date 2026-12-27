@@ -23,8 +23,9 @@ const d = (pts: P[]): string => pts.map(([x, y], i) => `${i ? 'L' : 'M'}${x},${y
 function Lamp({ x0, y0, x1, y1, th }: { x0: number; y0: number; x1: number; y1: number; th: number }) {
   return (
     <g className="ck-lamp">
+      <line x1={x0} y1={y0} x2={x1} y2={y1} strokeWidth={th * 2.2 + 4} className="ck-lamp-halo" />
       <line x1={x0} y1={y0} x2={x1} y2={y1} strokeWidth={th + 2.4} className="ck-lamp-glow" />
-      <line x1={x0} y1={y0} x2={x1} y2={y1} strokeWidth={Math.max(1, th * 0.45)} className="ck-lamp-core" />
+      <line x1={x0} y1={y0} x2={x1} y2={y1} strokeWidth={Math.max(1.4, th * 0.55)} className="ck-lamp-core" />
     </g>
   );
 }
@@ -54,12 +55,12 @@ function Half({ w, b, mirror }: { w: number; b: number; mirror: boolean }) {
         <Line x0={454} y0={b - 22} x1={470} y1={b - 22} width={2.4} tone="ink" glow />
         <Lamp x0={110} y0={16} x1={270} y1={16} th={2.6} />
         <Line x0={284} y0={16} x1={322} y1={16} width={2.4} tone="ink" glow />
-        <Line x0={7} y0={110} x1={7} y1={170} width={2.4} tone="ink" glow />
-        <Line x0={6} y0={460} x1={6} y1={580} width={2.6} tone="ink" glow />
+        <Lamp x0={7} y0={110} x1={7} y1={170} th={2.4} />
+        <Lamp x0={6} y0={460} x1={6} y1={580} th={2.6} />
         {inset.slice(0, -1).map((a, i) => {
           const turn = i === 2 || i === 6;
           const next = inset[i + 1];
-          return <Line key={i} x0={a[0]} y0={a[1]} x1={next[0]} y1={next[1]} width={turn ? 2 : 1.1} tone={turn ? 'ink' : undefined} opacity={turn ? 0.95 : 0.55} glow={turn} />;
+          return <Line key={i} x0={a[0]} y0={a[1]} x1={next[0]} y1={next[1]} width={turn ? 3 : 1.2} tone="ink" opacity={turn ? 1 : 0.6} glow={turn} />;
         })}
       </g>
       {/* Fine work in the open space: scales beside the columns and a level line through the dial. */}
@@ -119,24 +120,33 @@ export function HudDial({ cx, cy, s, now }: { cx: number; cy: number; s: number;
   return (
     <g className="ck-dial" aria-hidden="true">
       <circle className="ck-dial-disc" cx={cx} cy={cy} r={262 * s} />
-      <Arc cx={cx} cy={cy} r={238 * s} start={0} sweep={1} width={1.2} opacity={0.75} />
-      <Ticks cx={cx} cy={cy} r={226.5 * s} length={9 * s} count={144} opacity={0.55} />
-      <Ticks cx={cx} cy={cy} r={225.5 * s} length={11 * s} count={12} tone="ink" opacity={0.95} width={1.6} />
-      <Arc cx={cx} cy={cy} r={206 * s} start={0} sweep={1} width={1.1} opacity={0.45} />
+      <Arc cx={cx} cy={cy} r={238 * s} start={0} sweep={1} width={1.4} tone="ink" opacity={0.85} />
+      <Ticks cx={cx} cy={cy} r={226.5 * s} length={9 * s} count={144} width={1.3} tone="ink" opacity={0.8} />
+      <Ticks cx={cx} cy={cy} r={225.5 * s} length={11 * s} count={12} tone="ice" opacity={1} width={2} />
+      <Arc cx={cx} cy={cy} r={206 * s} start={0} sweep={1} width={1.6} tone="ink" opacity={0.8} />
       <Arc cx={cx} cy={cy} r={206 * s} start={0} sweep={Math.max(0.002, min)} width={3.2} tone="ink" opacity={0.85} glow />
-      <Ticks cx={cx} cy={cy} r={195.5 * s} length={5 * s} count={60} opacity={0.5} />
+      <Ticks cx={cx} cy={cy} r={195.5 * s} length={5 * s} count={60} tone="ink" opacity={0.7} />
       {hand(hr, 222, 246, 4, 'h')}
       {hand(min, 196, 212, 3, 'm')}
       <g className="ck-dial-turn" style={origin}>
         {[0, 1, 2].map((i) => (
-          <Arc key={i} cx={cx} cy={cy} r={176 * s} start={i / 3 + 0.03} sweep={0.17} width={2.4} opacity={0.9} glow />
+          <Arc key={i} cx={cx} cy={cy} r={176 * s} start={i / 3 + 0.03} sweep={0.17} width={3} tone="ink" opacity={1} glow />
         ))}
       </g>
       <g className="ck-dial-turn ck-dial-turn-back" style={origin}>
-        <Arc cx={cx} cy={cy} r={162 * s} start={0} sweep={1} width={1} opacity={0.35} />
+        <Arc cx={cx} cy={cy} r={162 * s} start={0} sweep={1} width={1.2} tone="ink" opacity={0.6} />
         <Arc cx={cx} cy={cy} r={162 * s} start={0.05} sweep={0.12} width={4} tone="ink" opacity={0.85} glow />
         <Arc cx={cx} cy={cy} r={162 * s} start={0.55} sweep={0.12} width={4} tone="ink" opacity={0.85} glow />
       </g>
+      {/* The eye's own rings, round the orb that stands where the iris does. */}
+      <Arc cx={cx} cy={cy} r={120 * s} start={0} sweep={1} width={1.2} tone="ink" opacity={0.55} />
+      <g className="ck-dial-turn ck-dial-turn-eye" style={origin}>
+        <Arc cx={cx} cy={cy} r={106 * s} start={0.08} sweep={0.2} width={3.4} tone="ink" opacity={1} glow />
+        <Arc cx={cx} cy={cy} r={106 * s} start={0.42} sweep={0.14} width={3.4} tone="ink" opacity={1} glow />
+        <Arc cx={cx} cy={cy} r={106 * s} start={0.7} sweep={0.2} width={3.4} tone="ink" opacity={1} glow />
+      </g>
+      <Ticks cx={cx} cy={cy} r={88 * s} length={6 * s} count={72} width={1.3} tone="ice" opacity={0.85} />
+      <Arc cx={cx} cy={cy} r={80 * s} start={0} sweep={1} width={1} tone="ink" opacity={0.5} />
       {[0, 0.25, 0.5, 0.75].map((a) => {
         const [x0, y0] = at(a, 246);
         const [x1, y1] = at(a, 286);
