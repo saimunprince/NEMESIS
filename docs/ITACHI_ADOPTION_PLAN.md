@@ -836,7 +836,8 @@ D2 is settled by the owner: the Jarvis orb is the centre. D13, D16 and D20 were 
 
 | Wave | State |
 |---|---|
-| 0 | On main: R1, R2, R3 (partly), R4, R5, R6, R7, R10, R13, R14. Still in work: R8, R9, R11, R12, R15. Nothing was checked in a running app or on a real phone. |
+| 0 | On main: R1 to R15, with R3 partly (archive hashes are not recorded yet). Nothing was checked in a running app, on a real phone, or on a real Linux or macOS machine. Found on the way and still open: since the clean-room rewrite the engine offers the brain only the basic screen tools; the window tools, screen text, find, click by text, draw and walkthrough are not registered. |
+| 2 | Started. On main: the data for the System, Cores and Storage panels (`system:readings`, `system:drives`, `services/systemReadings.ts`). The panels themselves are not built. |
 | 1 | On main: tones, Oxanium and Anek, glass, panel base, drawing kit, dial, motion kit, Bangla label rules, and a sample page for development builds (`?mode=cockpit-sample`). The owner saw the sample picture. Not yet used by any real screen. |
 
 Settled by the owner on 27 December:
