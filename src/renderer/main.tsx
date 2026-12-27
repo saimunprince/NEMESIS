@@ -1,3 +1,4 @@
+import { Suspense, lazy } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './app/App';
 import { ErrorBoundary } from './components/ErrorBoundary';
@@ -8,6 +9,8 @@ import './styles/app.css';
 // Colour themes: after app.css, whose variables they swap.
 import './styles/themes.css';
 import './styles/polish-consistency.css';
+// The cockpit look: tones, type, glass and the panel base.
+import './styles/cockpit.css';
 import { withName } from './i18n/name';
 import { applySystemToDocument } from './i18n/system';
 import { applyMotion } from './services/motion';
@@ -36,12 +39,15 @@ initTheme();
 enableFaceMesh();
 
 // The main window, or one of the extra windows main.js opens on this same page.
-const route = readRoute(window.location);
+const route = readRoute(window.location, import.meta.env.DEV);
+// Development only: left out of a production build altogether.
+const CockpitSample = import.meta.env.DEV ? lazy(() => import('./features/cockpit/CockpitSample')) : null;
 document.body.dataset.window = route.kind;
 
 const root = document.getElementById('root');
 if (root) {
   const view =
+    route.kind === 'cockpit-sample' && CockpitSample ? <Suspense fallback={null}><CockpitSample /></Suspense> :
     route.kind === 'area' ? <AreaSelectPage ipc={ipc()} /> : route.kind === 'ask' ? <AskBubblePage ipc={ipc()} /> :
     route.kind === 'card' ? <CardWindow ipc={ipc()} id={route.id} /> : route.kind === 'gesture' ? <GestureHud ipc={ipc()} /> : route.kind === 'wallpaper' ? <WallpaperPage ipc={ipc()} /> : route.kind === 'presence' ? <PresenceOverlay ipc={ipc()} /> :route.kind === 'info' ? <InfoPanelWindow ipc={ipc()} panelId={route.panelId} /> : (
       // Plan I9: the last line of defence for the main window; each page has its own boundary in App.tsx.

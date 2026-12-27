@@ -1,0 +1,659 @@
+/* Parts adapted from ITACHI (https://github.com/techgptoffical/ITACHI, commit 63225c2), MIT License, Copyright (c) 2026 the ITACHI project. */
+/* The cockpit look (docs/ITACHI_ADOPTION_PLAN.md, wave 1: rows U1 to U5, U7, U8, U55).
+   Tones, type, depth, glass and the panel base. The pattern follows ITACHI (MIT); written fresh.
+   Every colour here is a role; nothing below this block names a colour of its own. */
+
+@font-face {
+  font-family: Oxanium;
+  src: url('../assets/fonts/Oxanium.ttf') format('truetype');
+  font-weight: 200 800;
+  font-display: block;
+}
+
+@font-face {
+  font-family: Anek;
+  src: url('../assets/fonts/Anek.ttf') format('truetype');
+  font-weight: 100 800;
+  font-display: block;
+}
+
+:root {
+  /* U2: one value turns the whole cockpit from its accent to gold (deep focus). 0 to 1. */
+  --nx-deep: 0;
+  --ck-gold: #ffa326;
+  /* U1: the roles. The accent stays the Jarvis accent (it follows the character and the theme). */
+  --ck-accent: color-mix(in srgb, var(--nx-accent), var(--ck-gold) calc(var(--nx-deep) * 100%));
+  /* Ink: the accent lightened until small words in it stay readable. */
+  --ck-ink: color-mix(in srgb, var(--ck-accent) 56%, #ffffff);
+  --ck-ice: #f5fbff;
+  --ck-mist: color-mix(in srgb, rgba(204, 235, 255, 0.88), rgba(255, 236, 204, 0.88) calc(var(--nx-deep) * 100%));
+  --ck-faint: color-mix(in srgb, rgba(173, 219, 255, 0.8), rgba(255, 224, 173, 0.8) calc(var(--nx-deep) * 100%));
+  /* The light of a glass edge: between the accent and ice. */
+  --ck-edge: color-mix(in srgb, var(--ck-accent) 55%, var(--ck-ice));
+  --ck-ground: #030d20;
+  /* Meaning rules: green only for a checked result, amber only for what needs attention. */
+  --ck-good: #75f5cc;
+  --ck-amber: #ffc75c;
+  --ck-bad: #ff4d67;
+  /* Glass body: lit from above. */
+  --ck-glass-top: color-mix(in srgb, color-mix(in srgb, var(--ck-accent) 20%, #01060d) 80%, transparent);
+  --ck-glass-bottom: color-mix(in srgb, color-mix(in srgb, var(--ck-accent) 9%, #01050b) 74%, transparent);
+  /* U3: type. Oxanium for display, titles, labels and numbers; Anek for body. */
+  --ck-display: Oxanium, Bahnschrift, "Segoe UI Variable Display", "Segoe UI", sans-serif;
+  --ck-body: Anek, "Anek Latin", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  /* Bangla has no capitals and no tracking: it gets its own stack and its own label rules below. */
+  --ck-bangla: "Anek Bangla", "Noto Sans Bengali", "Nirmala UI", Vrinda, sans-serif;
+  /* U4: the camera's distance. */
+  --ck-perspective: 1900px;
+}
+
+/* ---- U4: depth space ----------------------------------------------------------------------- */
+
+.ck-depth {
+  position: absolute;
+  inset: 0;
+  perspective: var(--ck-perspective);
+  perspective-origin: 50% 50%;
+  transform-style: preserve-3d;
+}
+
+.ck-depth-item {
+  transform-style: preserve-3d;
+  will-change: transform;
+}
+
+/* ---- U5: glass ----------------------------------------------------------------------------- */
+
+.ck-glass {
+  position: relative;
+  isolation: isolate;
+}
+
+.ck-glass-sheet {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.ck-glass-sheet svg {
+  position: absolute;
+  inset: 0;
+  overflow: visible;
+}
+
+.ck-glass-top {
+  stop-color: var(--ck-glass-top);
+}
+
+.ck-glass-bottom {
+  stop-color: var(--ck-glass-bottom);
+}
+
+.ck-glass-light {
+  stop-color: var(--ck-accent);
+}
+
+/* Light gathers in the edge of the sheet: a soft glow inside, never a drawn box. */
+.ck-glass-glow {
+  fill: none;
+  stroke: var(--ck-accent);
+  stroke-width: 26;
+  opacity: 0.2;
+}
+
+.ck-glass-glow[data-near='true'] {
+  stroke-width: 9;
+  opacity: 0.3;
+}
+
+.ck-glass-dot {
+  fill: var(--ck-edge);
+  opacity: 0.16;
+}
+
+.ck-glass-edge {
+  fill: none;
+  stroke: var(--ck-edge);
+  stroke-width: 1;
+  opacity: 0.4;
+}
+
+.ck-glass-hot {
+  fill: none;
+  stroke: var(--ck-ice);
+  stroke-width: 1.3;
+  stroke-linecap: square;
+  opacity: 0.92;
+  filter: drop-shadow(0 0 3px var(--ck-accent)) drop-shadow(0 0 8px var(--ck-accent));
+}
+
+/* Thicker glass under the pointer (U27). */
+.ck-glass[data-focus='true'] .ck-glass-edge {
+  opacity: 0.62;
+}
+
+/* ---- Panel base (U22 to U27, U30) ---------------------------------------------------------- */
+
+.ck-panel {
+  position: absolute;
+  transform-style: preserve-3d;
+  will-change: transform, opacity;
+  color: var(--ck-ice);
+  font-family: var(--ck-body);
+}
+
+.ck-panel-body {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  transform-style: preserve-3d;
+}
+
+/* The glass grows out of its rail. */
+.ck-panel .ck-glass-sheet {
+  clip-path: inset(-40px calc((1 - var(--ck-reveal, 1)) * 100% - 40px * var(--ck-reveal, 1)) -40px -40px);
+}
+
+.ck-panel[data-side='right'] .ck-glass-sheet {
+  clip-path: inset(-40px -40px -40px calc((1 - var(--ck-reveal, 1)) * 100% - 40px * var(--ck-reveal, 1)));
+}
+
+/* The hot leading edge of the growing sheet. */
+.ck-panel-front {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(var(--ck-reveal, 1) * 100%);
+  width: 34px;
+  margin-left: -34px;
+  pointer-events: none;
+  opacity: var(--ck-front, 0);
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--ck-accent) 45%, transparent) 88%, var(--ck-ice));
+}
+
+.ck-panel[data-side='right'] .ck-panel-front {
+  left: auto;
+  right: calc(var(--ck-reveal, 1) * 100%);
+  margin-left: 0;
+  margin-right: -34px;
+  transform: scaleX(-1);
+}
+
+/* U23: the rail: a thin light on the outer side, and a short heavy bar beside it. */
+.ck-rail,
+.ck-rail-bar {
+  position: absolute;
+  top: 50%;
+  pointer-events: none;
+  translate: 0 -50%;
+}
+
+.ck-rail {
+  left: -7px;
+  width: 1.4px;
+  height: calc(62% * var(--ck-rail, 1));
+  background: var(--ck-accent);
+  opacity: calc(0.55 + 0.4 * var(--ck-rail-hot, 0));
+  box-shadow: 0 0 calc(4px + 14px * var(--ck-rail-hot, 0)) var(--ck-accent);
+}
+
+.ck-rail-bar {
+  left: calc(-12px - 40px * (1 - var(--ck-bar, 1)));
+  width: 3.4px;
+  height: 40px;
+  background: color-mix(in srgb, var(--ck-ink), var(--ck-ice) calc(var(--ck-rail-hot, 0) * 100%));
+  opacity: var(--ck-bar, 1);
+  box-shadow: 0 0 calc(5px + 12px * var(--ck-rail-hot, 0)) var(--ck-accent);
+}
+
+.ck-panel[data-side='right'] .ck-rail {
+  left: auto;
+  right: -7px;
+}
+
+.ck-panel[data-side='right'] .ck-rail-bar {
+  left: auto;
+  right: calc(-12px - 40px * (1 - var(--ck-bar, 1)));
+}
+
+.ck-panel-contents {
+  position: relative;
+  height: 100%;
+  opacity: var(--ck-contents, 1);
+  transform-style: preserve-3d;
+}
+
+/* U25: header: title, a line drawn left to right with a bright start, a note or the Demo tag. */
+.ck-head {
+  position: relative;
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  height: 41px;
+  padding: 13px 60px 0 24px;
+  transform: translateZ(14px);
+}
+
+.ck-panel[data-side='right'] .ck-head {
+  padding: 13px 22px 0 50px;
+}
+
+.ck-title {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  font: 600 15px/1.2 var(--ck-display);
+  letter-spacing: 0.06em;
+  text-overflow: ellipsis;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.ck-note {
+  font: 500 14px/1.2 var(--ck-display);
+  color: var(--ck-faint);
+  white-space: nowrap;
+}
+
+.ck-note[data-demo='true'] {
+  font-size: 13.5px;
+  color: var(--ck-amber);
+}
+
+.ck-head-line {
+  position: absolute;
+  right: 22px;
+  bottom: 0;
+  left: 22px;
+  height: 1px;
+  background: color-mix(in srgb, var(--ck-accent) 30%, transparent);
+  transform-origin: left;
+}
+
+.ck-head-line::before {
+  position: absolute;
+  top: -0.5px;
+  left: 0;
+  width: 46px;
+  height: 2px;
+  background: var(--ck-ink);
+  box-shadow: 0 0 7px var(--ck-accent);
+  content: '';
+}
+
+.ck-panel[data-side='right'] .ck-head-line {
+  left: 18px;
+}
+
+/* The way out: always in the same place, brighter when the pointer is near. */
+.ck-close {
+  position: absolute;
+  top: 8px;
+  right: 26px;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ck-ice);
+  cursor: pointer;
+  opacity: 0.34;
+  transform: translateZ(14px);
+  transition: opacity 0.18s;
+}
+
+.ck-panel[data-side='right'] .ck-close {
+  right: auto;
+  left: 10px;
+}
+
+.ck-panel[data-focus='true'] .ck-close {
+  opacity: 0.79;
+}
+
+.ck-close:hover,
+.ck-close:focus-visible {
+  opacity: 1;
+  filter: drop-shadow(0 0 4px var(--ck-accent));
+}
+
+.ck-close svg {
+  display: block;
+  margin: auto;
+}
+
+/* U26: contents arrive one by one: a wipe from the left, rising slightly. `--ck-delay` orders them. */
+.ck-arrive {
+  animation: ck-arrive 0.55s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+  animation-delay: calc(0.48s + var(--ck-delay, 0s));
+}
+
+@keyframes ck-arrive {
+  from {
+    opacity: 0;
+    clip-path: inset(0 100% 0 0);
+    transform: translate3d(0, 5px, 30px);
+  }
+
+  60% {
+    opacity: 1;
+  }
+
+  to {
+    opacity: 1;
+    clip-path: inset(0 -20px 0 0);
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.ck-head-line.ck-arrive {
+  animation-name: ck-draw;
+}
+
+@keyframes ck-draw {
+  from {
+    transform: scaleX(0);
+  }
+
+  to {
+    transform: scaleX(1);
+  }
+}
+
+.ck-panel[data-still='true'] .ck-arrive {
+  animation: none;
+}
+
+/* U55: less motion: every part has a still path. */
+html[data-motion='reduced'] .ck-arrive {
+  animation: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ck-arrive {
+    animation: none;
+  }
+}
+
+/* ---- U29: glass button --------------------------------------------------------------------- */
+
+.ck-button {
+  position: relative;
+  min-height: 30px;
+  padding: 5px 14px;
+  border: 0;
+  background: none;
+  color: var(--ck-mist);
+  cursor: pointer;
+  font: 500 14px/1.2 var(--ck-display);
+  letter-spacing: 0.04em;
+  transition: translate 0.12s, color 0.12s;
+}
+
+.ck-button:hover,
+.ck-button[aria-pressed='true'] {
+  color: var(--ck-ice);
+}
+
+.ck-button:hover {
+  translate: 0 -1px;
+}
+
+.ck-button:active {
+  translate: 0 1px;
+}
+
+/* ---- U7: primitives ------------------------------------------------------------------------ */
+
+.ck-line,
+.ck-arc,
+.ck-ticks {
+  fill: none;
+  stroke: var(--ck-accent);
+  stroke-linecap: butt;
+}
+
+.ck-glowing {
+  filter: drop-shadow(0 0 3px var(--ck-accent)) drop-shadow(0 0 9px color-mix(in srgb, var(--ck-accent) 60%, transparent));
+}
+
+[data-tone='ink'] {
+  stroke: var(--ck-ink);
+}
+
+[data-tone='ice'] {
+  stroke: var(--ck-ice);
+}
+
+[data-tone='faint'] {
+  stroke: var(--ck-faint);
+}
+
+[data-tone='amber'] {
+  stroke: var(--ck-amber);
+}
+
+[data-tone='good'] {
+  stroke: var(--ck-good);
+}
+
+/* A reading in cells of light (U38). */
+.ck-meter {
+  display: grid;
+  grid-template-columns: repeat(var(--ck-cells, 34), 1fr);
+  gap: 2px;
+  height: 6px;
+}
+
+.ck-meter i {
+  background: color-mix(in srgb, var(--ck-accent) 22%, transparent);
+}
+
+.ck-meter i[data-on='true'] {
+  background: color-mix(in srgb, var(--ck-ink) 55%, var(--ck-ice));
+  box-shadow: 0 0 6px var(--ck-accent);
+}
+
+.ck-meter[data-tone='amber'] i[data-on='true'] {
+  background: color-mix(in srgb, var(--ck-amber) 70%, var(--ck-ice));
+  box-shadow: 0 0 6px var(--ck-amber);
+}
+
+/* ---- Bangla label design ------------------------------------------------------------------- */
+/* Bangla has no capitals and its joined letters break under tracking, so a label is told apart by
+   weight and size instead, and lines stand further apart for the marks above and below. */
+
+.ck-panel:lang(bn),
+.ck-panel :lang(bn),
+.ck-bn {
+  font-family: var(--ck-bangla);
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.ck-panel:lang(bn) .ck-title {
+  font: 600 16.5px/1.35 var(--ck-bangla);
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.ck-panel:lang(bn) .ck-note {
+  font: 500 14px/1.35 var(--ck-bangla);
+}
+
+.ck-panel:lang(bn) .ck-head {
+  padding-top: 9px;
+}
+
+/* ---- U15: the dial round the orb ----------------------------------------------------------- */
+
+.ck-dial-turn {
+  animation: ck-turn 96s linear infinite;
+}
+
+.ck-dial-turn[data-back='true'] {
+  animation-duration: 132s;
+  animation-direction: reverse;
+}
+
+@keyframes ck-turn {
+  to {
+    rotate: 1turn;
+  }
+}
+
+html[data-motion='reduced'] .ck-dial-turn {
+  animation: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ck-dial-turn {
+    animation: none;
+  }
+}
+
+/* ---- The stage: a fixed design size, scaled to the window ---------------------------------- */
+
+.ck-scene {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  background: #000;
+}
+
+/* U18: the visor: clear in the middle, darker and bluer toward the rim. */
+.ck-visor {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(ellipse 62% 66% at 50% 50%, transparent 46%, color-mix(in srgb, var(--ck-ground) 82%, transparent) 100%);
+}
+
+.ck-stage {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 1600px;
+  height: 900px;
+  transform-origin: 0 0;
+}
+
+.ck-stage > svg {
+  position: absolute;
+  inset: 0;
+  overflow: visible;
+  pointer-events: none;
+}
+
+/* U13: crown and clock. */
+.ck-crown {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  width: 300px;
+  translate: -50% 0;
+  text-align: center;
+  color: var(--ck-ice);
+}
+
+.ck-crown-name {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  height: 22px;
+  font: 600 13.5px/1 var(--ck-display);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.ck-crown-name::before,
+.ck-crown-name::after {
+  width: 70px;
+  height: 2px;
+  background: var(--ck-ink);
+  box-shadow: 0 0 8px var(--ck-accent);
+  content: '';
+}
+
+.ck-clock {
+  height: 78px;
+  margin-top: 4px;
+  padding-top: 7px;
+}
+
+.ck-clock-time {
+  font: 500 38px/1.05 var(--ck-display);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+}
+
+.ck-clock-date {
+  margin-top: 2px;
+  font: 400 14.5px/1.2 var(--ck-display);
+  color: var(--ck-ink);
+}
+
+/* The rows of a status panel (U38). */
+.ck-rows {
+  display: grid;
+  gap: 9px;
+  padding: 12px 24px 0;
+  transform: translateZ(22px);
+}
+
+.ck-row-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin-bottom: 4px;
+  font: 500 15px/1.25 var(--ck-display);
+  letter-spacing: 0.03em;
+}
+
+.ck-row-name {
+  color: var(--ck-mist);
+}
+
+.ck-row-value {
+  color: var(--ck-ice);
+  font-variant-numeric: tabular-nums;
+}
+
+.ck-row[data-tone='amber'] .ck-row-value {
+  color: var(--ck-amber);
+}
+
+.ck-row-foot {
+  display: flex;
+  justify-content: space-between;
+  padding-top: 4px;
+  font: 400 14px/1.3 var(--ck-display);
+  color: var(--ck-mist);
+}
+
+.ck-panel:lang(bn) .ck-row-head,
+.ck-panel:lang(bn) .ck-row-foot {
+  font-family: var(--ck-display), var(--ck-bangla);
+  font-size: 15.5px;
+  line-height: 1.4;
+  letter-spacing: 0;
+}
+
+.ck-panel:lang(bn) .ck-rows {
+  gap: 6px;
+  padding-top: 9px;
+}
+
+.ck-sample-tag {
+  position: absolute;
+  bottom: 14px;
+  left: 50%;
+  translate: -50% 0;
+  font: 500 13.5px/1.2 var(--ck-display);
+  letter-spacing: 0.05em;
+  color: var(--ck-amber);
+}

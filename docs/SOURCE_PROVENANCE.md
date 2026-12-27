@@ -1924,3 +1924,45 @@ The full sweep (`tools/provenance/sweep.js`, added on this branch from `producti
 The tool surface snapshot (`src/renderer/services/tools/__snapshots__/surface.test.ts.snap`) was re-approved for the new descriptions; only description text and key order changed. `jarvis-voice/tests/test_echo_guard.py` quotes the lean prompt as fixtures and now quotes the new wording (9.1 % before, 8.4 % after; a test file, not shipped).
 
 Also fixed: `docs/legal/EULA.md` section 3 no longer says speech models are included; the offline speech models are downloaded on request, after the licence is shown and accepted, from their original publishers (site/legal/eula.html and build/eula.txt rebuilt).
+
+## Update, 27 Dec 2026: ITACHI adoption, wave 1 (branch `itachi-wave1`)
+
+Source: ITACHI, https://github.com/techgptoffical/ITACHI, commit `63225c2` (version 0.9.0), MIT License, Copyright (c) 2026 the ITACHI project. Plan: `docs/ITACHI_ADOPTION_PLAN.md`, wave 1. The local copy was read only; nothing from it was run, imported or installed by this work. ITACHI is C# and HLSL; nothing is copied as code. Each file below carries the header line "Parts adapted from ITACHI (...), MIT License, Copyright (c) 2026 the ITACHI project". Never taken: the product's name as a name, its character artwork, the red eye patterns (`marks` and `wheel` in `src/Itachi.Spatial/Fx.hlsl`), its sounds and voice clips.
+
+| Item | Files | What comes from ITACHI |
+|---|---|---|
+| Motion kit | new `src/renderer/services/motionKit.ts` (adapted) | from `src/Itachi.Spatial/Motion.cs`: the curves `Ease`, `Out`, `Seat`, `Knock`, the `Spring` (its step rule, 6 ms sub-steps and stillness test) and the panel cue times of `assets/cues.json` (`lock` 0.28, `glass` 0.56, `end` 1.3); the spring speeds by use are ITACHI's values. `runMotion` and the reduced-motion rule are Jarvis's own |
+| Glass sheet | new `src/renderer/components/cockpit/Glass.tsx`, `src/renderer/styles/cockpit.css` (adapted) | from `ps_glass` in `src/Itachi.Spatial/Fx.hlsl`: the 26 px cut corners (all four above 60 px of height, else the one away from the rail), lit from above, light gathering in the edge, the brighter corners and the two bright runs on the top and bottom edge (at 30 % and 74 % of the width), the 9 px grid of points. Drawn here as SVG; the shader is not used |
+| Panel base | new `src/renderer/components/cockpit/Panel.tsx` (adapted) | from `src/Itachi.Spatial/Panel.cs` `Draw`, `Rail`, `Close`, `Head`: the delivery (flight from the eye, scale 0.35, the two turns while away, the knock, glass grown from the rail, contents after), the exit times (0.16, 0.24, 0.34 s), the rail and its heavy bar, the header line with a 46 px bright start, the close mark's place, hover turning the panel flat |
+| Dial and drawing kit | new `src/renderer/components/cockpit/Dial.tsx`, `kit.tsx` | the dial's parts (144, 60 and 12 ticks, minute arc, two markers, two arc sets, cardinal ticks, corner brackets) follow the cockpit picture `docs/images/cockpit.jpg` and `src/Itachi.Spatial/Hud.cs` in idea; the geometry is Jarvis's own code |
+| Tones | `src/renderer/styles/cockpit.css` | the role names and values Ice, Mist, Faint, Amber, Good, Black (ground) from `Tone` in `Motion.cs`. The accent stays Jarvis's own |
+| Sample page | new `src/renderer/features/cockpit/CockpitSample.tsx`; edited `features/windows/route.ts`, `main.tsx`, `features/home/OrbLayer.tsx` (`frame` prop) | ORIGINAL; development builds only |
+| Fonts | new `src/renderer/assets/fonts/Oxanium.ttf`, `Anek.ttf` | THIRD_PARTY, SIL OFL 1.1; the copies in ITACHI's `assets/fonts`; OFL texts in `licenses/` |
+
+### ITACHI licence notice (MIT)
+
+The same text ships as `licenses/itachi-MIT.txt` and is in `THIRD_PARTY_NOTICES.md` section 3b.
+
+```
+MIT License
+
+Copyright (c) 2026 the ITACHI project
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
