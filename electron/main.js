@@ -1213,7 +1213,7 @@ function registerMainHandlers() {
     }
     const about = { deviceId: result.deviceId, kind: result.kind };
     // S05 rule table (services/safety): written down beside today's answer; in 'enforce' a request it refuses more strictly is refused.
-    const ruled = require('./services/safety').checkDeviceRequest({ kind: result.kind, body: result.body, today: result.kind === 'computer' ? 'deny' : 'allow' });
+    const ruled = require('./services/safety').checkDeviceRequest({ kind: result.kind, body: result.body, today: result.kind === 'computer' ? 'deny' : 'allow', device: { verified: true, permissions: result.permissions } });
     if (!ruled.ok) { securityLog?.record('device_refused', { code: ruled.code, kind: result.kind || '' }); return { ok: false, code: ruled.code, ...about }; }
     // approve: answered here, once, only for a question the engine is still waiting on (its own
     // time limit applies, approval-requests.js), never while locked. computer: reserved in v1.
@@ -1226,8 +1226,16 @@ function registerMainHandlers() {
       return { ok: true, ...about, approvalId: id, answer: { ok: Boolean(answer?.ok), code: answer?.code || '' } };
     }
     if (result.kind === 'computer') return { ok: false, code: 'not_supported', ...about };
+    // A to-do or note changed on the phone: only the one change the request names, checked for shape.
+    if (result.kind === 'todo' || result.kind === 'note') {
+      const change = require('./services/devices').parseDataChange(result.kind, result.body);
+      if (!change) return { ok: false, code: 'bad_request', ...about };
+      return { ok: true, ...about, permissions: result.permissions, change };
+    }
     return result;
   });
+  // What this PC tells a phone is signed with this PC's own key (services/devices/pc-key.js).
+  handle('devices:sign', (args) => services.devices?.sign(args) ?? notReady);
   handle('notify:recent', () => ({ ok: true, items: services.notifyCenter?.recent?.() || [] }));
   // Self-check (services/doctor.js): fixed check ids, plain facts only; nothing is repaired or changed.
   doctor = require('./services/doctor').createDoctor({
@@ -1374,7 +1382,7 @@ function registerMainHandlers() {
   });
 
   // Owner rule, approval before data upload: local notes and to-dos go up only after the user's Yes (a real click), once per account.
-  require('./main/ipc/upload-consent-handlers').registerUploadConsent({ ipcMain, getAccount: () => services.account, getLocalData: () => services.localData, gesture: approvalGesture, isLocked: () => Boolean(services.faceLock?.isLocked?.()), log: console });
+  require('./main/ipc/upload-consent-handlers').registerUploadConsent({ ipcMain, getAccount: () => services.account, getLocalData: () => services.localData, gesture: approvalGesture, syntheticAge: () => (services.voiceBeta ? services.voiceBeta.syntheticInputAge() : null), isLocked: () => Boolean(services.faceLock?.isLocked?.()), log: console });
 
   // "Share anonymous usage statistics" (services/usage-sharing.js): off unless the user turns it on.
   registerUsageSharingHandlers({ handle, sharing: { status: () => services.usageSharing?.status() || { ok: true, on: false, chosen: false }, set: (on) => { if (!services.usageSharing) throw new Error('not ready'); return services.usageSharing.set(on); } }, isLocked: () => Boolean(services.faceLock?.isLocked?.()) });
@@ -1512,7 +1520,7 @@ function buildServices() {
   services.billing = createBilling({ account: services.account, appConfig: services.appConfig, base: accessEnvelope, // The licence-device row carries a label that does not identify the PC ("Windows PC · 3f9a"), never its
   // hostname; slots are matched on the device id.
   device: () => ({ id: machineId, name: deviceLabel({ os: require('./platform').current().os, id: machineId }) }), log: console });
-  services.phonePush = createPhonePush({ account: services.account, log: console });
+  services.phonePush = createPhonePush({ account: services.account, log: console, sign: (event, payload) => services.devices?.sign({ event, payload }) ?? null });
   // S05 / T-047: one rule table (services/safety), consulted beside People's ipc-gate, the engine's tool question and
   // phone requests. Mode in <userData>/safety-rules.json: rules_mode 'log' (default) writes disagreements to the
   // security log; 'enforce' only refuses more (phone requests). Never a key or a message in it.

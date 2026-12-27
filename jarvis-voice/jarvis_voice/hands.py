@@ -291,6 +291,27 @@ def stop_latched():
     return _stop_latched
 
 
+# ── when the hands last made input: one mark for every Hands in the process ──
+#
+# The app's Approve button counts only when a person pressed it. Input from these hands reaches the
+# app's window like a person's own, so the app asks the engine (GET /beta/input-age) before it takes
+# an Approve and refuses one that came during or right after hands input. Every sender marks before
+# and after it sends, so the mark is never younger than the input it stands for. Monotonic clock.
+
+_input_at: Optional[float] = None
+
+
+def note_synthetic_input():
+    global _input_at
+    _input_at = time.monotonic()
+
+
+def synthetic_input_age_ms():
+    """Milliseconds since the hands last made input (0 or more); None when they never have."""
+    at = _input_at
+    return None if at is None else max(0, int((time.monotonic() - at) * 1000))
+
+
 # ── SendInput constants (winuser.h) ──────────────────────────────────────────
 
 _INPUT_MOUSE, _INPUT_KEYBOARD = 0, 1
@@ -367,7 +388,11 @@ def _send(*inputs):
     """SendInput, all or nothing from the caller's view: fewer accepted than given is an error."""
     probe = input_watch.before_send()
     n = len(inputs)
-    accepted = int(_user32.SendInput(n, (_Input * n)(*inputs), ctypes.sizeof(_Input)))
+    note_synthetic_input()
+    try:
+        accepted = int(_user32.SendInput(n, (_Input * n)(*inputs), ctypes.sizeof(_Input)))
+    finally:
+        note_synthetic_input()
     if accepted >= n:
         return
     if accepted == 0 and probe is not None:
@@ -494,6 +519,14 @@ class Hands:
         except Exception as error:  # noqa: BLE001
             raise HandsError(str(error) or "The desktop refused it.") from error
 
+    def _input(self, fn, *args):
+        """A desk call that makes input (pointer, button, key, wheel, text): marked before and after."""
+        note_synthetic_input()
+        try:
+            return self._call(fn, *args)
+        finally:
+            note_synthetic_input()
+
     # ── stopping ─────────────────────────────────────────────────────────────
 
     def cancel(self):
@@ -531,6 +564,7 @@ class Hands:
         self._check()
         if self.user_moved():
             raise UserTookMouse()
+        note_synthetic_input()
 
     def _pause(self, seconds):
         """Sleep in slices of at most 0.1 s; Stop, a pointer thrown into a corner or their input ends it."""
@@ -743,7 +777,7 @@ class Hands:
             if self.cursor() != (x, y):     # rounding on odd DPI setups: put it exactly there
                 _user32.SetCursorPos(x, y)
         else:
-            self._call(self._desk.move, x, y)
+            self._input(self._desk.move, x, y)
         self._left_at = (x, y)
 
     def _button(self, name, down):
@@ -751,23 +785,23 @@ class Hands:
             press_flag, release_flag = _BUTTONS[name]
             _send(_mouse(press_flag if down else release_flag))
         else:
-            self._call(self._desk.button, name, down)
+            self._input(self._desk.button, name, down)
 
     def _key_down(self, code):
         if self._desk is None:
             _send(_key(code))
         else:
-            self._call(self._desk.key, code, True)
+            self._input(self._desk.key, code, True)
 
     def _key_up(self, code):
         if self._desk is None:
             _send(_key(code, up=True))
         else:
-            self._call(self._desk.key, code, False)
+            self._input(self._desk.key, code, False)
 
     def _wheel(self, direction):
         if self._desk is not None:
-            self._call(self._desk.wheel, direction)
+            self._input(self._desk.wheel, direction)
             return
         sideways = direction in ("left", "right")
         amount = _WHEEL_STEP if direction in ("up", "right") else -_WHEEL_STEP
@@ -879,11 +913,11 @@ class Hands:
                 stop = pos
                 while stop < end and not keyable(text[stop]):
                     stop += 1
-                self._call(self._desk.insert, text[pos:stop])
+                self._input(self._desk.insert, text[pos:stop])
                 pos = stop
                 self._pause(_TYPE_GAP_SECS)
                 continue
-            self._call(self._desk.char, text[pos])
+            self._input(self._desk.char, text[pos])
             pos += 1
             typed += 1
             if typed % _DESK_BURST_CHARS == 0:

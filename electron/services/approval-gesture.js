@@ -14,6 +14,10 @@
  *   - one gesture answers one question (a click cannot approve two banners);
  *   - only the main window's own page may answer (the side windows load the same preload).
  *
+ * The gesture must also be a person's: input the engine's own screen hands made (SendInput and the
+ * like) reaches main exactly like a person's, so an Approve during or right after hands input is
+ * refused (takeHumanApproval; the engine says when its hands last sent input).
+ *
  * Deny needs no gesture: no is always safe. An Approve without a gesture is turned into a No by the
  * IPC handler, so a script can never approve. Questions answered by a paired device (devices:verify,
  * signed by the device's own key) and the engine's own "no" (stop all) do not come through here.
@@ -23,6 +27,8 @@
 const MIN_READ_MS = 400;
 const MAX_GAP_MS = 3000;
 const MAX_SHOWN = 64;
+// First value, not measured: how long before the gesture the engine's screen hands must have been quiet.
+const SYNTH_QUIET_MS = 2000;
 
 const MOUSE = new Set(['mouseDown', 'mouseUp']);
 const TOUCH = new Set(['touchEnd', 'gestureTap']);
@@ -76,6 +82,25 @@ function createApprovalGesture({ now = () => Date.now() } = {}) {
       shown.delete(id);
       return true;
     },
+    /**
+     * takeApproval, then: was that gesture a person's? The engine's screen hands make real input
+     * too, and main cannot tell theirs from a person's by looking at it. `readSyntheticAge()`
+     * resolves the milliseconds since the hands last made input (the engine marks every send:
+     * hands.py note_synthetic_input), or null when nothing can have made any (no engine running,
+     * or its hands never used). The Approve counts only when the hands were quiet from
+     * SYNTH_QUIET_MS before the gesture until now. No answer, an error or anything that is not
+     * such a number refuses. The gesture is spent either way.
+     * → { ok: true } | { ok: false, code: 'no_gesture' | 'synthetic_input' }
+     */
+    async takeHumanApproval(id, sender, readSyntheticAge) {
+      if (!this.takeApproval(id, sender)) return { ok: false, code: 'no_gesture' };
+      const gestureAt = usedAt;
+      let age;
+      try { age = await readSyntheticAge(); } catch { age = undefined; }
+      if (age === null) return { ok: true };
+      const quiet = typeof age === 'number' && Number.isFinite(age) && age >= 0 && age >= now() - gestureAt + SYNTH_QUIET_MS;
+      return quiet ? { ok: true } : { ok: false, code: 'synthetic_input' };
+    },
     _state() { return { lastAt, usedAt, shown: shown.size, mainContentsId }; },
   };
 }
@@ -83,4 +108,4 @@ function createApprovalGesture({ now = () => Date.now() } = {}) {
 /** The one the app uses: main.js feeds it input, bridges.js notes the questions, the IPC handler asks it. */
 const shared = createApprovalGesture();
 
-module.exports = { createApprovalGesture, shared, MIN_READ_MS, MAX_GAP_MS };
+module.exports = { createApprovalGesture, shared, MIN_READ_MS, MAX_GAP_MS, SYNTH_QUIET_MS };

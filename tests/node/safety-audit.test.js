@@ -231,6 +231,32 @@ test('phone requests: enforce refuses a remote yes and a character change, keeps
   });
 });
 
+test('phone approval (R6): enforce accepts a signed yes from a device that holds approve, and nothing else', () => {
+  const holds = { verified: true, permissions: ['talk', 'approve'] };
+  withSafety('enforce', (rec) => {
+    assert.deepEqual(safety.checkDeviceRequest({ kind: 'approve', body: { approved: true }, device: holds }), { ok: true });
+    assert.equal(rec.entries.length, 0, 'the two gates agree: nothing to write down');
+    // Not passed by the device gate, no approve permission, a malformed permission list: refused as before.
+    for (const device of [null, undefined, {}, { verified: true }, { verified: true, permissions: ['talk'] }, { verified: false, permissions: ['approve'] },
+      { verified: 'yes', permissions: ['approve'] }, { verified: true, permissions: 'approve' }]) {
+      assert.deepEqual(safety.checkDeviceRequest({ kind: 'approve', body: { approved: true }, device }), { ok: false, code: 'rules_refused' }, JSON.stringify(device));
+    }
+    // The approve permission proves nothing about other kinds, and never lifts a refusal.
+    assert.deepEqual(safety.checkDeviceRequest({ kind: 'character', body: {}, device: holds }), { ok: false, code: 'rules_refused' });
+    assert.deepEqual(safety.checkDeviceRequest({ kind: 'teleport', body: { approved: true }, device: holds }), { ok: false, code: 'rules_refused' });
+    assert.deepEqual(safety.checkDeviceRequest({ kind: 'approve', body: { approved: 'true' }, device: holds }), { ok: true }, 'not a literal yes: a no, which needs no proof');
+    assert.equal(safety.rules.deviceToday('approve', { approved: true }, holds, 'deny'), 'deny');
+  });
+  withSafety('log', (rec) => {
+    assert.deepEqual(safety.checkDeviceRequest({ kind: 'approve', body: { approved: true }, device: holds }), { ok: true });
+    assert.equal(rec.entries.length, 0);
+    assert.deepEqual(safety.checkDeviceRequest({ kind: 'approve', body: { approved: true }, device: { verified: true, permissions: ['talk'] } }), { ok: true });
+    assert.deepEqual(rec.entries.map((e) => [e.kinds, e.today, e.table, e.applied]), [['remote_control', 'allow', 'prove', false]]);
+  });
+  const main = fs.readFileSync(path.join(__dirname, '..', '..', 'electron', 'main.js'), 'utf8');
+  assert.match(main, /checkDeviceRequest\(\{[^\n]*device: \{ verified: true, permissions: result\.permissions \} \}\)/);
+});
+
 test('engine tool question: People\'s answer goes back untouched (value and promise); the table is written beside it', async () => {
   await withSafety('enforce', async (rec) => {
     const answer = { effect: 'allow', mode: 'log', reason: 'identity_off', who: '' };

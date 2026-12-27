@@ -531,6 +531,20 @@ class BridgesPart {
     });
   }
 
+  /**
+   * Milliseconds since the engine's screen hands last made input (GET /beta/input-age); null when
+   * nothing can have made any: no engine process, or its hands never used. Throws when a running
+   * engine gives no usable answer, and the caller then refuses the Approve (approval-gesture.js).
+   */
+  async syntheticInputAge() {
+    if (!this.child || !this.port) return null;
+    const res = await this._request('GET', '/beta/input-age');
+    const age = res.data?.age_ms;
+    if (res.status === 200 && res.data?.ok === true && age === null) return null;
+    if (res.status !== 200 || typeof age !== 'number' || !Number.isFinite(age) || age < 0) throw new Error('engine gave no input age');
+    return age;
+  }
+
   /** The user's answer from the banner: forwarded only for an id the engine itself asked about. */
   async answerApproval(args = {}) {
     const body = answerBody(args);

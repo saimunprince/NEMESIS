@@ -12,7 +12,7 @@
  * the phone here too, and end a call when its device was revoked or lost `talk`.
  */
 import type { IpcClient } from '../ipc';
-import type { DevicePermission } from '../../types/ipc';
+import type { DeviceDataChange, DevicePermission } from '../../types/ipc';
 import { EVENT, type DeviceInfo } from './remoteLink';
 
 export const DEVICE_EVENT = {
@@ -26,6 +26,7 @@ export const DEVICE_EVENT = {
   revoked: 'device-revoked',
   permissions: 'device-permissions',
   approveResult: 'device-approve-result',
+  dataResult: 'device-data-result',
 } as const;
 
 /** A checked request's kind, as the call code names the message. */
@@ -44,6 +45,8 @@ export interface GateDeps {
   send: (event: string, payload: unknown) => boolean;
   /** The call code (RemoteLink.handle). */
   handle: (event: string, payload: unknown, device?: DeviceInfo) => Promise<void>;
+  /** Writes one checked to-do or note change from a linked phone. Left out: such a request is answered `not_supported`. */
+  change?: (change: DeviceDataChange) => Promise<boolean>;
 }
 
 const field = (v: unknown, key: string): unknown => (v && typeof v === 'object' ? (v as Record<string, unknown>)[key] : undefined);
@@ -79,6 +82,12 @@ export async function routeMessage(event: string, payload: unknown, deps: GateDe
     }
     if (r.kind === 'approve') {
       send(DEVICE_EVENT.approveResult, { deviceId: r.deviceId, target: self, approvalId: r.approvalId, ok: r.answer.ok, code: r.answer.code });
+      return;
+    }
+    if ('change' in r) {
+      // Only what the main process checked (device, signature, session, permission, shape) is written.
+      const done = deps.change ? await deps.change(r.change).catch(() => false) : false;
+      send(DEVICE_EVENT.dataResult, { deviceId: r.deviceId, target: self, reqId: r.change.reqId, ok: done, code: done ? '' : deps.change ? 'failed' : 'not_supported' });
       return;
     }
     const mapped = KIND_EVENT[r.kind];

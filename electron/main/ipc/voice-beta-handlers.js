@@ -41,16 +41,18 @@ async function answerApproval(mgr, args, event) {
     try { shared.forget(id); } catch { /* nothing to forget */ }
     return mgr.answerApproval({ id, approved: false });
   }
-  let real = false;
-  try { real = shared.takeApproval(id, event?.sender) === true; } catch { real = false; }
-  if (real) return mgr.answerApproval({ id, approved: true });
+  // A real click or key, and not one the engine's own screen hands made (approval-gesture.js).
+  let taken = { ok: false, code: 'no_gesture' };
+  try { taken = await shared.takeHumanApproval(id, event?.sender, () => mgr.syntheticInputAge()); } catch { taken = { ok: false, code: 'no_gesture' }; }
+  if (taken && taken.ok === true) return mgr.answerApproval({ id, approved: true });
 
-  console.warn('[VoiceBeta] approval without a user gesture was turned into No');
+  const synthetic = Boolean(taken) && taken.code === 'synthetic_input';
+  console.warn(synthetic ? '[VoiceBeta] approval during screen-hands input was turned into No' : '[VoiceBeta] approval without a user gesture was turned into No');
   try {
-    require('../../services/security-log').recordRisk('approval', { what: 'approve_without_gesture' });
+    require('../../services/security-log').recordRisk('approval', { what: synthetic ? 'approve_during_synthetic_input' : 'approve_without_gesture' });
   } catch { /* the log is best effort */ }
   const answer = await mgr.answerApproval({ id, approved: false });
-  return { ...(answer && typeof answer === 'object' ? answer : {}), ok: false, code: 'no_gesture' };
+  return { ...(answer && typeof answer === 'object' ? answer : {}), ok: false, code: synthetic ? 'synthetic_input' : 'no_gesture' };
 }
 
 function registerVoiceBetaHandlers({ getVoiceBetaManager } = {}) {

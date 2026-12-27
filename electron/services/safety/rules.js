@@ -124,7 +124,13 @@ const DEVICE_KINDS = Object.freeze({
   character: 'system_settings',
   approve: 'remote_control',
   computer: 'remote_control',
+  // The phone's own to-do list (as reminders of their own) and notes.
+  todo: 'everyday',
+  note: 'own_memory',
 });
+
+/** The device permission (devices/protocol.js PERMISSIONS) a phone needs to answer an approval. */
+const DEVICE_APPROVE_PERMISSION = 'approve';
 
 /** The engine's `identity_ask` origin (identity_gate.py) to a table origin. */
 const ENGINE_ORIGINS = Object.freeze({ spoken: 'local_voice', typed: 'local_typed', scheduled: 'background' });
@@ -231,6 +237,20 @@ function deviceKind(kind, body) {
   return Object.prototype.hasOwnProperty.call(DEVICE_KINDS, kind) ? DEVICE_KINDS[kind] : '';
 }
 
+/**
+ * What main does today with a checked phone request, in the table's words. A "yes" to an approval
+ * is only answered for a request the device gate passed (devices/registry.js verify: an enrolled,
+ * unrevoked device of this account, its signature, counter, time and session) from a device that
+ * holds the `approve` permission. That signed request is the proof the table asks of a phone for
+ * remote_control, so today's answer is 'prove', not 'allow', and 'enforce' does not refuse it.
+ * Without both facts from the gate the caller's own word stands (and 'enforce' refuses the yes).
+ */
+function deviceToday(kind, body, device, today = 'allow') {
+  const yes = kind === 'approve' && Boolean(body) && body.approved === true;
+  const proved = Boolean(device) && device.verified === true && Array.isArray(device.permissions) && device.permissions.includes(DEVICE_APPROVE_PERMISSION);
+  return yes && proved && today === 'allow' ? 'prove' : today;
+}
+
 /** The table as plain data, for the engine (jarvis-voice/jarvis_voice/rules_table.json). */
 function toJSON() {
   const rows = {};
@@ -259,5 +279,5 @@ module.exports = {
   VERSION, KINDS, EFFECTS, STRICTNESS, ORIGINS, LOCAL_ORIGINS, TAINTS, RISKS, RISK_ORDER, MODES,
   ROWS, TAINT_RULES, WORKFLOW, STEP_HIGH_AT_LEAST, DEVICE_KINDS, ENGINE_ORIGINS,
   isKind, isEffect, isOrigin, stricter,
-  decide, decideAll, compare, outcome, refusesMore, deviceKind, toJSON,
+  decide, decideAll, compare, outcome, refusesMore, deviceKind, deviceToday, DEVICE_APPROVE_PERMISSION, toJSON,
 };

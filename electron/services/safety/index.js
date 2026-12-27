@@ -224,13 +224,15 @@ function observeBoardSet(opts) {
 
 /**
  * A phone request that passed the device checks (devices/ verify). `today` is what main does with
- * it now ('allow', or 'deny' for the reserved `computer`). → { ok: true } | { ok: false, code }.
+ * it now ('allow', or 'deny' for the reserved `computer`). `device`: { verified: true, permissions }
+ * as the gate gave them; with it a signed "yes" from a device that holds `approve` counts as proved
+ * (rules.deviceToday), so 'enforce' accepts it. → { ok: true } | { ok: false, code }.
  */
-function checkDeviceRequest({ kind, body, today = 'allow' } = {}) {
+function checkDeviceRequest({ kind, body, today = 'allow', device = null } = {}) {
   try {
     const seen = observer.consult({
       point: 'device', kinds: [rules.deviceKind(kind, body)], origin: 'remote_phone', taint: 'none',
-      today, tool: typeof kind === 'string' ? kind : '',
+      today: rules.deviceToday(kind, body, device, today), tool: typeof kind === 'string' ? kind : '',
     });
     if (seen.refusesMore) return { ok: false, code: REFUSED };
     try { notePhoneRequest(kind, body); } catch { /* never part of the decision */ }
