@@ -570,9 +570,10 @@ are deterministic), and a finished run never runs again.
 
 - `service.js` `ready()`: `runMigration({ store, accountDir: store.dir, sources, openSqlite, now: now(), log })`;
   it uses `result.ok` and `result.retry`. `service.status()` reads `MARKER_FILE` and its `done`.
-- In the shipped app (`electron/main.js`) the service is given `legacy: { memory: … }`, a key the
-  service does not use, so no old source is passed: a run makes an empty backup folder and a done
-  marker. The source support must stay (older installs, tests).
+- In the shipped app (`electron/main.js`) the service is given `legacy: legacySources({ memoryRoot,
+  dataDir, userDataDir })` (service.js) and an `openSqlite`. Until Wave 0 R2 it was given
+  `legacy: { memory: … }`, a key the service does not use, so a run made an empty backup folder and
+  a done marker; an account with that marker is not run again.
 
 ### Helpers (exact behaviour)
 

@@ -34,9 +34,11 @@ function writeIfMissing(file, text) {
   }
 }
 
+const dataFolderFor = (app) => path.join(app.getPath('documents'), FOLDER_NAME);
+
 function ensureJarvisDirectories(app) {
   try {
-    const root = path.join(app.getPath('documents'), FOLDER_NAME);
+    const root = dataFolderFor(app);
     if (!fs.existsSync(root)) {
       fs.mkdirSync(root, { recursive: true });
       console.log(`[Bootstrap] Created data folder: ${root}`);
@@ -51,4 +53,4 @@ function ensureJarvisDirectories(app) {
   }
 }
 
-module.exports = { ensureJarvisDirectories };
+module.exports = { ensureJarvisDirectories, dataFolderFor };

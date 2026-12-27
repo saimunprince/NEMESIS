@@ -262,7 +262,7 @@ if (!app.requestSingleInstanceLock(SINGLE_INSTANCE_DATA)) {
 // ─── ported modules (after the userData pin) ─────────────────────────────────
 
 const ipcIndex = require('./main/ipc');
-const { ensureJarvisDirectories } = require('./main/bootstrap/jarvis-bootstrap');
+const { ensureJarvisDirectories, dataFolderFor } = require('./main/bootstrap/jarvis-bootstrap');
 const { createPaths } = require('./main/shared/paths');
 const keyStore = require('./services/key-store');
 const { createCloudAccount } = require('./services/cloud-account');
@@ -296,7 +296,7 @@ const { AwarenessManager } = require('./services/awareness-manager');
 const { MemoryService } = require('./services/memory/service');
 const { createDirectLlm } = require('./services/memory/llm-direct');
 const { createChatFeed } = require('./services/memory/chat-feed');
-const { FileMemoryService, memoryRootFor } = require('./services/file-memory/service');
+const { FileMemoryService, memoryRootFor, legacySources } = require('./services/file-memory/service');
 const { VisualMemoryService } = require('./services/visual-memory/service');
 const { facesRootFor } = require('./services/visual-memory/faces');
 const { FaceLockManager } = require('./services/facelock-manager');
@@ -1669,7 +1669,9 @@ function buildServices() {
     rootDir: USER_DATA_NAME === 'jarvis' ? memoryRootFor(app.getPath('appData')) : path.join(app.getPath('userData'), 'Memory'),
     ownerProvider: owner,
     enabled: process.env.JARVIS_FILE_MEMORY !== '0' && process.env.AXE_FILE_MEMORY !== '0',
-    legacy: { memory: services.memory },
+    // The one-time move of older memory into the notes folder (file-memory/migrate.js) reads these.
+    legacy: legacySources({ memoryRoot: services.memory.rootDir, dataDir: dataFolderFor(app), userDataDir }),
+    openSqlite: (file) => { const Sqlite = require('./services/memory/db').loadDriver(); if (!Sqlite) throw new Error('sqlite_unavailable'); return new Sqlite(file, { readonly: true, fileMustExist: true }); },
     log,
   });
   ipcIndex.setFileMemoryService(services.fileMemory);
