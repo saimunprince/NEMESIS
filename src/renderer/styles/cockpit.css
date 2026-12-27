@@ -1757,3 +1757,205 @@ html[data-motion='reduced'] .ck-home .ck-dial-turn {
   z-index: 5;
   translate: none;
 }
+
+/* ---- Matched by eye against ITACHI's own picture (docs/images/cockpit.jpg) -------------------- */
+.ck-home {
+  --ck-ground: #01040a;
+  /* Tone.Ink of ITACHI's Motion.cs (.46, .82, 1), turning with deep focus. */
+  --ck-ink: color-mix(in srgb, #75d1ff, color-mix(in srgb, var(--ck-gold) 56%, #ffffff) calc(var(--nx-deep) * 100%));
+  --ck-glass-top: color-mix(in srgb, color-mix(in srgb, var(--ck-accent) 11%, #01050b) 82%, transparent);
+  --ck-glass-bottom: color-mix(in srgb, color-mix(in srgb, var(--ck-accent) 4%, #01040a) 78%, transparent);
+}
+
+.ck-home .ck-line[data-tone='ink'],
+.ck-home .ck-arc[data-tone='ink'],
+.ck-home .ck-ticks[data-tone='ink'] {
+  stroke: var(--ck-ink);
+}
+
+.ck-home .ck-line[data-tone='ice'],
+.ck-home .ck-arc[data-tone='ice'],
+.ck-home .ck-ticks[data-tone='ice'] {
+  stroke: var(--ck-ice);
+}
+
+.ck-home .ck-dial {
+  filter: drop-shadow(0 0 3px color-mix(in srgb, var(--ck-accent) 85%, transparent));
+}
+
+/* The orb is drawn under the dial: the disc must not cover it. */
+.ck-home .ck-dial-disc {
+  fill: none;
+}
+
+.ck-dial-turn-eye {
+  animation-duration: 38s;
+}
+
+.ck-lamp-halo {
+  stroke: color-mix(in srgb, var(--ck-accent) 55%, transparent);
+  stroke-linecap: round;
+  filter: blur(9px);
+}
+
+.ck-home .ck-lamp-glow {
+  stroke: color-mix(in srgb, var(--ck-accent) 60%, var(--ck-ink));
+  filter: drop-shadow(0 0 6px var(--ck-accent)) drop-shadow(0 0 22px var(--ck-accent));
+}
+
+.ck-home .ck-lamp-core {
+  stroke: var(--ck-ice);
+}
+
+.ck-home .ck-rim {
+  fill: #04070c;
+  stroke: color-mix(in srgb, var(--ck-accent) 45%, transparent);
+}
+
+/* The cores: bright glass, as lit as their load. */
+.ck-home .ck-cores g {
+  --ck-bar: color-mix(in srgb, var(--ck-ink), var(--ck-ice) calc(var(--ck-load, 0) * 60%));
+}
+
+.ck-home .ck-cores g[data-hot='true'] {
+  --ck-bar: var(--ck-amber);
+}
+
+.ck-home .ck-bar-front {
+  fill: color-mix(in srgb, var(--ck-bar) calc(38% + var(--ck-load, 0) * 50%), transparent);
+  stroke: color-mix(in srgb, var(--ck-bar) 70%, var(--ck-ice));
+  stroke-width: 0.6;
+}
+
+.ck-home .ck-bar-side {
+  fill: color-mix(in srgb, var(--ck-bar) calc(20% + var(--ck-load, 0) * 30%), transparent);
+}
+
+.ck-home .ck-bar-top {
+  fill: var(--ck-ice);
+}
+
+.ck-home .ck-cores {
+  filter: drop-shadow(0 0 6px color-mix(in srgb, var(--ck-accent) 70%, transparent));
+}
+
+.ck-home .ck-drive-shell {
+  fill: color-mix(in srgb, var(--ck-ink) 8%, transparent);
+  stroke: color-mix(in srgb, var(--ck-ice) 70%, transparent);
+}
+
+.ck-home .ck-drive-fill {
+  fill: color-mix(in srgb, color-mix(in srgb, var(--ck-col) 70%, var(--ck-ice)) 90%, transparent);
+  filter: drop-shadow(0 0 8px var(--ck-col));
+}
+
+/* Today (ITACHI's Kinds.cs): rows from 60 down, the first one large. */
+.ck-today-row {
+  position: absolute;
+  right: 34px;
+  left: 28px;
+}
+
+.ck-today-when {
+  height: 23px;
+  font: 500 15.5px/1.2 var(--ck-display);
+  color: var(--ck-mist);
+  font-variant-numeric: tabular-nums;
+}
+
+.ck-today-row[data-first='true'] .ck-today-when {
+  color: var(--ck-ink);
+}
+
+.ck-today-row[data-late='true'] .ck-today-when {
+  color: var(--ck-amber);
+}
+
+.ck-today-title {
+  display: -webkit-box;
+  overflow: hidden;
+  font: 500 17.5px/22px var(--ck-display);
+  color: var(--ck-ice);
+  -webkit-box-orient: vertical;
+}
+
+.ck-today-row[data-first='true'] .ck-today-title {
+  font-size: 24px;
+  line-height: 29px;
+}
+
+.ck-today-empty {
+  position: absolute;
+  top: 60px;
+  right: 34px;
+  left: 28px;
+  padding: 0;
+  font-size: 15px;
+}
+
+.ck-today-more {
+  position: absolute;
+  right: 34px;
+  bottom: 10px;
+  left: 28px;
+  padding: 0;
+  font-size: 12px;
+}
+
+.ck-panel:lang(bn) .ck-today-title,
+.ck-panel:lang(bn) .ck-today-when,
+.ck-panel:lang(bn) .ck-controls-label {
+  font-family: var(--ck-display), var(--ck-bangla);
+  letter-spacing: 0;
+}
+
+/* Controls (ITACHI's Review): groups of small glass buttons. */
+.ck-controls {
+  position: absolute;
+  top: 46px;
+  right: 22px;
+  left: 22px;
+}
+
+.ck-controls-group {
+  margin-bottom: 8px;
+}
+
+.ck-controls-label {
+  height: 22px;
+  font: 500 13px/1.3 var(--ck-display);
+  color: var(--ck-faint);
+}
+
+.ck-controls-row {
+  display: grid;
+  gap: 6px;
+}
+
+.ck-controls-row .ck-button {
+  width: 100%;
+  height: 30px;
+  min-width: 0;
+  padding: 0;
+  font-size: 13px;
+}
+
+/* The Answer panel: the text scrolls inside its glass when it is longer than the room. */
+.ck-home .ck-answer {
+  display: block;
+  max-height: calc(100% - 78px);
+  padding: 8px 34px 0 28px;
+  overflow: auto;
+  font: 400 17px/24px var(--ck-body);
+}
+
+/* Dark visor: the ground closes in. */
+.ck-home[data-dim='true'] .ck-visor {
+  background: radial-gradient(ellipse 58% 62% at 50% 46%, color-mix(in srgb, #000 35%, transparent) 30%, color-mix(in srgb, #000 92%, transparent) 100%);
+}
+
+.ck-controls-row .ck-button-text {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}

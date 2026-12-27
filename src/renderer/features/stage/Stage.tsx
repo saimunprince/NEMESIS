@@ -112,8 +112,8 @@ export function shownText(text: string): string {
   return parts.names.length ? [parts.text, `[${parts.names.join(', ')}]`].filter(Boolean).join(' ') : text;
 }
 
-/** The words of the running or last turn: what the user said, and the newest reply. */
-export function turnWords(state: ChatState): { you: string; say: string } {
+/** The words of the running or last turn, the reply whole. */
+export function turnWordsWhole(state: ChatState): { you: string; say: string } {
   let at = -1;
   state.messages.forEach((m, i) => {
     if (m.role === 'user') at = i;
@@ -128,7 +128,12 @@ export function turnWords(state: ChatState): { you: string; say: string } {
     }
   }
   // A voice direction the model wrote for the speech engine ("[composed]") is not part of the words.
-  say = say.replace(/\[[a-z][a-z ,'-]{0,30}\]\s*/gi, '').trim();
+  return { you, say: say.replace(/\[[a-z][a-z ,'-]{0,30}\]\s*/gi, '').trim() };
+}
+
+/** The words of the running or last turn: what the user said, and the newest reply (the end of a long one). */
+export function turnWords(state: ChatState): { you: string; say: string } {
+  const { you, say } = turnWordsWhole(state);
   if (say.length <= SAY_CHARS) return { you, say };
   // The end of a long reply, from the start of a word.
   const tail = say.slice(-SAY_CHARS);

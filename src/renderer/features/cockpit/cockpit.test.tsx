@@ -7,10 +7,14 @@ import { initialChatState, type ChatState } from '../../state/chatMachine';
 import type { Subsystems } from '../../state/coreState';
 import { visualHubFor } from '../../services/visual/hub';
 import { HOME_STYLE_KEY, readHomeStyle, saveHomeStyle } from '../../services/homeStyle';
-import { CENTRE, Cockpit, DIAL_R, STAGE, engineChip, fitStage, stepLine } from './Cockpit';
+import { ANSWER_FROM, CENTRE, Cockpit, DIAL_R, ORB_PART, STAGE, answerHeight, engineChip, fitStage, stepLine } from './Cockpit';
+import { tinted, withHue } from '../home/orbFactory';
+import { PALETTES, orbFraming } from '../home/orbScene';
+import { controlsHeight } from './panels/ControlsPanel';
+import { todayLayout, todayRows } from './panels/TodayPanel';
 import { rimContours, dialScale } from './HudFrame';
 import { dockWidth } from './Dock';
-import { FOLD_BELOW, HOME_SIDE, PANELS_KEY, PANEL_HEIGHT, PANEL_IDS, PANEL_WIDTH, ROOM, SIDE_GAP, layoutPanels, panelTurn, readOpenPanels, saveOpenPanels, togglePanel } from './panelHost';
+import { DOCK_PANELS, FOLD_BELOW, HOME_SIDE, PANELS_KEY, PANEL_HEIGHT, PANEL_IDS, PANEL_WIDTH, ROOM, SIDE_GAP, hudFront, layoutPanels, panelTurn, readingPlace, readOpenPanels, saveOpenPanels, togglePanel } from './panelHost';
 
 const silent: IpcClient = {
   available: false,
@@ -88,13 +92,13 @@ describe('panel places', () => {
   it('uses ITACHI\'s measures: 54 from the side, from 88 down, 26 apart, 360 and 440 wide', () => {
     expect(SIDE_GAP).toBe(54);
     expect(ROOM).toEqual({ top: 88, bottom: 1010, gap: 26 });
-    expect(PANEL_WIDTH).toEqual({ system: 360, cores: 360, voice: 360, storage: 440, accounts: 440 });
+    expect(PANEL_WIDTH).toEqual({ system: 360, cores: 360, voice: 360, today: 440, storage: 440, accounts: 440 });
     expect(PANEL_HEIGHT.system).toBe(262);
     expect(PANEL_HEIGHT.cores).toBe(306);
     expect(PANEL_HEIGHT.voice).toBe(168);
     expect(PANEL_HEIGHT.storage).toBe(236);
     const { placed } = layoutPanels(PANEL_IDS);
-    expect(placed.map((p) => p.y)).toEqual([88, 376, 708, 88, 350]);
+    expect(placed.map((p) => p.y)).toEqual([88, 376, 708, 88, 284, 546]);
   });
 
   it('turns a panel toward the viewer from where it stands, never more than 0.32', () => {
@@ -183,8 +187,74 @@ describe('chips and captions', () => {
   });
 });
 
+describe('the centre moves aside for what is read (ITACHI\'s HudFront)', () => {
+  it('rests in the middle, grows in deep focus, and stands beside a reading panel', () => {
+    expect(hudFront(null, false, 1920, 1040)).toEqual({ x: 960, y: 1040 * 0.455, r: 122 });
+    expect(hudFront(null, true, 1920, 1040)).toEqual({ x: 960, y: 1040 * 0.475, r: 178 });
+    const answer = readingPlace(480, 300, 1920, 1040);
+    expect(answer).toEqual({ x: 912, y: 1040 * 0.455 - 150 });
+    const beside = hudFront(answer, false, 1920, 1040);
+    expect(beside.x).toBe(663);
+    expect(beside.r).toBeCloseTo(229 / 2.45, 5);
+    // No room beside it: the centre goes small, low in the middle.
+    expect(hudFront({ x: 600 }, false, 1920, 1040)).toEqual({ x: (434 + 1406) / 2, y: 800, r: 44 });
+    // A tall panel stays between 136 and the dock.
+    expect(readingPlace(480, 900, 1920, 1040).y).toBe(136);
+  });
+
+  it('the orb is the iris of the eye, and its frame follows the centre sideways', () => {
+    expect(ORB_PART).toBe(0.6);
+    expect(fitStage(1920, 1040).frame.shift).toBe(0);
+    const aside = fitStage(1920, 1040, { x: 663, y: 1040 * 0.455, r: 93 });
+    expect(aside.frame.shift).toBeCloseTo((663 - 960) / 1920, 3);
+    expect(aside.frame.distance).toBeGreaterThan(fitStage(1920, 1040).frame.distance);
+    expect(orbFraming(1920, 1040, { lift: 0, distance: 8, shift: -0.1 }).shift).toBe(-192);
+    expect(orbFraming(1920, 1040, { lift: 0, distance: 8 })).toEqual({ lift: 0, distance: 8 });
+  });
+
+  it('the orb takes the hue of the cockpit in its calm states and keeps its warning colours', () => {
+    expect(withHue(0x00d9ff, 0x2494ff)).not.toBe(0x00d9ff);
+    const blue = tinted(PALETTES, 0x2494ff);
+    expect(blue.error).toBe(PALETTES.error);
+    expect(blue.approval).toBe(PALETTES.approval);
+    expect(blue.idle[0]).toBe(withHue(PALETTES.idle[0], 0x2494ff));
+    expect(tinted(PALETTES, undefined)).toBe(PALETTES);
+  });
+
+  it('sizes the Answer and Controls panels from what they hold', () => {
+    expect(answerHeight('x'.repeat(104))).toBe(48 + 2 * 24 + 8 + 24);
+    expect(answerHeight('x'.repeat(5000))).toBe(544);
+    expect(controlsHeight([{ cols: 4, buttons: { length: 7 } }, { cols: 3, buttons: { length: 3 } }])).toBe(46 + 102 + 66 + 12);
+  });
+});
+
+describe('the Today panel', () => {
+  const now = new Date(2026, 11, 27, 12, 0);
+  const item = (id: string, title: string, due: Date | null, allDay = false) => ({ id, title, dueAt: due ? due.toISOString() : null, allDay, done: false, focus: false, completedAt: null });
+
+  it('keeps what is due today or overdue, the overdue and the earliest first', () => {
+    const rows = todayRows(
+      [item('a', 'Later today', new Date(2026, 11, 27, 18, 0)), item('b', 'Missed', new Date(2026, 11, 26, 9, 0)), item('c', 'Next week', new Date(2027, 0, 3, 9, 0)), item('d', 'No date', null), item('e', 'Soon', new Date(2026, 11, 27, 14, 30))],
+      now,
+    );
+    expect(rows.map((r) => r.id)).toEqual(['b', 'e', 'a']);
+    expect(rows[0]).toMatchObject({ late: true, when: 'Overdue' });
+    expect(rows[1].when).toMatch(/2:30/);
+  });
+
+  it('lays the rows out from 60 down and is never under 170 high', () => {
+    expect(todayLayout([]).height).toBe(170);
+    const two = todayLayout([
+      { id: 'a', title: 'One', when: '3:00 PM', late: false },
+      { id: 'b', title: 'Two', when: '', late: false },
+    ]);
+    expect(two.rows[0].y).toBe(60);
+    expect(two.rows[1].y).toBe(60 + 29 + 4 + 23 + 30);
+  });
+});
+
 describe('the cockpit home', () => {
-  it('shows the state, both chips, the five panels, the dock and the command bar', () => {
+  it('shows the state, both chips, the six panels and the dock; no bar at rest, as in ITACHI', () => {
     show({ connection: 'online' });
     expect(document.getElementById('nx-stage-state')?.textContent).toBeTruthy();
     expect(screen.getByText('Microphone closed')).toBeTruthy();
@@ -193,9 +263,11 @@ describe('the cockpit home', () => {
     // Storage and Accounts are also names on the dock.
     expect(screen.getAllByText('Storage').length).toBe(2);
     expect(screen.getAllByText('Accounts').length).toBe(2);
+    expect(screen.getAllByText('Today').length).toBe(2);
     expect(screen.getByRole('toolbar', { name: 'Panels' })).toBeTruthy();
-    // The bar stands while the core is connected (hang up is on it).
-    expect(screen.getByRole('textbox')).toBeTruthy();
+    // ITACHI's nine cells, in its order.
+    expect([...document.querySelectorAll('.ck-dock-name')].map((n) => n.textContent)).toEqual(['Talk', 'Type', 'Today', 'System', 'Storage', 'Accounts', 'Deep focus', 'Controls', 'Close']);
+    expect(screen.queryByRole('textbox')).toBeNull();
   });
 
   it('at rest there is no bar; Type on the dock opens it with the caret in it, and Esc closes it', () => {
@@ -234,14 +306,65 @@ describe('the cockpit home', () => {
   it('Talk is lit exactly while the voice is on', () => {
     const { jarvis } = show({ voice: 'on' });
     const lit = [...document.querySelectorAll('.ck-dock-cell[aria-pressed="true"]')];
-    expect(lit).toHaveLength(6); // Talk and the five open panels
+    expect(lit).toHaveLength(1 + DOCK_PANELS.length); // Talk and the open panels that have a cell
     fireEvent.click(lit[0]);
     expect(jarvis.stopVoice).toHaveBeenCalledTimes(1);
   });
 
-  it('shows what the user said and the reply', () => {
-    show({ messages: [{ id: 'u', role: 'user', text: 'What is next?' }, { id: 'a', role: 'assistant', text: 'The meeting at three.' }] as ChatState['messages'] });
-    expect(screen.getByText('What is next?')).toBeTruthy();
+  const talk = (reply: string) => [{ id: 'u', role: 'user', text: 'What is next?' }, { id: 'a', role: 'assistant', text: reply }] as ChatState['messages'];
+
+  it('shows a short reply as a caption during the turn, and nothing under the dial at rest', () => {
+    show({ messages: talk('The meeting at three.'), botSpeaking: true });
+    expect(screen.getByText('The meeting at three.')).toBeTruthy();
+    cleanup();
+    show({ messages: talk('The meeting at three.') });
+    expect(screen.queryByText('The meeting at three.')).toBeNull();
+    expect(screen.queryByText('What is next?')).toBeNull();
+  });
+
+  it('reads a long reply in the Answer panel, which closes by its mark; an old reply is not opened again', () => {
+    const long = 'The meeting at three comes first. '.repeat(5);
+    expect(long.length).toBeGreaterThanOrEqual(ANSWER_FROM);
+    // A reply that was already there when the cockpit opened stays closed.
+    show({ messages: talk(long) });
+    expect(screen.queryByText('Answer')).toBeNull();
+    cleanup();
+    const { jarvis, rerender } = show({ messages: talk('Short.'), botSpeaking: true });
+    const next = { ...jarvis, state: { ...jarvis.state, messages: talk(long) } } as Jarvis;
+    rerender(<Cockpit jarvis={next} ipc={silent} core="idle" sub={sub()} wakeHeard={false} metrics={null} memories={0} hub={visualHubFor(silent)} hubOpen={false} onHubClose={() => {}} onDetails={() => {}} drawerOpen={false} />);
+    expect(screen.getByText('Answer')).toBeTruthy();
+    expect(document.querySelector('.ck-answer')?.textContent).toBe(long.trim());
+    fireEvent.click(screen.getByRole('button', { name: 'Close Answer' }));
+  });
+
+  it('Controls opens from the dock, shows a button per panel, and Close all closes them', () => {
+    show();
+    fireEvent.click(screen.getByRole('button', { name: 'Controls of the cockpit' }));
+    expect(screen.getByText('Show a window')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Close all' }));
+    expect(JSON.parse(localStorage.getItem(PANELS_KEY) ?? 'null')).toEqual([]);
+    fireEvent.click(screen.getByRole('button', { name: 'Cores' }));
+    expect(JSON.parse(localStorage.getItem(PANELS_KEY) ?? 'null')).toEqual(['cores']);
+  });
+
+  it('Deep focus turns the cockpit gold and is lit while on', () => {
+    show();
+    const home = document.querySelector<HTMLElement>('.ck-home')!;
+    expect(home.style.getPropertyValue('--nx-deep')).toBe('0');
+    const cell = screen.getByRole('button', { name: /^Deep focus:/ });
+    fireEvent.click(cell);
+    expect(home.style.getPropertyValue('--nx-deep')).toBe('1');
+    expect(cell.getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it("ITACHI's two keys: Ctrl+Alt+V talks, Ctrl+Alt+Space opens the type bar", () => {
+    const { jarvis } = show();
+    fireEvent.keyDown(window, { code: 'KeyV', ctrlKey: true, altKey: true });
+    expect(jarvis.startVoice).toHaveBeenCalledTimes(1);
+    fireEvent.keyDown(window, { code: 'KeyV', ctrlKey: true });
+    expect(jarvis.startVoice).toHaveBeenCalledTimes(1);
+    fireEvent.keyDown(window, { code: 'Space', ctrlKey: true, altKey: true });
+    expect(screen.getByRole('textbox')).toBeTruthy();
   });
 
   it('shows the running tools as steps, and the microphone as it is', () => {

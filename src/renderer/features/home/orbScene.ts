@@ -112,16 +112,25 @@ const SMALL = {
   pulseGlow: 1,
 } as const;
 
+/** Where the orb stands in its box: lifted by a part of the height, the camera's distance, and moved right by a part of the width. */
+export interface OrbFrame {
+  lift: number;
+  distance: number;
+  shift?: number;
+}
+
 /**
  * Where the camera stands for a container of W x H: how many pixels the picture is lifted, and the
  * camera's distance. A narrow or short window has its own rule (the home screen's bars keep their
  * height); `exact` takes the frame as given, for a box that is small on purpose.
  */
-export function orbFraming(W: number, H: number, frame?: { lift: number; distance: number }, exact = false): { lift: number; distance: number } {
+export function orbFraming(W: number, H: number, frame?: OrbFrame, exact = false): { lift: number; distance: number; shift?: number } {
   if (exact && frame) return { lift: Math.round(H * frame.lift), distance: frame.distance };
+  // A place to one side (the cockpit moves the orb aside for what is being read): pixels to the right.
+  const aside = frame?.shift ? { shift: Math.round(W * frame.shift) } : {};
   // A short window leaves less under the ring (the bars keep their height), so the orb stands further back.
   const far = frame ? frame.distance * (H < 720 ? 1.3 : H < 860 ? 1.16 : 1) : 7.9;
-  return { lift: Math.round(H * (W < 720 ? 0.13 : frame?.lift ?? 0.08)), distance: W < 720 ? 9.2 : far };
+  return { lift: Math.round(H * (W < 720 ? 0.13 : frame?.lift ?? 0.08)), distance: W < 720 ? 9.2 : far, ...aside };
 }
 
 /** The camera's field of view (degrees, top to bottom) and its height above the orb's centre. */
@@ -215,7 +224,7 @@ export interface Orb {
   /** Pictures to circle the orb (data: URIs, the newest few; orbitShelf.ts). Not in the small orb. */
   setOrbit(pictures: readonly string[]): void;
   /** Stand somewhere else in the box (the cockpit keeps the orb inside its dial as the window changes). No rebuild. */
-  setFrame(frame: { lift: number; distance: number }): void;
+  setFrame(frame: OrbFrame): void;
   dispose(): void;
   fps: { now: number };
   gpu: string;
@@ -236,7 +245,7 @@ export interface OrbOptions {
    * Where the orb sits: how far up it is lifted (part of the height) and how far the camera stands.
    * A narrow or short container changes both (orbFraming), except with `compact`.
    */
-  frame?: { lift: number; distance: number };
+  frame?: OrbFrame;
   /** The colour tiers to draw with (a colour theme's, see services/theme.ts). PALETTES when left out. */
   palettes?: Record<CoreState, readonly [number, number, number, number, number]>;
   /**
@@ -1007,7 +1016,7 @@ export function createOrb(container: HTMLElement, options: OrbOptions): Orb {
   const frameView = (W: number, H: number) => {
     camera.aspect = W / H;
     const view = orbFraming(W, H, options.frame, compact);
-    camera.setViewOffset(W, H, 0, view.lift, W, H);
+    camera.setViewOffset(W, H, -(view.shift ?? 0), view.lift, W, H);
     HOME.z = view.distance;
     camera.updateProjectionMatrix();
   };
@@ -1045,7 +1054,8 @@ export function createOrb(container: HTMLElement, options: OrbOptions): Orb {
     },
     setFrame(next) {
       options.frame = next;
-      onResize();
+      // The camera only: the picture keeps its size, so this is cheap enough to do every frame of a move.
+      frameView(Math.max(1, container.clientWidth), Math.max(1, container.clientHeight));
     },
     screenInfo() {
       const c = toScreen(new THREE.Vector3(0, 0, 0));
