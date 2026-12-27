@@ -4,6 +4,7 @@ import type { enScreens } from './en-screens';
 export const bnScreens: Record<keyof typeof enScreens, string> = {
   'nav.status': 'অবস্থা',
   'settings.nav.label': 'সেটিংসের ভাগ',
+  'settings.advanced': 'অ্যাডভান্সড সেটিংস দেখান',
   'settings.nav.keys': 'AI key',
   'settings.nav.keysNote': 'Gemini, Claude, OpenRouter',
   'settings.nav.brain': 'AI ব্রেইন',

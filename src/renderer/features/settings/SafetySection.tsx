@@ -3,7 +3,7 @@ import { t } from '../../i18n';
 import type { IpcClient } from '../../services/ipc';
 import type { ApprovalsMode } from '../../types/ipc';
 import { errorText, savedNote } from './logic';
-import { Group, LoadError, Loading, SaveStatus, Section, Segmented, Toggle, useSaveState, type Choice } from './ui';
+import { Advanced, Group, LoadError, Loading, SaveStatus, Section, Segmented, Toggle, useSaveState, type Choice } from './ui';
 import type { VoiceConfigApi } from './useVoiceConfig';
 import { WebSafetyGroup } from '../websafety/WebSafetyGroup';
 import { ChromeGroup } from '../chrome/ChromeGroup';
@@ -105,13 +105,15 @@ export function SafetySection({ ipc, voice, conversationLive }: Props) {
         )}
       </Group>
       <LocalOnlyGroup ipc={ipc} conversationLive={conversationLive} />
-      <BlockedCommandsGroup ipc={ipc} />
       <MacPermissionsGroup ipc={ipc} />
+      <Advanced>
+      <BlockedCommandsGroup ipc={ipc} />
       <WebSafetyGroup ipc={ipc} />
       <BrowserSettingsGroup ipc={ipc} />
       <SitePermissionsGroup ipc={ipc} />
       <BrowserDownloadsGroup ipc={ipc} />
       <ChromeGroup ipc={ipc} />
+      </Advanced>
     </Section>
   );
 }

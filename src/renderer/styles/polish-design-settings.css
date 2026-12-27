@@ -398,3 +398,13 @@ html:lang(bn) .nx-settings .nx-settings-group {
 .nx-settings .nx-key-edit .nx-input:focus {
   border-color: rgba(var(--nx-accent-rgb), 0.6);
 }
+
+.nx-settings .nx-settings-advanced {
+  width: 100%;
+  margin-top: 14px;
+  justify-content: center;
+}
+
+.nx-settings .nx-settings-advanced[aria-pressed='true'] {
+  color: var(--nx-accent);
+}

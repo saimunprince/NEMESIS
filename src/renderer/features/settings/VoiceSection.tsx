@@ -6,7 +6,7 @@ import { errorText, PTT_CHOICES, pttChoiceId, pttProblem, savedNote, tx, type Pt
 import { watchWakeName } from './wakeName';
 import { CharacterRow } from '../character/CharacterRow';
 import '../../styles/settings-extra.css';
-import { Group, LoadError, Loading, SaveStatus, Section, Segmented, Toggle, useSaveState, type Choice } from './ui';
+import { Advanced, Group, LoadError, Loading, SaveStatus, Section, Segmented, Toggle, useSaveState, type Choice } from './ui';
 import type { VoiceConfigApi } from './useVoiceConfig';
 import { AudioGroup } from './AudioGroup';
 import { clapEnabled, setClapEnabled } from '../../services/clap';
@@ -162,7 +162,7 @@ export function VoiceSection({ ipc, voice, conversationLive, speakReplies, onSpe
       <AddonCard ipc={ipc} id="offline-ears-small" />
       {/* More speech languages (B8) and meeting notes (B7). */}
       <SpeechLanguagesGroup voice={voice} conversationLive={conversationLive} />
-      <MeetingNotesGroup ipc={ipc} />
+      <Advanced><MeetingNotesGroup ipc={ipc} /></Advanced>
 
       <Group title={t('voice.listening')}>
         {!ptt && !pttError && <Loading what={t('load.listening')} />}
@@ -211,15 +211,17 @@ export function VoiceSection({ ipc, voice, conversationLive, speakReplies, onSpe
         )}
       </Group>
 
-      <AudioGroup />
+      <Advanced><AudioGroup /></Advanced>
 
       <Group title={t('voice.typed')}>
         <Toggle label={t('voice.speakTyped')} checked={speakReplies} onChange={onSpeakReplies} hint={t('voice.speakTypedHint')} />
       </Group>
 
+      <Advanced>
       <RemindersGroup ipc={ipc} />
       <ContextRemindersGroup ipc={ipc} />
       <FollowUpsGroup ipc={ipc} />
+      </Advanced>
     </Section>
   );
 }
