@@ -22,6 +22,8 @@ function beforeQuit() {
     shutdownServices: () => { calls.push('shutdown'); return shutdown; },
     crashRecords: { cleanExit: () => calls.push('cleanExit') },
     app: { quit: () => calls.push('quit') },
+    // Wave 0 R4: the queued log lines are written before the app quits (services/log-writer.js).
+    logWriter: { flush: async () => { calls.push('logFlush'); } },
     console: { log: () => {}, warn: () => {} },
   };
   // eslint-disable-next-line no-new-func
@@ -44,7 +46,7 @@ test('before-quit: a second quit during shutdown waits for it; the one after it 
   assert.deepEqual(calls, ['aux', 'shutdown']);
   finish();
   await new Promise((r) => setImmediate(r));
-  assert.deepEqual(calls, ['aux', 'shutdown', 'cleanExit', 'quit']);
+  assert.deepEqual(calls, ['aux', 'shutdown', 'cleanExit', 'logFlush', 'quit']);
   // The app.quit() from the end of the shutdown is let through.
   const last = quitEvent();
   handler(last);

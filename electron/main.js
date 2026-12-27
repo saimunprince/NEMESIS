@@ -190,13 +190,13 @@ require('./services/problems').setCurrent(problems);
 
 // ─── file logging (console → userData/logs/axe-main.log, rotated) ────────────
 
+// Lines are queued and written off the main thread, in order (services/log-writer.js). What is still
+// queued is written at once on an uncaught error and when the process ends.
+let logWriter = null;
 function setupFileLogging() {
   fs.mkdirSync(LOG_DIR, { recursive: true });
   const file = path.join(LOG_DIR, 'axe-main.log');
-  const MAX = 3 * 1024 * 1024;
-  const rotate = () => {
-    try { if (fs.statSync(file).size > MAX) fs.renameSync(file, path.join(LOG_DIR, 'axe-main.old.log')); } catch { /* none yet */ }
-  };
+  logWriter = require('./services/log-writer').createLogWriter({ file, oldFile: path.join(LOG_DIR, 'axe-main.old.log'), maxBytes: 3 * 1024 * 1024 });
   // One line format (services/log.js, B5): ISO time, level, [component], message, key=value…, cid=….
   // Keys and tokens never reach the log file: consoleLine runs log-redact.js on every line
   // (Google, Anthropic, OpenAI, OpenRouter, Groq, JWT, Bearer, …).
@@ -211,14 +211,15 @@ function setupFileLogging() {
   const wrap = (level, orig) => (...args) => {
     try { toProblem(level, args); } catch { /* the list never breaks logging */ }
     const line = `${consoleLine(level, args)}\n`;
-    try { rotate(); fs.appendFileSync(file, line); } catch { /* disk */ }
+    logWriter.write(line);
     try { orig.apply(console, args); } catch { /* EPIPE */ }
   };
   console.log = wrap('INFO', console.log);
   console.info = wrap('INFO', console.info);
   console.warn = wrap('WARN', console.warn);
   console.error = wrap('ERROR', console.error);
-  fs.appendFileSync(file, `--- ${APP_NAME} MAIN PROCESS LOG START: ${new Date().toISOString()} ---\n`);
+  logWriter.write(`--- ${APP_NAME} MAIN PROCESS LOG START: ${new Date().toISOString()} ---\n`);
+  process.on('exit', () => logWriter.flushSync({ final: true }));
 }
 function safeJson(v) { try { return JSON.stringify(v); } catch { return String(v); } }
 setupFileLogging();
@@ -244,6 +245,8 @@ const faultPolicy = require('./services/main-faults').createFaultPolicy({
 });
 process.on('uncaughtException', (err) => faultPolicy.onUncaught(err));
 process.on('unhandledRejection', (err) => faultPolicy.onRejection(err));
+// After the policy has logged it: the queued log lines are written at once, the process may not live long.
+for (const fault of ['uncaughtException', 'unhandledRejection']) process.on(fault, () => logWriter?.flushSync());
 
 // ─── single instance ──────────────────────────────────────────────────────────
 
@@ -255,6 +258,7 @@ if (!app.requestSingleInstanceLock(SINGLE_INSTANCE_DATA)) {
   while (Date.now() < until) { /* brief wait, before anything else has started */ }
   if (!app.requestSingleInstanceLock(SINGLE_INSTANCE_DATA)) {
     console.log('[Instance] Another instance owns the lock; asking it to come forward.');
+    logWriter?.flushSync({ final: true });
     app.exit(0);
   }
 }
@@ -2795,6 +2799,7 @@ app.whenReady().then(async () => {
   // A start that failed must not leave a windowless process holding the single-instance lock.
   console.error('[Main] start failed:', err);
   try { dialog.showErrorBox(named(APP_NAME), String(err?.message || err)); } catch { /* ignore */ }
+  logWriter?.flushSync({ final: true });
   app.exit(1);
 });
 
@@ -2813,6 +2818,8 @@ function flushOnSessionEnd() {
     () => crashRecords?.cleanExit(),
   ];
   for (const step of steps) { try { step(); } catch (err) { console.warn('[Shutdown] session end:', err?.message || err); } }
+  // The system is ending the app now: the queued log lines cannot wait for a timer.
+  try { logWriter?.flushSync({ final: true }); } catch { /* disk */ }
 }
 
 app.on('before-quit', (event) => {
@@ -2828,8 +2835,9 @@ app.on('before-quit', (event) => {
   event.preventDefault();
   console.log('[Shutdown] Started');
   destroyAuxWindows();
-  shutdownServices().finally(() => { try { crashRecords?.cleanExit(); } catch { /* ignore */ } shutdownDone = true; app.quit(); });
+  shutdownServices().finally(() => { try { crashRecords?.cleanExit(); } catch { /* ignore */ } shutdownDone = true; return logWriter?.flush(); }).finally(() => app.quit());
 });
+app.on('will-quit', () => logWriter?.flushSync());
 
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin' && !services.presence?.background) app.quit();

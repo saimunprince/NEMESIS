@@ -24,10 +24,12 @@ test('flushOnSessionEnd: synchronous flushes, then the clean-exit mark; one thro
       toolStats: { flush: () => calls.push('toolStats') },
     },
     crashRecords: { cleanExit: () => calls.push('cleanExit') },
+    // Wave 0 R4: the queued log lines are written with a blocking write (services/log-writer.js).
+    logWriter: { flushSync: (o) => calls.push(o && o.final ? 'logFinal' : 'log') },
     console: { log() {}, warn() {} },
   };
   // eslint-disable-next-line no-new-func
   const fn = new Function(...Object.keys(fakes), `let quitting = false; return function () ${m[1]};`)(...Object.values(fakes));
   fn();
-  assert.deepEqual(calls, ['problems', 'localData', 'chats', 'toolStats', 'cleanExit']);
+  assert.deepEqual(calls, ['problems', 'localData', 'chats', 'toolStats', 'cleanExit', 'logFinal']);
 });
