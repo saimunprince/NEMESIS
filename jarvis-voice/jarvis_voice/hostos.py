@@ -68,6 +68,23 @@ def on_mac() -> bool:
     return IS_MAC
 
 
+def system_name(capital: bool = False) -> str:
+    """Who is named when the OS itself refused or reported something, in a line the brain reads:
+    "Windows", "macOS", or "the desktop" on Linux (where it may be GNOME, KDE or another one)."""
+    if IS_WINDOWS:
+        return "Windows"
+    if IS_MAC:
+        return "macOS"
+    return "The desktop" if capital else "the desktop"
+
+
+# Said when the screen hands have no way in here. True on every OS: it names what they need.
+NO_SCREEN_CONTROL = (
+    "Screen control is not available on this desktop (it needs Windows, a Linux Wayland desktop with screen "
+    "sharing, a Linux X11 desktop with xdotool, or a Mac with pyobjc in the voice runtime)."
+)
+
+
 def detach_prefix() -> list[str]:
     """What goes in front of a command so the app it starts outlives Jarvis.
 

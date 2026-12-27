@@ -31,7 +31,7 @@ from typing import Any, Protocol
 
 from loguru import logger
 
-from jarvis_voice import action_checks, desktop, element_table, host, prefetch, risky_click, screen_timing, uia
+from jarvis_voice import action_checks, desktop, element_table, host, hostos, prefetch, risky_click, screen_timing, uia
 from jarvis_voice import hands as hands_mod
 from jarvis_voice import verify_done
 from jarvis_voice.aim import AimError
@@ -85,8 +85,7 @@ _SHELL_WORDS = {"shell": "command shell", "terminal": "terminal window", "run": 
 
 # ── what the brain is told ───────────────────────────────────────────────────
 
-UNAVAILABLE = ("Screen control is not available on this desktop (Windows, or a Linux Wayland desktop with "
-               "screen sharing).")
+UNAVAILABLE = hostos.NO_SCREEN_CONTROL
 PRIVATE_NOTE = (" {n} private window{s} (private browsing or a password manager) {verb} blacked out: "
                 "you cannot see or work in {it}.")
 PART_TEXT = ("The screen now: only one part of it changed, so two pictures come: first that part, the rectangle from ({x0}, {y0}) "
@@ -116,7 +115,7 @@ PASSWORD_BOX = ("The box with the keyboard focus is a password box, so nothing w
                 "themselves, never you; tell them.")
 CREDENTIAL_BOX = ("The box with the keyboard focus is for a PIN, a one-time code, a security code or a password, so "
                   "nothing was typed. They type those themselves, never you; tell them.")
-UNKNOWN_BOX = ("Windows did not say in time whether the box with the keyboard focus is a password or code box, so "
+UNKNOWN_BOX = (f"{hostos.system_name(capital=True)} did not say in time whether the box with the keyboard focus is a password or code box, so "
                "nothing was typed. Try once more; if it happens again, tell them they can type it themselves.")
 PART_SENT = {
     "type": "The text before that was typed; the rest was not",
@@ -127,8 +126,8 @@ PASSWORD_PART = ("The keyboard focus moved to a password box part way through. {
                  "themselves, never you; tell them. The screen now:")
 CREDENTIAL_PART = ("The keyboard focus moved to a box for a PIN, a code or a password part way through. {sent}. "
                    "They type those themselves, never you; tell them. The screen now:")
-UNKNOWN_PART = ("Part way through, Windows did not say in time whether the box with the keyboard focus is a password "
-                "or code box. {sent}. The screen now:")
+UNKNOWN_PART = (f"Part way through, {hostos.system_name()} did not say in time whether the box with the keyboard focus "
+                "is a password or code box. {sent}. The screen now:")
 READ_BACK_NOTES = {
     "typed": " Read back from the box: the typed text is in it.",
     "not_confirmed": " Not confirmed: the box's text could not be read back.",

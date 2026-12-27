@@ -41,7 +41,8 @@ would wait on another app (show, move, raise, close) are the asynchronous kinds,
 Windows reports as not responding (IsHungAppWindow) is not acted on, so a hung app cannot
 hang the hands.
 
-Linux and macOS: every tool answers "not supported here yet".
+Linux: linux_windows.py stands where the Win32 calls stand. macOS: every tool answers "not supported
+on this system".
 
 All original code (desktop agent plan, owner decision: no code from vendor-derived files). The
 .lnk reader follows Microsoft's published [MS-SHLLINK] format.
@@ -99,7 +100,10 @@ LAYOUTS = ("keep", "fill", "left_half", "right_half", "top_half", "bottom_half",
 # hands are on (screen.aim, itself off by default).
 DEFAULT_ON = True
 
-NOT_HERE = "NOT DONE: window and app tools work on Windows and on a Linux Wayland desktop; they are not supported on this system yet."
+NOT_HERE = (
+    "NOT DONE: window and app tools are not supported on this system (they work on Windows and on a Linux desktop, "
+    "where screen control is available)."
+)
 TOOK_MOUSE = (
     "NOT DONE: screen work is paused (they took the mouse themselves, or the last screen actions changed nothing). "
     "Leave the screen alone now; carry on only when they ask."
@@ -107,7 +111,7 @@ TOOK_MOUSE = (
 STOPPED = "Stopped."
 EMERGENCY_STOPPED = "NOT DONE: the emergency stop is on, so nothing on the screen changes until they speak again."
 NOT_RESPONDING = (
-    "NOT DONE: Windows reports {name} as not responding, so Jarvis did not touch it (a hung app would hold up the "
+    f"NOT DONE: {hostos.system_name()} reports {{name}} as not responding, so Jarvis did not touch it (a hung app would hold up the "
     "screen work). Wait a little and try again, or tell them."
 )
 PRIVATE_REFUSED = (
@@ -699,6 +703,19 @@ def _object(properties: dict[str, Any], required: list[str]) -> dict[str, Any]:
     return {"type": "object", "properties": properties, "required": required}
 
 
+_LAUNCH_WINDOWS = (
+    "Open an installed app by its name, as it appears in the Start menu (\"Google Chrome\", \"Calculator\", \"Word\"). "
+    "Use this instead of PowerShell or the Run box to open apps. It starts the app the way its Start menu entry does: "
+    "you cannot pass arguments, files or web addresses. Command shells, script hosts and uninstallers are not started "
+    "here. A path works only for a program inside Program Files."
+)
+_LAUNCH_ELSEWHERE = (
+    "Open an installed app by its name, as it appears in the app launcher (\"Firefox\", \"Calculator\", \"Files\"). "
+    "Use this instead of a command to open apps. It starts the app the way its launcher entry does: you cannot pass "
+    "arguments, files or web addresses. Terminals, command shells, script hosts and uninstallers are not started here."
+)
+
+
 def tool_specs() -> list[tuple[str, str, dict[str, Any]]]:
     return [
         (
@@ -710,10 +727,11 @@ def tool_specs() -> list[tuple[str, str, dict[str, Any]]]:
         (
             FOCUS_TOOL,
             "Bring a window to the front and give it the keyboard (restores it if minimised). Use this instead of alt+Tab. "
-            "It checks that Windows really put it in front and says so if Windows refused.",
+            f"It checks that {hostos.system_name()} really put it in front and says so if {hostos.system_name()} refused.",
             _object({"window": _WINDOW}, ["window"]),
         ),
-        (MINIMISE_TOOL, "Minimise a window to the taskbar.", _object({"window": _WINDOW}, ["window"])),
+        (MINIMISE_TOOL, "Minimise a window to the taskbar." if IS_WINDOWS else "Minimise a window.",
+         _object({"window": _WINDOW}, ["window"])),
         (MAXIMISE_TOOL, "Maximise a window on its screen.", _object({"window": _WINDOW}, ["window"])),
         (RESTORE_TOOL, "Restore a minimised or maximised window to its normal size.", _object({"window": _WINDOW}, ["window"])),
         (
@@ -743,13 +761,11 @@ def tool_specs() -> list[tuple[str, str, dict[str, Any]]]:
         ),
         (
             LAUNCH_TOOL,
-            "Open an installed app by its name, as it appears in the Start menu (\"Google Chrome\", \"Calculator\", \"Word\"). "
-            "Use this instead of PowerShell or the Run box to open apps. It starts the app the way its Start menu entry does: "
-            "you cannot pass arguments, files or web addresses. Command shells, script hosts and uninstallers are not started "
-            "here. A path works only for a program inside Program Files.",
+            _LAUNCH_WINDOWS if IS_WINDOWS else _LAUNCH_ELSEWHERE,
             _object({
                 "name": {"type": "string", "description": "The app's name."},
-                "path": {"type": "string", "description": "Instead of a name: the full path of a .exe inside Program Files."},
+                **({"path": {"type": "string", "description": "Instead of a name: the full path of a .exe inside Program Files."}}
+                   if IS_WINDOWS else {}),
             }, []),
         ),
     ]
@@ -1000,9 +1016,14 @@ class WindowTools:
             return self._ok(f"{win.name()} is in front now and has the keyboard. Take a screenshot to see it.")
         front = await self._run(self._front_name)
         logger.info(f"Windows: focus refused for window {win.id}")
+        if IS_WINDOWS:
+            return self._fail(
+                f"NOT DONE: Windows did not let Jarvis bring {win.name()} to the front (it protects the window being used); "
+                f"{front} is still in front. It may be flashing on the taskbar: click it there, or tell them."
+            )
         return self._fail(
-            f"NOT DONE: Windows did not let Jarvis bring {win.name()} to the front (it protects the window being used); "
-            f"{front} is still in front. It may be flashing on the taskbar: click it there, or tell them."
+            f"NOT DONE: {hostos.system_name()} did not bring {win.name()} to the front; {front} is still in front. "
+            "Tell them, or ask them to click it."
         )
 
     def _front_name(self) -> str:
@@ -1032,8 +1053,8 @@ class WindowTools:
             return self._ok(f"{win.name()} is {state} now.")
         now = await self._run(self._state_of, win.id)
         return self._fail(
-            f"NOT DONE: asked Windows to {verb} {win.name()}, but it is still {now.state if now else 'not there'}. "
-            "The app may not allow it (or runs as administrator)."
+            f"NOT DONE: asked {hostos.system_name()} to {verb} {win.name()}, but it is still {now.state if now else 'not there'}. "
+            + ("The app may not allow it (or runs as administrator)." if IS_WINDOWS else "The app may not allow it.")
         )
 
     async def _minimise(self, args: dict[str, Any]) -> dict[str, Any]:
@@ -1086,7 +1107,7 @@ class WindowTools:
             else:
                 mon = next((m for m in monitors if m.screen.number == win.screen), monitors[0] if monitors else None)
                 if mon is None:
-                    return self._fail("NOT DONE: Windows did not report any screen.")
+                    return self._fail(f"NOT DONE: {hostos.system_name()} did not report any screen.")
             layout = layout or "keep"
             here = next((m for m in monitors if m.screen.number == win.screen), mon)
             size = (win.frame[2] - win.frame[0], win.frame[3] - win.frame[1])

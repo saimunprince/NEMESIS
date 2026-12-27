@@ -238,7 +238,7 @@ class ReadTests(unittest.TestCase):
     def test_not_on_windows(self) -> None:
         _screen, tools, _e, _g, _c, fake = build(engine=FakeEngine(LINES))
         fake.available = False
-        self.assertEqual(text(call(tools, vt.READ_TOOL)), vt.NOT_WINDOWS)
+        self.assertEqual(text(call(tools, vt.READ_TOOL)), vt.NO_HANDS)
 
 
 class WatchTests(unittest.TestCase):
