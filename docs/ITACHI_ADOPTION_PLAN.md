@@ -837,7 +837,7 @@ D2 is settled by the owner: the Jarvis orb is the centre. D13, D16 and D20 were 
 | Wave | State |
 |---|---|
 | 0 | On main: R1 to R15, with R3 partly (archive hashes are not recorded yet). Nothing was checked in a running app, on a real phone, or on a real Linux or macOS machine. Found on the way and still open: since the clean-room rewrite the engine offers the brain only the basic screen tools; the window tools, screen text, find, click by text, draw and walkthrough are not registered. |
-| 2 | Started. On main: the data for the System, Cores and Storage panels (`system:readings`, `system:drives`, `services/systemReadings.ts`). The panels themselves are not built. |
+| 2 | Panels on main (27 Dec): System, Cores, Storage and Accounts on real readings; Voice, Answer, Approval and Steps as parts fed by the cockpit; the glass button; English and Bangla words; Anek Bangla bundled. Seen only on the development sample page (`?mode=cockpit-sample`, `&view=work`, `&lang=bn`), where a plain browser has no app behind it and the panels say "Demo data". Not yet used by any real screen. Left for wave 3, with the panel host: dragging with saved places (U28), the pin and the timed closing (U30; the times themselves are in `answerStay` and `stepsStay`). The cores field is a flat oblique drawing, not yet a lit 3D scene. |
 | 1 | On main: tones, Oxanium and Anek, glass, panel base, drawing kit, dial, motion kit, Bangla label rules, and a sample page for development builds (`?mode=cockpit-sample`). The owner saw the sample picture. Not yet used by any real screen. |
 
 Settled by the owner on 27 December:
@@ -849,4 +849,4 @@ Settled by the owner on 27 December:
 | Direct table writes from the phone (R14) | Not closed now: it needs a database rule that would stop older phone pages from saving. It goes with the phone work of wave 10. |
 | Archive hashes for the offline speech models (R3) | Recorded in wave 9, when the add-ons are worked on; until then an archive is unpacked in a scratch folder and its files are checked before anything is put in place. |
 
-Open: the Anek Bangla font needs a download the owner approves; until then Bangla is drawn in the system's Bangla font.
+The Anek Bangla font was downloaded on the owner's word on 27 Dec (from the Google Fonts repository, `ofl/anekbangla`) and is bundled; Bangla no longer depends on a system font.

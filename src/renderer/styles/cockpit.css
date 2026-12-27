@@ -657,3 +657,388 @@ html[data-motion='reduced'] .ck-dial-turn {
   letter-spacing: 0.05em;
   color: var(--ck-amber);
 }
+
+@font-face {
+  font-family: "Anek Bangla";
+  src: url('../assets/fonts/AnekBangla.ttf') format('truetype');
+  font-weight: 100 800;
+  font-display: block;
+}
+
+/* ---- Wave 2: what panels are made of ------------------------------------------------------- */
+
+.ck-button {
+  padding: 0;
+}
+
+.ck-button .ck-glass {
+  padding: 6px 16px;
+}
+
+.ck-button-text {
+  position: relative;
+}
+
+.ck-button[data-tone]::after {
+  position: absolute;
+  right: 9px;
+  bottom: 1px;
+  left: 1px;
+  height: 2.2px;
+  background: var(--ck-good);
+  box-shadow: 0 0 6px var(--ck-good);
+  content: '';
+}
+
+.ck-button[data-tone='amber']::after {
+  background: var(--ck-amber);
+  box-shadow: 0 0 6px var(--ck-amber);
+}
+
+.ck-button:disabled {
+  cursor: default;
+  opacity: 0.45;
+}
+
+.ck-empty,
+.ck-hint {
+  margin: 0;
+  padding: 10px 24px 0;
+  font: 400 14px/1.38 var(--ck-body);
+  color: var(--ck-mist);
+}
+
+.ck-hint {
+  padding-top: 6px;
+  font-size: 13px;
+  color: var(--ck-faint);
+}
+
+.ck-row-value[data-unknown='true'] {
+  font-size: 13px;
+  color: var(--ck-faint);
+}
+
+/* U39: the field of bars. */
+.ck-cores {
+  display: block;
+  width: calc(100% - 48px);
+  margin: 10px 24px 0;
+  overflow: visible;
+  transform: translateZ(34px);
+}
+
+.ck-bar-front {
+  fill: color-mix(in srgb, var(--ck-accent) 46%, transparent);
+  stroke: var(--ck-ink);
+  stroke-width: 0.5;
+}
+
+.ck-bar-side {
+  fill: color-mix(in srgb, var(--ck-accent) 22%, transparent);
+}
+
+.ck-bar-top {
+  fill: color-mix(in srgb, var(--ck-ice) 75%, var(--ck-accent));
+}
+
+.ck-cores-sway {
+  transform-origin: 50% 100%;
+  animation: ck-sway 9s ease-in-out infinite alternate;
+}
+
+@keyframes ck-sway {
+  from {
+    transform: skewX(-1.6deg);
+  }
+
+  to {
+    transform: skewX(1.6deg);
+  }
+}
+
+/* U40: glass columns. */
+.ck-drives {
+  display: flex;
+  justify-content: space-around;
+  gap: 6px;
+  margin: 0;
+  padding: 14px 20px 0;
+  list-style: none;
+  transform: translateZ(26px);
+}
+
+.ck-drive {
+  display: grid;
+  justify-items: center;
+  gap: 3px;
+  min-width: 0;
+  font: 500 13px/1.2 var(--ck-display);
+}
+
+.ck-drive-tube {
+  position: relative;
+  width: 22px;
+  height: 92px;
+  background: color-mix(in srgb, var(--ck-accent) 10%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ck-edge) 34%, transparent), 0 0 8px color-mix(in srgb, var(--ck-accent) 25%, transparent);
+}
+
+.ck-drive-tube i {
+  position: absolute;
+  right: 3px;
+  bottom: 3px;
+  left: 3px;
+  max-height: calc(100% - 6px);
+  background: linear-gradient(180deg, var(--ck-ice), color-mix(in srgb, var(--ck-accent) 70%, transparent));
+  box-shadow: 0 0 8px var(--ck-accent);
+}
+
+.ck-drive[data-tone='amber'] .ck-drive-tube i {
+  background: linear-gradient(180deg, var(--ck-ice), color-mix(in srgb, var(--ck-amber) 75%, transparent));
+  box-shadow: 0 0 8px var(--ck-amber);
+}
+
+.ck-drive-name {
+  color: var(--ck-ice);
+  font-size: 14.5px;
+}
+
+.ck-drive-free {
+  color: var(--ck-mist);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.ck-drive[data-tone='amber'] .ck-drive-free,
+.ck-drive[data-tone='amber'] .ck-drive-name {
+  color: var(--ck-amber);
+}
+
+/* U41: voice. */
+.ck-voice {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 24px 0;
+  transform: translateZ(22px);
+}
+
+.ck-voice-mic {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  color: var(--ck-faint);
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--ck-accent) 45%, transparent);
+}
+
+.ck-voice-mic[data-open='true'] {
+  color: var(--ck-ice);
+  box-shadow: inset 0 0 0 2px var(--ck-ink), 0 0 12px var(--ck-accent);
+}
+
+.ck-voice-bars {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 1.5px;
+  height: 40px;
+}
+
+.ck-voice-bars i {
+  flex: 1;
+  min-height: 1.5px;
+  background: var(--ck-ink);
+  opacity: 0.85;
+}
+
+.ck-voice-state {
+  margin: 0;
+  padding: 8px 24px 0;
+  font: 600 16px/1.3 var(--ck-display);
+  color: var(--ck-ice);
+}
+
+/* U42: accounts. */
+.ck-accounts {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px 14px;
+  margin: 0;
+  padding: 12px 24px 0;
+  list-style: none;
+  transform: translateZ(20px);
+}
+
+.ck-account {
+  display: grid;
+  grid-template-columns: 14px 1fr;
+  align-items: center;
+  gap: 0 8px;
+  min-width: 0;
+}
+
+.ck-account-ring {
+  grid-row: span 2;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1.5px var(--ck-faint);
+}
+
+.ck-account[data-state='ok'] .ck-account-ring {
+  background: var(--ck-good);
+  box-shadow: 0 0 8px var(--ck-good);
+}
+
+.ck-account[data-state='error'] .ck-account-ring {
+  box-shadow: inset 0 0 0 2px var(--ck-amber);
+}
+
+.ck-account-name {
+  overflow: hidden;
+  font: 500 14.5px/1.25 var(--ck-display);
+  color: var(--ck-ice);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ck-account-word {
+  font: 400 12.5px/1.2 var(--ck-body);
+  color: var(--ck-faint);
+}
+
+.ck-account[data-state='error'] .ck-account-word {
+  color: var(--ck-amber);
+}
+
+/* U31: answer. */
+.ck-answer {
+  display: -webkit-box;
+  margin: 0;
+  padding: 12px 24px 0;
+  overflow: hidden;
+  font: 400 15.5px/1.38 var(--ck-body);
+  color: var(--ck-ice);
+  white-space: pre-wrap;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 24;
+  line-clamp: 24;
+}
+
+/* U32: approval. */
+.ck-approval-question {
+  margin: 0;
+  padding: 12px 24px 0;
+  font: 500 17px/1.32 var(--ck-body);
+  color: var(--ck-ice);
+}
+
+.ck-approval-detail {
+  margin: 0;
+  padding: 6px 24px 0;
+  font: 400 14px/1.38 var(--ck-body);
+  color: var(--ck-mist);
+  overflow-wrap: anywhere;
+}
+
+.ck-approval-actions {
+  display: flex;
+  gap: 12px;
+  padding: 14px 24px 0;
+  transform: translateZ(30px);
+}
+
+/* U33: steps. */
+.ck-steps {
+  display: grid;
+  gap: 7px;
+  margin: 0;
+  padding: 12px 24px 0;
+  list-style: none;
+}
+
+.ck-step {
+  display: grid;
+  grid-template-columns: 16px 1fr;
+  align-items: start;
+  gap: 9px;
+  font: 400 14.5px/1.35 var(--ck-body);
+  color: var(--ck-mist);
+}
+
+.ck-step-mark {
+  width: 12px;
+  height: 12px;
+  margin-top: 4px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1.5px var(--ck-faint);
+}
+
+.ck-step[data-state='done'] .ck-step-mark {
+  background: var(--ck-ink);
+  box-shadow: 0 0 6px var(--ck-accent);
+}
+
+.ck-step[data-state='now'] {
+  color: var(--ck-ice);
+}
+
+.ck-step[data-state='now'] .ck-step-mark {
+  border: 2px solid transparent;
+  border-top-color: var(--ck-ice);
+  border-right-color: var(--ck-ink);
+  box-shadow: none;
+  animation: ck-turn 0.9s linear infinite;
+}
+
+.ck-step[data-state='halt'] {
+  color: var(--ck-amber);
+}
+
+.ck-step[data-state='halt'] .ck-step-mark {
+  box-shadow: inset 0 0 0 2.5px var(--ck-amber);
+}
+
+/* A task whose result was checked: the one place green is used. */
+.ck-steps[data-status='done'] .ck-step[data-state='done'] .ck-step-mark {
+  background: var(--ck-good);
+  box-shadow: 0 0 6px var(--ck-good);
+}
+
+html[data-motion='reduced'] .ck-cores-sway,
+html[data-motion='reduced'] .ck-step[data-state='now'] .ck-step-mark {
+  animation: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ck-cores-sway,
+  .ck-step[data-state='now'] .ck-step-mark {
+    animation: none;
+  }
+}
+
+.ck-panel:lang(bn) .ck-empty,
+.ck-panel:lang(bn) .ck-hint,
+.ck-panel:lang(bn) .ck-answer,
+.ck-panel:lang(bn) .ck-approval-question,
+.ck-panel:lang(bn) .ck-approval-detail,
+.ck-panel:lang(bn) .ck-step,
+.ck-panel:lang(bn) .ck-voice-state,
+.ck-panel:lang(bn) .ck-account-name,
+.ck-panel:lang(bn) .ck-account-word,
+.ck-panel:lang(bn) .ck-button {
+  font-family: var(--ck-display), var(--ck-bangla);
+  letter-spacing: 0;
+  line-height: 1.5;
+}
+
+.ck-crown:lang(bn) .ck-clock-time,
+.ck-crown:lang(bn) .ck-clock-date,
+.ck-sample-tag:lang(bn) {
+  font-family: var(--ck-display), var(--ck-bangla);
+  letter-spacing: 0;
+}
