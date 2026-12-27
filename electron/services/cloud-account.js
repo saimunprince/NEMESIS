@@ -94,6 +94,8 @@ function createCloudAccount({ configFile, sessionFile, keyStore, log = console }
         method: 'POST',
         headers: { apikey: config.key, 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : null) },
         body: JSON.stringify(body || {}),
+        // The key, the token and the password go to the account server only: a redirect is an error, never followed.
+        redirect: 'error',
         signal: controller.signal,
       });
       let data = null;
@@ -303,6 +305,7 @@ function createCloudAccount({ configFile, sessionFile, keyStore, log = console }
             method: 'POST',
             headers: { apikey: config.key, Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', Prefer: 'resolution=ignore-duplicates,return=minimal' },
             body: JSON.stringify(body),
+            redirect: 'error',
           });
           if (!res.ok) { log.warn(`[Account] could not upload local ${name}: HTTP ${res.status}`); return { ok: false, sent }; }
           sent[name] = rows.length;
