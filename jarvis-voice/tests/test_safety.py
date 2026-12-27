@@ -126,7 +126,9 @@ class AllowedTests(unittest.TestCase):
         self.assertEqual(review_tool("Grep", {"pattern": "TODO", "path": os.path.join(HOME, "Documents")}).action, "allow")
 
     def test_unknown_tools_and_empty_input(self):
-        self.assertEqual(review_tool("mcp__jarvis__open_app", {"name": "x"}).action, "allow")
+        # R12: a tool the tables do not list is asked about, never allowed silently.
+        self.assertEqual(review_tool("mcp__jarvis__open_app", {"name": "x"}).action, "ask")
+        self.assertEqual(review_tool("mcp__jarvis__remember", {"text": "x"}).action, "allow")
         self.assertEqual(review_tool("PowerShell", None).action, "allow")
         self.assertEqual(review_tool("Read", {}).action, "allow")
 

@@ -382,6 +382,7 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
             return (notebook_context(home, session) or 0, bool(notebook_summarized(home, session)),
                     notebook_last_words(home, session) or "")
 
+        await self._restore_taint(home, session)
         try:
             used, summarized, last = await asyncio.to_thread(read)
         except Exception as exc:  # the ring is only a display
@@ -394,6 +395,18 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
             self._ctx_used = used
         if used or summarized:
             await self._tell_context()
+
+    async def _restore_taint(self, home: str, session: str) -> None:
+        """A resumed chat still holds what it read from outside: the mark comes back with it (taint.py)."""
+        try:
+            calls = await asyncio.to_thread(agent_compact.notebook_tool_calls, home, session)
+            found = [taint.source(name, args) for name, args in calls]
+        except Exception as exc:
+            # Cannot tell what this chat read: ask, as after outside content.
+            logger.warning(f"brain: the notebook's tool calls were not read — {type(exc).__name__}: {exc}")
+            found = [taint.EARLIER_TALK]
+        for source in found:
+            self._add_taint(source)
 
     def _resume_lost(self, text: str) -> bool:
         return bool(self.resuming and not self._settled and RESUME_MISSING in str(text or ""))
@@ -1691,7 +1704,9 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
         # The turn's run record (agent_runs.py) ends after this: it keeps whether outside content was read.
         if self._taint and getattr(self, "_run", None) is not None:
             self._run.outside = True
-        self._taint = [taint.ATTACHED_FILE] if self._held_attach else []
+        # What was read from outside stays in the brain's context after the turn, so the mark stays too.
+        if self._held_attach and taint.ATTACHED_FILE not in self._taint:
+            self._taint = [*self._taint, taint.ATTACHED_FILE]
         self._held_attach = False
         self._typed_line = ""
         self._receipts = {}
@@ -1740,7 +1755,7 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
         verdict = safety.review_tool(name, checked, config.memory_dir, config.cwd)
         if verdict.action == "redo":
             return False, f"NOT RUN YET: {verdict.reason}"
-        if verdict.action != "allow":
+        if verdict.action not in ("allow", "ask"):
             self._audit_denied(name, args, verdict.reason)
             return False, _refused(verdict.reason)
         handed = self._speak_first(name, args)
@@ -1752,7 +1767,7 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
         allowed, message = await self._own_permission(name, args)
         if not allowed:
             return False, message
-        allowed, message = await self._approval(name, args)
+        allowed, message = await self._approval(name, args, unlisted=verdict.action == "ask")
         if not allowed:
             return False, message
         if name in safety.SHELL_TOOLS and safety.shell_moves(name, args):
@@ -1817,8 +1832,9 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
             return lambda: key_gate.NOWHERE
         return lambda: key_gate.read_place(desk)
 
-    async def _approval(self, name: str, args: dict[str, Any]) -> tuple[bool, str]:
-        """The approval question this call needs, if any (irreversible, Git, power, upload, taint)."""
+    async def _approval(self, name: str, args: dict[str, Any], unlisted: bool = False) -> tuple[bool, str]:
+        """The approval question this call needs, if any (irreversible, Git, power, upload, taint).
+        `unlisted`: the safety tables do not allow this tool by name, so it is asked about every time."""
         config = self._config
         command = str(args.get("command") or args.get("text") or "")
         kind = ""
@@ -1847,6 +1863,8 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
                 kind = kind or safety.SEND_OFF_PC
                 question = question or outbound.summary(name, outgoing)
         kind = kind or safety.irreversible(name, args, config.memory_dir)
+        if unlisted:
+            question = question or safety.tool_question(name, args)
         tainted = list(self._taint)
         if tainted:
             # After untrusted content the question says why it is asked. A send is asked about even
@@ -1856,6 +1874,9 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
                 action = f"send: {_clip(command, 200)}"
             if not action and outgoing:
                 action = f"send {outgoing} off this PC ({_clip(name, 60)})"
+            if not action and unlisted:
+                asked = safety.tool_question(name, args)
+                action = asked[:1].lower() + asked[1:]
             if action:
                 question = taint.summary(tainted, action, kind)
         if not question:

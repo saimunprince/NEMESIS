@@ -228,7 +228,7 @@ class AskingOnTheBanner(GateCase):
         self.assertEqual((allowed, message), (False, taint.REFUSED))
         self.assertEqual(
             self.channel.sent[0]["summary"],
-            "Delete a folder and everything in it. Jarvis read a web page and the clipboard this turn and now wants to "
+            "Delete a folder and everything in it. Jarvis read a web page and the clipboard in this conversation and now wants to "
             "run: Remove-Item build -Recurse",
         )
         asked = [fields for kind, fields in self.audits if kind == "approval"]
@@ -390,7 +390,7 @@ class TheHooksAnswer(GateCase):
 
     def test_a_hook_call_with_nothing_in_it_does_not_crash(self):
         output = self.hook(self.brain(), {})
-        self.assertEqual(output["permissionDecision"], "allow")  # no tool named: nothing the guard knows to refuse
+        self.assertEqual(output["permissionDecision"], "deny")  # R12: no tool named is no listed tool; nobody said yes
         output = self.hook(self.brain(), {"tool_name": "PowerShell", "tool_input": None})
         self.assertEqual(output["permissionDecision"], "allow")
 

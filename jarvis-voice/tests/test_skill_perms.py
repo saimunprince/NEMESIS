@@ -15,7 +15,7 @@ from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from jarvis_voice import skill_perms  # noqa: E402
+from jarvis_voice import skill_perms, taint  # noqa: E402
 from jarvis_voice.config import Skills, _parse_skills  # noqa: E402
 
 
@@ -208,11 +208,17 @@ class ActiveSkillFlow(unittest.TestCase):
         self.assertEqual(self.audits[0][1]["tool"], "PowerShell")
         self.assertEqual(self.audits[0][1]["skill"], "report")
         self.assertEqual(len(self.audits), 2)
-        # The turn ends: the limits go with it.
+        # The turn ends: the limits go with it. The web page read above stays in the conversation (R11), so the
+        # command is now asked about on screen instead of refused for the skill.
+        from jarvis_voice import approval
+
         result = mock.Mock(is_error=False, session_id="", terminal_reason="")
         with mock.patch.object(brain, "_record_brain_use", mock.AsyncMock()):
             asyncio.run(brain._on_result(result))
-        self.assertEqual(self.decide(brain, "PowerShell", {"command": "Get-Date"}), (True, ""))
+        with mock.patch.object(approval.APPROVALS, "ask", mock.AsyncMock(return_value=True)) as ask:
+            self.assertEqual(self.decide(brain, "PowerShell", {"command": "Get-Date"}), (True, ""))
+        ask.assert_awaited_once()
+        self.assertIn("a web page in this conversation", ask.await_args.args[0])
 
     def test_undeclared_skill_stays_unrestricted(self):
         brain = self.brain({"report": ["web"]})

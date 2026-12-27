@@ -69,7 +69,7 @@ from typing import Any, Callable
 
 from loguru import logger
 
-from jarvis_voice import action_checks, desktop, uia
+from jarvis_voice import action_checks, desktop, hostos, uia
 from jarvis_voice.hands import HandsError, HandsStopped, stop_latched, to_desktop, to_fraction
 from jarvis_voice.vision import resolve as rs
 from jarvis_voice.vision.ocr import OcrError
@@ -94,7 +94,7 @@ _SHAPE_KEYS = frozenset({"kind", "at", "box", "target", "role", "from", "text", 
 _CALL_KEYS = frozenset({"action", "shapes", "seconds"})
 _PLACES = ("at", "box", "target")
 
-NOT_WINDOWS = "Screen control works on Windows only."
+NO_HANDS = hostos.NO_SCREEN_CONTROL
 STOPPED = "Stopped. Nothing was drawn."
 LATCHED = "NOT DONE: the emergency stop holds until their next turn; nothing was drawn."
 NOT_LOOKED = ("NOT DONE: `at`, `box` and `from` are positions in the latest screenshot, and you have not looked at the "
@@ -550,7 +550,7 @@ class Drawer:
     async def call(self, args: dict[str, Any]) -> dict[str, Any]:
         hands = self._link.hands
         if hands is None or getattr(hands, "available", False) is not True:
-            return _fail(NOT_WINDOWS)
+            return _fail(NO_HANDS)
         extra = sorted(str(key) for key in args if key not in _CALL_KEYS)
         if extra:
             return _fail(f"NOT DONE: unknown field {', '.join(extra)}. Use only {', '.join(sorted(_CALL_KEYS))}.")

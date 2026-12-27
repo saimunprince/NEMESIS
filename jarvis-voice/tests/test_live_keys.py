@@ -259,7 +259,7 @@ class TheMouth(unittest.TestCase):
         async def run():
             speech = tts.LiveSpeech(api_key=K1, model="m", voice="Charon", keys=p)
             out = [chunk async for chunk in speech.speak("Hello sir.", "")]
-            speech._cancel_rotation()
+            speech._cancel_idle_close()
             if speech._connecting is not None:
                 speech._connecting.cancel()
             return out
@@ -336,7 +336,7 @@ class TheMouth(unittest.TestCase):
             try:
                 return [chunk async for chunk in speech.speak("Five.", "")]
             finally:
-                speech._cancel_rotation()
+                speech._cancel_idle_close()
                 if speech._connecting is not None:
                     speech._connecting.cancel()
 

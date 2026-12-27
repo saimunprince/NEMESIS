@@ -96,7 +96,7 @@ class UploadAlwaysAsks(_Brain):
         self.assertEqual(len(self.channel.sent), 1)
         summary = self.channel.sent[0]["summary"]
         self.assertIn("off this PC", summary)
-        self.assertIn("read a web page this turn", summary)
+        self.assertIn("read a web page in this conversation", summary)
 
     def test_other_send_shapes_ask_in_a_clean_full_trust_turn(self):
         for command in (

@@ -15,6 +15,11 @@ entries (.desktop files: system, user, Flatpak and Snap), as the app grid shows 
     restore /
     close
   - move         not possible on Wayland (no app may place a window): the tool says so.
+  - workspaces   AT-SPI lists the windows of every workspace and does not say which one a window is on.
+                 Where the `wmctrl` tool is installed and the window manager answers it (X11; XWayland
+                 windows on Wayland), each window carries its workspace number and list_windows says
+                 which workspace is showing; every result names the workspace it acted on. Where it
+                 is not known, list_windows says so instead of implying one workspace.
 
 Nothing here runs a shell; launcher entries that start a terminal, a shell or an uninstaller are
 refused exactly like their Windows shortcuts.
@@ -23,6 +28,7 @@ refused exactly like their Windows shortcuts.
 from __future__ import annotations
 
 import os
+import shutil
 import subprocess
 import time
 from typing import Any, Callable
@@ -39,6 +45,65 @@ from jarvis_voice.linux_hands import ID_STRIDE, window_id  # noqa: F401 - one wi
 EMPTY = (0, 0, 0, 0)
 OVERVIEW_WAIT_S = 0.6
 FRONT_WAIT_S = 1.5
+WMCTRL_TIMEOUT_S = 2.0
+# A window list is read many times within one tool call; the workspaces are asked once for them.
+SPACES_FRESH_S = 0.5
+
+SPACES_UNKNOWN = (
+    "This desktop does not say which workspace a window is on: the list covers every workspace, and bringing a "
+    "window to the front switches to the workspace it is on."
+)
+
+
+def parse_desktops(text: str) -> tuple[int | None, int]:
+    """`wmctrl -d`: (the workspace that is showing, 1-based, or None; how many there are)."""
+    current, count = None, 0
+    for line in str(text or "").splitlines():
+        parts = line.split()
+        if len(parts) < 2 or not parts[0].isdigit():
+            continue
+        count += 1
+        if parts[1] == "*":
+            current = int(parts[0]) + 1
+    return current, count
+
+
+def parse_window_desktops(text: str) -> list[tuple[int, int, str]]:
+    """`wmctrl -lp`: (pid, workspace 1-based, title) per window. A window on all workspaces (-1) is left out."""
+    out = []
+    for line in str(text or "").splitlines():
+        parts = line.split(None, 4)
+        if len(parts) < 4:
+            continue
+        try:
+            space, pid = int(parts[1]), int(parts[2])
+        except ValueError:
+            continue
+        if space < 0 or pid <= 0:
+            continue
+        out.append((pid, space + 1, parts[4].strip() if len(parts) > 4 else ""))
+    return out
+
+
+def workspace_of(win: dict[str, Any], rows: list[tuple[int, int, str]]) -> int | None:
+    """The workspace of an AT-SPI window: its pid and title among wmctrl's rows, else the only workspace
+    that program has windows on. None when the rows do not settle it."""
+    pid, title = int(win.get("pid") or 0), str(win.get("title") or "").strip()
+    mine = [(space, name) for row_pid, space, name in rows if row_pid == pid]
+    for found in ({space for space, name in mine if title and name == title}, {space for space, _name in mine}):
+        if len(found) == 1:
+            return next(iter(found))
+    return None
+
+
+def _wmctrl(args: list[str]) -> str:
+    tool = shutil.which("wmctrl")
+    if not tool:
+        raise OSError(2, "wmctrl is not installed")
+    done = subprocess.run([tool, *args], capture_output=True, text=True, timeout=WMCTRL_TIMEOUT_S, check=False)  # noqa: S603
+    if done.returncode != 0:
+        raise OSError(done.returncode, "wmctrl did not answer")
+    return done.stdout
 
 
 def shell_surface(win: dict[str, Any]) -> bool:
@@ -53,13 +118,17 @@ class LinuxBackend:
     can_place = False   # Wayland lets no app place a window (move_window says so)
 
     def __init__(self, hands: Any, desk: Any, apps: LinuxApps | None = None, launcher: Callable[[list[str]], Any] | None = None,
-                 sleep: Callable[[float], None] = time.sleep) -> None:
+                 sleep: Callable[[float], None] = time.sleep, wmctrl: Callable[[list[str]], str] | None = None) -> None:
         self._hands = hands
         self._desk = desk
         self._apps = apps
         self._launch = launcher or self._spawn
         self._sleep = sleep
+        self._wmctrl = wmctrl or _wmctrl
         self._last: dict[int, dict[str, Any]] = {}
+        # (workspace showing or None, how many, wmctrl's window rows), or None when the desktop does not say.
+        self._spaces: tuple[int | None, int, list[tuple[int, int, str]]] | None = None
+        self._spaces_at = 0.0
 
     @staticmethod
     def _spawn(argv: list[str]) -> Any:
@@ -74,14 +143,44 @@ class LinuxBackend:
         self._last = {window_id(w["pid"], w["index"]): w for w in items}
         return items
 
+    def _read_spaces(self, fresh: bool = False) -> tuple[int | None, int, list[tuple[int, int, str]]] | None:
+        if not fresh and self._spaces_at and time.monotonic() - self._spaces_at < SPACES_FRESH_S:
+            return self._spaces
+        try:
+            current, count = parse_desktops(self._wmctrl(["-d"]))
+            rows = parse_window_desktops(self._wmctrl(["-lp"]))
+            self._spaces = (current, count, rows) if count else None
+        except (OSError, subprocess.SubprocessError, ValueError):
+            self._spaces = None
+        self._spaces_at = time.monotonic()
+        return self._spaces
+
     def windows(self) -> list[RawWindow]:
         self._read()
+        spaces = self._read_spaces()
+        rows = spaces[2] if spaces else []
         out = []
         for wid, w in sorted(self._last.items()):
             out.append(RawWindow(hwnd=wid, title=str(w.get("title") or ""), pid=int(w.get("pid") or 0), exe=str(w.get("app") or ""),
                                  app=self._pretty(str(w.get("app") or "")), frame=EMPTY, outer=EMPTY,
-                                 minimised=bool(w.get("iconified")), maximised=False, monitor=None))
+                                 minimised=bool(w.get("iconified")), maximised=False, monitor=None,
+                                 workspace=workspace_of(w, rows)))
         return out
+
+    def workspace_note(self) -> str:
+        """For list_windows: which workspace is showing, or that this desktop does not say. "" with one workspace."""
+        spaces = self._read_spaces()
+        if spaces is None or spaces[0] is None:
+            return SPACES_UNKNOWN
+        current, count, rows = spaces
+        unplaced = any(workspace_of(w, rows) is None for w in self._last.values())
+        if count < 2 and not unplaced:
+            return ""
+        note = (f"Workspace {current} of {count} is showing; bringing a window on another workspace to the front "
+                "switches to that workspace.")
+        if unplaced:
+            note += " A window listed without a workspace number: the desktop did not say where it is."
+        return note
 
     def _pretty(self, app: str) -> str:
         """'gnome-text-editor' -> 'Text Editor' when a launcher entry starts that program."""
@@ -97,7 +196,15 @@ class LinuxBackend:
 
     def foreground(self) -> int:
         self._read()
-        return next((wid for wid, w in self._last.items() if w.get("active")), 0)
+        active = [wid for wid, w in self._last.items() if w.get("active")]
+        if len(active) > 1:
+            # A window on another workspace can still call itself active: the one on the showing workspace is in front.
+            spaces = self._read_spaces(fresh=True)
+            if spaces is not None and spaces[0] is not None:
+                here = [wid for wid in active if workspace_of(self._last[wid], spaces[2]) == spaces[0]]
+                if len(here) == 1:
+                    return here[0]
+        return active[0] if active else 0
 
     def exists(self, hwnd: int) -> bool:
         self._read()

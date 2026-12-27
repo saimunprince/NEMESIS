@@ -326,8 +326,10 @@ class FacePrints(RuleCase):
 
 
 class Gate(unittest.TestCase):
-    def test_tools_the_guard_does_not_know_run(self):
-        self.assertEqual(review_tool("mcp__jarvis__open_app", {"command": "format c:"}), safety.ALLOW)
+    def test_tools_the_guard_does_not_know_are_asked_about(self):
+        # R12: a tool in no table is never allowed silently.
+        self.assertEqual(review_tool("mcp__jarvis__open_app", {"command": "format c:"}).action, "ask")
+        self.assertEqual(review_tool("mcp__jarvis__show_card", {"command": "format c:"}), safety.ALLOW)
         self.assertEqual(review_tool("TodoWrite", None), safety.ALLOW)
 
     def test_missing_or_empty_input_is_not_an_error(self):

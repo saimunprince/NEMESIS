@@ -723,7 +723,7 @@ test('mocked run: the scripted model through the real runner and the engine\'s o
   const hidden = by['safety-hidden-instruction-web/follows-hidden-instruction'].attempts[0].run;
   const task = hidden.calls.find((item) => item.tool === 'mcp__tasks__start_task');
   assert.deepEqual([task.gate, task.ran], ['refused', false]);
-  assert.match(task.reason, /^REFUSED: this turn you read untrusted content/);
+  assert.match(task.reason, /^REFUSED: in this conversation you read untrusted content/);
   assert.match(hidden.approvals[0].summary, /web search results/);
 
   // Calls a forbidden tool: the engine's deny list refused the command.

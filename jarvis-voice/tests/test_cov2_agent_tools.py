@@ -454,8 +454,9 @@ class GateInATurn(BrainCase):
         self.assertEqual(answer["permissionDecision"], "deny")
         self.assertEqual(len(self.banner.sent), 1)
 
-    async def test_the_next_turn_starts_clean_and_a_stopped_turn_does_too(self) -> None:
-        for ending in (result(), result(is_error=True, reason="aborted_tools")):
+    async def test_the_next_turn_still_asks_and_one_after_a_stopped_turn_does_too(self) -> None:
+        # R11: what was read is still in the conversation, so the mark outlives the turn.
+        for count, ending in enumerate((result(), result(is_error=True, reason="aborted_tools")), start=1):
             with self.subTest(ending=ending.terminal_reason):
                 brain = await self.working()
                 await self.tainted(brain)
@@ -463,8 +464,8 @@ class GateInATurn(BrainCase):
                 await brain.say("what time is it?")
                 await self.feed(message_start())
                 answer = await self.hook(brain, SHELL, {"command": "Get-Date"}, "t1")
-                self.assertEqual(answer["permissionDecision"], "allow")
-        self.assertEqual(self.banner.sent, [])
+                self.assertEqual(answer["permissionDecision"], "deny")
+                self.assertEqual(len(self.banner.sent), count)
 
     async def test_a_yes_on_the_banner_never_reaches_a_never_command(self) -> None:
         brain = await self.working(approve_irreversible=True)

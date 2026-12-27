@@ -354,7 +354,7 @@ class WalkthroughTests(unittest.TestCase):
     def test_no_screen_hands_no_walkthrough(self) -> None:
         guide, _screen, fake, *_ = build(snap(FILE))
         fake.available = False
-        self.assertEqual(text(run(guide, {"action": "start", "steps": STEPS})), wt.NOT_WINDOWS)
+        self.assertEqual(text(run(guide, {"action": "start", "steps": STEPS})), wt.NO_HANDS)
 
 
 

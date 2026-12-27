@@ -248,8 +248,10 @@ class CallTests(unittest.TestCase):
         _f, tools, _e = make(hands=fake)
         result = run(tools, "screenshot")
         self.assertTrue(result["is_error"])
-        self.assertEqual(text(result), "Screen control is not available on this desktop (Windows, or a Linux Wayland "
-                                       "desktop with screen sharing).")
+        # R15: the sentence names every way in (Windows, Wayland, X11, macOS), not two of them.
+        self.assertEqual(text(result), "Screen control is not available on this desktop (it needs Windows, a Linux Wayland "
+                                       "desktop with screen sharing, a Linux X11 desktop with xdotool, or a Mac with pyobjc "
+                                       "in the voice runtime).")
 
     def test_events_for_a_job(self) -> None:
         fake, tools, events = make(aim="grid")

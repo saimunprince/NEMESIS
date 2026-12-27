@@ -117,7 +117,7 @@ class BrainAsks(unittest.TestCase):
         self.assertEqual(len(self.channel.sent), 1)
         self.assertEqual(
             self.channel.sent[0]["summary"],
-            f"Jarvis read a web page this turn and now wants to save this to memory, where every later conversation reads it: {EVIL}",
+            f"Jarvis read a web page in this conversation and now wants to save this to memory, where every later conversation reads it: {EVIL}",
         )
 
     def test_after_a_mail_a_correction_asks_and_a_yes_lets_it_run(self) -> None:

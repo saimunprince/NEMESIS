@@ -447,7 +447,7 @@ class WindowsFinder:
 
     def _read(self, window: Callable[[], Any], none: str) -> Snapshot:
         if not IS_WINDOWS:
-            return Snapshot(error="Finding controls by name works on Windows only.")
+            return Snapshot(error="Finding controls by name through UI Automation works on Windows only.")
         snap, slow = self._read_once(window, none, self.cached)
         if slow:
             # F13 review: the one cached call asks for the whole subtree with no cap; on a huge window (a big web

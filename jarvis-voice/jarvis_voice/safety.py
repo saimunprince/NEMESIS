@@ -4,6 +4,8 @@ The final check in front of every tool call the brain makes on this PC.
 
 `review_tool` answers each call with a Verdict:
   allow  - run it; clear orders run without a question (asking when unsure is the prompt's job)
+  ask    - a tool this file has no rule for (TOOL_CLASSES), or one it lists as "ask": the user is
+           asked on screen every time; where nobody can be asked it does not run
   redo   - not in this shape; the reason tells the model the shape that will pass
   deny   - never, whatever the user says (disks, backups, core folders, saved secrets, protected
            places, downloaded or hidden code, Claude Code's settings, Jarvis's data, face prints,
@@ -2124,6 +2126,99 @@ def web_address_refusal(url: str) -> str:
     return _LOCAL_ADDRESS_WHY if _private_host(host) else ""
 
 
+# ── Every tool by name ────────────────────────────────────────────────────────
+# A tool is allowed only when it is listed here as "allow": its own module, the app or the gates in
+# agent.py hold its checks. "ask" tools, and every tool that is not listed, need the user's yes on
+# screen each time (tests/test_safety_tool_table.py fails when a shipped tool is missing here).
+
+TOOL_ALLOW = "allow"
+TOOL_ASK = "ask"
+UNLISTED_TOOL_WHY = "Jarvis has no safety rule for this tool, so it runs only after they approve it on screen"
+
+
+def _tool_rows(prefix: str, names: str, kind: str = TOOL_ALLOW) -> dict[str, str]:
+    return {prefix + name: kind for name in names.split()}
+
+
+TOOL_CLASSES: dict[str, str] = {
+    # Claude Code's own tools. The shell, file and search tools are reviewed above by what they do.
+    **_tool_rows("", "PowerShell Bash Read Glob Grep Write Edit MultiEdit NotebookEdit"),
+    **_tool_rows("", "WebSearch WebFetch TaskStop KillShell KillBash BashOutput TaskOutput CronCreate CronList CronDelete "
+                  "Skill TodoWrite ToolSearch ExitPlanMode AskUserQuestion"),
+    # Ask: they read by a path the file review above does not see (LS, NotebookRead), hand the work to a
+    # sub-agent (Task, Agent), or read from any connected server (the MCP resource tools).
+    **_tool_rows("", "LS NotebookRead Task Agent ListMcpResourcesTool ReadMcpResourceTool", TOOL_ASK),
+    # The app's tools (mcp__jarvis__*): the app runs them and asks on screen itself where one changes
+    # something outside (send_mail, add_calendar_event, home_action, guarded controls of operate_app).
+    **_tool_rows("mcp__jarvis__",
+              "remember recall forget correct_memory memory follow_up past_conversations query_recent_chat remember_photo "
+              "remember_face manage_notes manage_tasks manage_routines context_reminder web_search watch_page play_media "
+              "media_control open_info_panel close_panel show_screen show_visual show_card send_notification "
+              "today_headline_print_tool ask_user end_session load_skill change_look switch_character interpreter_mode "
+              "quiet_mode quick_command home_state clipboard_write clipboard_read take_screenshot look_at_camera operate_app "
+              "save_skill home_action read_calendar add_calendar_event search_mail read_mail draft_mail send_mail "
+              "find_free_time meeting_prep track_reply snooze_mail mail_reminders what_did_i_miss search_my_documents "
+              "agent_task_stop agent_task_status"),
+    # Ask: not on the app's approved tool surface, and they send a message to someone or start
+    # unattended work on this PC; no approval of their own is known here.
+    **_tool_rows("mcp__jarvis__", "send_message send_whatsapp whatsapp_send message_phone agent_task agent_task_update "
+                               "agent_task_resume", TOOL_ASK),
+    # The engine's own servers. Screen hands (screen.py, windows_tools.py, vision/, draw.py, walkthrough.py).
+    **_tool_rows("mcp__computer__",
+              "screenshot zoom left_click double_click right_click triple_click mouse_move left_click_drag scroll type key "
+              "wait find_elements click_element point_at guide_walkthrough draw_on_screen screen_lane read_screen_text "
+              "wait_for_screen_change find_on_screen click_text list_windows focus_window minimise_window maximise_window "
+              "restore_window move_window close_window launch_app"),
+    **_tool_rows("mcp__browser__", "browse_open browse_read browse_click browse_type browse_press browse_scroll browse_back "
+                                "browse_screenshot browse_close"),
+    **_tool_rows("mcp__chrome__", "chrome_tabs chrome_read chrome_click chrome_type chrome_press chrome_scroll chrome_open "
+                               "chrome_release"),
+    **_tool_rows("mcp__docs__", "make_word make_spreadsheet make_slides add_to_document read_document"),
+    **_tool_rows("mcp__attached__", "read_attached_file"),
+    **_tool_rows("mcp__images__", "make_image edit_image"),
+    **_tool_rows("mcp__memory__", "memory_remember memory_recall memory_forget"),
+    **_tool_rows("mcp__lean__", "remember recall forget open"),
+    **_tool_rows("mcp__research__", "deep_research past_research"),
+    **_tool_rows("mcp__life__", "choose_my_name"),
+    **_tool_rows("mcp__self__", "what_can_you_do self_state my_work"),
+    **_tool_rows("mcp__phone__", "message_phone"),
+    **_tool_rows("mcp__undo__", "undo_last_change list_recent_changes"),
+    **_tool_rows("mcp__tasks__", "start_task steer_task task_status stop_task pause_task resume_task"),
+    **_tool_rows("mcp__notes__", "notes_search notes_write"),
+    **_tool_rows("mcp__boards__", "board_list board_read board_set"),
+}
+# The workspace, Jarvis Browser and map servers have their explicit lists above (WORKSPACE_TOOL_PREFIXES).
+TOOL_CLASSES.update({prefix + name: TOOL_ALLOW for prefix, names in WORKSPACE_TOOL_PREFIXES.items() for name in names})
+# A user-added connector (connectors.py): agent.py refuses a tool the connector does not list and asks
+# by the connector's own rule.
+_CONNECTOR_TOOL = ("mcp__ext_", "mcp__extl_")
+
+
+def tool_class(tool_name: Any) -> str:
+    """TOOL_ALLOW or TOOL_ASK for a tool by its full name; a tool in no table is TOOL_ASK."""
+    name = str(tool_name or "")
+    found = TOOL_CLASSES.get(name)
+    if found is not None:
+        return found
+    return TOOL_ALLOW if name.startswith(_CONNECTOR_TOOL) else TOOL_ASK
+
+
+def tool_question(tool_name: Any, tool_input: Any, limit: int = 200) -> str:
+    """The approval banner for a TOOL_ASK call: the tool, and what it was given (secrets blanked)."""
+    from jarvis_voice import audit
+
+    name = " ".join(str(tool_name or "").split())[:80] or "(no name)"
+    try:
+        given = json.dumps(tool_input if isinstance(tool_input, dict) else {}, ensure_ascii=False, default=str)
+    except (TypeError, ValueError):
+        given = "{}"
+    given = " ".join(audit.redact(given).split())
+    if len(given) > limit:
+        given = given[: limit - 1] + "…"
+    known = "" if name in TOOL_CLASSES else " (Jarvis has no safety rule for it)"
+    return f"Use the tool {name}{known}: {given}"
+
+
 # ── The door ──────────────────────────────────────────────────────────────────
 
 def _review_tool_text(tool_name: str, tool_input: dict, memory_dir: str, cwd: str) -> Verdict:
@@ -2136,7 +2231,9 @@ def _review_tool_text(tool_name: str, tool_input: dict, memory_dir: str, cwd: st
         return review_file(tool_name, tool_input, memory_dir, cwd)
     if tool_name in SCREEN_TEXT_TOOLS:
         return review_typed(str(tool_input.get("text") or ""), memory_dir)
-    return ALLOW
+    if tool_class(tool_name) == TOOL_ALLOW:
+        return ALLOW
+    return Verdict("ask", UNLISTED_TOOL_WHY)
 
 
 def _fields(tool_name: str) -> tuple[str, ...]:

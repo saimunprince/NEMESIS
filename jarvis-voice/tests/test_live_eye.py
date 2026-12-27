@@ -275,7 +275,10 @@ class ToolGateTests(Base):
         self.assertEqual(self.tools.calls, [("click_element", {"name": "Save"})])
         self.assertEqual(self.tools.spoke, ["click save"])
         self.assertEqual(session.answers, [("c1", "click_element", {"output": "Clicked Save."})])
-        self.assertEqual(self.approvals.asked, [])  # a click asks nothing here (ScreenTools' own checks still run)
+        # R11: a Live turn has always seen the screen video, so a click asks like typing does (never "screen alone").
+        self.assertEqual(self.approvals.asked, [(
+            "Jarvis read text read off the screen in this conversation and now wants to click a control on the screen: Save",
+            "text_read_off_the_screen")])
 
     async def test_the_turn_ends_and_the_next_call_needs_new_words(self) -> None:
         session = await self.started()

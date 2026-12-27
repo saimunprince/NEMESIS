@@ -296,12 +296,12 @@ class Live(_Skip, unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         _Skip.setUp(self)
 
-    def make(self, sessions, keys=None):
+    def make(self, sessions, keys=None, **kwargs):
         self.google = LiveGoogle(sessions)
         patcher = mock.patch.object(tg, "speech_client", self.google.client)
         patcher.start()
         self.addCleanup(patcher.stop)
-        return tg.LiveSpeech(api_key="k1", model="live-model", voice="Aoede", keys=keys)
+        return tg.LiveSpeech(api_key="k1", model="live-model", voice="Aoede", keys=keys, **kwargs)
 
     async def say(self, speech, text="Five.", style="calm"):
         return b"".join([audio async for audio in speech.speak(text, style)])
@@ -311,13 +311,64 @@ class Live(_Skip, unittest.IsolatedAsyncioTestCase):
         if speech is not None:
             await speech.close()
 
-    async def test_speaks_a_line_and_rotates_soon(self):
+    async def test_speaks_a_line_and_closes_when_idle(self):
         session = LiveSession([[_audio(b"a"), _audio(b"b"), _done()]])
-        self.speech = speech = self.make([session])
+        self.speech = speech = self.make([session], idle_close_secs=0.0)
         await speech.check()
         self.assertEqual(await self.say(speech), b"ab")
         self.assertEqual(session.sent, [tg.live_line("Five.", "calm")])
-        self.assertIsNotNone(speech._rotating)  # fresh session after the reply
+        await speech._idling
+        self.assertIsNone(speech._session)  # nothing is held open for the next reply
+        self.assertEqual(len(self.google.contexts), 1)
+        self.assertTrue(self.google.contexts[0].exited)
+
+    async def test_no_session_is_opened_before_it_is_needed(self):
+        self.speech = speech = self.make([LiveSession([[_audio(b"a"), _done()]])])
+        self.assertEqual(self.google.contexts, [])
+        self.assertEqual(await self.say(speech), b"a")
+        await asyncio.sleep(0)
+        self.assertEqual(len(self.google.contexts), 1)  # and none opened ahead for the next reply
+        self.assertIsNone(speech._connecting)
+
+    async def test_start_up_check_does_not_keep_its_session(self):
+        self.speech = speech = self.make([LiveSession([])], idle_close_secs=0.0)
+        await speech.check()
+        await speech._idling
+        self.assertIsNone(speech._session)
+        self.assertTrue(self.google.contexts[0].exited)
+
+    async def test_warm_up_opens_one_session_and_drops_it_unused(self):
+        self.speech = speech = self.make([LiveSession([])], idle_close_secs=0.0)
+        await speech.warm_up()
+        await speech.warm_up()  # still opening: no second session
+        await speech._idling
+        self.assertEqual(len(self.google.contexts), 1)
+        self.assertIsNone(speech._session)
+        self.assertTrue(self.google.contexts[0].exited)
+
+    async def test_warmed_session_says_the_reply(self):
+        session = LiveSession([[_audio(b"w"), _done()]])
+        self.speech = speech = self.make([session])
+        await speech.warm_up()
+        await speech.new_reply()
+        self.assertEqual(await self.say(speech), b"w")
+        self.assertEqual(len(self.google.contexts), 1)
+
+    async def test_a_line_keeps_the_session_from_closing_under_it(self):
+        session = LiveSession([[_audio(b"a"), _done()], [_audio(b"b"), _done()]])
+        self.speech = speech = self.make([session], idle_close_secs=30.0)
+        self.assertEqual(await self.say(speech), b"a")
+        waiting = speech._idling
+        self.assertEqual(await self.say(speech), b"b")
+        await asyncio.sleep(0)
+        self.assertTrue(waiting.cancelled())
+        self.assertEqual(len(self.google.contexts), 1)
+
+    def test_idle_time_is_a_setting_with_a_default(self):
+        from jarvis_voice import config
+
+        self.assertEqual(config.Voice().live_idle_close_secs, tg.LIVE_IDLE_CLOSE_SECS)
+        self.assertLess(tg.LIVE_IDLE_CLOSE_SECS, 60)
 
     async def test_new_reply_after_use_opens_a_fresh_session(self):
         first = LiveSession([[_audio(b"a"), _done()]])
@@ -434,14 +485,11 @@ class Live(_Skip, unittest.IsolatedAsyncioTestCase):
         speech._opened_at -= tg.LIVE_SESSION_MAX_AGE_SECS + 1
         self.assertEqual(await self.say(speech), b"n")
 
-    async def test_rotate_later_reconnects(self):
-        self.speech = speech = self.make([LiveSession([]), LiveSession([])])
-        await speech.check()
-        with mock.patch.object(tg, "LIVE_ROTATE_AFTER_SECS", 0.0):
-            speech._rotate_soon()
-            await speech._rotating
+    async def test_new_reply_without_a_session_opens_one(self):
+        self.speech = speech = self.make([LiveSession([])])
+        await speech.new_reply()
         await speech._connecting
-        self.assertEqual(len(self.google.contexts), 2)
+        self.assertEqual(len(self.google.contexts), 1)
 
     async def test_close_session_swallows_exit_errors(self):
         self.speech = speech = self.make(["bad-exit"])
@@ -628,3 +676,47 @@ class Service(_Skip, unittest.IsolatedAsyncioTestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class WarmUp(_Skip, unittest.IsolatedAsyncioTestCase):
+    """The paid Live session is asked for when the user starts talking, not before."""
+
+    def setUp(self):
+        _Skip.setUp(self)
+
+    async def push(self, speaker, frame):
+        from pipecat.processors.frame_processor import FrameDirection
+
+        service = tg.GeminiDirectedTTSService(speaker=speaker)
+        with mock.patch.object(tg.GeminiTTSService, "process_frame", new=mock.AsyncMock()) as passed_on:
+            await service.process_frame(frame, FrameDirection.DOWNSTREAM)
+        passed_on.assert_awaited_once()
+
+    async def test_user_speech_warms_the_speaker(self):
+        from pipecat.frames.frames import UserStartedSpeakingFrame, UserStoppedSpeakingFrame
+
+        speaker = FakeSpeaker()
+        speaker.warm_up = mock.AsyncMock()
+        await self.push(speaker, UserStoppedSpeakingFrame())
+        speaker.warm_up.assert_not_awaited()
+        await self.push(speaker, UserStartedSpeakingFrame())
+        speaker.warm_up.assert_awaited_once()
+
+    async def test_a_speaker_without_warm_up_and_a_failing_one_are_fine(self):
+        from pipecat.frames.frames import UserStartedSpeakingFrame
+
+        await self.push(FakeSpeaker(), UserStartedSpeakingFrame())
+        speaker = FakeSpeaker()
+        speaker.warm_up = mock.AsyncMock(side_effect=RuntimeError("no network"))
+        await self.push(speaker, UserStartedSpeakingFrame())
+
+    async def test_expressive_warms_standard_only_once_it_is_in_use(self):
+        standard = FakeSpeaker()
+        standard.warm_up = mock.AsyncMock()
+        key = FakeSpeaker(error=tg.SpeechUnavailable("gemini_rate_limit", "x"), audio=())
+        speech = tg.ExpressiveSpeech(key=key, make_standard=lambda: standard)
+        await speech.warm_up()
+        standard.warm_up.assert_not_awaited()
+        self.assertEqual(b"".join([a async for a in speech.speak("Hi.", "")]), b"\x01\x02")
+        await speech.warm_up()
+        standard.warm_up.assert_awaited_once()

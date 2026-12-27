@@ -54,7 +54,7 @@ from typing import Any, Callable
 
 from loguru import logger
 
-from jarvis_voice import desk, uia
+from jarvis_voice import desk, hostos, uia
 from jarvis_voice.hands import HandsError, HandsStopped, stop_latched
 from jarvis_voice.vision import frames
 from jarvis_voice.vision import resolve as rs
@@ -90,7 +90,7 @@ STOPPED = "Stopped. The walkthrough ended and the ring is gone."
 NOT_RUNNING = "No walkthrough is running. Start one with action \"start\" and the steps."
 HANDS_ACTED = ("The walkthrough ended: screen input ran while it was on (a walkthrough only points, it never clicks). "
                "The ring is gone.")
-NOT_WINDOWS = "Screen control works on Windows only."
+NO_HANDS = hostos.NO_SCREEN_CONTROL
 PAUSED = ("They spoke while you waited, so the watch paused. The walkthrough is still on at step {number} of {total} "
           "(\"{label}\") and the ring stays: answer them, then call action \"continue\" to watch again "
           "(or action \"stop\" if they want to stop).")
@@ -484,7 +484,7 @@ class Guide:
     async def call(self, args: dict[str, Any]) -> dict[str, Any]:
         hands = self._link.hands
         if hands is None or getattr(hands, "available", False) is not True:
-            return _fail(NOT_WINDOWS)
+            return _fail(NO_HANDS)
         action = str(args.get("action") or ("start" if args.get("steps") else "continue")).strip().lower()
         if action not in ACTIONS:
             return _fail(f"action must be one of {', '.join(ACTIONS)}.")
