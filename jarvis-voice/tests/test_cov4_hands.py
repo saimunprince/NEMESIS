@@ -144,6 +144,32 @@ class _Faked(unittest.TestCase):
 
 
 class SendingInput(_Faked):
+    def test_send_input_marks_the_time_before_and_after(self) -> None:
+        """R5: the app asks how long ago the hands sent input before it takes an Approve."""
+        before = hands._input_at
+        hands._input_at = None
+        seen = []
+        real = self.user32.SendInput
+
+        def watched(count, batch, size):
+            seen.append(hands.synthetic_input_age_ms())
+            return real(count, batch, size)
+
+        self.user32.SendInput = watched
+        try:
+            self.assertIsNone(hands.synthetic_input_age_ms())
+            hands._send(hands._key(0x0D), hands._key(0x0D, up=True))
+            self.assertEqual(len(seen), 1)
+            self.assertIsNotNone(seen[0], "marked before SendInput is called")
+            self.assertIsNotNone(hands.synthetic_input_age_ms())
+            hands._input_at = None
+            self.user32.accept = False
+            with self.assertRaises(hands.HandsError):
+                hands._send(hands._key(0x41))
+            self.assertIsNotNone(hands.synthetic_input_age_ms(), "a refused batch is still an attempt")
+        finally:
+            hands._input_at = before
+
     def test_a_refused_batch_is_an_error(self) -> None:
         self.user32.accept = False
         with self.assertRaises(hands.HandsError) as caught:

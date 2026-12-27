@@ -112,6 +112,29 @@ test('the engine question reaches the window; only known ids are forwarded to th
   assert.equal(requests.length, 1);
 });
 
+test('R5: the engine is asked when its screen hands last made input; no engine means none', async () => {
+  const mgr = manager();
+  const calls = [];
+  let reply = { status: 200, data: { ok: true, age_ms: 1234 } };
+  mgr._request = async (method, route) => { calls.push([method, route]); if (reply instanceof Error) throw reply; return reply; };
+  assert.equal(await mgr.syntheticInputAge(), null, 'no engine process: nothing can have made input');
+  assert.equal(calls.length, 0);
+  mgr.child = {};
+  mgr.port = 5;
+  assert.equal(await mgr.syntheticInputAge(), 1234);
+  assert.deepEqual(calls, [['GET', '/beta/input-age']]);
+  reply = { status: 200, data: { ok: true, age_ms: null } };
+  assert.equal(await mgr.syntheticInputAge(), null, 'the hands were never used');
+  reply = { status: 200, data: { ok: true, age_ms: 0 } };
+  assert.equal(await mgr.syntheticInputAge(), 0);
+  // A running engine with no usable answer throws, so the Approve is refused.
+  for (const bad of [{ status: 404, data: {} }, { status: 200, data: {} }, { status: 200, data: { age_ms: null } }, { status: 200, data: { ok: true, age_ms: '5' } },
+    { status: 200, data: { ok: true, age_ms: -1 } }, { status: 500, data: { ok: true, age_ms: null } }, new Error('engine_unreachable')]) {
+    reply = bad;
+    await assert.rejects(mgr.syntheticInputAge(), undefined, JSON.stringify(bad.data || 'throws'));
+  }
+});
+
 test('with no window to ask in, the answer is no at once', async () => {
   const mgr = manager();
   const requests = [];

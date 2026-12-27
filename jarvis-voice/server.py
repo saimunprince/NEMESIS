@@ -93,7 +93,7 @@ from pipecat.transports.smallwebrtc import request_handler as rtc  # noqa: E402
 from jarvis_voice import __version__  # noqa: E402
 from jarvis_voice.config import ConfigError  # noqa: E402
 # settings, the voice session and its controls
-from jarvis_voice import config, pipeline, speed, live_eye, providers, approval  # noqa: E402
+from jarvis_voice import config, pipeline, speed, live_eye, providers, approval, hands  # noqa: E402
 from jarvis_voice import stop_all, walkthrough, receipts, safety, gemini_relay, model_catalog  # noqa: E402
 # text lanes and the work desk
 from jarvis_voice import work, soul, world, visual, meeting  # noqa: E402
@@ -607,6 +607,13 @@ async def answer_approve(req: Request):
         return body
     approved = body.get("approved") is True  # nothing but a literal JSON true approves
     return _ok(delivered=approval.APPROVALS.resolve(body["id"], approved))
+
+
+@app.get("/beta/input-age")
+async def answer_input_age() -> dict:
+    """How long ago the screen hands last made input (ms; null = never). The app asks before it takes an
+    Approve from its window: a press the hands made is not the person's (hands.note_synthetic_input)."""
+    return _ok(age_ms=hands.synthetic_input_age_ms())
 
 
 async def _required_text(req: Request) -> str | JSONResponse:

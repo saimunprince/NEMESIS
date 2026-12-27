@@ -6,7 +6,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { registerUploadConsent } = require('../../electron/main/ipc/upload-consent-handlers');
 
-function setup({ consent = { answer: null, uploaded: false }, notes = [{ id: 'n1' }], tasks = [], real = true, locked = false } = {}) {
+function setup({ consent = { answer: null, uploaded: false }, notes = [{ id: 'n1' }], tasks = [], real = true, locked = false, handsAge = null } = {}) {
   const handlers = new Map();
   const ipcMain = { handle: (ch, fn) => handlers.set(ch, fn) };
   const state = { consent, uploads: 0, answers: [], shown: [], forgot: [] };
@@ -20,8 +20,15 @@ function setup({ consent = { answer: null, uploaded: false }, notes = [{ id: 'n1
     noteShown: (id) => state.shown.push(id),
     forget: (id) => state.forgot.push(id),
     takeApproval: (id) => real && state.shown.includes(id),
+    // As approval-gesture.js: a real gesture, then the engine is asked when its screen hands last made input.
+    async takeHumanApproval(id, sender, readAge) {
+      if (!this.takeApproval(id, sender)) return { ok: false, code: 'no_gesture' };
+      let age;
+      try { age = await readAge(); } catch { age = undefined; }
+      return age === null ? { ok: true } : { ok: false, code: 'synthetic_input' };
+    },
   };
-  registerUploadConsent({ ipcMain, getAccount: () => account, getLocalData: () => localData, gesture, isLocked: () => locked, log: { log() {}, warn() {} } });
+  registerUploadConsent({ ipcMain, getAccount: () => account, getLocalData: () => localData, gesture, ...(handsAge === 'missing' ? {} : { syntheticAge: async () => handsAge }), isLocked: () => locked, log: { log() {}, warn() {} } });
   const call = (ch, arg) => handlers.get(ch)({ sender: { id: 1 } }, arg);
   return { call, state, handlers };
 }
@@ -59,6 +66,16 @@ test('Yes without a real gesture (a script) records nothing and uploads nothing'
   assert.deepEqual(await a.call('cloud-account:upload-answer', { id, yes: true }), { ok: false, code: 'no_gesture' });
   assert.deepEqual(a.state.answers, []);
   assert.equal(a.state.uploads, 0);
+});
+
+test('R5: a Yes the engine\'s screen hands clicked records nothing and uploads nothing', async () => {
+  for (const handsAge of [0, 'missing']) { // hands input just now; a caller that cannot say
+    const a = setup({ handsAge });
+    const { id } = await a.call('cloud-account:upload-ask');
+    assert.deepEqual(await a.call('cloud-account:upload-answer', { id, yes: true }), { ok: false, code: 'synthetic_input' });
+    assert.deepEqual(a.state.answers, []);
+    assert.equal(a.state.uploads, 0);
+  }
 });
 
 test('No is remembered and uploads nothing; a stale or unknown id is refused', async () => {

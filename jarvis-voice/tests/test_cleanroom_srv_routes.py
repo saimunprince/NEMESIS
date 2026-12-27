@@ -14,7 +14,7 @@ from tests.test_cleanroom_srv_gate import SrvCase, app_config, server
 
 if server is not None:
     from jarvis_voice import (
-        approval, app_memory, boards, browser, chrome, connectors, identity_gate, identity_speaker, live_eye,
+        approval, app_memory, boards, browser, chrome, connectors, hands, identity_gate, identity_speaker, live_eye,
         meeting, notes, pipeline, providers, self_state, soul, speaker, stop_all, visual, walkthrough, work,
         workspaces, world,
     )
@@ -121,6 +121,20 @@ class SessionRouteTests(SrvCase):
                 self.assertEqual(self.post("/beta/approve", {"id": "q", "approved": value}).json(), {"ok": True, "delivered": False})
         self.assertEqual([a for _, a in answers], [True, False, False, False])
         self.refused(self.post("/beta/approve", {"approved": True}), 400, "bad_request")
+
+    def test_input_age_says_when_the_hands_last_made_input(self) -> None:
+        """R5: the app refuses an Approve made during or right after hands input."""
+        with mock.patch.object(hands, "_input_at", None):
+            self.assertEqual(self.get("/beta/input-age").json(), {"ok": True, "age_ms": None})
+            hands.note_synthetic_input()
+            first = self.get("/beta/input-age").json()
+            self.assertIs(first["ok"], True)
+            self.assertIsInstance(first["age_ms"], int)
+            self.assertGreaterEqual(first["age_ms"], 0)
+            self.assertLess(first["age_ms"], 60_000)
+        with mock.patch.object(hands, "synthetic_input_age_ms", lambda: 4321):
+            self.assertEqual(self.get("/beta/input-age").json(), {"ok": True, "age_ms": 4321})
+        self.assertEqual(self.client.get("/beta/input-age").status_code, 401, "the engine token is needed")
 
     def test_cue_needs_text_and_is_cut_to_the_limit(self) -> None:
         self.assertEqual(server.MAX_CUE_CHARS, 4000)

@@ -7,7 +7,7 @@
  *
  *   cloud-account:upload-ask     → { ok, ask: false } or { ok, ask: true, id, notes, tasks }
  *   cloud-account:upload-answer  { id, yes } → { ok, answer: 'yes', sent } | { ok, answer: 'no' }
- *                                 | { ok: false, code: bad_request | no_gesture | locked | signed_out | ... }
+ *                                 | { ok: false, code: bad_request | no_gesture | synthetic_input | locked | signed_out | ... }
  *
  * A Yes counts only right after a real click or key in the main window (services/approval-gesture.js),
  * so a script in the page cannot say yes. No is remembered. No answer (the question closed) records
@@ -15,7 +15,9 @@
  */
 const crypto = require('crypto');
 
-function registerUploadConsent({ ipcMain, getAccount, getLocalData, gesture, isLocked = () => false, log = console }) {
+// `syntheticAge`: ms since the engine's screen hands last made input, null when nothing can have (no
+// engine). Left out, every Yes is refused: a caller must say how it knows the click was a person's.
+function registerUploadConsent({ ipcMain, getAccount, getLocalData, gesture, syntheticAge, isLocked = () => false, log = console }) {
   let pending = null; // the id of the one question on screen
 
   const counts = () => {
@@ -52,12 +54,14 @@ function registerUploadConsent({ ipcMain, getAccount, getLocalData, gesture, isL
       const saved = account.setUploadConsent(false);
       return saved && saved.ok ? { ok: true, answer: 'no' } : saved;
     }
-    let real = false;
-    try { real = gesture.takeApproval(id, event && event.sender) === true; } catch { real = false; }
-    if (!real) {
-      log.warn('[Account] an upload Yes without a user gesture was refused');
-      try { require('../../services/security-log').recordRisk('approval', { what: 'upload_yes_without_gesture' }); } catch { /* best effort */ }
-      return { ok: false, code: 'no_gesture' };
+    // A real click or key, and not one the engine's own screen hands made (approval-gesture.js).
+    let taken = { ok: false, code: 'no_gesture' };
+    try { taken = await gesture.takeHumanApproval(id, event && event.sender, syntheticAge); } catch { taken = { ok: false, code: 'no_gesture' }; }
+    if (!taken || taken.ok !== true) {
+      const synthetic = Boolean(taken) && taken.code === 'synthetic_input';
+      log.warn(synthetic ? '[Account] an upload Yes during screen-hands input was refused' : '[Account] an upload Yes without a user gesture was refused');
+      try { require('../../services/security-log').recordRisk('approval', { what: synthetic ? 'upload_yes_during_synthetic_input' : 'upload_yes_without_gesture' }); } catch { /* best effort */ }
+      return { ok: false, code: synthetic ? 'synthetic_input' : 'no_gesture' };
     }
     pending = null;
     const saved = account.setUploadConsent(true);

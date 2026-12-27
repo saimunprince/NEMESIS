@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import base64
 import unittest
+from unittest import mock
 
 from PIL import Image
 
@@ -248,6 +249,90 @@ class LatchTests(unittest.TestCase):
         hands.latch_stop()
         shot = h.capture(960)
         self.assertEqual((shot.width, shot.height), (960, 540))
+
+
+class SyntheticInputMarkTests(unittest.TestCase):
+    """R5: the app refuses an Approve made during or right after hands input, so every sender marks the time."""
+
+    def setUp(self) -> None:
+        self._before = hands._input_at
+        hands._input_at = None
+        self._clock = [1000.0]
+        self._patch = mock.patch.object(hands.time, "monotonic", lambda: self._clock[0])
+        self._patch.start()
+
+    def tearDown(self) -> None:
+        self._patch.stop()
+        hands._input_at = self._before
+
+    def test_never_used_hands_have_no_age_and_looking_leaves_no_mark(self) -> None:
+        h, _desk = make()
+        self.assertIsNone(hands.synthetic_input_age_ms())
+        h.capture(960)
+        h.cursor()
+        h.screens()
+        h.foreground()
+        self.assertIsNone(hands.synthetic_input_age_ms(), "pictures and reads are not input")
+
+    def test_every_kind_of_input_marks_the_time(self) -> None:
+        actions = {
+            "move": lambda h: h.move(3, 4),
+            "click": lambda h: h.click(3, 4),
+            "drag": lambda h: h.drag((1, 1), (9, 9)),
+            "scroll": lambda h: h.scroll("down", 2),
+            "press": lambda h: h.press([[0x0D]]),          # Enter: the key that answers Approve
+            "type": lambda h: h.type_text("ok"),
+            "insert": lambda h: h.type_text("\u0986"),     # not keyable: inserted as a run
+            "ready": lambda h: h.ready(),                  # input sent outside these hands
+        }
+        for name, act in actions.items():
+            with self.subTest(name):
+                hands._input_at = None
+                self._clock[0] += 50
+                h, _desk = make()
+                act(h)
+                self.assertEqual(hands.synthetic_input_age_ms(), 0)
+                self._clock[0] += 1.25
+                self.assertEqual(hands.synthetic_input_age_ms(), 1250)
+
+    def test_the_mark_is_set_before_the_input_goes_out_and_again_after(self) -> None:
+        seen = []
+        desk = FakeDesk()
+
+        def slow_button(name, down):
+            seen.append(hands.synthetic_input_age_ms())   # already marked when the desk is called
+            self._clock[0] += 3.0                         # the desk took its time
+
+        desk.button = slow_button
+        h, _ = make(desk)
+        h.click(3, 4)
+        self.assertEqual(seen, [0, 0])
+        self.assertEqual(hands.synthetic_input_age_ms(), 0, "marked again once the input was out")
+
+    def test_a_failed_send_still_counts_and_a_refused_action_does_not(self) -> None:
+        desk = FakeDesk()
+        desk.fail_key = 0x41
+        h, _ = make(desk)
+        with self.assertRaises(HandsError):
+            h.press([[0x41]])
+        self.assertEqual(hands.synthetic_input_age_ms(), 0, "it may have reached the desktop")
+        hands._input_at = None
+        hands.latch_stop()
+        try:
+            with self.assertRaises(HandsStopped):
+                h.click(1, 1)
+        finally:
+            hands.release_stop()
+        self.assertIsNone(hands.synthetic_input_age_ms(), "nothing was sent")
+
+    def test_one_mark_for_every_pair_of_hands(self) -> None:
+        first, _ = make()
+        second, _ = make()
+        first.click(1, 1)
+        self._clock[0] += 10
+        self.assertEqual(hands.synthetic_input_age_ms(), 10000)
+        second.press([[0x20]])
+        self.assertEqual(hands.synthetic_input_age_ms(), 0)
 
 
 class DeskHandsTests(unittest.TestCase):
