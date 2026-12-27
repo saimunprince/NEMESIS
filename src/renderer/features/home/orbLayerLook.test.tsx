@@ -16,7 +16,6 @@ vi.mock('./orbFactory', () => ({
       setAgents: noop,
       setMemories: noop,
       setOrbit: noop,
-      setFrame: noop,
       setAssemble: noop,
       setRest: noop,
       asleep: () => false,

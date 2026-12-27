@@ -30,7 +30,6 @@ import { cameraInUse, useGesture } from '../features/visual/gesture';
 import { HistoryRail } from '../features/history/HistoryRail';
 import { ChatPanel } from '../features/chat/ChatPanel';
 import { Stage } from '../features/stage/Stage';
-import { useHomeStyle } from '../services/homeStyle';
 import { panelTypes } from '../features/workspaces/registry';
 import { requestPanel } from '../features/workspaces/panelRequests';
 import { Panel, TasksPanel, TodoPanel } from '../features/panels/Panels';
@@ -82,8 +81,6 @@ import { activityLine } from '../features/stage/Stage';
 import { onScreenWork } from '../state/coreState';
 
 // PS-06: the full pages load when first opened, not with the home screen (smaller start-up script and heap).
-// The cockpit home (a preview the user chooses in Settings) loads only when it is shown.
-const Cockpit = lazy(() => import('../features/cockpit/Cockpit').then((m) => ({ default: m.Cockpit })));
 const MemoryPage = lazy(() => import('../features/memory/MemoryPage').then((m) => ({ default: m.MemoryPage })));
 const SkillsPage = lazy(() => import('../features/skills/SkillsPage').then((m) => ({ default: m.SkillsPage })));
 const CharacterPage = lazy(() => import('../features/character/CharacterPage').then((m) => ({ default: m.CharacterPage })));
@@ -128,7 +125,6 @@ export function App() {
 function Shell({ account }: { account: GateAccount }) {
   const deps = useContext(SessionDepsContext);
   const jarvis = useJarvis();
-  const HomeView = useHomeStyle() === 'cockpit' ? Cockpit : Stage;
   const dashboard = useDashboard(jarvis.state.engine, jarvis.state.connection);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [page, setPage] = useState<PageId | null>(null);
@@ -512,8 +508,7 @@ function Shell({ account }: { account: GateAccount }) {
       </ErrorBoundary>
       <div className="nx-body">
         <ErrorBoundary scope="home:stage" part>
-        <Suspense fallback={null}>
-        <HomeView
+        <Stage
           jarvis={jarvis}
           ipc={ipc}
           core={core}
@@ -530,7 +525,6 @@ function Shell({ account }: { account: GateAccount }) {
           drawerOpen={drawer !== null}
           covered={settingsOpen || page !== null || pastOpen !== null}
         />
-        </Suspense>
         </ErrorBoundary>
         {/* Closed, the drawer is off the screen and out of reach of the keyboard; its parts stay mounted. */}
         <aside id="nx-drawer" className="nx-drawer" data-open={drawer ? 'true' : undefined} aria-label={t('drawer.label')} {...(drawer ? {} : ({ inert: '' } as object))}>

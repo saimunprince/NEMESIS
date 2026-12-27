@@ -6,7 +6,7 @@ import { MOTION_EVENT, reducedMotion } from '../../services/motion';
 import { BUDGETS, QUALITY_EVENT, currentQuality } from '../../services/quality';
 import { THEME_EVENT } from '../../services/theme';
 import { useOrbLookKey } from '../../hooks/useOrbLook';
-import type { Orb, OrbFrame } from './orbScene';
+import type { Orb } from './orbScene';
 
 interface Props {
   state: CoreState;
@@ -24,10 +24,6 @@ interface Props {
   assemble?: number;
   /** Pictures circling the orb (data: URIs; orbitShelf.ts). None when left out. */
   pictures?: readonly string[];
-  /** Where the orb stands in its box (Orb's `frame`). The home screen's own framing when left out. */
-  frame?: OrbFrame;
-  /** A colour whose hue the calm states take (the cockpit's accent). The theme's own when left out. */
-  tint?: number;
   onOrb?: (orb: Orb | null) => void;
 }
 
@@ -45,10 +41,8 @@ export const canWebGl = (): boolean => {
  * page); a PC without WebGL gets the flat canvas core instead, driven by the same state.
  */
 const NO_PICTURES: readonly string[] = [];
-// A little smaller and higher than the scene's own framing: the state, the hint and the suggestions fit under the ring.
-const HOME_FRAME = { lift: 0.115, distance: 8.75 };
 
-export function OrbLayer({ state, levels, agents, memories, label, onOrb, assemble = 1, covered = false, pictures = NO_PICTURES, frame = HOME_FRAME, tint }: Props) {
+export function OrbLayer({ state, levels, agents, memories, label, onOrb, assemble = 1, covered = false, pictures = NO_PICTURES }: Props) {
   const picturesRef = useRef(pictures);
   picturesRef.current = pictures;
   const coveredRef = useRef(covered);
@@ -65,8 +59,6 @@ export function OrbLayer({ state, levels, agents, memories, label, onOrb, assemb
   levelsRef.current = levels;
   const feed = useRef({ agents, memories });
   feed.current = { agents, memories };
-  const frameRef = useRef(frame);
-  frameRef.current = frame;
   const onOrbRef = useRef(onOrb);
   onOrbRef.current = onOrb;
   const builtAt = useRef(0);
@@ -123,8 +115,8 @@ export function OrbLayer({ state, levels, agents, memories, label, onOrb, assemb
         shownLook.current = look;
         // The orb for the character in use, in the theme now shown.
         const made = makeOrb(el, {
-          frame: frameRef.current,
-          tint,
+          // A little smaller and higher than the scene's own framing: the state, the hint and the suggestions fit under the ring.
+          frame: { lift: 0.115, distance: 8.75 },
           quality,
           // The nucleus follows whoever is talking: Jarvis's voice, else the microphone.
           level: () => {
@@ -173,16 +165,7 @@ export function OrbLayer({ state, levels, agents, memories, label, onOrb, assemb
       orb.current = null;
       onOrbRef.current?.(null);
     };
-  }, [lookKey, tint]);
-
-  // A new place in the box moves the camera; the orb is not made again.
-  useEffect(() => {
-    const o = orb.current;
-    if (!o) return;
-    o.setFrame({ lift: frame.lift, distance: frame.distance, shift: frame.shift });
-    // A resting orb does not draw by itself: show it in its new place.
-    if (o.asleep()) o.draw();
-  }, [frame.lift, frame.distance, frame.shift]);
+  }, [lookKey]);
 
   useEffect(() => applyRestRef.current(), [state, covered]);
   useEffect(() => orb.current?.setOrbit(pictures), [pictures]);

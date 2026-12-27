@@ -525,7 +525,7 @@ export function createAura(container: HTMLElement, options: AuraOptions): Orb {
   const frameView = (W: number, H: number) => {
     camera.aspect = W / H;
     const view = orbFraming(W, H, options.frame, compact);
-    camera.setViewOffset(W, H, -(view.shift ?? 0), view.lift, W, H);
+    camera.setViewOffset(W, H, 0, view.lift, W, H);
     HOME.z = view.distance;
     camera.updateProjectionMatrix();
   };
@@ -572,11 +572,6 @@ export function createAura(container: HTMLElement, options: AuraOptions): Orb {
     },
     setOrbit(pictures) {
       shelf?.set(pictures);
-    },
-    setFrame(next) {
-      options.frame = next;
-      // The camera only: the picture keeps its size, so this is cheap enough to do every frame of a move.
-      frameView(Math.max(1, container.clientWidth), Math.max(1, container.clientHeight));
     },
     screenInfo() {
       // The same circle as the holo orb's shell, so what the home lays out round the orb stays put.

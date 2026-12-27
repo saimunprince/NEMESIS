@@ -1320,17 +1320,6 @@ function registerMainHandlers() {
   });
   handle('system:metrics', () => systemMetrics.sample());
   services.systemMetrics = systemMetrics; // self-awareness (services/self) reads the same sample; nothing is measured twice
-  // Cockpit panels (system, cores, storage): read only when the page asks (services/system-readings.js).
-  const systemReadings = require('./services/system-readings').createSystemReadings({
-    os: require('os'),
-    gpu: () => systemMetrics.gpuReading(),
-    online: () => require('electron').net.isOnline(),
-    network: require('./platform/system-readings').networkCounters(),
-    volumes: require('./platform/system-readings').volumes(),
-    statfs: (p) => fs.promises.statfs(p),
-  });
-  handle('system:readings', () => systemReadings.readings());
-  handle('system:drives', () => systemReadings.drives());
   // Quick commands (volume, media keys, a fixed list of sites and apps): no AI, see services/quick-actions.js.
   // People on: the rules are asked first, as the person who said or typed it (voice-beta/identity-quick.js).
   handle('quick:run', async (arg) => {

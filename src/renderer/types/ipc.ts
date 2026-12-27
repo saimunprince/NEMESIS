@@ -1285,30 +1285,6 @@ export interface SystemMetrics {
   activeApp: string | null;
 }
 
-/**
- * `system:readings`: the cockpit panels' live numbers (electron/services/system-readings.js).
- * Null means the system did not give that value; nothing is estimated.
- */
-export interface SystemReadings {
-  ok: true;
-  at: number;
-  /** Load in percent since the previous call: the total, and one entry per logical core. Null on the first call. */
-  cpu: { percent: number | null; cores: (number | null)[] | null };
-  memory: { totalBytes: number; usedBytes: number } | null;
-  /** Load and temperature (°C) only where the driver reports them. Null until the first read ends, or when there is no adapter. */
-  gpu: { name: string; percent: number | null; temperatureC: number | null } | null;
-  /** Rates over all network interfaces; null until two counter reads are in, or where there is no counter. */
-  network: { online: boolean | null; downBytesPerSec: number | null; upBytesPerSec: number | null };
-}
-
-/** One drive or volume of `system:drives`. `name` is a drive letter ("C:") or a volume or folder name; `freeBytes` is what the user can still write. */
-export interface SystemDrive {
-  name: string;
-  mount: string;
-  totalBytes: number;
-  freeBytes: number;
-}
-
 /** Jarvis Browser (electron/services/browser/controller.js, docs/JARVIS_WORKSPACE_PLAN.md Phase D). */
 export interface BrowserTab {
   id: string;
@@ -1765,8 +1741,6 @@ export interface InvokeMap extends GeoInvokeMap {
   'voice-beta:usage': [{ days: number }, UsageResult];
   'voice-beta:token-use': [undefined, TokenUseResult];
   'system:metrics': [undefined, SystemMetrics | Failure];
-  'system:readings': [undefined, SystemReadings | Failure];
-  'system:drives': [undefined, { ok: true; at: number; drives: SystemDrive[] } | Failure];
   'get-wake-word-enabled': [undefined, boolean | Failure];
   'chrome:status': [undefined, import('../services/chromeControl').ChromeStatus | Failure];
   'chrome:set': [{ enabled: boolean }, import('../services/chromeControl').ChromeStatus | Failure];

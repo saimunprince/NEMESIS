@@ -1,5 +1,6 @@
 import { splitAttachments } from '../../services/attachments';
 import { t, type MessageKey } from '../../i18n';
+import { Icon } from '../../components/Icon';
 import type { ChatState } from '../../state/chatMachine';
 import type { CoreState, Subsystems } from '../../state/coreState';
 import type { Jarvis } from '../../hooks/useJarvis';
@@ -11,15 +12,16 @@ import { Hud } from '../home/Hud';
 import { hudGauges } from '../home/gauges';
 import { useTokenUse } from '../home/useTokenUse';
 import type { Orb } from '../home/orbScene';
+import { Composer } from '../chat/Composer';
 import type { SystemMetrics } from '../../types/ipc';
 import { WorkspaceHub } from '../workspaces/WorkspaceHub';
 import type { VisualHub } from '../../services/visual/hub';
 import { useLane } from '../../services/lane';
 import { LaneSwitch } from '../lane/LaneSwitch';
-import { CommandBar } from './CommandBar';
 import { deskLine } from '../lane/DeskStatus';
 import { useDesk } from '../lane/useDesk';
 import { lx } from '../lane/strings';
+import { InterpreterButton } from '../assist/InterpreterButton';
 import '../../styles/polish-design-home.css';
 
 /**
@@ -112,8 +114,8 @@ export function shownText(text: string): string {
   return parts.names.length ? [parts.text, `[${parts.names.join(', ')}]`].filter(Boolean).join(' ') : text;
 }
 
-/** The words of the running or last turn, the reply whole. */
-export function turnWordsWhole(state: ChatState): { you: string; say: string } {
+/** The words of the running or last turn: what the user said, and the newest reply. */
+export function turnWords(state: ChatState): { you: string; say: string } {
   let at = -1;
   state.messages.forEach((m, i) => {
     if (m.role === 'user') at = i;
@@ -128,12 +130,7 @@ export function turnWordsWhole(state: ChatState): { you: string; say: string } {
     }
   }
   // A voice direction the model wrote for the speech engine ("[composed]") is not part of the words.
-  return { you, say: say.replace(/\[[a-z][a-z ,'-]{0,30}\]\s*/gi, '').trim() };
-}
-
-/** The words of the running or last turn: what the user said, and the newest reply (the end of a long one). */
-export function turnWords(state: ChatState): { you: string; say: string } {
-  const { you, say } = turnWordsWhole(state);
+  say = say.replace(/\[[a-z][a-z ,'-]{0,30}\]\s*/gi, '').trim();
   if (say.length <= SAY_CHARS) return { you, say };
   // The end of a long reply, from the start of a word.
   const tail = say.slice(-SAY_CHARS);
@@ -157,7 +154,10 @@ export function Stage({ jarvis, ipc, core, sub, wakeHeard, metrics, metricsError
   const { state } = jarvis;
   const [orb, setOrb] = useState<Orb | null>(null);
   const voiceOn = state.voice === 'on';
+  const lineOpen = state.connection === 'online' || state.connection === 'connecting' || state.connection === 'starting';
+  const voiceLabel = state.voice === 'starting' ? t('voice.starting') : voiceOn ? t('voice.stop') : t('voice.start');
   const activity = activityLine(state, core, sub, wakeHeard);
+  const busy = state.turn !== 'idle' || state.botSpeaking;
   const audioLive = voiceOn || state.botSpeaking;
   const { you, say } = turnWords(state);
   const turns = useMemo(() => state.messages.filter((m) => m.role === 'user').length, [state.messages]);
@@ -189,6 +189,7 @@ export function Stage({ jarvis, ipc, core, sub, wakeHeard, metrics, metricsError
   const quiet = (core === 'offline' || core === 'idle') && !wakeHeard && state.background.count === 0;
   const laneNote = urgent ? '' : jobs.length ? deskNote : classic && quiet ? deskNote || lx('lane.stageNote') : '';
   const eye = voiceOn ? t('hud.eyeMic') : state.turn !== 'idle' ? t('hud.eyeOpen') : classic ? lx('lane.eyeClassic') : t('hud.eyeStandby');
+  const micLabel = classic ? lx('lane.micOff') : voiceLabel;
   const send = (text: string) => {
     if (!onCommand?.(text)) jarvis.send(text);
   };
@@ -256,7 +257,79 @@ export function Stage({ jarvis, ipc, core, sub, wakeHeard, metrics, metricsError
 
       <Waveform levels={jarvis.levels} active={audioLive} label={audioLive ? t('stage.waveLabel') : t('stage.waveOff')} />
       {!covered && <LaneSwitch />}
-      <CommandBar jarvis={jarvis} ipc={ipc} covered={covered} classic={classic} desk={desk} jobs={jobs} onSend={send} onTyping={onTyping} />
+      <div className="nx-omni">
+        <button
+          type="button"
+          className="nx-rb nx-rb-mic"
+          data-on={voiceOn ? 'true' : undefined}
+          aria-pressed={voiceOn}
+          aria-label={micLabel}
+          title={micLabel}
+          // Classic lane: the button stays reachable so its title can say why it does nothing.
+          aria-disabled={classic && !voiceOn ? true : undefined}
+          disabled={state.voice === 'starting'}
+          onClick={() => (voiceOn ? jarvis.stopVoice() : classic ? undefined : jarvis.startVoice())}
+        >
+          <Icon name={voiceOn ? 'mic' : 'micOff'} size={19} />
+        </button>
+        {!covered && <InterpreterButton disabled={classic} />}
+        {voiceOn && state.listenMode === 'ptt' && (
+          <button
+            type="button"
+            className="nx-talk-btn"
+            data-holding={state.holding ? 'true' : undefined}
+            aria-pressed={state.holding}
+            onPointerDown={(e) => {
+              e.currentTarget.setPointerCapture?.(e.pointerId);
+              jarvis.talk(true);
+            }}
+            onPointerUp={() => jarvis.talk(false)}
+            onPointerCancel={() => state.holding && jarvis.talk(false)}
+            onBlur={() => state.holding && jarvis.talk(false)}
+            onKeyDown={(e) => {
+              if ((e.key === ' ' || e.key === 'Enter') && !e.repeat && !state.holding) {
+                e.preventDefault();
+                jarvis.talk(true);
+              }
+            }}
+            onKeyUp={(e) => {
+              if (e.key === ' ' || e.key === 'Enter') {
+                e.preventDefault();
+                jarvis.talk(false);
+              }
+            }}
+          >
+            {state.holding ? t('voice.holding') : t('voice.hold')}
+          </button>
+        )}
+        <Composer state={state} onSend={send} onStop={jarvis.stop} ipc={ipc} onTyping={onTyping} />
+        {lineOpen && (
+          <button type="button" className="nx-rb" onClick={jarvis.hangup} aria-label={t('voice.hangup')} title={t('voice.hangupHint')}>
+            <Icon name="hangup" size={18} />
+          </button>
+        )}
+        {jobs.length > 0 && !(busy || voiceOn) && (
+          <button type="button" className="nx-rb nx-rb-stop" aria-label={lx('lane.deskStop')} title={lx('lane.deskStop')} disabled={jobs[0].stopping === true} onClick={() => void desk.stop()}>
+            <span className="nx-stop-mark" aria-hidden="true" />
+          </button>
+        )}
+        {(busy || voiceOn) && (
+          <button
+            type="button"
+            className="nx-rb nx-rb-stop"
+            aria-label={t('stage.stop')}
+            title={t('stage.stopHint')}
+            onClick={() => {
+              jarvis.stop();
+              if (voiceOn) jarvis.stopVoice();
+              // The one Stop also stops a work-desk job: nothing keeps acting on the PC behind it.
+              if (jobs.length) void desk.stop();
+            }}
+          >
+            <span className="nx-stop-mark" aria-hidden="true" />
+          </button>
+        )}
+      </div>
     </section>
   );
 }

@@ -8,7 +8,7 @@ Full licence texts are not reproduced in this file, except freefall's MIT notice
 
 **Update, 23 Dec 2026: the shipped notices are generated.** The installer now carries `resources/licenses/THIRD_PARTY_NOTICES.txt`, written at build time by `tools/gen-notices.js` (run by `tools/prepare-dist.js`) from the files that actually go into the installer, with every component's own licence text, an LGPL section with the source offer, and the parts that are fetched on request instead of shipped. `tools/check-package.js` fails a package without it. That file, not this one, is the shipped notice; this document stays the reviewed overview. Since 23 Dec the installer no longer carries: the Claude Code CLI (`claude.exe`, section 7), sherpa-onnx and sherpa-onnx-core (espeak-ng inside), every offline model and the espeak-ng data (section 8), the x264/x265 encoders (replaced by stand-ins without their code), and SpeechRecognition's FLAC programs. The app downloads the CLI and the offline speech pack from their publishers when the user agrees to the terms shown. Details: `docs/qa/LICENSE_AND_DISTRIBUTION_AUDIT.md`, update of 23 Dec.
 
-Contents: 1 npm production tree, 2 Electron runtime and renderer bundle, 3 voice engine, 3a code adapted from freefall, 3b code adapted from ITACHI, 4 computer-control engine, 5 wake-word listener, 6 base interpreter, 7 native libraries inside Python wheels, 8 models and data, 9 fonts and media, 10 how this file is generated.
+Contents: 1 npm production tree, 2 Electron runtime and renderer bundle, 3 voice engine, 3a code adapted from freefall, 4 computer-control engine, 5 wake-word listener, 6 base interpreter, 7 native libraries inside Python wheels, 8 models and data, 9 fonts and media, 10 how this file is generated.
 
 
 ## 1. Electron main process (npm production dependency tree)
@@ -339,34 +339,6 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## 3b. Code adapted from ITACHI (own UI, `src/renderer`)
-
-Added 27 Dec 2026 (ITACHI adoption plan, wave 1). Not a package: parts of the interface are adapted from ITACHI, https://github.com/techgptoffical/ITACHI, commit `63225c2` (version 0.9.0), MIT. ITACHI is C#; the code here is written fresh in TypeScript and CSS from its numbers and logic. The files: `src/renderer/services/motionKit.ts`, `src/renderer/components/cockpit/Glass.tsx`, `src/renderer/components/cockpit/Panel.tsx`, `src/renderer/components/cockpit/Dial.tsx`, `src/renderer/components/cockpit/kit.tsx`, `src/renderer/styles/cockpit.css`, and the cockpit home in `src/renderer/features/cockpit/` (`Cockpit.tsx`, `HudFrame.tsx`, `holo.ts`, `Dock.tsx`, `panelHost.ts` and the panels). Each names ITACHI and the licence in its header. Not taken: the product's name, its character artwork and red eye patterns, its sounds and voice clips. The installer ships the notice as `resources/licenses/itachi-MIT.txt` (from `licenses/itachi-MIT.txt`). The full notice:
-
-```
-MIT License
-
-Copyright (c) 2026 the ITACHI project
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-```
-
 ## 4. Screen HUD runtime (computer-runtime/venv)
 
 Source: `importlib.metadata` run with that environment's own interpreter (License-Expression, then License, then classifiers). Since 22 Dec 2026 the runtime is built from a lock holding only `numpy` and `pillow` (the retired computer sidecar's 44 other packages, Agent S3's `gui-agents` and `pyautogui` among them, left with it); `pip`, `setuptools` and `wheel` come with every venv.
@@ -472,9 +444,6 @@ Models fetched at run time by the user's own tools (for example Ollama models ch
 | Barlow | `dist/onboarding/fonts/barlow-latin-{400,500}-normal.woff2` (the sign-in result page, `electron/services/login-result-page.js`) | SIL Open Font License 1.1 (per upstream; the OFL text is not shipped next to the fonts) | https://github.com/jpt/barlow |
 | Barlow Condensed | `dist/onboarding/fonts/barlow-condensed-latin-{500,600}-normal.woff2` (same page) | SIL Open Font License 1.1 (same note) | https://github.com/jpt/barlow |
 | Orbitron (own UI) | `@fontsource/orbitron` 5.3.1, latin 600 and 700 `woff2`, bundled into `dist/next/assets/` | SIL Open Font License 1.1, "Copyright 2018 The Orbitron Project Authors" (`node_modules/@fontsource/orbitron/LICENSE`; the OFL text is not copied into the bundle) | https://github.com/theleagueof/orbitron |
-| Oxanium (cockpit display face; added 27 Dec 2026) | `src/renderer/assets/fonts/Oxanium.ttf` (variable, weights 200 to 800), bundled into `dist/next/assets/`; the copy from ITACHI's `assets/fonts` | SIL Open Font License 1.1, "Copyright 2019 The Oxanium Project Authors"; the OFL text ships as `resources/licenses/Oxanium-OFL.txt` | https://github.com/sevmeyer/oxanium |
-| Anek (cockpit body face; added 27 Dec 2026) | `src/renderer/assets/fonts/Anek.ttf` (variable), bundled into `dist/next/assets/`; the copy from ITACHI's `assets/fonts` | SIL Open Font License 1.1, "Copyright 2021 The Anek Project Authors"; the OFL text ships as `resources/licenses/Anek-OFL.txt` | https://github.com/EkType/Anek |
-| Anek Bangla (cockpit Bangla face; added 27 Dec 2026) | `src/renderer/assets/fonts/AnekBangla.ttf` (variable, width and weight), bundled into `dist/next/assets/`; downloaded from the Google Fonts repository, `ofl/anekbangla` | SIL Open Font License 1.1, "Copyright 2021 The Anek Project Authors"; the OFL text ships as `resources/licenses/AnekBangla-OFL.txt` | https://github.com/google/fonts/tree/main/ofl/anekbangla |
 | Orbitron (phone page copy; added 26 Dec 2026) | `phone/orbitron-700.woff2` | SIL Open Font License 1.1; byte-identical to `@fontsource/orbitron` `files/orbitron-latin-700-normal.woff2` (SOURCE_PROVENANCE.md 0.2). No OFL text sits beside it in `phone/` | https://github.com/theleagueof/orbitron |
 | Supabase JS client (phone page; added 26 Dec 2026) | `phone/vendor/supabase-js-2.120.1.umd.js` (the `dist/umd/supabase.js` of `@supabase/supabase-js` 2.120.1, with auth-js, functions-js, postgrest-js, realtime-js and storage-js inside) | MIT, "Copyright (c) 2020 Supabase"; the package `LICENSE` ships beside it as `phone/vendor/supabase-js-2.120.1.LICENSE.txt` (LICENSING_AND_ATTRIBUTION.md, update of 19 Dec 2026, remediation D01) | https://github.com/supabase/supabase-js |
 
