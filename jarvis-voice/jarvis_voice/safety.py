@@ -702,7 +702,7 @@ def _norm(path: Any) -> str:
         trimmed = re.sub(r"\\\*(?:\.\*)?$", "", text)
         if trimmed == text:
             break
-        text = trimmed or text
+        text = trimmed or "\\"  # "/*" on Linux is the root itself
     if len(text) > 1 and text.endswith("\\") and not (len(text) == 3 and text[1] == ":"):
         text = text.rstrip("\\") or "\\"
     if len(text) == 3 and text[1] == ":" and text.endswith("\\"):
@@ -1449,7 +1449,7 @@ def _write_targets(segment: str, here: str, bash: bool) -> tuple[list[str], list
     if verb in _COPY_VERBS:
         if named:
             chosen = named
-        elif bash and verb == "cp" and re.search(r"\s-[a-z]*[sl]", segment[found.end():]):
+        elif bash and verb == "cp" and re.search(r"\s(?:-[a-z]*[sl]|--symbolic-link|--link)", segment[found.end():]):
             chosen = positional
         elif positional and not _clean_path(positional[0], bash):
             chosen = positional
@@ -1855,6 +1855,7 @@ _SECRET_LINES = (
     '"token": "' + "ghp_" + "y" * 20 + '"',
     "aws_secret_access_key = " + "z" * 20,
     "GOOGLE_API_KEY=" + "AI" + "za" + "q" * 20,
+    "export GITHUB_" + "TOKEN=" + "w" * 20,
 )
 _SECRET_FILTER_WORDS = re.compile(r"env|key|pem|pfx|p12|ppk|cred|secret|token|ssh|id_|netrc|npmrc|pypirc|kdbx|cookie|login|passw")
 
