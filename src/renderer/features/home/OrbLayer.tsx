@@ -24,6 +24,8 @@ interface Props {
   assemble?: number;
   /** Pictures circling the orb (data: URIs; orbitShelf.ts). None when left out. */
   pictures?: readonly string[];
+  /** Where the orb stands in its box (Orb's `frame`). The home screen's own framing when left out. */
+  frame?: { lift: number; distance: number };
   onOrb?: (orb: Orb | null) => void;
 }
 
@@ -41,8 +43,10 @@ export const canWebGl = (): boolean => {
  * page); a PC without WebGL gets the flat canvas core instead, driven by the same state.
  */
 const NO_PICTURES: readonly string[] = [];
+// A little smaller and higher than the scene's own framing: the state, the hint and the suggestions fit under the ring.
+const HOME_FRAME = { lift: 0.115, distance: 8.75 };
 
-export function OrbLayer({ state, levels, agents, memories, label, onOrb, assemble = 1, covered = false, pictures = NO_PICTURES }: Props) {
+export function OrbLayer({ state, levels, agents, memories, label, onOrb, assemble = 1, covered = false, pictures = NO_PICTURES, frame = HOME_FRAME }: Props) {
   const picturesRef = useRef(pictures);
   picturesRef.current = pictures;
   const coveredRef = useRef(covered);
@@ -115,8 +119,7 @@ export function OrbLayer({ state, levels, agents, memories, label, onOrb, assemb
         shownLook.current = look;
         // The orb for the character in use, in the theme now shown.
         const made = makeOrb(el, {
-          // A little smaller and higher than the scene's own framing: the state, the hint and the suggestions fit under the ring.
-          frame: { lift: 0.115, distance: 8.75 },
+          frame,
           quality,
           // The nucleus follows whoever is talking: Jarvis's voice, else the microphone.
           level: () => {
@@ -165,7 +168,7 @@ export function OrbLayer({ state, levels, agents, memories, label, onOrb, assemb
       orb.current = null;
       onOrbRef.current?.(null);
     };
-  }, [lookKey]);
+  }, [lookKey, frame.lift, frame.distance]);
 
   useEffect(() => applyRestRef.current(), [state, covered]);
   useEffect(() => orb.current?.setOrbit(pictures), [pictures]);
