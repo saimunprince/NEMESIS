@@ -1,0 +1,71 @@
+/* The opening (BootScene.tsx): 1.9 s in all; the last 0.65 s it opens outwards over the home. */
+.nx-boot {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 28px;
+  translate: 0 -8vh; /* the rings close round the orb's own centre */
+  pointer-events: none;
+  animation: nx-boot-out 0.65s ease-in 1.25s forwards;
+}
+
+.nx-boot svg {
+  width: min(46vh, 420px);
+  overflow: visible;
+  fill: none;
+  stroke: var(--nx-accent);
+  stroke-width: 1.5;
+}
+
+.nx-boot-ring {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  rotate: -90deg;
+  animation: nx-boot-draw 0.75s cubic-bezier(0.22, 1, 0.36, 1) 0.1s forwards;
+}
+
+.nx-boot-ring[data-n='2'] {
+  rotate: 90deg;
+  opacity: 0.55;
+  stroke-width: 5;
+  animation-delay: 0.25s;
+}
+
+.nx-boot-ring[data-n='3'] {
+  opacity: 0.8;
+  animation-delay: 0.4s;
+}
+
+.nx-boot-ticks {
+  opacity: 0;
+  animation: nx-boot-ticks 1.4s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.nx-boot-core {
+  fill: var(--nx-accent);
+  stroke: none;
+  filter: drop-shadow(0 0 14px var(--nx-accent));
+  animation: nx-boot-core 0.9s ease-out both;
+}
+
+.nx-boot-name {
+  font: 700 22px/1 var(--nx-display);
+  letter-spacing: 0.4em;
+  margin-right: -0.4em;
+  color: var(--nx-accent);
+  text-shadow: 0 0 18px rgba(var(--nx-accent-rgb), 0.6);
+  animation: nx-boot-name 0.8s ease-out 0.45s both;
+}
+
+@keyframes nx-boot-draw { to { stroke-dashoffset: 0; } }
+@keyframes nx-boot-ticks { from { opacity: 0; rotate: -40deg; } to { opacity: 0.6; rotate: 0deg; } }
+@keyframes nx-boot-core { from { opacity: 0; scale: 0.2; } 60% { opacity: 1; scale: 1.8; } to { opacity: 1; scale: 1; } }
+@keyframes nx-boot-name { from { opacity: 0; letter-spacing: 0.9em; } to { opacity: 1; letter-spacing: 0.4em; } }
+@keyframes nx-boot-out { to { opacity: 0; scale: 1.35; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .nx-boot { display: none; }
+}
