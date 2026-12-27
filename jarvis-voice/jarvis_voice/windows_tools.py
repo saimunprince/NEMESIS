@@ -156,6 +156,7 @@ class RawWindow:
     minimised: bool
     maximised: bool
     monitor: tuple[int, int] | None  # top-left of the monitor it is on (or would restore to)
+    workspace: int | None = None     # 1-based workspace (virtual desktop) it is on; None: not known, or on all
 
 
 @dataclass(frozen=True)
@@ -178,15 +179,17 @@ class Window:
     frame: Rect
     outer: Rect
     pid: int
+    workspace: int | None = None
 
     @property
     def private(self) -> bool:
         return self.title is None
 
     def name(self) -> str:
-        """For messages: the title (or "a private window") and the app."""
+        """For messages: the title (or "a private window") and the app, and its workspace where known."""
         what = f'"{self.title}"' if self.title else ("a private window" if self.private else "an untitled window")
-        return f"{what} ({self.app})" if self.app else what
+        where = f" on workspace {self.workspace}" if self.workspace is not None else ""
+        return (f"{what} ({self.app})" if self.app else what) + where
 
 
 class Backend(Protocol):
@@ -230,7 +233,7 @@ def present(raw: RawWindow, monitors: list[Monitor], focused: int, title_chars: 
     return Window(
         id=int(raw.hwnd), title=None if private else _clip(raw.title, title_chars), app=_clip(app, 60), process=process,
         screen=mon.screen.number if mon else None, state=state, focused=int(raw.hwnd) == int(focused),
-        frame=raw.frame, outer=raw.outer, pid=raw.pid,
+        frame=raw.frame, outer=raw.outer, pid=raw.pid, workspace=raw.workspace,
     )
 
 
@@ -239,6 +242,8 @@ def describe_window(win: Window) -> str:
     bits = [f"{win.app} ({win.process})" if win.app else win.process]
     if win.screen is not None:
         bits.append(f"screen {win.screen}")
+    if win.workspace is not None:
+        bits.append(f"workspace {win.workspace}")
     bits.append(win.state)
     if win.state != "minimised":
         left, top, right, bottom = win.frame
@@ -966,6 +971,11 @@ class WindowTools:
         more = len(windows) - len(shown)
         screens = desktop.describe([m.screen for m in monitors]) if monitors else ""
         head = f"Open windows, front to back ({len(windows)}). {TITLES_NOTE}" + (f" Screens: {screens}." if screens else "")
+        # A desktop with several workspaces (linux_windows.py) says which one is showing.
+        note = getattr(self._backend, "workspace_note", None)
+        where = await self._run(note) if callable(note) else ""
+        if isinstance(where, str) and where:
+            head += " " + where
         tail = f"\n… and {more} more." if more > 0 else ""
         return self._ok(head + "\n" + "\n".join(describe_window(w) for w in shown) + tail)
 
@@ -1342,8 +1352,9 @@ def for_screen(
     backend: Any = Win32Backend() if on_windows else None
     # The engine's one app list for this OS (apps.py), shared with lean mode's `open`.
     catalog: Any = apps.catalog() if on_windows else None
-    if desk is not None:
-        # A Linux Wayland desktop (linux_windows.py): AT-SPI windows, launcher entries, the desktop's own keys.
+    if desk is not None and hostos.on_linux():
+        # A Linux desktop (linux_windows.py): AT-SPI windows, launcher entries, the desktop's own keys.
+        # Any other desk (macOS) has no window backend yet: the tools answer NOT_HERE.
         from jarvis_voice import linux_windows
 
         catalog = apps.catalog()

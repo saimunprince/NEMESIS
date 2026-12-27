@@ -899,6 +899,43 @@ class ForScreenTests(unittest.TestCase):
         self.assertEqual(tools._epoch(), 3)
         self.assertEqual(len(wt.sdk_tools_for(Screen())), len(wt.TOOL_NAMES))
 
+    def _screen_with_desk(self, desk):
+        class Hands:
+            available = True
+            _desk = desk
+
+            async def run(self, fn, *args):
+                return fn(*args)
+
+        class Screen:
+            _hands = Hands()
+            _limits = ScreenLimits()
+
+        return Screen()
+
+    def test_a_mac_desk_never_gets_the_linux_backend(self) -> None:
+        class MacDesk:   # mac_desk.MacDesk has no windows(): nothing here may reach for one
+            def __getattr__(self, name):
+                raise AssertionError(f"the Mac desk was asked for {name}")
+
+        with mock.patch.object(wt, "IS_WINDOWS", False), mock.patch.object(wt.hostos, "IS_LINUX", False), \
+                mock.patch.object(wt.hostos, "IS_MAC", True), mock.patch.object(wt.apps, "catalog") as catalog:
+            tools = wt.for_screen(self._screen_with_desk(MacDesk()))
+            out = call(tools, wt.LIST_TOOL)
+        self.assertIsNone(tools._backend)
+        catalog.assert_not_called()
+        self.assertTrue(out["is_error"])
+        self.assertEqual(text(out), wt.NOT_HERE)
+        self.assertIn("not supported on this system", wt.NOT_HERE)
+
+    def test_a_linux_desk_gets_the_linux_backend(self) -> None:
+        from jarvis_voice import linux_windows
+
+        with mock.patch.object(wt, "IS_WINDOWS", False), mock.patch.object(wt.hostos, "IS_LINUX", True), \
+                mock.patch.object(wt.apps, "catalog", return_value=None):
+            tools = wt.for_screen(self._screen_with_desk(object()))
+        self.assertIsInstance(tools._backend, linux_windows.LinuxBackend)
+
 
 # ── With the real screen tools (screen.py) over stand-in hands ───────────────
 

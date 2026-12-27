@@ -149,5 +149,114 @@ class BackendTest(unittest.TestCase):
             backend.start("/usr/bin/gnome-calculator")
 
 
+# `wmctrl -d` and `wmctrl -lp` as an X11 window manager with three workspaces prints them.
+DESKTOPS = (
+    "0  - DG: 1920x1080  VP: N/A  WA: 0,27 1920x1053  Workspace 1\n"
+    "1  * DG: 1920x1080  VP: 0,0  WA: 0,27 1920x1053  Workspace 2\n"
+    "2  - DG: 1920x1080  VP: N/A  WA: 0,27 1920x1053  Workspace 3\n"
+)
+ROWS = (
+    "0x03a00003  1 20     host notes.txt\n"
+    "0x03c00007  0 30     host Calculator\n"
+    "0x03e00001 -1 40     host Sticky panel\n"
+    "garbage line\n"
+)
+
+
+def fake_wmctrl(desktops=DESKTOPS, rows=ROWS, calls=None):
+    def run(args):
+        if calls is not None:
+            calls.append(list(args))
+        return desktops if args == ["-d"] else rows
+
+    return run
+
+
+def no_wmctrl(args):
+    raise OSError(2, "wmctrl is not installed")
+
+
+class WorkspaceTest(unittest.TestCase):
+    """Several workspaces: every window says which one it is on, or the tool says it cannot tell."""
+
+    def make(self, wmctrl, wins=None):
+        desk = FakeDesk([dict(w) for w in (WINS if wins is None else wins)])
+        hands = FakeHands(desk)
+        return lw.LinuxBackend(hands, desk, lw.LinuxApps(dirs=[entry_dir(APPS)]), launcher=lambda argv: None,
+                               sleep=lambda s: None, wmctrl=wmctrl)
+
+    def tools(self, backend):
+        async def run(fn, *args):
+            return fn(*args)
+
+        return wt.WindowTools(backend=backend, catalog=None, run=run)
+
+    def listed(self, backend):
+        import asyncio
+
+        out = asyncio.run(self.tools(backend).call(wt.LIST_TOOL, {}))
+        return out["content"][0]["text"]
+
+    def test_parsers(self):
+        self.assertEqual(lw.parse_desktops(DESKTOPS), (2, 3))
+        self.assertEqual(lw.parse_desktops(""), (None, 0))
+        self.assertEqual(lw.parse_window_desktops(ROWS), [(20, 2, "notes.txt"), (30, 1, "Calculator")])
+
+    def test_each_window_carries_its_workspace(self):
+        backend = self.make(fake_wmctrl())
+        self.assertEqual([(w.title, w.workspace) for w in backend.windows()], [("notes.txt", 2), ("Calculator", 1)])
+        text = self.listed(backend)
+        self.assertIn("Workspace 2 of 3 is showing", text)
+        self.assertIn("workspace 1", text)
+        self.assertNotIn("did not say where", text)
+
+    def test_results_name_the_workspace_acted_on(self):
+        backend = self.make(fake_wmctrl())
+        win = wt.present(backend.windows()[1], backend.monitors(), backend.foreground())
+        self.assertEqual(win.name(), '"Calculator" (Calculator) on workspace 1')
+
+    def test_two_windows_of_one_program_are_told_apart_by_title(self):
+        wins = [dict(WINS[1]), {"pid": 20, "index": 1, "title": "todo.txt", "app": "gnome-text-editor", "active": False, "iconified": False}]
+        rows = "0x1  1 20 host notes.txt\n0x2  2 20 host todo.txt\n"
+        backend = self.make(fake_wmctrl(rows=rows), wins)
+        self.assertEqual([(w.title, w.workspace) for w in backend.windows()], [("notes.txt", 2), ("todo.txt", 3)])
+        # A title wmctrl does not list, from a program spread over two workspaces: not guessed.
+        self.assertIsNone(lw.workspace_of({"pid": 20, "title": "other"}, lw.parse_window_desktops(rows)))
+
+    def test_a_desktop_that_does_not_say_is_reported_not_assumed(self):
+        for wmctrl in (no_wmctrl, fake_wmctrl(desktops="", rows="")):
+            backend = self.make(wmctrl)
+            self.assertEqual([w.workspace for w in backend.windows()], [None, None])
+            text = self.listed(backend)
+            self.assertIn(lw.SPACES_UNKNOWN, text)
+            self.assertNotIn("workspace 1", text)
+
+    def test_a_window_the_desktop_does_not_place_is_marked(self):
+        backend = self.make(fake_wmctrl(rows="0x1  1 20 host notes.txt\n"))   # Wayland: only XWayland windows are listed
+        self.assertEqual([w.workspace for w in backend.windows()], [2, None])
+        self.assertIn("did not say where it is", self.listed(backend))
+
+    def test_one_workspace_adds_no_note(self):
+        one = "0  * DG: 1920x1080  VP: 0,0  WA: 0,27 1920x1053  Workspace 1\n"
+        backend = self.make(fake_wmctrl(desktops=one, rows="0x1  0 20 host notes.txt\n0x2  0 30 host Calculator\n"))
+        backend.windows()
+        self.assertEqual(backend.workspace_note(), "")
+
+    def test_the_window_in_front_is_the_active_one_on_the_showing_workspace(self):
+        wins = [dict(WINS[1]), dict(WINS[2], active=True)]   # the one left behind on workspace 1 still says "active"
+        backend = self.make(fake_wmctrl(), wins)
+        self.assertEqual(backend.foreground(), 2001)          # notes.txt, on workspace 2 (showing)
+        backend = self.make(fake_wmctrl(desktops=DESKTOPS.replace("*", "-").replace("0  -", "0  *", 1)), wins)
+        self.assertEqual(backend.foreground(), 3002)          # Calculator, on workspace 1 (showing)
+        self.assertEqual(self.make(no_wmctrl, wins).foreground(), 2001)   # not known: as before
+
+    def test_workspaces_are_asked_once_for_a_burst_of_reads(self):
+        calls = []
+        backend = self.make(fake_wmctrl(calls=calls))
+        for _ in range(5):
+            backend.windows()
+        self.assertEqual(calls, [["-d"], ["-lp"]])
+
+
 if __name__ == "__main__":
     unittest.main()
