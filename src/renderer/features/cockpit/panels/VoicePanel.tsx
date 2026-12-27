@@ -22,10 +22,12 @@ interface Props extends Slot {
   engine?: string;
   fallback?: string;
   hint?: string;
+  /** An id for the state line (the app tour points at it). */
+  stateId?: string;
 }
 
 /** Voice (plan row U41): microphone ring, mirrored bars of the real level history, state, engine, hint. */
-export function VoicePanel({ state, micOpen, level, live, engine, fallback, hint, ...slot }: Props) {
+export function VoicePanel({ state, micOpen, level, live, engine, fallback, hint, stateId, ...slot }: Props) {
   const title = ck('voiceTitle');
   const [bars, setBars] = useState<number[]>(() => new Array(VOICE_BARS).fill(0));
   const levelRef = useRef(level);
@@ -52,12 +54,16 @@ export function VoicePanel({ state, micOpen, level, live, engine, fallback, hint
           </svg>
         </div>
         <div {...arrive(0.2, 'ck-voice-bars')} aria-hidden="true">
-          {bars.map((v, i) => (
-            <i key={i} style={{ height: `${4 + v * 96}%` }} />
-          ))}
+          {/* The newest sound is in the middle and runs out to both sides, as in ITACHI. */}
+          {bars.map((_, i) => {
+            const v = bars[Math.min(VOICE_BARS - 1, Math.abs(i - VOICE_BARS / 2) * 2)];
+            return <i key={i} style={{ height: `${4 + v * 96}%` }} />;
+          })}
         </div>
       </div>
-      <p {...arrive(0.26, 'ck-voice-state')}>{state}</p>
+      <p id={stateId} {...arrive(0.26, 'ck-voice-state')}>
+        {state}
+      </p>
       {engine && <p {...arrive(0.32, 'ck-hint')}>{ck('engine', { name: engine })}{fallback ? ` (${fallback})` : ''}</p>}
       {hint && <p {...arrive(0.38, 'ck-hint')}>{hint}</p>}
     </Panel>

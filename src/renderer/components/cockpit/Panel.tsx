@@ -67,6 +67,8 @@ interface Props {
   side?: 'left' | 'right';
   /** How far it is turned toward the centre, in degrees (U16). Hover turns it flat. */
   yaw?: number;
+  /** How far it leans over, in radians, from its height on the stage (ITACHI's `Pitch`). Hover levels it. */
+  pitch?: number;
   /** The point it flies from, in stage pixels: the centre of the orb. Its own place when left out. */
   origin?: { x: number; y: number };
   /** A short note at the right of the header. */
@@ -85,18 +87,18 @@ interface Props {
  * One cockpit panel (plan rows U22 to U27, U30): delivered from the orb, seated on its rail, glass
  * grown out of the rail, contents last; turned toward the centre and flat under the pointer.
  */
-export function Panel({ title, place, side = 'left', yaw = 0, origin, note, demo, still = false, lang, closeLabel, onClose, children }: Props) {
+export function Panel({ title, place, side = 'left', yaw = 0, pitch = 0, origin, note, demo, still = false, lang, closeLabel, onClose, children }: Props) {
   const outer = useRef<HTMLElement>(null);
   const body = useRef<HTMLDivElement>(null);
   const [focus, setFocus] = useState(false);
   const live = useRef({ born: 0, leaving: -1, hover: false, focus: new Spring(0, SPEED.hover, 0.9), raf: 0, last: 0 });
-  const latest = useRef({ place, side, yaw, origin, still, onClose });
-  latest.current = { place, side, yaw, origin, still, onClose };
+  const latest = useRef({ place, side, yaw, pitch, origin, still, onClose });
+  latest.current = { place, side, yaw, pitch, origin, still, onClose };
 
   const frame = useRef<(now: number) => void>(() => {});
   frame.current = (now: number) => {
     const s = live.current;
-    const { place: p, side: sd, yaw: turn, origin: from, still: fixed, onClose: done } = latest.current;
+    const { place: p, side: sd, yaw: turn, pitch: lean, origin: from, still: fixed, onClose: done } = latest.current;
     const el = outer.current;
     const inner = body.current;
     s.raf = 0;
@@ -124,7 +126,7 @@ export function Panel({ title, place, side = 'left', yaw = 0, origin, note, demo
     // Toward the viewer while it travels (small, turned, near); a hit pushes it back a little.
     const dz = pose.away * 260 - pose.knock * 8;
     const face = (right ? -1 : 1) * turn * (1 - s.focus.value) + pose.knock * 0.69 * (right ? -1 : 1);
-    el.style.transform = `translate3d(${dx.toFixed(2)}px, ${dy.toFixed(2)}px, ${dz.toFixed(2)}px) rotateY(${face.toFixed(3)}deg)`;
+    el.style.transform = `translate3d(${dx.toFixed(2)}px, ${dy.toFixed(2)}px, ${dz.toFixed(2)}px) rotateX(${(lean * (1 - s.focus.value)).toFixed(4)}rad) rotateY(${face.toFixed(3)}deg)`;
     el.style.opacity = pose.opacity.toFixed(3);
     inner.style.transformOrigin = `${right ? '100%' : '0%'} 50%`;
     inner.style.transform =

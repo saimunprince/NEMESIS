@@ -5,6 +5,7 @@ export interface Slot {
   place: PanelPlace;
   side?: 'left' | 'right';
   yaw?: number;
+  pitch?: number;
   origin?: { x: number; y: number };
   still?: boolean;
   onClose?: () => void;

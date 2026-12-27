@@ -218,15 +218,15 @@ export default function CockpitSample() {
         <div className="ck-depth">
           {view === 'home' ? (
             <>
-              <SystemPanel ipc={ipc} demo={demo} onClose={() => {}} {...left(78, 236)} />
-              <CoresPanel ipc={ipc} demo={demo} onClose={() => {}} {...left(334, 250)} />
+              <SystemPanel ipc={ipc} demo={demo} onClose={() => {}} {...left(78, 276)} />
+              <CoresPanel ipc={ipc} demo={demo} onClose={() => {}} {...left(372, 236)} />
               <VoicePanel
                 state={ck('micClosed')}
                 micOpen={false}
                 live={false}
                 hint={say('Nothing is listening on this sample page.', 'এই নমুনা পাতায় কিছুই শুনছে না।')}
                 onClose={() => {}}
-                {...left(604, 178)}
+                {...left(626, 178)}
               />
               <StoragePanel ipc={ipc} demo={demo} onClose={() => {}} {...right(78, 216)} />
               <AccountsPanel ipc={ipc} demo={demo} onClose={() => {}} {...right(314, 172)} />

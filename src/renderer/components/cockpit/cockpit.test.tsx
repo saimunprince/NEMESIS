@@ -122,7 +122,7 @@ describe('Panel', () => {
     render(<Panel title="T" place={place} yaw={16} origin={{ x: 800, y: 400 }} closeLabel="Close T" onClose={onClose} />);
     const panel = screen.getByRole('region', { name: 'T' });
     expect(panel.style.getPropertyValue('--ck-reveal')).toBe('1.0000');
-    expect(panel.style.transform).toBe('translate3d(0px, 0px, 0px) rotateY(16deg)');
+    expect(panel.style.transform).toBe('translate3d(0px, 0px, 0px) rotateX(0rad) rotateY(16deg)');
     fireEvent.click(screen.getByRole('button', { name: 'Close T' }));
     expect(onClose).toHaveBeenCalledTimes(1);
   });

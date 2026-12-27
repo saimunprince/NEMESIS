@@ -7,8 +7,10 @@ import { initialChatState, type ChatState } from '../../state/chatMachine';
 import type { Subsystems } from '../../state/coreState';
 import { visualHubFor } from '../../services/visual/hub';
 import { HOME_STYLE_KEY, readHomeStyle, saveHomeStyle } from '../../services/homeStyle';
-import { CENTRE, Cockpit, DIAL_R, STAGE, engineChip, fitStage, sayLines } from './Cockpit';
-import { FOLD_BELOW, HOME_SIDE, PANELS_KEY, PANEL_HEIGHT, PANEL_IDS, ROOM, layoutPanels, readOpenPanels, saveOpenPanels, togglePanel } from './panelHost';
+import { CENTRE, Cockpit, DIAL_R, STAGE, engineChip, fitStage, stepLine } from './Cockpit';
+import { rimContours, dialScale } from './HudFrame';
+import { dockWidth } from './Dock';
+import { FOLD_BELOW, HOME_SIDE, PANELS_KEY, PANEL_HEIGHT, PANEL_IDS, PANEL_WIDTH, ROOM, SIDE_GAP, layoutPanels, panelTurn, readOpenPanels, saveOpenPanels, togglePanel } from './panelHost';
 
 const silent: IpcClient = {
   available: false,
@@ -32,8 +34,8 @@ function show(over: Partial<ChatState> = {}, more: Partial<Parameters<typeof Coc
 
 // A window the whole stage fits in; jsdom's own is small enough to fold the columns.
 beforeEach(() => {
-  Object.defineProperty(window, 'innerWidth', { value: 1600, configurable: true });
-  Object.defineProperty(window, 'innerHeight', { value: 900, configurable: true });
+  Object.defineProperty(window, 'innerWidth', { value: 1920, configurable: true });
+  Object.defineProperty(window, 'innerHeight', { value: 1040, configurable: true });
 });
 
 afterEach(() => {
@@ -71,9 +73,9 @@ describe('panel places', () => {
     const { placed, left } = layoutPanels(['system', 'cores', 'voice'], false, tight);
     expect(placed.find((p) => p.id === 'voice')?.side).toBe('right');
     expect(left).toEqual([]);
-    const none = layoutPanels(['system', 'cores', 'voice', 'storage', 'accounts'], false, { top: 0, bottom: 260, gap: 18 });
-    expect(none.placed.map((p) => p.id)).toEqual(['system', 'cores']);
-    expect(none.left).toEqual(['voice', 'storage', 'accounts']);
+    const none = layoutPanels(['system', 'cores', 'voice', 'storage', 'accounts'], false, { top: 0, bottom: 270, gap: 18 });
+    expect(none.placed.map((p) => `${p.id}:${p.side}`)).toEqual(['system:left', 'voice:right']);
+    expect(none.left).toEqual(['cores', 'storage', 'accounts']);
   });
 
   it('in a small window keeps the newest opened panel of each column', () => {
@@ -81,6 +83,27 @@ describe('panel places', () => {
     expect(placed.map((p) => p.id).sort()).toEqual(['accounts', 'voice']);
     expect(left.sort()).toEqual(['storage', 'system']);
     expect(FOLD_BELOW).toBeLessThan(1);
+  });
+
+  it('uses ITACHI\'s measures: 54 from the side, from 88 down, 26 apart, 360 and 440 wide', () => {
+    expect(SIDE_GAP).toBe(54);
+    expect(ROOM).toEqual({ top: 88, bottom: 1010, gap: 26 });
+    expect(PANEL_WIDTH).toEqual({ system: 360, cores: 360, voice: 360, storage: 440, accounts: 440 });
+    expect(PANEL_HEIGHT.system).toBe(262);
+    expect(PANEL_HEIGHT.cores).toBe(306);
+    expect(PANEL_HEIGHT.voice).toBe(168);
+    expect(PANEL_HEIGHT.storage).toBe(236);
+    const { placed } = layoutPanels(PANEL_IDS);
+    expect(placed.map((p) => p.y)).toEqual([88, 376, 708, 88, 350]);
+  });
+
+  it('turns a panel toward the viewer from where it stands, never more than 0.32', () => {
+    const left = panelTurn(54, 88, 360, 262, 1920, 1040);
+    expect(left.yaw).toBeCloseTo(-0.3025, 3);
+    expect(left.pitch).toBeLessThan(0);
+    expect(panelTurn(0, 900, 100, 100, 1920, 1040).yaw).toBe(-0.32);
+    expect(panelTurn(1426, 800, 440, 200, 1920, 1040).yaw).toBeGreaterThan(0);
+    expect(panelTurn(1426, 800, 440, 200, 1920, 1040).pitch).toBeGreaterThan(0);
   });
 
   it('every panel has a home column and a height', () => {
@@ -109,52 +132,88 @@ describe('panel places', () => {
 
 describe('stage fit', () => {
   it('fits the stage inside the box and centres it', () => {
-    const wide = fitStage(3200, 900);
-    expect(wide.scale).toBe(1);
-    expect(wide.x).toBe(800);
+    const wide = fitStage(3200, 1040);
+    expect(fitStage(1920, 1040).scale).toBe(1);
+    expect(wide.x).toBeGreaterThan(0);
     const small = fitStage(1100, 640);
     expect(small.scale).toBeCloseTo(1100 / STAGE.w, 5);
     expect(small.y).toBeGreaterThan(0);
   });
 
   it('lifts the orb to the dial centre, which is above the middle', () => {
-    const f = fitStage(1600, 900);
-    expect(f.frame.lift).toBeCloseTo((450 - CENTRE.y) / 900, 2);
+    const f = fitStage(1920, 1040);
+    expect(CENTRE).toEqual({ x: 960, y: 1040 * 0.455 });
+    expect(DIAL_R).toBe(122);
+    expect(f.frame.lift).toBeCloseTo((520 - CENTRE.y) / 1040, 2);
     expect(f.frame.distance).toBeGreaterThan(2.2);
     expect(DIAL_R).toBeGreaterThan(100);
   });
 
   it('the orb is drawn farther in a smaller box, so it stays inside the dial', () => {
-    expect(fitStage(1100, 900).frame.distance).toBeGreaterThan(fitStage(1600, 900).frame.distance);
+    expect(fitStage(1100, 1040).frame.distance).toBeGreaterThan(fitStage(1920, 1040).frame.distance);
   });
 });
 
 describe('chips and captions', () => {
-  it('the engine chip tells the engine state as it is', () => {
-    expect(engineChip('online')).toEqual({ key: 'chipOnline', tone: 'good' });
+  it('the core tag tells the engine state as it is, amber when it does not answer', () => {
+    expect(engineChip('online')).toEqual({ key: 'chipOnline' });
     expect(engineChip('error')).toEqual({ key: 'chipError', tone: 'amber' });
     expect(engineChip('starting').key).toBe('chipStarting');
     expect(engineChip('connecting').key).toBe('chipStarting');
-    expect(engineChip('offline')).toEqual({ key: 'chipOffline' });
+    expect(engineChip('offline')).toEqual({ key: 'chipOffline', tone: 'amber' });
   });
 
-  it('a reply is shown in whole lines only', () => {
-    expect(sayLines(200, true)).toBe(3);
-    expect(sayLines(100, true)).toBe(1);
-    expect(sayLines(100, false)).toBe(2);
-    expect(sayLines(40, true)).toBe(0);
+  it('under the dial: the reply, else the step, and nothing at rest', () => {
+    expect(stepLine('Hello.', '', 'Ready', 'idle', false)).toBe('Hello.');
+    expect(stepLine('', '', 'Reading the page', 'tool', false)).toBe('Reading the page');
+    expect(stepLine('', '', 'Type or start voice', 'idle', false)).toBe('');
+    expect(stepLine('', '', 'Something failed', 'idle', true)).toBe('Something failed');
+    expect(stepLine('', 'Desk: 1 job', 'x', 'idle', false)).toBe('Desk: 1 job');
+  });
+
+  it('the frame and the dial keep ITACHI\'s numbers', () => {
+    const { inner, outer } = rimContours(1920, 1040);
+    expect(inner[2]).toEqual([82, 21]);
+    expect(inner[3]).toEqual([20, 83]);
+    expect(inner[7]).toEqual([122, 1008]);
+    expect(outer).toHaveLength(inner.length);
+    expect(dialScale(122)).toBeCloseTo(1.0167, 3);
+    expect(dialScale(400)).toBe(1.34);
+    expect(dockWidth(9)).toBe(792);
   });
 });
 
 describe('the cockpit home', () => {
   it('shows the state, both chips, the five panels, the dock and the command bar', () => {
     show({ connection: 'online' });
-    expect(document.getElementById('ck-state')?.textContent).toBeTruthy();
-    expect(screen.getByText('Mic off')).toBeTruthy();
-    expect(screen.getByText('Engine ready')).toBeTruthy();
-    for (const title of ['System status', 'Processor cores', 'Voice', 'Storage', 'Accounts']) expect(screen.getByText(title)).toBeTruthy();
+    expect(document.getElementById('nx-stage-state')?.textContent).toBeTruthy();
+    expect(screen.getByText('Microphone closed')).toBeTruthy();
+    expect(screen.getByText('Core connected')).toBeTruthy();
+    for (const title of ['System status', 'Processor cores', 'Voice assistant']) expect(screen.getByText(title)).toBeTruthy();
+    // Storage and Accounts are also names on the dock.
+    expect(screen.getAllByText('Storage').length).toBe(2);
+    expect(screen.getAllByText('Accounts').length).toBe(2);
     expect(screen.getByRole('toolbar', { name: 'Panels' })).toBeTruthy();
+    // The bar stands while the core is connected (hang up is on it).
     expect(screen.getByRole('textbox')).toBeTruthy();
+  });
+
+  it('at rest there is no bar; Type on the dock opens it with the caret in it, and Esc closes it', () => {
+    show();
+    expect(screen.queryByRole('textbox')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Type a message' }));
+    const boxEl = screen.getByRole('textbox');
+    expect(document.activeElement).toBe(boxEl);
+    expect(screen.getByRole('button', { name: 'Type a message' }).getAttribute('aria-pressed')).toBe('true');
+    fireEvent.keyDown(boxEl, { key: 'Escape' });
+    expect(screen.queryByRole('textbox')).toBeNull();
+  });
+
+  it('Close on the dock goes back to the classic home', () => {
+    saveHomeStyle('cockpit');
+    show();
+    fireEvent.click(screen.getByRole('button', { name: /classic home/ }));
+    expect(readHomeStyle()).toBe('classic');
   });
 
   it('a dock button closes its panel and the choice is remembered', () => {
@@ -164,6 +223,20 @@ describe('the cockpit home', () => {
     fireEvent.click(hide);
     expect(screen.getByRole('button', { name: 'Show Storage' }).getAttribute('aria-pressed')).toBe('false');
     expect(readOpenPanels(localStorage)).not.toContain('storage');
+  });
+
+  it('Talk on the dock starts the voice', () => {
+    const { jarvis } = show();
+    fireEvent.click(screen.getByText('Talk').closest('button')!);
+    expect(jarvis.startVoice).toHaveBeenCalledTimes(1);
+  });
+
+  it('Talk is lit exactly while the voice is on', () => {
+    const { jarvis } = show({ voice: 'on' });
+    const lit = [...document.querySelectorAll('.ck-dock-cell[aria-pressed="true"]')];
+    expect(lit).toHaveLength(6); // Talk and the five open panels
+    fireEvent.click(lit[0]);
+    expect(jarvis.stopVoice).toHaveBeenCalledTimes(1);
   });
 
   it('shows what the user said and the reply', () => {
@@ -178,11 +251,10 @@ describe('the cockpit home', () => {
     expect(screen.getByText('Working on it')).toBeTruthy();
   });
 
-  it('under a page it keeps the command bar but draws no panels', () => {
+  it('under a page it draws no panels and no dock', () => {
     show({}, { covered: true });
     expect(screen.queryByText('System status')).toBeNull();
     expect(screen.queryByRole('toolbar', { name: 'Panels' })).toBeNull();
-    expect(screen.getByRole('textbox')).toBeTruthy();
   });
 
   it('in a small window each column keeps one panel', () => {
@@ -190,14 +262,14 @@ describe('the cockpit home', () => {
     Object.defineProperty(window, 'innerHeight', { value: 640, configurable: true });
     show();
     expect(screen.queryByText('System status')).toBeNull();
-    expect(screen.getByText('Voice')).toBeTruthy();
-    expect(screen.getByText('Accounts')).toBeTruthy();
+    expect(screen.getByText('Voice assistant')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Close Accounts' })).toBeTruthy();
   });
 
   it('speaks Bangla in a Bangla interface', () => {
     setLanguage('bn');
     show();
-    expect(screen.getByText('মাইক বন্ধ')).toBeTruthy();
+    expect(screen.getByText('মাইক্রোফোন বন্ধ')).toBeTruthy();
     expect(screen.getByText('সিস্টেমের অবস্থা')).toBeTruthy();
   });
 });
