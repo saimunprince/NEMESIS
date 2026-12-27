@@ -1209,7 +1209,7 @@ function registerMainHandlers() {
     }
     const about = { deviceId: result.deviceId, kind: result.kind };
     // S05 rule table (services/safety): written down beside today's answer; in 'enforce' a request it refuses more strictly is refused.
-    const ruled = require('./services/safety').checkDeviceRequest({ kind: result.kind, body: result.body, today: result.kind === 'computer' ? 'deny' : 'allow' });
+    const ruled = require('./services/safety').checkDeviceRequest({ kind: result.kind, body: result.body, today: result.kind === 'computer' ? 'deny' : 'allow', device: { verified: true, permissions: result.permissions } });
     if (!ruled.ok) { securityLog?.record('device_refused', { code: ruled.code, kind: result.kind || '' }); return { ok: false, code: ruled.code, ...about }; }
     // approve: answered here, once, only for a question the engine is still waiting on (its own
     // time limit applies, approval-requests.js), never while locked. computer: reserved in v1.
