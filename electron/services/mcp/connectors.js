@@ -16,6 +16,10 @@
  *     tool known), run, cut to MAX_RESULT_CHARS and handed back as plain data: the engine wraps it
  *     as untrusted text.
  *   - While a remote connector works, the privacy strip shows "Using <name>" ('busy' events).
+ *   - A connector whose last connection or call failed (status 'error') is not healthy: its tools are
+ *     not offered to the brain and cannot be called. It is tried again, at most once per
+ *     RETRY_AFTER_MS, when the engine next asks for the list or for a call, and by Test in Settings;
+ *     the first connection that works brings its tools back.
  */
 const fs = require('fs');
 const path = require('path');
@@ -42,6 +46,7 @@ const MAX_TOOL_NAME = 40;
 const IDLE_CLOSE_MS = 5 * 60_000;
 const CONNECT_TIMEOUT_MS = 30_000;
 const CALL_TIMEOUT_MS = 60_000;
+const RETRY_AFTER_MS = 30_000;
 const POLICIES = ['ask', 'reads', 'all'];
 const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/;
 const HEADER_NAME = /^[A-Za-z][A-Za-z0-9-]{0,63}$/;
@@ -144,7 +149,7 @@ function connectorErrorText(err, redact = (() => { try { return require('../log-
   return redacted && err?.code !== 'timeout' ? `${base} ${redacted}`.trim() : base;
 }
 
-function createConnectors({ userDataDir, keyStore, isLocked, emit, recordRisk, checkCommand, spawn, resolve, fetchImpl, idleMs = IDLE_CLOSE_MS, log = console } = {}) {
+function createConnectors({ userDataDir, keyStore, isLocked, emit, recordRisk, checkCommand, spawn, resolve, fetchImpl, idleMs = IDLE_CLOSE_MS, retryAfterMs = RETRY_AFTER_MS, log = console } = {}) {
   if (!userDataDir) throw new Error('userDataDir is required');
   const file = path.join(userDataDir, FILE);
   const secretsFile = path.join(userDataDir, SECRETS_FILE);
@@ -155,6 +160,7 @@ function createConnectors({ userDataDir, keyStore, isLocked, emit, recordRisk, c
   const resolveCmd = typeof resolve === 'function' ? resolve : resolveCommand;
   const live = new Map(); // id -> { client, transport, timer, connecting }
   const busy = new Map(); // id -> running calls
+  const rechecks = new Map(); // id -> a running re-test of a connector in the error state
 
   // ── storage ──
   function readAll() {
@@ -611,11 +617,30 @@ function createConnectors({ userDataDir, keyStore, isLocked, emit, recordRisk, c
     return result;
   }
 
-  /** What the engine offers the brain: on connectors that were tested, with their tools (no secrets). */
+  /**
+   * A connector in the error state is connected to afresh (as Test does). True when that worked.
+   * Inside the wait since its last failure nothing is tried and the answer is false.
+   */
+  function recheck(c) {
+    const running = rechecks.get(c.id);
+    if (running) return running;
+    if (Date.now() - (Number(c.status?.at) || 0) < retryAfterMs) return Promise.resolve(false);
+    const job = test(c.id).then((r) => r?.ok === true, () => false).finally(() => rechecks.delete(c.id));
+    rechecks.set(c.id, job);
+    return job;
+  }
+
+  /** What the engine offers the brain: on connectors that were tested and work, with their tools (no secrets). */
   function forEngine() {
     if (locked()) return [];
     return readAll()
       .filter((c) => c.enabled === true && Array.isArray(c.tools) && c.tools.length > 0)
+      .filter((c) => {
+        if (c.status?.state !== 'error') return true;
+        // Left out now; tried again in the background, so the next list has it when it works.
+        void recheck(c);
+        return false;
+      })
       .map((c) => ({
         id: c.id,
         name: c.name,
@@ -629,8 +654,16 @@ function createConnectors({ userDataDir, keyStore, isLocked, emit, recordRisk, c
   /** One call from the engine. Never throws: { ok, text, code? }. */
   async function call(id, toolName, args) {
     if (locked()) return { ...LOCKED, text: 'Jarvis is locked or signed out, so the connector was not used.' };
-    const c = readAll().find((x) => x.id === id);
+    let c = readAll().find((x) => x.id === id);
     if (!c || c.enabled !== true) return { ok: false, code: 'off', text: 'This connector is switched off or was removed in Settings → Connectors.' };
+    if (c.status?.state === 'error') {
+      if (!(await recheck(c))) {
+        if (locked()) return { ...LOCKED, text: 'Jarvis is locked or signed out, so the connector was not used.' };
+        return { ok: false, code: 'unhealthy', text: `${c.name} is not working right now, so its tools are off until it connects again. The user can press Test in Settings → Connectors.` };
+      }
+      c = readAll().find((x) => x.id === id);
+      if (!c || c.enabled !== true) return { ok: false, code: 'off', text: 'This connector is switched off or was removed in Settings → Connectors.' };
+    }
     const tool = (c.tools || []).find((t) => t.name === toolName);
     if (!tool) return { ok: false, code: 'unknown_tool', text: `The connector ${c.name} has no tool ${String(toolName).slice(0, 60)}. Ask the user to press Test in Settings → Connectors.` };
     setBusy(c, true);
@@ -679,4 +712,4 @@ function isLoopbackUrl(url) {
   try { return isLoopbackHost(new URL(url).hostname); } catch { return false; }
 }
 
-module.exports = { createConnectors, connectorErrorText, formatResult, exposedNames, commandLine, isLoopbackHost, MAX_RESULT_CHARS, POLICIES, SHELLS };
+module.exports = { createConnectors, connectorErrorText, formatResult, exposedNames, commandLine, isLoopbackHost, MAX_RESULT_CHARS, RETRY_AFTER_MS, POLICIES, SHELLS };

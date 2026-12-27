@@ -52,6 +52,8 @@ function createBilling({ account, appConfig, base, device = () => ({ id: '', nam
         method,
         headers: { apikey: project.key, Authorization: `Bearer ${token}`, ...headers },
         body,
+        // The account token never follows a redirect to another host.
+        redirect: 'error',
         signal: controller.signal,
       });
       let data = null;

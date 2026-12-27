@@ -92,6 +92,8 @@ function createPhonePush({ account, log = console }) {
         method,
         headers: { apikey: project.key, Authorization: `Bearer ${token}`, ...(body ? { 'Content-Type': 'application/json' } : {}), ...headers },
         body: body ? JSON.stringify(body) : undefined,
+        // The account token never follows a redirect to another host.
+        redirect: 'error',
         signal: controller.signal,
       });
       let data = null;

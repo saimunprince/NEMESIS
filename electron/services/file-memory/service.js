@@ -29,6 +29,20 @@ function notNews(changed) {
   return bits.length === 1 && DATABASE_FILE.test(bits[0]);
 }
 
+/**
+ * The `legacy` option for the shipped app: where older versions kept memory, for the one-time
+ * move into the notes folder (migrate.js). `memoryRoot` holds `<account>/memory.db`, `dataDir` is
+ * the "Jarvis Data" folder with the old profile notes, `userDataDir` held memories.json.
+ */
+function legacySources({ memoryRoot, dataDir, userDataDir } = {}) {
+  const dir = (value) => (typeof value === 'string' && value ? value : null);
+  return {
+    memoryRoot: dir(memoryRoot),
+    bootstrapMemory: dir(dataDir) ? path.join(dataDir, 'MEMORY.md') : null,
+    memoriesJson: dir(userDataDir) ? path.join(userDataDir, 'memories.json') : null,
+  };
+}
+
 class FileMemoryService extends EventEmitter {
   constructor(opts = {}) {
     super();
@@ -220,4 +234,4 @@ class FileMemoryService extends EventEmitter {
   }
 }
 
-module.exports = { memoryRootFor, FileMemoryService };
+module.exports = { memoryRootFor, legacySources, FileMemoryService };

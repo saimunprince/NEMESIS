@@ -150,4 +150,7 @@ class RunsMixin:
         for counter in ("tool_calls", "tool_errors", "refused", "held"):
             event[counter] = getattr(run, counter)
         event["tools"] = _tool_rows(run.tools)
+        # A yes only, when the turn read outside content: the app's memory then keeps nothing inferred from it.
+        if run.outside or getattr(self, "_taint", None):
+            event["outside"] = True
         await self._emit("run", event)

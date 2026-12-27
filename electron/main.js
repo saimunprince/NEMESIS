@@ -190,13 +190,13 @@ require('./services/problems').setCurrent(problems);
 
 // ─── file logging (console → userData/logs/axe-main.log, rotated) ────────────
 
+// Lines are queued and written off the main thread, in order (services/log-writer.js). What is still
+// queued is written at once on an uncaught error and when the process ends.
+let logWriter = null;
 function setupFileLogging() {
   fs.mkdirSync(LOG_DIR, { recursive: true });
   const file = path.join(LOG_DIR, 'axe-main.log');
-  const MAX = 3 * 1024 * 1024;
-  const rotate = () => {
-    try { if (fs.statSync(file).size > MAX) fs.renameSync(file, path.join(LOG_DIR, 'axe-main.old.log')); } catch { /* none yet */ }
-  };
+  logWriter = require('./services/log-writer').createLogWriter({ file, oldFile: path.join(LOG_DIR, 'axe-main.old.log'), maxBytes: 3 * 1024 * 1024 });
   // One line format (services/log.js, B5): ISO time, level, [component], message, key=value…, cid=….
   // Keys and tokens never reach the log file: consoleLine runs log-redact.js on every line
   // (Google, Anthropic, OpenAI, OpenRouter, Groq, JWT, Bearer, …).
@@ -211,14 +211,15 @@ function setupFileLogging() {
   const wrap = (level, orig) => (...args) => {
     try { toProblem(level, args); } catch { /* the list never breaks logging */ }
     const line = `${consoleLine(level, args)}\n`;
-    try { rotate(); fs.appendFileSync(file, line); } catch { /* disk */ }
+    logWriter.write(line);
     try { orig.apply(console, args); } catch { /* EPIPE */ }
   };
   console.log = wrap('INFO', console.log);
   console.info = wrap('INFO', console.info);
   console.warn = wrap('WARN', console.warn);
   console.error = wrap('ERROR', console.error);
-  fs.appendFileSync(file, `--- ${APP_NAME} MAIN PROCESS LOG START: ${new Date().toISOString()} ---\n`);
+  logWriter.write(`--- ${APP_NAME} MAIN PROCESS LOG START: ${new Date().toISOString()} ---\n`);
+  process.on('exit', () => logWriter.flushSync({ final: true }));
 }
 function safeJson(v) { try { return JSON.stringify(v); } catch { return String(v); } }
 setupFileLogging();
@@ -244,6 +245,8 @@ const faultPolicy = require('./services/main-faults').createFaultPolicy({
 });
 process.on('uncaughtException', (err) => faultPolicy.onUncaught(err));
 process.on('unhandledRejection', (err) => faultPolicy.onRejection(err));
+// After the policy has logged it: the queued log lines are written at once, the process may not live long.
+for (const fault of ['uncaughtException', 'unhandledRejection']) process.on(fault, () => logWriter?.flushSync());
 
 // ─── single instance ──────────────────────────────────────────────────────────
 
@@ -255,6 +258,7 @@ if (!app.requestSingleInstanceLock(SINGLE_INSTANCE_DATA)) {
   while (Date.now() < until) { /* brief wait, before anything else has started */ }
   if (!app.requestSingleInstanceLock(SINGLE_INSTANCE_DATA)) {
     console.log('[Instance] Another instance owns the lock; asking it to come forward.');
+    logWriter?.flushSync({ final: true });
     app.exit(0);
   }
 }
@@ -262,7 +266,7 @@ if (!app.requestSingleInstanceLock(SINGLE_INSTANCE_DATA)) {
 // ─── ported modules (after the userData pin) ─────────────────────────────────
 
 const ipcIndex = require('./main/ipc');
-const { ensureJarvisDirectories } = require('./main/bootstrap/jarvis-bootstrap');
+const { ensureJarvisDirectories, dataFolderFor } = require('./main/bootstrap/jarvis-bootstrap');
 const { createPaths } = require('./main/shared/paths');
 const keyStore = require('./services/key-store');
 const { createCloudAccount } = require('./services/cloud-account');
@@ -296,7 +300,7 @@ const { AwarenessManager } = require('./services/awareness-manager');
 const { MemoryService } = require('./services/memory/service');
 const { createDirectLlm } = require('./services/memory/llm-direct');
 const { createChatFeed } = require('./services/memory/chat-feed');
-const { FileMemoryService, memoryRootFor } = require('./services/file-memory/service');
+const { FileMemoryService, memoryRootFor, legacySources } = require('./services/file-memory/service');
 const { VisualMemoryService } = require('./services/visual-memory/service');
 const { facesRootFor } = require('./services/visual-memory/faces');
 const { FaceLockManager } = require('./services/facelock-manager');
@@ -1669,7 +1673,9 @@ function buildServices() {
     rootDir: USER_DATA_NAME === 'jarvis' ? memoryRootFor(app.getPath('appData')) : path.join(app.getPath('userData'), 'Memory'),
     ownerProvider: owner,
     enabled: process.env.JARVIS_FILE_MEMORY !== '0' && process.env.AXE_FILE_MEMORY !== '0',
-    legacy: { memory: services.memory },
+    // The one-time move of older memory into the notes folder (file-memory/migrate.js) reads these.
+    legacy: legacySources({ memoryRoot: services.memory.rootDir, dataDir: dataFolderFor(app), userDataDir }),
+    openSqlite: (file) => { const Sqlite = require('./services/memory/db').loadDriver(); if (!Sqlite) throw new Error('sqlite_unavailable'); return new Sqlite(file, { readonly: true, fileMustExist: true }); },
     log,
   });
   ipcIndex.setFileMemoryService(services.fileMemory);
@@ -1796,6 +1802,8 @@ function buildServices() {
       services.toolStats?.record?.(run?.tools);
       // Plan D4: a finished task with several tool calls may be looked back on (off unless the user turned it on).
       try { services.memory?.noteRun?.(run); } catch { /* memory is optional */ }
+      // A turn that read a web page, mail, a file or the screen: its conversation is marked in memory (store.js `external`).
+      try { (services.memoryScope || services.memory)?.noteOutside?.(run); } catch { /* memory is optional */ }
       // Self-awareness (services/self): a turn in which something went wrong gets one reflection (rules only), and a
       // finished run may start the daily roll-up. Nothing happens while its switch is off.
       try { services.self?.onRun?.(run); } catch { /* self-awareness is optional */ }
@@ -2791,6 +2799,7 @@ app.whenReady().then(async () => {
   // A start that failed must not leave a windowless process holding the single-instance lock.
   console.error('[Main] start failed:', err);
   try { dialog.showErrorBox(named(APP_NAME), String(err?.message || err)); } catch { /* ignore */ }
+  logWriter?.flushSync({ final: true });
   app.exit(1);
 });
 
@@ -2809,6 +2818,8 @@ function flushOnSessionEnd() {
     () => crashRecords?.cleanExit(),
   ];
   for (const step of steps) { try { step(); } catch (err) { console.warn('[Shutdown] session end:', err?.message || err); } }
+  // The system is ending the app now: the queued log lines cannot wait for a timer.
+  try { logWriter?.flushSync({ final: true }); } catch { /* disk */ }
 }
 
 app.on('before-quit', (event) => {
@@ -2824,8 +2835,9 @@ app.on('before-quit', (event) => {
   event.preventDefault();
   console.log('[Shutdown] Started');
   destroyAuxWindows();
-  shutdownServices().finally(() => { try { crashRecords?.cleanExit(); } catch { /* ignore */ } shutdownDone = true; app.quit(); });
+  shutdownServices().finally(() => { try { crashRecords?.cleanExit(); } catch { /* ignore */ } shutdownDone = true; return logWriter?.flush(); }).finally(() => app.quit());
 });
+app.on('will-quit', () => logWriter?.flushSync());
 
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin' && !services.presence?.background) app.quit();

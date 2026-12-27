@@ -8,6 +8,8 @@
  *
  * Source: the k2-fsa/sherpa-onnx GitHub releases. The archives are not kept, so the hashes are of
  * the key files AFTER extraction (recorded 2 Dec 2026 from the set the engine was tested with).
+ * A model may also carry `archiveSha256`, the hash of the archive as downloaded: the app's pack then
+ * refuses a download that does not match before unpacking it. None is recorded yet.
  *
  * `licence` is what the pack shows before it downloads; `terms` says what limits use, if anything.
  */

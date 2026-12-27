@@ -49,6 +49,8 @@ const waitFor = (reason) => (startsWithAny(llmCode(reason), LONG_WAIT) ? HOUR : 
 const chatKeyOf = (x) => (x.channel && x.sessionId ? sessionKey(x.channel, x.sessionId) : null);
 const mindOf = (m) => (MINDS.includes(m) ? m : 'voice');
 const CHAT_ID = /^[A-Za-z0-9_.:-]{1,80}$/;
+/** Chats known to have read outside content whose turns have not come in yet: only this many are kept. */
+const OUTSIDE_WAITING_MAX = 50;
 const TOOL_NAME = /^[A-Za-z0-9_.-]{1,64}$/;
 const NEGATIONS = new Set(['not', 'never', 'no', 'nahi', 'nahin', 'nai', 'na', 'naa', 'nei', 'noy', 'dont', 'doesnt', 'didnt',
   'isnt', 'wasnt', 'arent', 'werent', 'wont', 'cant', 'cannot', 'neither', 'nor',
@@ -184,6 +186,7 @@ class MemoryService extends EventEmitter {
     this._lastMaintenance = 0;
     this._reviewAbort = null;
     this._waitingRuns = [];
+    this._outsideChats = new Set();
     this._resetCounters();
   }
 
@@ -358,6 +361,7 @@ class MemoryService extends EventEmitter {
     this._repairTried = false;
     this._recovery = null;
     this._waitingRuns = [];
+    this._outsideChats = new Set();
     this._maintenanceDue = true;
     this._resetCounters();
     return true;
@@ -572,6 +576,10 @@ class MemoryService extends EventEmitter {
   appendTurns(input) {
     if (!this.ensure()) return this._off();
     const saved = this.store.appendTurns(input || {});
+    // The run that read outside content ended before these turns came in (noteOutside).
+    if (saved && saved.sessionKey && this._outsideChats.has(saved.sessionKey) && this.store.markExternal(saved.sessionKey)) {
+      this._outsideChats.delete(saved.sessionKey);
+    }
     const grew = Boolean(saved && saved.ok) && (saved.added > 0 || saved.updated > 0);
     if (!grew) return saved;
     const chat = saved.sessionKey;
@@ -1478,6 +1486,31 @@ class MemoryService extends EventEmitter {
     const idem = `review:${key}:${Math.floor(task.sinceTs / 1000)}:${REVIEW.promptVersion}`;
     const r = this.jobs.enqueue('review', payload, idem, { runAfter: this.now() + DIGEST.quietMs });
     return { queued: true, created: r.created, sessionKey: key, jobId: r.id };
+  }
+
+  /**
+   * A finished turn in which the brain read outside content (a web page, mail, a file, the screen;
+   * the engine's run event says so): its conversation is marked, so the digest and the look-back keep
+   * nothing inferred from it. The chat's turns may come in after the run: it is then marked as they do.
+   */
+  noteOutside(run) {
+    if (!run || typeof run !== 'object' || run.outside !== true) return { marked: false, why: 'not_outside' };
+    if (!this.ensure()) return { marked: false, why: this.reason };
+    if (typeof run.chat === 'string' && CHAT_ID.test(run.chat)) {
+      const key = sessionKey('voice', run.chat);
+      if (this.store.markExternal(key)) return { marked: true, sessionKey: key };
+      this._outsideChats.delete(key);
+      this._outsideChats.add(key);
+      while (this._outsideChats.size > OUTSIDE_WAITING_MAX) this._outsideChats.delete(this._outsideChats.values().next().value);
+      return { marked: false, why: 'waiting_for_turns', sessionKey: key };
+    }
+    // No chat named: the conversation that was going on during the run, as noteRun picks it.
+    const sinceTs = this.now() - Math.min(Math.max(0, Number(run.durationMs) || 0), DAY);
+    const session = this.store.q(`select id from sessions where channel != 'awareness' and last_turn_at >= ?
+      order by last_turn_at desc limit 1`).get(sinceTs - 5 * MIN);
+    if (!session) return { marked: false, why: 'no_session' };
+    this.store.markExternal(session.id);
+    return { marked: true, sessionKey: session.id };
   }
 
   noteRun(run) {

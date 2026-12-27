@@ -67,6 +67,7 @@ class RunsPart {
       };
       if (m.mode === 'classic') run.origin = vb.WORK_ORIGINS.has(m.origin) ? m.origin : 'task';
       if (m.mode === 'new' && this._session && this._session.chat) run.chat = this._session.chat;
+      if (m.outside === true) run.outside = true;
       if (this._selfOn?.() === true) {
         const facts = vb.selfRunFacts(m.self);
         if (facts) run.self = facts;
