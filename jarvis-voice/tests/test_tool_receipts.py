@@ -73,7 +73,7 @@ class Receipts(BrainCase):
     async def test_a_refused_call_leaves_no_receipt(self) -> None:
         brain = await self.started(voice=False)
         await brain.say("wipe it")
-        answer = await self.hook(brain, "PowerShell", {"command": "Remove-Item C:\\Windows -Recurse -Force"}, "t1")
+        answer = await self.hook(brain, "PowerShell", {"command": "Remove-Item C:\\Windows -Recurse -Force" if os.name == "nt" else "rm -rf /usr"}, "t1")
         self.assertEqual(answer["permissionDecision"], "deny")
         self.assertEqual(brain.turn_receipts(), [])
 

@@ -318,7 +318,7 @@ class FocusTests(unittest.TestCase):
         backend.focus_ok = [False, False]
         out = call(tools, wt.FOCUS_TOOL, window="22")
         self.assertTrue(out["is_error"])
-        self.assertIn("did not let Jarvis", text(out))
+        self.assertIn("did not let Jarvis" if wt.IS_WINDOWS else "did not bring", text(out))
         self.assertIn("notes.txt - Notepad", text(out))  # what is still in front
         self.assertEqual(backend.front, 11)
 
@@ -659,7 +659,7 @@ class LaunchTests(unittest.TestCase):
         self.assertIn("one of them", text(call(tools, wt.LAUNCH_TOOL)))
         self.assertIn("one of them", text(call(tools, wt.LAUNCH_TOOL, name="chrome", path=r"C:\Program Files\x.exe")))
         schema = dict((n, s) for n, _d, s in wt.tool_specs())[wt.LAUNCH_TOOL]
-        self.assertEqual(set(schema["properties"]), {"name", "path"})
+        self.assertEqual(set(schema["properties"]), {"name", "path"} if wt.IS_WINDOWS else {"name"})
 
     def test_start_failure_is_reported(self) -> None:
         tools, backend, _s = launcher()

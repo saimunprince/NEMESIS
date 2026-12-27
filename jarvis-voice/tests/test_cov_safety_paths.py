@@ -10,6 +10,7 @@ exist are made under a temporary directory.
 
 from __future__ import annotations
 
+import ntpath
 import os
 import sys
 import tempfile
@@ -649,10 +650,10 @@ class Normalization(unittest.TestCase):
 
     def test_special_folders(self):
         home = HOME.lower()
-        self.assertEqual(normalize_command("dir [Environment]::GetFolderPath('Desktop')\\x"), 'dir "' + os.path.join(home, "desktop").lower() + '\\x"')
+        self.assertEqual(normalize_command("dir [Environment]::GetFolderPath('Desktop')\\x"), 'dir "' + ntpath.join(home, "desktop").lower() + '\\x"')
         self.assertEqual(
             normalize_command("[Environment]::GetFolderPath([Environment+SpecialFolder]::MyDocuments)"),
-            '"' + os.path.join(home, "documents").lower() + '"',
+            '"' + ntpath.join(home, "documents").lower() + '"',
         )
         self.assertEqual(normalize_command("[Environment]::GetFolderPath('Nope')"), "[environment]::getfolderpath('nope')")
 

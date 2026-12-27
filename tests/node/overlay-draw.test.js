@@ -16,6 +16,7 @@ const { cleanDrawing, cleanDrawText, cleanScreenMark, emptyMarks, reduceMarks, m
 const { ComputerOverlay, DRAW_GRACE_MS, DRAW_READY_WAIT_MS } = require('../../electron/services/computer-overlay');
 const { DrawPart } = require('../../electron/services/voice-beta/draw');
 const { ScreenPart } = require('../../electron/services/voice-beta/screen');
+const { supports } = require('../../electron/platform/supports');
 const { VoiceBetaManager } = require('../../electron/services/voice-beta-manager');
 
 const SHOW = {
@@ -390,7 +391,7 @@ test('the payload gets screen.draw only with the switch on and screen hands on',
   assert.deepEqual(p._drawPayload({ screen: { aim: 'off' } }, { drawOnScreen: true }), { screen: { aim: 'off' } });
   assert.deepEqual(p._drawPayload({}, { drawOnScreen: true }), {});
   assert.deepEqual(p._drawPayload({ screen: { aim: 'claude' } }, { drawOnScreen: 'yes' }), { screen: { aim: 'claude' } });
-  assert.deepEqual(p._drawPayload({ screen: { aim: 'claude' } }, { drawOnScreen: true }), { screen: { aim: 'claude', draw: true } });
+  assert.deepEqual(p._drawPayload({ screen: { aim: 'claude' } }, { drawOnScreen: true }), supports('computer.hud') ? { screen: { aim: 'claude', draw: true } } : { screen: { aim: 'claude' } });
 });
 
 // ── the switch in the voice config ───────────────────────────────────────────
