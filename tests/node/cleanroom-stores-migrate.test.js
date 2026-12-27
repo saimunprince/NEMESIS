@@ -246,8 +246,12 @@ test('runMigration: nothing old: a backup, a done marker, no notes and no index'
   assert.equal(fs.readFileSync(path.join(accountDir, '.migration.json'), 'utf8').endsWith('}\n'), true, 'pretty JSON with a final newline');
   assert.equal(fs.existsSync(path.join(accountDir, 'MEMORY.md')), false);
   assert.deepEqual(logs, [['info', '[FileMemory] migration complete: 0 notes (0 memories, 0 follow-ups, 0 summaries, 0 other files)']]);
+  // A run that found nothing is looked at once more (the app once handed over no sources), then never again.
   const again = await runMigration({ store, accountDir, sources: {}, now: NOW + 1 });
-  assert.deepEqual(again, { ok: true, skipped: true, marker });
+  assert.equal(again.skipped, undefined);
+  assert.deepEqual([again.marker.done, again.marker.attempts, again.marker.recheck, again.marker.copied], [true, 2, true, []]);
+  const third = await runMigration({ store, accountDir, sources: {}, now: NOW + 2 });
+  assert.deepEqual(third, { ok: true, skipped: true, marker: again.marker });
 });
 
 test('runMigration: the old database is read from a temp copy of the backup; originals are never touched', async (t) => {
