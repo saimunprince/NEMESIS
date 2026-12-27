@@ -1042,3 +1042,324 @@ html[data-motion='reduced'] .ck-step[data-state='now'] .ck-step-mark {
   font-family: var(--ck-display), var(--ck-bangla);
   letter-spacing: 0;
 }
+
+/* ---- Wave 3: the cockpit home -------------------------------------------------------------- */
+
+.ck-home {
+  top: var(--nx-topbar, 0px);
+  background: var(--ck-ground);
+}
+
+.ck-home .ck-stage {
+  pointer-events: none;
+}
+
+.ck-home .ck-panel,
+.ck-home .ck-crown {
+  pointer-events: auto;
+}
+
+.ck-home[data-hub='true'] .ck-stage,
+.ck-home[data-hub='true'] .ck-words {
+  display: none;
+}
+
+.ck-home .nx-home-hub {
+  top: 10px;
+}
+
+/* U20: parallax. Each layer moves its own small amount against the pointer. */
+.ck-par {
+  translate: calc(var(--ck-px, 0) * var(--ck-weight, 0px)) calc(var(--ck-py, 0) * var(--ck-weight, 0px));
+  transition: translate 0.3s ease-out;
+}
+
+.ck-par-frame {
+  --ck-weight: -3px;
+}
+
+.ck-par-panels {
+  --ck-weight: -9px;
+}
+
+.ck-crown.ck-par {
+  --ck-weight: -6px;
+  translate: calc(-50% + var(--ck-px, 0) * var(--ck-weight)) calc(var(--ck-py, 0) * var(--ck-weight));
+}
+
+/* U12: the frame. */
+.ck-frame-plate {
+  fill: color-mix(in srgb, var(--ck-ground) 90%, var(--ck-accent));
+  stroke: color-mix(in srgb, var(--ck-accent) 40%, transparent);
+  stroke-width: 1;
+}
+
+.ck-frame-hair {
+  fill: none;
+  stroke: color-mix(in srgb, var(--ck-accent) 20%, transparent);
+  stroke-width: 1;
+}
+
+.ck-frame-dash {
+  fill: none;
+  stroke: color-mix(in srgb, var(--ck-accent) 46%, transparent);
+  stroke-width: 1.4;
+}
+
+.ck-frame-lamp {
+  fill: var(--ck-ink);
+  opacity: 0.7;
+}
+
+.ck-frame-node {
+  fill: var(--ck-ice);
+  filter: drop-shadow(0 0 4px var(--ck-accent));
+}
+
+/* U14: the two chips beside the clock. */
+.ck-chip {
+  position: absolute;
+  top: 44px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 30px;
+  padding: 0 14px;
+  font: 500 13px/1 var(--ck-display);
+  letter-spacing: 0.06em;
+  white-space: nowrap;
+  color: var(--ck-mist);
+  background: color-mix(in srgb, var(--ck-accent) 9%, color-mix(in srgb, var(--ck-ground) 78%, transparent));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ck-edge) 30%, transparent);
+}
+
+.ck-chip-left {
+  right: calc(100% + 16px);
+  clip-path: polygon(8px 0, 100% 0, 100% 100%, 0 100%, 0 8px);
+}
+
+.ck-chip-right {
+  left: calc(100% + 16px);
+  clip-path: polygon(0 0, calc(100% - 8px) 0, 100% 8px, 100% 100%, 0 100%);
+}
+
+.ck-chip i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1.5px var(--ck-faint);
+}
+
+.ck-chip[data-on='true'] {
+  color: var(--ck-ice);
+}
+
+.ck-chip[data-on='true'] i {
+  background: var(--ck-ink);
+  box-shadow: 0 0 7px var(--ck-accent);
+}
+
+.ck-chip[data-tone='good'] i {
+  background: var(--ck-good);
+  box-shadow: 0 0 7px var(--ck-good);
+}
+
+.ck-chip[data-tone='amber'] {
+  color: var(--ck-amber);
+}
+
+.ck-chip[data-tone='amber'] i {
+  background: var(--ck-amber);
+  box-shadow: 0 0 7px var(--ck-amber);
+}
+
+/* The dock and the command bar: one column at the foot, in the window's own pixels. */
+.ck-foot {
+  position: absolute;
+  bottom: 16px;
+  left: 50%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 9px;
+  width: min(760px, 92%);
+  translate: -50% 0;
+}
+
+.ck-foot-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+}
+
+/* The words of the turn: under the dial, above the dock; what does not fit is cut at the bottom. */
+.ck-words {
+  position: absolute;
+  left: 50%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 6px;
+  width: min(760px, 92%);
+  overflow: hidden;
+  text-align: center;
+  translate: -50% 0;
+  pointer-events: none;
+}
+
+.ck-words .nx-link-btn {
+  pointer-events: auto;
+}
+
+.ck-status {
+  display: flex;
+  flex: none;
+  align-items: baseline;
+  justify-content: center;
+  gap: 12px;
+  max-width: 100%;
+}
+
+.ck-state {
+  flex: none;
+  margin: 0;
+  font: 600 14.5px/1.2 var(--ck-display);
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  color: var(--ck-ink);
+  text-shadow: 0 0 10px var(--ck-accent);
+}
+
+/* U45: captions on glass strips. */
+.ck-caption {
+  display: -webkit-box;
+  flex: none;
+  max-width: 100%;
+  margin: 0;
+  padding: 4px 18px;
+  overflow: hidden;
+  font: 400 15px/1.38 var(--ck-body);
+  color: var(--ck-ice);
+  background: color-mix(in srgb, var(--ck-accent) 8%, color-mix(in srgb, var(--ck-ground) 72%, transparent));
+  clip-path: polygon(9px 0, 100% 0, 100% calc(100% - 9px), calc(100% - 9px) 100%, 0 100%, 0 9px);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+}
+
+.ck-caption-you {
+  color: var(--ck-mist);
+  font-size: 14px;
+  -webkit-line-clamp: 1;
+  line-clamp: 1;
+}
+
+.ck-caption-who {
+  margin-right: 8px;
+  font: 600 11.5px/1 var(--ck-display);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--ck-ink);
+}
+
+.ck-activity {
+  display: flex;
+  flex: 0 1 auto;
+  min-width: 0;
+  gap: 8px;
+  justify-content: center;
+  max-width: 100%;
+  min-height: 18px;
+  margin: 0;
+  font: 400 13px/1.35 var(--ck-body);
+  color: var(--ck-faint);
+}
+
+.ck-activity > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ck-words:lang(bn) .ck-state,
+.ck-words:lang(bn) .ck-caption,
+.ck-words:lang(bn) .ck-activity {
+  font-family: var(--ck-display), var(--ck-bangla);
+  letter-spacing: 0;
+}
+
+/* U17: the dock. */
+.ck-dock {
+  flex: none;
+}
+
+.ck-dock-row {
+  display: flex;
+  gap: 10px;
+  padding: 6px 16px;
+}
+
+.ck-dock-cell {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  color: var(--ck-mist);
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--ck-accent) 38%, transparent);
+  cursor: pointer;
+  transition: translate 0.18s ease-out, box-shadow 0.18s, color 0.18s;
+}
+
+.ck-dock-cell:hover {
+  translate: 0 -3px;
+  color: var(--ck-ice);
+}
+
+.ck-dock-cell:focus-visible {
+  outline: 2px solid var(--ck-ice);
+  outline-offset: 2px;
+}
+
+.ck-dock-cell[aria-pressed='true'] {
+  color: var(--ck-ice);
+  background: color-mix(in srgb, var(--ck-accent) 15%, transparent);
+  box-shadow: inset 0 0 0 2px var(--ck-ink), 0 0 12px color-mix(in srgb, var(--ck-accent) 70%, transparent);
+}
+
+/* The command bar keeps every control it has on the classic home; here it stands in the column. */
+.ck-home .ck-foot .nx-omni {
+  position: static;
+  flex: none;
+  width: 100%;
+  border-color: color-mix(in srgb, var(--ck-accent) 42%, transparent);
+  border-radius: 10px;
+  transform: none;
+}
+
+html[data-motion='reduced'] .ck-par,
+html[data-motion='reduced'] .ck-dock-cell {
+  transition: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ck-par,
+  .ck-dock-cell {
+    transition: none;
+  }
+}
+
+.ck-sample-tag-top {
+  position: fixed;
+  top: 6px;
+  right: 14px;
+  bottom: auto;
+  left: auto;
+  z-index: 5;
+  translate: none;
+}

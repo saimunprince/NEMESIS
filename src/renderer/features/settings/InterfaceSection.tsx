@@ -20,6 +20,8 @@ import { ElementTableGroup } from './ElementTableGroup';
 import { TextLaneGroup } from './TextLaneGroup';
 import { LiveGroup } from './LiveGroup';
 import { cmt } from './cliMotionStrings';
+import { readHomeStyle, saveHomeStyle, type HomeStyle } from '../../services/homeStyle';
+import { ck } from '../cockpit/strings';
 
 interface Props {
   ipc: IpcClient;
@@ -48,6 +50,7 @@ export function InterfaceSection({ ipc, onRerunSetup }: Props) {
   const [orbStyle, setOrbStyle] = useState<OrbStyleChoice>(() => styleChoice());
   const [own, setOwn] = useState(() => ownColours());
   const system = systemReducedMotion();
+  const [home, setHome] = useState<HomeStyle>(readHomeStyle);
 
   return (
     <Section id="nx-set-interface" title={t('iface.title')} intro={t('iface.intro')}>
@@ -56,6 +59,20 @@ export function InterfaceSection({ ipc, onRerunSetup }: Props) {
       </Group>
       <Group title={t('iface.name')} hint={t('iface.nameHint', { factory: 'Jarvis' })} fold>
         <AssistantNameControl ipc={ipc} />
+      </Group>
+      {/* ITACHI adoption plan, wave 3: the cockpit home is a preview the user turns on. */}
+      <Group title={ck('styleTitle')} hint={ck('styleHint')}>
+        <Segmented
+          label={ck('styleLabel')}
+          value={home}
+          choices={[
+            { value: 'classic', label: ck('styleClassic') },
+            { value: 'cockpit', label: ck('styleCockpit') },
+          ]}
+          onChange={(next) => {
+            if (saveHomeStyle(next)) setHome(next);
+          }}
+        />
       </Group>
       {/* Plan R17: the user's own switch (off by default) and whether the system's choice counts. */}
       <Group title={t('iface.motion')} hint={follow && system ? cmt('motion.systemOn') : undefined}>

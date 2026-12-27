@@ -63,6 +63,8 @@ export function OrbLayer({ state, levels, agents, memories, label, onOrb, assemb
   levelsRef.current = levels;
   const feed = useRef({ agents, memories });
   feed.current = { agents, memories };
+  const frameRef = useRef(frame);
+  frameRef.current = frame;
   const onOrbRef = useRef(onOrb);
   onOrbRef.current = onOrb;
   const builtAt = useRef(0);
@@ -119,7 +121,7 @@ export function OrbLayer({ state, levels, agents, memories, label, onOrb, assemb
         shownLook.current = look;
         // The orb for the character in use, in the theme now shown.
         const made = makeOrb(el, {
-          frame,
+          frame: frameRef.current,
           quality,
           // The nucleus follows whoever is talking: Jarvis's voice, else the microphone.
           level: () => {
@@ -168,7 +170,10 @@ export function OrbLayer({ state, levels, agents, memories, label, onOrb, assemb
       orb.current = null;
       onOrbRef.current?.(null);
     };
-  }, [lookKey, frame.lift, frame.distance]);
+  }, [lookKey]);
+
+  // A new place in the box moves the camera; the orb is not made again.
+  useEffect(() => orb.current?.setFrame({ lift: frame.lift, distance: frame.distance }), [frame.lift, frame.distance]);
 
   useEffect(() => applyRestRef.current(), [state, covered]);
   useEffect(() => orb.current?.setOrbit(pictures), [pictures]);

@@ -214,6 +214,8 @@ export interface Orb {
   draw(): void;
   /** Pictures to circle the orb (data: URIs, the newest few; orbitShelf.ts). Not in the small orb. */
   setOrbit(pictures: readonly string[]): void;
+  /** Stand somewhere else in the box (the cockpit keeps the orb inside its dial as the window changes). No rebuild. */
+  setFrame(frame: { lift: number; distance: number }): void;
   dispose(): void;
   fps: { now: number };
   gpu: string;
@@ -1040,6 +1042,10 @@ export function createOrb(container: HTMLElement, options: OrbOptions): Orb {
     },
     setOrbit(pictures) {
       shelf?.set(pictures);
+    },
+    setFrame(next) {
+      options.frame = next;
+      onResize();
     },
     screenInfo() {
       const c = toScreen(new THREE.Vector3(0, 0, 0));
