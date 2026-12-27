@@ -1,21 +1,31 @@
 /**
- * The cockpit's look shown by itself: one status panel beside the Jarvis orb, in English and in
- * Bangla, with the dial and the clock (plan wave 1: the picture the owner sees before the look is
- * taken further). Development builds only (`?mode=cockpit-sample`); every number is demo data and
- * the page says so.
+ * The cockpit's look shown by itself: the panels of wave 2 round the Jarvis orb, with the dial and
+ * the clock. Development builds only (`?mode=cockpit-sample`). Inside the app the System, Cores,
+ * Storage and Accounts panels show real readings; in a plain browser there is no app to ask, so
+ * they are fed made-up numbers and every such panel carries the "Demo data" tag.
  *
- *   &accent=blue   ITACHI's own blue in place of the Jarvis accent
+ *   &view=work     the Answer, Steps and Approval panels (always demo)
+ *   &lang=bn       Bangla
  *   &deep=1        the deep-focus gold
  *   &still=1       no delivery
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { assistantName } from '../../i18n/name';
+import { dateFormat, language, setLanguage } from '../../i18n';
+import { ipc as appIpc, type IpcClient } from '../../services/ipc';
 import { Dial } from '../../components/cockpit/Dial';
 import { Glass } from '../../components/cockpit/Glass';
-import { Panel, arrive } from '../../components/cockpit/Panel';
-import { Meter } from '../../components/cockpit/kit';
 import { OrbLayer } from '../home/OrbLayer';
 import { orbExtent, type Orb } from '../home/orbScene';
+import { ck } from './strings';
+import { AccountsPanel } from './panels/AccountsPanel';
+import { AnswerPanel } from './panels/AnswerPanel';
+import { ApprovalPanel } from './panels/ApprovalPanel';
+import { CoresPanel } from './panels/CoresPanel';
+import { StepsPanel } from './panels/StepsPanel';
+import { StoragePanel } from './panels/StoragePanel';
+import { SystemPanel } from './panels/SystemPanel';
+import { VoicePanel } from './panels/VoicePanel';
 
 const STAGE = { w: 1600, h: 900 };
 /** Where the centre sits on the stage and how large the dial is, as in ITACHI's cockpit. */
@@ -23,6 +33,7 @@ const CENTRE = { x: 800, y: 406 };
 const DIAL_R = 195;
 /** The orb's outer shell, as a part of the dial's radius: it stays inside the turning arcs. */
 const ORB_IN_DIAL = 0.6;
+const GB = 1024 ** 3;
 
 /** The camera distance at which the orb's shell is `part` of half the box's height. */
 function distanceFor(part: number): number {
@@ -36,77 +47,86 @@ function distanceFor(part: number): number {
   return (near + far) / 2;
 }
 
-interface Row {
-  name: string;
-  value: string;
-  level: number;
-  tone?: 'amber';
-}
-
-const ROWS: Record<'en' | 'bn', { title: string; demo: string; close: string; rows: Row[]; down: string; up: string }> = {
-  en: {
-    title: 'System status',
-    demo: 'Demo data',
-    close: 'Close System status',
-    rows: [
-      { name: 'Processor', value: '48%', level: 0.48 },
-      { name: 'Memory', value: '70%', level: 0.7 },
-      { name: 'Graphics', value: '5%  43°C', level: 0.05 },
-      { name: 'Drive C', value: '4 GB free', level: 0.97, tone: 'amber' },
-    ],
-    down: 'Down 2 KB/s',
-    up: 'Up 5 KB/s',
-  },
-  bn: {
-    title: 'সিস্টেমের অবস্থা',
-    demo: 'নমুনা তথ্য',
-    close: 'সিস্টেমের অবস্থা বন্ধ করো',
-    rows: [
-      { name: 'প্রসেসর', value: '48%', level: 0.48 },
-      { name: 'মেমোরি', value: '70%', level: 0.7 },
-      { name: 'গ্রাফিক্স', value: '5%  43°C', level: 0.05 },
-      { name: 'ড্রাইভ C', value: '4 GB খালি', level: 0.97, tone: 'amber' },
-    ],
-    down: 'নামছে 2 KB/s',
-    up: 'উঠছে 5 KB/s',
-  },
-};
-
-function StatusPanel({ lang, side, x, origin, still }: { lang: 'en' | 'bn'; side: 'left' | 'right'; x: number; origin: { x: number; y: number }; still: boolean }) {
-  const t = ROWS[lang];
-  return (
-    <Panel title={t.title} side={side} place={{ x, y: 78, width: 318, height: lang === 'bn' ? 268 : 252 }} yaw={16} origin={origin} demo={t.demo} still={still} lang={lang} closeLabel={t.close} onClose={() => {}}>
-      <div className="ck-rows">
-        {t.rows.map((row, i) => (
-          <div key={row.name} data-tone={row.tone} {...arrive(0.14 + i * 0.07, 'ck-row')}>
-            <div className="ck-row-head">
-              <span className="ck-row-name">{row.name}</span>
-              <span className="ck-row-value">{row.value}</span>
-            </div>
-            <Meter value={row.level} tone={row.tone} label={row.name} />
-          </div>
-        ))}
-        <div {...arrive(0.14 + t.rows.length * 0.07, 'ck-row-foot')}>
-          <span>{t.down}</span>
-          <span>{t.up}</span>
-        </div>
-      </div>
-    </Panel>
-  );
+/** Made-up answers for a page with no app behind it. Only this sample page uses it. */
+function demoIpc(): IpcClient {
+  let n = 0;
+  const wave = (i: number) => Math.round(38 + 30 * Math.sin(n * 0.7 + i * 0.9) + 14 * Math.sin(i * 2.3 + n * 0.31));
+  const answers: Record<string, () => unknown> = {
+    'system:readings': () => {
+      n += 1;
+      return {
+        ok: true,
+        at: Date.now(),
+        cpu: { percent: 48, cores: Array.from({ length: 8 }, (_, i) => Math.max(3, Math.min(98, wave(i)))) },
+        memory: { totalBytes: 32 * GB, usedBytes: 22.4 * GB },
+        gpu: { name: 'GPU', percent: 5, temperatureC: 43 },
+        network: { online: true, downBytesPerSec: 2048, upBytesPerSec: 5120 },
+      };
+    },
+    'system:drives': () => ({
+      ok: true,
+      at: Date.now(),
+      drives: (
+        [
+          ['C:', 120, 4],
+          ['D:', 230, 42],
+          ['F:', 60, 20],
+          ['G:', 120, 32],
+          ['H:', 30, 5],
+          ['I:', 200, 9],
+        ] as const
+      ).map(([name, total, free]) => ({ name, mount: `${name}\\`, totalBytes: total * GB, freeBytes: free * GB })),
+    }),
+    'connectors:list': () => ({
+      ok: true,
+      max: 12,
+      secureStorage: true,
+      connectors: (
+        [
+          ['Mail', 'connected'],
+          ['Calendar', 'connected'],
+          ['Notes', 'error'],
+          ['Files', 'untested'],
+        ] as const
+      ).map(([name, state], i) => ({
+        id: `d${i}`,
+        name,
+        kind: 'remote',
+        remote: true,
+        policy: 'ask',
+        enabled: true,
+        tools: [],
+        addedAt: 0,
+        status: state === 'connected' ? { state, toolCount: 3, at: 0 } : state === 'error' ? { state, error: 'x', at: 0 } : { state },
+      })),
+    }),
+  };
+  return {
+    available: false,
+    invoke: (async (channel: string) => answers[channel]?.() ?? { ok: false, code: 'no_bridge', message: '' }) as IpcClient['invoke'],
+    on: (() => () => {}) as IpcClient['on'],
+  } as IpcClient;
 }
 
 export default function CockpitSample() {
   const query = useMemo(() => new URLSearchParams(window.location.search), []);
   const still = query.get('still') === '1';
+  const view = query.get('view') === 'work' ? 'work' : 'home';
+  // Before the first render, so every string of the page is in the asked language. In memory only.
+  useMemo(() => {
+    const asked = query.get('lang');
+    if (asked === 'bn' || asked === 'en') setLanguage(asked);
+  }, [query]);
+  const real = useMemo(() => appIpc(), []);
+  const ipc = useMemo(() => (real.available ? real : demoIpc()), [real]);
+  const demo = real.available ? undefined : ck('demo');
   const [win, setWin] = useState({ w: window.innerWidth, h: window.innerHeight });
   const [now, setNow] = useState(() => new Date());
   const [centre, setCentre] = useState(CENTRE);
   const orb = useRef<Orb | null>(null);
 
   useEffect(() => {
-    const root = document.documentElement;
-    if (query.get('accent') === 'blue') root.style.setProperty('--nx-accent', '#2494ff');
-    if (query.get('deep') === '1') root.style.setProperty('--nx-deep', '1');
+    if (query.get('deep') === '1') document.documentElement.style.setProperty('--nx-deep', '1');
     const onResize = () => setWin({ w: window.innerWidth, h: window.innerHeight });
     window.addEventListener('resize', onResize);
     const clock = setInterval(() => setNow(new Date()), 1000);
@@ -141,8 +161,12 @@ export default function CockpitSample() {
     return () => clearInterval(timer);
   }, [scale, off.x, off.y]);
 
-  const time = now.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
-  const date = now.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
+  const bn = language() === 'bn';
+  const say = (en: string, bangla: string) => (bn ? bangla : en);
+  const time = dateFormat({ hour: 'numeric', minute: '2-digit' }).format(now);
+  const date = dateFormat({ weekday: 'long', day: 'numeric', month: 'long' }).format(now);
+  const left = (y: number, height: number) => ({ place: { x: 36, y, width: 318, height }, side: 'left' as const, yaw: 16, origin: centre, still });
+  const right = (y: number, height: number) => ({ place: { x: STAGE.w - 36 - 318, y, width: 318, height }, side: 'right' as const, yaw: 16, origin: centre, still });
 
   return (
     <div className="ck-scene">
@@ -152,7 +176,7 @@ export default function CockpitSample() {
         <svg width={STAGE.w} height={STAGE.h} viewBox={`0 0 ${STAGE.w} ${STAGE.h}`} aria-hidden="true">
           <Dial cx={centre.x} cy={centre.y} r={DIAL_R} now={now} />
         </svg>
-        <div className="ck-crown">
+        <div className="ck-crown" lang={language()}>
           <div className="ck-crown-name">{assistantName()}</div>
           <Glass className="ck-clock">
             <div className="ck-clock-time">{time}</div>
@@ -160,10 +184,69 @@ export default function CockpitSample() {
           </Glass>
         </div>
         <div className="ck-depth">
-          <StatusPanel lang="en" side="left" x={36} origin={centre} still={still} />
-          <StatusPanel lang="bn" side="right" x={STAGE.w - 36 - 318} origin={centre} still={still} />
+          {view === 'home' ? (
+            <>
+              <SystemPanel ipc={ipc} demo={demo} onClose={() => {}} {...left(78, 236)} />
+              <CoresPanel ipc={ipc} demo={demo} onClose={() => {}} {...left(334, 250)} />
+              <VoicePanel
+                state={ck('micClosed')}
+                micOpen={false}
+                live={false}
+                hint={say('Nothing is listening on this sample page.', 'এই নমুনা পাতায় কিছুই শুনছে না।')}
+                onClose={() => {}}
+                {...left(604, 178)}
+              />
+              <StoragePanel ipc={ipc} demo={demo} onClose={() => {}} {...right(78, 216)} />
+              <AccountsPanel ipc={ipc} demo={demo} onClose={() => {}} {...right(314, 172)} />
+            </>
+          ) : (
+            <>
+              <StepsPanel
+                status="working"
+                demo={ck('demo')}
+                steps={[
+                  { text: say('Read the three reports', 'তিনটি রিপোর্ট পড়া'), state: 'done' },
+                  { text: say('Compare the numbers', 'সংখ্যাগুলো মেলানো'), state: 'now' },
+                  { text: say('Write the summary', 'সারাংশ লেখা'), state: 'wait' },
+                ]}
+                onClose={() => {}}
+                {...left(78, 192)}
+              />
+              <StepsPanel
+                status="halted"
+                demo={ck('demo')}
+                steps={[
+                  { text: say('Open the folder', 'ফোল্ডার খোলা'), state: 'done' },
+                  { text: say('The file is locked by another program', 'ফাইলটি অন্য একটি প্রোগ্রাম আটকে রেখেছে'), state: 'halt' },
+                ]}
+                onClose={() => {}}
+                {...left(292, 172)}
+              />
+              <AnswerPanel
+                title={say('Answer', 'উত্তর')}
+                demo={ck('demo')}
+                body={say(
+                  'The meeting moved to Thursday at 3 pm. Two of the five people have not answered yet.',
+                  'মিটিং বৃহস্পতিবার বিকেল ৩টায় সরেছে। পাঁচজনের মধ্যে দুজন এখনো উত্তর দেননি।',
+                )}
+                source={say('your calendar', 'তোমার ক্যালেন্ডার')}
+                onClose={() => {}}
+                {...right(78, 216)}
+              />
+              <ApprovalPanel
+                demo={ck('demo')}
+                question={say('Delete 14 files from Downloads?', 'Downloads থেকে ১৪টি ফাইল মুছব?')}
+                detail={say('They go to the Recycle Bin and can be restored from there.', 'এগুলো Recycle Bin-এ যাবে, সেখান থেকে ফেরানো যাবে।')}
+                onApprove={() => {}}
+                onDecline={() => {}}
+                {...right(314, 250)}
+              />
+            </>
+          )}
         </div>
-        <div className="ck-sample-tag">Sample of the look. Every number on this page is demo data.</div>
+        <div className="ck-sample-tag" lang={language()}>
+          {say('Sample of the look. Panels marked "Demo data" show made-up numbers.', 'চেহারার নমুনা। "নমুনা তথ্য" লেখা প্যানেলের সংখ্যা বানানো।')}
+        </div>
       </div>
     </div>
   );
