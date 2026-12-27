@@ -67,7 +67,7 @@ class FormatCharacters(unittest.TestCase):
     def test_ordinary_calls_are_unchanged(self) -> None:
         self.assertEqual(verdict("Bash", command="ls -la").action, "allow")
         self.assertEqual(verdict("Grep", pattern="foo", path=os.path.expanduser("~")).action, "allow")
-        self.assertEqual(safety.review_tool("recall", {"query": "a\x00b"}).action, "allow")  # app tools are checked by the app
+        self.assertEqual(safety.review_tool("mcp__jarvis__recall", {"query": "a\x00b"}).action, "allow")  # app tools are checked by the app
 
 
 if __name__ == "__main__":

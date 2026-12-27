@@ -265,7 +265,7 @@ class TypedText(unittest.TestCase):
         self.assertEqual(safety.review_tool(safety.SCREEN_KEY_TOOL, {"text": "ctrl+s"}), safety.ALLOW)
 
     def test_clicks_are_not_text(self):
-        self.assertEqual(safety.review_tool(safety.SCREEN_PREFIX + "click", {"text": "format c:"}), safety.ALLOW)
+        self.assertEqual(safety.review_tool(safety.SCREEN_PREFIX + "left_click", {"text": "format c:"}), safety.ALLOW)
 
 
 if __name__ == "__main__":
