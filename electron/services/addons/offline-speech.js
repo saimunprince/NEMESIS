@@ -13,7 +13,8 @@
  *   pack "offline-speech"      sherpa-onnx + sherpa-onnx-core wheels from PyPI (pip, the hashes of
  *                              jarvis-voice/requirements.lock.txt, offline-speech.lock.txt beside this
  *                              file), and the models of offline-models.js marked pack "offline-speech"
- *                              from the sherpa-onnx GitHub releases (pinned sha256 after extraction);
+ *                              from the sherpa-onnx GitHub releases (pinned sha256, checked in a scratch
+ *                              folder before anything reaches the models folder);
  *   pack "offline-ears-small"  the more accurate Whisper small ears (needs the pack above).
  *
  * Installed under <userData>/addons/offline-speech/ (site-packages/ and models/). The engine gets
@@ -156,36 +157,71 @@ async function verifyModel(dir, model) {
   return bad;
 }
 
-/** Downloads, unpacks and checks one model into the pack's models folder. */
-async function installModel({ userDataDir, model, desc, signal, onProgress, download = downloadTo, tar = null }) {
+const integrity = (message) => Object.assign(new Error(message), { code: 'integrity' });
+
+/** An archive entry that could land outside the folder it is unpacked into. */
+function unsafeEntry(name) {
+  const entry = String(name).replace(/\\/g, '/');
+  return entry.startsWith('/') || /^[A-Za-z]:/.test(entry) || entry.split('/').includes('..');
+}
+
+/**
+ * Downloads and checks one model, and only then puts it into the pack's models folder.
+ *
+ * The download's own sha256 is compared first with the pinned one (a single file: its hash in
+ * `files`; an archive: `archiveSha256`, where offline-models.js has one): a download that does not
+ * match is deleted and never unpacked. An archive is unpacked only inside the scratch folder; its
+ * pinned files are checked there, and the model folder is moved into place when all of them match.
+ */
+async function installModel({ userDataDir, model, desc, signal, onProgress, download = downloadTo, tar = null, runTool = run }) {
   const dir = modelsDir(userDataDir);
   fs.mkdirSync(dir, { recursive: true });
   if (!(await verifyModel(dir, model)).length) return;
   const work = fs.mkdtempSync(path.join(dir, '.download-'));
   try {
     const file = path.join(work, path.basename(new URL(model.url).pathname));
-    await download(model.url, file, {
+    const got = await download(model.url, file, {
       allowHosts: ALLOW_HOSTS,
       hash: 'sha256',
       maxBytes: 2 * 1024 * 1024 * 1024,
       signal,
-      onProgress: (got, total) => onProgress?.({ step: 'model', name: model.name, got, total }),
+      onProgress: (bytes, total) => onProgress?.({ step: 'model', name: model.name, got: bytes, total }),
     });
-    if (file.endsWith('.tar.bz2')) {
-      fs.rmSync(path.join(dir, model.name), { recursive: true, force: true });
-      await run(tar || tarCommand(desc), ['-xjf', file, '-C', dir], { signal });
-    } else {
-      fs.mkdirSync(path.dirname(path.join(dir, model.name)), { recursive: true });
-      fs.copyFileSync(file, path.join(dir, model.name));
+    const archive = file.endsWith('.tar.bz2');
+    const pinned = archive ? model.archiveSha256 : model.files[model.name];
+    if (pinned) {
+      const digest = got && typeof got.digestHex === 'string' ? got.digestHex : await fileSha256(file);
+      if (digest !== pinned) {
+        fs.rmSync(file, { force: true });
+        throw integrity(`${model.name}: the download's sha256 does not match`);
+      }
     }
+    const stage = path.join(work, 'unpacked');
+    fs.mkdirSync(stage);
+    if (archive) {
+      const cmd = tar || tarCommand(desc);
+      const entries = [];
+      await runTool(cmd, ['-tjf', file], { signal, onLine: (line) => entries.push(line) });
+      const outside = entries.find(unsafeEntry);
+      if (outside !== undefined) {
+        fs.rmSync(file, { force: true });
+        throw integrity(`${model.name}: the archive holds a path outside its folder`);
+      }
+      await runTool(cmd, ['-xjf', file, '-C', stage], { signal });
+    } else {
+      fs.mkdirSync(path.dirname(path.join(stage, model.name)), { recursive: true });
+      fs.copyFileSync(file, path.join(stage, model.name));
+    }
+    for (const rel of model.trim || []) fs.rmSync(path.join(stage, rel), { recursive: true, force: true });
+    const bad = await verifyModel(stage, model);
+    if (bad.length) throw integrity(`${model.name}: ${bad.join('; ')}`);
+    // Only the model's own folder (or file) is kept; anything else in the archive goes with the scratch folder.
+    const target = path.join(dir, model.name);
+    fs.rmSync(target, { recursive: true, force: true });
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    fs.renameSync(path.join(stage, model.name), target);
   } finally {
     fs.rmSync(work, { recursive: true, force: true });
-  }
-  for (const rel of model.trim || []) fs.rmSync(path.join(dir, rel), { recursive: true, force: true });
-  const bad = await verifyModel(dir, model);
-  if (bad.length) {
-    fs.rmSync(path.join(dir, model.name), { recursive: true, force: true });
-    throw Object.assign(new Error(`${model.name}: ${bad.join('; ')}`), { code: 'integrity' });
   }
 }
 
@@ -224,5 +260,5 @@ function licences(pack) {
 
 module.exports = {
   PACKS, ALLOW_HOSTS, LOCK_FILE, WHEELS, PROGRAM_LICENCE,
-  lockSubset, root, siteDir, modelsDir, installed, bundledCopy, install, remove, sizeMb, licences, modelsOf, tarCommand, installModel, verifyModel,
+  lockSubset, root, siteDir, modelsDir, installed, bundledCopy, install, remove, sizeMb, licences, modelsOf, tarCommand, installModel, verifyModel, unsafeEntry,
 };
