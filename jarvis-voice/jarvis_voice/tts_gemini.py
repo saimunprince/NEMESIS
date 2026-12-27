@@ -35,7 +35,7 @@ from google import genai
 from pipecat.utils.text.skip_tags_aggregator import SkipTagsAggregator
 from pipecat.utils.text.base_text_aggregator import Aggregation, TextType
 from pipecat.services.google.tts import GeminiTTSService
-from pipecat.frames.frames import TTSAudioRawFrame, ErrorFrame
+from pipecat.frames.frames import TTSAudioRawFrame, ErrorFrame, UserStartedSpeakingFrame
 
 from jarvis_voice import garbled
 
@@ -74,8 +74,9 @@ SPEECH_TIMEOUT_SECS = 60.0
 LIVE_SESSION_MAX_AGE_SECS = 420
 # ... opening one may take this long, ...
 LIVE_CONNECT_TIMEOUT_SECS = 15.0
-# ... and the swap waits this long after a line so it never cuts one off.
-LIVE_ROTATE_AFTER_SECS = 1.5
+# ... and one that has had nothing to say for this long is closed (settings.toml
+# [voice] live_idle_close_secs). An open session is paid for, so none waits for the next reply.
+LIVE_IDLE_CLOSE_SECS = 10.0
 
 # Any wait longer than this can only be a daily limit.
 _DAILY_WAIT_SECS = 120.0
@@ -592,10 +593,15 @@ _CODE_FOR_KIND = {"auth": "gemini_key_invalid", "daily": "gemini_daily_quota", "
 
 
 class LiveSpeech:
-    """Gemini Live says each line. Every reply gets a fresh session, since Live bills earlier lines again."""
+    """Gemini Live says each line. Every reply gets a fresh session, since Live bills earlier lines again.
 
-    def __init__(self, *, api_key, model, voice, keys=None):
+    A session is opened when it is about to be needed (the user starts talking, a reply starts,
+    a line arrives) and closed once it has been idle for ``idle_close_secs``.
+    """
+
+    def __init__(self, *, api_key, model, voice, keys=None, idle_close_secs=LIVE_IDLE_CLOSE_SECS):
         self._model, self._voice, self._keys = model, voice, keys
+        self._idle_close_secs = max(0.0, float(idle_close_secs))
         self._client = speech_client(api_key, LIVE_CONNECT_TIMEOUT_SECS)
         prebuilt = types.PrebuiltVoiceConfig(voice_name=voice)
         self._config = types.LiveConnectConfig(
@@ -609,7 +615,7 @@ class LiveSpeech:
         # Whether the open session has spoken a line yet.
         self._used = False
         self._connecting = None
-        self._rotating = None
+        self._idling = None
 
     @staticmethod
     def _unavailable(error):
@@ -642,25 +648,34 @@ class LiveSpeech:
         except Exception as fault:  # noqa: BLE001 - the next line opens its own session
             logger.debug(f"Live voice could not open a session ahead of time ({type(fault).__name__})")
 
+    def _opening(self):
+        open_job = self._connecting
+        return open_job is not None and not open_job.done()
+
     def _start_reopen(self):
         loop = asyncio.get_running_loop()
         self._connecting = loop.create_task(self._reopen())
 
-    def _cancel_rotation(self):
-        bg = self._rotating
-        self._rotating = None
+    def _cancel_idle_close(self):
+        bg = self._idling
+        self._idling = None
         if bg is not None and not bg.done():
             bg.cancel()
 
-    async def _rotate_later(self):
-        # Waits a little, so a following line of the same reply can cancel the swap.
-        await asyncio.sleep(LIVE_ROTATE_AFTER_SECS)
-        self._start_reopen()
+    async def _close_after_idle(self):
+        await asyncio.sleep(self._idle_close_secs)
+        open_job = self._connecting
+        if open_job is not None and not open_job.done():
+            with contextlib.suppress(Exception):
+                await open_job
+        self._idling = None
+        # Shielded: a line that arrives now cancels this task, and the close must still finish.
+        await asyncio.shield(self._close_session())
 
-    def _rotate_soon(self):
-        self._cancel_rotation()
+    def _close_when_idle(self):
+        self._cancel_idle_close()
         loop = asyncio.get_running_loop()
-        self._rotating = loop.create_task(self._rotate_later())
+        self._idling = loop.create_task(self._close_after_idle())
 
     def _too_old(self):
         return time.monotonic() - self._opened_at > LIVE_SESSION_MAX_AGE_SECS
@@ -699,6 +714,7 @@ class LiveSpeech:
         except Exception as fault:  # noqa: BLE001
             first_exc = self._unavailable(fault)
         else:
+            self._close_when_idle()
             return
         if not await self._switch_key(first_exc):
             raise first_exc
@@ -706,14 +722,22 @@ class LiveSpeech:
             await self._open()
         except Exception as fault:  # noqa: BLE001
             raise self._unavailable(fault) from fault
+        self._close_when_idle()
+
+    async def warm_up(self):
+        """The user started talking: have a session ready for the reply. It closes again if none comes."""
+        if self._session is None and not self._opening():
+            self._start_reopen()
+        self._close_when_idle()
 
     async def new_reply(self):
-        self._cancel_rotation()
-        if self._used and self._session is not None:
+        # A session that has spoken is never carried into the next reply.
+        if (self._used or self._session is None) and not self._opening():
             self._start_reopen()
+        self._close_when_idle()
 
     async def speak(self, text, style):
-        self._cancel_rotation()
+        self._cancel_idle_close()
         line_msg = types.Content(parts=[types.Part(text=live_line(text, style))], role="user")
         retry_flags = {"key": False, "idle_send": False, "again": False}
 
@@ -767,8 +791,7 @@ class LiveSpeech:
                     # Stopped mid-line: what is left must not spill into the next line.
                     await self._close_session()
             if audible:
-                if done_turn:
-                    self._rotate_soon()
+                self._close_when_idle()
                 return
             # A finished turn without audio happens on short lines: one more try, fresh session.
             await self._close_session()
@@ -777,7 +800,7 @@ class LiveSpeech:
             retry_flags["again"] = True
 
     async def close(self):
-        self._cancel_rotation()
+        self._cancel_idle_close()
         open_job = self._connecting
         self._connecting = None
         if open_job is not None and not open_job.done():
@@ -825,6 +848,11 @@ class ExpressiveSpeech:
     async def new_reply(self):
         for one in self._both():
             await one.new_reply()
+
+    async def warm_up(self):
+        # Only a Standard voice already in use; the key's TTS holds nothing open.
+        if self._standard is not None:
+            await self._standard.warm_up()
 
     async def speak(self, text, style):
         started = False
@@ -902,6 +930,14 @@ class GeminiDirectedTTSService(GeminiTTSService):
         self._back_to_base()
         speaker = self._speaker
         await speaker.new_reply()
+
+    async def process_frame(self, frame, direction):
+        if isinstance(frame, UserStartedSpeakingFrame):
+            warm_up = getattr(self._speaker, "warm_up", None)
+            if warm_up is not None:
+                with contextlib.suppress(Exception):
+                    await warm_up()
+        await super().process_frame(frame, direction)
 
     async def _handle_aggregated_text(self, src_frame, *args, **kwargs):
         chk = getattr(src_frame, "text", "") or ""

@@ -60,6 +60,9 @@ model = "gemini-3.8-flash-tts"
 # on free keys, at a less expressive delivery. Each reply uses a fresh Live session, since
 # a reused one bills earlier lines again (tts_gemini.py LiveSpeech).
 live_model = "gemini-3.8-live"
+# An open Live session is paid for. One is opened when the user starts talking or a reply
+# starts, and closed after this many seconds with nothing to say.
+live_idle_close_secs = 10.0
 # Voice names for the male and the female characters.
 male_voice = "Charon"
 female_voice = "Aoede"

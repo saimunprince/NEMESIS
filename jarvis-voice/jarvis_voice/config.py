@@ -207,6 +207,7 @@ class Turn:
 @dataclass
 class Voice:
     live_model: str = "gemini-3.8-live"
+    live_idle_close_secs: Secs = 10.0
     model: str = "gemini-3.8-flash-tts"
     female_voice: str = "Aoede"
     male_voice: str = "Charon"

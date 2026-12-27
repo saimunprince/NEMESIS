@@ -492,7 +492,9 @@ def build_speaker(settings: config.Settings, notify: Optional[Callable[[dict], A
     spares = live_keys.pool_for(settings)
 
     def standard() -> Any:
-        return tts_gemini.LiveSpeech(voice=who, model=settings.voice.live_model, api_key=keys.gemini, keys=spares)
+        idle = getattr(settings.voice, "live_idle_close_secs", tts_gemini.LIVE_IDLE_CLOSE_SECS)
+        return tts_gemini.LiveSpeech(voice=who, model=settings.voice.live_model, api_key=keys.gemini, keys=spares,
+                                     idle_close_secs=idle)
 
     if settings.voice_engine == "live":
         return standard()
