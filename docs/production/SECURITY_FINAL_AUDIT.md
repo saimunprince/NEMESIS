@@ -23,9 +23,9 @@ Status: **Fixed** (code + test on this branch), **Mitigated** (new control, defa
 |---|---|---|---|---|---|
 | High | 2 | 1 | 1 | 0 | 0 |
 | Medium | 9 | 6 | 0 | 1 | 2 |
-| Low | 13 | 2 | 0 | 3 | 8 |
+| Low | 13 | 5 | 0 | 3 | 5 |
 | Info | 17 | 0 | 0 | 17 | 0 |
-| **All** | **41** | **9** | **1** | **21** | **10** |
+| **All** | **41** | **12** | **1** | **21** | **7** |
 
 The security base is strong: every window is sandboxed and isolated, Electron fuses are set, every IPC
 handler checks its sender frame, keys are encrypted with no plain-text fallback, the engine is loopback
@@ -51,7 +51,7 @@ hosted account server (out of this repo).
 | SEC-01 | Info | Main and info windows: `contextIsolation: true`, `nodeIntegration: false`, `sandbox: true`, `webviewTag: false`, DevTools only in a dev build | `electron/main.js:469-473`; side windows forced safe by `electron/services/app-window-prefs.js:32-44` (test `app-window-prefs.test.js`) | none | Accepted (good) |
 | SEC-02 | Info | Fuses: `runAsNode` off, `NODE_OPTIONS` and `--inspect` off, cookie encryption on, embedded asar integrity on, only load app from asar, no extra `file:` privileges | `electron-builder.yml:16-25` | verify on the first signed build with `npx @electron/fuses read` | Accepted (good; unverified on a built exe) |
 | SEC-03 | Low | CSP on local pages keeps `script-src 'unsafe-inline'` (Visual Hub srcdoc), `connect-src *`, `frame-src https: http:` | `electron/main.js:729-751` | move the Visual Hub to a sandboxed `srcdoc` iframe with its own CSP, then drop `'unsafe-inline'`; narrow `connect-src` to the provider hosts + loopback | Open |
-| SEC-04 | Low | Duplicated web preferences: `main.js` keeps its own copy instead of `appWebPreferences` | `electron/main.js:465-474` vs `app-window-prefs.js` | use the shared builder for the main window too | Open |
+| SEC-04 | Low | Duplicated web preferences: `main.js` keeps its own copy instead of `appWebPreferences` | `electron/main.js:465-474` vs `app-window-prefs.js` | use the shared builder for the main window too | **Fixed** 27 Dec 2026 (`app-window-prefs.test.js`) |
 | SEC-05 | Info | Navigation guard: window.open denied, navigation/redirect/frames/webviews blocked for app windows; permissions granted to own pages only | `electron/main.js:819-829`; `electron/services/nav-guard.js:33-53` | none | Accepted (good) |
 
 ### 2.2 IPC authorisation and validation
@@ -59,7 +59,7 @@ hosted account server (out of this repo).
 | ID | Sev | Finding | Evidence | Remediation | Status |
 |---|---|---|---|---|---|
 | SEC-06 | Info | Every `ipcMain.handle/on` is wrapped once with a sender check (top frame, not `about:`, `isAppUrl`); allowlist = handlers | `electron/main.js:45-82`; `node tools/check-ipc.js` → `allowlist 437 · handled 437 · owed 0 · unreachable 0`; test `cleanroom-sa-frame-guard.test.js` | none | Accepted (good) |
-| SEC-07 | Low | 26 memory handlers pass raw payloads to the DB layer (no schema check) | `electron/main/ipc/memory-handlers.js:91-117` | add `validate.guard` shapes (string length caps, enum fields) | Open |
+| SEC-07 | Low | 26 memory handlers pass raw payloads to the DB layer (no schema check) | `electron/main/ipc/memory-handlers.js:91-117` | add `validate.guard` shapes (string length caps, enum fields) | **Fixed** 27 Dec 2026 (payload cap and forbidden keys; `cleanroom-ipc-memory-handlers.test.js`) |
 | SEC-08 | Low | `ipcRenderer.on` listeners are not allowlisted (documented choice) | `electron/preload.js:485` | allowlist the ~20 event channels; cheap | Accepted (sandbox + sender check make it low) |
 | SEC-09 | Low | "Show saved key" trusts the page's own confirm (`confirmed: true`) rather than a native dialog (QA-SEC-09) | `electron/main/ipc/key-reveal-handlers.js:49-55` | native `dialog.showMessageBox` in main before reveal | Open |
 
@@ -128,7 +128,7 @@ hosted account server (out of this repo).
 | SEC-38 | Low | `pnpm-workspace.yaml` `allowBuilds` named 3 packages that are no longer dependencies (would allow install scripts if they came back transitively) | `pnpm-workspace.yaml` (before) | removed | **Fixed** (`workspace-builds.test.js`) |
 | SEC-39 | Low | Memory backup mirror built but never switched on (A10) | `electron/services/memory/service.js:155,561`; no `mirrorRoot` in `main.js` | owner decision; not switched on here (new behaviour) | Open (recorded only) |
 | SEC-40 | Low | Unsigned installer, no update channel (RB-5) | `electron-builder.yml` `publish: null` | code-signing certificate + signed update feed | Open (owner) |
-| SEC-41 | Low | Engine HTTP request time-out is 20 s, longer than the emergency stop's 8 s per-target cap: a hung engine is reported as "no answer in time" while the retries go on in the background | `electron/services/voice-beta-manager.js:44`; `emergency-stop.js` `TARGET_WAIT_MS` | a shorter per-request time-out for `/beta/stop-all` | Open |
+| SEC-41 | Low | Engine HTTP request time-out is 20 s, longer than the emergency stop's 8 s per-target cap: a hung engine is reported as "no answer in time" while the retries go on in the background | `electron/services/voice-beta-manager.js:44`; `emergency-stop.js` `TARGET_WAIT_MS` | a shorter per-request time-out for `/beta/stop-all` | **Fixed** 27 Dec 2026 (2.2 s per try, three tries inside the 8 s cap; `emergency-stop.test.js`) |
 
 
 ---

@@ -24,6 +24,12 @@ The code is in good shape: every automated check passes, the derived code is rew
 | Code signing and updates | BLOCKED | No certificate; `RELEASE_KEYS` empty, so every update is refused; no updater wired |
 | Auth production config | BLOCKED | Google sign-in publishing and real sign-in/payment not tested |
 
+### Update, 27 December 2026 (Linux PC)
+
+- Every suite passes on Linux for the first time since 19 Dec: Node 4360, Python computer 315, all 271 voice test files, tsc, IPC 440/440. The Linux failures were tests that used Windows paths, an approved prompt file that lagged a rewrite, an old local runtime, and one real bug: the delete check looped for ever on `/*`. CI itself has not been seen green yet (its logs need a sign-in).
+- SEC-04, SEC-07 and SEC-41 are fixed: 7 findings stay open (2 Medium, 5 Low).
+- The verdict stays **NOT READY**: signing, legal clearance, clean installs and the hand tests below are still to do.
+
 ## What was done in this mission
 
 1. Baseline and architecture audits (missions 1 and 2).
