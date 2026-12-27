@@ -573,6 +573,10 @@ export function createAura(container: HTMLElement, options: AuraOptions): Orb {
     setOrbit(pictures) {
       shelf?.set(pictures);
     },
+    setFrame(next) {
+      options.frame = next;
+      onResize();
+    },
     screenInfo() {
       // The same circle as the holo orb's shell, so what the home lays out round the orb stays put.
       const c = toScreen(new THREE.Vector3(0, 0, 0));

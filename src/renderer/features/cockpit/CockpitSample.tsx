@@ -5,6 +5,7 @@
  * they are fed made-up numbers and every such panel carries the "Demo data" tag.
  *
  *   &view=work     the Answer, Steps and Approval panels (always demo)
+ *   &view=cockpit  the whole cockpit home as the app shows it, fed a made-up conversation
  *   &lang=bn       Bangla
  *   &deep=1        the deep-focus gold
  *   &still=1       no delivery
@@ -18,6 +19,10 @@ import { Glass } from '../../components/cockpit/Glass';
 import { OrbLayer } from '../home/OrbLayer';
 import { orbExtent, type Orb } from '../home/orbScene';
 import { ck } from './strings';
+import { Cockpit } from './Cockpit';
+import { initialChatState, type ChatState } from '../../state/chatMachine';
+import type { Jarvis } from '../../hooks/useJarvis';
+import { visualHubFor } from '../../services/visual/hub';
 import { AccountsPanel } from './panels/AccountsPanel';
 import { AnswerPanel } from './panels/AnswerPanel';
 import { ApprovalPanel } from './panels/ApprovalPanel';
@@ -108,10 +113,36 @@ function demoIpc(): IpcClient {
   } as IpcClient;
 }
 
+/** The whole cockpit home with a made-up conversation: only for looking at it on this page. */
+function CockpitDemo({ ipc, bn }: { ipc: IpcClient; bn: boolean }) {
+  const hub = useMemo(() => visualHubFor(ipc), [ipc]);
+  const jarvis = useMemo(() => {
+    const state: ChatState = {
+      ...initialChatState,
+      connection: 'online',
+      messages: [
+        { id: 'u1', role: 'user', text: bn ? 'আজ আমার কী কী কাজ আছে?' : 'What is on my plate today?' },
+        { id: 'a1', role: 'assistant', text: bn ? 'আজ তিনটি কাজ আছে। সবচেয়ে আগে বিকেল ৩টার মিটিং, তারপর রিপোর্ট পাঠানো।' : 'Three things today. The 3 pm meeting comes first, then the report goes out.' },
+      ] as ChatState['messages'],
+    };
+    const nothing = () => {};
+    return { state, levels: () => ({ mic: 0, bot: 0 }), send: nothing, stop: nothing, startVoice: nothing, stopVoice: nothing, talk: nothing, hangup: nothing, cue: nothing } as unknown as Jarvis;
+  }, [bn]);
+  return (
+    <>
+      <Cockpit jarvis={jarvis} ipc={ipc} core="idle" sub={{ mic: 'off', speaking: false, brain: 'idle', tools: [], memory: false, vision: false } as never} wakeHeard={false} metrics={null} memories={0} hub={hub} hubOpen={false} onHubClose={() => {}} onDetails={() => {}} drawerOpen={false} />
+      <div className="ck-sample-tag ck-sample-tag-top" lang={bn ? 'bn' : 'en'}>
+        {bn ? 'চেহারার নমুনা: কথোপকথন ও সংখ্যা বানানো।' : 'Sample of the look: the conversation and the numbers are made up.'}
+      </div>
+    </>
+  );
+}
+
 export default function CockpitSample() {
   const query = useMemo(() => new URLSearchParams(window.location.search), []);
   const still = query.get('still') === '1';
-  const view = query.get('view') === 'work' ? 'work' : 'home';
+  const asked = query.get('view');
+  const view = asked === 'work' || asked === 'cockpit' ? asked : 'home';
   // Before the first render, so every string of the page is in the asked language. In memory only.
   useMemo(() => {
     const asked = query.get('lang');
@@ -162,6 +193,7 @@ export default function CockpitSample() {
   }, [scale, off.x, off.y]);
 
   const bn = language() === 'bn';
+  if (view === 'cockpit') return <CockpitDemo ipc={ipc} bn={bn} />;
   const say = (en: string, bangla: string) => (bn ? bangla : en);
   const time = dateFormat({ hour: 'numeric', minute: '2-digit' }).format(now);
   const date = dateFormat({ weekday: 'long', day: 'numeric', month: 'long' }).format(now);
