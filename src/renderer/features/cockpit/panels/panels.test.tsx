@@ -6,7 +6,7 @@ import { COCKPIT_BN, COCKPIT_EN, ck, percent, rate, size } from '../strings';
 import { AccountsPanel, accountState } from './AccountsPanel';
 import { AnswerPanel, answerStay } from './AnswerPanel';
 import { ApprovalPanel } from './ApprovalPanel';
-import { CoresPanel, coreBars } from './CoresPanel';
+import { CoresPanel, coreBars, coreFloor } from './CoresPanel';
 import { StepsPanel, stepsStay } from './StepsPanel';
 import { NEARLY_FULL, StoragePanel } from './StoragePanel';
 import { SystemPanel } from './SystemPanel';
@@ -68,6 +68,17 @@ describe('system panel', () => {
     expect(screen.queryByText('Demo data')).toBeNull();
   });
 
+  it('shows the system drive with its free space, amber when nearly full', async () => {
+    const ipc = fakeIpc({
+      'system:readings': { ok: true, at: 1, cpu: { percent: 10, cores: [10] }, memory: null, gpu: null, network: { online: false, downBytesPerSec: null, upBytesPerSec: null } },
+      'system:drives': { ok: true, at: 1, drives: [{ name: 'C:', mount: 'C:\\', totalBytes: 100 * GB, freeBytes: 4 * GB }] },
+    });
+    render(<SystemPanel ipc={ipc} {...slot} />);
+    expect(await screen.findByText('4 GB free')).toBeTruthy();
+    expect(screen.getByText('Drive C').closest('.ck-row')?.getAttribute('data-tone')).toBe('amber');
+    expect(screen.getByText('Offline')).toBeTruthy();
+  });
+
   it('says so when the core is silent, and shows no numbers', async () => {
     render(<SystemPanel ipc={fakeIpc({})} {...slot} />);
     expect(await screen.findByText(COCKPIT_EN.coreSilent)).toBeTruthy();
@@ -87,6 +98,14 @@ describe('cores panel', () => {
     expect(bars[0].key).toBe('0:0');
     expect(bars[0].near).toBe(0);
     expect(bars[5].near).toBe(1);
+  });
+
+  it('a core above 90% is amber, and the floor is drawn under any field', () => {
+    const [cool, hot] = coreBars([[20, 95]]);
+    expect(cool.hot).toBe(false);
+    expect(hot.hot).toBe(true);
+    expect(coreFloor(15)).toContain('M');
+    expect(coreFloor(0)).toBe('');
   });
 
   it('skips a core that gave no reading and draws nothing from nothing', () => {
@@ -180,7 +199,8 @@ describe('voice panel', () => {
     expect(level).toHaveBeenCalled();
     const bars = () => [...container.querySelectorAll<HTMLElement>('.ck-voice-bars i')];
     expect(bars()).toHaveLength(VOICE_BARS);
-    expect(bars()[0].style.height).toBe('52%');
+    // The newest sound is in the middle of the line.
+    expect(bars()[VOICE_BARS / 2].style.height).toBe('52%');
     rerender(<VoicePanel state="Idle" micOpen={false} live={false} level={level} {...slot} />);
     expect(bars().every((b) => b.style.height === '4%')).toBe(true);
   });

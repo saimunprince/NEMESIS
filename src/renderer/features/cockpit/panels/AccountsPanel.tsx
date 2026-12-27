@@ -14,13 +14,12 @@ export function accountState(c: Pick<Connector, 'enabled' | 'status'>): 'ok' | '
 
 const WORD = { ok: 'accountOk', error: 'accountError', untested: 'accountUntested', off: 'accountOff' } as const;
 
-/** Accounts (plan row U42): two columns of rings, lit when the last real request worked, "N of M connected". */
-export function AccountsPanel({ ipc, ...slot }: Slot & { ipc: IpcClient }) {
-  const title = ck('accountsTitle');
+/** The connectors as the last real request left them; `null` before the first answer. Does nothing without `ipc`. */
+export function useAccounts(ipc: IpcClient | null): { list: Connector[] | null; failed: boolean } {
   const [list, setList] = useState<Connector[] | null>(null);
   const [failed, setFailed] = useState(false);
-
   useEffect(() => {
+    if (!ipc) return;
     let gone = false;
     const read = async () => {
       const res = await listConnectors(ipc);
@@ -37,6 +36,17 @@ export function AccountsPanel({ ipc, ...slot }: Slot & { ipc: IpcClient }) {
       off();
     };
   }, [ipc]);
+  return { list, failed };
+}
+
+/** ITACHI's height for the panel: a head, 44 for each row of two, and a foot. */
+export const accountsHeight = (count: number): number => 56 + Math.max(1, Math.ceil(count / 2)) * 44 + 10;
+
+/** Accounts (plan row U42): two columns of rings, lit when the last real request worked, "N of M connected". */
+export function AccountsPanel({ ipc, accounts, ...slot }: Slot & { ipc: IpcClient; accounts?: { list: Connector[] | null; failed: boolean } }) {
+  const title = ck('accountsTitle');
+  const own = useAccounts(accounts ? null : ipc);
+  const { list, failed } = accounts ?? own;
 
   const ok = (list ?? []).filter((c) => accountState(c) === 'ok').length;
   return (
