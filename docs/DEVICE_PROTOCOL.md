@@ -134,7 +134,7 @@ Refusals go back as **`device-refused`**: `{ "deviceId", "target", "code", "kind
 
 | Permission | Kinds and what they allow | New device |
 |---|---|---|
-| `talk` | `offer`, `ice`, `hangup`: the WebRTC call (voice both ways). `chat`: start a new conversation or open one | yes |
+| `talk` | `offer`, `ice`, `hangup`: the WebRTC call (voice both ways). `chat`: start a new conversation or open one. `todo`, `note`: change the account's to-dos and notes (the PC makes the change) | yes |
 | `progress` | The PC's running and waiting background tasks (event `agent-tasks`, PC → phone). The PC sends the list only while at least one device with `progress` has a live session | yes |
 | `send_photo` | A photo over the call's `jarvis-photo` data channel | no |
 | `approve` | `approve`: answer one of Jarvis's "ask before" questions | no |
@@ -154,8 +154,12 @@ Bodies (each also holds `target`):
 | `character` | `{ target, characterId }` |
 | `approve` | `{ target, approvalId, approved }`: `approvalId` is the 32-hex id of the question, `approved` a boolean |
 | `computer` | `{ target, … }`: reserved |
+| `todo` | `{ target, reqId, op: "add", title }` or `{ target, reqId, op: "done", id, done }`: `title` at most 500 characters |
+| `note` | `{ target, reqId, op: "save", id?, title, body }` or `{ target, reqId, op: "delete", id }`: `title` at most 200, `body` at most 20 000 characters |
 
-PC → phone messages keep their earlier names and bodies: `earbud-answer`, `earbud-ice`, `earbud-state`, `earbud-hangup`, `agent-tasks`. Added: `device-enrol-reply`, `device-enrolled`, `device-enrol-refused`, `device-session`, `device-refused`, `device-revoked` (`{ deviceId, target }`), `device-permissions` (`{ deviceId, target, permissions }`), `device-approve-result` (`{ deviceId, target, approvalId, ok, code }`).
+`todo` and `note` (27 Dec 2026): the phone page reads to-dos and notes from the account but no longer writes them itself. It asks the PC with a signed request; the PC checks it like any other (section 5), makes exactly the one change the request names, and answers **`device-data-result`**: `{ deviceId, target, reqId, ok, code }`. A phone that is not linked, or whose PC is not online, cannot change them. Limit: the account service itself still accepts a write from any session signed in to the account (closing that needs a change to the tables' rules, not made here).
+
+PC → phone messages keep their earlier names and bodies: `earbud-answer`, `earbud-ice`, `earbud-state`, `earbud-hangup`, `agent-tasks`. Added: `device-enrol-reply`, `device-enrolled`, `device-enrol-refused`, `device-session`, `device-refused`, `device-revoked` (`{ deviceId, target }`), `device-permissions` (`{ deviceId, target, permissions }`), `device-approve-result` (`{ deviceId, target, approvalId, ok, code }`), `device-data-result`. Each carries the PC's signature (section 9).
 
 ## 7. Revoke, permissions, stop notifications
 
@@ -169,7 +173,9 @@ An `approve` request is accepted only for a question the engine is still waiting
 
 ## 9. What v1 does not cover (known limits)
 
-- **PC → phone messages are not signed.** Another session signed in to the same account could still answer a phone's call offer in the PC's place. A PC signing key exchanged during enrolment is the planned v2 change.
+- **PC → phone messages are signed with the PC's own key (27 Dec 2026).** The PC keeps an ECDSA P-256 pair in `<userData>/trusted-devices-pc-key.json` (encrypted through the key store, protected storage only). Every message to a phone gets `pcSig: { v: 1, pc, n, ts, sig }`: `pc` is the PC's id on the channel, `n` a number that only goes up, `ts` the time in ms, `sig` the 64-byte `r‖s` signature (base64url) over the canonical JSON of `{ v, event, pc, n, ts, payload }`, where `payload` is the message without `pcSig`. `device-enrolled` and `device-session` also carry `pcKey` (SPKI DER, base64), inside the signed payload.
+  - The phone page keeps the `pcKey` it gets in the answer to its own link or session request, and from then on acts only on messages from that PC with a good signature, a `ts` within 60 s and an `n` it has not seen. A new link replaces the key. A wrong signature brings the "link again" card back.
+  - **Limits.** The first key is taken on trust (it is not part of the 6-digit code): another session signed in to the same account that answers a phone's first link or session request before the PC does could give its own key. A PC whose key the phone does not hold (an app from before signing) cannot be checked; its unsigned messages are still taken while `REQUIRE_PC_SIGNATURE` in `phone/app.js` is `false`. The Android app does not check `pcSig` yet.
 - **Presence and the task list are readable by every session on the account channel**, as before: the PC's name, character names, conversation titles and running-task summaries. `progress` decides whether the PC sends the task list, not who can read it.
 - One phone page open in two tabs shares one counter in `localStorage`; requests can cross and be refused as `replayed`. The page recovers on the next request.
 - Clocks more than 60 s apart refuse every request (`stale`); the phone says so.
@@ -177,7 +183,7 @@ An `approve` request is accepted only for a question the engine is still waiting
 
 ## 10. Test list (PC side)
 
-`tests/node/devices-protocol.test.js`, `tests/node/devices-registry.test.js`, `tests/node/devices-enrolment.test.js`, `tests/node/devices-phone-page.test.js`, `src/renderer/services/remote/remote.test.ts`, `src/renderer/features/settings/devices.test.tsx`: unknown device, revoked mid-call, replayed message, old timestamp, expired session, missing permission, enrolment while locked, enrolment while signed out, tampered body, wrong key, canonical JSON vectors, code derivation vectors, DER and P1363 signatures.
+`tests/node/devices-protocol.test.js`, `tests/node/devices-registry.test.js`, `tests/node/devices-enrolment.test.js`, `tests/node/devices-phone-page.test.js`, `tests/node/devices-pc-key.test.js`, `src/renderer/services/remote/remote.test.ts`, `src/renderer/services/remote/signedSend.test.ts`, `src/renderer/features/settings/devices.test.tsx`: unknown device, revoked mid-call, replayed message, old timestamp, expired session, missing permission, enrolment while locked, enrolment while signed out, tampered body, wrong key, canonical JSON vectors, code derivation vectors, DER and P1363 signatures.
 
 ### Vectors for other clients
 

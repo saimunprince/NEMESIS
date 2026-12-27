@@ -901,7 +901,15 @@ export type DeviceFailure = { ok: false; code: string; deviceId?: string; kind?:
 export type DeviceVerified =
   | { ok: true; deviceId: string; kind: 'session'; body: Record<string, unknown>; permissions: DevicePermission[]; session: { id: string; expiresAt: number } }
   | { ok: true; deviceId: string; kind: 'approve'; approvalId: string; answer: { ok: boolean; code: string } }
-  | { ok: true; deviceId: string; kind: 'offer' | 'ice' | 'hangup' | 'chat' | 'character'; body: Record<string, unknown>; permissions: DevicePermission[] };
+  | { ok: true; deviceId: string; kind: 'offer' | 'ice' | 'hangup' | 'chat' | 'character'; body: Record<string, unknown>; permissions: DevicePermission[] }
+  | { ok: true; deviceId: string; kind: 'todo' | 'note'; permissions: DevicePermission[]; change: DeviceDataChange };
+
+/** One change to the to-dos or notes that a linked phone asked for (devices:verify, kinds todo and note). */
+export type DeviceDataChange =
+  | { kind: 'todo'; reqId: string; op: 'add'; title: string }
+  | { kind: 'todo'; reqId: string; op: 'done'; id: string; done: boolean }
+  | { kind: 'note'; reqId: string; op: 'save'; id?: string; title: string; body: string }
+  | { kind: 'note'; reqId: string; op: 'delete'; id: string };
 
 export type SecurityEntry = { kind?: string; ts?: number | string; [key: string]: unknown };
 
@@ -1825,6 +1833,8 @@ export interface InvokeMap extends GeoInvokeMap {
   'devices:revoke': [string, { ok: true } | DeviceFailure | Failure];
   'devices:set-permissions': [{ deviceId: string; permissions: DevicePermission[] }, { ok: true; device: TrustedDevice } | DeviceFailure | Failure];
   'devices:verify': [{ envelope: unknown; target: string }, DeviceVerified | DeviceFailure | Failure];
+  /** A message for a phone, signed with this PC's key (`pcSig` added to the payload). */
+  'devices:sign': [{ event: string; payload: Record<string, unknown>; pc: string }, { ok: true; payload: Record<string, unknown> } | DeviceFailure | Failure];
   'security:recent': [number, { ok: true; entries: SecurityEntry[] } | Failure];
   'security:verify': [undefined, { ok: true; intact: boolean; entries: number; chained: number; legacy: number; brokenAt?: number; ts?: string; reason?: 'edited' | 'missing_or_reordered' | 'unreadable' | 'unchained' | 'cut_at_end' } | Failure];
   'web-safety:get': [undefined, { ok: true; settings: { askBeforeImportant: boolean; redactPageText: boolean } } | Failure];

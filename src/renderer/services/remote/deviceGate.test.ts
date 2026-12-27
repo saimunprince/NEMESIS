@@ -111,3 +111,41 @@ describe("main's device events", () => {
     expect(Object.keys(listeners)).toEqual([]);
   });
 });
+
+describe('to-dos and notes from a linked phone (R14)', () => {
+  const change = { kind: 'todo', reqId: 'r-1', op: 'add', title: 'Buy milk' } as const;
+  const verified = { 'devices:verify': { ok: true, deviceId: 'dev-1', kind: 'todo', permissions: ['talk'], change } };
+
+  it('only the change the main process checked is written, and the phone is told how it went', async () => {
+    const written: unknown[] = [];
+    const r = rig(verified);
+    await routeMessage(DEVICE_EVENT.request, { anything: 1 }, { ...r.deps, change: async (c) => { written.push(c); return true; } });
+    expect(written).toEqual([change]);
+    expect(r.sent).toEqual([[DEVICE_EVENT.dataResult, { deviceId: 'dev-1', target: 'pc-1', reqId: 'r-1', ok: true, code: '' }]]);
+    expect(r.handled).toEqual([]);
+  });
+
+  it('a write that fails or throws is answered as failed; without a writer nothing is written', async () => {
+    for (const writer of [async () => false, async () => { throw new Error('store down'); }]) {
+      const r = rig(verified);
+      await routeMessage(DEVICE_EVENT.request, {}, { ...r.deps, change: writer });
+      expect(r.sent).toEqual([[DEVICE_EVENT.dataResult, { deviceId: 'dev-1', target: 'pc-1', reqId: 'r-1', ok: false, code: 'failed' }]]);
+    }
+    const none = rig(verified);
+    await routeMessage(DEVICE_EVENT.request, {}, none.deps);
+    expect(none.sent).toEqual([[DEVICE_EVENT.dataResult, { deviceId: 'dev-1', target: 'pc-1', reqId: 'r-1', ok: false, code: 'not_supported' }]]);
+  });
+
+  it('a request the gate refused writes nothing', async () => {
+    const written: unknown[] = [];
+    for (const code of ['unknown_device', 'bad_signature', 'revoked', 'not_permitted', 'replayed', 'bad_request']) {
+      const r = rig({ 'devices:verify': { ok: false, code, deviceId: 'dev-1', kind: 'todo', counter: 3 } });
+      await routeMessage(DEVICE_EVENT.request, { kind: 'todo', body: { op: 'add', title: 'x' } }, { ...r.deps, change: async (c) => { written.push(c); return true; } });
+      expect(r.sent).toEqual([[DEVICE_EVENT.refused, { deviceId: 'dev-1', target: 'pc-1', code, kind: 'todo', counter: 3 }]]);
+    }
+    // A to-do sent as a plain channel message (no signed request) never reaches the writer.
+    const plain = rig({});
+    await routeMessage('device-data', { op: 'add', title: 'x' }, { ...plain.deps, change: async (c) => { written.push(c); return true; } });
+    expect(written).toEqual([]);
+  });
+});

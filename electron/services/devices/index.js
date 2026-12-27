@@ -14,12 +14,16 @@
 const P = require('./protocol');
 const { createDeviceRegistry, keyStoreAdapter } = require('./registry');
 const { createEnrolment } = require('./enrolment');
+const { createPcKey } = require('./pc-key');
 
 const DEVICE_ID = /^[A-Za-z0-9_-]{22}$/;
 
-function createDeviceTrust({ file, keyStore, store, isSignedIn, isLocked, accountId, onEvent = () => {}, now = () => Date.now(), log = console, timers, randomId }) {
+function createDeviceTrust({ file, keyStore, store, pcKeyStore, isSignedIn, isLocked, accountId, onEvent = () => {}, now = () => Date.now(), log = console, timers, randomId }) {
   const registry = createDeviceRegistry({ store: store || keyStoreAdapter(keyStore, file), now, log, ...(timers ? { timers } : {}), ...(accountId ? { accountId } : {}) });
   const enrolment = createEnrolment({ registry, isSignedIn, isLocked, now, ...(randomId ? { randomId } : {}) });
+  // This PC's own key for what it sends a phone, in a file beside the device list.
+  const pcKeyFile = typeof file === 'string' ? file.replace(/(\.json)?$/, '-pc-key.json') : '';
+  const pcKey = pcKeyStore || (keyStore && pcKeyFile) ? createPcKey({ store: pcKeyStore || keyStoreAdapter(keyStore, pcKeyFile), now, log }) : null;
   const tell = (name, payload) => {
     try {
       onEvent(name, payload);
@@ -28,6 +32,7 @@ function createDeviceTrust({ file, keyStore, store, isSignedIn, isLocked, accoun
     }
   };
   const goodId = (id) => typeof id === 'string' && DEVICE_ID.test(id);
+  let selfId = ''; // this PC's id on the channel, as the page last signed with it
 
   return {
     registry,
@@ -70,6 +75,22 @@ function createDeviceTrust({ file, keyStore, store, isSignedIn, isLocked, accoun
     /** The gate: every remote request, before anything else. */
     verify(args) {
       return registry.verify(args?.envelope, { target: String(args?.target || '') });
+    },
+
+    /**
+     * A message for a phone, signed with this PC's key: { event, payload, pc } → { ok, payload }.
+     * `pc` is this PC's id on the channel; left out (main's own task list), the id the page last
+     * signed with is used. Never while signed out: there is no phone to tell.
+     */
+    async sign(args) {
+      if (!pcKey) return { ok: false, code: 'not_ready' };
+      let signedIn = false;
+      try { signedIn = Boolean(isSignedIn?.()); } catch { signedIn = false; }
+      if (!signedIn) return { ok: false, code: 'signed_out' };
+      const pc = args?.pc === undefined ? selfId : args.pc;
+      const result = await pcKey.sign(args?.event, args?.payload, pc);
+      if (result.ok) selfId = pc;
+      return result;
     },
 
     async revoke(deviceId) {

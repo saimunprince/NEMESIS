@@ -79,7 +79,8 @@ function phoneTask(task) {
   };
 }
 
-function createPhonePush({ account, log = console }) {
+// `sign(event, payload)`: this PC's signature for a message to the phone (services/devices); optional.
+function createPhonePush({ account, log = console, sign = null }) {
   let keys = null;
   let keysFor = '';
 
@@ -253,10 +254,16 @@ function createPhonePush({ account, log = console }) {
       const auth = await signedIn();
       if (!auth || !auth.userId) return { ok: false, code: 'signed_out' };
       const list = (Array.isArray(tasks) ? tasks : []).map(phoneTask).filter(Boolean).slice(0, MAX_TASKS);
+      let payload = { tasks: list, at: Date.now() };
+      // Signed with this PC's key when it has one: a phone that holds the key shows only a signed list.
+      try {
+        const signed = typeof sign === 'function' ? await sign(TASK_EVENT, payload) : null;
+        if (signed && signed.ok === true && signed.payload) payload = signed.payload;
+      } catch { /* sent unsigned */ }
       try {
         const res = await rest('/realtime/v1/api/broadcast', {
           method: 'POST', token: auth.token,
-          body: { messages: [{ topic: `remote-${auth.userId}`, event: TASK_EVENT, payload: { tasks: list, at: Date.now() }, private: true }] },
+          body: { messages: [{ topic: `remote-${auth.userId}`, event: TASK_EVENT, payload, private: true }] },
         });
         return res.ok ? { ok: true, sent: list.length } : { ok: false, code: 'network' };
       } catch (err) {

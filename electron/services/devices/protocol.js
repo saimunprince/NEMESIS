@@ -23,6 +23,9 @@ const KIND_PERMISSION = Object.freeze({
   character: 'settings',
   approve: 'approve',
   computer: 'computer',
+  // A change to the account's to-dos or notes made on the phone (section 6): the phone asks, the PC writes.
+  todo: 'talk',
+  note: 'talk',
 });
 const KINDS = Object.freeze(Object.keys(KIND_PERMISSION));
 
@@ -164,6 +167,85 @@ function verifySignature(publicKeyB64, envelope) {
   }
 }
 
+// ── phone to-dos and notes (kinds `todo`, `note`) ──────────────────────────────────────────────
+
+const ROW_ID = /^[A-Za-z0-9_-]{1,80}$/;
+const MAX_TODO_TITLE = 500;
+const MAX_NOTE_TITLE = 200;
+const MAX_NOTE_BODY = 20000;
+
+/**
+ * A checked `todo` or `note` request's body as the one change it asks for, or null when it is
+ * anything else. `reqId` (the phone's own id for the request) comes back with the PC's answer.
+ *   todo  { reqId, op: 'add', title } | { reqId, op: 'done', id, done }
+ *   note  { reqId, op: 'save', id?, title, body } | { reqId, op: 'delete', id }
+ */
+function parseDataChange(kind, body) {
+  if (!isPlainObject(body) || typeof body.reqId !== 'string' || !ROW_ID.test(body.reqId)) return null;
+  const { reqId, op } = body;
+  const id = typeof body.id === 'string' && ROW_ID.test(body.id) ? body.id : '';
+  const text = (v, max) => (typeof v === 'string' && v.length <= max ? v : null);
+  if (kind === 'todo') {
+    const title = text(body.title, MAX_TODO_TITLE);
+    if (op === 'add' && title !== null && title.trim()) return { kind, reqId, op, title: title.trim() };
+    if (op === 'done' && id && typeof body.done === 'boolean') return { kind, reqId, op, id, done: body.done };
+    return null;
+  }
+  if (kind === 'note') {
+    const title = text(body.title, MAX_NOTE_TITLE);
+    const words = text(body.body, MAX_NOTE_BODY);
+    if (op === 'save' && title !== null && words !== null && (title.trim() || words.trim()) && (body.id === undefined || id)) {
+      return { kind, reqId, op, ...(id ? { id } : {}), title: title.trim(), body: words };
+    }
+    if (op === 'delete' && id) return { kind, reqId, op, id };
+  }
+  return null;
+}
+
+// ── PC → phone: signed with this PC's own key (section 9) ───────────────────────────────────────
+
+/** The messages a PC sends a phone. Only these are signed. */
+const PC_EVENTS = Object.freeze([
+  'earbud-answer', 'earbud-ice', 'earbud-state', 'earbud-hangup', 'agent-tasks',
+  'device-enrol-reply', 'device-enrolled', 'device-enrol-refused', 'device-session', 'device-refused',
+  'device-revoked', 'device-permissions', 'device-approve-result', 'device-data-result',
+]);
+/** The messages that also carry the PC's public key, for a phone that does not hold it yet. */
+const PC_KEY_EVENTS = Object.freeze(['device-enrolled', 'device-session']);
+
+/** The exact text a PC signs: canonical JSON of the message without its `pcSig`, with who, which and when. */
+function pcSignedText(event, payload, { pc, n, ts }) {
+  return canonicalJson({ v: VERSION, event, pc, n, ts, payload });
+}
+
+/**
+ * `payload` with the PC's signature added as `pcSig: { v, pc, n, ts, sig }` (and `pcKey` on the
+ * messages of PC_KEY_EVENTS). `sig`: ECDSA P-256 / SHA-256, 64-byte r||s, base64url, as WebCrypto
+ * checks it. Throws when the payload has no canonical form.
+ */
+function signPcMessage(privateKey, publicKeyB64, event, payload, { pc, n, ts }) {
+  const body = { ...payload };
+  delete body.pcSig;
+  if (PC_KEY_EVENTS.includes(event)) body.pcKey = publicKeyB64;
+  else delete body.pcKey;
+  const sig = crypto.sign('sha256', Buffer.from(pcSignedText(event, body, { pc, n, ts }), 'utf8'), { key: privateKey, dsaEncoding: 'ieee-p1363' });
+  return { ...body, pcSig: { v: VERSION, pc, n, ts, sig: toB64url(sig) } };
+}
+
+/** True when `signed.pcSig` is this key's signature over the rest of `signed` (the phone's check, for tests). */
+function verifyPcMessage(publicKeyB64, event, signed) {
+  const key = importPublicKey(publicKeyB64);
+  const s = signed && signed.pcSig;
+  if (!key || !isPlainObject(s) || s.v !== VERSION || typeof s.sig !== 'string' || !B64URL.test(s.sig)) return false;
+  const body = { ...signed };
+  delete body.pcSig;
+  try {
+    return crypto.verify('sha256', Buffer.from(pcSignedText(event, body, s), 'utf8'), { key, dsaEncoding: 'ieee-p1363' }, fromB64url(s.sig));
+  } catch {
+    return false;
+  }
+}
+
 /** A permission list, cleaned: known names only, each once, in the fixed order. */
 function cleanPermissions(list) {
   const wanted = new Set(Array.isArray(list) ? list.filter((p) => typeof p === 'string') : []);
@@ -186,6 +268,14 @@ module.exports = {
   parseEnrol,
   parseEnvelope,
   verifySignature,
+  parseDataChange,
+  PC_EVENTS,
+  PC_KEY_EVENTS,
+  TARGET,
+  pcSignedText,
+  signPcMessage,
+  verifyPcMessage,
+  isPlainObject,
   cleanPermissions,
   randomId,
   toB64url,

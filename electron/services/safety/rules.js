@@ -124,6 +124,9 @@ const DEVICE_KINDS = Object.freeze({
   character: 'system_settings',
   approve: 'remote_control',
   computer: 'remote_control',
+  // The phone's own to-do list (as reminders of their own) and notes.
+  todo: 'everyday',
+  note: 'own_memory',
 });
 
 /** The device permission (devices/protocol.js PERMISSIONS) a phone needs to answer an approval. */

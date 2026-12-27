@@ -190,6 +190,7 @@ const CALLABLE = new Set([
   'load-user-profile',
   'get-app-version',
   'devices:verify',
+  'devices:sign',
   'load-chats',
   'presence:set-prefs',
   'teach:discard',

@@ -27,7 +27,7 @@ const ENDED = {
   no_answer: 'Your PC did not answer. Is Jarvis open there and signed in?',
 };
 // Trusted devices (docs/DEVICE_PROTOCOL.md): the phone's side of linking and signed requests.
-const DEVICE = { enrol: 'device-enrol', request: 'device-request', enrolReply: 'device-enrol-reply', enrolled: 'device-enrolled', enrolRefused: 'device-enrol-refused', session: 'device-session', refused: 'device-refused', revoked: 'device-revoked', permissions: 'device-permissions' };
+const DEVICE = { enrol: 'device-enrol', request: 'device-request', enrolReply: 'device-enrol-reply', enrolled: 'device-enrolled', enrolRefused: 'device-enrol-refused', session: 'device-session', refused: 'device-refused', revoked: 'device-revoked', permissions: 'device-permissions', dataResult: 'device-data-result' };
 // The messages that are signed, and their kind.
 const KIND_OF = { [EVENT.offer]: 'offer', [EVENT.ice]: 'ice', [EVENT.hangup]: 'hangup', [EVENT.settings]: 'character', [EVENT.session]: 'chat' };
 
@@ -240,18 +240,19 @@ async function enter(session) {
     .on('presence', { event: 'sync' }, readPresence)
     .on('presence', { event: 'join' }, readPresence)
     .on('presence', { event: 'leave' }, readPresence)
-    .on('broadcast', { event: EVENT.answer }, ({ payload }) => onAnswer(payload))
-    .on('broadcast', { event: EVENT.ice }, ({ payload }) => onIce(payload))
-    .on('broadcast', { event: EVENT.state }, ({ payload }) => onState(payload))
-    .on('broadcast', { event: EVENT.hangup }, ({ payload }) => onHangup(payload))
-    .on('broadcast', { event: EVENT.jobs }, ({ payload }) => onJobs(payload))
-    .on('broadcast', { event: DEVICE.enrolReply }, ({ payload }) => onEnrolReply(payload))
-    .on('broadcast', { event: DEVICE.enrolled }, ({ payload }) => onEnrolled(payload))
-    .on('broadcast', { event: DEVICE.enrolRefused }, ({ payload }) => onEnrolRefused(payload))
-    .on('broadcast', { event: DEVICE.session }, ({ payload }) => onSession(payload))
-    .on('broadcast', { event: DEVICE.refused }, ({ payload }) => onRefused(payload))
-    .on('broadcast', { event: DEVICE.revoked }, ({ payload }) => onRevoked(payload))
-    .on('broadcast', { event: DEVICE.permissions }, ({ payload }) => onPermissions(payload))
+    .on('broadcast', { event: EVENT.jobs }, ({ payload }) => fromPc(EVENT.jobs, payload, onJobs, ''));
+  // Everything a PC says is checked first (fromPc, below): the call's messages must be from the PC
+  // the call is with, a device message from the PC it names.
+  const inCall = () => call?.target || '';
+  for (const [event, handler] of [[EVENT.answer, onAnswer], [EVENT.ice, onIce], [EVENT.state, onState], [EVENT.hangup, onHangup]]) {
+    channel.on('broadcast', { event }, ({ payload }) => fromPc(event, payload, handler, inCall()));
+  }
+  const pcNamed = (p) => (p && typeof p.target === 'string' ? p.target : '');
+  for (const [event, handler] of [[DEVICE.enrolReply, onEnrolReply], [DEVICE.enrolled, onEnrolled], [DEVICE.enrolRefused, onEnrolRefused], [DEVICE.session, onSession],
+    [DEVICE.refused, onRefused], [DEVICE.revoked, onRevoked], [DEVICE.permissions, onPermissions], [DEVICE.dataResult, onDataResult]]) {
+    channel.on('broadcast', { event }, ({ payload }) => fromPc(event, payload, handler, pcNamed(payload)));
+  }
+  channel
     .subscribe(async (status) => {
       if (status === 'SUBSCRIBED') {
         await channel.track({ role: 'phone', online_at: new Date().toISOString(), label: navigator.userAgentData?.platform || 'Phone' });
@@ -319,7 +320,7 @@ const currentPc = () => desktops.find((d) => d.deviceId === target) || null;
 // The phone makes a key pair once (WebCrypto, the private half cannot be read out) and keeps it in
 // IndexedDB. It is linked to each PC once: the PC user compares a 6-digit code and confirms it on
 // the PC. After that every message to the PC is signed, numbered and timed, inside a session the
-// PC started for this phone. Messages from the PC to the phone are not signed in v1.
+// PC started for this phone. What the PC says back is signed with the PC's own key (see fromPc).
 const COUNTER_KEY = 'jarvis-device-counter';
 const LINKED_KEY = 'jarvis-device-linked';
 const SESSION_WAIT_MS = 8000;      // first value: how long the PC has to answer a session request
@@ -446,7 +447,7 @@ function onSession(p) {
   const permissions = Array.isArray(p.permissions) ? p.permissions.filter((x) => typeof x === 'string') : [];
   sessions.set(p.target, { id: String(p.sessionId || ''), expiresAt: Number(p.expiresAt) || Date.now(), permissions });
   // A session means this PC knows the phone: linked, even if the "linked" message was missed.
-  linked[p.target] = { at: linked[p.target]?.at || Date.now(), permissions };
+  linked[p.target] = { at: linked[p.target]?.at || Date.now(), permissions, ...keptPcKey(p) };
   saveLinked();
   if (enrolling && enrolling.pc === p.target) finishEnrolling('This phone is linked. Tap to call.', true);
   const waiter = waiters.get(p.target);
@@ -464,6 +465,7 @@ function onRefused(p) {
     return;
   }
   if (p.code === 'no_session' || p.code === 'session_expired') sessions.delete(pc);
+  if (p.kind === 'todo' || p.kind === 'note' || p.code === 'bad_request') endDataWaits(false);   // bad_request: a PC app from before these kinds
   if (p.kind === 'offer' && call && call.target === pc) return endCall(REFUSED_REASON[p.code] || 'network', false);
   if (p.code === 'not_permitted') say($('home-note'), 'This phone is not allowed to do that. Change it on your PC: Settings, Jarvis Remote.');
   else if (p.code === 'stale') say($('home-note'), ENDED.stale);
@@ -488,6 +490,131 @@ function onPermissions(p) {
   const s = sessions.get(p.target);
   if (s) s.permissions = permissions;
   drawHome();
+}
+
+// ── what the PC says back: signed with the PC's own key ──────────────────────────────────────────
+// A PC sends its public key with "linked" (device-enrolled) and with every session it starts. This
+// phone keeps the key it got in answer to its own request (linked[pc].pcKey) and from then on acts
+// only on messages from that PC that carry a good signature (`pcSig`), are less than a minute old
+// and were not seen before. A new link replaces the key.
+//
+// A PC whose key this phone does not hold cannot be checked: a Jarvis app from before signing, and
+// so every phone linked before it until its PC is updated. false: such a message is taken as
+// before, with a warning in the console. true: it is dropped (only when every PC signs).
+const REQUIRE_PC_SIGNATURE = false;
+const PC_SIG_WINDOW_MS = 60000;    // as the PC's own window for this phone's requests
+const PC_SEEN_MAX = 400;
+const pcSeen = new Map();          // pcId -> the `n` of its messages taken in this visit
+const pcKeys = new Map();          // public key (SPKI, base64) -> CryptoKey
+const pcWarned = new Set();
+const unverified = new Set();      // PCs whose messages failed the check: the link card comes back
+let inbox = Promise.resolve();     // messages are checked and acted on one at a time, in order
+
+async function pcKeyOf(spki) {
+  if (!pcKeys.has(spki)) pcKeys.set(spki, await crypto.subtle.importKey('spki', fromB64(spki), { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify']));
+  return pcKeys.get(spki);
+}
+
+/** The PC's key to keep with the link: the checked one in this message (a new link), else the one already held. */
+function keptPcKey(p) {
+  const key = (typeof p.pcKey === 'string' && p.pcKey) || linked[p.target]?.pcKey || '';
+  return key ? { pcKey: key } : {};
+}
+
+/** Ignored. `relink`: the PC's key no longer fits the one kept here, so the link card comes back. */
+function refusedFromPc(pc, why, relink = false) {
+  console.warn('[Jarvis] a message from the PC was ignored: ' + why);
+  if (relink && isLinked(pc) && !unverified.has(pc)) { unverified.add(pc); drawHome(); }
+  return null;
+}
+
+/**
+ * One message from a PC, checked: the payload to act on (without `pcSig`), or null to ignore it.
+ * `pc`: the PC it must be from ('' = whoever signed it, else the chosen PC).
+ */
+async function checkedFromPc(event, payload, pc) {
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return null;
+  const { pcSig: s, ...body } = payload;
+  const signed = Boolean(s) && typeof s === 'object';
+  const from = pc || (signed && typeof s.pc === 'string' ? s.pc : '') || target;
+  if (signed && s.pc !== from) return null;   // another PC's message, not for this call or link
+  const held = linked[from]?.pcKey || '';
+  // A key is taken on first sight only in the answer to what this phone itself just asked.
+  const linking = event === DEVICE.enrolled && Boolean(enrolling) && enrolling.pc === from;
+  const asked = linking || (event === DEVICE.session && waiters.has(from));
+  const offered = asked && typeof body.pcKey === 'string' && body.pcKey.length <= 400 ? body.pcKey : '';
+  const key = linking ? offered || held : held || offered;
+  if (!signed || !key) {
+    if (held) return refusedFromPc(from, 'it is not signed');
+    delete body.pcKey;   // a key that was not checked is never kept
+    if (REQUIRE_PC_SIGNATURE) return null;
+    if (!pcWarned.has(from)) { pcWarned.add(from); console.warn('[Jarvis] this PC does not sign its messages yet; they are taken as before'); }
+    return body;
+  }
+  let good = false;
+  if (s.v === 1 && Number.isSafeInteger(s.n) && Number.isSafeInteger(s.ts) && typeof s.sig === 'string' && s.sig.length <= 120) {
+    try {
+      const text = canonicalJson({ v: 1, event, pc: s.pc, n: s.n, ts: s.ts, payload: body });
+      good = await crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, await pcKeyOf(key), fromB64(s.sig), new TextEncoder().encode(text));
+    } catch { good = false; }
+  }
+  if (!good) return refusedFromPc(from, 'its signature is wrong', true);
+  const seen = pcSeen.get(from) || new Set();
+  if (Math.abs(Date.now() - s.ts) > PC_SIG_WINDOW_MS || seen.has(s.n)) return refusedFromPc(from, 'it is old or was sent before');
+  seen.add(s.n);
+  if (seen.size > PC_SEEN_MAX) seen.delete(seen.values().next().value);
+  pcSeen.set(from, seen);
+  if (body.pcKey !== key) delete body.pcKey;
+  return body;
+}
+
+/** Every message from a PC comes through here before its handler. */
+function fromPc(event, payload, handler, pc) {
+  inbox = inbox.then(async () => {
+    const body = await checkedFromPc(event, payload, pc);
+    if (body) await handler(body);
+  }).catch(() => {});
+  return inbox;
+}
+
+// ── to-dos and notes: read from the account, changed through the linked PC ───────────────────────
+// A change goes to the PC as a signed request (kinds `todo` and `note`), like a call: the PC checks
+// this phone's link, signature, session and permission, makes the change and says how it went.
+const DATA_WAIT_MS = 12000;
+const DATA_REFUSED = {
+  no_pc: 'Your PC is not online. To-dos and notes can be changed from this phone while Jarvis is open on your PC.',
+  not_linked: 'Link this phone to your PC first (Call tab), then try again.',
+  no_answer: 'Your PC did not answer. Is Jarvis open there and signed in?',
+};
+const dataWaits = new Map();       // reqId -> resolve(ok)
+
+function endDataWaits(ok) {
+  for (const done of [...dataWaits.values()]) done(ok);
+}
+
+/** One change, asked of the PC. → { ok } or { ok: false, why } with words for the user. */
+async function askPc(kind, change) {
+  const pc = target;
+  if (!pc) return { ok: false, why: DATA_REFUSED.no_pc };
+  if (!isLinked(pc)) return { ok: false, why: DATA_REFUSED.not_linked };
+  const reqId = randomId();
+  let timer = 0;
+  const answer = new Promise((resolve) => {
+    const done = (ok) => { clearTimeout(timer); dataWaits.delete(reqId); resolve(ok === true); };
+    dataWaits.set(reqId, done);
+    timer = setTimeout(() => done(false), DATA_WAIT_MS);
+  });
+  const sent = await sendSigned(kind, { ...change, reqId, target: pc });
+  if (!sent) {
+    dataWaits.get(reqId)?.(false);
+    return { ok: false, why: isLinked(pc) ? DATA_REFUSED.no_answer : DATA_REFUSED.not_linked };
+  }
+  return (await answer) ? { ok: true } : { ok: false, why: '' };
+}
+
+function onDataResult(p) {
+  if (!mine(p) || typeof p.reqId !== 'string') return;
+  dataWaits.get(p.reqId)?.(p.ok === true);
 }
 
 // ── linking: the phone asks, the PC user compares the code and confirms on the PC ────────────────
@@ -527,7 +654,8 @@ async function onEnrolReply(p) {
 function onEnrolled(p) {
   if (!mine(p) || typeof p.target !== 'string') return;
   const permissions = Array.isArray(p.permissions) ? p.permissions.filter((x) => typeof x === 'string') : [];
-  linked[p.target] = { at: Date.now(), permissions };
+  linked[p.target] = { at: Date.now(), permissions, ...keptPcKey(p) };
+  unverified.delete(p.target);
   saveLinked();
   finishEnrolling('This phone is linked. Tap to call.', true);
   drawHome();
@@ -557,11 +685,13 @@ function drawLink() {
   const card = $('link-card');
   const pc = currentPc();
   const waiting = Boolean(enrolling && pc && enrolling.pc === pc.deviceId);
-  card.hidden = !(user && pc && (waiting || !isLinked(pc.deviceId)));
+  const again = Boolean(pc && isLinked(pc.deviceId) && unverified.has(pc.deviceId));
+  card.hidden = !(user && pc && (waiting || again || !isLinked(pc.deviceId)));
   if (card.hidden) return;
-  $('link-title').textContent = named(waiting ? 'Confirm the code on your PC' : 'Link this phone to your PC');
+  $('link-title').textContent = named(waiting ? 'Confirm the code on your PC' : again ? 'Link this phone to your PC again' : 'Link this phone to your PC');
   $('link-text').textContent = named(waiting
     ? (enrolling.code ? 'Your PC shows a code under Settings, Jarvis Remote. Press "Codes match" there only if it is this one.' : 'Asking your PC…')
+    : again ? 'This phone could not check that the last messages came from your PC, so it ignored them. Link it again; your PC must be unlocked and signed in.'
     : 'Only a linked phone can call Jarvis. A phone linked before 19 Dec 2026 must be linked again. Your PC must be unlocked and signed in.');
   $('link-code').hidden = !(waiting && enrolling.code);
   $('link-code').textContent = waiting && enrolling.code ? enrolling.code.slice(0, 3) + ' ' + enrolling.code.slice(3) : '';
@@ -956,7 +1086,7 @@ for (const button of document.querySelectorAll('.tabs button')) {
 }
 const node = (tag, props = {}, kids = []) => { const el = document.createElement(tag); Object.assign(el, props); el.append(...kids); return el; };
 
-// ── to-do: the same rows the PC shows (table "tasks") ───────────────────────────────────────────────
+// ── to-do: the same rows the PC shows (table "tasks"); read here, changed through the PC (askPc) ───
 let tasks = [];
 async function loadTasks() {
   const { data, error } = await supabase.from('tasks').select('id, title, status, due_at, all_day, recurrence').is('archived_at', null).order('status', { ascending: false }).order('due_at', { ascending: true, nullsFirst: false }).order('position', { ascending: true }).limit(200);
@@ -991,16 +1121,16 @@ async function toggleTask(task) {
   const done = task.status !== 'done';
   task.status = done ? 'done' : 'open';
   drawTasks();
-  const { error } = await supabase.from('tasks').update({ status: task.status, completed_at: done ? new Date().toISOString() : null }).eq('id', task.id);
-  if (error) { say($('task-note'), 'That change was not saved.'); loadTasks(); }
+  const asked = await askPc('todo', { op: 'done', id: String(task.id), done });
+  if (!asked.ok) { say($('task-note'), asked.why || 'That change was not saved.'); loadTasks(); }
 }
 $('task-form').addEventListener('submit', async (event) => {
   event.preventDefault();
-  const title = $('task-title').value.trim();
+  const title = $('task-title').value.trim().slice(0, 500);
   if (!title) return;
+  const asked = await askPc('todo', { op: 'add', title });
+  if (!asked.ok) return say($('task-note'), asked.why || 'Could not add it.');
   $('task-title').value = '';
-  const { error } = await supabase.from('tasks').insert({ title, source: 'phone' });
-  if (error) say($('task-note'), 'Could not add it.');
   loadTasks();
 });
 
@@ -1033,16 +1163,16 @@ $('note-cancel').addEventListener('click', closeNote);
 $('note-save').addEventListener('click', async () => {
   const row = { title: $('note-title').value.trim().slice(0, 200), body: $('note-body').value.slice(0, 20000) };
   if (!row.title && !row.body.trim()) return closeNote();
-  const { error } = editing ? await supabase.from('notes').update(row).eq('id', editing.id) : await supabase.from('notes').insert(row);
+  const asked = await askPc('note', { op: 'save', ...(editing ? { id: String(editing.id) } : {}), ...row });
+  if (!asked.ok) return say($('note-note'), asked.why || 'The note was not saved.');   // the editor stays open: nothing typed is lost
   closeNote();
-  if (error) say($('note-note'), 'The note was not saved.');
   loadNotes();
 });
 $('note-delete').addEventListener('click', async () => {
   if (!editing) return;
-  const { error } = await supabase.from('notes').delete().eq('id', editing.id);
+  const asked = await askPc('note', { op: 'delete', id: String(editing.id) });
   closeNote();
-  if (error) say($('note-note'), 'The note was not deleted.');
+  if (!asked.ok) say($('note-note'), asked.why || 'The note was not deleted.');
   loadNotes();
 });
 

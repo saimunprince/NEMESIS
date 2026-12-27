@@ -1222,8 +1222,16 @@ function registerMainHandlers() {
       return { ok: true, ...about, approvalId: id, answer: { ok: Boolean(answer?.ok), code: answer?.code || '' } };
     }
     if (result.kind === 'computer') return { ok: false, code: 'not_supported', ...about };
+    // A to-do or note changed on the phone: only the one change the request names, checked for shape.
+    if (result.kind === 'todo' || result.kind === 'note') {
+      const change = require('./services/devices').parseDataChange(result.kind, result.body);
+      if (!change) return { ok: false, code: 'bad_request', ...about };
+      return { ok: true, ...about, permissions: result.permissions, change };
+    }
     return result;
   });
+  // What this PC tells a phone is signed with this PC's own key (services/devices/pc-key.js).
+  handle('devices:sign', (args) => services.devices?.sign(args) ?? notReady);
   handle('notify:recent', () => ({ ok: true, items: services.notifyCenter?.recent?.() || [] }));
   // Self-check (services/doctor.js): fixed check ids, plain facts only; nothing is repaired or changed.
   doctor = require('./services/doctor').createDoctor({
@@ -1508,7 +1516,7 @@ function buildServices() {
   services.billing = createBilling({ account: services.account, appConfig: services.appConfig, base: accessEnvelope, // The licence-device row carries a label that does not identify the PC ("Windows PC · 3f9a"), never its
   // hostname; slots are matched on the device id.
   device: () => ({ id: machineId, name: deviceLabel({ os: require('./platform').current().os, id: machineId }) }), log: console });
-  services.phonePush = createPhonePush({ account: services.account, log: console });
+  services.phonePush = createPhonePush({ account: services.account, log: console, sign: (event, payload) => services.devices?.sign({ event, payload }) ?? null });
   // S05 / T-047: one rule table (services/safety), consulted beside People's ipc-gate, the engine's tool question and
   // phone requests. Mode in <userData>/safety-rules.json: rules_mode 'log' (default) writes disagreements to the
   // security log; 'enforce' only refuses more (phone requests). Never a key or a message in it.

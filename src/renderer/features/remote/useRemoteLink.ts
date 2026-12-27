@@ -9,6 +9,9 @@ import { RemoteChannel, type ChannelStatus } from '../../services/remote/realtim
 import { assistantName } from '../../i18n/name';
 import { RemoteLink, type PeerLike, type Phase } from '../../services/remote/remoteLink';
 import { routeMessage, wireDeviceEvents } from '../../services/remote/deviceGate';
+import { makeSignedSend } from '../../services/remote/signedSend';
+import { addTodo, deleteNote, saveNote, setTodoDone } from '../../services/personalData';
+import type { DeviceDataChange } from '../../types/ipc';
 
 /**
  * Jarvis Remote on this PC: while signed in, this window sits on the account's private channel so
@@ -21,6 +24,16 @@ const DEVICE_KEY = 'jarvis-next:device-id';
 /** How often the account is looked at again (a sign-in or sign-out in Settings). */
 const ACCOUNT_CHECK_MS = 30_000;
 const PHOTO_ASK = 'I am showing you a photo from my phone. Look at it and tell me what you see.';
+
+/** One to-do or note change a linked phone asked for, written to the same store this PC's pages use. */
+export async function writePhoneChange(ipc: IpcClient, change: DeviceDataChange): Promise<boolean> {
+  if (change.kind === 'todo') {
+    const done = change.op === 'add' ? await addTodo(ipc, { title: change.title, dueAt: null, allDay: false }) : await setTodoDone(ipc, change.id, change.done);
+    return done.ok;
+  }
+  const done = change.op === 'save' ? await saveNote(ipc, { ...(change.id ? { id: change.id } : {}), title: change.title, body: change.body }) : await deleteNote(ipc, change.id);
+  return done.ok;
+}
 
 export function deviceId(storage: Pick<Storage, 'getItem' | 'setItem'> | null = typeof localStorage === 'undefined' ? null : localStorage): string {
   try {
@@ -96,6 +109,7 @@ export function useRemoteLink(ipc: IpcClient, jarvis: Jarvis, core: CoreState, a
   live.current = { jarvis, locked, core, activity };
   const link = useRef<RemoteLink | null>(null);
   const channel = useRef<RemoteChannel | null>(null);
+  const sender = useRef<((event: string, payload: unknown) => boolean) | null>(null);
   const id = useRef(deviceId());
   const label = useRef(deviceLabel(''));
 
@@ -116,6 +130,7 @@ export function useRemoteLink(ipc: IpcClient, jarvis: Jarvis, core: CoreState, a
       link.current = null;
       channel.current?.close();
       channel.current = null;
+      sender.current = null;
       account = '';
       setInCall(false);
     };
@@ -156,17 +171,21 @@ export function useRemoteLink(ipc: IpcClient, jarvis: Jarvis, core: CoreState, a
           void routeMessage(event, payload, {
             self: id.current,
             ipc,
-            send: (name, body) => made.send(name, body),
+            send: toPhone,
             handle: (name, body, device) => current.handle(name, body, device),
+            change: (change) => writePhoneChange(ipc, change),
           })
             .catch(() => undefined)
             .then(() => !gone && setInCall(Boolean(link.current?.inCall)));
         },
       });
+      // Everything this PC tells a phone is signed by the main process first (signedSend.ts).
+      const toPhone = makeSignedSend({ ipc, self: () => id.current, send: (name, body) => made.send(name, body), ready: () => made.state === 'joined' });
       channel.current = made;
+      sender.current = toPhone;
       link.current = new RemoteLink({
         deviceId: id.current,
-        send: (event, payload) => made.send(event, payload),
+        send: toPhone,
         createPeer: (cfg) => new RTCPeerConnection(cfg) as unknown as PeerLike,
         locked: () => live.current.locked,
         startVoice: (microphone) => {
@@ -215,7 +234,7 @@ export function useRemoteLink(ipc: IpcClient, jarvis: Jarvis, core: CoreState, a
     // revoked device's call ends at once.
     const offDevices = wireDeviceEvents(ipc, {
       self: () => id.current,
-      send: (name, body) => channel.current?.send(name, body) ?? false,
+      send: (name, body) => sender.current?.(name, body) ?? false,
       revoked: (deviceId) => link.current?.revoked(deviceId),
       permissionsChanged: (deviceId, permissions) => link.current?.permissionsChanged(deviceId, permissions),
       changed: () => !gone && setInCall(Boolean(link.current?.inCall)),
