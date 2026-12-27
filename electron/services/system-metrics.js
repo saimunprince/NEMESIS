@@ -19,7 +19,8 @@
  *              nothing for a private window)
  *
  * What cannot be measured this way is `null`, and the page shows "Unavailable" for it. Network
- * throughput is not read: the only source here (systeminformation `networkStats()`) took 1.4 to
+ * throughput is not read here (the cockpit panels get it from services/system-readings.js, only
+ * while they are shown): the first source tried (systeminformation `networkStats()`) took 1.4 to
  * 3.8 s of a helper process per reading on the development PC, too much for a number at rest.
  * Nothing is estimated.
  *
@@ -80,6 +81,13 @@ function readGpu(raw) {
   return named ? { name: named, percent: null } : null;
 }
 
+/** The hottest adapter temperature the driver reports (°C), or null: most drivers report none. */
+function readGpuTemperature(raw) {
+  const list = raw && Array.isArray(raw.controllers) ? raw.controllers : [];
+  const temps = list.map((c) => finite(c && c.temperatureGpu)).filter((v) => v != null && v > 0 && v < 200);
+  return temps.length ? Math.round(Math.max(...temps)) : null;
+}
+
 function readApp(metrics) {
   if (!Array.isArray(metrics) || metrics.length === 0) return null;
   let cpu = 0;
@@ -133,7 +141,7 @@ function createSystemMetrics(deps = {}) {
   }
 
   // Never awaited: a sample answers with what is known and the probe fills it in for later ones.
-  let gpu = { at: 0, value: null, pending: false, done: false };
+  let gpu = { at: 0, value: null, temperatureC: null, pending: false, done: false };
   function gpuNow() {
     if (typeof deps.gpu !== 'function') return null;
     const repeat = gpu.value && gpu.value.percent != null; // only a driver that reports load is asked again
@@ -142,8 +150,8 @@ function createSystemMetrics(deps = {}) {
       let timer;
       const timeout = new Promise((resolve) => { timer = setTimeout(() => resolve(undefined), GPU_TIMEOUT_MS); });
       Promise.race([Promise.resolve().then(() => deps.gpu()), timeout])
-        .then((raw) => { gpu = { at: now(), value: raw === undefined ? null : readGpu(raw), pending: false, done: true }; })
-        .catch(() => { gpu = { at: now(), value: null, pending: false, done: true }; })
+        .then((raw) => { gpu = { at: now(), value: raw === undefined ? null : readGpu(raw), temperatureC: raw === undefined ? null : readGpuTemperature(raw), pending: false, done: true }; })
+        .catch(() => { gpu = { at: now(), value: null, temperatureC: null, pending: false, done: true }; })
         .finally(() => clearTimeout(timer));
     }
     return gpu.value;
@@ -192,7 +200,13 @@ function createSystemMetrics(deps = {}) {
     };
   }
 
-  return { sample };
+  /** The same cached adapter reading as `sample().gpu`, with its temperature (services/system-readings.js). */
+  function gpuReading() {
+    const value = gpuNow();
+    return value ? { ...value, temperatureC: gpu.temperatureC } : null;
+  }
+
+  return { sample, gpuReading };
 }
 
-module.exports = { createSystemMetrics, cpuTimes, cpuPercent, readBattery, readApp, readActiveApp, readGpu, BATTERY_TTL_MS, GPU_TTL_MS };
+module.exports = { createSystemMetrics, cpuTimes, cpuPercent, readBattery, readApp, readActiveApp, readGpu, readGpuTemperature, BATTERY_TTL_MS, GPU_TTL_MS };

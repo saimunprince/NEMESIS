@@ -427,6 +427,8 @@ const CALLABLE = new Set([
   'devices:enrol-begin',
   'legal:open',
   'system:metrics',
+  'system:readings',
+  'system:drives',
   'mail-calendar:ics-remove',
   'identity:consent-set',
   'lessons:set',
