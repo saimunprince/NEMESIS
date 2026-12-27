@@ -442,10 +442,14 @@ async function runMigration({ store, accountDir, sources = {}, openSqlite, now =
   const note = typeof log === 'function' ? log : () => {};
   const markerFile = nodePath.join(accountDir, MARKER_FILE);
   const before = loadMarker(markerFile);
-  if (before && before.done === true) return { ok: true, skipped: true, marker: before };
+  // An earlier run that found nothing at all is looked at once more: until 27 Dec 2026 the app
+  // handed this migration no sources, so it wrote "done" with nothing copied. `recheck` keeps an
+  // account that truly has no earlier memory from being looked at on every start.
+  const emptyRun = Boolean(before && before.done === true && !before.recheck && Array.isArray(before.copied) && before.copied.length === 0);
+  if (before && before.done === true && !emptyRun) return { ok: true, skipped: true, marker: before };
 
   const attempts = 1 + (before && typeof before.attempts === 'number' ? before.attempts : 0);
-  const reuse = before && before.backup && fs.existsSync(before.backup);
+  const reuse = !emptyRun && before && before.backup && fs.existsSync(before.backup);
   const { dir: backup, copied } = reuse
     ? { dir: before.backup, copied: Array.isArray(before.copied) ? before.copied : [] }
     : makeBackup({ accountDir, sources, now });
@@ -465,7 +469,7 @@ async function runMigration({ store, accountDir, sources = {}, openSqlite, now =
     }
     if (warning) {
       note('warn', warning);
-      saveMarker(markerFile, { error, copied, backup, attempts, done: false, version: MIGRATION_VERSION });
+      saveMarker(markerFile, { error, copied, backup, attempts, done: false, version: MIGRATION_VERSION, ...(emptyRun || (before && before.recheck) ? { recheck: true } : {}) });
       return { retry: true, ok: false, error };
     }
     note('error', `[FileMemory] the old database did not open in ${TRIES_FOR_A_BROKEN_DB} tries — the other sources were moved, the database is kept in the backup`);
@@ -477,6 +481,7 @@ async function runMigration({ store, accountDir, sources = {}, openSqlite, now =
   const counts = Object.assign({}, plan.counts, { notesWritten: outcome.written, notesFailed: outcome.failed.length });
   const finishedAt = new Date(now).toISOString();
   const marker = { counts, copied, backup, attempts, at: finishedAt, done: true, version: MIGRATION_VERSION };
+  if (emptyRun || (before && before.recheck)) marker.recheck = true;
   if (legacyError) marker.legacyError = legacyError;
   if (outcome.failed.length) marker.failed = outcome.failed.slice(0, 20);
   saveMarker(markerFile, marker);

@@ -1,6 +1,6 @@
 # ITACHI adoption plan
 
-Status: **plan only. Nothing in this document is built.** Written 24 December 2026.
+Status: **build started 27 December 2026 on the owner's word** (progress in section 12). Written 24 December 2026 as a plan.
 Updated the same day after a full code audit of both projects: section 11 holds the
 owner's direction, the corrections, where every Jarvis screen goes, the features
 that stay, and the repairs to do first.
@@ -829,3 +829,23 @@ D2 is settled by the owner: the Jarvis orb is the centre. D13, D16 and D20 were 
 | D20 | Default permission mode. Today clean turns run everything, including deletes. | **Settled by the owner (24 December): permission is required.** What cannot be undone always asks first; full trust is no longer the default. |
 | D21 | Phone data in the cloud database is plain text. | Encrypt with a key agreed when the phone is paired. |
 | D22 | Features built but switched off (People, awareness, answer cards, document index, teach, workflows and others). | Stay off; each is hand-tested and switched on in the wave that gives it a cockpit place. |
+
+## 12. Progress
+
+**27 December 2026.** The owner said to start.
+
+| Wave | State |
+|---|---|
+| 0 | On main: R1, R2, R3 (partly), R4, R5, R6, R7, R10, R13, R14. Still in work: R8, R9, R11, R12, R15. Nothing was checked in a running app or on a real phone. |
+| 1 | On main: tones, Oxanium and Anek, glass, panel base, drawing kit, dial, motion kit, Bangla label rules, and a sample page for development builds (`?mode=cockpit-sample`). The owner saw the sample picture. Not yet used by any real screen. |
+
+Settled by the owner on 27 December:
+
+| Matter | Decision |
+|---|---|
+| Accent of the cockpit | The Jarvis cyan stays (it matches the orb); ITACHI's blue is not used. |
+| Old memory of accounts the earlier app marked "done" with nothing copied (R2) | Moved by rule, once: a "done" marker with nothing copied is looked at one more time. No marker is edited by hand. |
+| Direct table writes from the phone (R14) | Not closed now: it needs a database rule that would stop older phone pages from saving. It goes with the phone work of wave 10. |
+| Archive hashes for the offline speech models (R3) | Recorded in wave 9, when the add-ons are worked on; until then an archive is unpacked in a scratch folder and its files are checked before anything is put in place. |
+
+Open: the Anek Bangla font needs a download the owner approves; until then Bangla is drawn in the system's Bangla font.

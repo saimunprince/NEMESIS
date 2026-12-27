@@ -98,3 +98,44 @@ test('main.js builds the option with legacySources and hands over a database ope
   assert.match(call, /openSqlite: /);
   assert.doesNotMatch(call, /legacy: \{ memory:/);
 });
+
+test('an account the old app marked done with nothing copied is moved once, then left alone', async (t) => {
+  const userData = tmp(t);
+  const file = path.join(userData, 'memories.json');
+  const marker = () => JSON.parse(fs.readFileSync(path.join(userData, 'Memory', ACCOUNT, '.migration.json'), 'utf8'));
+  const open = async (legacy) => {
+    const svc = new FileMemoryService({ rootDir: path.join(userData, 'Memory'), ownerProvider: () => ACCOUNT, watch: false, legacy });
+    assert.equal(await svc.ready(), true);
+    svc.close();
+  };
+  fs.writeFileSync(file, JSON.stringify([{ content: 'Plays cricket' }]));
+  // What the shipped app did: done, nothing copied.
+  await open({ memory: { rootDir: path.join(userData, 'memory') } });
+  assert.deepEqual([marker().done, marker().copied, marker().recheck], [true, [], undefined]);
+  // The repaired app looks once more and moves it.
+  await open(legacySources({ userDataDir: userData }));
+  assert.deepEqual([marker().done, marker().copied, marker().recheck, marker().counts.notesWritten], [true, ['memories.json'], true, 1]);
+  // Never a third time.
+  const at = marker().at;
+  fs.writeFileSync(file, JSON.stringify([{ content: 'Plays cricket' }, { content: 'Likes mangoes' }]));
+  await open(legacySources({ userDataDir: userData }));
+  assert.equal(marker().at, at);
+});
+
+test('an account with no earlier memory is looked at twice at most', async (t) => {
+  const userData = tmp(t);
+  const dir = path.join(userData, 'Memory', ACCOUNT);
+  const open = async () => {
+    const svc = new FileMemoryService({ rootDir: path.join(userData, 'Memory'), ownerProvider: () => ACCOUNT, watch: false, legacy: legacySources({ userDataDir: userData }) });
+    assert.equal(await svc.ready(), true);
+    svc.close();
+  };
+  const marker = () => JSON.parse(fs.readFileSync(path.join(dir, '.migration.json'), 'utf8'));
+  await open();
+  assert.equal(marker().recheck, undefined);
+  await open();
+  assert.equal(marker().recheck, true);
+  const attempts = marker().attempts;
+  await open();
+  assert.equal(marker().attempts, attempts);
+});
