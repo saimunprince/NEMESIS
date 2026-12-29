@@ -647,14 +647,17 @@ function createBrowserController({ electron, getWindow = () => null, data = null
   /** Cookies, storage and cache of both partitions; history too when asked. */
   async function clearData({ history: alsoHistory = false } = {}) {
     const { session } = e();
+    let failed = false;
     for (const partition of [PARTITION, PERSIST_PARTITION]) {
       try {
         const ses = prepared.get(partition) || session.fromPartition(partition);
         await ses.clearStorageData();
         await ses.clearCache();
         if (typeof ses.clearAuthCache === 'function') await ses.clearAuthCache();
-      } catch (err) { log.warn?.(`[Browser] clear ${partition}: ${err?.message || err}`); }
+      } catch (err) { failed = true; log.warn?.(`[Browser] clear ${partition}: ${err?.message || err}`); }
     }
+    // A partition that could not be cleared is not "cleared": the page must not say it was.
+    if (failed) return { ok: false, code: 'failed', history: false };
     const out = { ok: true, history: false };
     if (alsoHistory) out.history = history.clear({}).ok;
     emit('data-cleared', { history: out.history });

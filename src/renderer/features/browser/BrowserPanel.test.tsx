@@ -67,6 +67,35 @@ describe('BrowserPanel', () => {
     expect(await screen.findByText('No bookmarks yet.')).toBeTruthy();
   });
 
+  it('a refused clear does not say "cleared", and a refused history clear keeps the list', async () => {
+    const entry = { id: 'h1', url: 'https://example.com/a', title: 'Page A', at: 1 };
+    setup({
+      'browser:history': { ok: true, entries: [entry] },
+      'browser:clear-data': { ok: false, code: 'forbidden' },
+      'browser:history-clear': { ok: false, code: 'forbidden' },
+    });
+    await screen.findByRole('tab', { selected: true });
+    await userEvent.click(screen.getByRole('button', { name: 'History' }));
+    await screen.findByText('Page A');
+    await userEvent.click(screen.getByText('Clear cookies and site data'));
+    expect((await screen.findByRole('alert')).textContent).not.toMatch(/cleared/);
+    await userEvent.click(screen.getByText('Clear history'));
+    await screen.findByRole('alert');
+    expect(screen.getByText('Page A')).toBeTruthy();
+  });
+
+  it('a bookmark opens in a new tab when no tab is open', async () => {
+    const fake = setup({
+      'browser:restore': { ok: true, workspaceId: WS, activeId: null, tabs: [] },
+      'browser:list': { ok: true, workspaceId: WS, activeId: null, tabs: [] },
+      'browser:bookmarks': { ok: true, bookmarks: [{ id: 'b1', url: 'https://example.com/b', title: 'Saved page' }] },
+      'browser:new-tab': { ok: true, tab: tab() },
+    });
+    await userEvent.click(await screen.findByRole('button', { name: 'Bookmarks' }));
+    await userEvent.click(await screen.findByText('Saved page'));
+    await waitFor(() => expect(fake.invoke).toHaveBeenCalledWith('browser:new-tab', { workspaceId: WS, url: 'https://example.com/b', activate: true }));
+  });
+
   it('asks a site\'s permission in a banner, with the page moved aside, and sends the answer', async () => {
     const fake = setup({ 'browser:permission-answer': { ok: true, id: 'q_000000000001', allow: true }, 'browser:permission-pending': { ok: true, asks: [] } });
     await screen.findByRole('tab', { selected: true });

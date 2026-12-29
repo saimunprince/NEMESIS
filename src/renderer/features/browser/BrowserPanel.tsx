@@ -179,7 +179,11 @@ export function BrowserPanel({ workspaceId = null, visible = true, initialUrl = 
   };
   const openUrl = async (url: string) => {
     setMenu(null);
-    if (active) await api.invoke('browser:navigate', { tabId: active.id, input: url });
+    // With no tab open a bookmark or history entry opens in a new one (as the address bar does).
+    const r = active
+      ? await api.invoke('browser:navigate', { tabId: active.id, input: url })
+      : await api.invoke('browser:new-tab', { ...(ws ? { workspaceId: ws } : {}), url, activate: true });
+    if (!r.ok) setNotice(message(r.code, r.message));
   };
   const tabCmd = (channel: 'browser:back' | 'browser:forward' | 'browser:reload' | 'browser:stop' | 'browser:release') => {
     if (active) void api.invoke(channel, { tabId: active.id });
@@ -274,14 +278,14 @@ export function BrowserPanel({ workspaceId = null, visible = true, initialUrl = 
             ? <ul>{bookmarks.map((b) => (
               <li key={b.id}>
                 <button type="button" onClick={() => void openUrl(b.url)} title={b.url}>{b.title || b.url}</button>
-                <button type="button" aria-label={tr('br.remove', { title: b.title || b.url })} onClick={() => void api.invoke('browser:bookmark-remove', { id: b.id }).then(() => setBookmarks((l) => l.filter((x) => x.id !== b.id)))}>×</button>
+                <button type="button" aria-label={tr('br.remove', { title: b.title || b.url })} onClick={() => void api.invoke('browser:bookmark-remove', { id: b.id }).then((r) => { if (r.ok) setBookmarks((l) => l.filter((x) => x.id !== b.id)); else setNotice(message(r.code, r.message)); })}>×</button>
               </li>
             ))}</ul>
             : <p>{tr('br.noBookmarks')}</p>)}
           {menu === 'history' && (
             <>
-              <button type="button" onClick={() => void api.invoke('browser:history-clear', undefined).then(() => setHistory([]))}>{tr('br.clearHistory')}</button>
-              <button type="button" onClick={() => void api.invoke('browser:clear-data', { history: false }).then(() => setNotice(tr('br.dataCleared')))}>{tr('br.clearData')}</button>
+              <button type="button" onClick={() => void api.invoke('browser:history-clear', undefined).then((r) => { if (r.ok) setHistory([]); else setNotice(message(r.code, r.message)); })}>{tr('br.clearHistory')}</button>
+              <button type="button" onClick={() => void api.invoke('browser:clear-data', { history: false }).then((r) => setNotice(r.ok ? tr('br.dataCleared') : message(r.code, r.message)))}>{tr('br.clearData')}</button>
               {history.length
                 ? <ul>{history.map((h) => <li key={h.id}><button type="button" onClick={() => void openUrl(h.url)} title={h.url}>{h.title || h.url}</button></li>)}</ul>
                 : <p>{tr('br.noHistory')}</p>}
