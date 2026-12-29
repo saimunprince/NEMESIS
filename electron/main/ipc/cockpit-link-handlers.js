@@ -29,4 +29,15 @@ function registerCockpitLink({ link, clipboard, ipcMain = electronIpcMain, timer
   });
 }
 
-module.exports = { registerCockpitLink, CLEAR_MS };
+/**
+ * Settings → Interface → Interface style (services/cockpit-ui).
+ *   cockpit-ui:get                 { ok, on, available, showing, error }
+ *   cockpit-ui:set { on }          the cockpit, or the present interface; refused behind Face Lock and while signed out
+ */
+function registerCockpitUi({ ui, ipcMain = electronIpcMain }) {
+  const bad = () => ({ ok: false, code: 'bad_request' });
+  ipcMain.handle('cockpit-ui:get', () => ui.status());
+  ipcMain.handle('cockpit-ui:set', guard((_e, raw) => ui.set(boolArg(objectArg(raw, { optional: false, depth: 1 }).on, { field: 'on', optional: false })), bad));
+}
+
+module.exports = { registerCockpitLink, registerCockpitUi, CLEAR_MS };

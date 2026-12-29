@@ -940,7 +940,7 @@ function startWakeWord() {
       const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
       if (!line) continue;
       let msg; try { msg = JSON.parse(line); } catch { console.log('[WakeWord]', line); continue; }
-      if (msg.type === 'WAKE_WORD') { console.log('[WakeWord] detected'); try { mainWindow?.webContents.send('wake-word-detected', msg); } catch { /* ignore */ } revealMain(); }
+      if (msg.type === 'WAKE_WORD') { console.log('[WakeWord] detected'); try { mainWindow?.webContents.send('wake-word-detected', msg); } catch { /* ignore */ } if (!services.cockpitUi?.status().showing) revealMain(); }
       else {
         console.log('[WakeWord]', msg.type, msg.msg || '');
         if (/error/i.test(String(msg.type))) wake.lastError = String(msg.msg || msg.type).slice(0, 300);
@@ -1935,6 +1935,7 @@ function buildServices() {
       decline: (id) => { try { approvalGesture.forget(id); } catch { /* nothing shown */ } return services.voiceBeta.answerApproval({ id, approved: false }); },
       stopAll: () => services.emergencyStop.stopAll('floating'),
       revealMain,
+      leaveCockpit: () => { void services.cockpitUi?.leave(); },
       openLink: (url) => { const ok = /^https:\/\//i.test(String(url || '')); if (ok) void shell.openExternal(url); return { ok }; },
       getLanguage: readLanguage,
       record: (kind, fields) => securityLog?.record(kind, fields),
@@ -1944,6 +1945,15 @@ function buildServices() {
     services.voiceBeta.onApproval = (kind, ask) => services.cockpitLink.approval(kind, ask);
     require('./main/ipc/cockpit-link-handlers').registerCockpitLink({ link: services.cockpitLink, clipboard: require('./services/clipboard-compat').createClipboard(require('electron')) });
     if (!safeMode) void services.cockpitLink.begin();
+    // The cockpit as Jarvis's second interface (services/cockpit-ui.js). Off by default; the present one stays as it is.
+    const { screen, desktopCapturer, systemPreferences, globalShortcut } = require('electron');
+    services.cockpitUi = require('./services/cockpit-ui').createCockpitUi({
+      userDataDir, electron: { BrowserWindow, globalShortcut, screen, shell, desktopCapturer, systemPreferences }, link: services.cockpitLink,
+      mayShow: () => !safeMode && services.windowMayAct(), showMain: revealMain,
+      awayMain: () => { try { if (mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible()) mainWindow.minimize(); } catch { /* closing */ } }, log: console,
+    });
+    require('./main/ipc/cockpit-link-handlers').registerCockpitUi({ ui: services.cockpitUi });
+    if (!safeMode && (!SMOKE || process.env.AXE_SMOKE_COCKPIT === '1')) services.cockpitUi.begin();
   } catch (err) { console.warn('[Cockpit] could not start:', err?.message || err); }
   try { services.voiceBeta.setListenMode(() => services.ptt.mode()); } catch { /* optional */ }
 
@@ -2500,6 +2510,7 @@ async function shutdownServices() {
     ['osReminders', async () => { services.osReminders?.stop(); await services.osReminders?.sync(); }],
     ['hardwareMonitor', () => services.hardwareMonitor?.stop()],
     ['notifyCenter', () => services.notifyCenter?.stop()],
+    ['cockpitUi', () => services.cockpitUi?.stop()],
     ['cockpitLink', () => services.cockpitLink?.stop()],
     ['phone', () => services.phone?.stop()],
     ['phoneTasks', () => services.phoneTasks?.stop()],

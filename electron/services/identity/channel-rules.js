@@ -41,7 +41,7 @@ const CHANNELS = Object.freeze(new Set([
   // Settings: what the assistant may read or do on this PC
   'clipboard-actions:set', 'cli-commands:set-enabled', 'notif-reader:set', 'docindex:set', 'devices:set-permissions',
   'home:set-allow', 'home:set-connection', 'awareness:configure',
-  'cockpit-link:set', 'cockpit-link:copy', 'cockpit-link:renew',
+  'cockpit-link:set', 'cockpit-link:copy', 'cockpit-link:renew', 'cockpit-ui:set',
 ]));
 
 /** The People kind a channel asks for, or '' when it asks none here. */

@@ -776,6 +776,17 @@ export interface CockpitLinkStatus {
   error: string;
 }
 
+/** Settings → Interface → Interface style (main: services/cockpit-ui). */
+export interface CockpitUiStatus {
+  ok: true;
+  /** The cockpit is the chosen interface. */
+  on: boolean;
+  /** This build has the cockpit in it. */
+  available: boolean;
+  showing: boolean;
+  error: string;
+}
+
 export interface RecentNotification {
   title?: string;
   body?: string;
@@ -1860,6 +1871,8 @@ export interface InvokeMap extends GeoInvokeMap {
   'cockpit-link:get': [undefined, CockpitLinkStatus | Failure];
   'cockpit-link:set': [{ on: boolean }, CockpitLinkStatus | Failure];
   'cockpit-link:renew': [undefined, CockpitLinkStatus | Failure];
+  'cockpit-ui:get': [undefined, CockpitUiStatus | Failure];
+  'cockpit-ui:set': [{ on: boolean }, CockpitUiStatus | Failure];
   'cockpit-link:copy': [undefined, { ok: true; clearsInMs: number } | Failure];
   'ask-cursor:get': [undefined, import('../features/area-select/protocol').AskFeatureStatus | Failure];
   'ask-cursor:set': [{ on: boolean }, import('../features/area-select/protocol').AskFeatureStatus | Failure];

@@ -19,7 +19,7 @@ import { PointerPreviewGroup } from './PointerPreviewGroup';
 import { ElementTableGroup } from './ElementTableGroup';
 import { TextLaneGroup } from './TextLaneGroup';
 import { LiveGroup } from './LiveGroup';
-import { CockpitGroup } from './CockpitGroup';
+import { CockpitGroup, InterfaceStyleGroup } from './CockpitGroup';
 import { cmt } from './cliMotionStrings';
 
 interface Props {
@@ -55,6 +55,7 @@ export function InterfaceSection({ ipc, onRerunSetup }: Props) {
       <Group title={t('iface.language')} hint={t('iface.languageHint')}>
         <LanguageControl ipc={ipc} />
       </Group>
+      <InterfaceStyleGroup ipc={ipc} />
       <Group title={t('iface.name')} hint={t('iface.nameHint', { factory: 'Jarvis' })} fold>
         <AssistantNameControl ipc={ipc} />
       </Group>

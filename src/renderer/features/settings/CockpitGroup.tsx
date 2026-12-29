@@ -1,10 +1,44 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { IpcClient } from '../../services/ipc';
-import type { CockpitLinkStatus } from '../../types/ipc';
+import type { CockpitLinkStatus, CockpitUiStatus } from '../../types/ipc';
 import { Group, Toggle } from './ui';
 import { cockpit } from './cockpitStrings';
 
 const REFRESH_MS = 2000;
+
+/** Settings → Interface → Interface style (electron/services/cockpit-ui): the cockpit in place of this window. Off by default. */
+export function InterfaceStyleGroup({ ipc }: { ipc: IpcClient }) {
+  const [state, setState] = useState<CockpitUiStatus | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState('');
+
+  useEffect(() => {
+    let alive = true;
+    const read = () => void ipc.invoke('cockpit-ui:get').then((r) => { if (alive && (r as CockpitUiStatus | null)?.ok === true) setState(r as CockpitUiStatus); }, () => undefined);
+    read();
+    const timer = setInterval(read, REFRESH_MS);
+    return () => {
+      alive = false;
+      clearInterval(timer);
+    };
+  }, [ipc]);
+
+  if (!state) return null;
+  const choose = async (on: boolean) => {
+    setBusy(true);
+    setNote('');
+    const r = await ipc.invoke('cockpit-ui:set', { on }).catch(() => null);
+    if ((r as CockpitUiStatus | null)?.ok === true) setState(r as CockpitUiStatus);
+    else setNote(cockpit((r as { code?: string } | null)?.code === 'locked' ? 'locked' : 'failed'));
+    setBusy(false);
+  };
+  const said = note || (!state.available ? cockpit('notBuilt') : !state.on && state.error ? cockpit('stopped') : '');
+  return (
+    <Group title={cockpit('style')} hint={said || undefined}>
+      <Toggle label={cockpit('use')} checked={state.on} disabled={busy || !state.available} hint={cockpit('useHint')} onChange={(on) => void choose(on)} />
+    </Group>
+  );
+}
 
 /**
  * Settings → Interface → Cockpit link (electron/services/cockpit-link). Off by default. The address with its

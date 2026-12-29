@@ -26,9 +26,13 @@ const handled = new Set();
   }
 })(path.join(ROOT, 'electron'));
 
+// The cockpit window (services/cockpit-ui.js) has channels of its own on that one window; its bridge is cockpit-preload.js.
+const cockpit = new Set([...fs.readFileSync(path.join(ROOT, 'electron', 'cockpit-preload.js'), 'utf8').matchAll(/ipcRenderer\.invoke\('(cockpit:[a-z-]+)'/g)].map((m) => m[1]));
+for (const c of cockpit) { if (handled.has(c)) handled.delete(c); else { console.log(`OWED (cockpit-preload.js, no handler): ${c}`); process.exitCode = 1; } }
+
 const owed = [...allowed].filter((c) => !handled.has(c)).sort();
 const extra = [...handled].filter((c) => !allowed.has(c)).sort();
 console.log(`allowlist ${allowed.size} · handled ${handled.size} · owed ${owed.length} · unreachable ${extra.length}`);
 if (owed.length) console.log('\nOWED (allowlisted, no handler):\n  ' + owed.join('\n  '));
 if (extra.length) console.log('\nUNREACHABLE (handler, not allowlisted):\n  ' + extra.join('\n  '));
-process.exit(owed.length ? 1 : 0);
+process.exit(owed.length ? 1 : process.exitCode || 0);

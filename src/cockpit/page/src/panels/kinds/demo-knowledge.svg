@@ -1,0 +1,89 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 784 632" width="784" height="632">
+  <!-- The Knowledge demo's picture: a spinning wheel (charkha) at dusk. Drawn for ITACHI; no photograph or third-party art. -->
+  <defs>
+    <radialGradient id="sky" cx="62%" cy="74%" r="88%">
+      <stop offset="0" stop-color="#f3b267"/>
+      <stop offset=".18" stop-color="#d9824a"/>
+      <stop offset=".40" stop-color="#7a4a5c"/>
+      <stop offset=".66" stop-color="#2b2f5a"/>
+      <stop offset="1" stop-color="#0b1430"/>
+    </radialGradient>
+    <radialGradient id="sun" cx="50%" cy="50%" r="50%">
+      <stop offset="0" stop-color="#fff2d2" stop-opacity="1"/>
+      <stop offset=".35" stop-color="#ffd59a" stop-opacity=".85"/>
+      <stop offset="1" stop-color="#ffb46a" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="ground" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2a1d2e"/>
+      <stop offset="1" stop-color="#0d0c18"/>
+    </linearGradient>
+    <linearGradient id="wood" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#3a2418"/>
+      <stop offset="1" stop-color="#120a08"/>
+    </linearGradient>
+    <linearGradient id="rim" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#ffcf8f"/>
+      <stop offset=".5" stop-color="#5a3420"/>
+      <stop offset="1" stop-color="#1c100a"/>
+    </linearGradient>
+    <filter id="soft" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="6"/></filter>
+    <pattern id="grain" width="6" height="6" patternUnits="userSpaceOnUse">
+      <circle cx="1" cy="1" r=".6" fill="#fff" opacity=".05"/><circle cx="4" cy="3.5" r=".5" fill="#000" opacity=".08"/>
+    </pattern>
+  </defs>
+
+  <rect width="784" height="632" fill="url(#sky)"/>
+  <circle cx="512" cy="430" r="150" fill="url(#sun)"/>
+  <circle cx="512" cy="430" r="46" fill="#fff4dc" opacity=".92"/>
+
+  <!-- far hills and a low mist line -->
+  <path d="M0 438 C 90 404 170 420 250 398 S 420 372 520 404 S 690 392 784 412 V 632 H 0 Z" fill="#4b2f45" opacity=".75"/>
+  <path d="M0 470 C 120 448 230 466 340 452 S 560 436 660 456 S 760 452 784 458 V 632 H 0 Z" fill="#33223a"/>
+  <rect y="452" width="784" height="18" fill="#f2b072" opacity=".12" filter="url(#soft)"/>
+  <path d="M0 500 C 160 486 330 498 500 490 S 700 488 784 494 V 632 H 0 Z" fill="url(#ground)"/>
+
+  <!-- the wheel -->
+  <g transform="translate(276 352)">
+    <circle r="168" fill="none" stroke="#120a08" stroke-width="20" opacity=".55" filter="url(#soft)"/>
+    <circle r="166" fill="none" stroke="url(#rim)" stroke-width="7"/>
+    <circle r="150" fill="none" stroke="#1a0f0a" stroke-width="5"/>
+    <circle r="150" fill="none" stroke="#ffd7a0" stroke-width="1.2" stroke-dasharray="2 9" opacity=".55"/>
+    <g stroke="#160d09" stroke-width="5" stroke-linecap="round">
+      <line x1="0" y1="-150" x2="0" y2="150"/><line x1="-150" y1="0" x2="150" y2="0"/>
+      <line x1="-106" y1="-106" x2="106" y2="106"/><line x1="-106" y1="106" x2="106" y2="-106"/>
+      <line x1="-57" y1="-139" x2="57" y2="139"/><line x1="-139" y1="-57" x2="139" y2="57"/>
+      <line x1="-57" y1="139" x2="57" y2="-139"/><line x1="-139" y1="57" x2="139" y2="-57"/>
+    </g>
+    <g stroke="#ffc98a" stroke-width="1.1" opacity=".35" stroke-linecap="round">
+      <line x1="2" y1="-148" x2="2" y2="-30"/><line x1="30" y1="-2" x2="148" y2="-2"/><line x1="24" y1="-26" x2="104" y2="-108"/>
+    </g>
+    <circle r="26" fill="url(#wood)" stroke="#ffcf8f" stroke-opacity=".5" stroke-width="2"/>
+    <circle r="7" fill="#ffdcab"/>
+    <!-- the crank -->
+    <path d="M0 0 L -38 46" stroke="#1a0f0a" stroke-width="8" stroke-linecap="round"/>
+    <circle cx="-38" cy="46" r="8" fill="#2b1a12" stroke="#ffcf8f" stroke-opacity=".4"/>
+  </g>
+
+  <!-- stand, base and spindle -->
+  <path d="M206 352 L 168 560 M346 352 L 384 560" stroke="#140c08" stroke-width="12" stroke-linecap="round"/>
+  <rect x="120" y="552" width="560" height="22" rx="6" fill="url(#wood)"/>
+  <rect x="120" y="552" width="560" height="3" rx="1.5" fill="#ffcf8f" opacity=".35"/>
+  <path d="M600 552 V 446" stroke="#140c08" stroke-width="10" stroke-linecap="round"/>
+  <path d="M640 552 V 446" stroke="#140c08" stroke-width="10" stroke-linecap="round"/>
+  <rect x="572" y="432" width="98" height="16" rx="4" fill="#24160f"/>
+  <path d="M560 440 H 696" stroke="#e9c79a" stroke-width="3" stroke-linecap="round"/>
+  <ellipse cx="664" cy="440" rx="10" ry="15" fill="#f4e6cf"/>
+  <ellipse cx="664" cy="440" rx="10" ry="15" fill="none" stroke="#c9a77e" stroke-width="1.5" stroke-dasharray="1.5 2.5"/>
+
+  <!-- the drive cord and the thread -->
+  <path d="M276 186 C 430 220 520 400 568 436" fill="none" stroke="#f6dcb6" stroke-width="1.6" opacity=".85"/>
+  <path d="M276 518 C 430 500 520 456 568 444" fill="none" stroke="#f6dcb6" stroke-width="1.6" opacity=".85"/>
+  <path d="M674 440 C 710 432 738 410 760 380" fill="none" stroke="#fff1db" stroke-width="1.2" opacity=".8"/>
+
+  <!-- a few early stars -->
+  <g fill="#fff" opacity=".7">
+    <circle cx="96" cy="70" r="1.6"/><circle cx="180" cy="38" r="1.1"/><circle cx="660" cy="64" r="1.4"/><circle cx="720" cy="120" r="1"/><circle cx="420" cy="52" r="1"/><circle cx="560" cy="30" r="1.2"/>
+  </g>
+  <rect width="784" height="632" fill="url(#grain)"/>
+  <rect width="784" height="632" fill="none" stroke="#000" stroke-opacity=".25" stroke-width="10"/>
+</svg>

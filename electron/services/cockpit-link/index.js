@@ -53,11 +53,12 @@ const hostAllowed = (host) => /^(127\.0\.0\.1|localhost)(:\d{1,5})?$/.test(Strin
  *   mayAct() (not locked, signed in), decline(id), stopAll(), revealMain(), openLink(url), getLanguage(),
  *   record(kind, fields) (security log), log; ports, now for tests
  */
-function createCockpitLink({ userDataDir, calls, relay = () => null, presence = () => null, mayAct = () => false, decline = async () => {}, stopAll = async () => {}, revealMain = () => {}, openLink = () => null, getLanguage = () => 'en', record = () => {}, log = console, ports = PORTS, now = () => Date.now() }) {
+function createCockpitLink({ userDataDir, calls, relay = () => null, presence = () => null, mayAct = () => false, decline = async () => {}, stopAll = async () => {}, revealMain = () => {}, leaveCockpit = () => {}, openLink = () => null, getLanguage = () => 'en', record = () => {}, log = console, ports = PORTS, now = () => Date.now() }) {
   const file = path.join(userDataDir, FILE_NAME);
   let settings = { on: false, code: '' };
   let server = null; let wss = null; let port = 0; let starting = null; let timer = null; let lastError = '';
   let wrong = 0; let restUntil = 0;
+  let held = '';                             // the code of Jarvis's own cockpit window (services/cockpit-ui.js), made anew each time it opens
   const clients = new Set();                 // those that brought the code
   const asks = new Map();                    // open approval questions, id -> ask
   let snap = {}; let lastReply = ''; let lastHeard = ''; let allowed = false; let chat = null; let mood = '';
@@ -109,7 +110,7 @@ function createCockpitLink({ userDataDir, calls, relay = () => null, presence = 
       tellMood();
       if (news && may()) tell('caption', { who: 'owner', text: String(heard.text || '').slice(0, 300) });
       // A spoken or typed answer that is not already on its way into a chat window.
-      if (fresh && !chat && may()) tell('caption', { who: 'itachi', text: String(reply.text || '').slice(0, 1200) });
+      if (fresh && !chat && may()) tell('caption', { who: 'assistant', text: String(reply.text || '').slice(0, 1200) });
     },
     frame(levels) { if (clients.size && may()) tell('level', { v: mood === 'speaking' ? levels.ai : levels.mic }); },
   };
@@ -193,8 +194,17 @@ function createCockpitLink({ userDataDir, calls, relay = () => null, presence = 
   const locked = () => new Error(say('locked'));
   const idOf = (v) => (typeof v === 'string' ? v.slice(0, 80) : '');
   const methods = {
-    settings: () => ({}),
-    warm: () => ({}), panels: () => ({}), sharingan: () => ({}), guide: () => ({}),
+    async settings() { return may() ? { 'voice.wake': (await calls.call('get-wake-word-enabled')) === true } : {}; },
+    /** One setting, and only from Jarvis's own cockpit window: whether it listens for its name. */
+    async 'settings.set'(c, p) {
+      if (!c.own || p.key !== 'voice.wake') throw new Error('not available');
+      if (!may()) throw locked();
+      const on = String(p.value) === 'true';
+      await calls.call('set-wake-word-enabled', on);
+      if (((await calls.call('get-wake-word-enabled')) === true) !== on) throw new Error(say('failed'));
+      return {};
+    },
+    warm: () => ({}), panels: () => ({}), deepLook: () => ({}), guide: () => ({}),
     async status() {
       if (!may()) return { connectors: [] };
       const [v, m] = await Promise.all([calls.call('voice-beta:status'), calls.call('mail-calendar:status')]);
@@ -204,7 +214,7 @@ function createCockpitLink({ userDataDir, calls, relay = () => null, presence = 
       if (!may()) throw locked();
       const text = String(p.text || '').trim().slice(0, MAX_QUESTION);
       if (!text) throw new Error('empty');
-      question(text, { done: (answer, error) => { if (error !== 'stopped') tell('caption', { who: 'itachi', text: !may() ? say('locked') : answer ? answer.slice(0, 1200) : failure(error) }); } });
+      question(text, { done: (answer, error) => { if (error !== 'stopped') tell('caption', { who: 'assistant', text: !may() ? say('locked') : answer ? answer.slice(0, 1200) : failure(error) }); } });
       return {};
     },
     'chat.send'(c, p) {
@@ -237,6 +247,8 @@ function createCockpitLink({ userDataDir, calls, relay = () => null, presence = 
       if (asks.has(id)) { await decline(id); record('approval', { what: 'declined_from_cockpit' }); }
       return {};
     },
+    /** Only Jarvis's own cockpit window stands in place of the present interface, so only it can hand back to it. */
+    'ui.classic'(c) { if (!c.own) throw new Error('not available'); leaveCockpit(); return {}; },
     'window.want'(c, p) {
       const id = idOf(p.window);
       if (!windows.has(id)) throw new Error('no such window');
@@ -284,14 +296,15 @@ function createCockpitLink({ userDataDir, calls, relay = () => null, presence = 
       const params = m.params && typeof m.params === 'object' ? m.params : {};
       const reply = (body) => send(c, { id: m.id, ...body });
       if (!c.ok) {
-        if (m.method !== 'hello' || now() < restUntil || !settings.code || !sameCode(params.token ?? '', settings.code)) {
+        const own = Boolean(held) && sameCode(params.token ?? '', held);
+        if (m.method !== 'hello' || now() < restUntil || !(own || (settings.on && settings.code && sameCode(params.token ?? '', settings.code)))) {
           if (now() >= restUntil && ++wrong >= MAX_WRONG) { wrong = 0; restUntil = now() + REST_MS; record('risky_action', { what: 'cockpit_wrong_code', times: MAX_WRONG }); }
           reply({ error: 'wrong token' });
           return ws.close(4001, 'wrong token');
         }
         if (clients.size >= MAX_CLIENTS) { reply({ error: 'too many' }); return ws.close(4002, 'too many'); }
-        c.ok = true; wrong = 0; clearTimeout(late);
-        reply({ result: { name: named('Jarvis') } });
+        c.ok = true; c.own = own; wrong = 0; clearTimeout(late);
+        reply({ result: { name: named('Jarvis'), ...(own ? { classic: true } : {}) } });
         return welcome(c);
       }
       const run = Object.prototype.hasOwnProperty.call(methods, m.method) ? methods[m.method] : null;
@@ -323,7 +336,7 @@ function createCockpitLink({ userDataDir, calls, relay = () => null, presence = 
         return resolve(false);
       });
       web.on('listening', () => {
-        if (!settings.on) { web.close(); return resolve(false); }
+        if (!settings.on && !held) { web.close(); return resolve(false); }
         server = web; wss = sockets; port = web.address().port; lastError = '';
         log.log(`[Cockpit] link on 127.0.0.1:${port}`);
         return resolve(true);
@@ -345,7 +358,9 @@ function createCockpitLink({ userDataDir, calls, relay = () => null, presence = 
     if (!may()) return { ok: false, code: 'locked' };
     if (!write({ on, code: settings.code || crypto.randomBytes(32).toString('hex') })) return { ok: false, code: 'save_failed' };
     record('risky_action', { what: on ? 'cockpit_link_on' : 'cockpit_link_off' });
-    if (on) await start(); else stop();
+    if (on) await start();
+    else if (held) { for (const c of clients) if (!c.own) c.ws.terminate(); }   // Jarvis's own window goes on
+    else stop();
     return status();
   }
   /** The address with the code, for the clipboard only; the page never gets it. */
@@ -359,8 +374,17 @@ function createCockpitLink({ userDataDir, calls, relay = () => null, presence = 
     return status();
   }
 
+  /** For Jarvis's own cockpit window: the link runs while it is open, also when the setting for others is off. */
+  async function hold() {
+    held = crypto.randomBytes(32).toString('hex');
+    if (await start()) return { url: `ws://127.0.0.1:${port}`, token: held };
+    held = '';
+    return null;
+  }
+  function release() { held = ''; for (const c of clients) if (c.own) c.ws.terminate(); if (!settings.on) stop(); }
+
   read();
-  return { begin: () => (settings.on ? start() : Promise.resolve(false)), stop, status, set, renew, address, tap, approval, notice, mayAct: may };
+  return { hold, release, begin: () => (settings.on ? start() : Promise.resolve(false)), stop, status, set, renew, address, tap, approval, notice, mayAct: may };
 }
 
 module.exports = { createCockpitLink, originAllowed, hostAllowed, moodOf, PORTS, FILE_NAME };

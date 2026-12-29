@@ -544,3 +544,5 @@ Handled in `main/ipc/cockpit-link-handlers.js`; the service is `services/cockpit
 | `cockpit-link:set` | invoke | `{ on: boolean }` | boolean only; refused while locked or signed out | settings (`<userData>/cockpit-link.json`) |
 | `cockpit-link:copy` | invoke | none | refused while locked or off | writes the address and code to the clipboard for one minute |
 | `cockpit-link:renew` | invoke | none | refused while locked | makes a new code; every connected cockpit is dropped |
+| `cockpit-ui:get` | invoke | none | none needed | whether the cockpit is the chosen interface, is built in, and is on the screen |
+| `cockpit-ui:set` | invoke | `{ on: boolean }` | boolean only; refused while locked or signed out | the choice (`<userData>/cockpit-ui.json`); opens or closes the cockpit window |

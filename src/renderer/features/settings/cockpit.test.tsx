@@ -4,7 +4,7 @@ import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createIpcClient } from '../../services/ipc';
 import { fakeBridge } from '../../test/fakes';
-import { CockpitGroup } from './CockpitGroup';
+import { CockpitGroup, InterfaceStyleGroup } from './CockpitGroup';
 import { COCKPIT_BN, COCKPIT_EN } from './cockpitStrings';
 
 afterEach(cleanup);
@@ -36,6 +36,22 @@ describe('Cockpit link', () => {
     await userEvent.click(toggle);
     await waitFor(() => expect(document.body.textContent).toMatch(/locked/i));
     expect(toggle.checked).toBe(false);
+  });
+
+  it('offers the cockpit as the interface, off at first, and not when it is not built in', async () => {
+    let now = { ok: true, on: false, available: true, showing: false, error: '' };
+    const { bridge, invoke } = fakeBridge({ 'cockpit-ui:get': () => now, 'cockpit-ui:set': (a: unknown) => (now = { ...now, on: (a as { on: boolean }).on }) });
+    const first = render(<InterfaceStyleGroup ipc={createIpcClient(bridge)} />);
+    const toggle = (await screen.findByRole('checkbox')) as HTMLInputElement;
+    expect(toggle.checked).toBe(false);
+    await userEvent.click(toggle);
+    expect(invoke).toHaveBeenCalledWith('cockpit-ui:set', { on: true });
+    await waitFor(() => expect(toggle.checked).toBe(true));
+    first.unmount();
+    now = { ...now, on: false, available: false };
+    render(<InterfaceStyleGroup ipc={createIpcClient(bridge)} />);
+    expect(((await screen.findByRole('checkbox')) as HTMLInputElement).disabled).toBe(true);
+    expect(document.body.textContent).toContain(COCKPIT_EN.notBuilt);
   });
 
   it('has every line in Bangla', () => {

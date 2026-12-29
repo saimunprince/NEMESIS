@@ -3,6 +3,11 @@ import { withName } from '../../i18n/name';
 
 /** Settings → Interface → Cockpit link, in English and Bangla (kept beside the group, like liveStrings.ts). */
 export const COCKPIT_EN = {
+  style: 'Interface style',
+  use: 'Use the cockpit',
+  useHint: 'A second interface that floats over your screen: the orb, live windows, chat and voice. This one stays as it is and keeps running; “Classic interface” in the cockpit brings you back here.',
+  notBuilt: 'The cockpit is not part of this build.',
+  stopped: 'The cockpit stopped, so this interface came back.',
   title: 'Cockpit link',
   label: 'Let the cockpit on this PC connect to Jarvis',
   hint: 'Off by default. The cockpit is a separate interface that can chat, start and stop talking, and show your tasks, calendar and mail. It works on this PC only and needs the link you copy here. It can say No to an approval, never Yes: that stays in this window.',
@@ -18,6 +23,11 @@ export const COCKPIT_EN = {
 };
 type Key = keyof typeof COCKPIT_EN;
 export const COCKPIT_BN: Record<Key, string> = {
+  style: 'ইন্টারফেসের ধরন',
+  use: 'ককপিট ব্যবহার করুন',
+  useHint: 'দ্বিতীয় একটা ইন্টারফেস, স্ক্রিনের ওপর ভাসে: অর্ব, লাইভ উইন্ডো, চ্যাট আর ভয়েস। এই ইন্টারফেস যেমন আছে তেমনই থাকে আর চলতে থাকে; ককপিটের “ক্লাসিক ইন্টারফেস” চাপলে এখানে ফিরে আসবেন।',
+  notBuilt: 'এই বিল্ডে ককপিট নেই।',
+  stopped: 'ককপিট থেমে গেছে, তাই এই ইন্টারফেস ফিরে এসেছে।',
   title: 'ককপিট লিংক',
   label: 'এই পিসির ককপিটকে Jarvis-এর সঙ্গে যুক্ত হতে দিন',
   hint: 'শুরুতে বন্ধ থাকে। ককপিট আলাদা একটা ইন্টারফেস: চ্যাট করা, কথা শুরু ও বন্ধ করা, আর আপনার কাজ, ক্যালেন্ডার ও মেইল দেখানো যায়। এটা শুধু এই পিসিতে চলে, আর এখান থেকে কপি করা লিংক লাগে। কোনো অনুমতিতে "না" বলতে পারে, "হ্যাঁ" কখনো নয়: সেটা এই উইন্ডোতেই থাকে।',

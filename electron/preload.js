@@ -24,6 +24,8 @@ const CALLABLE = new Set([
   'cockpit-link:get',
   'cockpit-link:renew',
   'cockpit-link:set',
+  'cockpit-ui:get',
+  'cockpit-ui:set',
   'language:set',
   'presence:overlay-ready',
   'world-feed:get',

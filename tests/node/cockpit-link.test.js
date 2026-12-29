@@ -204,3 +204,14 @@ test('what the owner says aloud reaches the cockpit once, and not behind the loc
   assert.deepEqual(owner(), ['show my mail']);
   c.ws.close(); r.end();
 });
+
+test('Jarvis\'s own cockpit window: its own code, only while it is open, and only it can hand back', async () => {
+  let left = 0; let ears = false; const r = await rig({ opts: { leaveCockpit: () => { left += 1; } }, answers: { 'get-wake-word-enabled': () => ears, 'set-wake-word-enabled': (v) => { ears = v; } } });
+  const at = await r.link.hold(); assert.match(at.token, /^[0-9a-f]{64}$/); assert.equal(r.link.status().on, false, 'the setting for other programs stays off');
+  const talk = async (token) => { const ws = new WebSocket(at.url); const waits = []; let closed = 0; ws.on('message', (d) => { const m = JSON.parse(d); if (m.id) waits.shift()?.(m); }); ws.on('close', () => { closed = 1; }); await new Promise((ok) => ws.once('open', ok)); const ask = (method, params) => new Promise((ok) => { waits.push(ok); ws.send(JSON.stringify({ id: 1, method, params })); }); return { ws, ask, hello: await ask('hello', { token }), closed: () => closed }; };
+  assert.equal((await talk('0'.repeat(64))).hello.error, 'wrong token');
+  const own = await talk(at.token); assert.equal(own.hello.result.classic, true); assert.deepEqual((await own.ask('ui.classic')).result, {}); assert.equal(left, 1);
+  assert.deepEqual((await own.ask('settings.set', { key: 'voice.wake', value: 'true' })).result, {}); assert.equal(ears, true); assert.equal((await own.ask('settings')).result['voice.wake'], true); assert.equal((await own.ask('settings.set', { key: 'safety', value: 'off' })).error, 'not available');
+  r.link.release(); await until(own.closed); assert.equal(r.link.status().running, false);
+  await r.link.set(true); const other = await r.cockpit(); assert.equal(other.hello.result.classic, undefined); assert.equal((await other.ask('ui.classic')).error, 'not available'); assert.equal((await other.ask('settings.set', { key: 'voice.wake', value: 'false' })).error, 'not available'); assert.equal(ears, true); assert.equal(left, 1); r.end();
+});
