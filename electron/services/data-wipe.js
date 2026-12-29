@@ -25,6 +25,11 @@
  *   - the pre-rename profile <appData>/axe and a renamed leftover of it (axe.migrated-*), which a
  *     failed move can leave behind (main/bootstrap/legacy-profile.js);
  *   - extra files the platform layer names (the Linux screen-hands portal token);
+ *   - the reminder timers registered with the OS (Linux systemd user units, macOS launch agents),
+ *     through the remover main passes (platform/wipe-extras.js): the running app removes them
+ *     before it restarts, and this start removes whatever that left;
+ *   - a temp copy of the old memory database (<tmp>/jarvis-memory-move-*), which a kill in the
+ *     middle of the memory move leaves behind;
  *   - a JARVIS_DATA_DIR folder (portable installs): only the entries Jarvis writes there (DATA_ENTRIES);
  *     the folder itself goes only when nothing else is left in it. A root, the home, Documents or
  *     appData is never accepted as that folder (safeDataOverride);
@@ -52,6 +57,8 @@ const CONFIRM_TOKEN = 'erase-all-my-data';
 const DATA_ENTRIES = ['SOUL.md', 'MEMORY.md', 'skills', 'research', 'usage', 'tasks', 'agents', 'cache', 'effort', 'screen-timing'];
 const LEGACY_PROFILE = 'axe';
 const LEGACY_LEFTOVER = /^axe\.migrated-[\w-]{1,40}$/;
+/** file-memory/migrate.js reads the old database through a copy in a temp folder of this name. */
+const MEMORY_MOVE_SCRATCH = /^jarvis-memory-move-[\w-]{1,60}$/;
 
 const same = (a, b) => path.resolve(a).toLowerCase() === path.resolve(b).toLowerCase();
 
@@ -76,10 +83,15 @@ function safeDataOverride(value, { userDataDir, appDataDir, documentsDir, homeDi
   return dir;
 }
 
-/** @param {{ userDataDir: string, appDataDir: string, documentsDir: string, homeDir: string, extraFiles?: string[], dataDirOverride?: string }} dirs */
+/** @param {{ userDataDir: string, appDataDir: string, documentsDir: string, homeDir: string, extraFiles?: string[], dataDirOverride?: string, tmpDir?: string }} dirs */
 function wipeTargets(dirs) {
-  const { userDataDir, appDataDir, documentsDir, homeDir, extraFiles, dataDirOverride } = dirs;
+  const { userDataDir, appDataDir, documentsDir, homeDir, extraFiles, dataDirOverride, tmpDir } = dirs;
   const out = [];
+  if (tmpDir) {
+    let names = [];
+    try { names = fs.readdirSync(tmpDir); } catch { names = []; }
+    for (const name of names) if (MEMORY_MOVE_SCRATCH.test(name)) out.push({ kind: 'dir', path: path.join(tmpDir, name) });
+  }
   if (appDataDir) {
     out.push({ kind: 'dir', path: path.join(appDataDir, 'Jarvis', 'Memory') });
     out.push({ kind: 'dir', path: path.join(appDataDir, 'Jarvis', 'Faces') });
@@ -157,7 +169,7 @@ function removeIfEmpty(dir) {
   try { fs.rmdirSync(dir); } catch { /* not empty, or gone: either way left as it is */ }
 }
 
-function runPendingWipe(dirs, { log = console, now = Date.now(), removeKey } = {}) {
+function runPendingWipe(dirs, { log = console, now = Date.now(), removeKey, removeSchedules } = {}) {
   const { userDataDir } = dirs;
   if (!userDataDir || !pending(userDataDir)) return { ran: false };
   const failed = [];
@@ -184,6 +196,13 @@ function runPendingWipe(dirs, { log = console, now = Date.now(), removeKey } = {
     let answer;
     try { answer = removeKey(); } catch (err) { answer = { ok: false, code: (err && err.code) || 'failed' }; }
     if (answer && answer.ok === false) failed.push({ path: 'saved-key-store-entry', code: String(answer.code || 'failed').slice(0, 40) });
+  }
+  if (typeof removeSchedules === 'function') {
+    let answer;
+    try { answer = removeSchedules(); } catch { answer = { ok: false, left: ['reminder-timers'] }; }
+    if (answer && answer.ok === false) {
+      for (const name of (Array.isArray(answer.left) && answer.left.length ? answer.left : ['reminder-timers']).slice(0, 20)) failed.push({ path: String(name), code: 'failed' });
+    }
   }
   // The marker goes last, and always: a file that would not go must not wipe every later start.
   try { fs.rmSync(path.join(userDataDir, MARKER), { force: true }); } catch { /* next start retries once more */ }
