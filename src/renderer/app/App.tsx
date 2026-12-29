@@ -58,6 +58,7 @@ import { MemoryRecoveryBanner } from '../features/memory/MemoryRecoveryBanner';
 import { ClipboardOffer } from '../features/clipboard/ClipboardOffer';
 import { LockScreen } from '../features/facelock/LockScreen';
 import { useFaceLock } from '../features/facelock/useFaceLock';
+import { OpenOnce } from '../features/facelock/OpenOnce';
 import { useIdentity, useIdentityWatch } from '../features/people/useIdentity';
 import { IdentityChip } from '../features/people/IdentityChip';
 import { Onboarding } from '../features/onboarding/Onboarding';
@@ -121,7 +122,8 @@ export function App() {
   const deps = useContext(SessionDepsContext);
   const ipc = deps.ipc ?? sharedIpc();
   // Signed out, none of the shell below is mounted (features/signin/AccountGate.tsx).
-  return <AccountGate ipc={ipc}>{(account) => <Shell account={account} />}</AccountGate>;
+  // Locked at the start, the shell waits for the first unlock too (features/facelock/OpenOnce.tsx).
+  return <AccountGate ipc={ipc}>{(account) => <OpenOnce ipc={ipc}><Shell account={account} /></OpenOnce>}</AccountGate>;
 }
 
 /** The pages the cockpit can show (PAGES in electron/services/cockpit-pages.js, without Settings). */

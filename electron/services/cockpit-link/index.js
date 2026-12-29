@@ -42,17 +42,24 @@ const moodOf = (core) => (core === 'speaking' ? 'speaking' : LISTENING.has(core)
 const sha = (v) => crypto.createHash('sha256').update(String(v)).digest();
 const sameCode = (a, b) => crypto.timingSafeEqual(sha(a), sha(b));
 
-/** The cockpit's own page (a file, or served on this PC while it is developed). A web page's address is refused even with the code. */
+/**
+ * The cockpit's own page (a file, or served on this PC while it is developed), or a program (no Origin at all). A web page's
+ * address is refused even with the code.
+ *
+ * N1: 'null' is refused too. It is what a page without an address of its own sends: a data: page, or a sandboxed frame, and
+ * any web page can make one and reach 127.0.0.1 from it. Nobody of ours sends it: Jarvis's own cockpit window and the
+ * cockpit's own program are files loaded into a window (Chromium names those 'file://' on a socket), a cockpit under
+ * development is served on localhost, and a program sends no Origin.
+ */
 function originAllowed(origin) {
-  if (!origin || origin === 'null' || origin === 'file://') return true;
+  if (!origin || origin === 'file://') return true;
   return /^http:\/\/(localhost|127\.0\.0\.1)(:\d{1,5})?$/.test(origin);
 }
 /**
- * Who is at the other end, by what the browser says of it: a program (no Origin), a page without an address of its own
- * ('null': a data: page, or a sandboxed frame any web page can make), a file, or a page served on this PC. Wrong codes are
- * counted for each kind by itself, so a web page's frame cannot make the link rest for Jarvis's own window or a program.
+ * Who is at the other end, by what the browser says of it: a program (no Origin), a file, or a page served on this PC.
+ * Wrong codes are counted for each kind by itself, so one kind cannot make the link rest for the others.
  */
-const kindOf = (origin) => (!origin ? 'program' : origin === 'null' ? 'null' : origin === 'file://' ? 'file' : 'local');
+const kindOf = (origin) => (!origin ? 'program' : origin === 'file://' ? 'file' : 'local');
 /** A web page can point its own host name at 127.0.0.1; the Host header then still names it. */
 const hostAllowed = (host) => /^(127\.0\.0\.1|localhost)(:\d{1,5})?$/.test(String(host || ''));
 
@@ -60,7 +67,7 @@ const hostAllowed = (host) => /^(127\.0\.0\.1|localhost)(:\d{1,5})?$/.test(Strin
  * @param {object} o
  *   userDataDir, calls (page-calls.js), relay() → AskRelay | null, presence() → DesktopPresence | null,
  *   mayAct() (not locked, signed in), decline(id), stopAll(), revealMain(), openLink(url), getLanguage(),
- *   record(kind, fields) (security log), log; ports, now for tests
+ *   record(kind, fields) (security log), log; keyStore (key-store.js), ports, now for tests
  */
 /** The chat file as the cockpit shows it: newest first, words only. */
 function pastChats(raw) {
@@ -72,7 +79,7 @@ function pastChats(raw) {
   }).filter((c) => c.id && c.messages.length).sort((a, b) => b.at - a.at);
 }
 
-function createCockpitLink({ userDataDir, calls, relay = () => null, presence = () => null, mayAct = () => false, decline = async () => {}, stopAll = async () => {}, revealMain = () => {}, leaveCockpit = () => {}, unavailable = () => new Set(), pages = null, toPage = () => {}, openLink = () => null, getLanguage = () => 'en', record = () => {}, log = console, ports = PORTS, now = () => Date.now() }) {
+function createCockpitLink({ userDataDir, calls, relay = () => null, presence = () => null, mayAct = () => false, keyStore = require('../key-store'), decline = async () => {}, stopAll = async () => {}, revealMain = () => {}, leaveCockpit = () => {}, unavailable = () => new Set(), pages = null, toPage = () => {}, openLink = () => null, getLanguage = () => 'en', record = () => {}, log = console, ports = PORTS, now = () => Date.now() }) {
   const file = path.join(userDataDir, FILE_NAME);
   let settings = { on: false, code: '' };
   let server = null; let wss = null; let port = 0; let starting = null; let timer = null; let lastError = '';
@@ -88,18 +95,32 @@ function createCockpitLink({ userDataDir, calls, relay = () => null, presence = 
   const windows = createWindows({ call: (c, a) => calls.call(c, a), getWords: w, getLanguage, openLink, now, health: () => ({ voice: snap.voice === 'on', working: snap.working === true }),
     abilities: () => { let off; try { off = unavailable(); } catch { /* it can't say: nothing is marked */ } return { tools: homeNow?.tools ?? [], unavailable: off instanceof Set ? off : new Set() }; } });
 
+  // N4: the code is kept encrypted by the app's key store (key-store.js), as face_lock.json is. Both forms are read; a
+  // plain file from an older build is put away encrypted the first time it is read (readObject does that), and only the
+  // encrypted form is written. Where this PC has no key store that protects it, the file stays as it was: plain, owner only.
+  let plainSaid = false;
+  function plainNote() {
+    if (plainSaid) return;
+    let kept = false;
+    try { const st = typeof keyStore.status === 'function' ? keyStore.status() : null; kept = st ? st.available === true && st.protected !== false : keyStore.encryptionAvailable() === true; } catch { kept = false; }
+    if (kept) return;
+    plainSaid = true;
+    log.warn('[Cockpit] this PC has no protected key store: the link code is kept in a plain file that only this account can read');
+  }
   function read() {
-    try { const s = JSON.parse(fs.readFileSync(file, 'utf8')); settings = { on: s.on === true, code: /^[0-9a-f]{64}$/.test(s.code) ? s.code : '' }; } catch { settings = { on: false, code: '' }; }
+    let s = null;
+    try { s = keyStore.readObject(file); } catch { s = null; }
+    settings = { on: s?.on === true, code: /^[0-9a-f]{64}$/.test(s?.code) ? s.code : '' };
+    if (settings.code) plainNote();
   }
   function write(next) {
     try {
       fs.mkdirSync(userDataDir, { recursive: true });
-      const tmp = `${file}.${process.pid}.tmp`;
-      fs.writeFileSync(tmp, JSON.stringify(next), { mode: 0o600 });
-      fs.renameSync(tmp, file);
+      keyStore.writeObject(file, next);
       settings = next;
+      if (next.code) plainNote();
       return true;
-    } catch (err) { log.warn('[Cockpit] the setting could not be saved:', err?.message || err); return false; }
+    } catch (err) { log.warn('[Cockpit] the setting could not be saved:', err?.code || err?.message || err); return false; }
   }
 
   const send = (c, message) => { try { if (c.ws.readyState === 1) c.ws.send(JSON.stringify(message)); } catch { /* closing */ } };

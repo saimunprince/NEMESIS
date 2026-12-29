@@ -181,7 +181,8 @@ test('HS-01: a PIN the user typed is masked in the ask and the details, in the l
   p.record({ kind: 'unmet', source: 'conversation', title: "Jarvis could not do it: I can't store that", detail: 'Reply: I cannot keep your PIN 918273 here.', ask: 'My bank PIN is 918273, please remember it.' });
   const [e] = p.items();
   assert.doesNotMatch(JSON.stringify(e), /918273/);
-  assert.match(e.asks[0], /\[redacted [a-z_]+\]/);
+  // The mark is the log rule's (<redacted>, mask-rules.json, since 29 Dec) or the memory rule's ([redacted otp]): whichever saw it first.
+  assert.match(e.asks[0], /\[redacted [a-z_]+\]|<redacted>/);
   assert.match(e.asks[0], /^My bank PIN is /, 'the rest of the line stays readable');
   assert.doesNotMatch(p.report(), /918273/);
   // Ordinary numbers are not secrets: ports and times stay.
@@ -277,4 +278,38 @@ test('SEC-15: a list saved by an older build (400 characters of a request) is cu
   ] }));
   const p = createProblems({ dir, now: () => at });
   assert.equal(p.items()[0].asks[0].length, 120);
+});
+
+// ── SEC-15, Problems (29 Dec 2026) ──────────────────────────────────────────
+test('SEC-15: an ask that is only a number (a PIN or code typed in answer to a prompt) is masked, in the list, the report and the file', (t) => {
+  const { p, dir, clock } = fresh(t);
+  const title = 'Jarvis said it could not do what was asked';
+  const typed = ['7391', '482 913', 'it is 482913', "It's 48-29-13.", 'the code is 889900', 'ok 5521', 'পিন ৪৮২৯'];
+  for (const ask of typed) { p.record({ kind: 'unmet', source: 'conversation', title, ask }); clock.t += 1000; }
+  p.flush();
+  const kept = JSON.stringify(p.items());
+  for (const secret of ['7391', '482 913', '482913', '48-29-13', '889900', '5521', '৪৮২৯']) {
+    assert.equal(kept.includes(secret), false, `${secret} in the list`);
+    assert.equal(p.report().includes(secret), false, `${secret} in the report`);
+    for (const name of fs.readdirSync(dir)) assert.equal(fs.readFileSync(path.join(dir, name), 'utf8').includes(secret), false, `${secret} in ${name}`);
+  }
+  assert.ok(p.items()[0].asks.some((a) => a.includes('••••')));
+});
+
+test('SEC-15: a request with a number in it is kept as it was asked', (t) => {
+  const { p } = fresh(t);
+  const title = 'Jarvis said it could not do what was asked';
+  const asks = ['open channel 2048', 'what is 482913 times 2', 'call 01711000000', 'set a timer for 1500 seconds', 'is it 2026 yet'];
+  for (const ask of asks) p.record({ kind: 'unmet', source: 'conversation', title, ask });
+  assert.deepEqual([...p.items()[0].asks].sort(), [...asks].sort());
+});
+
+test('SEC-15: a number-only ask kept by an older build is masked when the file is read again', (t) => {
+  const { p, dir, clock } = fresh(t);
+  p.record({ kind: 'unmet', source: 'conversation', title: 'Jarvis said it could not do what was asked', ask: 'open my bank site' });
+  p.flush();
+  const file = fs.readdirSync(dir).map((n) => path.join(dir, n)).find((f) => fs.readFileSync(f, 'utf8').includes('open my bank site'));
+  fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('open my bank site', '482913'));
+  const again = createProblems({ dir, now: () => clock.t });
+  assert.equal(JSON.stringify(again.items()).includes('482913'), false);
 });

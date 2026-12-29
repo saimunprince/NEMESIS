@@ -73,12 +73,22 @@ test('People off or in the log stage, or no service: nothing is blocked', () => 
   assert.equal(rules.check('voice-beta:get-config', service('guest')), null);
 });
 
-test('the IPC sender gate in main.js asks the rules before any handler runs', () => {
+test('the IPC sender gate in main.js asks the rules before any handler runs', async () => {
+  // The wrapping moved to services/ipc-sender-gate.js (N8, 29 Dec 2026); main.js hands it People's rules.
   const src = fs.readFileSync(path.join(__dirname, '../../electron/main.js'), 'utf8');
-  const wrap = src.slice(src.indexOf('const handleRaw = ipcMain.handle.bind(ipcMain);'), src.indexOf('const onRaw = ipcMain.on.bind(ipcMain);'));
-  assert.match(wrap, /peopleRefusal\(channel\)/);
-  assert.ok(wrap.indexOf('peopleRefusal(channel)') < wrap.indexOf('return listener(event, ...args)'));
+  const install = src.slice(src.indexOf("require('./services/ipc-sender-gate').installSenderGate("), src.indexOf('// ─── identity, paths, flags'));
+  assert.match(install, /rules: \[peopleRefusal\]/);
   assert.match(src, /require\('\.\/services\/identity\/channel-rules'\)\.check\(channel/);
+  // And the gate itself: a rule's refusal is the answer, the handler never runs.
+  const { installSenderGate } = require('../../electron/services/ipc-sender-gate');
+  const handlers = new Map(); const ran = [];
+  const ipcMain = { handle: (c, fn) => handlers.set(c, fn), on: () => {} };
+  installSenderGate({ ipcMain, trusted: () => true, rules: [(channel) => (channel === 'mail-calendar:read' ? { ok: false, code: 'not_allowed' } : null)] });
+  ipcMain.handle('mail-calendar:read', () => { ran.push('mail'); return { ok: true }; });
+  ipcMain.handle('weather:get', () => { ran.push('weather'); return { ok: true }; });
+  assert.deepEqual(await handlers.get('mail-calendar:read')({}), { ok: false, code: 'not_allowed' });
+  assert.deepEqual(await handlers.get('weather:get')({}), { ok: true });
+  assert.deepEqual(ran, ['weather']);
 });
 
 // ── with the real People service ────────────────────────────────────────────

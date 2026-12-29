@@ -1953,6 +1953,8 @@ export interface InvokeMap extends GeoInvokeMap {
   // Visual Hub: save as a picture (electron/main/ipc/system-handlers.js); the answer is { success, path?, error? }
   'visual-hub-capture': [{ x: number; y: number; width: number; height: number }, VisualCaptureAnswer];
   'visual-hub-capture-page': [{ html: string; width?: number; height?: number; title?: string }, VisualCaptureAnswer];
+  // SEC-03 step 3 (electron/services/hub-origin.js): the page kept in main for a frame of its own origin; `off` unless JARVIS_HUB_ORIGIN=1
+  'visual-hub:page': [{ html: string }, { ok: true; url: string } | Failure];
   'workspaces:tasks': [{ workspaceId?: string } | undefined, WsOk<{ tasks: WorkspaceTaskLink[] }>];
   'workspaces:restore': [undefined, WsOk<{ activeId: string; recovered: boolean; healthy: boolean; problems: string[]; migrated: { from: number; to: number; applied: number } | null; workspaces: Workspace[]; closed: WorkspaceClosed[] }>];
 }

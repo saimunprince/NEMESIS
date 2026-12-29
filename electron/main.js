@@ -71,24 +71,23 @@ const pageCalls = require('./services/cockpit-link/page-calls').createPageCalls(
       return require('./services/identity/channel-rules').check(channel, () => require('./main/ipc/index').getIdentityService());
     } catch { return null; }
   };
-  const handleRaw = ipcMain.handle.bind(ipcMain);
-  ipcMain.handle = (channel, listener) => {
-    const run = (event, ...args) => {
-      const refused = peopleRefusal(channel);
-      if (refused) return refused;
-      return listener(event, ...args);
-    };
-    // The cockpit link reads through a fixed few of these handlers, behind the same People rules (services/cockpit-link/page-calls.js).
-    pageCalls.offer(channel, run);
-    return handleRaw(channel, (event, ...args) => {
-      if (!trusted(event)) { refuse(channel, event); throw new Error('Not allowed from this page.'); }
-      return run(event, ...args);
-    });
-  };
-  const onRaw = ipcMain.on.bind(ipcMain);
-  ipcMain.on = (channel, listener) => onRaw(channel, (event, ...args) => {
-    if (!trusted(event)) { refuse(channel, event); try { event.returnValue = null; } catch { /* async */ } return undefined; }
-    return listener(event, ...args);
+  // N8: while Face Lock is closed or nobody is signed in, only what the lock screen and the sign-in
+  // screen need answers (services/held-channels.js). Asked here, once, for every handler of the app.
+  const heldGate = require('./services/held-channels').createHeldGate({
+    isLocked: () => Boolean(services.faceLock?.isLocked?.()),
+    // The same rule as the jobs main runs on its own (buildServices: signedOut, windowMayAct).
+    isSignedOut: () => {
+      const gate = require('./services/signin-gate');
+      return gate.heldWhileSignedOut(services.account?.status?.()) && !gate.smokeSkipsSignIn({ smoke: SMOKE, env: process.env });
+    },
+    getLanguage: () => readLanguage(),
+  });
+  require('./services/ipc-sender-gate').installSenderGate({
+    ipcMain, trusted, refuse,
+    held: (channel) => heldGate.check(channel),
+    rules: [peopleRefusal],
+    // The cockpit link reads through a fixed few of these handlers, behind the same rules (services/cockpit-link/page-calls.js).
+    offer: (channel, run) => pageCalls.offer(channel, run),
   });
 }
 
@@ -166,6 +165,8 @@ if (process.platform === 'linux') { try { app.setDesktopName('jarvis.desktop'); 
 protocol.registerSchemesAsPrivileged([
   // The map's tiles through main, so the provider key never reaches the page (services/geo/tile-protocol.js).
   require('./services/geo/tile-protocol').TILE_SCHEME_PRIVILEGES,
+  // SEC-03 step 3, only with JARVIS_HUB_ORIGIN=1: Visual Hub pages from a scheme of their own (services/hub-origin.js).
+  ...(require('./services/hub-origin').hubOriginOn() ? [require('./services/hub-origin').HUB_SCHEME_PRIVILEGES] : []),
 ]);
 
 const USER_DATA = app.getPath('userData');
@@ -766,10 +767,14 @@ function startStaticServer() {
 function setupSession() {
   const ses = session.defaultSession;
   // E-03: scripts only from the app itself (no remote script, no eval). 'unsafe-inline' has to
-  // stay: Visual Hub pages are model-written HTML in a sandboxed srcdoc iframe, which inherits
-  // this policy, and they carry their own inline <script>. 'wasm-unsafe-eval' is for MediaPipe
-  // and onnxruntime (Face Lock, gestures). connect-src stays open: the user can point the app at
-  // any provider or a LAN Ollama.
+  // stay while Visual Hub pages are model-written HTML in a sandboxed srcdoc iframe, which inherits
+  // this policy, and they carry their own inline <script>; with JARVIS_HUB_ORIGIN=1 they come from
+  // a scheme of their own and it goes (services/hub-origin.js tighten). 'wasm-unsafe-eval' is for
+  // MediaPipe and onnxruntime (Face Lock, gestures).
+  // SEC-03 (29 Dec): connect-src names its schemes instead of '*'. Every http(s) and ws(s) host stays
+  // open, because the user can point the app at any provider or a LAN Ollama; the map's own scheme is
+  // named; data: and blob: are not, nothing in the page fetches them. style-src and font-src lost
+  // 'https:': every stylesheet and font ships with the app (tests/node/app-csp.test.js looks).
   // SEC-03: frames are named, not whole schemes. The page makes two kinds of frame: the Visual Hub's
   // srcdoc one (no address, so nothing to allow) and the info panel's video player, whose address
   // is always one of the two below (features/windows/markdown.tsx, videoEmbed). A new embed needs
@@ -778,20 +783,22 @@ function setupSession() {
     "default-src 'self'",
     "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' blob:",
     "worker-src 'self' blob:",
-    "connect-src * ws: wss: data: blob: jarvis-tiles:",
+    "connect-src 'self' https: http: ws: wss: jarvis-tiles:",
     'media-src * data: blob:',
     'img-src * data: blob: jarvis-tiles:',
-    "style-src 'self' 'unsafe-inline' https:",
-    "font-src 'self' data: https:",
+    "style-src 'self' 'unsafe-inline'",
+    "font-src 'self' data:",
     "frame-src 'self' https://www.youtube-nocookie.com https://player.vimeo.com",
     "object-src 'none'",
     "base-uri 'self'",
     "form-action 'self'",
   ].join('; ');
+  const hubOrigin = require('./services/hub-origin');
+  const pageCsp = hubOrigin.hubOriginOn() ? hubOrigin.tighten(csp) : csp;
   ses.webRequest.onHeadersReceived((details, callback) => {
     try {
       const headers = { ...(details.responseHeaders || {}) };
-      if (isLocalAppUrl(details.url)) headers['Content-Security-Policy'] = [csp];
+      if (isLocalAppUrl(details.url)) headers['Content-Security-Policy'] = [pageCsp];
       callback({ responseHeaders: headers });
     } catch (err) {
       console.error('[Main] onHeadersReceived failed:', err?.message || err);
@@ -2786,6 +2793,8 @@ app.whenReady().then(async () => {
   });
   setupSession();
   try { require('./services/geo/tile-protocol').registerTileProtocol(protocol, () => services.geo || null); } catch (err) { console.warn('[Geo] tile route not registered:', err?.message || err); }
+  // SEC-03 step 3: the page's channel always; the jarvis-hub: scheme only with JARVIS_HUB_ORIGIN=1 (services/hub-origin.js).
+  try { require('./services/hub-origin').registerHubOrigin({ ipcMain, protocol, mayAct: () => (services.windowMayAct ? services.windowMayAct() === true : false), appOrigin: () => (serverUrl ? new URL(serverUrl).origin : ''), log: console }); } catch (err) { console.warn('[Hub] page route not registered:', err?.message || err); }
   ensureJarvisDirectories(app);
 
   registerMainHandlers();

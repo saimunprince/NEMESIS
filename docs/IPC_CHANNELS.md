@@ -147,6 +147,7 @@ Still `partial`: the `memory:*` channels (checked inside the memory service), `c
 | `pick-and-read-files` | invoke | main/ipc/system-handlers.js:582 | Native file picker (chat box): the chosen files' paths, and the bytes of pictures only (`more: true`, plan I11: also csv, tsv, xlsx, pptx, m4a, ogg) | yes (user picks) | reads files |
 | `send-notification` | invoke | main/ipc/system-handlers.js:643 | Desktop notification | yes (channel-checks.js notificationArgs: strings, title cut to 256 and body to 4000; icon path checked by fs-policy) | UI only |
 | `visual-hub-capture` | invoke | main/ipc/system-handlers.js:434 | Screenshot a rectangle of the calling window | yes (channel-checks.js captureRect: four finite numbers in range) | screen capture (own window) |
+| `visual-hub:page` | invoke | services/hub-origin.js | SEC-03 step 3, off unless `JARVIS_HUB_ORIGIN=1` (answers `code: 'off'`): keeps a Visual Hub page in memory and answers `jarvis-hub://page/<id>` for a sandboxed frame of its own origin | yes (string, 1.5 MB; refused while locked or signed out) | memory only |
 | `visual-hub-capture-page` | invoke | main/ipc/system-handlers.js:463 | Render model-written HTML offscreen (no network) and save a PNG | yes (channel-checks.js capturePageArgs: html 1.5 MB, numbers, title; isolated partition; sizes clamped in the service) | writes files |
 
 ### Desktop and input control (25)

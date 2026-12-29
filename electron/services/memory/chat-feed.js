@@ -12,6 +12,9 @@
 //     again adds nothing, and an answer that grew while it streamed replaces its shorter self.
 //   - The store's own rules still apply: secrets are stripped, and nothing is kept while memory
 //     is paused.
+//   - A PIN or one-time code typed in answer to a prompt for it is masked first, by the chat file's own
+//     rule (services/chat-pin-mask.js): the page hands over the chat as it was typed, and the turns
+//     would otherwise keep in the memory store (and its export) what chats.json no longer holds.
 //   - People, "each person has their own memory" (services/identity/memory-scope.js): while that
 //     is on, a router files each turn under whoever was speaking, or at the screen, WHEN the turn
 //     happened; a turn nobody owned is stored nowhere. A spoken turn may have to wait a moment
@@ -20,6 +23,8 @@
 // Never throws: saving the chat file must not fail because of memory.
 
 'use strict';
+
+const { maskPinAnswers } = require('../chat-pin-mask');
 
 /** A chat first seen at start-up counts as "now" only when it changed this recently. */
 const RECENT_MS = 30 * 60 * 1000;
@@ -101,9 +106,11 @@ function createChatFeed({ appendTurns, now = Date.now, setTimer = setTimeout, cl
     if (!Array.isArray(chats)) return result;
     const at = now();
     const perPerson = routed();
-    for (const chat of chats) {
+    for (const given of chats) {
       try {
-        if (!chat || typeof chat !== 'object' || typeof chat.id !== 'string' || !chat.id) continue;
+        if (!given || typeof given !== 'object' || typeof given.id !== 'string' || !given.id) continue;
+        // Before the newest turns are cut out: the prompt may be the message just before them.
+        const chat = maskPinAnswers(given);
         const stamp = Number(chat.timestamp) || 0;
         const first = !seen.has(chat.id);
         if (!first && seen.get(chat.id) === stamp) continue;
