@@ -1190,6 +1190,7 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
                     return
                 if self._waiting_elsewhere():
                     silent = lifeless = 0.0
+                    self._last_life = time.monotonic()  # the wait is not the brain's silence
                     continue
                 now = time.monotonic()
                 silent = now - max(self._last_said, now - silent - _this.TURN_TICK_SECS)

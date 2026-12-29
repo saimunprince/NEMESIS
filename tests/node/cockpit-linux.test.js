@@ -134,7 +134,7 @@ test('before ready: the choice is read from the profile folder on Linux only, an
   assert.equal(reads, 5); reads = 0;
   for (const platform of ['win32', 'darwin']) assert.deepEqual(startSwitches({ userDataDir: dir, argv: ['jarvis'], desc: describe({ platform, env: { XDG_SESSION_TYPE: 'wayland' } }), read }), []);
   assert.equal(reads, 0, 'Windows and macOS: the file is not even opened');
-  assert.deepEqual(startSwitches({ userDataDir: dir }), [], 'and on this PC, as the app itself calls it');
+  assert.deepEqual(startSwitches({ userDataDir: dir }), startSwitches({ userDataDir: dir, argv: process.argv, desc: describe() }), 'and on this PC, as the app itself calls it');
   fs.rmSync(dir, { recursive: true, force: true });
 });
 

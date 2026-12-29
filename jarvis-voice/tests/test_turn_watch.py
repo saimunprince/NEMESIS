@@ -148,6 +148,8 @@ class TurnWatch(BrainCase):
             self.assertEqual(self.of("error"), [])
             self.assertTrue(brain.working)
             brain._deciding = 0
+            await asyncio.sleep(0.05)  # several ticks: the wait itself never counts as the brain's silence
+            self.assertEqual(self.of("error"), [])
             await self.feed(result())
         self.assertEqual(self.of("error"), [])
 
