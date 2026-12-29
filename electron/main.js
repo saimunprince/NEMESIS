@@ -1136,6 +1136,21 @@ function registerMainHandlers() {
     try { chatFeed.feed([chat]); } catch { /* memory never fails a save */ }
     return OK;
   });
+  // BL-07: delete and rename change the stored list in main, under the store's own write queue
+  // (chat-store.js remove / rename), so a save of the live chat that is on its way is not lost.
+  handle('chats:delete', async (arg) => {
+    const id = arg && typeof arg === 'object' ? arg.id : arg;
+    const done = await services.chatStore.remove(id);
+    if (!done.ok) return { success: false, error: done.code };
+    // A deleted chat takes its voice agent notebook with it (voice-beta/files.js forgetDeletedChats).
+    try { if (done.removed) services.voiceBeta?.forgetDeletedChats?.([done.chat], []); } catch { /* the delete already succeeded */ }
+    return { success: true, removed: done.removed };
+  });
+  handle('chats:rename', async (arg) => {
+    const done = await services.chatStore.rename(arg?.id, arg?.title);
+    if (!done.ok) return { success: false, error: done.code };
+    return { success: true, title: done.title };
+  });
   handle('get-wake-word-enabled', () => Boolean(wakeSettings().enabled));
   handle('set-wake-word-enabled', (v) => {
     const enabled = Boolean(typeof v === 'object' ? v?.enabled : v);

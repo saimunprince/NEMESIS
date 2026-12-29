@@ -336,6 +336,8 @@ const CALLABLE = new Set([
   'presence:host-ready',
   'workspaces:pin',
   'chats:upsert',
+  'chats:delete',
+  'chats:rename',
   'workspaces:tasks',
   'facelock:status',
   'memory:detail',

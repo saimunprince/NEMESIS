@@ -26,7 +26,7 @@ function service(role, { mode = 'enforce', proven = false, overrides = {} } = {}
 const COVERED = [
   'mail-calendar:read', 'mail-calendar:search', 'mail-calendar:send', 'mail-calendar:status', 'mail-calendar:connect',
   'connectors:list', 'connectors:add', 'connectors:set', 'connectors:remove',
-  'load-chats', 'save-chats',
+  'load-chats', 'save-chats', 'chats:delete', 'chats:rename',
   'voice-beta:save-config', 'local-only:set', 'web-safety:set', 'user-blocked:set', 'assistant-name:set',
 ];
 const OPEN = ['voice-beta:get-config', 'local-only:get', 'web-safety:get', 'language:set', 'app-config:get', 'voice-beta:start', 'load-user-profile'];

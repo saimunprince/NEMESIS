@@ -40,29 +40,28 @@ describe('chat search', () => {
 });
 
 describe('rename an earlier chat', () => {
-  it('writes the file back with only that title changed (marked as set by the user)', async () => {
-    const { bridge, invoke } = fakeBridge({ 'load-chats': file, 'save-chats': { success: true } });
+  // BL-07: one request to main, which changes the stored list itself (chat-store.js rename marks it titleSet).
+  it('asks main to rename the one chat and never writes the whole list back', async () => {
+    const { bridge, invoke } = fakeBridge({ 'load-chats': file, 'save-chats': { success: true }, 'chats:rename': { success: true, title: 'Sylhet weekend' } });
     const res = await renamePastChat(createIpcClient(bridge), 'a', '  Sylhet   weekend ');
     expect(res).toEqual({ ok: true, title: 'Sylhet weekend' });
-    const saved = invoke.mock.calls.find(([channel]) => channel === 'save-chats')![1] as typeof file;
-    expect(saved).toHaveLength(2);
-    // titleSet: the chat's next turn keeps this title (chat-store.js upsert).
-    expect(saved[0]).toEqual({ ...file[0], title: 'Sylhet weekend', titleSet: true });
-    expect(saved[1]).toBe(file[1]);
+    expect(invoke.mock.calls.map(([channel]) => channel)).toEqual(['chats:rename']);
+    expect(invoke).toHaveBeenCalledWith('chats:rename', { id: 'a', title: 'Sylhet weekend' });
   });
 
   it('refuses an empty name, an unreadable file and a chat that is gone, without writing', async () => {
-    const ok = fakeBridge({ 'load-chats': file, 'save-chats': { success: true } });
+    const ok = fakeBridge({ 'chats:rename': { success: false, error: 'not_found' } });
     expect((await renamePastChat(createIpcClient(ok.bridge), 'a', '   ')).ok).toBe(false);
-    expect((await renamePastChat(createIpcClient(ok.bridge), 'nope', 'x')).ok).toBe(false);
-    const broken = fakeBridge({ 'load-chats': { ok: false, code: 'ipc_failed' } });
+    expect(ok.invoke).not.toHaveBeenCalled();
+    expect(await renamePastChat(createIpcClient(ok.bridge), 'nope', 'x')).toEqual({ ok: false, text: 'This chat is no longer in the chat file.' });
+    const broken = fakeBridge({ 'chats:rename': { ok: false, code: 'ipc_failed' } });
     expect((await renamePastChat(createIpcClient(broken.bridge), 'a', 'x')).ok).toBe(false);
     for (const b of [ok, broken]) expect(b.invoke.mock.calls.some(([channel]) => channel === 'save-chats')).toBe(false);
   });
 
   it('renames from the chat page and shows the new name', async () => {
     const user = userEvent.setup();
-    const { bridge, invoke } = fakeBridge({ 'load-chats': file, 'save-chats': { success: true } });
+    const { bridge, invoke } = fakeBridge({ 'load-chats': file, 'chats:rename': (arg: unknown) => ({ success: true, title: (arg as { title: string }).title }) });
     const chat = normalizeChats(file)[1];
     render(<PastChatView ipc={createIpcClient(bridge)} chat={chat} onClose={() => {}} onDeleted={() => {}} />);
     await user.click(screen.getByRole('button', { name: 'Rename' }));
@@ -72,7 +71,7 @@ describe('rename an earlier chat', () => {
     await user.type(box, 'Sylhet weekend{Enter}');
     await waitFor(() => expect(screen.getByText('Renamed.')).toBeTruthy());
     expect(screen.getByRole('heading', { name: 'Sylhet weekend' })).toBeTruthy();
-    expect((invoke.mock.calls.find(([channel]) => channel === 'save-chats')![1] as typeof file)[0].title).toBe('Sylhet weekend');
+    expect(invoke).toHaveBeenCalledWith('chats:rename', { id: chat.id, title: 'Sylhet weekend' });
   });
 });
 
