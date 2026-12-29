@@ -2290,7 +2290,7 @@ function buildServices() {
   } catch (err) { console.warn('[Self] could not start:', err?.message || err); }
   // Settings > AI keys > Show / Copy saved key (owner, 9 Dec 2026): only on a confirmed request, never while locked or signed out.
   try {
-    services.keyReveal = require('./main/ipc/key-reveal-handlers').registerKeyReveal({ getVoiceBeta: () => services.voiceBeta, isLocked: heldOrLocked, getSecurityLog: () => securityLog, log: console });
+    services.keyReveal = require('./main/ipc/key-reveal-handlers').registerKeyReveal({ getVoiceBeta: () => services.voiceBeta, isLocked: heldOrLocked, getSecurityLog: () => securityLog, getWindow: () => mainWindow, getLanguage: readLanguage, log: console });
   } catch (err) { console.warn('[KeyReveal] could not start:', err?.message || err); }
   // Settings > AI keys: files saved without a keyring and session-only keys, names only (remediation S01).
   try { require('./main/ipc/key-store-status-handlers').registerKeyStoreStatus({ keyStore }); } catch (err) { console.warn('[KeyStore] status channel could not start:', err?.message || err); }
