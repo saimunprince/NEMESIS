@@ -2032,6 +2032,8 @@ export interface EventMap {
   'ask-area:state': { open: boolean };
   /** This window stands in the cockpit and shows one page (electron/services/cockpit-pages.js); null: it has its own place again. */
   'cockpit:watch': { on: boolean };
+  'cockpit:action': { id: string };
+  'cockpit:tint': { colour: string };
   'cockpit:todo': import('../features/cockpit/protocol').CockpitTodoAct;
   'cockpit:page': { page: string | null; section?: string; colour?: string };
   'ask-overlay:update': import('../features/area-select/protocol').BubbleState;

@@ -6,6 +6,10 @@ export interface CockpitHome {
   lane: 'new' | 'classic';
   /** The Self page is there for this person. */
   self?: boolean;
+  /** The tools Jarvis has, by name (services/tools/registry.ts). */
+  tools?: string[];
+  /** What the command launcher offers besides opening pages. */
+  actions?: { id: string; label: string; group: string }[];
   gauges: { label: string; value: string; none: boolean }[];
   flags: { label: string; note: string; on: boolean; tone: string }[];
   /** The accent this interface wears, as CSS writes it. */

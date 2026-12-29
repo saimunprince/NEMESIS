@@ -347,7 +347,8 @@ function Shell({ account }: { account: GateAccount }) {
   useEffect(() => installUiSounds(), []);
   // An urgent alert sounds the alarm, also when interface sounds are off.
   useEffect(() => ipc.on('notify:urgent', () => void sfx('alarm')), [ipc]);
-  useCockpitHome(ipc, lock.status === null || lock.status.locked, () => void dashboard.refreshTodos(), selfShown);
+  const cockpitCommands = useRef<() => LauncherCommand[]>(() => []);
+  useCockpitHome(ipc, lock.status === null || lock.status.locked, () => void dashboard.refreshTodos(), selfShown, () => cockpitCommands.current());
   // Standing in the cockpit (electron/services/cockpit-pages.js): one page, without the top strip. Closing it there gives its place back.
   const inCockpit = useRef('');
   useEffect(() => ipc.on('cockpit:page', ({ page: next, section, colour }) => {
@@ -373,13 +374,14 @@ function Shell({ account }: { account: GateAccount }) {
     if (over === 'dialog.voice') setDiagOpen(true);
     if (over === 'dialog.billing') setBillingOpen(true);
   }), [ipc]);
+  useEffect(() => ipc.on('cockpit:tint', ({ colour }) => { if (inCockpit.current) setCockpitTint(colour); }), [ipc]);
   useEffect(() => {
-    const standing = page || settingsOpen || deskTab || diagOpen || billingOpen || (part && part !== 'dialog.voice' && part !== 'dialog.billing');
+    const standing = page || settingsOpen || setup || deskTab || diagOpen || billingOpen || (part && part !== 'dialog.voice' && part !== 'dialog.billing');
     if (!inCockpit.current || standing || (inCockpit.current === 'visual' && visualOpen)) return undefined;
     // A page that changes to another is closed for a moment in between.
     const timer = setTimeout(() => { if (inCockpit.current) void ipc.invoke('cockpit-ui:page-closed'); }, 150);
     return () => clearTimeout(timer);
-  }, [ipc, page, settingsOpen, visualOpen, deskTab, diagOpen, billingOpen, part]);
+  }, [ipc, page, settingsOpen, visualOpen, deskTab, diagOpen, billingOpen, part, setup]);
   useEffect(() => {
     const sync = () => setSounds(sfxEnabled());
     window.addEventListener(SFX_EVENT, sync);
@@ -462,34 +464,35 @@ function Shell({ account }: { account: GateAccount }) {
     setTour(false);
     setExplore(true);
   };
-  const commands: LauncherCommand[] = launcher
-    ? [
-        { id: 'home', label: t('launch.home'), group: t('launch.gView'), run: () => runCommand({ screen: 'home' }) },
-        ...(['visual', 'world', 'notes', 'todos', 'routines', 'memory', 'skills', 'character', 'status'] as const).map((id) => ({ id, label: t('launch.open', { name: t(`nav.${id}`) }), group: t('launch.gPage'), run: () => openPage(id) })),
-        { id: 'settings', label: t('launch.open', { name: t('header.settings') }), group: t('launch.gPage'), run: () => openSettings('keys') },
-        // Visual Hub panels (Map, Browser, Tasks…): the hub opens, and focuses or adds that panel.
-        ...panelTypes().map((def) => ({ id: `panel-${def.type}`, label: t('launch.panel', { name: t(def.title) }), group: t('launch.gPanel'), run: () => { openPage('visual'); requestPanel(def.type); } })),
-        ...DRAWER_TABS.map((id) => ({ id: `drawer-${id}`, label: t('launch.drawer', { name: t(TAB_LABEL[id]) }), group: t('launch.gDrawer'), run: () => setDrawer(id) })),
-        ...(drawer ? [{ id: 'drawer-close', label: t('drawer.close'), group: t('launch.gDrawer'), run: () => setDrawer(null) }] : []),
-        { id: 'voice', label: voiceOn ? t('voice.stop') : t('voice.start'), group: t('launch.gVoice'), run: () => (voiceOn ? jarvis.stopVoice() : jarvis.startVoice()) },
-        { id: 'voice-diagnostics', label: t('diag.title'), group: t('launch.gVoice'), run: () => setDiagOpen(true) },
-        { id: 'speak', label: jarvis.speakReplies ? t('launch.speakOff') : t('launch.speakOn'), group: t('launch.gVoice'), run: () => jarvis.setSpeakReplies(!jarvis.speakReplies) },
-        {
-          id: 'stop',
-          label: t('stage.stop'),
-          group: t('launch.gSafety'),
-          run: () => {
-            jarvis.stop();
-            if (voiceOn) jarvis.stopVoice();
-          },
-        },
-        { id: 'sounds', label: sounds ? t('launch.soundsOff') : t('launch.soundsOn'), group: t('launch.gPrefs'), run: () => setSfxEnabled(!sounds) },
-        ...(['auto', ...QUALITIES] as const).map((q) => ({ id: `quality-${q}`, label: `${t('iface.quality')}: ${t(`iface.quality${q[0].toUpperCase()}${q.slice(1)}` as 'iface.qualityAuto')}`, group: t('launch.gPrefs'), run: () => setQualityChoice(q) })),
-        { id: 'new-chat', label: t('launch.newChat'), group: t('launch.gChat'), run: () => jarvis.newChat() },
-        { id: 'tour', label: t('tour.start'), group: t('launch.gView'), run: () => startTour() },
-        { id: 'explore', label: t('explore.button'), group: t('launch.gView'), run: () => startExplore() },
-      ]
-    : [];
+  const allCommands = (): LauncherCommand[] => [
+    { id: 'home', label: t('launch.home'), group: t('launch.gView'), run: () => runCommand({ screen: 'home' }) },
+    ...(['visual', 'world', 'notes', 'todos', 'routines', 'memory', 'skills', 'character', 'status'] as const).map((id) => ({ id, label: t('launch.open', { name: t(`nav.${id}`) }), group: t('launch.gPage'), run: () => openPage(id) })),
+    { id: 'settings', label: t('launch.open', { name: t('header.settings') }), group: t('launch.gPage'), run: () => openSettings('keys') },
+    // Visual Hub panels (Map, Browser, Tasks…): the hub opens, and focuses or adds that panel.
+    ...panelTypes().map((def) => ({ id: `panel-${def.type}`, label: t('launch.panel', { name: t(def.title) }), group: t('launch.gPanel'), run: () => { openPage('visual'); requestPanel(def.type); } })),
+    ...DRAWER_TABS.map((id) => ({ id: `drawer-${id}`, label: t('launch.drawer', { name: t(TAB_LABEL[id]) }), group: t('launch.gDrawer'), run: () => setDrawer(id) })),
+    ...(drawer ? [{ id: 'drawer-close', label: t('drawer.close'), group: t('launch.gDrawer'), run: () => setDrawer(null) }] : []),
+    { id: 'voice', label: voiceOn ? t('voice.stop') : t('voice.start'), group: t('launch.gVoice'), run: () => (voiceOn ? jarvis.stopVoice() : jarvis.startVoice()) },
+    { id: 'voice-diagnostics', label: t('diag.title'), group: t('launch.gVoice'), run: () => setDiagOpen(true) },
+    { id: 'speak', label: jarvis.speakReplies ? t('launch.speakOff') : t('launch.speakOn'), group: t('launch.gVoice'), run: () => jarvis.setSpeakReplies(!jarvis.speakReplies) },
+    {
+      id: 'stop',
+      label: t('stage.stop'),
+      group: t('launch.gSafety'),
+      run: () => {
+        jarvis.stop();
+        if (voiceOn) jarvis.stopVoice();
+      },
+    },
+    { id: 'sounds', label: sounds ? t('launch.soundsOff') : t('launch.soundsOn'), group: t('launch.gPrefs'), run: () => setSfxEnabled(!sounds) },
+    ...(['auto', ...QUALITIES] as const).map((q) => ({ id: `quality-${q}`, label: `${t('iface.quality')}: ${t(`iface.quality${q[0].toUpperCase()}${q.slice(1)}` as 'iface.qualityAuto')}`, group: t('launch.gPrefs'), run: () => setQualityChoice(q) })),
+    { id: 'new-chat', label: t('launch.newChat'), group: t('launch.gChat'), run: () => jarvis.newChat() },
+    { id: 'tour', label: t('tour.start'), group: t('launch.gView'), run: () => startTour() },
+    { id: 'explore', label: t('explore.button'), group: t('launch.gView'), run: () => startExplore() },
+  ];
+  const commands = launcher ? allCommands() : [];
+  // The cockpit gets every command that does something; what opens a page, a panel or a tour of this screen is its own to open.
+  cockpitCommands.current = () => allCommands().filter((c) => ![t('launch.gView'), t('launch.gPage'), t('launch.gPanel'), t('launch.gDrawer')].includes(c.group) && c.id !== 'voice-diagnostics');
   const runCommandRef = useRef(runCommand);
   runCommandRef.current = runCommand;
   useEffect(() => onUiCommand((command) => runCommandRef.current(command)), []);
@@ -638,7 +641,8 @@ function Shell({ account }: { account: GateAccount }) {
             setSettingsOpen(false);
             setSetup('rerun');
           }}
-          onTour={startTour}
+          // The tour points at this home screen, which the cockpit stands in for.
+          onTour={inCockpit.current ? undefined : startTour}
           speakReplies={jarvis.speakReplies}
           onSpeakReplies={jarvis.setSpeakReplies}
         />

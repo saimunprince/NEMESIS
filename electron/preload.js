@@ -489,7 +489,7 @@ const EVENTS = new Set([
   "presence:state", "presence:visible", "presence:wallpaper-active",
   "presence:wallpaper-focus", "presence:wallpaper-layout", "presence:wallpaper-power",
   "ptt:event", "ptt:state", "routines:event",
-  "self:event", "cockpit:page", "cockpit:todo", "cockpit:watch", "teach:event", "voice-beta:approve",
+  "self:event", "cockpit:action", "cockpit:page", "cockpit:tint", "cockpit:todo", "cockpit:watch", "teach:event", "voice-beta:approve",
   "voice-beta:approve-closed", "voice-beta:brain-health", "voice-beta:live-state",
   "voice-beta:model-replaced", "voice-beta:screen", "voice-beta:soul",
   "voice-beta:state", "voice-beta:task", "voice-beta:visual",

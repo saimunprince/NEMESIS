@@ -66,7 +66,7 @@ function pastChats(raw) {
   }).filter((c) => c.id && c.messages.length).sort((a, b) => b.at - a.at);
 }
 
-function createCockpitLink({ userDataDir, calls, relay = () => null, presence = () => null, mayAct = () => false, decline = async () => {}, stopAll = async () => {}, revealMain = () => {}, leaveCockpit = () => {}, pages = null, toPage = () => {}, openLink = () => null, getLanguage = () => 'en', record = () => {}, log = console, ports = PORTS, now = () => Date.now() }) {
+function createCockpitLink({ userDataDir, calls, relay = () => null, presence = () => null, mayAct = () => false, decline = async () => {}, stopAll = async () => {}, revealMain = () => {}, leaveCockpit = () => {}, unavailable = () => new Set(), pages = null, toPage = () => {}, openLink = () => null, getLanguage = () => 'en', record = () => {}, log = console, ports = PORTS, now = () => Date.now() }) {
   const file = path.join(userDataDir, FILE_NAME);
   let settings = { on: false, code: '' };
   let server = null; let wss = null; let port = 0; let starting = null; let timer = null; let lastError = '';
@@ -79,7 +79,8 @@ function createCockpitLink({ userDataDir, calls, relay = () => null, presence = 
   const w = () => words(getLanguage());
   const say = (key) => named(w()[key]);
   const may = () => { try { return mayAct() === true; } catch { return false; } };
-  const windows = createWindows({ call: (c, a) => calls.call(c, a), getWords: w, getLanguage, openLink, now, health: () => ({ voice: snap.voice === 'on', working: snap.working === true }) });
+  const windows = createWindows({ call: (c, a) => calls.call(c, a), getWords: w, getLanguage, openLink, now, health: () => ({ voice: snap.voice === 'on', working: snap.working === true }),
+    abilities: () => { let off; try { off = unavailable(); } catch { /* it can't say: nothing is marked */ } return { tools: homeNow?.tools ?? [], unavailable: off instanceof Set ? off : new Set() }; } });
 
   function read() {
     try { const s = JSON.parse(fs.readFileSync(file, 'utf8')); settings = { on: s.on === true, code: /^[0-9a-f]{64}$/.test(s.code) ? s.code : '' }; } catch { settings = { on: false, code: '' }; }
@@ -142,10 +143,12 @@ function createCockpitLink({ userDataDir, calls, relay = () => null, presence = 
   const owned = () => [...clients].some((c) => c.own);
   function home(raw) {
     if (raw) {
-      const selfWas = homeNow?.self === true;
+      const selfWas = homeNow?.self === true; const didBefore = JSON.stringify(homeNow?.actions ?? []);
       const list = (v, n) => (Array.isArray(v) ? v.slice(0, n) : []);
       homeNow = {
         self: raw.self === true,
+        tools: list(raw.tools, 200).filter((x) => typeof x === 'string' && /^[a-z][a-z0-9_]{1,48}$/.test(x)),
+        actions: list(raw.actions, 60).filter((a) => typeof a?.id === 'string' && /^[\w-]{1,60}$/.test(a.id) && a.label).map((a) => ({ id: a.id, title: cut(a.label, 60), group: cut(a.group, 30) })),
         state: cut(raw.state, 60), eye: cut(raw.eye, 60), note: cut(raw.note, 240), lane: raw.lane === 'classic' ? 'classic' : 'new',
         colour: /^#[0-9a-f]{6}$/i.test(raw.colour) ? raw.colour : '',
         gauges: list(raw.gauges, 10).map((g) => ({ label: cut(g?.label, 40), value: cut(g?.value, 40), none: g?.none === true })),
@@ -153,19 +156,22 @@ function createCockpitLink({ userDataDir, calls, relay = () => null, presence = 
         todos: list(raw.todos, 100).filter((t) => typeof t?.id === 'string' && t.id).map((t) => ({ id: cut(t.id, 80), title: cut(t.title, 200), at: Number.isFinite(t.at) ? t.at : null, allDay: t.allDay === true, focus: t.focus === true })),
       };
       if (pages && selfWas !== homeNow.self) for (const c of clients) if (c.own) send(c, { event: 'pages', data: { items: pageNames() } });
+      if (JSON.stringify(homeNow.actions) !== didBefore) tellActions();
       tellHome();
       // This interface changed its language: the cockpit follows, and so do the names of the pages and windows it was given.
       const lang = getLanguage() === 'bn' ? 'bn' : 'en';
       if (spoken && lang !== spoken) for (const c of clients) if (c.own) {
         send(c, { event: 'look', data: { lang } });
         if (pages) send(c, { event: 'pages', data: { items: pageNames() } });
-        send(c, { event: 'windows', data: { items: windows.offers() } });
+        send(c, { event: 'windows', data: { items: windows.offers(true) } });
       }
       spoken = lang;
     }
     return { ok: true, watch: owned() };
   }
-  function tellHome() { if (homeNow && may()) for (const c of clients) if (c.own) send(c, { event: 'home', data: homeNow }); }
+  /** What the main window's own command launcher offers: run there, as if picked there. */
+  function tellActions() { if (homeNow && may()) for (const c of clients) if (c.own) send(c, { event: 'actions', data: { items: homeNow.actions } }); }
+  function tellHome() { if (homeNow && may()) for (const c of clients) if (c.own) { const { tools, actions, self, ...shown } = homeNow; send(c, { event: 'home', data: shown }); } }
   const said = (text) => { for (const c of clients) if (c.own) send(c, { event: 'notice', data: { id: 'todo', title: say('failed'), text, tone: 'warn' } }); };
 
   // ---- approvals: shown here, "No" taken here, "Yes" only in Jarvis's own window ----
@@ -221,7 +227,7 @@ function createCockpitLink({ userDataDir, calls, relay = () => null, presence = 
     if (!mark || mark.busy) return;
     mark.busy = true;
     try {
-      const look = may() ? await windows.look(id) : windows.lockedLook();
+      const look = may() ? await windows.look(id, c.own === true && Boolean(pages)) : windows.lockedLook();
       if (c.open.get(id) !== mark) return;
       mark.at = now();
       const { title } = windows.spec(id, look);
@@ -238,7 +244,7 @@ function createCockpitLink({ userDataDir, calls, relay = () => null, presence = 
       tellMood(true);
       if (ok) for (const c of clients) openAsks(c);
       else { windows.forget(); for (const id of asks.keys()) tell('approval.close', { id }); }
-      if (ok) tellHome();
+      if (ok) { tellHome(); tellActions(); }
       for (const c of clients) for (const [id, m] of c.open) { m.at = 0; void show(c, id); }
     }
     // The relay's question was dropped for a newer one (the box beside the mouse): say so instead of waiting for ever.
@@ -332,6 +338,14 @@ function createCockpitLink({ userDataDir, calls, relay = () => null, presence = 
       toPage('cockpit:todo', what === 'add' ? { what, title, at: Number.isFinite(p.at) ? p.at : null, allDay: p.allDay === true } : id ? { what, id } : { what });
       return {};
     },
+    'action.run'(c, p) {
+      if (!c.own) throw new Error('not available');
+      if (!may()) throw locked();
+      const id = idOf(p.id);
+      if (!homeNow?.actions.some((a) => a.id === id)) throw new Error('no such action');
+      toPage('cockpit:action', { id });
+      return {};
+    },
     'chat.stop'(c, p) { if (chat && chat.client === c && chat.chat === idOf(p.id)) stopQuestion(); return {}; },
     listen() { if (!may()) throw locked(); presence()?.command({ type: 'toggle' }); return {}; },
     async stop() { if (!stopQuestion()) { try { presence()?.command({ type: 'stop-work' }); } catch { /* closing */ } } await stopAll(); return {}; },
@@ -360,6 +374,13 @@ function createCockpitLink({ userDataDir, calls, relay = () => null, presence = 
       pages.open(id, id === 'settings' ? /^n:([a-z]{2,20})$/.exec(idOf(p.section))?.[1] ?? 'interface' : '', String(p.look?.colour ?? ''));
       return { title: pageTitle(id) };
     },
+    /** The cockpit's colour changed while a page of ours stands in it. */
+    'page.look'(c, p) {
+      if (!c.own || !pages) throw new Error('not available');
+      const colour = String(p.colour ?? '');
+      if (may() && /^#[0-9a-f]{6}$/i.test(colour)) toPage('cockpit:tint', { colour });
+      return {};
+    },
     'page.place'(c, p) {
       if (!c.own || !pages) throw new Error('not available');
       const r = p.rect; const ok = r && ['x', 'y', 'width', 'height'].every((k) => Number.isFinite(r[k])) && r.width >= 200 && r.height >= 150 && r.width <= 8000 && r.height <= 8000;
@@ -369,7 +390,7 @@ function createCockpitLink({ userDataDir, calls, relay = () => null, presence = 
     'page.close'(c, p) { if (!c.own || !pages) throw new Error('not available'); pages.close(idOf(p.id)); return {}; },
     'window.want'(c, p) {
       const id = idOf(p.window);
-      if (!windows.has(id)) throw new Error('no such window');
+      if (!windows.has(id) || (windows.ownOnly(id) && !c.own)) throw new Error('no such window');
       if (!c.open.has(id) && c.open.size >= MAX_OPEN) throw new Error('too many windows');
       c.open.set(id, { at: 0, last: '', busy: false });
       void show(c, id, true);
@@ -383,7 +404,8 @@ function createCockpitLink({ userDataDir, calls, relay = () => null, presence = 
       const r = await windows.press(id, idOf(p.block), idOf(p.item));
       const m = c.open.get(id); if (m) m.at = 0;
       void show(c, id);
-      if (!r.ok) tell('notice', { id: `window.${id}`, title: windows.offers().find((x) => x.id === id).title, text: r.message, tone: 'warn' });
+      if (r.page && c.own && pages) send(c, { event: 'page.show', data: { id: r.page, title: pageTitle(r.page) } });
+      if (!r.ok) tell('notice', { id: `window.${id}`, title: windows.offers(true).find((x) => x.id === id).title, text: r.message, tone: 'warn' });
       return {};
     },
   };
@@ -392,7 +414,7 @@ function createCockpitLink({ userDataDir, calls, relay = () => null, presence = 
     clients.add(c);
     if (!timer) { allowed = may(); timer = setInterval(tick, TICK_MS); timer.unref?.(); }
     try { presence()?.linkChanged(); } catch { /* not started yet */ }
-    send(c, { event: 'windows', data: { items: windows.offers() } });
+    send(c, { event: 'windows', data: { items: windows.offers(c.own === true) } });
     send(c, { event: 'mood', data: { mood: may() ? moodOf(snap.core) : 'idle' } });
     if (may()) openAsks(c);
     if (c.own) { toPage('cockpit:watch', { on: true }); tellHome(); }

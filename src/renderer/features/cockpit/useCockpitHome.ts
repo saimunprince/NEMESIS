@@ -1,3 +1,5 @@
+import type { LauncherCommand } from '../launcher/Launcher';
+import { ALL_TOOLS } from '../../services/tools/registry';
 import { useEffect, useRef } from 'react';
 import type { IpcClient } from '../../services/ipc';
 import { readLane, saveLane } from '../../services/lane';
@@ -35,12 +37,14 @@ export function readHome(doc: Document = document): Omit<CockpitHome, 'todos'> {
   };
 }
 
+const NONE = (): readonly LauncherCommand[] => [];
+const TOOLS = ALL_TOOLS.filter((x) => x.offered !== false).map((x) => x.name);
 const forCockpit = (t: TodoItem) => ({ id: t.id, title: t.title, at: t.dueAt ? Date.parse(t.dueAt) || null : null, allDay: t.allDay, focus: t.focus });
 
 /** Tells the cockpit (electron/services/cockpit-link) what this home screen shows, and does its to-dos and lane here. Quiet while no cockpit is open. */
-export function useCockpitHome(ipc: IpcClient, locked: boolean, onTodos: () => void, self = false): void {
-  const live = useRef({ locked, onTodos, self });
-  live.current = { locked, onTodos, self };
+export function useCockpitHome(ipc: IpcClient, locked: boolean, onTodos: () => void, self = false, commands: () => readonly LauncherCommand[] = NONE): void {
+  const live = useRef({ locked, onTodos, self, commands });
+  live.current = { locked, onTodos, self, commands };
 
   useEffect(() => {
     let watching = false;
@@ -59,7 +63,7 @@ export function useCockpitHome(ipc: IpcClient, locked: boolean, onTodos: () => v
       // Both are away while a page covers the home screen: the last ones still hold.
       if (home.gauges.length) gauges = home.gauges;
       if (home.colour) colour = home.colour;
-      const next: CockpitHome = { ...home, gauges, colour, todos, self: live.current.self };
+      const next: CockpitHome = { ...home, gauges, colour, todos, self: live.current.self, tools: TOOLS, actions: live.current.commands().map(({ id, label, group }) => ({ id, label, group })) };
       const text = JSON.stringify(next);
       if (text === last) return;
       last = text;
@@ -100,7 +104,11 @@ export function useCockpitHome(ipc: IpcClient, locked: boolean, onTodos: () => v
       await refresh();
       live.current.onTodos();
     };
-    const offs = [ipc.on('cockpit:watch', ({ on }) => watch(on)), ipc.on('cockpit:todo', (a) => void act(a))];
+    const offs = [ipc.on('cockpit:watch', ({ on }) => watch(on)), ipc.on('cockpit:todo', (a) => void act(a)), ipc.on('cockpit:action', ({ id }) => {
+      if (live.current.locked) return;
+      live.current.commands().find((c) => c.id === id)?.run();
+      soon();
+    })];
     void ipc.invoke('cockpit-ui:home', null).then((r) => { if (r && 'watch' in r) watch(r.watch === true); }, () => undefined);
     return () => {
       ended = true;

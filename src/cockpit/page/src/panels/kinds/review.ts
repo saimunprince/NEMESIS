@@ -38,8 +38,9 @@ export class Review extends Panel {
     const deep = this.E.Original ? words.deepFocus : words.deepLook;
     switch (tab) {
       case 'windows': return [
-        { Group: IX.live.group, B: [...this.windows().slice(0, 24).map(([id, n]) => ['show.' + id, n] as [string, string]), ['show.world', IX.open.world], ['show.timer', IX.open.timer]], Cols: 4 },
-        { Group: words.show, B: [['show.today', words.today], ...(Inside ? [] : [['show.knowledge', words.knowledge], ['show.steps', words.task], ['show.research', words.research], ['show.system', words.system]] as [string, string][]), ['clear', this.on('homes') ? words.closeAll : words.showAll]], Cols: 4 }];
+        { Group: IX.live.group, B: [...this.windows().filter(([id]) => id !== 'live:layouts').slice(0, 24).map(([id, n]) => ['show.' + id, n] as [string, string]), ['show.world', IX.open.world], ['show.timer', IX.open.timer]], Cols: 4 },
+        { Group: words.show, B: [['show.today', words.today], ...(Inside ? [] : [['show.knowledge', words.knowledge], ['show.steps', words.task], ['show.research', words.research], ['show.system', words.system]] as [string, string][]), ['clear', this.on('homes') ? words.closeAll : words.showAll]], Cols: 4 },
+        { Group: words.arrange, B: [['show.live:layouts', words.layouts], ['side', words.side], ['layout.reset', words.reset]], Cols: 3 }];
       case 'look': return [
         { Group: words.accent, B: ACCENTS.map(a => ['theme.' + a, words.accents[a]] as [string, string]), Cols: 4 },
         { Group: words.typography, B: [...(Inside ? [['type.3', getName()] as [string, string]] : []), ['type.0', words.type0], ['type.1', words.type1], ['type.2', words.type2]], Cols: 3 },

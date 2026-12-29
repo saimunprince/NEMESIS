@@ -295,3 +295,37 @@ test('pages: grouped with a sign, and the Self page only for whom the main windo
     await ask('page.open', { id: 'self' }); assert.deepEqual(did, ['settings.voice', 'self']);
   } finally { r.end(); }
 });
+test('what Jarvis can do: from the tools it has and what really works now, and a row opens the page for it', async () => {
+  const pages = { list: [{ id: 'settings.mail', group: 'settings', icon: 'mail' }], open() {}, place() {}, close() {} };
+  const r = await rig({ opts: { pages, unavailable: () => new Set(['send_mail']) }, answers: { 'skills-get-all': () => ({ success: true, skills: [{ name: 'Weekly report', description: 'x', enabled: true, usable: true }] }), 'connectors:list': () => ({ ok: true, connectors: [{ id: 'c', name: 'Files', enabled: true, status: { state: 'error', error: 'no' }, env: [{ name: 'KEY', value: 'hidden-value' }] }] }) } });
+  const at = await r.link.hold(); const waits = []; const events = []; const of = (n) => events.filter((e) => e.event === n).map((e) => e.data);
+  const ws = new WebSocket(at.url); ws.on('message', (d) => { const m = JSON.parse(d); if (m.id) waits.shift()(m); else events.push(m); }); await new Promise((ok) => ws.once('open', ok)); const ask = (method, params) => new Promise((ok) => { waits.push(ok); ws.send(JSON.stringify({ id: 1, method, params })); });
+  try {
+    await ask('hello', { token: at.token }); assert.ok(of('windows')[0].items.some((w) => w.id === 'jarvis-abilities'));
+    r.link.home({ state: 'x', tools: ['send_mail', 'manage_notes', 'brand_new_tool', '<bad>'], actions: [{ id: 'new-chat', label: 'New chat', group: 'Chat' }, { id: 'a b', label: 'x' }] });
+    await until(() => of('actions')[0]); assert.deepEqual(of('actions')[0].items, [{ id: 'new-chat', title: 'New chat', group: 'Chat' }]);
+    assert.equal(of('home').at(-1)?.tools, undefined);
+    await ask('window.want', { window: 'jarvis-abilities' }); await until(() => of('window.open')[0]); const w = of('window.open')[0].window; const list = (key) => w.blocks.find((b) => b.key === key).items;
+    assert.deepEqual(list('tools').map((x) => [x.title, x.value]), [['Send a mail, after you approve', 'set it up'], ['Write and edit notes', 'ready'], ['Brand new tool', 'ready']]); assert.equal(w.note, '2 / 3');
+    assert.equal(list('skills')[0].title, 'Weekly report'); assert.deepEqual(list('links').map((x) => [x.title, x.value]), [['Google', 'connected'], ['Files', 'problem']]); assert.equal(JSON.stringify(events).includes('hidden-value'), false);
+    await ask('window.act', { window: 'jarvis-abilities', block: 'tools', item: 't.send_mail' }); assert.equal(of('page.show')[0].id, 'settings.mail');
+    await ask('window.want', { window: 'jarvis-mail' }); await until(() => of('window.open')[1]); const act = of('window.open')[1].window.blocks.find((b) => b.key === 'act').items; assert.deepEqual(act, [{ id: 'page', label: 'Set it up' }]);
+    await ask('window.act', { window: 'jarvis-mail', block: 'act', item: 'page' }); assert.equal(of('page.show').length, 2);
+    assert.deepEqual((await ask('action.run', { id: 'new-chat' })).result, {}); assert.ok((await ask('action.run', { id: 'quit' })).error);
+    r.state.may = false; assert.ok((await ask('action.run', { id: 'new-chat' })).error); r.state.may = true;
+    await r.link.set(true); const other = await r.cockpit(); assert.equal(other.of('windows')[0].items.some((x) => x.id === 'jarvis-abilities'), false); assert.ok((await other.ask('window.want', { window: 'jarvis-abilities' })).error); await other.ask('window.want', { window: 'jarvis-mail' }); await until(() => other.of('window.open')[0]); assert.deepEqual(other.of('window.open')[0].window.blocks.find((b) => b.key === 'act').items, []); assert.ok((await other.ask('action.run', { id: 'new-chat' })).error);
+  } finally { r.end(); }
+});
+
+test('every tool of the app has words in both languages, and a page that exists', () => {
+  const { ABOUT } = require('../../electron/services/cockpit-link/abilities'); const { PAGES } = require('../../electron/services/cockpit-pages'); const dir = path.join(__dirname, '../../src/renderer/services/tools');
+  const names = fs.readdirSync(dir).filter((f) => f.endsWith('.ts') && !f.includes('.test.')).flatMap((f) => [...fs.readFileSync(path.join(dir, f), 'utf8').matchAll(/^\s+name: '([a-z_]+)',$/gm)].map((m) => m[1])).filter((n) => n !== 'quick_command');
+  assert.ok(names.length > 40); for (const n of names) assert.ok(ABOUT[n], n);
+  for (const [n, [en, bn, page]] of Object.entries(ABOUT)) { assert.ok(names.includes(n), n); assert.ok(en && bn && PAGES.includes(page), n); }
+});
+
+test('every event the cockpit sends to the main window is let through by its preload', () => {
+  const read = (f) => fs.readFileSync(path.join(__dirname, '../..', f), 'utf8'); const pre = read('electron/preload.js');
+  const sent = ['electron/services/cockpit-link/index.js', 'electron/services/cockpit-pages.js'].flatMap((f) => [...read(f).matchAll(/(?:toPage|\.send)\('(cockpit:[a-z]+)'/g)].map((m) => m[1]));
+  assert.ok(sent.length >= 5); for (const ch of new Set(sent)) assert.ok(pre.includes(`"${ch}"`), ch);
+});

@@ -1941,6 +1941,7 @@ function buildServices() {
       toPage: (channel, data) => { try { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, data); } catch { /* its page is loading */ } },
       pages: { list: require('./services/cockpit-pages').PLACES, open: (...a) => services.cockpitPages.open(...a), place: (...a) => services.cockpitPages.place(...a), close: (...a) => services.cockpitPages.close(...a) },
       openLink: (url) => { const ok = /^https:\/\//i.test(String(url || '')); if (ok) void shell.openExternal(url); return { ok }; },
+      unavailable: () => services.voiceBeta.blockedTools(),
       getLanguage: readLanguage,
       record: (kind, fields) => securityLog?.record(kind, fields),
       log: console,

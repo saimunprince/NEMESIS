@@ -318,7 +318,7 @@ export class LinksPanel extends Panel {
     for (let i = 0; i < this.Items.length; i++) {
       const [id, st] = this.Items[i]; const [ic, n] = LinksPanel.Look(id); const k = ok(st) && this.Online; const cw = (W - 44) / 2, x = 20 + (i % 2) * (cw + 4), y = 54 + Math.trunc(i / 2) * 44, d = .1 + i * .05, q = this.Show(d, .4); this.Way('go.account:' + id, x - 4, y - 4, cw, 42, q);
       this.Arc(x + 16, y + 17, 15, 1.3, 0, Mo.Out(q), al(k ? Tone.Good : this.Accent, q), k ? .4 : .1); this.Text(ic, Role.Icon, 14, x + 1, y + 10, 30, k ? Tone.Good : this.Ink, d, 1, -4, { center: true, hot: 0 });
-      this.Text(n, Role.Label, 14.5, x + 40, y - 1, cw - 42, Tone.Ice, d, 1, 0, { hot: 0 }); this.Text(ok(st) ? S.connected : st === 'setup' ? S.notSetUp : st, Role.Body, 12.5, x + 40, y + 17, cw - 42, k ? Tone.Good : Tone.Faint, d + .05, 1, 0, { hot: 0 });
+      this.Text(n, Role.Label, 14.5, x + 40, y - 1, cw - 42, Tone.Ice, d, 1, 0, { hot: 0 }); this.Text(ok(st) ? S.connected : st === 'setup' ? S.notSetUp : S.linkStates[st] ?? st, Role.Body, 12.5, x + 40, y + 17, cw - 42, k ? Tone.Good : Tone.Faint, d + .05, 1, 0, { hot: 0 });
     }
   }
 }

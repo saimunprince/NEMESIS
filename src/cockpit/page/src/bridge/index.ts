@@ -10,7 +10,7 @@ import { FirstAccent } from '../prefs';
 import { ICONS } from '../engine/icons';
 import { Inside } from '../inside';
 import type { CoreState } from '../orb/orbScene';
-import { ACCENTS, ACCENT_CHOICES, type AccentName } from '../theme/theme';
+import { ACCENTS, accentNow, ACCENT_CHOICES, type AccentName } from '../theme/theme';
 import { settingsStore } from '../settings/store';
 import { Keys, lessMotion } from '../prefs';
 import { getLang } from '../i18n';
@@ -50,7 +50,7 @@ export class Bridge {
     settingsStore.subscribe(key => { if (this.taking || !host.online() || ![Keys.accent, Keys.lang, Keys.still].includes(key as any)) return; void host.send('look.changed', this.Look).catch(() => { /* a core may not care */ }); });
     addEventListener('blur', () => this.talk(false));
   }
-  get Look() { const a = settingsStore.get(Keys.accent, FirstAccent), c = ACCENTS[a as AccentName]; return { accent: a, ...(c ? { colour: '#' + c.map(x => Math.round(Math.min(1, x) * 255).toString(16).padStart(2, '0')).join('') } : {}), lang: getLang(), still: lessMotion() }; }
+  get Look() { const a = settingsStore.get(Keys.accent, FirstAccent), c = ACCENTS[a as AccentName] ?? (Inside ? accentNow() : undefined); return { accent: a, ...(c ? { colour: '#' + c.map(x => Math.round(Math.min(1, x) * 255).toString(16).padStart(2, '0')).join('') } : {}), lang: getLang(), still: lessMotion() }; }
   private sorry(e: any) { this.host.toast(text(String(e?.message ?? e), 160), 'warn'); }
 
   hello(r: any) { this.chats = r?.chats === true; for (const k of ['pages', 'actions', 'flags', 'look', 'voice', 'orb']) if (r?.[k] != null) this.event(k, k === 'pages' || k === 'actions' || k === 'flags' ? { items: Array.isArray(r[k]) ? r[k] : r[k].items } : r[k]); }
@@ -90,9 +90,9 @@ export class Bridge {
   /** What the "Everything" window shows. */
   spec(tab: string) {
     // many pages, in groups: a tab for each group instead of one long list
-    const groups = [...new Set(this.pages.map(p => p.group))]; if (groups.length > 1 && groups.length < 7 && this.pages.length > 12 && !this.actions.length && !this.voice.modes.length) {
-      const items = groups.map((g, i) => ({ id: 'g' + i, label: g || BX.pages })), on = items.some(i => i.id === tab) ? tab : 'g0';
-      return { id: 'pages', title: BX.pages, blocks: [{ type: 'tabs', key: 'tab', items, on }, ...groups.map((g, i) => ({ type: 'list', key: 'pages' + i, tab: 'g' + i, press: true, find: true, rows: 12, items: this.pages.filter(p => p.group === g).map(p => ({ icon: p.icon ?? PageIcons[p.id] ?? 'page', id: p.id, title: p.title, value: p.keys })) }))] };
+    const groups = [...new Set(this.pages.map(p => p.group))]; if (groups.length > 1 && groups.length < 6 && this.pages.length > 12 && !this.voice.modes.length) {
+      const items = [...groups.map((g, i) => ({ id: 'g' + i, label: g || BX.pages })), ...(this.actions.length ? [{ id: 'actions', label: BX.actions }] : [])], on = items.some(i => i.id === tab) ? tab : 'g0';
+      return { id: 'pages', title: BX.pages, blocks: [{ type: 'tabs', key: 'tab', items, on }, ...groups.map((g, i) => ({ type: 'list', key: 'pages' + i, tab: 'g' + i, press: true, find: true, rows: 12, items: this.pages.filter(p => p.group === g).map(p => ({ icon: p.icon ?? PageIcons[p.id] ?? 'page', id: p.id, title: p.title, value: p.keys })) })), { type: 'list', key: 'actions', tab: 'actions', press: true, find: true, rows: 12, items: this.actions.map(a => ({ icon: a.icon ?? 'action', id: a.id, title: a.title, note: a.group, value: a.keys })) }] };
     }
     const row = (icon: string) => (x: Offer) => ({ icon: x.icon ?? PageIcons[x.id] ?? icon, id: x.id, title: x.title, note: x.group, value: x.keys }), items = [{ id: 'pages', label: BX.pages }, ...(this.actions.length ? [{ id: 'actions', label: BX.actions }] : []), ...(this.voice.modes.length ? [{ id: 'voice', label: BX.voice }] : [])], on = items.some(i => i.id === tab) ? tab : 'pages';
     return { id: 'pages', title: Inside && items.length === 1 ? BX.pages : BX.all, blocks: [...(items.length > 1 ? [{ type: 'tabs', key: 'tab', items, on }] : []), { type: 'list', key: 'pages', tab: 'pages', items: this.pages.map(row('page')), press: true, find: true, rows: 10, empty: BX.none, icon: 'page' }, { type: 'list', key: 'actions', tab: 'actions', items: this.actions.map(row('action')), press: true, find: true, rows: 9 }, { type: 'buttons', key: 'voice', tab: 'voice', items: this.voice.modes.map(m => ({ ...m, on: m.id === this.voice.on })) }] };

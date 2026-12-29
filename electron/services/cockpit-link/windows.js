@@ -5,11 +5,12 @@
  * Everything is read through the page's own handlers (page-calls.js), so a refusal there is a line here.
  */
 const { named } = require('../assistant-name');
+const { about } = require('./abilities');
 const text = (v, max = 200) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
 const PREFIX = 'jarvis-';
 const DAY = 24 * 60 * 60 * 1000;
 
-function createWindows({ call, getWords, getLanguage = () => 'en', health = () => ({}), openLink = () => false, now = () => Date.now() }) {
+function createWindows({ call, getWords, getLanguage = () => 'en', health = () => ({}), openLink = () => false, abilities = () => ({ tools: [], unavailable: new Set() }), now = () => Date.now() }) {
   const chosen = new Map(); // window -> the row whose buttons are shown
   const t = (key) => named(getWords()[key] ?? key);
   const when = (ms) => {
@@ -46,8 +47,34 @@ function createWindows({ call, getWords, getLanguage = () => 'en', health = () =
   const pick = (id, item) => chosen.set(id, chosen.get(id) === item ? '' : item);
 
   const defs = {
+    /** What Jarvis can do right now: the tools the main window has, the skills and the connections, each as the app itself reports it. */
+    abilities: {
+      every: 5000, own: true, tabs: [['tools', 'tabTools'], ['skills', 'tabSkills'], ['links', 'tabLinks']],
+      async read() {
+        const bn = getLanguage() === 'bn'; const { tools, unavailable } = abilities();
+        const [skills, servers, mail, home, boards, phones] = await Promise.all(['skills-get-all', 'connectors:list', 'mail-calendar:status', 'home:status', 'boards:status', 'phone:devices'].map((ch) => call(ch)));
+        const go = new Map(); this.go = go;
+        const row = (id, page, item) => { go.set(id, page); return { id, ...item }; };
+        const can = tools.map((name) => ({ name, ...about(name, bn), off: unavailable.has(name) }));
+        const learnt = skills?.success === true ? (skills.skills || []).slice(0, 200) : [];
+        const link = (id, page, title, on, bad = false) => row(id, page, { title: text(title, 80), value: t(bad ? 'trouble' : on ? 'connected' : 'notLinked'), tone: bad ? 'warn' : on ? 'good' : 'quiet' });
+        const links = [
+          ...(mail?.ok === true ? mail.providers || [] : []).map((p, i) => link(`m${i}`, 'settings.mail', p.name || p.id, p.connected === true)),
+          ...(home?.ok === true ? [link('home', 'settings.home', t('smartHome'), home.configured === true)] : []),
+          ...(boards?.ok === true ? [link('boards', 'settings.devices', t('boards'), boards.enabled === true && (boards.boards || []).length > 0)] : []),
+          ...(phones?.ok === true ? [link('phone', 'settings.phone', t('remote'), (phones.devices || []).length > 0)] : []),
+          ...(servers?.ok === true ? servers.connectors || [] : []).slice(0, 60).map((c, i) => link(`c${i}`, 'settings.connectors', c.name, c.enabled === true && c.status?.state === 'connected', c.enabled === true && c.status?.state === 'error')),
+        ];
+        return good(`${can.filter((x) => !x.off).length} / ${can.length}`, {
+          tools: { items: can.map((x) => row(`t.${x.name}`, x.page, { title: named(x.title), value: t(x.off ? 'needsSetup' : 'usable'), tone: x.off ? 'warn' : 'normal' })) },
+          skills: { items: learnt.map((s, i) => row(`s${i}`, 'skills', { title: text(s.name, 100), note: text(String(s.description ?? '').replace(/^[\s*#>_-]+|\*\*/g, ''), 160), value: t(!s.enabled ? 'offWord' : s.usable === false ? 'trouble' : 'on'), tone: !s.enabled ? 'quiet' : s.usable === false ? 'warn' : 'good' })) },
+          links: { items: links },
+        });
+      },
+      async press(block, item) { const page = block === 'tab' ? '' : this.go?.get(item); return page ? { ok: true, page } : null; },
+    },
     tasks: {
-      every: 3000,
+      page: 'desk.work', every: 3000,
       async read() {
         const r = await call('voice-beta:tasks', { action: 'list' });
         if (r?.ok !== true) return problem(r);
@@ -66,7 +93,7 @@ function createWindows({ call, getWords, getLanguage = () => 'en', health = () =
       },
     },
     promises: {
-      every: 20000, check: true,
+      page: 'memory', every: 20000, check: true,
       async read() {
         const r = await call('commitments:list', { limit: 100 });
         if (r?.ok !== true) return problem(r);
@@ -79,7 +106,7 @@ function createWindows({ call, getWords, getLanguage = () => 'en', health = () =
       },
     },
     routines: {
-      every: 10000,
+      page: 'routines', every: 10000,
       async read() {
         const r = await call('routines:list');
         if (r?.ok !== true) return problem(r);
@@ -96,7 +123,7 @@ function createWindows({ call, getWords, getLanguage = () => 'en', health = () =
       },
     },
     calendar: {
-      every: 120000,
+      page: 'settings.mail', every: 120000,
       async read() {
         const from = new Date(now()); from.setHours(0, 0, 0, 0);
         const r = await call('mail-calendar:calendar', { from: from.toISOString(), to: new Date(from.getTime() + 7 * DAY).toISOString(), max: 50 });
@@ -106,7 +133,7 @@ function createWindows({ call, getWords, getLanguage = () => 'en', health = () =
       },
     },
     mail: {
-      every: 120000,
+      page: 'settings.mail', every: 120000,
       async read() {
         const s = await call('mail-calendar:status');
         if (s?.ok === true && !(s.providers || []).some((p) => p.connected)) return problem({ code: 'not_connected' });
@@ -116,7 +143,7 @@ function createWindows({ call, getWords, getLanguage = () => 'en', health = () =
       },
     },
     news: {
-      every: 300000,
+      page: 'world', every: 300000,
       async read() {
         const r = await call('world-feed:get', {});
         if (r?.ok !== true) return problem(r);
@@ -126,7 +153,7 @@ function createWindows({ call, getWords, getLanguage = () => 'en', health = () =
       async press(_block, item) { const x = this.items?.[Number(String(item).slice(1))]; return x ? openLink(x.url) : null; },
     },
     reminders: {
-      every: 15000,
+      page: 'routines', every: 15000,
       async read() {
         const r = await call('voice-beta:reminders');
         if (r?.ok !== true) return problem(r);
@@ -134,7 +161,7 @@ function createWindows({ call, getWords, getLanguage = () => 'en', health = () =
       },
     },
     home: {
-      every: 10000,
+      page: 'settings.home', every: 10000,
       async read() {
         const r = await call('home:state', { max: 60 });
         if (r?.ok !== true) { const no = problem(r); if (no.blocks.say.text === t('notConnected')) no.blocks.say.text = t('noHome'); return no; }
@@ -142,7 +169,7 @@ function createWindows({ call, getWords, getLanguage = () => 'en', health = () =
       },
     },
     health: {
-      every: 3000,
+      page: 'status', every: 3000,
       async read() {
         const [s, k] = await Promise.all([call('voice-beta:status'), call('voice-beta:tasks', { action: 'list' })]);
         const h = health();
@@ -156,7 +183,11 @@ function createWindows({ call, getWords, getLanguage = () => 'en', health = () =
     },
   };
 
-  const merge = (def, look) => [
+  const merge = (def, look) => def.tabs ? [
+    { type: 'text', key: 'say', tone: 'quiet', text: '', ...look.blocks.say },
+    { type: 'tabs', key: 'tab', items: def.tabs.map(([id, word]) => ({ id, label: t(word) })), on: def.tabs[0][0] },
+    ...def.tabs.map(([id]) => ({ type: 'list', key: id, tab: id, rows: 10, find: true, press: true, items: [], empty: t('none'), ...look.blocks[id] })),
+  ] : [
     { type: 'text', key: 'say', tone: 'quiet', text: '', ...look.blocks.say },
     { type: 'list', key: 'list', rows: 8, check: def.check === true, press: typeof def.press === 'function', items: [], ...look.blocks.list },
     { type: 'buttons', key: 'act', items: [], ...look.blocks.act },
@@ -164,13 +195,24 @@ function createWindows({ call, getWords, getLanguage = () => 'en', health = () =
   // The cockpit has windows of its own ("tasks", ...): Jarvis's carry a prefix, so neither takes the other's place.
   const of = (id) => String(id).slice(PREFIX.length);
   return {
-    offers: () => Object.keys(defs).map((id) => ({ id: PREFIX + id, title: t(id) })),
+    /** `own`: also what only Jarvis's own cockpit window gets. */
+    offers: (own = false) => Object.keys(defs).filter((id) => own || !defs[id].own).map((id) => ({ id: PREFIX + id, title: t(id) })),
     has: (id) => String(id).startsWith(PREFIX) && Object.prototype.hasOwnProperty.call(defs, of(id)),
+    ownOnly: (id) => defs[of(id)].own === true,
     every: (id) => defs[of(id)].every,
     lockedLook: () => problem({ code: 'locked' }),
-    look: (id) => defs[of(id)].read().catch(() => problem({})),
+    /** `own`: Jarvis's own cockpit can also open the page a window belongs to, where the rest of it is, or where it is set up. */
+    look: async (id, own = false) => {
+      const def = defs[of(id)]; const look = await def.read().catch(() => problem({}));
+      if (!own || !def.page) return look;
+      const act = look.blocks.act?.items || []; const idle = Boolean(look.blocks.say?.text);
+      return { ...look, blocks: { ...look.blocks, act: buttons([...act, { id: 'page', label: t(idle ? 'goSetUp' : 'goPage') }]) } };
+    },
     spec: (id, look) => ({ id, title: t(of(id)), note: look.note, blocks: merge(defs[of(id)], look) }),
-    press: async (id, block, item) => { const r = await defs[of(id)].press?.(String(block), String(item)); return r && r.ok === false ? { ok: false, message: why(r) } : { ok: true }; },
+    press: async (id, block, item) => {
+      if (block === 'act' && item === 'page' && defs[of(id)].page) return { ok: true, page: defs[of(id)].page };
+      const r = await defs[of(id)].press?.(String(block), String(item)); return r && r.ok === false ? { ok: false, message: why(r) } : { ok: true, page: typeof r?.page === 'string' ? r.page : '' };
+    },
     forget: () => chosen.clear(),
   };
 }

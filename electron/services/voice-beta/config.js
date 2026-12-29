@@ -485,6 +485,13 @@ class ConfigPart {
     return allOn ? stores[0] : null;
   }
 
+  /** The app tools that cannot work now: left out of a conversation, and shown as such in the cockpit's Abilities. */
+  blockedTools(people = this._peopleMode()) {
+    let unavailable;
+    try { unavailable = this._unavailableTools ? this._unavailableTools() : undefined; } catch { unavailable = undefined; }
+    return require('../tool-availability').withMemoryTools(unavailable, this._correctingStore(people));
+  }
+
   _agentPayload(agent) {
     if (!isObject(agent)) return null;
     const people = this._peopleMode();
@@ -498,9 +505,7 @@ class ConfigPart {
       this._card = null;
     }
 
-    let unavailable;
-    try { unavailable = this._unavailableTools ? this._unavailableTools() : undefined; } catch { unavailable = undefined; }
-    const blocked = require('../tool-availability').withMemoryTools(unavailable, this._correctingStore(people));
+    const blocked = this.blockedTools(people);
 
     const tools = [];
     for (const tool of Array.isArray(agent.tools) ? agent.tools : []) {

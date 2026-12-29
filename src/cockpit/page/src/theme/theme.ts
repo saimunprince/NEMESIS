@@ -130,6 +130,8 @@ export function setCoreColour(hex: string) {
 export function coreHue(raw: V4): V4 { const m = coreShift; return m ? [0, 1, 2].map(r => Math.max(0, m[r * 3] * raw[0] + m[r * 3 + 1] * raw[1] + m[r * 3 + 2] * raw[2])).concat(raw[3]) as V4 : raw; }
 function show(name: AccentName) { if (name === shown && t >= 1) return; shown = name; fadeTo(matrixFor(ACCENTS[name]), cTo); }
 let clock = 0;
+/** The colour on the screen now, also when the choice only says "by the time of day". */
+export const accentNow = (): V3 => ACCENTS[shown];
 export function setAccent(c: string) {
   const ch = (ACCENT_CHOICES as string[]).includes(c) ? c as AccentChoice : Inside ? 'core' : 'blue'; if (ch === choice && (ch !== 'time' || clock)) return; choice = ch;
   if (clock) { clearInterval(clock); clock = 0; }

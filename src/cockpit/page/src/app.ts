@@ -489,12 +489,13 @@ export class App {
     void this.backend.send('page.open', { id, ...(section ? { section } : {}), look: this.bridge.Look }).then(r => { const p = this.Of('page') as PagePanel | null; if (p && p.Page === id) { if (typeof r?.title === 'string') p.Title = r.title.slice(0, 60); p.Say = BX.stands; this.wake(); } }, e => { const p = this.Of('page') as PagePanel | null; if (p && p.Page === id) { p.Bad = true; p.Say = String(e?.message ?? '').slice(0, 160) || BX.failed; this.pageTold = ''; this.wake(); } });
   }
   /** The page the core has open for us, and the place it was last told. */
-  private pageTold = ''; private pageAt = ''; private coreTimer = 0;
+  private pageTold = ''; private pageAt = ''; private pageLook = ''; private coreTimer = 0;
   private PageRoom() { if (!this.hud) return { w: Math.min(1180, this.w - 160), h: Math.min(780, this.Bottom - 190) }; const [l, r] = this.Edges; return { w: Math.max(PagePanel.Least, r - l - 18), h: Math.max(320, this.Bottom - 386) }; }
   /** Tells the core where its page stands, whenever that changes, and to hide it while something of the cockpit's lies over the place. */
   private TellPage() {
     if (!this.pageTold) return; const p = this.Of('page') as PagePanel | null; if (!p || p.Leaving >= 0 || !this.online) { const id = this.pageTold; this.pageTold = ''; this.pageAt = ''; if (this.online) void this.Send('page.close', { id }); return; }
     p.Under = this.panels.some(o => o.Kind === 'approval' && o.Leaving < 0 && o.X.To < p.X.To + p.W && p.X.To < o.X.To + o.W && o.Y.To < p.Y.To + p.H && p.Y.To < o.Y.To + o.H);
+    { const c = Inside ? this.bridge.Look.colour ?? '' : ''; if (c !== this.pageLook) { this.pageLook = c; if (c) void this.Send('page.look', { id: p.Page, colour: c }); } }
     if (p.Bad) return; const h = p.Hole, k = this.k, x = p.X.V + h.x, y = p.Y.V + h.y, still = p.Age > Cue.Glass + .2 && p.X.Still && p.Y.Still && !p.Held; const c = this.chat.Rect, over = (a: number, b: number, w: number, hh: number) => a < x + h.w && x < a + w && b < y + h.h && y < b + hh;
     const covered = !still || this.hidden || !!this.gate || this.typing && over(this.BarAt[0], this.BarAt[1], BarW, this.BarH) || this.ix.palette.isOpen || !!document.querySelector('.settings-overlay:not(:has(.out))') || !!c && over(c.left / k, c.top / k, c.width / k, c.height / k) || this.panels.some(o => o !== p && o.Leaving < 0 && !Fixed(o.Id) && over(o.X.To, o.Y.To, o.W, o.H));
     const r = covered ? null : { x: Math.round(x * k), y: Math.round(y * k), width: Math.round(h.w * k), height: Math.round(h.h * k) }, at = JSON.stringify(r) + (r ? `${screenX},${screenY}` : ''); if (at === this.pageAt) return; this.pageAt = at; void this.Send('page.place', { id: p.Page, rect: r, ...(r ? { screen: { x: screenX + r.x, y: screenY + r.y } } : {}) });

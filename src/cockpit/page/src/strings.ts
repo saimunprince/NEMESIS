@@ -47,6 +47,8 @@ const EN = {
   demoData: 'Demo data', preview: 'Preview', pointerName: 'Jarvis',
   /** The Accounts panel's names for the connectors it knows. */
   links: { calendar: 'Calendar', drive: 'Drive', github: 'GitHub', gmail: 'Gmail', phone: 'Phone', sheets: 'Sheets', youtube: 'YouTube' } as Record<string, string>,
+  /** What state an account or the core is in, where its own word is a plain one. */
+  linkStates: { standby: 'standby', off: 'off', starting: 'starting', stopping: 'stopping', error: 'needs a look', failed: 'needs a look', unknown: 'unknown' } as Record<string, string>,
   /** The labels on the frame the pointer demonstration draws. */
   marks: { window: 'Window in front', address: 'Address', channel: 'Channel', newest: 'Newest upload' },
   demoPictureCredit: 'Picture: a spinning wheel, drawn for this demo',
@@ -76,6 +78,7 @@ const EN = {
     approval: { name: 'Approval', head: 'Needs your approval', approve: 'Approve', decline: 'Decline', orSay: 'or say yes or no' },
     review: {
       name: 'Controls', tabs: { windows: 'Windows', look: 'Look', sound: 'Sound', system: 'System' },
+      arrange: 'Arrange', layouts: 'My layouts', side: 'Side by side', reset: 'Reset layout',
       show: 'Show a window', states: 'Preview its states', typography: 'Typography', sounds: 'Sounds', voice: 'Voice and app',
       today: 'Today', knowledge: 'Knowledge', task: 'Task', research: 'Research', system: 'System', closeAll: 'Close all', showAll: 'Show all',
       startup: 'Startup', listening: 'Listening', speaking: 'Speaking', working: 'Working', deepFocus: 'Deep focus', deepLook: 'Deep focus',
@@ -157,6 +160,7 @@ const BN: Strings = {
   coreNotReported: 'কোর এখনো কিছু জানায়নি।', connected: 'যুক্ত', notSetUp: 'সেট আপ হয়নি',
   demoData: 'নমুনা তথ্য', preview: 'প্রিভিউ', pointerName: 'Jarvis',
   links: { calendar: 'ক্যালেন্ডার', drive: 'ড্রাইভ', github: 'GitHub', gmail: 'Gmail', phone: 'ফোন', sheets: 'শিটস', youtube: 'YouTube' },
+  linkStates: { standby: 'স্ট্যান্ডবাই', off: 'বন্ধ', starting: 'চালু হচ্ছে', stopping: 'বন্ধ হচ্ছে', error: 'দেখা দরকার', failed: 'দেখা দরকার', unknown: 'জানা নেই' },
   marks: { window: 'সামনের উইন্ডো', address: 'ঠিকানা', channel: 'চ্যানেল', newest: 'নতুন আপলোড' },
   demoPictureCredit: 'ছবি: একটি চরকা, এই ডেমোর জন্য আঁকা',
 
@@ -177,6 +181,7 @@ const BN: Strings = {
     approval: { name: 'অনুমোদন', head: 'আপনার অনুমোদন লাগবে', approve: 'অনুমোদন', decline: 'না', orSay: 'অথবা হ্যাঁ বা না বলুন' },
     review: {
       name: 'কন্ট্রোল', tabs: { windows: 'উইন্ডো', look: 'চেহারা', sound: 'শব্দ', system: 'সিস্টেম' },
+      arrange: 'সাজানো', layouts: 'আমার সাজানো', side: 'পাশাপাশি', reset: 'আগের মতো',
       show: 'একটি উইন্ডো দেখান', states: 'অবস্থাগুলো দেখুন', typography: 'অক্ষরের ধরন', sounds: 'শব্দ', voice: 'ভয়েস ও অ্যাপ',
       today: 'আজ', knowledge: 'জ্ঞান', task: 'কাজ', research: 'গবেষণা', system: 'সিস্টেম', closeAll: 'সব বন্ধ', showAll: 'সব দেখান',
       startup: 'চালু হওয়া', listening: 'শোনা', speaking: 'বলা', working: 'কাজ চলছে', deepFocus: 'গভীর মনোযোগ', deepLook: 'গভীর মনোযোগ',
