@@ -202,6 +202,13 @@ export function BrowserPanel({ workspaceId = null, visible = true, initialUrl = 
   };
   const onKey = (e: ReactKeyboardEvent) => {
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') { e.preventDefault(); setFindOpen(true); }
+    // Escape closes the bookmarks / history list and hands the focus back to the button that opened it.
+    if (e.key === 'Escape' && menu) {
+      e.preventDefault();
+      e.stopPropagation();
+      e.currentTarget.querySelector<HTMLButtonElement>('button[aria-expanded="true"]')?.focus();
+      setMenu(null);
+    }
   };
 
   return (

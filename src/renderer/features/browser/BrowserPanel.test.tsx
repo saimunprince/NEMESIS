@@ -84,6 +84,17 @@ describe('BrowserPanel', () => {
     expect(screen.getByText('Page A')).toBeTruthy();
   });
 
+  it('Escape closes the bookmarks list and gives the focus back to its button', async () => {
+    setup({ 'browser:bookmarks': { ok: true, bookmarks: [{ id: 'b1', url: 'https://example.com/b', title: 'Saved page' }] } });
+    await screen.findByRole('tab', { selected: true });
+    const opener = screen.getByRole('button', { name: 'Bookmarks' });
+    await userEvent.click(opener);
+    (await screen.findByText('Saved page')).focus();
+    await userEvent.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.activeElement).toBe(opener);
+  });
+
   it('a bookmark opens in a new tab when no tab is open', async () => {
     const fake = setup({
       'browser:restore': { ok: true, workspaceId: WS, activeId: null, tabs: [] },
