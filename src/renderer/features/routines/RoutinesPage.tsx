@@ -175,7 +175,7 @@ function RoutineRow({ routine: r, locked, onRun, onPause, onEdit, onDelete }: { 
         {sure ? (
           <span className="nx-routine-sure" role="group" aria-label={rx('routines.deleteSure', { name: r.name })} onKeyDown={cancelOnEscape(() => setSure(false))}>
             <span>{rx('routines.deleteSure', { name: r.name })}</span>
-            <button type="button" ref={sureFocus.yes} className="nx-btn nx-btn-small nx-btn-danger" onClick={onDelete}>
+            <button type="button" ref={sureFocus.yes} className="nx-btn nx-btn-small nx-btn-danger" onClick={() => { setSure(false); onDelete(); }}>
               {rx('routines.deleteYes')}
             </button>
             <button type="button" className="nx-btn nx-btn-small nx-btn-ghost" onClick={() => setSure(false)}>
