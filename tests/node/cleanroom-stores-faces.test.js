@@ -201,3 +201,25 @@ test('rename, setMemory, forget', async (t) => {
   assert.deepEqual(fs.readdirSync(s.rootDir), [], 'the file and every photo are gone');
   assert.equal((await s.forget()).ok, true, 'forgetting nothing is fine');
 });
+
+// Production readiness (29 Dec 2026): a face file that cannot be opened read as "nobody", and the next
+// enroll wrote a one-person file over it (every saved face was gone for good).
+test('a face file that cannot be opened is kept aside before a new one replaces it', async (t) => {
+  const s = store(t);
+  assert.equal((await s.enroll({ templates: [unit(0)], name: 'Asha' })).ok, true);
+  const file = s.filePath();
+  const damaged = '{"enc":"test-v1","data":"not-base64-json';
+  fs.writeFileSync(file, damaged);
+  s.tick(5000);
+  const fresh = store(t, { dir: s.rootDir });
+  assert.deepEqual((await fresh.status()).people, [], 'it reads as nobody');
+  const dir = path.dirname(file);
+  assert.deepEqual(fs.readdirSync(dir).filter((n) => n.includes('.damaged-')), [], 'reading alone moves nothing');
+  assert.equal((await fresh.enroll({ templates: [unit(1)], name: 'Bina' })).ok, true);
+  const aside = fs.readdirSync(dir).filter((n) => n.startsWith(`${path.basename(file)}.damaged-`));
+  assert.equal(aside.length, 1, 'the unreadable file is kept');
+  assert.equal(fs.readFileSync(path.join(dir, aside[0]), 'utf8'), damaged);
+  assert.equal(body(fresh).people.length, 1);
+  assert.equal((await fresh.enroll({ templates: [unit(1)], name: 'Bina' })).ok, true);
+  assert.equal(fs.readdirSync(dir).filter((n) => n.includes('.damaged-')).length, 1, 'a readable file is not set aside');
+});

@@ -94,3 +94,67 @@ test('bootstrap: a failure is reported as null, never thrown', () => {
     assert.equal(quiet(() => ensureJarvisDirectories({ getPath: () => { throw new Error('no documents'); } })), null);
   } finally { fs.rmSync(docs, { recursive: true, force: true }); }
 });
+
+// ── a smoke run never writes to the real Documents folder (production readiness, 29 Dec 2026) ──
+
+function smokeApp(root) {
+  const dirs = { userData: path.join(root, 'profile'), documents: path.join(root, 'RealDocuments') };
+  fs.mkdirSync(dirs.userData, { recursive: true });
+  fs.mkdirSync(dirs.documents, { recursive: true });
+  return { dirs, getPath: (name) => dirs[name], setPath: (name, value) => { if (!fs.existsSync(value)) throw new Error('no such folder'); dirs[name] = value; } };
+}
+
+test('smoke run: the data folder is made inside the profile, and the real Documents folder stays untouched', (t) => {
+  const { isolateSmokeData, dataFolderFor, resetSmokeDataForTests } = require('../../electron/main/bootstrap/jarvis-bootstrap');
+  t.after(resetSmokeDataForTests);
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'jv-smoke-'));
+  const app = smokeApp(root);
+  const real = app.dirs.documents;
+  const env = {};
+  const docs = isolateSmokeData(app, { smoke: true, env });
+  assert.equal(docs, path.join(app.dirs.userData, 'Documents'));
+  assert.equal(app.getPath('documents'), docs, 'every caller of getPath(documents) follows');
+  assert.equal(env.JARVIS_DATA_DIR, path.join(docs, 'Jarvis Data'), 'the engines of this run follow too');
+  const made = quiet(() => ensureJarvisDirectories(app));
+  assert.equal(made, path.join(app.dirs.userData, 'Documents', 'Jarvis Data'));
+  assert.equal(dataFolderFor(app), made);
+  assert.ok(fs.existsSync(path.join(made, 'SOUL.md')));
+  assert.deepEqual(fs.readdirSync(real), [], 'nothing was written to the real Documents folder');
+});
+
+test('smoke run: a data folder the run named itself is kept, and a setPath that fails still keeps the folder in the profile', (t) => {
+  const { isolateSmokeData, resetSmokeDataForTests } = require('../../electron/main/bootstrap/jarvis-bootstrap');
+  t.after(resetSmokeDataForTests);
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'jv-smoke-'));
+  const app = smokeApp(root);
+  const real = app.dirs.documents;
+  app.setPath = () => { throw new Error('not allowed'); };
+  const env = { JARVIS_DATA_DIR: path.join(root, 'own') };
+  quiet(() => isolateSmokeData(app, { smoke: true, env }));
+  assert.equal(env.JARVIS_DATA_DIR, path.join(root, 'own'));
+  assert.equal(quiet(() => ensureJarvisDirectories(app)), path.join(app.dirs.userData, 'Documents', 'Jarvis Data'));
+  assert.deepEqual(fs.readdirSync(real), []);
+});
+
+test('not a smoke run: nothing moves; the data folder stays in Documents', (t) => {
+  const { isolateSmokeData, dataFolderFor, resetSmokeDataForTests } = require('../../electron/main/bootstrap/jarvis-bootstrap');
+  t.after(resetSmokeDataForTests);
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'jv-real-'));
+  const app = smokeApp(root);
+  const real = app.dirs.documents;
+  app.setPath = () => { throw new Error('setPath must not be called for a real start'); };
+  const env = {};
+  for (const opts of [{ smoke: false, env }, { env }, { smoke: 'yes', env }]) assert.equal(isolateSmokeData(app, opts), null);
+  assert.deepEqual(env, {});
+  assert.equal(dataFolderFor(app), path.join(real, 'Jarvis Data'));
+  assert.equal(quiet(() => ensureJarvisDirectories(app)), path.join(real, 'Jarvis Data'));
+});
+
+test('main.js: the smoke data folder is set from SMOKE (never in an installed build), before the folder is made', () => {
+  const main = fs.readFileSync(path.join(__dirname, '..', '..', 'electron', 'main.js'), 'utf8');
+  assert.match(main, /const SMOKE = !app\.isPackaged && process\.env\.AXE_SMOKE === '1';/);
+  const at = main.indexOf('isolateSmokeData(app, { smoke: SMOKE })');
+  assert.ok(at > 0);
+  assert.ok(at > main.indexOf("app.setPath('userData', target)"), 'after the profile folder is known');
+  assert.ok(at < main.indexOf('ensureJarvisDirectories(app);'), 'before the data folder is made');
+});

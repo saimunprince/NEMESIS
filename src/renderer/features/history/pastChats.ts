@@ -1,7 +1,8 @@
 /**
  * Earlier chats: the app's chat file (electron/services/chat-store.js, userData/chats.json).
- * Read through load-chats; a delete writes the list back through
- * save-chats without the one chat, after reading the file again so nothing newer is lost.
+ * Read through load-chats. A delete or a rename is one request to the main process
+ * (chats:delete, chats:rename), which changes the stored list itself: this page never writes
+ * the whole list back, so a save of the live chat that is on its way cannot be lost (BL-07).
  */
 import type { IpcClient } from '../../services/ipc';
 import { t } from '../../i18n';
@@ -61,14 +62,16 @@ export async function loadPastChats(ipc: IpcClient): Promise<PastResult> {
   return { ok: false, text: (res as { message?: string })?.message || t('history.earlierError') };
 }
 
-/** Remove one chat from the file. Reads the file again first; refuses when it cannot. */
+type Answer = { ok?: boolean; success?: boolean; error?: string; code?: string; message?: string; title?: string } | null | undefined;
+const refusedBy = (res: Answer): boolean => !res || res.ok === false || res.success !== true;
+
+/** Remove one chat from the file (main does it on the stored list). A chat that is already gone counts as removed. */
 export async function deletePastChat(ipc: IpcClient, id: string): Promise<{ ok: true } | { ok: false; text: string }> {
-  const res = await ipc.invoke('load-chats');
-  if (!Array.isArray(res)) return { ok: false, text: t('pastChat.readFileError') };
-  const kept = res.filter((c) => !(c && typeof c === 'object' && (c as StoredChat).id === id));
-  if (kept.length === res.length) return { ok: true };
-  const saved = await ipc.invoke('save-chats', kept);
-  if (saved && (saved as { ok?: boolean; success?: boolean }).ok === false) return { ok: false, text: (saved as { message?: string }).message || t('pastChat.deleteError') };
+  const res = (await ipc.invoke('chats:delete', { id })) as Answer;
+  if (refusedBy(res)) {
+    if (res?.error === 'read_failed') return { ok: false, text: t('pastChat.readFileError') };
+    return { ok: false, text: res?.message || t('pastChat.deleteError') };
+  }
   return { ok: true };
 }
 
@@ -90,20 +93,17 @@ export function resetRenamesForTests(): void {
   renameRound += 1;
 }
 
-/** Give one saved chat a new title. Reads the file again first; every other chat and field goes back untouched. */
+/** Give one saved chat a new title (main does it on the stored list); every other chat and field stays untouched. */
 export async function renamePastChat(ipc: IpcClient, id: string, title: string): Promise<{ ok: true; title: string } | { ok: false; text: string }> {
   const clean = title.replace(/\s+/g, ' ').trim().slice(0, 120);
   if (!clean) return { ok: false, text: cx('pastChat.renameEmpty') };
-  const res = await ipc.invoke('load-chats');
-  if (!Array.isArray(res)) return { ok: false, text: cx('pastChat.renameReadError') };
-  const at = res.findIndex((c) => c && typeof c === 'object' && (c as StoredChat).id === id);
-  if (at < 0) return { ok: false, text: cx('pastChat.renameGone') };
-  const next = res.slice();
-  // titleSet: the chat's next turn (chats:upsert, chat-store.js) keeps this title instead of the automatic one.
-  next[at] = { ...(res[at] as StoredChat), title: clean, titleSet: true };
-  const saved = await ipc.invoke('save-chats', next);
-  if (!saved || (saved as { ok?: boolean }).ok === false || (saved as { success?: boolean }).success === false) {
-    return { ok: false, text: (saved as { message?: string })?.message || cx('pastChat.renameError') };
+  // Main marks the title as set by the user (titleSet), so the chat's next turn keeps it instead of the automatic one.
+  const res = (await ipc.invoke('chats:rename', { id, title: clean })) as Answer;
+  if (refusedBy(res)) {
+    if (res?.error === 'not_found') return { ok: false, text: cx('pastChat.renameGone') };
+    if (res?.error === 'read_failed') return { ok: false, text: cx('pastChat.renameReadError') };
+    if (res?.error === 'bad_title') return { ok: false, text: cx('pastChat.renameEmpty') };
+    return { ok: false, text: res?.message || cx('pastChat.renameError') };
   }
   renamed.set(id, clean);
   renameRound += 1;

@@ -14,7 +14,7 @@ const later = (ms) => new Promise((r) => setTimeout(r, ms));
 function rig({ built = true, hands = () => null, refused = () => null, link = { url: 'ws://127.0.0.1:1', token: 't' }, two = false, platform = { os: 'windows' } } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cockpit-ui-')); const root = path.join(dir, 'dist');
   if (built) { fs.mkdirSync(path.join(root, 'page'), { recursive: true }); fs.writeFileSync(path.join(root, 'page', 'index.html'), ''); }
-  const seen = { main: 0, away: 0, held: 0, released: 0, opened: [], loaded: [], keys: new Map(), did: [], all: [], logged: [] }; const state = { may: true, mouse: { x: 5, y: 5 } }; const wins = [];
+  const seen = { main: 0, away: 0, held: 0, released: 0, opened: [], loaded: [], keys: new Map(), did: [], all: [], logged: [], stops: [] }; const state = { may: true, mouse: { x: 5, y: 5 } }; const wins = [];
   class Win extends EventEmitter {
     constructor(o) {
       super(); this.o = o; this.dead = false; this.visible = false; wins.push(this);
@@ -34,7 +34,7 @@ function rig({ built = true, hands = () => null, refused = () => null, link = { 
     electron: { BrowserWindow: Win, screen, shell: { openExternal: (u) => { seen.opened.push(u); } }, desktopCapturer: {}, systemPreferences: {}, globalShortcut: { isRegistered: (k) => k === 'Control+Alt+Space', register: (k, f) => { seen.keys.set(k, f); return true; }, unregister: (k) => seen.keys.delete(k) } },
     link: { hold: async () => { seen.held += 1; return link; }, release: () => { seen.released += 1; } },
     syntheticAge: () => hands(), refused, record: (_k, f) => seen.logged.push(f),
-    load: (n) => { seen.loaded.push(n); return { Pc: class { constructor() { this.on = new Set(); } allowed(r) { return this.on.has(r); } allow(r, v) { if (v) this.on.add(r); else this.on.delete(r); return v; } async do(r, w, a) { if (!this.on.has(r)) return { off: true }; seen.did.push([r, w, a]); return { ok: true }; } stop() {} }, stopHelper() {}, read: () => ({ cpu: 0.5 }), live: async (t) => ({ topic: t }), stopReader() {} }; },
+    load: (n) => { seen.loaded.push(n); return { Pc: class { constructor() { this.on = new Set(); } allowed(r) { return this.on.has(r); } allow(r, v) { if (v) this.on.add(r); else this.on.delete(r); return v; } async do(r, w, a) { if (!this.on.has(r)) return { off: true }; seen.did.push([r, w, a]); return { ok: true }; } stop() {} }, stopHelper() { seen.stops.push('helper'); }, read: () => ({ cpu: 0.5 }), live: async (t) => ({ topic: t }), stopReader() { seen.stops.push('reader'); } }; },
   });
   return { dir, ui, seen, state, wins, end() { ui.stop(); fs.rmSync(dir, { recursive: true, force: true }); } };
 }
@@ -142,4 +142,25 @@ test('two monitors: kept on one by choice, also after a restart, until told to f
 // Linux has a file of its own (cockpit-linux.test.js): X11, XWayland (where the system does not say where the mouse is, and it stays put) and Wayland.
 test('Wayland: a window that could not be placed, kept on top or clicked through is not opened at all', async () => {
   const r = rig({ two: true, platform: { os: 'linux', sessionType: 'wayland' } }); assert.equal((await r.ui.set(true)).code, 'unsupported'); assert.equal(r.wins.length, 0); r.end();
+});
+
+// Production readiness (29 Dec 2026): the live lists (cockpit:live) start the same reader helper as the readings
+// (shell/winread), but stop() ended it only when the readings had been asked for: a cockpit that showed only a
+// live list left its PowerShell helper running after it was stopped.
+test('stop ends the reader helper also when only a live list was asked for, and starts none it never used', async () => {
+  const quietOne = rig(); await quietOne.ui.set(true); quietOne.ui.stop();
+  assert.deepEqual(quietOne.seen.stops, [], 'nothing was asked: no helper module is loaded or stopped'); quietOne.end();
+
+  const r = rig(); await r.ui.set(true); const w = r.wins[0];
+  assert.deepEqual(await w.webContents.handlers.get('cockpit:live')({}, 'apps'), { topic: 'apps' });
+  assert.equal(await w.webContents.handlers.get('cockpit:live')({}, 'nope'), null);
+  r.ui.stop();
+  assert.deepEqual(r.seen.stops, ['reader']);
+  r.ui.stop();
+  assert.deepEqual(r.seen.stops, ['reader'], 'once'); r.end();
+
+  const both = rig(); await both.ui.set(true); const bw = both.wins[0];
+  await bw.webContents.handlers.get('cockpit:readings')();
+  both.ui.stop();
+  assert.deepEqual(both.seen.stops, ['reader']); both.end();
 });

@@ -30,21 +30,24 @@ describe('earlier chats', () => {
     expect(await loadPastChats(createIpcClient(bridge))).toEqual({ ok: true, chats: [] });
   });
 
-  it('deletes by reading the file again and writing it back without that chat', async () => {
-    const latest = [...file, { id: 'd', messages: [{ role: 'user', text: 'newer, written meanwhile' }] }];
-    const { bridge, invoke } = fakeBridge({ 'load-chats': () => latest, 'save-chats': { success: true } });
+  // BL-07: the page asks main to delete the one chat; it never reads the list and writes it back whole.
+  it('deletes with one request to main and never writes the whole list back', async () => {
+    const { bridge, invoke } = fakeBridge({ 'load-chats': () => file, 'save-chats': { success: true }, 'chats:delete': { success: true, removed: true } });
     expect(await deletePastChat(createIpcClient(bridge), 'a')).toEqual({ ok: true });
-    const saved = invoke.mock.calls.find((c) => c[0] === 'save-chats')![1] as { id?: string }[];
-    expect(saved.map((c) => c.id)).toEqual(['b', 'c', undefined, 'd']);
+    expect(invoke.mock.calls.map((c) => c[0])).toEqual(['chats:delete']);
+    expect(invoke).toHaveBeenCalledWith('chats:delete', { id: 'a' });
   });
 
-  it('refuses to delete when the file cannot be read', async () => {
-    const { bridge, invoke } = fakeBridge({ 'load-chats': () => {
+  it('says so when main could not read or write the chat file', async () => {
+    const unread = fakeBridge({ 'chats:delete': { success: false, error: 'read_failed' } });
+    expect(await deletePastChat(createIpcClient(unread.bridge), 'a')).toEqual({ ok: false, text: 'Could not read the chat file, so nothing was deleted.' });
+    const unwritten = fakeBridge({ 'chats:delete': { success: false, error: 'write_failed' } });
+    expect((await deletePastChat(createIpcClient(unwritten.bridge), 'a')).ok).toBe(false);
+    const thrown = fakeBridge({ 'chats:delete': () => {
       throw new Error('disk');
     } });
-    const res = await deletePastChat(createIpcClient(bridge), 'a');
-    expect(res.ok).toBe(false);
-    expect(invoke).not.toHaveBeenCalledWith('save-chats', expect.anything());
+    expect((await deletePastChat(createIpcClient(thrown.bridge), 'a')).ok).toBe(false);
+    for (const b of [unread, unwritten, thrown]) expect(b.invoke).not.toHaveBeenCalledWith('save-chats', expect.anything());
   });
 
   it('lists earlier chats in the rail and opens one read-only, deleting after a confirm', async () => {
@@ -56,7 +59,7 @@ describe('earlier chats', () => {
     expect(opened).toEqual(['a']);
     unmount();
 
-    const { bridge, invoke } = fakeBridge({ 'load-chats': () => file, 'save-chats': { success: true } });
+    const { bridge, invoke } = fakeBridge({ 'load-chats': () => file, 'chats:delete': { success: true, removed: true } });
     let deleted = false;
     render(<PastChatView ipc={createIpcClient(bridge)} chat={chats[1]} onClose={() => {}} onDeleted={() => (deleted = true)} />);
     expect(screen.getByText('Lots.')).toBeTruthy();
@@ -64,6 +67,7 @@ describe('earlier chats', () => {
     await user.click(screen.getByRole('button', { name: /Delete chat/ }));
     await user.click(within(screen.getByRole('group', { name: 'Delete this chat for good?' })).getByRole('button', { name: 'Delete' }));
     await waitFor(() => expect(deleted).toBe(true));
-    expect(invoke).toHaveBeenCalledWith('save-chats', expect.any(Array));
+    expect(invoke).toHaveBeenCalledWith('chats:delete', { id: chats[1].id });
+    expect(invoke).not.toHaveBeenCalledWith('save-chats', expect.anything());
   });
 });

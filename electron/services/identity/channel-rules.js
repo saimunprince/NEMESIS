@@ -24,8 +24,8 @@ const PREFIXES = Object.freeze([
 
 /** Single channels: the chat list and the settings that change how the assistant acts. */
 const CHANNELS = Object.freeze(new Set([
-  // the chat list (one per account; read, and written whole on every save)
-  'load-chats', 'save-chats',
+  // the chat list (one per account; read, and written whole on every save; one chat deleted or renamed)
+  'load-chats', 'save-chats', 'chats:delete', 'chats:rename',
   // Settings: voice and brain, approvals, Local-only, web safety, the never list, the name
   'voice-beta:save-config', 'local-only:set', 'web-safety:set', 'user-blocked:set', 'assistant-name:set',
   // Settings: start with the PC, the wake word, push-to-talk, the floating presence, gestures, sounds of notices

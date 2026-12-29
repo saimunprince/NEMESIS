@@ -5,7 +5,7 @@
  * Nothing here decides anything; service.js does.
  */
 const crypto = require('crypto');
-const { migrate } = require('./schema');
+const { migrate, currentVersion, LATEST } = require('./schema');
 
 const newId = () => crypto.randomBytes(8).toString('hex');
 
@@ -39,7 +39,35 @@ function rowToProfile(row) {
   };
 }
 
-function createStore(db, { now = Date.now } = {}) {
+/** The store's file is damaged and a schema step is waiting: nothing is written to it. */
+class StoreDamagedError extends Error {
+  constructor(found) {
+    super(`The identity database failed its health check and is at version ${found} of ${LATEST}; it was not upgraded.`);
+    this.code = 'identity_store_damaged';
+  }
+}
+
+/**
+ * SQLite's own quick check of the file, as the workspaces store runs it on open
+ * (workspaces/store.js). False when the answer is not "ok" or the check itself fails.
+ */
+function checkIntegrity(db) {
+  try {
+    const answer = typeof db.pragma === 'function'
+      ? db.pragma('quick_check', { simple: true })
+      : Object.values(db.prepare('PRAGMA quick_check').get() || {})[0];
+    return answer === 'ok';
+  } catch { return false; }
+}
+
+function createStore(db, { now = Date.now, check = checkIntegrity } = {}) {
+  // Before anything is written: a damaged file is never upgraded (an upgrade of a damaged file
+  // cannot be undone); at the current version it still opens, and `healthy` says what was found.
+  const healthy = check(db) === true;
+  if (!healthy) {
+    const found = currentVersion(db);
+    if (found > 0 && found < LATEST) throw new StoreDamagedError(found);
+  }
   migrate(db);
   try { db.pragma('foreign_keys = ON'); } catch { /* node:sqlite has it on already */ }
   // A deleted person or a withdrawn print is overwritten in the file, not only unlinked: what
@@ -207,7 +235,7 @@ function createStore(db, { now = Date.now } = {}) {
     scrub();
   }
 
-  return { meta, profiles, permissions, consents, templates, credentials, sealedRows, newId, transaction, scrub, wipe };
+  return { healthy, meta, profiles, permissions, consents, templates, credentials, sealedRows, newId, transaction, scrub, wipe };
 }
 
-module.exports = { createStore, newId, CONSENT_TEXT_VERSIONS };
+module.exports = { createStore, checkIntegrity, StoreDamagedError, newId, CONSENT_TEXT_VERSIONS };

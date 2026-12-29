@@ -180,6 +180,8 @@ class FaceStore {
       // Broken, or sealed by another user or PC. Say nothing: the file holds face numbers.
       people = [];
       plain = false;
+      // Remembered, so the next save keeps this file aside before it replaces it (_write).
+      this._unreadable = file;
     }
     this._cache = { people, mtimeMs: version, file };
     if (plain && people.length > 0 && this.canSave().ok) await this._sealInPlace(people);
@@ -198,6 +200,12 @@ class FaceStore {
   async _write(people) {
     const file = this.filePath();
     if (!file) return;
+    // The file there could not be opened, so `people` was built from nothing: it is moved beside
+    // itself first (services/set-aside.js), never deleted or written over.
+    if (this._unreadable === file) {
+      this._unreadable = null;
+      require('../set-aside').setAsideDamaged(file, { log: { warn: () => this._log('warn', '[Faces] the face file could not be opened; it was kept aside before a new one was saved') }, label: 'Faces' });
+    }
     if (people.length === 0) {
       // Nobody left: no file at all (a missing one is fine).
       this._cache = null;

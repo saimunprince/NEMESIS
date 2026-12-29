@@ -135,6 +135,10 @@ try {
 } catch (err) {
   console.warn('[Main] Could not pin userData directory:', err?.message || err);
 }
+// A smoke run keeps its "Documents" (the Jarvis Data folder, skills, usage log) inside its own
+// userData, never in the person's real Documents folder (main/bootstrap/jarvis-bootstrap.js).
+// Not a smoke run: nothing changes.
+try { require('./main/bootstrap/jarvis-bootstrap').isolateSmokeData(app, { smoke: SMOKE }); } catch (err) { console.warn('[Main] smoke data folder:', err?.message || err); }
 app.setAppUserModelId(APP_ID);
 // Before its first WebRTC connection Chromium asks the GPU process which video encoders the
 // graphics card has, and waits up to 3 s for each answer. On some cards no answer comes: the
@@ -1136,6 +1140,21 @@ function registerMainHandlers() {
     try { chatFeed.feed([chat]); } catch { /* memory never fails a save */ }
     return OK;
   });
+  // BL-07: delete and rename change the stored list in main, under the store's own write queue
+  // (chat-store.js remove / rename), so a save of the live chat that is on its way is not lost.
+  handle('chats:delete', async (arg) => {
+    const id = arg && typeof arg === 'object' ? arg.id : arg;
+    const done = await services.chatStore.remove(id);
+    if (!done.ok) return { success: false, error: done.code };
+    // A deleted chat takes its voice agent notebook with it (voice-beta/files.js forgetDeletedChats).
+    try { if (done.removed) services.voiceBeta?.forgetDeletedChats?.([done.chat], []); } catch { /* the delete already succeeded */ }
+    return { success: true, removed: done.removed };
+  });
+  handle('chats:rename', async (arg) => {
+    const done = await services.chatStore.rename(arg?.id, arg?.title);
+    if (!done.ok) return { success: false, error: done.code };
+    return { success: true, title: done.title };
+  });
   handle('get-wake-word-enabled', () => Boolean(wakeSettings().enabled));
   handle('set-wake-word-enabled', (v) => {
     const enabled = Boolean(typeof v === 'object' ? v?.enabled : v);
@@ -1714,6 +1733,8 @@ function buildServices() {
       if (event?.type === 'changed') syncSpeakerPrints();
     },
     log: console,
+    // A People database that fails SQLite's quick check on open is said in Status, Problems (identity/service.js _reportDamage).
+    reportProblem: (entry) => problems.record(entry),
   });
   ipcIndex.setIdentityService(services.identity);
   // Before the first Owner is made, the Face Lock PIN is asked when Face Lock is set up (CORE-14).

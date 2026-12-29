@@ -186,6 +186,9 @@ function createConnectors({ userDataDir, keyStore, isLocked, emit, recordRisk, c
   }
   function writeAll(list) {
     fs.mkdirSync(userDataDir, { recursive: true });
+    // A list file that is there but broken read as "no connectors": it is kept aside before this
+    // write replaces it (services/set-aside.js), so the connectors in it are not lost for good.
+    if (!readList().ok) require('../set-aside').setAsideDamaged(file, { log, label: 'Connectors' });
     const tmp = `${file}.${process.pid}.tmp`;
     fs.writeFileSync(tmp, JSON.stringify({ version: 1, connectors: list }, null, 2));
     fs.renameSync(tmp, file);

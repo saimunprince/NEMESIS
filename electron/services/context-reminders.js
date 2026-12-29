@@ -168,11 +168,15 @@ function createContextReminders({
     if (items) return items;
     try {
       const data = JSON.parse(fs.readFileSync(file, 'utf8'));
+      // Not this store's shape: kept aside, so the next save does not replace it.
+      if (!Array.isArray(data?.items)) require('./set-aside').setAsideDamaged(file, { log, label: 'ContextReminders', now });
       items = (Array.isArray(data?.items) ? data.items : [])
         .filter((i) => i && typeof i.id === 'string' && KINDS.includes(i.kind) && typeof i.text === 'string' && i.text.trim())
         .slice(0, MAX_ITEMS)
         .map((i) => ({ id: i.id, kind: i.kind, text: clip(i.text, MAX_TEXT), app: i.kind === 'app' ? clip(i.app, MAX_APP) : '', createdAt: Number(i.createdAt) || 0, armed: false, due: i.due === true }));
-    } catch {
+    } catch (err) {
+      // No file yet: nothing saved. A file that cannot be read is kept aside before the list starts empty.
+      if (!err || err.code !== 'ENOENT') require('./set-aside').setAsideDamaged(file, { log, label: 'ContextReminders', now });
       items = [];
     }
     return items;

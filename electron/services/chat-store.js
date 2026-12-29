@@ -8,6 +8,7 @@
 
 const fs = require('fs');
 const fsp = fs.promises;
+const { maskPinAnswers, maskPinAnswersInList } = require('./chat-pin-mask');
 
 const MAX_CHATS = 500;
 const MAX_BYTES = 5 * 1024 * 1024;
@@ -268,24 +269,80 @@ function createChatStore({
     } else if (!Array.isArray(chats)) {
       return Promise.resolve(refused('payload is not a list'));
     }
-    return commit(list, takeWaiters());
+    // SEC-15: a PIN typed in answer to a PIN prompt is masked before it is kept (chat-pin-mask.js).
+    return commit(maskPinAnswersInList(list), takeWaiters());
   }
 
-  async function upsert(chat) {
-    const usableId = chat && (typeof chat.id === 'number' || (typeof chat.id === 'string' && chat.id !== ''));
-    if (!chat || typeof chat !== 'object' || Array.isArray(chat) || !usableId) return refused('not a chat');
-
+  // The list this store works on, read from the file once. False when the file cannot be read.
+  async function ready(what) {
     const file = getFilePath();
-    if (!memory || memory.file !== file) {
-      let list;
-      try {
-        list = await readShared(file);
-      } catch (err) {
-        warn('[Chats] Could not read chats before saving one:', err);
-        return false;
-      }
-      if (!memory || memory.file !== file) memory = { file, list: list || [] };
+    if (memory && memory.file === file) return true;
+    let list;
+    try {
+      list = await readShared(file);
+    } catch (err) {
+      warn(`[Chats] Could not read chats before ${what}:`, err);
+      return false;
     }
+    if (getFilePath() !== file) return ready(what);
+    if (!memory || memory.file !== file) memory = { file, list: list || [] };
+    return true;
+  }
+
+  // BL-07: one change to the stored list, made on the list this store holds (which already has
+  // every chat handed to upsert, written or not) and written through the same queue as every
+  // other save. `change(list)` answers the new list, or null when there is nothing to write.
+  // Nothing is read by the page in between, so a save of the live chat cannot be lost to it.
+  async function edit(what, change) {
+    if (!(await ready(what))) return { ok: false, code: 'read_failed' };
+    const next = change(memory.list);
+    if (!next) return { ok: true, changed: false };
+    // An upsert still waiting for its debounce rides on this write.
+    const ok = await commit(next, takeWaiters());
+    return ok ? { ok: true, changed: true } : { ok: false, code: 'write_failed' };
+  }
+
+  /** Takes one chat out of the stored list. `{ ok, removed, chat }`; a chat that is not there is not an error. */
+  async function remove(id) {
+    if (!(typeof id === 'number' || (typeof id === 'string' && id !== ''))) return { ok: false, code: 'bad_id' };
+    let gone = null;
+    const done = await edit('deleting one', (list) => {
+      const at = list.findIndex((c) => c && c.id === id);
+      if (at < 0) return null;
+      gone = list[at];
+      return list.filter((_, i) => i !== at);
+    });
+    if (!done.ok) return done;
+    return { ok: true, removed: Boolean(gone), chat: gone };
+  }
+
+  /** Gives one stored chat a title the user chose (titleSet: later turns keep it). Every other field stays. */
+  async function rename(id, title) {
+    if (!(typeof id === 'number' || (typeof id === 'string' && id !== ''))) return { ok: false, code: 'bad_id' };
+    const clean = typeof title === 'string' ? title.replace(/\s+/g, ' ').trim().slice(0, 120) : '';
+    if (!clean) return { ok: false, code: 'bad_title' };
+    let found = false;
+    const done = await edit('renaming one', (list) => {
+      const at = list.findIndex((c) => c && c.id === id);
+      if (at < 0) return null;
+      found = true;
+      const next = list.slice();
+      next[at] = { ...list[at], title: clean, titleSet: true };
+      return next;
+    });
+    if (!done.ok) return done;
+    if (!found) return { ok: false, code: 'not_found' };
+    return { ok: true, title: clean };
+  }
+
+  async function upsert(incoming) {
+    const usableId = incoming && (typeof incoming.id === 'number' || (typeof incoming.id === 'string' && incoming.id !== ''));
+    if (!incoming || typeof incoming !== 'object' || Array.isArray(incoming) || !usableId) return refused('not a chat');
+    // SEC-15: a PIN typed in answer to a PIN prompt is masked before it is kept (chat-pin-mask.js).
+    const chat = maskPinAnswers(incoming);
+
+    if (!(await ready('saving one'))) return false;
+    const file = memory.file;
 
     const list = memory.list.slice();
     const at = list.findIndex((c) => c && c.id === chat.id);
@@ -348,7 +405,7 @@ function createChatStore({
     return writer ? writer.then(() => undefined) : Promise.resolve();
   }
 
-  return { load, save, upsert, idle, forget, flushSync, archivePath: currentArchive };
+  return { load, save, upsert, remove, rename, idle, forget, flushSync, archivePath: currentArchive };
 }
 
 module.exports = {

@@ -152,3 +152,103 @@ test('upsert keeps a title the user set; an automatic title still updates', asyn
   assert.deepEqual(mine.messages, turn, 'the rest of the turn is still saved');
   assert.equal(list.find((c) => c.id === 'auto').title, 'New auto');
 });
+
+// ── BL-07: delete and rename work on the stored list, under the store's own write queue ──
+
+test('BL-07 remove: a live save made after the page read the list is not lost', async () => {
+  const file = path.join(tmpDir(), 'chats.json');
+  fs.writeFileSync(file, JSON.stringify([{ id: 'live', title: 'Live', messages: [], timestamp: 1 }, { id: 'old', title: 'Old', timestamp: 0 }]));
+  const store = createChatStore({ getFilePath: () => file, logger: quiet, debounceMs: 60000 });
+  await store.load();                                  // the page reads the list (what the old delete worked from)
+  const turn = [{ role: 'user', text: 'a new turn', timestamp: 5 }];
+  const waiting = store.upsert({ id: 'live', title: 'Live', messages: turn, timestamp: 5 });   // the live chat saves, still debounced
+  const fresh = store.upsert({ id: 'fresh', messages: turn, timestamp: 6 });
+  const answer = await store.remove('old');
+  assert.equal(answer.ok, true);
+  assert.equal(answer.removed, true);
+  assert.equal(answer.chat.title, 'Old');
+  assert.deepEqual(await Promise.all([waiting, fresh]), [true, true], 'the waiting saves were written with the delete');
+  const onDisk = JSON.parse(fs.readFileSync(file, 'utf8'));
+  assert.deepEqual(onDisk.map((c) => c.id), ['fresh', 'live']);
+  assert.deepEqual(onDisk[1].messages, turn, 'the live turn survived the delete');
+  assert.deepEqual(await store.remove('old'), { ok: true, removed: false, chat: null }, 'a chat that is gone is not an error');
+  assert.equal((await store.remove('')).code, 'bad_id');
+});
+
+test('BL-07 rename: only the title changes, a waiting live save is kept, later turns keep the title', async () => {
+  const file = path.join(tmpDir(), 'chats.json');
+  fs.writeFileSync(file, JSON.stringify([{ id: 'a', title: 'Auto', messages: [], extra: 'keep', timestamp: 1 }, { id: 'b', title: 'B', timestamp: 0 }]));
+  const store = createChatStore({ getFilePath: () => file, logger: quiet, debounceMs: 60000 });
+  await store.load();
+  const turn = [{ role: 'user', text: 'more', timestamp: 7 }];
+  const waiting = store.upsert({ id: 'b', title: 'B', messages: turn, timestamp: 7 });
+  assert.deepEqual(await store.rename('a', '  Sylhet   weekend '), { ok: true, title: 'Sylhet weekend' });
+  assert.equal(await waiting, true);
+  const onDisk = JSON.parse(fs.readFileSync(file, 'utf8'));
+  assert.deepEqual(onDisk.find((c) => c.id === 'a'), { id: 'a', title: 'Sylhet weekend', titleSet: true, messages: [], extra: 'keep', timestamp: 1 });
+  assert.deepEqual(onDisk.find((c) => c.id === 'b').messages, turn, 'the live turn survived the rename');
+  assert.equal((await store.rename('nope', 'x')).code, 'not_found');
+  assert.equal((await store.rename('a', '   ')).code, 'bad_title');
+  const next = store.upsert({ id: 'a', title: 'Auto again', messages: turn, timestamp: 8 });
+  await new Promise((r) => setTimeout(r, 20));        // let the upsert queue its timer
+  store.flushSync();
+  await next;
+  assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).find((c) => c.id === 'a').title, 'Sylhet weekend');
+});
+
+test('BL-07 remove and rename say so when the write fails, and nothing is written', async () => {
+  const dir = tmpDir();
+  const file = path.join(dir, 'gone', 'chats.json');   // no parent folder: every write fails
+  const store = createChatStore({ getFilePath: () => file, logger: quiet, debounceMs: 5 });
+  await store.upsert({ id: 'a', timestamp: 1 });
+  assert.deepEqual(await store.remove('a'), { ok: false, code: 'write_failed' });
+  assert.equal(fs.existsSync(file), false);
+});
+
+// ── SEC-15: a PIN typed in answer to a PIN prompt is masked before it is stored ──
+
+test('SEC-15 a PIN answered to a PIN prompt is masked on upsert and on save; other numbers stay', async () => {
+  const { MASK } = require('../../electron/services/chat-pin-mask');
+  const file = path.join(tmpDir(), 'chats.json');
+  const store = createChatStore({ getFilePath: () => file, logger: quiet, debounceMs: 5 });
+  const messages = [
+    { role: 'user', text: 'call 01711000000 at 5', timestamp: 1 },
+    { role: 'assistant', text: 'Done. What is your PIN?', timestamp: 2 },
+    { role: 'user', text: 'it is 4815', timestamp: 3 },
+    { role: 'assistant', text: 'Thank you. I set 3 reminders.', timestamp: 4 },
+    { role: 'user', text: 'make it 12 reminders', timestamp: 5 },
+  ];
+  assert.equal(await store.upsert({ id: 'c', messages, timestamp: 5 }), true);
+  const text = fs.readFileSync(file, 'utf8');
+  assert.equal(text.includes('4815'), false, 'the PIN is not in the file');
+  const kept = JSON.parse(text)[0].messages.map((m) => m.text);
+  assert.deepEqual(kept, ['call 01711000000 at 5', 'Done. What is your PIN?', `it is ${MASK}`, 'Thank you. I set 3 reminders.', 'make it 12 reminders']);
+  assert.equal(messages[2].text, 'it is 4815', 'the caller\'s own object is not changed');
+  assert.equal((await store.load())[0].messages[2].text, `it is ${MASK}`, 'the list handed back to the page is masked too');
+
+  const other = path.join(tmpDir(), 'chats.json');
+  const whole = createChatStore({ getFilePath: () => other, logger: quiet });
+  assert.equal(await whole.save([{ id: 'c', messages, timestamp: 5 }]), true);
+  assert.equal(fs.readFileSync(other, 'utf8').includes('4815'), false);
+});
+
+test('BL-07 main.js: chats:delete and chats:rename go through the store, and a delete forgets the chat\'s notebook', () => {
+  const root = path.join(__dirname, '..', '..');
+  const main = fs.readFileSync(path.join(root, 'electron', 'main.js'), 'utf8');
+  const del = main.slice(main.indexOf("handle('chats:delete'"), main.indexOf("handle('chats:rename'"));
+  assert.match(del, /services\.chatStore\.remove\(/);
+  assert.match(del, /forgetDeletedChats\?\.\(\[done\.chat\], \[\]\)/);
+  assert.doesNotMatch(del, /chatStore\.save\(/);
+  const ren = main.slice(main.indexOf("handle('chats:rename'"), main.indexOf("handle('get-wake-word-enabled'"));
+  assert.match(ren, /services\.chatStore\.rename\(/);
+  assert.doesNotMatch(ren, /chatStore\.save\(/);
+  // The page no longer writes the whole list back.
+  const page = fs.readFileSync(path.join(root, 'src', 'renderer', 'features', 'history', 'pastChats.ts'), 'utf8');
+  assert.doesNotMatch(page, /invoke\('save-chats'/);
+  // Same People rule as save-chats, and both are on the preload allowlist.
+  const rules = require('../../electron/services/identity/channel-rules');
+  for (const channel of ['chats:delete', 'chats:rename']) {
+    assert.equal(rules.actionFor(channel), rules.actionFor('save-chats'), channel);
+    assert.match(fs.readFileSync(path.join(root, 'electron', 'preload.js'), 'utf8'), new RegExp(`^\\s+'${channel}',$`, 'm'));
+  }
+});

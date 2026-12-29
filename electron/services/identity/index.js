@@ -13,8 +13,9 @@ const { IdentityService } = require('./service');
  * @param {() => boolean} o.isProtected        the app's one rule for "the secret store really protects" (Face Lock's)
  * @param {(kind: string, fields: object) => void} o.audit
  * @param {(event: object) => void} o.send
+ * @param {(entry: object) => void} [o.reportProblem]  Status, Problems: a People database that failed its health check
  */
-function createIdentityService({ userDataDir, ownerProvider, isProtected, audit, send, log = console }) {
+function createIdentityService({ userDataDir, ownerProvider, isProtected, audit, send, log = console, reportProblem = null }) {
   return new IdentityService({
     rootDir: path.join(userDataDir, 'identity'),
     ownerProvider,
@@ -25,6 +26,7 @@ function createIdentityService({ userDataDir, ownerProvider, isProtected, audit,
     audit,
     send,
     log,
+    reportProblem,
     // The system's own "is it you" prompt, from the platform layer. Nothing is started here: the
     // adapter loads when the question is first asked, and that happens only with People on.
     osAuth: osPrompt(log),

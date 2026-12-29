@@ -318,3 +318,20 @@ test('INS-04: a renamed leftover from a start whose delete failed is removed nex
   assert.equal(fs.existsSync(path.join(appData, 'axe.migrated-20261201')), false);
   assert.ok(fs.existsSync(path.join(appData, 'axe.backup', 'keep.txt')));
 });
+
+// Production readiness (29 Dec 2026): the cockpit's files are in the profile folder, so the erase takes them.
+test('the erase takes the cockpit: its two settings files, its folder and its session partition', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'jv-wipe-cockpit-'));
+  const userDataDir = path.join(root, 'jarvis');
+  const { FILE_NAME: UI_FILE } = require('../../electron/services/cockpit-ui');
+  const { FILE_NAME: LINK_FILE } = require('../../electron/services/cockpit-link');
+  assert.deepEqual([UI_FILE, LINK_FILE], ['cockpit-ui.json', 'cockpit-link.json']);
+  for (const dir of ['cockpit', path.join('Partitions', 'cockpit', 'Local Storage')]) fs.mkdirSync(path.join(userDataDir, dir), { recursive: true });
+  for (const name of [UI_FILE, LINK_FILE, path.join('cockpit', 'rights.json'), path.join('Partitions', 'cockpit', 'Local Storage', 'db')]) fs.writeFileSync(path.join(userDataDir, name), 'x');
+  wipe.requestWipe(userDataDir);
+  const done = wipe.runPendingWipe({ userDataDir, appDataDir: '', documentsDir: '', homeDir: '' }, { log: { log() {}, warn() {} } });
+  assert.equal(done.ran, true);
+  assert.deepEqual(done.failed, []);
+  assert.deepEqual(fs.readdirSync(userDataDir), ['erase-result.json'], 'only the note about the erase is left');
+  fs.rmSync(root, { recursive: true, force: true });
+});

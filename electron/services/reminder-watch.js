@@ -139,7 +139,13 @@ function createReminderWatch({
         if (!(fuBase > 0)) saveState();
         return state;
       }
-    } catch { /* missing or unreadable: fresh start below */ }
+      // A file that is there but is not this store's shape: kept aside below, not written over.
+      require('./set-aside').setAsideDamaged(stateFile, { log, label: 'ReminderWatch', now });
+    } catch (err) {
+      // No file yet is a fresh start. Anything else (not JSON, cannot be read) is kept aside: the
+      // recurring reminders that were kept after they ended live only in this file.
+      if (!err || err.code !== 'ENOENT') require('./set-aside').setAsideDamaged(stateFile, { log, label: 'ReminderWatch', now });
+    }
     // Fresh (or broken) state: never notify slots from before this moment.
     const start = now();
     state = { version: 1, baseline: start, followUpBaseline: start, fired: {}, kept: {}, gone: {} };

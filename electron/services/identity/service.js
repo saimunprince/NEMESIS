@@ -26,6 +26,13 @@ const { createOsProof } = require('./os-proof');
 
 const DB_NAME = 'identity.db';
 const KEYS_NAME = 'identity_keys.json';
+/** Status, Problems: the People database failed SQLite's quick check (see _reportDamage). */
+const DAMAGE = Object.freeze({
+  openedTitle: 'The People database failed its health check',
+  openedDetail: 'SQLite quick_check did not answer ok for identity.db. People still opened and nothing was deleted. If people, their PINs or their rules look wrong, close the app and keep a copy of the identity folder in the app data folder before changing anything in Settings, People.',
+  notOpenedTitle: 'The People database is damaged and was not opened',
+  notOpenedDetail: 'SQLite quick_check did not answer ok for identity.db and an upgrade of it was waiting, so nothing was written to it. People stays switched on and answers as "cannot open" until the file is repaired or replaced. Keep a copy of the identity folder in the app data folder first.',
+});
 /** The consent wording shown on the page; a new wording is a new version and asks again. */
 const CONSENT_TEXT_VERSION = '2026-12-16';
 const FACE_MODEL = { name: 'sface', version: '128' };
@@ -113,9 +120,15 @@ class IdentityService {
    * @param {object} [o.osAuth]                      the system's own prompt (platform/os-auth.js) or a fake; none means it is not offered
    * @param {Function} [o.setTimer]                  setTimeout or a fake; every timer here is unref'd
    * @param {Function} [o.clearTimer]
+   * @param {(entry: object) => void} [o.reportProblem]  Status, Problems (services/problems.js record): a store that failed its health check
+   * @param {(db: object) => boolean} [o.checkStore]      the health check of the opened file (store.js checkIntegrity)
    */
-  constructor({ rootDir, ownerProvider = () => '', loadDriver, keyStore, isProtected, audit = () => {}, send = () => {}, now = null, wallNow = null, lines = match.DEFAULTS, times, log = console, osAuth = null, setTimer = setTimeout, clearTimer = clearTimeout }) {
+  constructor({ rootDir, ownerProvider = () => '', loadDriver, keyStore, isProtected, audit = () => {}, send = () => {}, now = null, wallNow = null, lines = match.DEFAULTS, times, log = console, osAuth = null, setTimer = setTimeout, clearTimer = clearTimeout, reportProblem = null, checkStore = undefined }) {
     this.rootDir = rootDir;
+    this.reportProblem = typeof reportProblem === 'function' ? reportProblem : null;
+    this.checkStore = checkStore;
+    /** Accounts whose damaged store was already reported in this run: one entry per account. */
+    this._damageReported = new Set();
     this.ownerProvider = ownerProvider;
     this.loadDriver = loadDriver;
     this.keyStore = keyStore;
@@ -209,23 +222,49 @@ class IdentityService {
       if (create) fs.mkdirSync(dir, { recursive: true });
       this.db = create ? new Driver(file) : new Driver(file, { fileMustExist: true });
       // Times kept in the store are shown to the page: the wall clock.
-      this.store = createStore(this.db, { now: this.wallNow });
+      this.store = createStore(this.db, { now: this.wallNow, check: this.checkStore });
       this.vault = createVault({ filePath: path.join(dir, KEYS_NAME), store: this.keyStore, isProtected: this.isProtected });
       this.openedFor = account;
       this.openError = '';
     } catch (err) {
       this.openError = err?.code || 'open_failed';
       this.log.warn?.('[Identity] could not open:', err?.message || err);
+      if (this.openError === 'identity_store_damaged') this._reportDamage(account, 'not_opened');
       this.close();
       switched();
       return false;
     }
     switched();
+    if (this.store.healthy === false) this._reportDamage(account, 'opened');
     this._writeMarker();
     this._applyWatch();
     this._refreshPrints();
     this._armTimer();
     return true;
+  }
+
+  /**
+   * The store's file failed SQLite's quick check (store.js checkIntegrity). Said once per account
+   * and run, in the log, the security log and Status, Problems, the way a damaged workspaces
+   * database is (workspaces/recovery.js). `opened`: the file is at the current version and is
+   * still used. `not_opened`: an upgrade was waiting, so nothing was written and People answers
+   * as a store that cannot be opened (never as "People off").
+   */
+  _reportDamage(account, outcome) {
+    if (this._damageReported.has(account)) return;
+    this._damageReported.add(account);
+    this.log.warn?.(`[Identity] the People database failed its health check (${outcome})`);
+    this.audit('identity_store_damaged', { outcome });
+    if (!this.reportProblem) return;
+    try {
+      this.reportProblem({
+        kind: outcome === 'opened' ? 'warning' : 'failed',
+        source: 'main',
+        where: 'people',
+        title: outcome === 'opened' ? DAMAGE.openedTitle : DAMAGE.notOpenedTitle,
+        detail: outcome === 'opened' ? DAMAGE.openedDetail : DAMAGE.notOpenedDetail,
+      });
+    } catch { /* the list is optional */ }
   }
 
   /** Closes the store. Timers stop; the last state is written down; waiting requests are answered. */
@@ -493,6 +532,8 @@ class IdentityService {
       voiceReady: enabled ? this._usable('voice', this.engineVoiceModel) : false,
       watch: this._watch(),
       fault,
+      // The store opened, but SQLite's quick check of its file did not answer ok (see _reportDamage).
+      storeDamaged: opened ? this.store.healthy === false : this.openError === 'identity_store_damaged',
       keysLost: this._keysLost(),
     };
   }

@@ -1676,6 +1676,10 @@ export interface InvokeMap extends GeoInvokeMap {
   'save-chats': [StoredChat[] | unknown[], Loose];
   /** PS-02: one chat in, replaced by id or added first; main writes a moment later (chat-store.js upsert). */
   'chats:upsert': [StoredChat, Loose];
+  /** BL-07: one chat taken out of the stored list in main (chat-store.js remove); `removed` false when it was not there. */
+  'chats:delete': [{ id: string }, { success: true; removed: boolean } | { success: false; error: string } | Failure];
+  /** BL-07: one stored chat renamed in main (chat-store.js rename); error `not_found` when the chat is gone. */
+  'chats:rename': [{ id: string; title: string }, { success: true; title: string } | { success: false; error: string } | Failure];
 
   // Visual Hub (features/visual)
   'voice-beta:visual-run': [VisualRunArgs, { ok: true; run: string; route?: string } | Failure];
