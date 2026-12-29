@@ -322,13 +322,15 @@ def _kernel() -> Any:
 
 def _open_parent() -> tuple[str, Any] | None:
     """What to watch for the app's exit. Windows: ("handle", h) opened once, wait-only rights (h None if the
-    open failed). Elsewhere: ("pid", pid). None when the app gave no pid."""
+    open failed). Elsewhere: ("child_of", pid) when the app is this process's own parent (the usual case:
+    once it is gone the engine is handed to another parent, which a reused pid cannot hide), else
+    ("pid", pid). None when the app gave no pid."""
     text = os.environ.get("JARVIS_VOICE_PARENT_PID", "").strip()
     pid = int(text) if text.isascii() and text.isdigit() else 0
     if not pid:
         return None
     if os.name != "nt":
-        return ("pid", pid)
+        return ("child_of" if os.getppid() == pid else "pid", pid)
     wait_only = 0x00100000  # SYNCHRONIZE
     return ("handle", _kernel().OpenProcess(wait_only, False, pid) or None)
 
@@ -342,6 +344,8 @@ def _parent_alive(parent: tuple[str, Any] | None) -> bool:
     if kind == "handle":
         still_running = 0x00000102  # WAIT_TIMEOUT: the process has not signalled its exit
         return _kernel().WaitForSingleObject(target, 0) == still_running
+    if kind == "child_of":
+        return os.getppid() == target
     try:
         os.kill(target, 0)
         return True
@@ -360,6 +364,32 @@ async def _watch_parent() -> None:
             continue
         logger.warning("The app closed; the engine follows it.")
         os._exit(0)
+
+
+def _guard_parent(parent: tuple[str, Any] | None, stop: Any, poll: float = _PARENT_POLL_SECS) -> None:
+    """The same watch on a thread of its own: the engine follows the app even while the event loop is
+    busy or stuck (a model loading, a blocked call), when `_watch_parent` cannot run. It acts on the
+    second look in a row that finds the app gone, so the loop's own watch goes first when it can."""
+    gone = 0
+    while parent is not None and not stop.wait(poll):
+        gone = 0 if _parent_alive(parent) else gone + 1
+        if gone >= 2:
+            os._exit(0)
+
+
+def _start_parent_guard() -> Any:
+    """Starts the thread watch; returns the event that ends it."""
+    import threading  # noqa: PLC0415
+
+    stop = threading.Event()
+    try:
+        parent = _open_parent()
+    except Exception as error:  # noqa: BLE001 — the loop's watch still runs
+        logger.warning("Parent watch: the thread watch did not start ({})", type(error).__name__)
+        return stop
+    if parent is not None:
+        threading.Thread(target=_guard_parent, args=(parent, stop), name="jarvis-parent-guard", daemon=True).start()
+    return stop
 
 
 # ── Warm-up ──────────────────────────────────────────────────────────────────
@@ -461,6 +491,7 @@ async def _close_quietly(label: str, step: Any) -> None:
 @contextlib.asynccontextmanager
 async def _lifespan(_app: FastAPI):
     watcher = _spawn(_watch_parent(), "jarvis-parent-watch")
+    guard = _start_parent_guard()
     warming = _spawn(asyncio.to_thread(_warm), "jarvis-warm")
     try:
         await asyncio.to_thread(tasks.runner.get_runner)
@@ -473,6 +504,7 @@ async def _lifespan(_app: FastAPI):
         yield
     finally:
         watcher.cancel()
+        guard.set()
         warming.cancel()
         # Voice first (it may still be talking), then every text lane, the relay and the WebRTC peers.
         steps = (

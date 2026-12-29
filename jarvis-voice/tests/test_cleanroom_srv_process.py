@@ -155,6 +155,77 @@ class ParentWatchTests(unittest.TestCase):
         with mock.patch.object(server.os, "kill", missing):
             self.assertFalse(server._parent_alive(("pid", 4242)))
 
+    def test_off_windows_the_apps_own_child_watches_who_its_parent_is(self) -> None:
+        """A pid can be given to another program after the app is gone; the engine's own parent cannot."""
+        with mock.patch.object(server.os, "name", "posix"), mock.patch.dict(os.environ, {"JARVIS_VOICE_PARENT_PID": "4242"}), \
+                mock.patch.object(server.os, "getppid", lambda: 4242, create=True):
+            self.assertEqual(server._open_parent(), ("child_of", 4242))
+        with mock.patch.object(server.os, "name", "posix"), mock.patch.dict(os.environ, {"JARVIS_VOICE_PARENT_PID": "4242"}), \
+                mock.patch.object(server.os, "getppid", lambda: 77, create=True):
+            self.assertEqual(server._open_parent(), ("pid", 4242))  # started through something else: the old watch
+
+        def any_pid_answers(pid, sig):
+            return None  # the number is in use again
+
+        with mock.patch.object(server.os, "kill", any_pid_answers):
+            with mock.patch.object(server.os, "getppid", lambda: 4242, create=True):
+                self.assertTrue(server._parent_alive(("child_of", 4242)))
+            with mock.patch.object(server.os, "getppid", lambda: 1, create=True):
+                self.assertFalse(server._parent_alive(("child_of", 4242)))
+
+    def test_the_thread_watch_ends_the_engine_when_the_loop_cannot(self) -> None:
+        class Exited(Exception):
+            pass
+
+        def fake_exit(code):
+            raise Exited(code)
+
+        class Never:
+            """A stop event that is never set and does not sleep."""
+            waits = 0
+
+            def wait(self, _secs):
+                self.waits += 1
+                return False
+
+        stop = Never()
+        with mock.patch.object(server, "_parent_alive", lambda p: False), mock.patch.object(server.os, "_exit", fake_exit):
+            with self.assertRaises(Exited) as caught:
+                server._guard_parent(("pid", 1), stop)
+        self.assertEqual(caught.exception.args, (0,))
+        self.assertEqual(stop.waits, 2)  # the second look in a row, so the loop's own watch goes first
+
+    def test_the_thread_watch_leaves_a_running_app_alone_and_ends_when_told(self) -> None:
+        import threading
+
+        looks = []
+
+        class StopAfter:
+            def __init__(self, rounds):
+                self.left = rounds
+
+            def wait(self, _secs):
+                self.left -= 1
+                return self.left < 0
+
+        def alive(parent):
+            looks.append(parent)
+            return len(looks) != 2  # one bad look between good ones is not the app closing
+
+        def fail(code):
+            raise AssertionError("the engine must not exit")
+
+        with mock.patch.object(server, "_parent_alive", alive), mock.patch.object(server.os, "_exit", fail):
+            server._guard_parent(("pid", 1), StopAfter(4))
+            self.assertEqual(len(looks), 4)
+            server._guard_parent(None, StopAfter(4))  # no app pid: nothing to watch
+            self.assertEqual(len(looks), 4)
+        with mock.patch.dict(os.environ, {"JARVIS_VOICE_PARENT_PID": ""}):
+            before = threading.active_count()
+            stop = server._start_parent_guard()
+            self.assertEqual(threading.active_count(), before)
+            self.assertFalse(stop.is_set())
+
     def test_the_engine_exits_with_0_when_the_parent_is_gone(self) -> None:
         class Exited(Exception):
             pass
