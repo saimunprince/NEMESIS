@@ -109,7 +109,7 @@ const unit = (v) => {
 
 function withoutReply(snapshot) {
   if (!snapshot || typeof snapshot !== 'object') return snapshot;
-  const { reply, ...rest } = snapshot;
+  const { reply, heard, ...rest } = snapshot;
   return rest;
 }
 
@@ -457,6 +457,7 @@ class DesktopPresence {
   _takeSnapshot(snap) {
     if (!snap || typeof snap !== 'object' || Array.isArray(snap)) return;
     this.snapshot = snap;
+    safely(() => this.link?.snapshot(snap));
     send(this.overlay, 'presence:snapshot', this._forOverlay(snap));
     send(this.wallpaper, 'presence:snapshot', withoutReply(snap));
     this._checkActivity();
@@ -467,6 +468,20 @@ class DesktopPresence {
     const levels = { ai: unit(f.ai), mic: unit(f.mic), rms: unit(f.rms), airms: unit(f.airms) };
     if (this.overlayOnScreen) send(this.overlay, 'presence:frame', levels);
     if (this.wallpaperActive) send(this.wallpaper, 'presence:frame', levels);
+    safely(() => this.link?.frame(levels));
+  }
+
+  /** The cockpit link (services/cockpit-link) sees what the floating window sees, while a cockpit is connected. */
+  setLink(link) {
+    this.link = link;
+    if (this.snapshot) safely(() => link.snapshot(this.snapshot));
+  }
+
+  linkChanged() { this._sendHostConfig(); }
+
+  /** The link's Talk and Stop, checked and passed on like the floating window's own. */
+  command(command) {
+    if (command?.type === 'toggle' || command?.type === 'stop-work') this._onCommand(command);
   }
 
   _overlayLoadedNow() {
@@ -775,7 +790,7 @@ class DesktopPresence {
 
   /** Tell the main page whether anyone shows its audio levels (so it only sends them when needed). */
   _sendHostConfig(force = false) {
-    const shown = this.overlayOnScreen || (this.wantOverlay && !this.sight.fullscreen) || this.wallpaperActive;
+    const shown = this.overlayOnScreen || (this.wantOverlay && !this.sight.fullscreen) || this.wallpaperActive || safely(() => this.link?.wanted(), false);
     const wanted = Boolean(this.hostReady && shown);
     if (wanted === this.lastFrames && !force) return;
     this.lastFrames = wanted;

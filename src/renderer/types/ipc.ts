@@ -765,6 +765,17 @@ export interface EmergencyStopStatus {
   lastStop: { at: number; reason: string; failed: string[] } | null;
 }
 
+/** Settings → Interface → Cockpit link (main: services/cockpit-link). The link's code is never in it. */
+export interface CockpitLinkStatus {
+  ok: true;
+  on: boolean;
+  running: boolean;
+  /** How many cockpits are connected now. */
+  connected: number;
+  port: number;
+  error: string;
+}
+
 export interface RecentNotification {
   title?: string;
   body?: string;
@@ -1846,6 +1857,10 @@ export interface InvokeMap extends GeoInvokeMap {
   'ask-area:get': [undefined, import('../features/area-select/protocol').AskFeatureStatus | Failure];
   'ask-area:set': [{ on: boolean }, import('../features/area-select/protocol').AskFeatureStatus | Failure];
   'ask-area:open': [undefined, { ok: true; already?: boolean } | Failure];
+  'cockpit-link:get': [undefined, CockpitLinkStatus | Failure];
+  'cockpit-link:set': [{ on: boolean }, CockpitLinkStatus | Failure];
+  'cockpit-link:renew': [undefined, CockpitLinkStatus | Failure];
+  'cockpit-link:copy': [undefined, { ok: true; clearsInMs: number } | Failure];
   'ask-cursor:get': [undefined, import('../features/area-select/protocol').AskFeatureStatus | Failure];
   'ask-cursor:set': [{ on: boolean }, import('../features/area-select/protocol').AskFeatureStatus | Failure];
   'ask-overlay:page': [import('../features/area-select/protocol').OverlayMessage, import('../features/area-select/protocol').OverlayReply];

@@ -20,9 +20,17 @@ export function lastReplyOf(messages: Jarvis['state']['messages'] | undefined): 
   return text ? { id: last.id, text: text.slice(0, REPLY_MAX) } : undefined;
 }
 
+/** The owner's newest finished line, for the cockpit link: "show my mail" also brings the window there. */
+export function lastHeardOf(messages: Jarvis['state']['messages'] | undefined): PresenceReply | undefined {
+  const last = [...(messages ?? [])].reverse().find((m) => m.role === 'user' && !m.live);
+  const text = last?.text.trim();
+  return last && text ? { id: last.id, text: text.slice(0, 300) } : undefined;
+}
+
 export function snapshotOf(jarvis: Pick<Jarvis, 'state'>, core: CoreState, line: string, approvals: number): PresenceSnapshot {
   const s = jarvis.state;
   const reply = lastReplyOf(s.messages);
+  const heard = s.voice === 'on' ? lastHeardOf(s.messages) : undefined;
   return {
     phase: s.voice === 'on' ? 'live' : s.voice === 'starting' || s.connection === 'connecting' || s.connection === 'starting' ? 'connecting' : 'idle',
     working: s.turn !== 'idle',
@@ -33,6 +41,7 @@ export function snapshotOf(jarvis: Pick<Jarvis, 'state'>, core: CoreState, line:
     holding: s.holding,
     line: line.slice(0, 160),
     ...(reply ? { reply } : {}),
+    ...(heard ? { heard } : {}),
   };
 }
 
@@ -86,8 +95,9 @@ export function usePresenceHost(ipc: IpcClient, jarvis: Jarvis, core: CoreState,
 
   const s = jarvis.state;
   const reply = lastReplyOf(s.messages);
+  const heard = s.voice === 'on' ? lastHeardOf(s.messages) : undefined;
   useEffect(() => {
     presenceSend('presence:snapshot', snapshotOf(jarvis, core, line, approvals));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [s.voice, s.connection, s.turn, s.listenMode, s.holding, core, line, approvals, reply?.id, reply?.text]);
+  }, [s.voice, s.connection, s.turn, s.listenMode, s.holding, core, line, approvals, reply?.id, reply?.text, heard?.id, heard?.text]);
 }

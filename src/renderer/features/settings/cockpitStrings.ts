@@ -1,0 +1,37 @@
+import { language } from '../../i18n';
+import { withName } from '../../i18n/name';
+
+/** Settings → Interface → Cockpit link, in English and Bangla (kept beside the group, like liveStrings.ts). */
+export const COCKPIT_EN = {
+  title: 'Cockpit link',
+  label: 'Let the cockpit on this PC connect to Jarvis',
+  hint: 'Off by default. The cockpit is a separate interface that can chat, start and stop talking, and show your tasks, calendar and mail. It works on this PC only and needs the link you copy here. It can say No to an approval, never Yes: that stays in this window.',
+  notRunning: 'The link could not start. Another program may be using its ports.',
+  waiting: 'Ready. No cockpit is connected.',
+  connected: 'A cockpit is connected.',
+  copy: 'Copy the link',
+  copied: 'Copied for one minute. Paste it in the cockpit, under Controls, Connection.',
+  renew: 'Make a new link',
+  renewed: 'The old link no longer works. Copy the new one.',
+  failed: 'That did not work. Try again.',
+  locked: 'Jarvis is locked. Unlock it first.',
+};
+type Key = keyof typeof COCKPIT_EN;
+export const COCKPIT_BN: Record<Key, string> = {
+  title: 'ককপিট লিংক',
+  label: 'এই পিসির ককপিটকে Jarvis-এর সঙ্গে যুক্ত হতে দিন',
+  hint: 'শুরুতে বন্ধ থাকে। ককপিট আলাদা একটা ইন্টারফেস: চ্যাট করা, কথা শুরু ও বন্ধ করা, আর আপনার কাজ, ক্যালেন্ডার ও মেইল দেখানো যায়। এটা শুধু এই পিসিতে চলে, আর এখান থেকে কপি করা লিংক লাগে। কোনো অনুমতিতে "না" বলতে পারে, "হ্যাঁ" কখনো নয়: সেটা এই উইন্ডোতেই থাকে।',
+  notRunning: 'লিংক চালু হয়নি। অন্য কোনো প্রোগ্রাম হয়তো পোর্টটা ব্যবহার করছে।',
+  waiting: 'তৈরি আছে। কোনো ককপিট যুক্ত নেই।',
+  connected: 'একটা ককপিট যুক্ত আছে।',
+  copy: 'লিংক কপি করুন',
+  copied: 'এক মিনিটের জন্য কপি হয়েছে। ককপিটের Controls, Connection-এ পেস্ট করুন।',
+  renew: 'নতুন লিংক বানান',
+  renewed: 'আগের লিংক আর কাজ করবে না। নতুনটা কপি করুন।',
+  failed: 'কাজটা হয়নি। আবার চেষ্টা করুন।',
+  locked: 'Jarvis লক করা আছে। আগে আনলক করুন।',
+};
+
+export function cockpit(key: Key): string {
+  return withName((language() === 'bn' ? COCKPIT_BN : COCKPIT_EN)[key]);
+}

@@ -1,0 +1,166 @@
+'use strict';
+/**
+ * What Jarvis shows in the cockpit's windows, as data (the cockpit draws it).
+ * One entry a window: every (how often it is read again while it is open, ms), read() and press().
+ * Everything is read through the page's own handlers (page-calls.js), so a refusal there is a line here.
+ */
+const { named } = require('../assistant-name');
+const text = (v, max = 200) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
+const PREFIX = 'jarvis-';
+const DAY = 24 * 60 * 60 * 1000;
+
+function createWindows({ call, getWords, getLanguage = () => 'en', health = () => ({}), openLink = () => false, now = () => Date.now() }) {
+  const chosen = new Map(); // window -> the row whose buttons are shown
+  const t = (key) => named(getWords()[key] ?? key);
+  const when = (ms) => {
+    if (!Number.isFinite(ms) || ms <= 0) return '';
+    const locale = getLanguage() === 'bn' ? 'bn-BD' : 'en-GB';
+    const near = new Date(ms).toDateString() === new Date(now()).toDateString();
+    return new Intl.DateTimeFormat(locale, near ? { hour: 'numeric', minute: '2-digit' } : { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }).format(ms);
+  };
+  const why = (r) => {
+    const code = String(r?.code || r?.reason || '');
+    if (code === 'locked') return t('locked');
+    if (code === 'off') return t('off');
+    if (/^(not_ready|engine_off|not_initialised|no_access)$/.test(code)) return t('notReady');
+    if (/connect|no_account|not_configured|no_home/.test(code)) return t('notConnected');
+    if (/people|not_allowed|denied|identity|refused/.test(code)) return t('refused');
+    return t('failed');
+  };
+  const rows = (items, extra = {}) => ({ list: { items, empty: t('none'), ...extra } });
+  const buttons = (items) => ({ items });
+  const problem = (r) => ({ note: '', blocks: { say: { text: why(r) }, list: { items: [], empty: '' }, act: buttons([]) } });
+  const good = (note, blocks) => ({ note, blocks: { say: { text: '' }, act: buttons([]), ...blocks } });
+  const pick = (id, item) => chosen.set(id, chosen.get(id) === item ? '' : item);
+
+  const defs = {
+    tasks: {
+      every: 3000,
+      async read() {
+        const r = await call('voice-beta:tasks', { action: 'list' });
+        if (r?.ok !== true) return problem(r);
+        const all = (r.tasks || []).slice(0, 100);
+        const live = all.filter((x) => !/^(done|failed|stopped|cancelled|finished)$/.test(x.status));
+        const mine = live.find((x) => x.id === chosen.get('tasks'));
+        return good(String(live.length), {
+          ...rows(all.map((x) => ({ id: x.id, title: text(x.goal, 160), note: text(x.question || x.progress || x.reason, 200), value: text(x.status, 30), tone: x.id === mine?.id ? 'accent' : x.question ? 'warn' : /failed/.test(x.status) ? 'warn' : /done|finished/.test(x.status) ? 'good' : 'normal' }))),
+          act: buttons(mine ? [{ id: mine.status === 'paused' ? 'resume' : 'pause', label: t(mine.status === 'paused' ? 'resume' : 'pause') }, { id: 'stop', label: t('stop'), tone: 'warn' }] : []),
+        });
+      },
+      async press(block, item) {
+        if (block === 'list') return pick('tasks', item);
+        const id = chosen.get('tasks');
+        return id && ['pause', 'resume', 'stop'].includes(item) ? call('voice-beta:tasks', { action: item, id }) : null;
+      },
+    },
+    promises: {
+      every: 20000, check: true,
+      async read() {
+        const r = await call('commitments:list', { limit: 100 });
+        if (r?.ok !== true) return problem(r);
+        this.items = r.items || [];
+        return good(String(this.items.length), rows(this.items.map((x, i) => ({ id: `p${i}`, title: text(getLanguage() === 'bn' ? x.what : x.whatEn || x.what, 200), note: text(x.whoFor, 80), value: x.dueTs ? when(x.dueTs) : t('noTime'), tone: x.due ? 'warn' : 'normal', done: false }))));
+      },
+      async press(_block, item) {
+        const x = this.items?.[Number(String(item).slice(1))];
+        return x ? call('commitments:done', { id: x.id, uid: x.uid }) : null;
+      },
+    },
+    routines: {
+      every: 10000,
+      async read() {
+        const r = await call('routines:list');
+        if (r?.ok !== true) return problem(r);
+        const mine = (r.routines || []).find((x) => x.id === chosen.get('routines'));
+        return good(`${r.today?.runs ?? 0} / ${r.today?.max ?? 0}`, {
+          ...rows((r.routines || []).slice(0, 100).map((x) => ({ id: x.id, title: text(x.name, 120), note: text(x.lastError || x.lastResult, 200), value: x.running ? t('running') : x.paused ? t('paused') : x.nextAt ? `${t('next')} ${when(x.nextAt)}` : '', tone: x.id === mine?.id || x.running ? 'accent' : x.lastError ? 'warn' : x.paused ? 'quiet' : 'normal' }))),
+          act: buttons(mine && !mine.running ? [{ id: 'run', label: t('runNow') }] : []),
+        });
+      },
+      async press(block, item) {
+        if (block === 'list') return pick('routines', item);
+        const id = chosen.get('routines');
+        return id && item === 'run' ? call('routines:run-now', { id }) : null;
+      },
+    },
+    calendar: {
+      every: 120000,
+      async read() {
+        const from = new Date(now()); from.setHours(0, 0, 0, 0);
+        const r = await call('mail-calendar:calendar', { from: from.toISOString(), to: new Date(from.getTime() + 7 * DAY).toISOString(), max: 50 });
+        if (r?.ok !== true) return problem(r);
+        if (Array.isArray(r.connected) && !r.connected.length) return problem({ code: 'not_connected' });
+        return good(String((r.events || []).length), rows((r.events || []).map((x, i) => ({ id: `e${i}`, title: text(x.title, 160), note: text(x.location, 120), value: x.allDay ? `${new Intl.DateTimeFormat(getLanguage() === 'bn' ? 'bn-BD' : 'en-GB', { weekday: 'short', day: 'numeric', month: 'short' }).format(x.start)} · ${t('allDay')}` : when(x.start), tone: x.start <= now() && x.end > now() ? 'accent' : x.end < now() ? 'quiet' : 'normal' })), { press: false }));
+      },
+    },
+    mail: {
+      every: 120000,
+      async read() {
+        const s = await call('mail-calendar:status');
+        if (s?.ok === true && !(s.providers || []).some((p) => p.connected)) return problem({ code: 'not_connected' });
+        const r = s?.ok === true ? await call('mail-calendar:search', { max: 15 }) : s;
+        if (r?.ok !== true) return problem(r);
+        return good(String((r.messages || []).length), rows((r.messages || []).map((x, i) => ({ id: `m${i}`, title: text(x.subject, 160), note: `${text(x.from, 60)}  ${text(x.snippet, 120)}`.trim(), value: when(x.date) })), { press: false }));
+      },
+    },
+    news: {
+      every: 300000,
+      async read() {
+        const r = await call('world-feed:get', {});
+        if (r?.ok !== true) return problem(r);
+        this.items = (r.items || []).slice(0, 60);
+        return good(when(r.fetchedAt), rows(this.items.map((x, i) => ({ id: `n${i}`, title: text(x.title, 200), value: text(x.source, 40), tone: r.stale ? 'quiet' : 'normal' }))));
+      },
+      async press(_block, item) { const x = this.items?.[Number(String(item).slice(1))]; return x ? openLink(x.url) : null; },
+    },
+    reminders: {
+      every: 15000,
+      async read() {
+        const r = await call('voice-beta:reminders');
+        if (r?.ok !== true) return problem(r);
+        return good(String((r.items || []).length), rows((r.items || []).slice(0, 100).map((x, i) => ({ id: `r${i}`, title: text(x.prompt, 200), value: x.recurring ? t('repeats') : text(x.cron, 40) })), { press: false }));
+      },
+    },
+    home: {
+      every: 10000,
+      async read() {
+        const r = await call('home:state', { max: 60 });
+        if (r?.ok !== true) return problem(r);
+        return good(`${(r.entities || []).length} / ${r.visible ?? 0}`, rows((r.entities || []).map((x, i) => ({ id: `h${i}`, title: text(x.name || x.id, 100), note: text(x.area, 60), value: text(x.state, 40), tone: x.state === 'on' ? 'accent' : x.state === 'unavailable' ? 'quiet' : 'normal' })), { press: false }));
+      },
+    },
+    health: {
+      every: 3000,
+      async read() {
+        const [s, k] = await Promise.all([call('voice-beta:status'), call('voice-beta:tasks', { action: 'list' })]);
+        const h = health();
+        return good('', { say: { text: s?.error ? text(s.error.message || s.error.code, 300) : '' }, list: { items: [
+          { id: 'a', title: t('engine'), value: text(s?.state || '', 30), tone: s?.state === 'ready' ? 'good' : s?.error ? 'warn' : 'normal' },
+          { id: 'b', title: t('voice'), value: t(h.voice ? 'on' : 'offWord'), tone: h.voice ? 'accent' : 'quiet' },
+          { id: 'c', title: t('work'), value: t(h.working ? 'yes' : 'no'), tone: h.working ? 'accent' : 'quiet' },
+          { id: 'd', title: t('open'), value: String((k?.tasks || []).filter((x) => /running|paused|waiting|queued|needs/.test(x.status)).length) },
+        ], empty: '', press: false } });
+      },
+    },
+  };
+
+  const merge = (def, look) => [
+    { type: 'text', key: 'say', tone: 'quiet', text: '', ...look.blocks.say },
+    { type: 'list', key: 'list', rows: 8, check: def.check === true, press: typeof def.press === 'function', items: [], ...look.blocks.list },
+    { type: 'buttons', key: 'act', items: [], ...look.blocks.act },
+  ];
+  // The cockpit has windows of its own ("tasks", ...): Jarvis's carry a prefix, so neither takes the other's place.
+  const of = (id) => String(id).slice(PREFIX.length);
+  return {
+    offers: () => Object.keys(defs).map((id) => ({ id: PREFIX + id, title: t(id) })),
+    has: (id) => String(id).startsWith(PREFIX) && Object.prototype.hasOwnProperty.call(defs, of(id)),
+    every: (id) => defs[of(id)].every,
+    lockedLook: () => problem({ code: 'locked' }),
+    look: (id) => defs[of(id)].read().catch(() => problem({})),
+    spec: (id, look) => ({ id, title: t(of(id)), note: look.note, blocks: merge(defs[of(id)], look) }),
+    press: async (id, block, item) => { const r = await defs[of(id)].press?.(String(block), String(item)); return r && r.ok === false ? { ok: false, message: why(r) } : { ok: true }; },
+    forget: () => chosen.clear(),
+  };
+}
+
+module.exports = { createWindows };

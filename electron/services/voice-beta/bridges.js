@@ -495,13 +495,20 @@ class BridgesPart {
     // QA-SEC-08: an Approve from the page counts only after a real click or key press (approval-gesture.js).
     try { require('../approval-gesture').shared.noteShown(ask.id); } catch { /* the page's Approve is then refused: safe */ }
     win.webContents.send('voice-beta:approve', ask);
+    this._tellApproval('open', ask);
     try { if (!win.isFocused()) win.flashFrame(true); } catch { /* cosmetic */ }
+  }
+
+  /** The cockpit link shows the same questions (it can only say No; services/cockpit-link). */
+  _tellApproval(kind, ask) {
+    try { this.onApproval?.(kind, ask); } catch { /* the link is optional */ }
   }
 
   /** Tell the banner to close (answered elsewhere, timed out or engine gone). null = all. */
   _sendApprovalClosed(id) {
     const win = this.mainWindow;
     if (win && !win.isDestroyed()) win.webContents.send('voice-beta:approve-closed', { id });
+    this._tellApproval('close', { id });
   }
 
   /**
@@ -527,6 +534,7 @@ class BridgesPart {
       console.log('[VoiceBeta] app approval asked');
       try { require('../approval-gesture').shared.noteShown(ask.id); } catch { /* the page's Approve is then refused: safe */ }
       win.webContents.send('voice-beta:approve', ask);
+      this._tellApproval('open', ask);
       try { if (!win.isFocused()) win.flashFrame(true); } catch { /* cosmetic */ }
     });
   }

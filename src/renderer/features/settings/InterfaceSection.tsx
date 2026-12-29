@@ -19,6 +19,7 @@ import { PointerPreviewGroup } from './PointerPreviewGroup';
 import { ElementTableGroup } from './ElementTableGroup';
 import { TextLaneGroup } from './TextLaneGroup';
 import { LiveGroup } from './LiveGroup';
+import { CockpitGroup } from './CockpitGroup';
 import { cmt } from './cliMotionStrings';
 
 interface Props {
@@ -167,6 +168,7 @@ export function InterfaceSection({ ipc, onRerunSetup }: Props) {
       <ElementTableGroup ipc={ipc} />
       <TextLaneGroup ipc={ipc} />
       <LiveGroup ipc={ipc} />
+      <CockpitGroup ipc={ipc} />
       <Group title={t('iface.sounds')}>
         <Toggle
           label={t('iface.soundsOn')}

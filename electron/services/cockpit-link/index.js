@@ -1,0 +1,366 @@
+'use strict';
+/**
+ * The cockpit link: lets the separate cockpit interface on this PC show Jarvis and talk to it.
+ *
+ * Off by default (Settings → Interface). While on, a WebSocket listens on 127.0.0.1 only and answers nothing
+ * until the first message brings the link's code. What it can do is what the person at the page can do by
+ * hand, through the same doors:
+ *   - questions go through the ask relay, as typed messages in the main window's own conversation
+ *   - windows are read through the page's own handlers (page-calls.js): the same lock, sign-in and People rules
+ *   - Stop and "No" always work, also behind Face Lock
+ * It can never say Yes to an approval. A Yes counts only after a real click in Jarvis's own window
+ * (approval-gesture.js), because Jarvis's own screen hands could press a button in any other one. "Approve"
+ * here brings that window to the front.
+ *
+ * Messages: { id, method, params } → { id, result } or { id, error }; events: { event, data }.
+ */
+const crypto = require('crypto');
+const fs = require('fs');
+const http = require('http');
+const path = require('path');
+const { createWindows } = require('./windows');
+const { words } = require('./strings');
+const { named } = require('../assistant-name');
+
+const FILE_NAME = 'cockpit-link.json';
+const PORTS = [47931, 47941, 47951];
+const HELLO_MS = 5000;
+const MAX_MESSAGE = 256 * 1024;
+const MAX_CLIENTS = 4;
+const MAX_OPEN = 12;
+const MAX_WRONG = 8;           // wrong codes in a row before the link rests
+const REST_MS = 60 * 1000;
+const TICK_MS = 1000;
+const MAX_QUESTION = 2000;     // the ask relay's own limit
+
+const LISTENING = new Set(['listening', 'transcribing']);
+const THINKING = new Set(['starting', 'thinking', 'memory', 'vision', 'tool']);
+const moodOf = (core) => (core === 'speaking' ? 'speaking' : LISTENING.has(core) ? 'listening' : THINKING.has(core) ? 'thinking' : 'idle');
+const sha = (v) => crypto.createHash('sha256').update(String(v)).digest();
+const sameCode = (a, b) => crypto.timingSafeEqual(sha(a), sha(b));
+
+/** The cockpit's own page (a file, or served on this PC while it is developed). A web page's address is refused even with the code. */
+function originAllowed(origin) {
+  if (!origin || origin === 'null' || origin === 'file://') return true;
+  return /^http:\/\/(localhost|127\.0\.0\.1)(:\d{1,5})?$/.test(origin);
+}
+/** A web page can point its own host name at 127.0.0.1; the Host header then still names it. */
+const hostAllowed = (host) => /^(127\.0\.0\.1|localhost)(:\d{1,5})?$/.test(String(host || ''));
+
+/**
+ * @param {object} o
+ *   userDataDir, calls (page-calls.js), relay() → AskRelay | null, presence() → DesktopPresence | null,
+ *   mayAct() (not locked, signed in), decline(id), stopAll(), revealMain(), openLink(url), getLanguage(),
+ *   record(kind, fields) (security log), log; ports, now for tests
+ */
+function createCockpitLink({ userDataDir, calls, relay = () => null, presence = () => null, mayAct = () => false, decline = async () => {}, stopAll = async () => {}, revealMain = () => {}, openLink = () => null, getLanguage = () => 'en', record = () => {}, log = console, ports = PORTS, now = () => Date.now() }) {
+  const file = path.join(userDataDir, FILE_NAME);
+  let settings = { on: false, code: '' };
+  let server = null; let wss = null; let port = 0; let starting = null; let timer = null; let lastError = '';
+  let wrong = 0; let restUntil = 0;
+  const clients = new Set();                 // those that brought the code
+  const asks = new Map();                    // open approval questions, id -> ask
+  let snap = {}; let lastReply = ''; let lastHeard = ''; let allowed = false; let chat = null; let mood = '';
+
+  const w = () => words(getLanguage());
+  const say = (key) => named(w()[key]);
+  const may = () => { try { return mayAct() === true; } catch { return false; } };
+  const windows = createWindows({ call: (c, a) => calls.call(c, a), getWords: w, getLanguage, openLink, now, health: () => ({ voice: snap.voice === 'on', working: snap.working === true }) });
+
+  function read() {
+    try { const s = JSON.parse(fs.readFileSync(file, 'utf8')); settings = { on: s.on === true, code: /^[0-9a-f]{64}$/.test(s.code) ? s.code : '' }; } catch { settings = { on: false, code: '' }; }
+  }
+  function write(next) {
+    try {
+      fs.mkdirSync(userDataDir, { recursive: true });
+      const tmp = `${file}.${process.pid}.tmp`;
+      fs.writeFileSync(tmp, JSON.stringify(next), { mode: 0o600 });
+      fs.renameSync(tmp, file);
+      settings = next;
+      return true;
+    } catch (err) { log.warn('[Cockpit] the setting could not be saved:', err?.message || err); return false; }
+  }
+
+  const send = (c, message) => { try { if (c.ws.readyState === 1) c.ws.send(JSON.stringify(message)); } catch { /* closing */ } };
+  const tell = (event, data) => { for (const c of clients) send(c, { event, data }); };
+
+  // ---- what Jarvis is doing ----
+  function tellMood(force = false) {
+    const next = may() ? moodOf(snap.core) : 'idle';
+    if (next === mood && !force) return;
+    mood = next;
+    tell('mood', { mood });
+    tell('mic', { open: may() && snap.voice === 'on' && (snap.listenMode !== 'ptt' || snap.holding === true) });
+  }
+  const tap = {
+    wanted: () => clients.size > 0,
+    snapshot(s) {
+      const talking = snap.voice === 'on';
+      snap = s && typeof s === 'object' ? s : {};
+      const reply = snap.reply;
+      const fresh = reply && reply.id && reply.id !== lastReply;
+      if (fresh) lastReply = reply.id;
+      // What was said before a cockpit was there, or before voice began, is not news.
+      const heard = snap.voice === 'on' ? snap.heard : null;
+      const said = Boolean(heard && heard.id && heard.id !== lastHeard);
+      if (said) lastHeard = heard.id;
+      const news = said && talking;
+      if (!clients.size) return;
+      tellMood();
+      if (news && may()) tell('caption', { who: 'owner', text: String(heard.text || '').slice(0, 300) });
+      // A spoken or typed answer that is not already on its way into a chat window.
+      if (fresh && !chat && may()) tell('caption', { who: 'itachi', text: String(reply.text || '').slice(0, 1200) });
+    },
+    frame(levels) { if (clients.size && may()) tell('level', { v: mood === 'speaking' ? levels.ai : levels.mic }); },
+  };
+
+  // ---- approvals: shown here, "No" taken here, "Yes" only in Jarvis's own window ----
+  const askPart = (a) => ({ scene: { mode: 'ask', parts: [{ type: 'ask', approvalId: a.id, text: a.summary, ...(a.detail ? { detail: a.detail } : {}), why: say('confirm'), seconds: Math.max(5, Math.round((a.until - now()) / 1000)) }] } });
+  function approval(kind, ask) {
+    if (kind === 'open' && ask?.id) {
+      const a = { id: ask.id, summary: String(ask.summary || ''), detail: ask.detail || '', until: now() + (Number(ask.timeoutSecs) || 90) * 1000 };
+      asks.set(a.id, a);
+      if (may()) tell('scene', askPart(a));
+    } else if (kind === 'close') {
+      const gone = ask?.id ? [ask.id] : [...asks.keys()];
+      for (const id of gone) { asks.delete(id); tell('approval.close', { id }); }
+    }
+  }
+  function openAsks(c) { for (const [id, a] of asks) { if (a.until <= now()) asks.delete(id); else send(c, { event: 'scene', data: askPart(a) }); } }
+
+  function notice({ title, body, urgent } = {}) {
+    if (!clients.size || !may()) return;
+    tell('notice', { title: named(String(title || '')).slice(0, 120), text: named(String(body || '')).slice(0, 500), tone: urgent ? 'warn' : 'normal' });
+  }
+
+  // ---- questions ----
+  const failure = (code) => say({ no_window: 'noWindow', no_answer: 'noAnswer', locked: 'locked', lane: 'lane', timeout: 'timeout', replaced: 'replaced' }[code] || 'wentWrong');
+  /** One at a time, like the box beside the mouse: both use the one relay to the page. */
+  function question(text, { delta = () => {}, done }) {
+    const r = relay();
+    if (!r) throw new Error(say('noWindow'));
+    if (chat || r.pending) throw new Error(say('busy'));
+    const q = { id: '', text: '', done };
+    chat = q;
+    const end = (error) => { if (chat !== q) return; chat = null; done(q.text, error); };
+    q.end = end;
+    q.id = r.submit({ kind: 'cursor', text }, (u) => {
+      if (chat !== q) return;
+      const next = typeof u.text === 'string' ? u.text : '';
+      if (next && next !== q.text) { if (next.startsWith(q.text)) delta(next.slice(q.text.length)); q.text = next; }
+      if (u.done) end(u.error);
+    });
+    return q;
+  }
+  function stopQuestion() {
+    const q = chat;
+    if (!q) return false;
+    if (relay()?.pending?.id === q.id) relay().cancel();
+    q.end('stopped');
+    try { presence()?.command({ type: 'stop-work' }); } catch { /* the page is closing */ }
+    return true;
+  }
+
+  // ---- windows ----
+  async function show(c, id, first = false) {
+    const mark = c.open.get(id);
+    if (!mark || mark.busy) return;
+    mark.busy = true;
+    try {
+      const look = may() ? await windows.look(id) : windows.lockedLook();
+      if (c.open.get(id) !== mark) return;
+      mark.at = now();
+      const text = JSON.stringify(look);
+      if (first) send(c, { event: 'window.open', data: { window: windows.spec(id, may() ? look : windows.lockedLook()) } });
+      else if (text !== mark.last) send(c, { event: 'window.patch', data: { id, ...(may() ? look : windows.lockedLook()) } });
+      mark.last = text;
+    } finally { mark.busy = false; }
+  }
+  function tick() {
+    const ok = may();
+    if (ok !== allowed) {
+      allowed = ok;
+      tellMood(true);
+      if (ok) for (const c of clients) openAsks(c);
+      else { windows.forget(); for (const id of asks.keys()) tell('approval.close', { id }); }
+      for (const c of clients) for (const [id, m] of c.open) { m.at = 0; void show(c, id); }
+    }
+    // The relay's question was dropped for a newer one (the box beside the mouse): say so instead of waiting for ever.
+    if (chat && chat.id && relay()?.pending?.id !== chat.id) chat.end('replaced');
+    if (ok) for (const c of clients) for (const [id, m] of c.open) if (now() - m.at >= windows.every(id)) void show(c, id);
+  }
+
+  const locked = () => new Error(say('locked'));
+  const idOf = (v) => (typeof v === 'string' ? v.slice(0, 80) : '');
+  const methods = {
+    settings: () => ({}),
+    warm: () => ({}), panels: () => ({}), sharingan: () => ({}), guide: () => ({}),
+    async status() {
+      if (!may()) return { connectors: [] };
+      const [v, m] = await Promise.all([calls.call('voice-beta:status'), calls.call('mail-calendar:status')]);
+      return { connectors: [{ id: named('Jarvis'), state: String(v?.state || 'unknown') }, ...(m?.ok === true ? m.providers || [] : []).map((p) => ({ id: String(p.name || p.id || ''), state: p.connected ? 'connected' : 'off' }))] };
+    },
+    ask(_c, p) {
+      if (!may()) throw locked();
+      const text = String(p.text || '').trim().slice(0, MAX_QUESTION);
+      if (!text) throw new Error('empty');
+      question(text, { done: (answer, error) => { if (error !== 'stopped') tell('caption', { who: 'itachi', text: !may() ? say('locked') : answer ? answer.slice(0, 1200) : failure(error) }); } });
+      return {};
+    },
+    'chat.send'(c, p) {
+      if (!may()) throw locked();
+      const id = idOf(p.id); const text = String(p.text || '').trim().slice(0, MAX_QUESTION);
+      const finish = (data) => send(c, { event: 'chat.done', data: { id, ...data } });
+      if (Array.isArray(p.files) && p.files.length) { finish({ error: say('files') }); return {}; }
+      if (!id || !text) throw new Error('empty');
+      const q = question(text, {
+        delta: (more) => send(c, { event: 'chat.delta', data: { id, text: more } }),
+        done: (answer, error) => finish(!may() ? { error: say('locked') } : error === 'stopped' ? { stopped: true } : error ? { text: answer || undefined, error: failure(error) } : { text: answer }),
+      });
+      q.client = c; q.chat = id;
+      return {};
+    },
+    'chat.stop'(c, p) { if (chat && chat.client === c && chat.chat === idOf(p.id)) stopQuestion(); return {}; },
+    listen() { if (!may()) throw locked(); presence()?.command({ type: 'toggle' }); return {}; },
+    async stop() { if (!stopQuestion()) { try { presence()?.command({ type: 'stop-work' }); } catch { /* closing */ } } await stopAll(); return {}; },
+    /** Never a Yes from here (see the top of this file): Jarvis's own window comes forward with its question. */
+    approve(_c, p) {
+      if (!asks.has(idOf(p.id))) return { gone: true };
+      if (!may()) throw locked();
+      revealMain();
+      return { confirm: true, title: say('confirmTitle'), text: say('confirmText') };
+    },
+    async decline(_c, p) {
+      // Out of time, or too many in the cockpit's own line: Jarvis keeps its own clock and its own banner.
+      if (p.by !== 'screen') return {};
+      const id = idOf(p.id);
+      if (asks.has(id)) { await decline(id); record('approval', { what: 'declined_from_cockpit' }); }
+      return {};
+    },
+    'window.want'(c, p) {
+      const id = idOf(p.window);
+      if (!windows.has(id)) throw new Error('no such window');
+      if (!c.open.has(id) && c.open.size >= MAX_OPEN) throw new Error('too many windows');
+      c.open.set(id, { at: 0, last: '', busy: false });
+      void show(c, id, true);
+      return {};
+    },
+    'window.shut'(c, p) { c.open.delete(idOf(p.window)); return {}; },
+    async 'window.act'(c, p) {
+      const id = idOf(p.window);
+      if (!windows.has(id) || !c.open.has(id)) throw new Error('no such window');
+      if (!may()) throw locked();
+      const r = await windows.press(id, idOf(p.block), idOf(p.item));
+      const m = c.open.get(id); if (m) m.at = 0;
+      void show(c, id);
+      if (!r.ok) tell('notice', { id: `window.${id}`, title: windows.offers().find((x) => x.id === id).title, text: r.message, tone: 'warn' });
+      return {};
+    },
+  };
+
+  function welcome(c) {
+    clients.add(c);
+    if (!timer) { allowed = may(); timer = setInterval(tick, TICK_MS); timer.unref?.(); }
+    try { presence()?.linkChanged(); } catch { /* not started yet */ }
+    send(c, { event: 'windows', data: { items: windows.offers() } });
+    send(c, { event: 'mood', data: { mood: may() ? moodOf(snap.core) : 'idle' } });
+    if (may()) openAsks(c);
+  }
+  function connection(ws) {
+    const c = { ws, open: new Map(), ok: false };
+    const late = setTimeout(() => { if (!c.ok) ws.terminate(); }, HELLO_MS);
+    late.unref?.();
+    ws.on('error', () => { /* close follows */ });
+    ws.on('close', () => {
+      clearTimeout(late);
+      if (!clients.delete(c)) return;
+      if (chat?.client === c) chat.client = null;   // the answer still lands in Jarvis's own conversation
+      if (!clients.size) { clearInterval(timer); timer = null; mood = ''; windows.forget(); try { presence()?.linkChanged(); } catch { /* closing */ } }
+    });
+    ws.on('message', (data, binary) => {
+      let m = null;
+      try { m = binary ? null : JSON.parse(data.toString()); } catch { /* refused below */ }
+      if (!m || typeof m !== 'object' || typeof m.method !== 'string') return ws.terminate();
+      const params = m.params && typeof m.params === 'object' ? m.params : {};
+      const reply = (body) => send(c, { id: m.id, ...body });
+      if (!c.ok) {
+        if (m.method !== 'hello' || now() < restUntil || !settings.code || !sameCode(params.token ?? '', settings.code)) {
+          if (now() >= restUntil && ++wrong >= MAX_WRONG) { wrong = 0; restUntil = now() + REST_MS; record('risky_action', { what: 'cockpit_wrong_code', times: MAX_WRONG }); }
+          reply({ error: 'wrong token' });
+          return ws.close(4001, 'wrong token');
+        }
+        if (clients.size >= MAX_CLIENTS) { reply({ error: 'too many' }); return ws.close(4002, 'too many'); }
+        c.ok = true; wrong = 0; clearTimeout(late);
+        reply({ result: { name: named('Jarvis') } });
+        return welcome(c);
+      }
+      const run = Object.prototype.hasOwnProperty.call(methods, m.method) ? methods[m.method] : null;
+      if (!run) return reply({ error: 'not available' });
+      return Promise.resolve().then(() => run(c, params)).then((r) => reply({ result: r ?? {} }), (err) => reply({ error: String(err?.message || err).slice(0, 300) }));
+    });
+  }
+
+  // ---- the server ----
+  function start() {
+    if (server) return Promise.resolve(true);
+    if (starting) return starting;
+    starting = new Promise((resolve) => {
+      const { WebSocketServer } = require('ws');
+      const web = http.createServer((_req, res) => { res.writeHead(426); res.end(); });
+      const sockets = new WebSocketServer({ noServer: true, maxPayload: MAX_MESSAGE, perMessageDeflate: false });
+      web.on('upgrade', (req, socket, head) => {
+        if (!hostAllowed(req.headers.host) || !originAllowed(req.headers.origin)) {
+          record('risky_action', { what: 'cockpit_refused_origin', from: String(req.headers.origin || '').slice(0, 120) });
+          return socket.destroy();
+        }
+        return sockets.handleUpgrade(req, socket, head, connection);
+      });
+      const left = [...ports];
+      web.on('error', (err) => {
+        if (!server && left.length && ['EADDRINUSE', 'EACCES'].includes(err?.code)) return web.listen(left.shift(), '127.0.0.1');
+        lastError = String(err?.code || err?.message || err);
+        log.warn('[Cockpit] the link could not start:', lastError);
+        return resolve(false);
+      });
+      web.on('listening', () => {
+        if (!settings.on) { web.close(); return resolve(false); }
+        server = web; wss = sockets; port = web.address().port; lastError = '';
+        log.log(`[Cockpit] link on 127.0.0.1:${port}`);
+        return resolve(true);
+      });
+      web.listen(left.shift(), '127.0.0.1');
+    }).finally(() => { starting = null; });
+    return starting;
+  }
+  function drop() { for (const s of wss?.clients || []) { try { s.terminate(); } catch { /* gone */ } } }
+  function stop() {
+    drop();
+    try { server?.close(); } catch { /* closed */ }
+    server = null; wss = null; port = 0;
+  }
+
+  const status = () => ({ ok: true, on: settings.on, running: Boolean(server), connected: clients.size, port, error: lastError });
+  async function set(on) {
+    if (typeof on !== 'boolean') return { ok: false, code: 'bad_request' };
+    if (!may()) return { ok: false, code: 'locked' };
+    if (!write({ on, code: settings.code || crypto.randomBytes(32).toString('hex') })) return { ok: false, code: 'save_failed' };
+    record('risky_action', { what: on ? 'cockpit_link_on' : 'cockpit_link_off' });
+    if (on) await start(); else stop();
+    return status();
+  }
+  /** The address with the code, for the clipboard only; the page never gets it. */
+  const address = () => (server && settings.code ? `ws://127.0.0.1:${port}/#${settings.code}` : '');
+  /** A new code: every connected cockpit is dropped and has to be linked again. */
+  function renew() {
+    if (!may()) return { ok: false, code: 'locked' };
+    if (!write({ ...settings, code: crypto.randomBytes(32).toString('hex') })) return { ok: false, code: 'save_failed' };
+    drop();
+    record('risky_action', { what: 'cockpit_link_new_code' });
+    return status();
+  }
+
+  read();
+  return { begin: () => (settings.on ? start() : Promise.resolve(false)), stop, status, set, renew, address, tap, approval, notice, mayAct: may };
+}
+
+module.exports = { createCockpitLink, originAllowed, hostAllowed, moodOf, PORTS, FILE_NAME };

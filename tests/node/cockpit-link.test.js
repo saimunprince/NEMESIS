@@ -1,0 +1,206 @@
+'use strict';
+// The cockpit link (electron/services/cockpit-link): who may connect, what it may do, and what it never can.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { WebSocket } = require('ws');
+const { createCockpitLink, originAllowed, hostAllowed, moodOf } = require('../../electron/services/cockpit-link');
+const { createPageCalls, ALLOWED } = require('../../electron/services/cockpit-link/page-calls');
+const { EN, BN } = require('../../electron/services/cockpit-link/strings');
+const { AskRelay } = require('../../electron/services/cursor-ask');
+
+const quiet = { log() {}, warn() {} };
+const later = (ms) => new Promise((r) => setTimeout(r, ms));
+async function until(check, ms = 3000) { const end = Date.now() + ms; while (Date.now() < end) { const v = check(); if (v) return v; await later(10); } throw new Error(`waited in vain: ${check}`); }
+
+async function rig(over = {}) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cockpit-'));
+  const seen = { declined: [], stopped: 0, revealed: 0, commands: [], sent: [], logged: [], called: [] };
+  const state = { may: true };
+  const page = { isDestroyed: () => false, webContents: { isDestroyed: () => false, send: (ch, p) => seen.sent.push([ch, p]) } };
+  const relay = new AskRelay({ getMainWindow: () => page, log: quiet });
+  const calls = createPageCalls();
+  const answers = {
+    'voice-beta:tasks': (a) => (a.action === 'list' ? { ok: true, tasks: [{ id: 'task1', goal: 'Compare laptops', status: 'running', progress: 'step 2' }] } : { ok: true }),
+    'voice-beta:status': () => ({ ok: true, state: 'ready' }),
+    'mail-calendar:status': () => ({ ok: true, providers: [{ id: 'google', name: 'Google', connected: true }] }),
+    'mail-calendar:search': () => ({ ok: false, code: 'people_refused' }),
+    ...over.answers,
+  };
+  for (const [ch, fn] of Object.entries(answers)) calls.offer(ch, (_e, a) => { seen.called.push([ch, a]); return fn(a); });
+  const link = createCockpitLink({
+    userDataDir: dir, calls, relay: () => relay, mayAct: () => state.may, ports: [0], log: quiet,
+    presence: () => ({ command: (c) => seen.commands.push(c.type), linkChanged() {} }),
+    decline: async (id) => { seen.declined.push(id); }, stopAll: async () => { seen.stopped += 1; }, revealMain: () => { seen.revealed += 1; },
+    record: (kind, f) => seen.logged.push([kind, f]), ...over.opts,
+  });
+  const cockpit = async (token, opts) => {
+    const [url, code] = link.address().split('/#');
+    const ws = new WebSocket(url, opts); const events = []; const waits = new Map(); let n = 0; let closed = 0;
+    ws.on('message', (d) => { const m = JSON.parse(d); if (m.event) events.push(m); else waits.get(m.id)?.(m); });
+    ws.on('close', (c) => { closed = c || 1; }); ws.on('error', () => { closed = closed || 1; });
+    await new Promise((r) => { ws.once('open', r); ws.once('error', r); });
+    const ask = (method, params) => new Promise((r) => { const id = ++n; waits.set(id, r); ws.send(JSON.stringify({ id, method, params })); });
+    const hello = ws.readyState === 1 ? await ask('hello', { token: token ?? code }) : null;
+    return { ws, ask, hello, events, of: (name) => events.filter((e) => e.event === name).map((e) => e.data), closed: () => closed };
+  };
+  return { dir, link, relay, page, seen, state, cockpit, end() { link.stop(); fs.rmSync(dir, { recursive: true, force: true }); } };
+}
+
+test('off by default, and nothing listens until it is switched on', async () => {
+  const r = await rig();
+  assert.equal(await r.link.begin(), false);
+  assert.deepEqual([r.link.status().on, r.link.status().running, r.link.address()], [false, false, '']);
+  r.state.may = false;
+  assert.equal((await r.link.set(true)).code, 'locked');
+  r.state.may = true;
+  assert.equal((await r.link.set(true)).running, true);
+  assert.equal(JSON.stringify(r.link.status()).includes(r.link.address().split('#')[1]), false, 'the status never carries the code');
+  await r.link.set(false);
+  assert.equal(r.link.status().running, false);
+  r.end();
+});
+
+test('only this PC, only the cockpit page, only with the code', async () => {
+  assert.deepEqual(['', 'null', 'file://', 'http://localhost:5173', 'http://127.0.0.1:5221'].map(originAllowed), [true, true, true, true, true]);
+  assert.deepEqual(['https://evil.example', 'http://localhost.evil.example', 'http://127.0.0.1.evil.example', 'https://localhost', 'chrome-extension://abc'].map(originAllowed), [false, false, false, false, false]);
+  assert.deepEqual(['127.0.0.1:47931', 'localhost', 'evil.example:47931', ''].map(hostAllowed), [true, true, false, false]);
+  const r = await rig(); await r.link.set(true);
+  const web = await r.cockpit(undefined, { origin: 'https://evil.example' });
+  assert.equal(web.hello, null);
+  const rebound = await r.cockpit(undefined, { headers: { Host: 'evil.example' } });
+  assert.equal(rebound.hello, null);
+  const bad = await r.cockpit('nope');
+  assert.equal(bad.hello.error, 'wrong token'); await until(() => bad.closed());
+  assert.deepEqual(bad.events, []);
+  const good = await r.cockpit();
+  assert.ok(good.hello.result); await until(() => good.of('windows')[0]);
+  assert.equal(r.link.status().connected, 1);
+  const old = r.link.address(); r.link.renew(); await until(() => good.closed());
+  assert.notEqual(r.link.address(), old);
+  assert.equal((await r.cockpit(old.split('#')[1])).hello.error, 'wrong token');
+  r.end();
+});
+
+test('eight wrong codes make the link rest, also for the right one', async () => {
+  const r = await rig(); await r.link.set(true);
+  for (let i = 0; i < 8; i++) assert.equal((await r.cockpit(`x${i}`)).hello.error, 'wrong token');
+  assert.equal((await r.cockpit()).hello.error, 'wrong token');
+  assert.ok(r.seen.logged.some(([, f]) => f.what === 'cockpit_wrong_code'));
+  r.end();
+});
+
+test('nothing is answered before hello', async () => {
+  const r = await rig(); await r.link.set(true);
+  const ws = new WebSocket(r.link.address().split('/#')[0]); let got = '';
+  ws.on('message', (d) => { got += d; }); let closed = false; ws.on('close', () => { closed = true; });
+  await new Promise((ok) => ws.once('open', ok));
+  ws.send(JSON.stringify({ id: 1, method: 'window.want', params: { window: 'jarvis-mail' } }));
+  await until(() => closed);
+  assert.match(got, /wrong token/); assert.deepEqual(r.seen.called, []);
+  r.end();
+});
+
+test('an approval can be declined here, and never approved', async () => {
+  const r = await rig(); await r.link.set(true);
+  const c = await r.cockpit(); const id = 'a'.repeat(32);
+  r.link.approval('open', { id, summary: 'Send the email', timeoutSecs: 60 });
+  await until(() => c.of('scene')[0]);
+  assert.equal(c.of('scene')[0].scene.parts[0].approvalId, id);
+  const yes = await c.ask('approve', { id, by: 'screen' });
+  assert.equal(yes.result.confirm, true); assert.equal(r.seen.revealed, 1); assert.deepEqual(r.seen.declined, []);
+  await c.ask('decline', { id, by: 'timeout' }); await c.ask('decline', { id: 'b'.repeat(32), by: 'screen' });
+  assert.deepEqual(r.seen.declined, []);
+  await c.ask('decline', { id, by: 'screen' });
+  assert.deepEqual(r.seen.declined, [id]);
+  r.link.approval('close', { id }); await until(() => c.of('approval.close')[0]);
+  r.end();
+});
+
+test('a chat goes through the page as a typed message and streams back', async () => {
+  const r = await rig(); await r.link.set(true); const c = await r.cockpit();
+  await c.ask('chat.send', { chat: 'c', id: 'm1', text: 'Hello', files: [], history: [{ role: 'owner', text: 'x' }] });
+  const [channel, sent] = r.seen.sent[0];
+  assert.equal(channel, 'ask-relay:submit'); assert.equal(sent.text, 'Hello');
+  assert.match((await c.ask('chat.send', { id: 'm2', text: 'Again' })).error, /still being answered/);
+  const from = { sender: r.page.webContents };
+  r.relay.answer(from, { id: sent.id, text: 'Hi', done: false }); r.relay.answer(from, { id: sent.id, text: 'Hi there', done: false }); r.relay.answer(from, { id: sent.id, text: 'Hi there.', done: true });
+  await until(() => c.of('chat.done')[0]);
+  assert.deepEqual(c.of('chat.delta').map((d) => d.text), ['Hi', ' there', '.']); assert.deepEqual(c.of('chat.done')[0], { id: 'm1', text: 'Hi there.' });
+  await c.ask('chat.send', { id: 'm3', text: 'Stop me' }); await c.ask('chat.stop', { id: 'm3' });
+  await until(() => c.of('chat.done')[1]);
+  assert.equal(c.of('chat.done')[1].stopped, true); assert.deepEqual(r.seen.commands, ['stop-work']); assert.equal(r.relay.pending, null);
+  await c.ask('chat.send', { id: 'm4', text: 'See this', files: [{ name: 'a.txt' }] }); await until(() => c.of('chat.done')[2]);
+  assert.match(c.of('chat.done')[2].error, /Files cannot be sent/);
+  await c.ask('chat.send', { id: 'm5', text: 'Dropped' }); r.relay.submit({ text: 'from the box' }); await until(() => c.of('chat.done')[3]);
+  assert.match(c.of('chat.done')[3].error, /newer question/);
+  r.end();
+});
+
+test('behind the lock: no windows, no questions, no talking; Stop and No still work', async () => {
+  const r = await rig(); await r.link.set(true); const c = await r.cockpit(); const id = 'c'.repeat(32);
+  await c.ask('window.want', { window: 'jarvis-tasks' }); await until(() => c.of('window.open')[0]);
+  assert.equal(c.of('window.open')[0].window.blocks[1].items[0].title, 'Compare laptops');
+  r.link.approval('open', { id, summary: 'Delete it' });
+  r.state.may = false; await until(() => c.of('window.patch').at(-1)?.blocks.say.text.includes('locked'));
+  assert.deepEqual(c.of('window.patch').at(-1).blocks.list.items, []);
+  const reads = r.seen.called.length;
+  assert.match((await c.ask('chat.send', { id: 'x', text: 'hi' })).error, /locked/); assert.match((await c.ask('listen')).error, /locked/); assert.match((await c.ask('approve', { id })).error, /locked/);
+  assert.match((await c.ask('window.act', { window: 'jarvis-tasks', block: 'act', item: 'stop' })).error, /locked/);
+  assert.deepEqual((await c.ask('status')).result.connectors, []);
+  r.link.notice({ title: 'secret' }); r.link.tap.snapshot({ core: 'speaking', reply: { id: 'r9', text: 'secret' } });
+  assert.equal(r.seen.called.length, reads);
+  await c.ask('stop'); await c.ask('decline', { id, by: 'screen' });
+  assert.equal(r.seen.stopped, 1); assert.deepEqual(r.seen.declined, [id]);
+  assert.deepEqual(c.of('notice'), []); assert.deepEqual(c.of('caption'), []);
+  r.end();
+});
+
+test('windows read only through the page\'s own handlers, from a fixed list', async () => {
+  const calls = createPageCalls(); let ran = 0;
+  for (const ch of ['mail-calendar:send', 'voice-beta:approve-answer', 'keys:show-saved', 'voice-beta:save-config', 'home:action', 'routines:create']) { calls.offer(ch, () => { ran += 1; return { ok: true }; }); assert.equal((await calls.call(ch, {})).ok, false, ch); }
+  calls.offer('voice-beta:tasks', () => { ran += 1; return { ok: true }; });
+  assert.equal((await calls.call('voice-beta:tasks', { action: 'steer', id: 'task1', note: 'do this' })).code, 'bad_request');
+  assert.equal(ran, 0);
+  for (const ch of ALLOWED) assert.doesNotMatch(ch, /send|delete|save|key|approve|token|:set|create|update/, ch);
+  const r = await rig(); await r.link.set(true); const c = await r.cockpit();
+  await c.ask('window.want', { window: 'jarvis-mail' }); await until(() => c.of('window.open')[0]);
+  assert.match(c.of('window.open')[0].window.blocks[0].text, /Not allowed/);
+  assert.match((await c.ask('window.want', { window: '__proto__' })).error, /no such window/);
+  assert.equal((await c.ask('constructor')).error, 'not available');
+  await c.ask('window.want', { window: 'jarvis-tasks' }); await c.ask('window.act', { window: 'jarvis-tasks', block: 'list', item: 'task1' }); await c.ask('window.act', { window: 'jarvis-tasks', block: 'act', item: 'pause' });
+  assert.ok(r.seen.called.some(([ch, a]) => ch === 'voice-beta:tasks' && a.action === 'pause' && a.id === 'task1'));
+  await c.ask('window.shut', { window: 'jarvis-tasks' }); await c.ask('window.shut', { window: 'jarvis-mail' }); await later(1300);
+  const n = r.seen.called.length; await later(1300); assert.equal(r.seen.called.length, n, 'a closed window asks for nothing');
+  r.end();
+});
+
+test('mood, level and answers follow the main window', async () => {
+  assert.deepEqual(['transcribing', 'memory', 'speaking', 'completed', undefined].map(moodOf), ['listening', 'thinking', 'speaking', 'idle', 'idle']);
+  const r = await rig(); await r.link.set(true);
+  r.link.tap.snapshot({ core: 'idle', reply: { id: 'old', text: 'before' } });
+  assert.equal(r.link.tap.wanted(), false);
+  const c = await r.cockpit(); assert.equal(r.link.tap.wanted(), true);
+  r.link.tap.snapshot({ core: 'speaking', voice: 'on', reply: { id: 'old', text: 'before' } }); r.link.tap.frame({ ai: 0.7, mic: 0.1 });
+  r.link.tap.snapshot({ core: 'listening', voice: 'on', reply: { id: 'new', text: 'It is done' } }); r.link.tap.frame({ ai: 0, mic: 0.4 });
+  await until(() => c.of('level').length === 2);
+  assert.deepEqual(c.of('level').map((l) => l.v), [0.7, 0.4]); assert.deepEqual(c.of('caption').map((x) => x.text), ['It is done']);
+  assert.equal(c.of('mic').at(-1).open, true);
+  r.end();
+});
+
+test('both languages have the same words', () => { assert.deepEqual(Object.keys(BN).sort(), Object.keys(EN).sort()); });
+
+test('what the owner says aloud reaches the cockpit once, and not behind the lock', async () => {
+  const r = await rig(); await r.link.set(true); const c = await r.cockpit(); const owner = () => c.of('caption').filter((d) => d.who === 'owner').map((d) => d.text);
+  r.link.tap.snapshot({ core: 'idle', voice: 'off' });
+  r.link.tap.snapshot({ core: 'listening', voice: 'on', heard: { id: 'u1', text: 'typed an hour ago' } });
+  r.link.tap.snapshot({ core: 'thinking', voice: 'on', heard: { id: 'u2', text: 'show my mail' } });
+  r.link.tap.snapshot({ core: 'speaking', voice: 'on', heard: { id: 'u2', text: 'show my mail' } });
+  r.state.may = false; r.link.tap.snapshot({ core: 'thinking', voice: 'on', heard: { id: 'u3', text: 'a secret' } });
+  await until(() => owner().length); await later(60);
+  assert.deepEqual(owner(), ['show my mail']);
+  c.ws.close(); r.end();
+});

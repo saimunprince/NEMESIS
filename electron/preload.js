@@ -20,6 +20,10 @@ const { contextBridge, ipcRenderer } = require('electron');
 const CALLABLE = new Set([
   // @generated-ipc-allowlist:start
   'cli-commands:set-enabled',
+  'cockpit-link:copy',
+  'cockpit-link:get',
+  'cockpit-link:renew',
+  'cockpit-link:set',
   'language:set',
   'presence:overlay-ready',
   'world-feed:get',

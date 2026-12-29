@@ -22,6 +22,8 @@ export interface PresenceSnapshot {
    * only while "Show replies" is on, and never to the wallpaper.
    */
   reply?: PresenceReply;
+  /** The owner's last spoken line, while voice is on. Only the cockpit link gets it; never the floating window or the wallpaper. */
+  heard?: PresenceReply;
 }
 
 export interface PresenceReply {

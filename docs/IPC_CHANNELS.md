@@ -533,3 +533,14 @@ Checks that apply to every channel:
 | `workspaces:open-panel` | invoke | `{ workspaceId, type, title?, state?, position? }` | type matches `^[a-z][a-z0-9-]{0,31}$`; state is JSON of at most 200,000 characters; position is an integer from 0; at most 24 panels | panel state (may hold model-written HTML, which is shown only in the sandboxed frame) |
 | `workspaces:close-panel`, `workspaces:move-panel` | invoke | `{ panelId, workspaceId?, position? }` | id patterns; integer position | as above |
 | `workspaces:save` | invoke | `{ workspaceId, layout?, activePanelId?, panels?: [{ id, title?, state? }] }` | layout is JSON of at most 100,000 characters; at most 24 panels; each panel must belong to that workspace | as above |
+
+## Cockpit link
+
+Handled in `main/ipc/cockpit-link-handlers.js`; the service is `services/cockpit-link`. Off by default. When on, a WebSocket server listens on 127.0.0.1 only and a separate interface on this PC may connect with a 64-character code. The page never receives the code: `copy` puts it on the clipboard from main and clears it after a minute. A connected cockpit can only reach the fixed list in `services/cockpit-link/page-calls.js`, through the same checks and People rules as the page. It can decline an approval but never give one: Yes stays in Jarvis's own window.
+
+| Channel | Kind | Argument | Validation | Data |
+|---|---|---|---|---|
+| `cockpit-link:get` | invoke | none | none needed | on, running, number connected, port |
+| `cockpit-link:set` | invoke | `{ on: boolean }` | boolean only; refused while locked or signed out | settings (`<userData>/cockpit-link.json`) |
+| `cockpit-link:copy` | invoke | none | refused while locked or off | writes the address and code to the clipboard for one minute |
+| `cockpit-link:renew` | invoke | none | refused while locked | makes a new code; every connected cockpit is dropped |

@@ -36,6 +36,7 @@ const approvalGesture = require('./services/approval-gesture').shared;
 const { isAppUrl } = require('./services/url-guard');
 const { createSecurityLog } = require('./services/security-log');
 let securityLog = null; // security.log (B7), created once LOG_DIR is known
+const pageCalls = require('./services/cockpit-link/page-calls').createPageCalls();
 
 // ─── IPC sender gate ─────────────────────────────────────────────────────────
 // Every IPC handler in the app (here and in every module) is registered through ipcMain, so both
@@ -71,12 +72,19 @@ let securityLog = null; // security.log (B7), created once LOG_DIR is known
     } catch { return null; }
   };
   const handleRaw = ipcMain.handle.bind(ipcMain);
-  ipcMain.handle = (channel, listener) => handleRaw(channel, (event, ...args) => {
-    if (!trusted(event)) { refuse(channel, event); throw new Error('Not allowed from this page.'); }
-    const refused = peopleRefusal(channel);
-    if (refused) return refused;
-    return listener(event, ...args);
-  });
+  ipcMain.handle = (channel, listener) => {
+    const run = (event, ...args) => {
+      const refused = peopleRefusal(channel);
+      if (refused) return refused;
+      return listener(event, ...args);
+    };
+    // The cockpit link reads through a fixed few of these handlers, behind the same People rules (services/cockpit-link/page-calls.js).
+    pageCalls.offer(channel, run);
+    return handleRaw(channel, (event, ...args) => {
+      if (!trusted(event)) { refuse(channel, event); throw new Error('Not allowed from this page.'); }
+      return run(event, ...args);
+    });
+  };
   const onRaw = ipcMain.on.bind(ipcMain);
   ipcMain.on = (channel, listener) => onRaw(channel, (event, ...args) => {
     if (!trusted(event)) { refuse(channel, event); try { event.returnValue = null; } catch { /* async */ } return undefined; }
@@ -1924,6 +1932,27 @@ function buildServices() {
       otherShortcuts: () => ['Control+Alt+Escape', 'CommandOrControl+Alt+G', services.ptt?._state?.().shortcut],
     });
   } catch (err) { console.warn('[Ask] could not start:', err?.message || err); }
+  // The cockpit link (services/cockpit-link): a separate interface on this PC shows Jarvis and talks to it. Off by default.
+  try {
+    services.cockpitLink = require('./services/cockpit-link').createCockpitLink({
+      userDataDir,
+      calls: pageCalls,
+      relay: () => services.ask?.relay ?? null,
+      presence: () => services.presence,
+      mayAct: () => services.windowMayAct(),
+      decline: (id) => { try { approvalGesture.forget(id); } catch { /* nothing shown */ } return services.voiceBeta.answerApproval({ id, approved: false }); },
+      stopAll: () => services.emergencyStop.stopAll('floating'),
+      revealMain,
+      openLink: (url) => { const ok = /^https:\/\//i.test(String(url || '')); if (ok) void shell.openExternal(url); return { ok }; },
+      getLanguage: readLanguage,
+      record: (kind, fields) => securityLog?.record(kind, fields),
+      log: console,
+    });
+    services.presence.setLink(services.cockpitLink.tap);
+    services.voiceBeta.onApproval = (kind, ask) => services.cockpitLink.approval(kind, ask);
+    require('./main/ipc/cockpit-link-handlers').registerCockpitLink({ link: services.cockpitLink, clipboard: require('./services/clipboard-compat').createClipboard(require('electron')) });
+    if (!safeMode) void services.cockpitLink.begin();
+  } catch (err) { console.warn('[Cockpit] could not start:', err?.message || err); }
   try { services.voiceBeta.setListenMode(() => services.ptt.mode()); } catch { /* optional */ }
 
   // Reminders the voice brain set: shown here when they come due and no voice conversation is live.
@@ -2345,6 +2374,7 @@ function buildNotifyServices(userDataDir) {
         if (urgent) { try { if (mainWindow && !mainWindow.isDestroyed()) { mainWindow.webContents.send('notify:urgent', { title: String(title || '').slice(0, 120) }); inWindow = true; } } catch { /* window gone */ } }
         // false: nothing was shown anywhere, so notify-center does not count it as delivered.
         if (Notification.isSupported && !Notification.isSupported()) return inWindow;
+        try { services.cockpitLink?.notice({ title, body, urgent }); } catch { /* the link is optional */ }
         new Notification({ title: named(title || APP_NAME), body: named(body || ''), silent: false, ...(urgent ? { urgency: 'critical' } : null) }).show();
       },
       sendToPhone: (text) => services.phonePush?.send(text),
@@ -2478,6 +2508,7 @@ async function shutdownServices() {
     ['osReminders', async () => { services.osReminders?.stop(); await services.osReminders?.sync(); }],
     ['hardwareMonitor', () => services.hardwareMonitor?.stop()],
     ['notifyCenter', () => services.notifyCenter?.stop()],
+    ['cockpitLink', () => services.cockpitLink?.stop()],
     ['phone', () => services.phone?.stop()],
     ['phoneTasks', () => services.phoneTasks?.stop()],
     ['reminderWatch', () => services.reminderWatch?.stop()],
