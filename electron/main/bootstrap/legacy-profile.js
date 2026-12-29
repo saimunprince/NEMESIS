@@ -4,9 +4,11 @@
  *
  * Before: the old folder was copied and then left on the PC for ever (a second copy of the
  * settings and of the encrypted keys). Now:
- *   1. copy it (only when the new profile does not exist yet, as before);
- *   2. verify the copy: every file of the old folder is in the new one with the same size;
- *   3. only then rename the old folder to `axe.migrated-<yyyymmdd>` and delete that.
+ *   1. copy it (only when the new profile does not exist yet, as before) into `<new>.incoming`;
+ *   2. verify the copy: every file of the old folder is in it with the same size;
+ *   3. give the copy the new profile's name in one step, so a start that died half way through the
+ *      copy never leaves a half profile that later starts would take for the whole one;
+ *   4. only then rename the old folder to `axe.migrated-<yyyymmdd>` and delete that.
  * Any failure keeps the old folder exactly where it was (and logs why): nothing is removed unless
  * the copy is proven complete. A rename that works followed by a delete that fails leaves the
  * renamed folder, which the next start deletes (the copy was already verified when it was named).
@@ -60,17 +62,30 @@ function migrateLegacyProfile({ appDataDir, targetName, legacyName = 'axe', now 
   const legacy = path.join(appDataDir, legacyName);
   removeLeftovers(appDataDir, log);
   if (fs.existsSync(target) || !fs.existsSync(legacy)) return { action: 'none' };
+  // The copy is made beside the new profile's place: one left by a start that died in the middle is ours and is made anew.
+  const incoming = `${target}.incoming`;
+  const drop = () => { try { fs.rmSync(incoming, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }); } catch { /* the next start makes it anew */ } };
   try {
-    fs.cpSync(legacy, target, { recursive: true });
+    fs.rmSync(incoming, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
+    fs.cpSync(legacy, incoming, { recursive: true });
   } catch (err) {
     log?.warn?.('[Main] profile copy failed:', err?.message || err);
+    drop();
     return { action: 'copy_failed' };
   }
   let verified = false;
-  try { verified = copyVerified(legacy, target); } catch { verified = false; }
+  try { verified = copyVerified(legacy, incoming); } catch { verified = false; }
   if (!verified) {
     log?.warn?.('[Main] the copied profile does not match the old one; the old folder is kept.');
+    drop();
     return { action: 'unverified' };
+  }
+  try {
+    fs.renameSync(incoming, target);
+  } catch (err) {
+    log?.warn?.('[Main] the copied profile could not be put in place; the old folder is kept:', err?.message || err);
+    drop();
+    return { action: 'copy_failed' };
   }
   let aside = path.join(appDataDir, `${legacyName}.migrated-${day(now)}`);
   if (fs.existsSync(aside)) aside = `${aside}-${process.pid}`;

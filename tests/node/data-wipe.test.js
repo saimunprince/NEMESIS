@@ -309,6 +309,26 @@ test('INS-04: nothing happens when the new profile already exists or there is no
   assert.ok(fs.existsSync(path.join(appData, 'axe', 'secret_key.json')));
 });
 
+test('INS-04: a copy that stopped half way never passes for the new profile, and the next start moves everything', (t) => {
+  const { appData } = legacySandbox(t);
+  const realCp = fs.cpSync;
+  // The copy dies after a part of it was written (a crash, a full disk).
+  fs.cpSync = (from, to) => { fs.mkdirSync(to, { recursive: true }); fs.writeFileSync(path.join(to, 'half.json'), '{'); throw new Error('stopped'); };
+  try {
+    assert.equal(migrateLegacyProfile({ appDataDir: appData, targetName: 'jarvis', log: quiet }).action, 'copy_failed');
+  } finally {
+    fs.cpSync = realCp;
+  }
+  assert.equal(fs.existsSync(path.join(appData, 'jarvis')), false, 'no half profile under the new name');
+  // A half copy left by a start that was killed outright is made anew as well.
+  fs.mkdirSync(path.join(appData, 'jarvis.incoming'), { recursive: true }); fs.writeFileSync(path.join(appData, 'jarvis.incoming', 'half.json'), '{');
+  const r = migrateLegacyProfile({ appDataDir: appData, targetName: 'jarvis', log: quiet });
+  assert.equal(r.action, 'moved');
+  assert.ok(fs.existsSync(path.join(appData, 'jarvis', 'memory', 'acct', 'memory.db')));
+  assert.equal(fs.existsSync(path.join(appData, 'jarvis', 'half.json')), false);
+  assert.equal(fs.existsSync(path.join(appData, 'jarvis.incoming')), false);
+});
+
 test('INS-04: a renamed leftover from a start whose delete failed is removed next time; other folders are not', (t) => {
   const { appData, put } = legacySandbox(t);
   put('jarvis/chats.json', '[]');
