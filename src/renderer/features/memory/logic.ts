@@ -4,7 +4,7 @@
  * contradicted), and the service's reason codes into plain sentences.
  */
 import type { EmbeddingStatus, MemoryEvent, MemoryRow, MemorySource, MemoryStatus, RecallItem } from '../../types/ipc';
-import { t, dateFormat, localDigits } from '../../i18n';
+import { t, dateFormat, localDigits, type MessageKey } from '../../i18n';
 
 export interface MemoryView {
   id: number;
@@ -258,6 +258,22 @@ export function reasonText(reason: string | undefined, fallback: string = t('mem
 }
 
 /** Any memory:* answer → error text, or '' when it worked. */
+/**
+ * Why a picture memory call failed: main's code said in the user's language (`photos.err.*`), else the
+ * fallback. Main's own sentence is English and meant for the voice brain, so it is used only when main
+ * gave no code; its technical answers (bad_input, error) never are.
+ */
+export function photoProblem(result: unknown, fallback: string): string {
+  const r = (result && typeof result === 'object' ? result : {}) as { code?: unknown; text?: unknown; reason?: unknown };
+  if (typeof r.code === 'string' && /^[A-Za-z]{1,40}$/.test(r.code)) {
+    const key = `photos.err.${r.code}`;
+    const said = t(key as MessageKey);
+    if (said !== key) return said;
+  }
+  if (r.reason === 'bad_input' || r.reason === 'error' || r.reason === 'forbidden' || r.reason === 'not_initialised') return fallback;
+  return typeof r.text === 'string' && r.text ? r.text : fallback;
+}
+
 export function errorOf(result: unknown, fallback?: string): string {
   if (!result || typeof result !== 'object') return fallback ?? t('memory.r.noAnswer');
   const r = result as { ok?: boolean; reason?: string; code?: string; message?: string; error?: string };

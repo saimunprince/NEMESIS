@@ -255,8 +255,8 @@ class VisualMemoryService {
     const known = result.status && result.status.self;
     const who = (known && known.name) || trimmed(name) || '';
     const fallbackStory = who
-      ? `${who}'s own face, captured by the webcam so Jarvis can recognise ${who}.`
-      : 'Their own face, captured by the webcam so Jarvis can recognise them.';
+      ? `${who}'s own face, captured by the webcam so ${who} can be recognised.`
+      : 'Their own face, captured by the webcam so they can be recognised.';
     const fallbackTitle = who ? `${who}'s face` : 'My face';
 
     const saved = await this.photos.save(target, {
@@ -295,4 +295,4 @@ class VisualMemoryService {
   }
 }
 
-module.exports = { bytesFrom, VisualMemoryService };
+module.exports = { bytesFrom, VisualMemoryService, SAY };

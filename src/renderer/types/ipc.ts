@@ -828,7 +828,7 @@ export interface PhotoOpen {
   missing: boolean;
 }
 
-type TextFailure = { ok: false; reason?: string; text?: string };
+type TextFailure = { ok: false; reason?: string; text?: string; code?: string };
 
 /** Gesture control (electron/services/gesture-control.js `getState`). */
 export interface GestureState {
