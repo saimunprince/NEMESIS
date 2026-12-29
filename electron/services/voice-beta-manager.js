@@ -18,6 +18,7 @@ const keyStore = require('./key-store');
 const undoKeys = require('./undo-key');
 const engineAuth = require('./engine-auth');
 const problems = require('./problems');
+const { notice } = require('./notice-strings'); // problem and notice titles, English or Bangla
 const localOnly = require('./local-only');
 const platform = require('../platform');
 const { pathKey } = require('../platform/paths');
@@ -45,7 +46,6 @@ const REQUEST_TIMEOUT_MS = 20 * 1000;
 const OLD_CACHE_WAIT_MS = 60 * 1000;
 const WHERE_SUPERVISOR = 'voice-beta-manager.js (engine supervisor)';
 const WHERE_PORTAL = 'linux_hands.py (screen sharing portal)';
-const PORTAL_DEFAULT_TEXT = 'Screen sharing was stopped. Ask again and allow it when the desktop asks.';
 const CLOUD_CODE_BY_STATUS = { 401: 'cloud_signin', 402: 'cloud_no_plan', 403: 'cloud_signin', 404: 'cloud_not_live', 429: 'cloud_limit' };
 
 // stdout events handed as they are to a part method named _on<Event>.
@@ -185,7 +185,7 @@ class VoiceBetaManager {
       kind: 'failed',
       source: 'engine',
       where: WHERE_SUPERVISOR,
-      title: 'The engine kept stopping, so it was not restarted again',
+      title: notice('engine.gaveUp.title'),
       detail: `Last exit: ${lastExit}. Restarts tried: ${status.restarts}. ${this._tail()}`.trim(),
     });
   }
@@ -776,7 +776,7 @@ class VoiceBetaManager {
         kind: 'failed',
         source: 'engine',
         where: WHERE_SUPERVISOR,
-        title: 'The engine stopped unexpectedly and is being restarted',
+        title: notice('engine.restarting.title'),
         detail: `Exit code ${code}; restart in ${wait} s. ${this._tail()}`.trim(),
       });
     }
@@ -790,16 +790,16 @@ class VoiceBetaManager {
   }
 
   _onScreenShare(message = {}) {
-    const body = clean(message.message, 300) || PORTAL_DEFAULT_TEXT;
+    const body = clean(message.message, 300) || notice('screenShare.stopped.default');
     const reason = clean(message.reason, 80) || 'unknown';
     const desktopSaid = clean(message.detail, 200);
     console.warn(`[VoiceBeta] screen sharing ${clean(message.state, 20) || 'stopped'} (${reason})`);
     let detail = `reason: ${reason}`;
     if (desktopSaid) detail += `; the desktop said: ${desktopSaid}`;
-    addProblem({ kind: 'failed', source: 'tool', where: WHERE_PORTAL, title: `Screen sharing stopped: ${body}`, detail });
+    addProblem({ kind: 'failed', source: 'tool', where: WHERE_PORTAL, title: notice('screenShare.stopped.problem', { body }), detail });
     // Only a notice: the desktop's own question is for the user to answer, never this code.
     if (typeof this.onNotice !== 'function') return;
-    try { this.onNotice({ key: 'screen-share-stopped', title: 'Screen sharing stopped', body }); } catch { /* optional */ }
+    try { this.onNotice({ key: 'screen-share-stopped', title: notice('screenShare.stopped.title'), body }); } catch { /* optional */ }
   }
 
   _tail() {

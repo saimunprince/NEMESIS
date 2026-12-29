@@ -1,5 +1,7 @@
 'use strict';
 const { named } = require('../../services/assistant-name');
+// The question's words, English and Bangla by the interface language.
+const { notice } = require('../../services/notice-strings');
 /**
  * Routines (electron/services/routines.js): the service, its IPC channels and the window event.
  *
@@ -61,13 +63,16 @@ function registerRoutines({ userDataDir, getVoiceBeta, notify, sendToPhone, phon
     const win = getWindow?.();
     const options = {
       type: 'question',
-      buttons: ['Allow', 'Cancel'],
+      buttons: [notice('routine.confirm.allow'), notice('routine.confirm.cancel')],
       defaultId: 1,
       cancelId: 1,
       noLink: true,
-      title: named('Jarvis routine'),
-      message: `Send this routine's results to your phone?`,
-      detail: `${named('Jarvis')} wants to set up the routine "${String(name).slice(0, 80)}" (${kind === 'watch' ? 'watch a page' : kind === 'sensor' ? 'a sensor alert' : 'a scheduled request'}: ${String(what || '').slice(0, 200)}).\n\nEach result will leave this PC and go to your phone through your Jarvis account. You can turn this off on the Routines page at any time.`,
+      title: named(notice('routine.push.title')),
+      message: notice('routine.confirm.message'),
+      // The routine's own name and words go in after named(), so they stay exactly as they were written.
+      detail: named(notice('routine.confirm.detail', { kind: notice(kind === 'watch' ? 'routine.kind.watch' : kind === 'sensor' ? 'routine.kind.sensor' : 'routine.kind.request') }))
+        .replace('{name}', () => String(name).slice(0, 80))
+        .replace('{what}', () => String(what || '').slice(0, 200)),
     };
     const res = win && !win.isDestroyed() ? await dialog.showMessageBox(win, options) : await dialog.showMessageBox(options);
     return res && res.response === 0;

@@ -100,6 +100,8 @@ const notRead = (at, reason) => ({ at, ok: false, reason });
 function createSelf({
   config, identity = () => null, look = null, sources = {}, getDb = null, isLocked = () => false,
   onChanged = null, onRecords = null, redact, now = () => Date.now(), log = console, timers = { setInterval, clearInterval },
+  // What a proposal says in the interface language: `words(key, vars)` (main hands in services/notice-strings.js). Optional: English without it.
+  words = null,
 } = {}) {
   if (!config || typeof config.get !== 'function') throw new Error('createSelf: config is required');
   const src = (name) => (sources && typeof sources[name] === 'object' && sources[name] ? sources[name] : {});
@@ -237,7 +239,7 @@ function createSelf({
   const reflection = createReflection({
     ...recordDeps, lessons: fn(src('reflection').lessons), profileFor: fn(src('reflection').profileFor), onWritten: () => recordsChanged('reflections'),
   });
-  const proposals = createProposals({ getConfig, store, viewer, allowed, isLocked, redact, now, log });
+  const proposals = createProposals({ getConfig, store, viewer, allowed, isLocked, redact, now, log, words });
   const snapshot = createSnapshot({
     getConfig, readParts: (opts) => snapshotParts(opts), viewer, allowed, store, proposals, isLocked, now, timers, log,
     // Every path that keeps a snapshot or touches the proposals tells the page: a person's own

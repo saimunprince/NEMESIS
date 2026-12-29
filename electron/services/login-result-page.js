@@ -8,6 +8,12 @@
 
 const fs = require('fs');
 const path = require('path');
+// The page's words, English and Bangla by the interface language; the chosen assistant name goes in through named().
+const { notice, currentLanguage } = require('./notice-strings');
+const { named } = require('./assistant-name');
+
+/** One line of the page: the words for `key`, with the chosen name, safe as the text of an element (never used inside an attribute). */
+const say = (key) => String(named(notice(key))).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
 const ENTITY_OF = new Map([['<', '&lt;'], ['>', '&gt;'], ['"', '&quot;'], ["'", '&#39;'], ['&', '&amp;']]);
 
@@ -62,30 +68,28 @@ const GLYPH = {
   next: svg('<path stroke-width="2.2" d="M5 12h13M13 6l6 6-6 6"/>'),
 };
 
-const AFTER_SIGN_IN = 'You can close this tab after that.';
-
 function viewFor(kind, message, email) {
   switch (kind) {
     case 'ok':
       return {
-        title: 'Signed in · Jarvis',
-        h1: "You're signed in",
-        line: email ? `<i class="dot good">${GLYPH.tick}</i>${escapeHtml(email)}` : 'Your account is connected.',
-        closing: AFTER_SIGN_IN,
+        title: say('login.ok.title'),
+        h1: say('login.ok.h1'),
+        line: email ? `<i class="dot good">${GLYPH.tick}</i>${escapeHtml(email)}` : say('login.ok.line'),
+        closing: say('login.closeAfter'),
       };
     case 'fail':
       return {
-        title: 'Sign-in failed · Jarvis',
-        h1: "Sign-in didn't work",
-        line: `<i class="dot bad">${GLYPH.bang}</i>${escapeHtml(message || 'Something went wrong.')}`,
-        closing: AFTER_SIGN_IN,
+        title: say('login.fail.title'),
+        h1: say('login.fail.h1'),
+        line: `<i class="dot bad">${GLYPH.bang}</i>${message ? escapeHtml(message) : say('login.fail.fallback')}`,
+        closing: say('login.closeAfter'),
       };
     default: // 'done': the tab was opened again after the sign-in had finished
       return {
-        title: 'Jarvis',
-        h1: 'This page is finished',
-        line: 'Go back to the Jarvis app to continue.',
-        closing: 'You can close this tab.',
+        title: escapeHtml(named('Jarvis')),
+        h1: say('login.done.h1'),
+        line: say('login.done.line'),
+        closing: say('login.done.closing'),
       };
   }
 }
@@ -110,13 +114,16 @@ background:rgb(var(--cyan));color:#031821;font:600 15px 'OB Condensed',system-ui
 @keyframes enter{from{opacity:0;transform:translateY(6px)}}
 @media (prefers-reduced-motion:reduce){.card{animation:none}}`;
 
+const inScript = (text) => JSON.stringify(String(text)).replace(/</g, '\\u003c');
+
 function returnScript(nonce) {
   // The nonce only ever enters as a JSON string of its URL-encoded form.
   const n = JSON.stringify(encodeURIComponent(nonce));
   return [
     '<script>',
     "var backBtn = document.getElementById('back'), noteEl = document.getElementById('note');",
-    "var NOT_OPENED = 'Please open the Jarvis app from your taskbar or Dock.';",
+    // The words enter the script only as JSON strings ("<" escaped, so none can end the script element).
+    `var NOT_OPENED = ${inScript(named(notice('login.notOpened')))};`,
     'function settle(text, done) {',
     '  noteEl.textContent = text;',
     "  if (done) noteEl.classList.add('is-done');",
@@ -125,7 +132,7 @@ function returnScript(nonce) {
     'backBtn.onclick = function () {',
     '  backBtn.disabled = true;',
     `  fetch('/return?n=' + ${n}, { method: 'POST' }).then(function (r) {`,
-    "    if (r.ok) settle('Jarvis is open. You can close this tab now.', true);",
+    `    if (r.ok) settle(${inScript(named(notice('login.opened')))}, true);`,
     '    else settle(NOT_OPENED, false);',
     '  }, function () { settle(NOT_OPENED, false); });',
     '};',
@@ -138,20 +145,20 @@ function loginResultPage({ kind, message = '', email = '', nonce = '' } = {}) {
   const { faceCss, logo } = loadKit();
   const parts = [
     '<!doctype html>',
-    '<html lang="en"><head>',
+    `<html lang="${currentLanguage() === 'bn' ? 'bn' : 'en'}"><head>`,
     '<meta charset="utf-8">',
     '<meta content="width=device-width,initial-scale=1" name="viewport">',
     `<title>${v.title}</title>`,
   ];
   if (logo) parts.push(`<link href="${logo}" type="image/png" rel="icon">`);
   parts.push(`<style>${faceCss}${LOOK}</style>`, '</head><body><main class="card">');
-  if (logo) parts.push(`<img class="mark" alt="Jarvis" src="${logo}">`);
+  if (logo) parts.push(`<img class="mark" alt="${escapeHtml(named('Jarvis'))}" src="${logo}">`);
   parts.push(`<h1>${v.h1}</h1>`, `<p class="line">${v.line}</p>`);
   if (nonce) {
-    parts.push(`<button type="button" id="back" class="btn">Back to Jarvis app ${GLYPH.next}</button>`);
+    parts.push(`<button type="button" id="back" class="btn">${say('login.back')} ${GLYPH.next}</button>`);
     parts.push(`<p class="note" id="note">${v.closing}</p>`);
   } else {
-    parts.push(`<p class="note" id="note">Go back to the Jarvis app. ${v.closing}</p>`);
+    parts.push(`<p class="note" id="note">${say('login.goBack')} ${v.closing}</p>`);
   }
   parts.push('</main>');
   if (nonce) parts.push(returnScript(nonce));

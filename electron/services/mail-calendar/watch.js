@@ -40,6 +40,8 @@
 const fs = require('fs');
 const path = require('path');
 const { line } = require('./text');
+// The words of the notices, English and Bangla, by the interface language (services/notice-strings.js).
+const { notice, currentLanguage } = require('../notice-strings');
 
 const FILE_NAME = 'mail-watch.json';
 const MINUTE_MS = 60 * 1000;
@@ -416,8 +418,8 @@ function createMailWatch({
       if (locked()) break;
       const sent = await notify({
         key: `mail-snooze:${s.id}`,
-        title: 'Snoozed mail is back',
-        body: `"${line(s.subject, 120) || '(no subject)'}" from ${displayName(s.from)}. Ask Jarvis to read it, or open your mailbox.`,
+        title: notice('mail.snooze.title'),
+        body: notice('mail.snooze.body', { subject: line(s.subject, 120) || notice('mail.noSubject'), from: displayName(s.from) }),
         priority: 'normal',
         phone: false,
       });
@@ -460,16 +462,20 @@ function createMailWatch({
       f.lastTry = now();
       const answer = await replied(f, providers);
       if (locked()) break;
-      const about = f.subject ? ` about "${line(f.subject, 80)}"` : '';
-      const day = new Date(f.since).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
+      const day = new Date(f.since).toLocaleDateString(currentLanguage() === 'bn' ? 'bn-BD' : 'en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
+      const who = line(f.who, 60);
+      const said = (kind) => ({
+        title: notice(`mail.followup.${kind}.title`, { who }),
+        body: f.subject ? notice(`mail.followup.${kind}.bodyAbout`, { who, subject: line(f.subject, 80), day }) : notice(`mail.followup.${kind}.body`, { who, day }),
+      });
       if (answer === true) {
         f.state = 'replied';
         f.closedAt = now();
       } else if (answer === false) {
-        const sent = await notify({ key: `mail-followup:${f.id}`, title: `No reply from ${line(f.who, 60)} yet`, body: `You asked me to tell you: nothing from ${line(f.who, 60)}${about} since ${day}.`, priority: 'normal', phone: true });
+        const sent = await notify({ key: `mail-followup:${f.id}`, ...said('none'), priority: 'normal', phone: true });
         if (sent) { f.state = 'reminded'; f.closedAt = now(); n += 1; } else f.lastTry = 0;
       } else if (f.tries >= MAX_TRIES) {
-        const sent = await notify({ key: `mail-followup:${f.id}`, title: `Could not check for a reply from ${line(f.who, 60)}`, body: `Your mailbox could not be reached to see whether ${line(f.who, 60)} replied${about} since ${day}.`, priority: 'normal', phone: false });
+        const sent = await notify({ key: `mail-followup:${f.id}`, ...said('unchecked'), priority: 'normal', phone: false });
         if (sent) { f.state = 'unchecked'; f.closedAt = now(); n += 1; }
       }
     }
@@ -520,12 +526,12 @@ function createMailWatch({
     };
     if (hits.length > 3) {
       const names = [...new Set(hits.map((h) => displayName(h.from)))];
-      await tell({ key: `mail-vip:${t}`, title: `New mail from ${names.length} of your VIP senders`, body: line(names.join(', '), 300), priority: 'normal', phone: false }, hits.map((h) => h.id), 'New mail from your VIP senders');
+      await tell({ key: `mail-vip:${t}`, title: notice('mail.vip.many.title', { n: names.length }), body: line(names.join(', '), 300), priority: 'normal', phone: false }, hits.map((h) => h.id), notice('mail.vip.nudge'));
     } else {
       for (const h of hits) {
         const name = displayName(h.from);
         // The subject only: never the text of the mail.
-        await tell({ key: `mail-vip:${h.id}`, title: `New mail from ${name}`, body: line(h.subject, 160) || '(no subject)', priority: 'normal', phone: false }, [h.id], `New mail from ${name}`);
+        await tell({ key: `mail-vip:${h.id}`, title: notice('mail.vip.one.title', { name }), body: line(h.subject, 160) || notice('mail.noSubject'), priority: 'normal', phone: false }, [h.id], notice('mail.vip.one.title', { name }));
       }
     }
     return { held: '', told };

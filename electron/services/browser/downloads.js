@@ -9,6 +9,7 @@
 const crypto = require('crypto');
 const path = require('path');
 const { precheckUrl, isInlineScheme, safeHost } = require('./guards');
+const { notice } = require('../notice-strings'); // the save dialog's words, English or Bangla
 
 const MAX_ACTIVE = 4;
 const MAX_KEPT = 50;
@@ -48,7 +49,7 @@ function createDownloads({ getFolder = () => '', onEvent = () => {}, onSecurity 
     let folder = '';
     try { folder = String(getFolder() || ''); } catch { folder = ''; }
     // The user picks the place; this only opens the dialog in the chosen folder.
-    item.setSaveDialogOptions({ title: 'Save download', defaultPath: folder ? path.join(folder, fileName) : fileName, buttonLabel: 'Save' });
+    item.setSaveDialogOptions({ title: notice('download.save.title'), defaultPath: folder ? path.join(folder, fileName) : fileName, buttonLabel: notice('download.save.button') });
     const info = { id, tabId, url: url.slice(0, 300), fileName, state: 'asking', received: 0, total: Number(item.getTotalBytes?.() || 0), savePath: '', startedAt: now() };
     items.set(id, { id, item, info });
     item.on('updated', (_e, state) => {

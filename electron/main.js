@@ -97,6 +97,8 @@ const pageCalls = require('./services/cockpit-link/page-calls').createPageCalls(
 const APP_NAME = 'Jarvis';
 // Plan R9: the assistant's chosen name in this process's notices, dialogs and tray (not in folder names).
 const { named } = require('./services/assistant-name');
+// Main's own words (dialogs, tray, notices), English and Bangla by the interface language (services/notice-strings.js).
+const { notice } = require('./services/notice-strings');
 const APP_ID = 'com.jarvis.desktop';
 /** `AXE_PROFILE=jarvis-smoke` gives a second, independent profile (own userData, own single-instance lock) for tests while the real app runs. */
 const USER_DATA_NAME = String((!app.isPackaged && process.env.AXE_PROFILE) || 'jarvis').replace(/[^\w.-]/g, '') || 'jarvis';
@@ -287,9 +289,9 @@ const faultPolicy = require('./services/main-faults').createFaultPolicy({
   prompt: () => dialog.showMessageBox({
     type: 'error',
     title: named(APP_NAME),
-    message: named('Jarvis ran into an unexpected problem.'),
-    detail: 'It may not work correctly until it restarts. The problem was written to the app log.',
-    buttons: ['Restart now', 'Keep using'],
+    message: named(notice('dialog.fault.message')),
+    detail: notice('dialog.fault.detail'),
+    buttons: [notice('dialog.fault.restart'), notice('dialog.fault.keep')],
     defaultId: 0,
     cancelId: 1,
   }).then(({ response }) => (response === 0 ? 'restart' : 'keep')),
@@ -580,9 +582,9 @@ function createMainWindow() {
     try {
       const { response } = await dialog.showMessageBox(win, {
         type: 'warning', title: named(APP_NAME), noLink: true, defaultId: 0, cancelId: 0,
-        message: named('Jarvis is not responding'),
-        detail: 'It may be busy with something large. You can wait, reload the window, or quit.',
-        buttons: ['Keep waiting', 'Reload', 'Quit'],
+        message: named(notice('dialog.unresponsive.message')),
+        detail: notice('dialog.unresponsive.detail'),
+        buttons: [notice('dialog.unresponsive.wait'), notice('dialog.reload'), notice('dialog.quit')],
       });
       if (win.isDestroyed()) return;
       if (response === 1) win.webContents.reloadIgnoringCache();
@@ -639,7 +641,7 @@ function createMainWindow() {
     console.error('[Main] Renderer gone:', d?.reason);
     if (d?.reason !== 'clean-exit' && !quitting) crashRecords?.record('window', String(d?.reason || '').replace(/[^a-z0-9_-]/gi, '_').toLowerCase());
     if (d?.reason !== 'clean-exit' && !quitting) {
-      dialog.showMessageBox(win, { type: 'error', title: named(APP_NAME), message: `${named(APP_NAME)} stopped unexpectedly.`, buttons: ['Reload', 'Quit'] })
+      dialog.showMessageBox(win, { type: 'error', title: named(APP_NAME), message: named(notice('dialog.gone.message')), buttons: [notice('dialog.reload'), notice('dialog.quit')] })
         .then(({ response }) => (response === 0 ? win.webContents.reload() : app.quit()));
     }
   });
@@ -1465,13 +1467,13 @@ function registerMainHandlers() {
       const parent = mainWindow && !mainWindow.isDestroyed() ? mainWindow : undefined;
       const { response } = await dialog.showMessageBox(parent, {
         type: 'warning',
-        buttons: ['Cancel', 'Delete everything'],
+        buttons: [notice('dialog.erase.cancel'), notice('dialog.erase.confirm')],
         defaultId: 0,
         cancelId: 0,
         noLink: true,
         title: named(APP_NAME),
-        message: 'Delete all your data on this PC?',
-        detail: named('Chats, memory and its backups, saved keys, people, reminders, logs, settings and the Jarvis Data folder in Documents are deleted, and Jarvis restarts as new. This cannot be undone. Data in your online account is not deleted here.'),
+        message: notice('dialog.erase.message'),
+        detail: named(notice('dialog.erase.detail')),
       });
       return response === 1;
     },
@@ -1676,14 +1678,16 @@ function buildServices() {
     notify: (payload) => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('teach:event', payload); },
     confirm: async ({ name, kept, textKept, workflows }) => {
       const { named } = require('./services/assistant-name');
+      const stepsText = (n) => notice(n === 1 ? 'dialog.teach.step' : 'dialog.teach.steps', { n });
       const options = {
-        type: 'question', buttons: ['Save skill', 'Cancel'], defaultId: 1, cancelId: 1, noLink: true,
-        title: 'Save taught skill',
-        message: named(`Save the taught skill "${name}"?`),
+        type: 'question', buttons: [notice('dialog.teach.save'), notice('dialog.teach.cancel')], defaultId: 1, cancelId: 1, noLink: true,
+        title: notice('dialog.teach.title'),
+        // The skill's own name goes in after named(), so a name that says "Jarvis" stays as the user wrote it.
+        message: named(notice('dialog.teach.message')).replace('{name}', () => String(name)),
         detail: named([
-          `${kept} step${kept === 1 ? '' : 's'}. Typed text kept in the skill: ${textKept ? `${textKept} step${textKept === 1 ? '' : 's'}` : 'none'}. Passwords are never kept.`,
-          `When you use it, Jarvis shows the plan and waits for your yes before doing anything${workflows > 1 ? ` (in ${workflows} parts)` : ''}. Ctrl+Alt+Esc stops it at any step.`,
-          'The recording is deleted from this PC once the skill is saved.',
+          notice('dialog.teach.kept', { steps: stepsText(kept), text: textKept ? stepsText(textKept) : notice('dialog.teach.none') }),
+          notice('dialog.teach.use', { parts: workflows > 1 ? notice('dialog.teach.parts', { n: workflows }) : '' }),
+          notice('dialog.teach.recording'),
         ].join('\n\n')),
       };
       const win = mainWindow && !mainWindow.isDestroyed() ? mainWindow : null;
@@ -1918,7 +1922,7 @@ function buildServices() {
   } catch (err) { console.warn('[Addons] could not start:', err?.message || err); }
   // Roamies plan R11: a retired model was replaced (switch on): the user is told once.
   services.voiceBeta.onModelReplaced = ({ provider, from, to }) => {
-    try { services.notifyCenter?.notify?.({ key: `model-replaced-${provider}`, title: 'AI model replaced', body: `${provider} no longer offers ${from}, so ${to} is used from now on. You can pick another model in Settings > AI brain.`, priority: 'normal' }); } catch { /* the log line is enough */ }
+    try { services.notifyCenter?.notify?.({ key: `model-replaced-${provider}`, title: notice('model.replaced.title'), body: notice('model.replaced.body', { provider, from, to }), priority: 'normal' }); } catch { /* the log line is enough */ }
   };
   // Something the user must do (the desktop's screen sharing was stopped): told once, by the notify center.
   services.voiceBeta.onNotice = ({ key, title, body }) => {
@@ -2267,6 +2271,8 @@ function buildServices() {
       identity: () => services.identity,
       getDb: () => { const m = services.memory; return m && typeof m.ensure === 'function' && m.ensure() ? m.store.db : null; },
       isLocked: heldOrLocked,
+      // A proposal's words in the interface language (services/notice-strings.js 'self.*'); the Self service itself reads no setting.
+      words: (key, vars) => notice(key, vars),
       // The switch reaches a conversation that is already open (engine POST /self/config).
       onChanged: () => { try { void services.voiceBeta?.pushSelf?.(); } catch { /* the engine is optional */ } },
       // A record was written or a proposal decided: the Self page reads again. Only the kind is sent, never while locked.
@@ -2656,9 +2662,9 @@ function createTray() {
     appTray = new Tray(icon);
     appTray.setToolTip(named('Jarvis'));
     appTray.setContextMenu(Menu.buildFromTemplate([
-      { label: named('Show Jarvis'), click: () => revealMain() },
+      { label: named(notice('tray.show')), click: () => revealMain() },
       { type: 'separator' },
-      { label: 'Quit', click: () => app.quit() },
+      { label: notice('tray.quit'), click: () => app.quit() },
     ]));
     appTray.on('click', () => revealMain());
     if (!plan.probeHost) return;
