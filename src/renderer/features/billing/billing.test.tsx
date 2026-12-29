@@ -239,12 +239,12 @@ describe('why a payment claim was not sent', () => {
   it('main\'s code is said in the interface language; its English sentence only for a code not known here', async () => {
     const { claimProblem, BILL_EN, BILL_BN } = await import('./strings');
     const { setLanguage } = await import('../../i18n');
-    expect(claimProblem({ code: 'too_large', reason: 'That image is too large. Please send a screenshot under 4 MB.' })).toBe('That image is too large. Send a screenshot under 4 MB.');
+    expect(claimProblem({ code: 'too_large', reason: 'That image is too large. Please send a screenshot under 4 MB.' })).toBe('It was not sent: That image is too large. Please send a screenshot under 4 MB.');
     expect(claimProblem({ code: 'odd', reason: 'Server words.' })).toBe('It was not sent: Server words.');
     expect(claimProblem({ reason: '' })).toBe('It was not sent. Try again.');
     setLanguage('bn');
     try {
-      expect(claimProblem({ code: 'upload_failed', reason: 'The screenshot could not be uploaded. Please try again.' })).toBe(BILL_BN['bill.err.upload_failed']);
+      expect(claimProblem({ code: 'upload_failed', reason: 'The screenshot could not be uploaded. Please try again.' })).toBe(`পাঠানো যায়নি: ${BILL_BN['bill.err.upload_failed']}`);
       for (const code of ['bad_image', 'too_large', 'upload_failed', 'server', 'network'] as const) {
         expect(BILL_EN[`bill.err.${code}`]).toBeTruthy();
         expect(BILL_BN[`bill.err.${code}`]).toMatch(/[\u0980-\u09FF]/);

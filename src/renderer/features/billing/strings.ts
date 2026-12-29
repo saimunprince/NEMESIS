@@ -64,10 +64,10 @@ export const BILL_EN = {
   'bill.setIntro': 'Your licence, and how to pay for this copy of Jarvis.',
   'bill.navNote': 'Licence and payment',
   // Failure codes of payment-claim-submit (electron/services/billing.js).
-  'bill.err.bad_image': 'Attach your payment screenshot first.',
-  'bill.err.too_large': 'That image is too large. Send a screenshot under 4 MB.',
-  'bill.err.upload_failed': 'The screenshot could not be uploaded. Try again.',
-  'bill.err.server': 'The payment could not be recorded. Try again.',
+  'bill.err.bad_image': 'Please attach your payment screenshot.',
+  'bill.err.too_large': 'That image is too large. Please send a screenshot under 4 MB.',
+  'bill.err.upload_failed': 'The screenshot could not be uploaded. Please try again.',
+  'bill.err.server': 'The payment could not be recorded. Please try again.',
   'bill.err.network': 'The server could not be reached. Check your internet connection and try again.',
 } as const;
 
@@ -139,7 +139,7 @@ export const BILL_BN: Record<BillKey, string> = {
 /** Why a claim was not sent: main's code in the user's language; main's own sentence only for a code not known here. */
 export function claimProblem(failed: { code?: string; reason: string }): string {
   const key = `bill.err.${failed.code || ''}`;
-  if (key in BILL_EN) return bt(key as BillKey);
+  if (key in BILL_EN) return bt('bill.claimFailedWhy', { reason: bt(key as BillKey) });
   return failed.reason ? bt('bill.claimFailedWhy', { reason: failed.reason }) : bt('bill.claimFailed');
 }
 
