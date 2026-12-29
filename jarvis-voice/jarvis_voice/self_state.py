@@ -257,6 +257,9 @@ REASONS = {
     "off": "Self-awareness is switched off in Settings, so nothing was read. Tell them it can be switched on in Settings > AI brain.",
     "not_allowed": "This is open only to the owner of this PC and its admins, and the person here now is not one of them: nothing was read. "
     "Do not try another way; say briefly that this is not open to them.",
+    "prove_first": "Nobody is recognised right now, so nothing was read: this record is open only to the owner of this PC and its admins. "
+    "Answer whatever does not need it from what you already know. If they wanted the record itself, tell them to open Settings > People, "
+    "enter their PIN under Prove it is you, and ask again. Never ask for the PIN yourself.",
     "locked": "The app is locked, so nothing was read. Tell them to unlock it first.",
     "timeout": "The app did not answer in time, so nothing was read. Say you could not check right now; do not guess.",
     "busy": "Too many of these checks are running, so this one was not started. Try once more in a moment; do not guess.",

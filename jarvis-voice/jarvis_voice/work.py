@@ -21,7 +21,7 @@ import secrets
 from loguru import logger
 
 from jarvis_voice.config import ConfigError, work_settings, work_missing, brain_access
-from jarvis_voice import logcid, host
+from jarvis_voice import logcid, host, self_state
 from jarvis_voice.world import _need_object
 
 # A desk with nothing to do closes its brain after this many seconds.
@@ -171,8 +171,8 @@ class Desk:
     def _clear(self):
         """Forget the task in hand."""
         self._task = self._origin = self._cid = ""
-        self._steps = self._good = self._bad = 0
-        self._last_failure = ""
+        self._steps = self._good = self._bad = self._aside = 0
+        self._last_failure = self._tool = ""
         self._error = self._error_kind = ""
         self._before = ""
         self._texts = []
@@ -426,6 +426,7 @@ class Desk:
             self._before = "".join(self._texts)
             self._texts = []
         self._steps += 1
+        self._tool = str(data.get("tool") or "")
         lbl = _clip(data.get("label"), MAX_LABEL_CHARS)
         self._emit("step", task=self._task, step=self._steps, tool=str(data.get("tool") or ""), label=lbl)
         if self._stopping and self.brain is not None:
@@ -436,6 +437,7 @@ class Desk:
             self._good += 1
             return
         self._bad += 1
+        self._aside += self_state.is_tool(self._tool)
         self._last_failure = str(data.get("output") or "")
         self._emit("step_failed", task=self._task, step=self._steps, output=_clip(self._last_failure, 400))
 
@@ -462,7 +464,9 @@ class Desk:
 
     async def _on_turn_end(self, data):
         was_aborted = bool(data.get("aborted"))
-        nothing_worked = self._bad and not self._good
+        # A look at its own records that was not open is no failed job when an answer followed.
+        only_aside = self._bad == self._aside and bool(self._texts)
+        nothing_worked = self._bad and not self._good and not only_aside
         if nothing_worked and not was_aborted and not self._error:
             last_reason = self._last_failure.strip() or "no reason given"
             self._error = f"None of the {self._bad} steps worked. The last one said: {last_reason}"

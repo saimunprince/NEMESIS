@@ -13,7 +13,7 @@ import unittest
 from unittest import mock
 
 try:
-    from jarvis_voice import work
+    from jarvis_voice import self_state, work
 
     WORK_ERROR = ""
 except Exception as error:  # noqa: BLE001 — heavy deps missing = skip, not fail
@@ -48,6 +48,19 @@ class TaskOutcomeTest(unittest.IsolatedAsyncioTestCase):
         self.assertIn("None of the 2 steps worked", done["error"])
         self.assertIn("socat not installed", done["error"])
         self.assertEqual(done["report"], "All arranged, Sir.")
+
+    async def test_a_closed_look_at_its_own_records_is_no_failure_when_an_answer_followed(self) -> None:
+        for answer, extra, status in (("I am Jarvis.", None, "completed"), ("", None, "failed"), ("Done.", "Bash", "failed")):
+            self.sent.clear()
+            desk = work.Desk("outcome-test-aside")
+            desk._begin("task-1", "task")
+            for tool in filter(None, (self_state.PREFIX + self_state.STATE_TOOL, extra)):
+                await desk._on_event("tool_start", {"label": "x", "tool": tool})
+                await desk._on_event("tool_end", {"ok": False, "output": "not open"})
+            if answer:
+                await desk._on_event("text", {"text": answer})
+            await desk._on_event("turn_end", {})
+            self.assertEqual([m["status"] for m in self.sent if m.get("kind") == "done"], [status], (answer, extra))
 
     async def test_one_step_that_worked_keeps_the_task_completed(self) -> None:
         done = await self._run([(False, "not found"), (True, "ok")])

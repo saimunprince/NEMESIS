@@ -155,7 +155,7 @@ class RoundTripTests(_Base):
 
 class ContentTests(_Base):
     async def test_a_refused_read_is_an_error_with_what_to_do(self) -> None:
-        for reason in ("off", "not_allowed", "locked", "timeout", "busy", "not_measured", "local_only", "error"):
+        for reason in ("off", "not_allowed", "prove_first", "locked", "timeout", "busy", "not_measured", "local_only", "error"):
             content = self_state.to_content({"ok": False, "reason": reason})
             self.assertTrue(content["is_error"], reason)
             self.assertEqual(_text(content), self_state.REASONS[reason])

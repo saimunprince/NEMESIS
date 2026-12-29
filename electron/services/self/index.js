@@ -440,6 +440,13 @@ function createSelf({
    * can never write one, accept or dismiss a proposal, or take a snapshot.
    */
   async function forEngine(action, rawArgs) {
+    const answer = await engineAnswer(action, rawArgs);
+    if (!answer || answer.ok !== false || !['not_allowed', 'not_allowed_for_person'].includes(answer.reason)) return answer;
+    // Nobody is recognised: still nothing is read, but a PIN could open it (the word ipc-gate.js uses).
+    const who = viewer(rawArgs?.channel === 'typed' ? 'typed' : 'voice');
+    return who && who.peopleOn && !who.profileId ? { ...answer, reason: 'prove_first' } : answer;
+  }
+  async function engineAnswer(action, rawArgs) {
     const at = now();
     const args = rawArgs && typeof rawArgs === 'object' && !Array.isArray(rawArgs) ? rawArgs : {};
     if (!enabled()) return notRead(at, 'off');

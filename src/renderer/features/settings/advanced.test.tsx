@@ -16,7 +16,7 @@ describe('advanced settings', () => {
   it('starts short; the switch shows everything and is remembered', async () => {
     const user = userEvent.setup();
     const { unmount } = show('interface');
-    expect(ids()).toEqual(['keys', 'voice', 'safety', 'interface', 'profile', 'account', 'mail', 'phone', 'about']);
+    expect(ids()).toEqual(['keys', 'voice', 'safety', 'people', 'interface', 'profile', 'account', 'mail', 'phone', 'about']);
     expect(screen.getByText(t('iface.language'))).toBeTruthy();
     expect(screen.queryByText(t('iface.quality'))).toBeNull();
     await user.click(screen.getByRole('button', { name: t('settings.advanced') }));

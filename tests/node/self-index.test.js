@@ -265,6 +265,18 @@ test('People on: the Owner and an Admin get every part, anyone else gets none', 
   }
 });
 
+test('the engine is told when a PIN could open it: nobody recognised, and still nothing is read', async (t) => {
+  for (const [role, reason] of [['guest', /^prove_first$/], ['family', /^not_allowed/]]) {
+    const { self, state } = world(t, { people: { role } });
+    for (const [action, args] of [...PARTS.map((part) => ['state', { part, channel: 'typed' }]), ['work', { channel: 'typed' }]]) {
+      const res = await self.forEngine(action, args);
+      assert.equal(res.ok, false); assert.match(res.reason, reason, `${role} ${action} ${args.part || ''}`);
+    }
+    assert.equal(state.calls, 0, role);
+  }
+  assert.equal((await world(t, { people: { role: 'guest', broken: true } }).self.forEngine('work', { channel: 'typed' })).reason, 'not_allowed');
+});
+
 test('People that cannot be read: nobody is allowed; People off: everybody is', async (t) => {
   const broken = world(t, { people: { role: 'owner', broken: true } });
   for (const part of PARTS) assert.equal((await broken.self.read(part)).ok, false, part);

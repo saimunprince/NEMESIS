@@ -420,7 +420,7 @@ test('People on: the Owner and an Admin read the records, asked on the channel o
     self.onRun(badRun());
     for (const kind of RECORDS) {
       assert.equal(self.records(kind, { channel: 'typed' }).reason, 'not_allowed', `${role} ${kind}`);
-      assert.equal((await ask(self, kind, { channel: 'voice' })).reason, 'not_allowed', `${role} ${kind}`);
+      assert.equal((await ask(self, kind, { channel: 'voice' })).reason, role === 'guest' ? 'prove_first' : 'not_allowed', `${role} ${kind}`);
     }
     assert.equal(self.decideProposal(1, 'accepted').reason, 'not_allowed');
     assert.equal((await self.snapshotNow({ channel: 'typed' })).reason, 'not_allowed');

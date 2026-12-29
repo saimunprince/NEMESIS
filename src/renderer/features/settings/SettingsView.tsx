@@ -65,7 +65,7 @@ export const SECTIONS: readonly { id: SectionId; group: SectionGroup; icon: Icon
 ];
 
 /** Always in the list (owner, 27 Dec 2026: fewer settings). The rest waits behind "Show advanced settings". */
-const BASIC: ReadonlySet<SectionId> = new Set<SectionId>(['keys', 'voice', 'safety', 'interface', 'profile', 'account', 'mail', 'phone', 'about']);
+const BASIC: ReadonlySet<SectionId> = new Set<SectionId>(['keys', 'voice', 'safety', 'people', 'interface', 'profile', 'account', 'mail', 'phone', 'about']);
 
 const GROUP_LABEL: Record<SectionGroup, () => string> = {
   ai: () => t('settings.group.ai'),
