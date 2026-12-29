@@ -266,6 +266,15 @@ test('chat from Jarvis\'s own cockpit: files by their place or what is in them, 
   await r.link.set(true); const other = await r.cockpit(); assert.equal((await other.ask('chat.list')).error, 'not available'); r.end();
 });
 
+test('a large frame is refused as it arrives until the code was right, and a picture gets through afterwards', async () => {
+  const r = await rig(); await r.link.set(true);
+  const ws = new WebSocket(r.link.address().split('/#')[0]); let code = 0; ws.on('close', (c) => { code = c || 1; }); ws.on('error', () => {}); await new Promise((ok) => ws.once('open', ok));
+  ws.send('x'.repeat(200_000)); await until(() => code); assert.equal(code, 1009, 'refused by the receiver itself: message too big');
+  const c = await r.cockpit(); assert.equal(c.hello.result?.ok ?? Boolean(c.hello.result), true);
+  const big = await c.ask('no.such.method', { data: 'x'.repeat(600_000) }); assert.ok(big.error, 'read and answered, not cut off'); assert.equal(c.closed(), 0);
+  c.ws.close(); r.end();
+});
+
 test('before the code was right only a short first message is read', async () => {
   const r = await rig(); await r.link.set(true); const ws = new WebSocket(r.link.address().split('/#')[0]); let shut = 0; ws.on('close', () => { shut = 1; }); ws.on('error', () => {}); await new Promise((ok) => ws.once('open', ok)); ws.send('x'.repeat(10_000)); await until(() => shut); r.end();
 });

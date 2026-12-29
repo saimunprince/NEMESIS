@@ -462,6 +462,8 @@ function createCockpitLink({ userDataDir, calls, relay = () => null, presence = 
     if (may()) openAsks(c);
     if (c.own) { toPage('cockpit:watch', { on: true }); tellHome(); tellActions(); tellVoice(c); }
   }
+  /** A caller whose code was right may send a picture. The limit is the receiver's own; were it ever named otherwise, the small one stays. */
+  function roomFor(ws) { const r = ws._receiver; if (r && typeof r._maxPayload === 'number') r._maxPayload = MAX_MESSAGE; }
   function connection(ws, req) {
     const c = { ws, open: new Map(), ok: false };
     const kind = kindOf(req?.headers?.origin);
@@ -492,7 +494,7 @@ function createCockpitLink({ userDataDir, calls, relay = () => null, presence = 
           return ws.close(4001, 'wrong token');
         }
         if (clients.size >= MAX_CLIENTS) { reply({ error: 'too many' }); return ws.close(4002, 'too many'); }
-        c.ok = true; c.own = own; t.wrong = 0; clearTimeout(late);
+        c.ok = true; c.own = own; t.wrong = 0; clearTimeout(late); roomFor(ws);
         reply({ result: { name: named('Jarvis'), ...(own ? { classic: true, look: { lang: getLanguage() === 'bn' ? 'bn' : 'en' } } : {}), ...(own ? { chats: true } : {}), ...(own && pages ? { pages: pageNames() } : {}) } });
         return welcome(c);
       }
@@ -509,7 +511,8 @@ function createCockpitLink({ userDataDir, calls, relay = () => null, presence = 
     starting = new Promise((resolve) => {
       const { WebSocketServer } = require('ws');
       const web = http.createServer((_req, res) => { res.writeHead(426); res.end(); });
-      const sockets = new WebSocketServer({ noServer: true, maxPayload: MAX_MESSAGE, perMessageDeflate: false });
+      // Until the code was right a caller's frame is refused at MAX_HELLO as it arrives, before any of it is kept (see roomFor).
+      const sockets = new WebSocketServer({ noServer: true, maxPayload: MAX_HELLO, perMessageDeflate: false });
       web.on('upgrade', (req, socket, head) => {
         if (!hostAllowed(req.headers.host) || !originAllowed(req.headers.origin)) {
           record('risky_action', { what: 'cockpit_refused_origin', from: String(req.headers.origin || '').slice(0, 120) });
