@@ -108,6 +108,8 @@ const DIST_DIR = path.join(REPO_ROOT, 'dist');
 // Engines and runtimes sit beside the app when installed (resources/), at the repo root in dev.
 const RES_ROOT = app.isPackaged ? process.resourcesPath : REPO_ROOT;
 
+/** The profile folder once it is pinned below; null when that failed (then nothing is wiped). */
+let PINNED_USER_DATA = null;
 try {
   const target = path.join(app.getPath('appData'), USER_DATA_NAME);
   // One-time move from the pre-rename profile ("axe") so keys and settings entered there survive.
@@ -116,22 +118,7 @@ try {
     try { require('./main/bootstrap/legacy-profile').migrateLegacyProfile({ appDataDir: app.getPath('appData'), targetName: USER_DATA_NAME }); } catch (err) { console.warn('[Main] profile move failed:', err?.message || err); }
   }
   app.setPath('userData', target);
-  // "Delete all my data" (services/data-wipe.js): the request left a marker and restarted the app;
-  // the wipe runs here, before any service or log opens a file. A test profile (AXE_PROFILE) wipes
-  // only its own folder, never the shared Documents / appData folders.
-  try {
-    const real = USER_DATA_NAME === 'jarvis';
-    const extras = require('./platform/wipe-extras');
-    const home = real ? app.getPath('home') : '';
-    require('./services/data-wipe').runPendingWipe({
-      userDataDir: target,
-      appDataDir: real ? app.getPath('appData') : '',
-      documentsDir: real ? app.getPath('documents') : '',
-      homeDir: home,
-      extraFiles: real ? [extras.screenHandsTokenFile({ homeDir: home })].filter(Boolean) : [],
-      dataDirOverride: real ? process.env.JARVIS_DATA_DIR || '' : '',
-    }, { removeKey: real ? () => extras.removeSafeStorageKey({ appName: APP_NAME }) : undefined });
-  } catch (err) { console.warn('[Main] data erase failed:', err?.message || err); }
+  PINNED_USER_DATA = target;
 } catch (err) {
   console.warn('[Main] Could not pin userData directory:', err?.message || err);
 }
@@ -173,6 +160,46 @@ try {
   const again = SMOKE ? null : cw.startAgain({ userDataDir: USER_DATA, argv: process.argv });
   if (again) { process.env[cw.AGAIN] = '1'; console.log('[Main] cockpit: starting again as an X11 client'); app.relaunch(again); app.exit(0); }
 } catch (err) { console.warn('[Main] cockpit start again:', err?.message || err); }
+
+// ─── single instance ──────────────────────────────────────────────────────────
+
+// Taken here, before anything opens a file in the profile: a start that is refused touches nothing,
+// and "Delete all my data" below runs only in the start that holds the lock (R1).
+// Each refused request reaches the running app; the same launch id lets it act once (R13).
+const SINGLE_INSTANCE_DATA = { launch: require('crypto').randomBytes(8).toString('hex') };
+if (!app.requestSingleInstanceLock(SINGLE_INSTANCE_DATA)) {
+  // A Jarvis that is still closing can hold the lock for a moment; one more try before giving up.
+  const until = Date.now() + 1500;
+  while (Date.now() < until) { /* brief wait, before anything else has started */ }
+  if (!app.requestSingleInstanceLock(SINGLE_INSTANCE_DATA)) {
+    console.log('[Instance] Another instance owns the lock; asking it to come forward.');
+    app.exit(0);
+  }
+}
+
+// "Delete all my data" (services/data-wipe.js): the request left a marker and restarted the app;
+// the wipe runs here, before any service or log opens a file, and only by the start that holds the
+// single-instance lock (main/bootstrap/wipe-gate.js): a second start while the first is still
+// closing would delete against open files and take the marker away. Without the lock the marker
+// stays for the start that has it. A test profile (AXE_PROFILE) wipes only its own folder, never
+// the shared Documents / appData folders.
+try {
+  const wipeGate = require('./main/bootstrap/wipe-gate');
+  const decision = PINNED_USER_DATA ? wipeGate.wipeDecision({ pending: require('./services/data-wipe').pending(PINNED_USER_DATA), holdsLock: app.hasSingleInstanceLock() }) : 'none';
+  if (decision === 'run') {
+    const real = USER_DATA_NAME === 'jarvis';
+    const extras = require('./platform/wipe-extras');
+    const home = real ? app.getPath('home') : '';
+    require('./services/data-wipe').runPendingWipe({
+      userDataDir: PINNED_USER_DATA,
+      appDataDir: real ? app.getPath('appData') : '',
+      documentsDir: real ? app.getPath('documents') : '',
+      homeDir: home,
+      extraFiles: real ? [extras.screenHandsTokenFile({ homeDir: home })].filter(Boolean) : [],
+      dataDirOverride: real ? process.env.JARVIS_DATA_DIR || '' : '',
+    }, { removeKey: real ? () => extras.removeSafeStorageKey({ appName: APP_NAME }) : undefined, keep: wipeGate.LOCK_FILES });
+  } else if (decision === 'keep') console.warn('[Main] data erase not run: this start does not hold the single-instance lock. The request is kept for the next start.');
+} catch (err) { console.warn('[Main] data erase failed:', err?.message || err); }
 try {
   for (const [name, value] of require('./platform/cockpit-window').startSwitches({ userDataDir: USER_DATA, argv: process.argv })) {
     if (value) app.commandLine.appendSwitch(name, value); else app.commandLine.appendSwitch(name);
@@ -276,21 +303,6 @@ process.on('uncaughtException', (err) => faultPolicy.onUncaught(err));
 process.on('unhandledRejection', (err) => faultPolicy.onRejection(err));
 // After the policy has logged it: the queued log lines are written at once, the process may not live long.
 for (const fault of ['uncaughtException', 'unhandledRejection']) process.on(fault, () => logWriter?.flushSync());
-
-// ─── single instance ──────────────────────────────────────────────────────────
-
-// Each refused request reaches the running app; the same launch id lets it act once (R13).
-const SINGLE_INSTANCE_DATA = { launch: require('crypto').randomBytes(8).toString('hex') };
-if (!app.requestSingleInstanceLock(SINGLE_INSTANCE_DATA)) {
-  // A Jarvis that is still closing can hold the lock for a moment; one more try before giving up.
-  const until = Date.now() + 1500;
-  while (Date.now() < until) { /* brief wait, before anything else has started */ }
-  if (!app.requestSingleInstanceLock(SINGLE_INSTANCE_DATA)) {
-    console.log('[Instance] Another instance owns the lock; asking it to come forward.');
-    logWriter?.flushSync({ final: true });
-    app.exit(0);
-  }
-}
 
 // ─── ported modules (after the userData pin) ─────────────────────────────────
 

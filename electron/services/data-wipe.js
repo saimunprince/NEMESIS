@@ -157,7 +157,9 @@ function removeIfEmpty(dir) {
   try { fs.rmdirSync(dir); } catch { /* not empty, or gone: either way left as it is */ }
 }
 
-function runPendingWipe(dirs, { log = console, now = Date.now(), removeKey } = {}) {
+function runPendingWipe(dirs, { log = console, now = Date.now(), removeKey, keep = [] } = {}) {
+  // `keep`: plain names in the profile folder that stay (the single-instance lock's own files, main/bootstrap/wipe-gate.js).
+  const kept = new Set((Array.isArray(keep) ? keep : []).filter((n) => typeof n === 'string' && /^[A-Za-z]+$/.test(n)));
   const { userDataDir } = dirs;
   if (!userDataDir || !pending(userDataDir)) return { ran: false };
   const failed = [];
@@ -175,7 +177,7 @@ function runPendingWipe(dirs, { log = console, now = Date.now(), removeKey } = {
       let names = [];
       try { names = fs.readdirSync(target.path); } catch { names = []; }
       for (const name of names) {
-        if (name === MARKER) continue;
+        if (name === MARKER || kept.has(name)) continue;
         removePath(path.join(target.path, name), failed);
       }
     }
