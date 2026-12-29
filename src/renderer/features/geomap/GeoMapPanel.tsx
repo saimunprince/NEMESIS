@@ -373,10 +373,10 @@ export function GeoMapPanel({ ipc, workspaceId = null, initialState, onStateChan
       </div>
 
       {askLocation && (
-        <div className="nx-geo-ask" role="alertdialog" aria-label={t('geo.myLocation')}>
+        <div className="nx-geo-ask" role="alertdialog" aria-label={t('geo.myLocation')} onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); setAskLocation(false); } }}>
           <p>{t('geo.locationAsk')}</p>
           <button type="button" className="nx-btn" onClick={locate}>{t('geo.allowOnce')}</button>
-          <button type="button" className="nx-btn" onClick={() => setAskLocation(false)}>{t('geo.notNow')}</button>
+          <button type="button" className="nx-btn" autoFocus onClick={() => setAskLocation(false)}>{t('geo.notNow')}</button>
         </div>
       )}
 
