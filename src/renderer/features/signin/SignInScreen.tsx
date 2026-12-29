@@ -110,11 +110,18 @@ export function SignInScreen({ ipc, mode, onSignedIn, onLocalOnly }: SignInScree
   };
 
   const pickLanguage = async (next: UiLanguage) => {
-    if (next === language()) return;
+    const before = language();
+    if (next === before) return;
     // Shown at once; main saves the choice and loads the window again in that language.
     setLanguage(next);
     setLang(next);
-    await ipc.invoke('language:set', { mode: next });
+    const saved = await ipc.invoke('language:set', { mode: next });
+    if (saved && saved.success === true) return;
+    // Not saved: the next start would be in the old language, so the screen goes back to it and says so.
+    setLanguage(before);
+    if (!live.current) return;
+    setLang(before);
+    setNote({ kind: 'error', text: sx('signin.languageNotSaved') });
   };
 
   const locked = busy !== null;

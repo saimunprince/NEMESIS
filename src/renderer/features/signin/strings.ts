@@ -57,6 +57,7 @@ export const SIGNIN_EN = {
   'signin.err.google_unfinished': 'The sign-in could not be finished. Try again.',
   'signin.err.cancelled': 'Google sign-in cancelled.',
   'signin.googleCancel': 'Cancel',
+  'signin.languageNotSaved': 'The language could not be saved. Try again.',
   'signin.googleCancelled': 'Google sign-in cancelled.',
 } as const;
 
@@ -112,6 +113,7 @@ export const SIGNIN_BN: Record<SigninKey, string> = {
   'signin.err.google_unfinished': 'সাইন ইন শেষ করা গেল না। আবার চেষ্টা করুন।',
   'signin.err.cancelled': 'Google সাইন ইন বাতিল করা হয়েছে।',
   'signin.googleCancel': 'বাতিল',
+  'signin.languageNotSaved': 'ভাষাটি সেভ করা যায়নি। আবার চেষ্টা করুন।',
   'signin.googleCancelled': 'Google সাইন ইন বাতিল করা হয়েছে।',
 };
 

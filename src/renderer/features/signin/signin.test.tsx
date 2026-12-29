@@ -300,6 +300,19 @@ describe('sign-in screen', () => {
     }
   });
 
+  it('language: a choice main could not save goes back to the language before and says so', async () => {
+    const { language } = await import('../../i18n');
+    const user = userEvent.setup();
+    const ipc = gate({ 'language:set': { success: false, error: 'EACCES' } });
+    await screen.findByRole('heading', { name: 'Sign in to Jarvis' });
+    await user.click(screen.getByRole('button', { name: 'বাংলা' }));
+    expect(ipc.invoke).toHaveBeenCalledWith('language:set', { mode: 'bn' });
+    expect((await screen.findByRole('alert')).textContent).toBe('The language could not be saved. Try again.');
+    expect(language()).toBe('en');
+    expect(screen.getByRole('heading', { name: 'Sign in to Jarvis' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'English' }).getAttribute('aria-pressed')).toBe('true');
+  });
+
   it('Bangla: the screen reads in Bangla', async () => {
     const { setLanguage } = await import('../../i18n');
     setLanguage('bn');

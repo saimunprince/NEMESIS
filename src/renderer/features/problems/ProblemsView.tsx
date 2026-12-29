@@ -91,7 +91,9 @@ export function ProblemsView({ ipc, now = () => Date.now() }: { ipc: IpcClient; 
   };
   const clear = async () => {
     setAsking(false);
-    await ipc.invoke('problems:clear').catch(() => null);
+    const res = await ipc.invoke('problems:clear').catch(() => null);
+    // The list is read again either way; a Clear that did nothing is said, not left looking like a success.
+    if (!res || res.ok !== true) flash(px('pr.clearFailed'), true);
     await load();
   };
 
