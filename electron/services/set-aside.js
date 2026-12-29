@@ -29,4 +29,18 @@ function setAsideDamaged(file, { log = console, label = 'Store', now = Date.now 
   return aside;
 }
 
-module.exports = { setAsideDamaged };
+/**
+ * For a store that reads with "anything unreadable is the fallback": called just before a save,
+ * it keeps the file aside when it is there but is not JSON, so the save never replaces it.
+ * A missing file and a file that parses (also `null`) are left alone.
+ * @returns {string} where the file was kept, '' when nothing was moved
+ */
+function setAsideUnlessJson(file, o = {}) {
+  let text;
+  try { text = fs.readFileSync(file, 'utf8'); } catch (err) {
+    return err && err.code === 'ENOENT' ? '' : setAsideDamaged(file, o);
+  }
+  try { JSON.parse(text.replace(/^\uFEFF/, '')); return ''; } catch { return setAsideDamaged(file, o); }
+}
+
+module.exports = { setAsideDamaged, setAsideUnlessJson };

@@ -1065,7 +1065,13 @@ function checked(fn, onInvalid = checks.invalidReply) {
 }
 function jsonPair(loadChannel, saveChannel, file, fallback, saved = OK) {
   handle(loadChannel, () => readJson(file(), fallback));
-  handle(saveChannel, checked((data) => { writeJson(file(), checks.checkJsonStore(saveChannel, data) ?? fallback); return saved; }));
+  handle(saveChannel, checked((data) => {
+    const next = checks.checkJsonStore(saveChannel, data) ?? fallback;
+    // A file that is there but is not JSON read as the fallback above: keep it, never save over it.
+    require('./services/set-aside').setAsideUnlessJson(file(), { label: saveChannel });
+    writeJson(file(), next);
+    return saved;
+  }));
 }
 
 function registerMainHandlers() {
