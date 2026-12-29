@@ -77,12 +77,13 @@ const tidy = (text: string) =>
     .toLowerCase()
     // One spelling of য়, ড়, ঢ় (a single letter or a letter with a dot), as the patterns below are written.
     .replace(/\u09DF/g, '\u09AF\u09BC').replace(/\u09DC/g, '\u09A1\u09BC').replace(/\u09DD/g, '\u09A2\u09BC')
-    .replace(/[.!?।,]+/g, ' ')
+    // A dot inside a word stays (x.com); every other mark is a space.
+    .replace(/[!?।,]+|\.+(?![a-z0-9])/g, ' ')
     .replace(/\s+/g, ' ')
     .trim()
     // Polite words and the assistant's name around a command change nothing.
     .replace(/^(?:hey |ok |okay )?(?:jarvis|জার্ভিস)\b\s*/, '')
-    .replace(/\s*\b(?:please|plz|pls|jarvis|একটু|প্লিজ)$/, '')
+    .replace(/\s*\b(?:please|plz|pls|jarvis)$/, '')
     .replace(/^(?:please|plz|pls|প্লিজ)\s+/, '')
     .trim();
 
@@ -97,7 +98,7 @@ function findTarget(line: string, table: Record<string, readonly string[]>): str
   for (const [id, words] of Object.entries(table)) {
     const names = anyOf(words);
     if (new RegExp(`^${OPEN_BEFORE}\\s+(?:the\\s+)?(?:${names})(?:\\s+(?:app|site|website|page))?$`).test(line)) return id;
-    if (new RegExp(`^(?:${names})(?:\\s+(?:app|site|website|page|ta|টা))?\\s+${OPEN_AFTER}$`).test(line)) return id;
+    if (new RegExp(`^(?:${names})(?:\\s+(?:app|site|website|page)|\\s*(?:ta|ti|টা|টি))?\\s+${OPEN_AFTER}$`).test(line)) return id;
   }
   return null;
 }
@@ -119,7 +120,8 @@ export function withoutName(line: string): string {
     .trim();
 }
 
-const POLITE = '(?:please|plz|pls|প্লিজ)';
+// দয়া with য় as a letter and a dot, the spelling tidy() leaves.
+const POLITE = '(?:please|plz|pls|kindly|doya kore|daya kore|প্লিজ|দ\u09af\u09bcা করে)';
 const POLITE_FRONT = new RegExp(`^${POLITE}(?:\\s+|$)`);
 // Space, not `\b`: `\b` never matches next to a Bangla word (HS-08).
 const POLITE_END = new RegExp(`(?:^|\\s+)${POLITE}$`);
@@ -143,7 +145,29 @@ function withoutNameOrPlease(line: string): string {
 export function parseQuickCommand(text: string): QuickCommand | null {
   const line = tidy(text);
   // The line as it is first, so a chosen name that is also a command word ("Google") still works.
-  return matchLine(line) ?? matchLine(withoutNameOrPlease(line));
+  const plain = withoutNameOrPlease(line);
+  const found = matchLine(line) ?? matchLine(plain);
+  if (found) return found;
+  // Last, without the small words Bangla puts around a command ("gaan ta ektu thamao", "youtube kholo to").
+  const bare = withoutFillers(plain);
+  if (bare === plain) return null;
+  const command = matchLine(bare);
+  // "ektu volume barao" still asks for a little.
+  if (command?.kind === 'key' && (command.id === 'volume_up' || command.id === 'volume_down') && command.amount === 'few' && LITTLE.test(plain)) return { ...command, amount: 'one' };
+  return command;
+}
+
+// Space or the line's edge on both sides, never `\b` (it does not match next to a Bangla word).
+const LITTLE = /(?:^|\s)(?:ektu|একটু)(?=\s|$)/;
+const LITTLE_ALL = new RegExp(LITTLE.source, 'g');
+// "to / তো" after the verb only adds weight: "youtube kholo to", "গানটা থামাও তো". The Banglish one counts
+// after a Banglish verb only, so an English line that ends in "to" stays a sentence. "na / না" is left
+// alone: "thamio na" means do not.
+const WEIGHT_END = /\s+তো$|(?<=\s(?:kholo|khulo|khulun|koro|kor|karo|dao|thamao|thamaw|chalao|barao|baraw|komao|kamao|jao))\s+to$/;
+
+/** The line without "ektu / একটু" and a closing "to / তো". The same line when it holds none. */
+function withoutFillers(line: string): string {
+  return line.replace(LITTLE_ALL, ' ').replace(/\s+/g, ' ').trim().replace(WEIGHT_END, '').trim();
 }
 
 function matchLine(line: string): QuickCommand | null {
@@ -155,7 +179,7 @@ function matchLine(line: string): QuickCommand | null {
   const down = '(?:down|lower|decrease|reduce|quieter|komao|kamao|komiye dao|koman|কমাও|কমান|কমিয়ে দাও)';
   const amountOf = (s: string): 'one' | 'few' | 'lot' => (new RegExp(AMOUNT_LOT).test(s) ? 'lot' : new RegExp(AMOUNT_ONE).test(s) ? 'one' : 'few');
   const volumeRe = (dir: string) =>
-    new RegExp(`^(?:(?:turn|turn the)\\s+)?${vol}(?:\\s+ta|\\s+টা)?\\s+(?:${AMOUNT_LOT}\\s+|${AMOUNT_ONE}\\s+)?${dir}(?:\\s+${AMOUNT_LOT}|\\s+${AMOUNT_ONE})?$|^(?:turn it|make it)\\s+${dir}$`);
+    new RegExp(`^(?:(?:turn|turn the)\\s+)?${vol}(?:\\s*(?:ta|টা))?\\s+(?:${AMOUNT_LOT}\\s+|${AMOUNT_ONE}\\s+)?${dir}(?:\\s+${AMOUNT_LOT}|\\s+${AMOUNT_ONE})?$|^(?:turn it|make it)\\s+${dir}$|^(?:turn\\s+)?${dir}\\s+(?:the\\s+)?${vol}(?:\\s+${AMOUNT_LOT}|\\s+${AMOUNT_ONE})?$`);
   if (volumeRe(up).test(line) || /^(?:louder|a bit louder|turn it up)$/.test(line)) return { kind: 'key', id: 'volume_up', amount: amountOf(line) };
   if (volumeRe(down).test(line) || /^(?:quieter|a bit quieter|turn it down)$/.test(line)) return { kind: 'key', id: 'volume_down', amount: amountOf(line) };
 
@@ -166,25 +190,25 @@ function matchLine(line: string): QuickCommand | null {
   // ── playing ──
   const song = '(?:song|music|track|video|gaan|gan|গান|মিউজিক|ভিডিও)';
   // "the" said after the song word: "gaan ta thamao", "গানটা থামাও", "গান টা থামাও" (HS-08, row B05).
-  const theSong = `${song}(?:\\s+(?:ta|ti)|\\s*(?:টা|টি))?`;
+  const theSong = `${song}(?:\\s*(?:ta|ti|টা|টি))?`;
   // থামিয়ে with য় as a letter and a dot, the spelling tidy() leaves.
-  const stopIt = 'thamao|thamaw|thamiye dao|bondho koro|bondho kore dao|থামাও|থামি\u09af\u09bcে দাও|বন্ধ করো|বন্ধ করে দাও';
+  const stopIt = 'thamao|thamaw|thamiye dao|bondho koro|bondho kore dao|bondho|off koro|থামাও|থামি\u09af\u09bcে দাও|বন্ধ করো|বন্ধ করে দাও|বন্ধ';
   if (new RegExp(`^(?:pause|resume|play|play pause|stop the music|(?:pause|play|resume|stop) (?:the )?${song}|${theSong} (?:${stopIt}|chalao|chalu koro|pause koro|play koro|চালাও|চালু করো)|pause koro|play koro|থামাও)$`).test(line))
     return { kind: 'key', id: 'play_pause' };
-  if (new RegExp(`^(?:next|skip|next ${song}|skip (?:this )?${song}|(?:porer|porer ta|পরের) ${song}?\\s*(?:dao|chalao|দাও|চালাও)?|পরের গান(?: দাও)?)$`).test(line.trim()))
+  if (new RegExp(`^(?:next|skip|next ${song}|skip (?:this )?${song}|(?:porer|পরের) (?:${theSong}|ta|টা)(?: (?:dao|chalao|দাও|চালাও))?)$`).test(line))
     return { kind: 'key', id: 'next' };
-  if (new RegExp(`^(?:previous|prev|previous ${song}|last ${song}|go back a ${song}|(?:ager|আগের) ${song}?\\s*(?:dao|chalao|দাও|চালাও)?)$`).test(line))
+  if (new RegExp(`^(?:previous|prev|previous ${song}|last ${song}|go back a ${song}|(?:ager|আগের) (?:${theSong}|ta|টা)(?: (?:dao|chalao|দাও|চালাও))?)$`).test(line))
     return { kind: 'key', id: 'previous' };
 
   // ── time and date ──
-  if (/^(?:what(?:'s| is)? the time(?: now)?|what time is it(?: now)?|time(?: now)?|current time|time koto|koyta baje|kotay baje|koto baje|ekhon koyta baje|ekhon koto baje|ক(?:য়|ট)টা বাজে|এখন ক(?:য়|ট)টা বাজে|সময় কত)$/.test(line))
+  if (/^(?:what(?:'s| is)? the time(?: now)?|what time is it(?: now)?|time(?: now)?|current time|time koto|koyta baje|kotay baje|koto baje|ekhon koyta baje|ekhon koto baje|ক(?:য়)?টা বাজে|এখন ক(?:য়)?টা বাজে|সময় কত)$/.test(line))
     return { kind: 'time' };
   if (/^(?:what(?:'s| is)? (?:the )?date(?: today)?|what(?:'s| is)? today(?:'s date)?|what day is (?:it|today)|today'?s date|date|aj koto tarikh|ajke koto tarikh|aj ki bar|ajke ki bar|tarikh koto|আজ কত তারিখ|আজকে কত তারিখ|আজ কী বার|আজ কি বার)$/.test(line))
     return { kind: 'date' };
 
   // ── lock the PC's screen (never Jarvis's own lock: that has its own button) ──
   const pc = '(?:screen|pc|computer|laptop|স্ক্রিন|পিসি|কম্পিউটার|ল্যাপটপ)';
-  if (new RegExp(`^(?:lock (?:the |my |this )?(?:screen|pc|computer|laptop)|${pc}(?: ta| টা)? (?:lock|লক) (?:koro|kor|kore dao|করো|কর|করে দাও))$`).test(line))
+  if (new RegExp(`^(?:lock (?:the |my |this )?(?:screen|pc|computer|laptop)|${pc}(?:\\s*(?:ta|টা))? (?:lock|লক) (?:koro|kor|kore dao|করো|কর|করে দাও))$`).test(line))
     return { kind: 'lock' };
 
   // ── open ──
