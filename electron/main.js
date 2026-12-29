@@ -158,6 +158,16 @@ protocol.registerSchemesAsPrivileged([
 ]);
 
 const USER_DATA = app.getPath('userData');
+// Linux, the cockpit as the chosen interface (services/cockpit-ui.js): on a Wayland session the whole app starts as an X11 client
+// (under XWayland), because a Wayland client cannot place the cockpit's window, keep it above the others or let clicks through it;
+// and its window is made see-through. Decided in platform/cockpit-window.js from this profile's choice; nothing on Windows or macOS,
+// nothing while the cockpit is not chosen, and never over an --ozone-platform switch the app was started with.
+try {
+  for (const [name, value] of require('./platform/cockpit-window').startSwitches({ userDataDir: USER_DATA, argv: process.argv })) {
+    if (value) app.commandLine.appendSwitch(name, value); else app.commandLine.appendSwitch(name);
+    console.log(`[Main] cockpit: started with --${name}${value ? `=${value}` : ''}`);
+  }
+} catch (err) { console.warn('[Main] cockpit start switches:', err?.message || err); }
 // Local-only mode (L01, services/local-only.js): its switch and network guards, before any service starts.
 require('./services/local-only').install({ userDataDir: USER_DATA, electronNet: net, ipcMain });
 const LOG_DIR = path.join(USER_DATA, 'logs');
@@ -1961,7 +1971,10 @@ function buildServices() {
       mayShow: () => !safeMode && services.windowMayAct(), showMain: revealMain,
       awayMain: () => { try { if (mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible()) mainWindow.minimize(); } catch { /* closing */ } }, log: console,
     });
-    require('./main/ipc/cockpit-link-handlers').registerCockpitUi({ ui: services.cockpitUi, pageClosed: () => { const id = services.cockpitPages.shown(); if (id) { services.cockpitPages.release(); services.cockpitLink.pageClosed(id); } } });
+    require('./main/ipc/cockpit-link-handlers').registerCockpitUi({ ui: services.cockpitUi,
+      // "Restart now" after the cockpit was chosen in a Wayland client: the app starts again as an X11 client. Never in a smoke run.
+      restart: () => { if (SMOKE) return; app.relaunch(require('./platform/cockpit-window').restartOptions({ chosen: true })); app.quit(); },
+      pageClosed: () => { const id = services.cockpitPages.shown(); if (id) { services.cockpitPages.release(); services.cockpitLink.pageClosed(id); } } });
     if (!safeMode && (!SMOKE || process.env.AXE_SMOKE_COCKPIT === '1')) services.cockpitUi.begin();
   } catch (err) { console.warn('[Cockpit] could not start:', err?.message || err); }
   try { services.voiceBeta.setListenMode(() => services.ptt.mode()); } catch { /* optional */ }

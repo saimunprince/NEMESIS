@@ -35,15 +35,19 @@ function registerCockpitLink({ link, clipboard, ipcMain = electronIpcMain, timer
 
 /**
  * Settings → Interface → Interface style (services/cockpit-ui).
- *   cockpit-ui:get                 { ok, on, available, showing, error, reason }; reason says why this session cannot show it ('wayland')
+ *   cockpit-ui:get                 { ok, on, available, showing, error, reason, needsRestart, cosmic }; reason says why this run cannot
+ *                                  show it ('wayland'); needsRestart: it is chosen and opens once the app has started again
  *   cockpit-ui:set { on }          the cockpit, or the present interface; refused behind Face Lock and while signed out, and with
- *                                  { ok: false, code: 'unsupported', reason } where the session cannot show it (platform/cockpit-window.js)
+ *                                  { ok: false, code: 'unsupported', reason } where the session cannot show it (platform/cockpit-window.js).
+ *                                  Linux, a Wayland client: the choice is kept, nothing opens, and the answer carries restart: true
+ *   cockpit-ui:restart             "Restart now" for that choice, and for nothing else: { ok: false, code: 'not_needed' } otherwise
  *   cockpit-ui:page-closed         the page shown inside the cockpit was closed with its own button
  */
-function registerCockpitUi({ ui, pageClosed = () => {}, ipcMain = electronIpcMain }) {
+function registerCockpitUi({ ui, pageClosed = () => {}, restart = () => {}, ipcMain = electronIpcMain }) {
   const bad = () => ({ ok: false, code: 'bad_request' });
   ipcMain.handle('cockpit-ui:get', () => ui.status());
   ipcMain.handle('cockpit-ui:page-closed', () => { pageClosed(); return { ok: true }; });
+  ipcMain.handle('cockpit-ui:restart', () => { if (!ui.mayRestart()) return { ok: false, code: 'not_needed' }; restart(); return { ok: true }; });
   ipcMain.handle('cockpit-ui:set', guard((_e, raw) => ui.set(boolArg(objectArg(raw, { optional: false, depth: 1 }).on, { field: 'on', optional: false })), bad));
 }
 

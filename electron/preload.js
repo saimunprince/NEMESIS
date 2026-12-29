@@ -27,6 +27,7 @@ const CALLABLE = new Set([
   'cockpit-ui:get',
   'cockpit-ui:home',
   'cockpit-ui:page-closed',
+  'cockpit-ui:restart',
   'cockpit-ui:said',
   'cockpit-ui:set',
   'language:set',

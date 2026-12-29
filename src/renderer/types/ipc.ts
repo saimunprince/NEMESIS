@@ -781,12 +781,18 @@ export interface CockpitUiStatus {
   ok: true;
   /** The cockpit is the chosen interface. */
   on: boolean;
-  /** This build has the cockpit in it, and this session can show it (see `reason`). */
+  /** This build has the cockpit in it, and this session can show it (see `reason`), now or after a restart (`needsRestart`). */
   available: boolean;
   showing: boolean;
   error: string;
-  /** Why this session cannot show it: 'wayland' (Linux on Wayland), 'no-session'; '' when it can. */
+  /** Why this run cannot show it: 'wayland' (Linux, a Wayland client), 'no-session'; '' when it can. */
   reason?: string;
+  /** Linux on Wayland: it is chosen, and opens once the app has started again (as an X11 client). */
+  needsRestart?: boolean;
+  /** The desktop is COSMIC: the cockpit adds its keys to COSMIC's custom shortcuts. */
+  cosmic?: boolean;
+  /** Only in the answer to `cockpit-ui:set`: this choice needs a restart. */
+  restart?: boolean;
 }
 
 export interface RecentNotification {
@@ -1879,6 +1885,8 @@ export interface InvokeMap extends GeoInvokeMap {
   'cockpit-ui:said': [{ text: string }, { ok: true } | Failure];
   'cockpit-ui:get': [undefined, CockpitUiStatus | Failure];
   'cockpit-ui:set': [{ on: boolean }, CockpitUiStatus | Failure];
+  /** "Restart now", only while `needsRestart`. */
+  'cockpit-ui:restart': [undefined, { ok: true } | Failure];
   'cockpit-link:copy': [undefined, { ok: true; clearsInMs: number } | Failure];
   'ask-cursor:get': [undefined, import('../features/area-select/protocol').AskFeatureStatus | Failure];
   'ask-cursor:set': [{ on: boolean }, import('../features/area-select/protocol').AskFeatureStatus | Failure];

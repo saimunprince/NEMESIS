@@ -544,8 +544,9 @@ Handled in `main/ipc/cockpit-link-handlers.js`; the service is `services/cockpit
 | `cockpit-link:set` | invoke | `{ on: boolean }` | boolean only; refused while locked or signed out | settings (`<userData>/cockpit-link.json`) |
 | `cockpit-link:copy` | invoke | none | refused while locked or off | writes the address and code to the clipboard for one minute |
 | `cockpit-link:renew` | invoke | none | refused while locked | makes a new code; every connected cockpit is dropped |
-| `cockpit-ui:get` | invoke | none | none needed | whether the cockpit is the chosen interface, is built in and can be shown in this session (`reason`: `wayland` on a Linux Wayland session), and is on the screen |
-| `cockpit-ui:set` | invoke | `{ on: boolean }` | boolean only; refused while locked or signed out, and with code `unsupported` where the session cannot show it | the choice (`<userData>/cockpit-ui.json`); opens or closes the cockpit window |
+| `cockpit-ui:get` | invoke | none | none needed | whether the cockpit is the chosen interface, is built in and can be shown in this run (`reason`: `wayland` in a Linux Wayland client; `needsRestart`: chosen there, it opens once the app has started again), is on the screen, and whether the desktop is COSMIC |
+| `cockpit-ui:set` | invoke | `{ on: boolean }` | boolean only; refused while locked or signed out, and with code `unsupported` where the session cannot show it | the choice (`<userData>/cockpit-ui.json`); opens or closes the cockpit window. In a Linux Wayland client the choice is kept, nothing opens, and the answer carries `restart: true` |
+| `cockpit-ui:restart` | invoke | none | answers `not_needed` unless the cockpit is chosen and waits for a restart, and the window is open to its owner | the app starts again (Linux on Wayland: as an X11 client); never in a smoke run |
 | `cockpit-ui:home` | invoke | the home screen's words, gauges, flags, colour and open to-dos, or `null` | cut to size; reaches only this app's own cockpit window | none; answers whether a cockpit is open |
 | `cockpit-ui:said` | invoke | `{ text }` | text at most 200 characters | shown in the cockpit |
 | `cockpit:watch` | main → main window | `{ on }` | none | the home screen is told to the cockpit only while one is open |
