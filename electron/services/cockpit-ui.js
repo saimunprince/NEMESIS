@@ -45,6 +45,8 @@ function createCockpitUi({ userDataDir, electron, link, mayShow = () => false, p
   const linux = platform.os === 'linux';
   let on = false; let win = null; let timer = null; let displayId = 0; let failures = []; let lastError = ''; let seeing = false; let seenAt = 0; let reader = null; let typeKey = ''; let taken = [];
   let following = true; let busy = false; let moving = null; let awaySince = 0; let watcher = null;
+  /** The live lists (cockpit:live) ask the same reader helper as the readings do (shell/winread): it is stopped with them. */
+  let liveAsked = false;
   try { const s = JSON.parse(fs.readFileSync(file, 'utf8')); on = s.on === true; displayId = Number(s.displayId) || 0; following = s.follow !== false; } catch { /* first run */ }
 
   const may = () => { try { return mayShow() === true; } catch { return false; } };
@@ -150,7 +152,7 @@ function createCockpitUi({ userDataDir, electron, link, mayShow = () => false, p
     ipc.on('cockpit:link', (e) => { e.returnValue = { link: address, platform: platform.os === 'windows' ? 'win32' : platform.os === 'macos' ? 'darwin' : 'linux' }; });
     ipc.handle('cockpit:readings', read);
     ipc.handle('cockpit:vitals', () => { const r = read(); return { cpu: r.cpu, ram: r.ram, gpu: r.gpu, heat: r.heat }; });
-    ipc.handle('cockpit:live', (_e, topic) => (TOPICS.has(topic) ? load('live').live(topic) : null));
+    ipc.handle('cockpit:live', (_e, topic) => { if (!TOPICS.has(topic)) return null; liveAsked = true; return load('live').live(topic); });
     ipc.handle('cockpit:work-area', () => { const wb = w.getContentBounds(); const a = electron.screen.getDisplayMatching(wb).workArea; return { x: a.x - wb.x, y: a.y - wb.y, width: a.width, height: a.height }; });
     ipc.handle('cockpit:reduced-motion', () => { try { return electron.systemPreferences.getAnimationSettings().prefersReducedMotion; } catch { return false; } });
     ipc.handle('cockpit:type-key', () => typeKey || 'Type');
@@ -230,7 +232,7 @@ function createCockpitUi({ userDataDir, electron, link, mayShow = () => false, p
   }
   const screens = ['display-metrics-changed', 'display-added', 'display-removed'];
   function start() { if (timer) return; timer = setInterval(look, 1000); timer.unref?.(); watcher = setInterval(watch, WATCH_MS); watcher.unref?.(); for (const s of screens) electron.screen.on(s, changed); look(); }
-  function stop() { if (timer) { clearInterval(timer); timer = null; clearInterval(watcher); watcher = null; for (const s of screens) electron.screen.removeListener(s, changed); } shut(); try { pc?.stop(); if (pc) load('winhelp').stopHelper(); } catch { /* not started */ } try { if (reader) load('winread').stopReader(); } catch { /* not started */ } }
+  function stop() { if (timer) { clearInterval(timer); timer = null; clearInterval(watcher); watcher = null; for (const s of screens) electron.screen.removeListener(s, changed); } shut(); try { pc?.stop(); if (pc) load('winhelp').stopHelper(); } catch { /* not started */ } try { if (reader || liveAsked) load('winread').stopReader(); liveAsked = false; } catch { /* not started */ } }
 
   /** Where its window stands, for a page put inside it. */
   const origin = () => { const b = alive() ? win.getContentBounds() : { x: 0, y: 0 }; return { x: b.x, y: b.y }; };
