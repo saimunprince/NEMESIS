@@ -2544,7 +2544,14 @@ function afterFirstPaint() {
 }
 
 async function shutdownServices() {
+  // Order (electron/main/shutdown-runner.js): the saves first, so they are done before anything can
+  // use up the quit's time; then the steps that only stop a service (skipped past the overall cap);
+  // last the stores are closed and everything is saved once more, for what the stopping wrote.
   const steps = [
+    ['chats:save', async () => { try { await services.chatStore?.idle?.(); } catch { /* ignore */ } services.chatStore?.flushSync?.(); }, 'data'],
+    ['tool-stats:save', () => { services.toolStats?.flush?.(); }, 'data'],
+    ['devices:save', () => services.devices?.flush(), 'data'],
+    ['keys:save', () => keyStore.flush(), 'data'],
     ['wake', () => stopWakeWord({ sync: true })],
     ['learnedWake', () => { if (learnedWake.timer) { clearInterval(learnedWake.timer); learnedWake.timer = null; } }],
     // A meeting still recording: the kept WAV gets its real header and the Linux pw-loopback child is ended.
@@ -2576,33 +2583,22 @@ async function shutdownServices() {
     ['proactive', () => services.proactive?.stop()],
     ['ptt', () => services.ptt?.shutdown()],
     ['overlay', () => services.overlay?.destroy()],
-    // People: each person's own open stores are closed, and no chat waits for a speaker any more.
-    ['memoryScope', () => { try { chatFeed.close(); } catch { /* */ } services.memoryScope?.shutdown(); }],
-    ['memory', () => services.memory?.shutdown()],
     ['browser', () => services.browser?.shutdown()],
     ['workspaces', () => services.workspaces?.shutdown()],
     ['geo', () => services.geo?.stop()],
-    ['fileMemory', () => services.fileMemory?.close()],
-    ['chats', async () => { try { await services.chatStore?.idle?.(); } catch { /* ignore */ } services.chatStore?.flushSync?.(); }],
-    ['tool-stats', () => { services.toolStats?.flush?.(); }],
+    // People: each person's own open stores are closed, and no chat waits for a speaker any more.
+    ['memoryScope', () => { try { chatFeed.close(); } catch { /* */ } services.memoryScope?.shutdown(); }, 'data'],
+    ['memory', () => services.memory?.shutdown(), 'data'],
+    ['fileMemory', () => services.fileMemory?.close(), 'data'],
+    ['chats', async () => { try { await services.chatStore?.idle?.(); } catch { /* ignore */ } services.chatStore?.flushSync?.(); }, 'data'],
+    ['tool-stats', () => { services.toolStats?.flush?.(); }, 'data'],
     // Key files are encrypted and written in the background (async safeStorage): wait for them.
-    ['chromeControl', () => services.chromeControl?.shutdown()],
-    ['connectors', () => services.connectors?.shutdown()],
-    ['devices', () => services.devices?.flush()],
-    ['keys', () => keyStore.flush()],
+    ['chromeControl', () => services.chromeControl?.shutdown(), 'data'],
+    ['connectors', () => services.connectors?.shutdown(), 'data'],
+    ['devices', () => services.devices?.flush(), 'data'],
+    ['keys', () => keyStore.flush(), 'data'],
   ];
-  const began = Date.now();
-  for (const [name, fn] of steps) {
-    const t = Date.now();
-    let timer = null;
-    try {
-      const capped = await Promise.race([Promise.resolve(fn()).then(() => 'done'), new Promise((r) => { timer = setTimeout(() => r('cap'), 2500); })]);
-      // A slow step is named in the log, so a slow quit can be traced to its service.
-      if (capped === 'cap') console.warn(`[Shutdown] ${name}: still running after 2.5 s, moving on`);
-      else if (Date.now() - t > 300) console.log(`[Shutdown] ${name}: ${Date.now() - t} ms`);
-    } catch (err) { console.warn(`[Shutdown] ${name}:`, err?.message || err); } finally { clearTimeout(timer); }
-  }
-  console.log(`[Shutdown] services closed in ${Date.now() - began} ms`);
+  await require('./main/shutdown-runner').runShutdownSteps(steps);
 }
 
 // ─── lifecycle ────────────────────────────────────────────────────────────────
