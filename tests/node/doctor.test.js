@@ -208,10 +208,13 @@ test('main.js records why it did not start the wake word listener', () => {
 
 test('the wake word give-up notice uses the chosen assistant name (named), not a fixed "Jarvis"', () => {
   const src = fs.readFileSync(path.join(__dirname, '../../electron/main.js'), 'utf8');
-  const text = src.indexOf('could not open the microphone for the wake word');
+  // The words moved to services/notice-strings.js (English and Bangla); main still passes them through named().
+  const text = src.indexOf("'wake.stopped.microphone'");
   assert.ok(text > 0);
   const body = src.slice(src.lastIndexOf('body:', text), text);
   assert.ok(/^body: named\(/.test(body), 'body goes through named()');
+  const { EN } = require('../../electron/services/notice-strings');
+  assert.match(EN['wake.stopped.microphone'], /could not open the microphone for the wake word/);
 });
 
 // Settings > Voice said "Saved" for a wake word that could not start (no offline speech pack…). Main now

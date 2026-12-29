@@ -252,7 +252,7 @@ function createContextReminders({
     const last = firedAt.get(sig);
     if (last != null && t - last < SAME_COOLDOWN_MS) return false; // stays due: fires when the cooldown is over
     try {
-      const sent = await notify({ key: `context:${item.id}`, title: 'Reminder', body: clip(lineFor(item), 200), priority: 'urgent', phone: true });
+      const sent = await notify({ key: `context:${item.id}`, title: require('./notice-strings').notice('reminder.title'), body: clip(lineFor(item), 200), priority: 'urgent', phone: true });
       if (sent && sent.ok === false) throw new Error(sent.error || 'not delivered');
     } catch (err) {
       const failures = (r ? r.failures : 0) + 1;

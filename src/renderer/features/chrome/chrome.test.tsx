@@ -109,3 +109,13 @@ describe('ChromeGroup', () => {
     expect(screen.getByText(CHROME_EN['chrome.locked'])).toBeTruthy();
   });
 });
+
+describe('Chrome control refusals from main', () => {
+  it('a site that is no longer on the list is said so, in English and Bangla', async () => {
+    const { chromeError } = await import('./strings');
+    const { setLanguage } = await import('../../i18n');
+    expect(chromeError({ code: 'unknown_site', message: 'That site is not on the list.' })).toBe('That site is not on the list any more.');
+    setLanguage('bn');
+    try { expect(chromeError({ code: 'unknown_site' })).toBe('সাইটটি আর তালিকায় নেই।'); } finally { setLanguage('en'); }
+  });
+});

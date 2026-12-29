@@ -310,7 +310,7 @@ function createNotifyCenter({
     } else {
       const titles = items.map((it) => it.title).slice(0, 6).join(' · ');
       deliver({
-        title: `${items.length} alerts during quiet hours`,
+        title: require('./notice-strings').notice('quiet.digest.title', { n: items.length }),
         body: clip(titles, MAX_BODY),
         toPhone: items.some((it) => it.toPhone),
       });

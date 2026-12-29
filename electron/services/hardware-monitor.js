@@ -23,6 +23,8 @@ const TEMP_HIGH = 90;
 const PROBE_TIMEOUT_MS = 20000;
 
 const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+// The alerts' words, in the interface language (notice-strings.js).
+const say = (key, vars) => require('./notice-strings').notice(key, vars);
 
 function batteryRule(b) {
   if (!b || typeof b !== 'object' || b.hasBattery === false) return null;
@@ -33,8 +35,8 @@ function batteryRule(b) {
   const urgent = pct <= BATTERY_CRITICAL;
   return {
     key: 'hw:battery',
-    title: urgent ? 'Battery critically low' : 'Battery low',
-    body: `Battery at ${Math.round(pct)}% and not charging. Plug in the charger.`,
+    title: say(urgent ? 'hw.battery.critical' : 'hw.battery.low'),
+    body: say('hw.battery.body', { pct: Math.round(pct) }),
     priority: urgent ? 'urgent' : 'normal',
   };
 }
@@ -63,8 +65,8 @@ function diskRule(list) {
     const name = String(d.mount || d.fs || '?').slice(0, 60);
     out.push({
       key: `hw:disk:${name}`,
-      title: 'Disk almost full',
-      body: `${name} is ${Math.round(use)}% full. Free some space.`,
+      title: say('hw.disk.title'),
+      body: say('hw.disk.body', { name, pct: Math.round(use) }),
       priority: 'normal',
     });
   }
@@ -80,7 +82,7 @@ function cpuRule(load, streak = 0) {
   if (next < CPU_STREAK) return { streak: next, alert: null };
   return {
     streak: next,
-    alert: { key: 'hw:cpu', title: 'CPU busy for a while', body: `CPU load has stayed at ${Math.round(pct)}% for several minutes.`, priority: 'normal' },
+    alert: { key: 'hw:cpu', title: say('hw.cpu.title'), body: say('hw.cpu.body', { pct: Math.round(pct) }), priority: 'normal' },
   };
 }
 
@@ -93,7 +95,7 @@ function memoryRule(m) {
   if (used == null) return null;
   const pct = (used / total) * 100;
   if (pct < MEM_HIGH) return null;
-  return { key: 'hw:memory', title: 'Memory almost full', body: `Memory is ${Math.round(pct)}% used. Close some apps.`, priority: 'normal' };
+  return { key: 'hw:memory', title: say('hw.memory.title'), body: say('hw.memory.body', { pct: Math.round(pct) }), priority: 'normal' };
 }
 
 function tempRule(t) {
@@ -103,7 +105,7 @@ function tempRule(t) {
   const c = Math.max(...vals);
   if (c < TEMP_HIGH) return null;
   // Urgent: heat can damage the PC, so it passes quiet hours and sounds the alarm.
-  return { key: 'hw:temp', title: 'CPU is very hot', body: `CPU temperature is ${Math.round(c)} °C.`, priority: 'urgent' };
+  return { key: 'hw:temp', title: say('hw.temp.title'), body: say('hw.temp.body', { c: Math.round(c) }), priority: 'urgent' };
 }
 
 function createHardwareMonitor({ si, notify, intervalMs = 60000, log = console, isEnabled = () => true, timers = { setInterval, clearInterval } } = {}) {

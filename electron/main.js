@@ -441,6 +441,9 @@ function readLanguage() {
   try { const mode = JSON.parse(fs.readFileSync(languageFile(), 'utf8')).mode; if (LANGUAGES.includes(mode)) return mode; } catch { /* default */ }
   return 'auto';
 }
+// The main process's own notices in the interface language (services/notice-strings.js).
+require('./services/notice-strings').setLanguageReader(() => readLanguage());
+const noticeText = (key, vars) => require('./services/notice-strings').notice(key, vars);
 function writeAuth(obj) { keyStore.writeObject(authFile(), obj); return obj; }
 function localAccount() {
   const cur = readAuth();
@@ -966,8 +969,8 @@ function startWakeWord() {
     try {
       services.notifyCenter?.notify?.({
         key: 'wake-word-gave-up',
-        title: 'Wake word stopped',
-        body: 'The wake word listener could not be started. Open Status › Self-check for the reason, then switch the wake word off and on.',
+        title: noticeText('wake.stopped.title'),
+        body: noticeText('wake.stopped.noStart'),
         priority: 'normal',
       });
     } catch { /* the log line above is enough */ }
@@ -985,10 +988,9 @@ function startWakeWord() {
       try {
         services.notifyCenter?.notify?.({
           key: 'wake-word-gave-up',
-          title: 'Wake word stopped',
-          body: named(reason === 'microphone'
-            ? 'Jarvis could not open the microphone for the wake word. Check the microphone, then switch the wake word off and on.'
-            : 'The wake word kept failing to start. Open Status › Self-check for the reason, then switch it off and on.'),
+          // The words are in notice-strings.js ('wake.stopped.*', English and Bangla); the name goes in through named().
+          title: noticeText('wake.stopped.title'),
+          body: named(noticeText(reason === 'microphone' ? 'wake.stopped.microphone' : 'wake.stopped.other')),
           priority: 'normal',
         });
       } catch { /* the log line above is enough */ }
@@ -1548,7 +1550,7 @@ function buildServices() {
         enrolNoticeAt = Date.now();
         try {
           const { Notification } = require('electron');
-          if (!Notification.isSupported || Notification.isSupported()) new Notification({ title: named('A phone wants to link to Jarvis'), body: named(`${String(payload?.name || 'A phone').slice(0, 60)} asks to link to this PC. Open Settings, Jarvis Remote, and compare the code before you confirm.`) }).show();
+          if (!Notification.isSupported || Notification.isSupported()) new Notification({ title: named(noticeText('phone.link.title')), body: named(noticeText('phone.link.body', { name: String(payload?.name || noticeText('phone.link.aPhone')).slice(0, 60) })) }).show();
         } catch { /* no notification: Settings still shows it */ }
       }
     },
@@ -1664,8 +1666,8 @@ function buildServices() {
     if (n < 1) return;
     services.notifyCenter?.notify({
       key: 'memory-learned',
-      title: 'Jarvis remembered something new',
-      body: `${n === 1 ? 'One thing' : `${n} things`} from a recent conversation. You can see, change or forget it in Memory.`,
+      title: noticeText('memory.learned.title'),
+      body: n === 1 ? noticeText('memory.learned.one') : noticeText('memory.learned.many', { n }),
       priority: 'low',
     });
   });
@@ -1674,8 +1676,8 @@ function buildServices() {
   services.memory.on('drafted', () => {
     services.notifyCenter?.notify({
       key: 'memory-drafted',
-      title: 'A suggestion is waiting in Memory',
-      body: 'After a recent task there may be something worth keeping. Nothing is saved until you approve it.',
+      title: noticeText('memory.drafted.title'),
+      body: noticeText('memory.drafted.body'),
       priority: 'low',
     });
   });

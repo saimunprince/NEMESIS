@@ -291,12 +291,13 @@ function createCommitmentNudge({
   }
 
   function wording(row, shared, at) {
-    if (shared) return { title: 'A commitment is due', body: 'One of your commitments is due. Open Memory to see it.' };
+    const say = require('../notice-strings').notice;
+    if (shared) return { title: say('commitment.shared.title'), body: say('commitment.shared.body') };
     const what = clip(row.what, 160);
     const due = Number(row.due_ts);
     const late = at - due >= t.missedAfterMs;
-    const when = late ? ` It was due ${new Date(due).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' })}.` : '';
-    return { title: 'You said you would do this', body: `${what}.${when}` };
+    const when = late ? say('commitment.wasDue', { when: new Date(due).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' }) }) : '';
+    return { title: say('commitment.title'), body: `${what}.${when}` };
   }
 
   /** One look: nudge the oldest due commitment, if everything allows it. */
