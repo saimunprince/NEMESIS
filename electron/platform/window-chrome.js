@@ -32,4 +32,12 @@ function windowChrome(desc = current()) {
   return { windowOptions: { titleBarStyle: 'default' }, controls: 'system' };
 }
 
-module.exports = { windowChrome, MAC_LIGHTS_RESERVE_PX };
+/** Takes the window's own buttons away while it stands in the cockpit (they would lie over the page's Close), and gives them back. */
+function showWindowButtons(win, on, desc = current()) {
+  const overlay = windowChrome(desc).windowOptions.titleBarOverlay;
+  // The overlay cannot be switched off once a window has it; one pixel high there is nothing left to see or press.
+  if (overlay) win.setTitleBarOverlay(on ? overlay : { color: '#00000000', symbolColor: '#00000000', height: 1 });
+  else if (desc.os === 'macos') win.setWindowButtonVisibility(on);
+}
+
+module.exports = { windowChrome, showWindowButtons, MAC_LIGHTS_RESERVE_PX };

@@ -1,0 +1,39 @@
+'use strict';
+// Jarvis's own window lent to the cockpit for one page (electron/services/cockpit-pages.js), and given back as it was.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { EventEmitter } = require('events');
+const fs = require('fs');
+const path = require('path');
+const { createCockpitPages, PAGES } = require('../../electron/services/cockpit-pages');
+
+function rig({ maximized = false } = {}) {
+  const home = { x: 50, y: 60, width: 1280, height: 820 };
+  const s = { bounds: { ...home }, max: maximized, min: [1100, 640], shown: true, minimized: true, top: false, zoom: 1, sent: [], buttons: true };
+  const w = Object.assign(new EventEmitter(), {
+    isDestroyed: () => false, getMinimumSize: () => s.min, setMinimumSize: (a, b) => { s.min = [a, b]; }, getNormalBounds: () => ({ ...s.bounds }), setBounds: (b) => { s.bounds = { ...b }; }, isMaximized: () => s.max, maximize: () => { s.max = true; }, unmaximize: () => { s.max = false; },
+    hide: () => { s.shown = false; }, show: () => { s.shown = true; }, showInactive: () => { s.shown = true; }, minimize: () => { s.minimized = true; }, restore: () => { s.minimized = false; }, isMinimized: () => s.minimized, focus() {}, moveTop() {}, setAlwaysOnTop: (v) => { s.top = v; },
+    webContents: { send: (c, d) => s.sent.push([c, d]), setZoomFactor: (z) => { s.zoom = z; } },
+  });
+  return { s, w, home, pages: createCockpitPages({ main: () => w, origin: () => ({ x: 1000, y: 0 }), buttons: (_w, on) => { s.buttons = on; } }) };
+}
+
+test('a page stands exactly in its place, and everything goes back afterwards', () => {
+  const { s, home, pages } = rig({ maximized: true }); pages.open('notes'); assert.equal(s.shown, false); assert.equal(pages.lent(), true); assert.equal(s.buttons, false);
+  pages.place('notes', { x: 400, y: 200, width: 896, height: 600 }); assert.deepEqual(s.bounds, { x: 1400, y: 200, width: 896, height: 600 }); assert.deepEqual([s.shown, s.top, s.max, s.zoom], [true, true, false, 0.8]);
+  pages.place('notes', null); assert.equal(s.shown, false); pages.place('memory', { x: 0, y: 0, width: 900, height: 600 }); assert.equal(s.shown, false, 'a page that is not the one shown moves nothing');
+  pages.close('notes'); assert.deepEqual(s.bounds, home); assert.equal(s.buttons, true); assert.deepEqual([s.min, s.top, s.max, s.zoom, s.minimized, pages.lent()], [[1100, 640], false, true, 1, true, false]); assert.deepEqual(s.sent.at(-1), ['cockpit:page', { page: null }]);
+});
+
+test('from one page to the next the first place is remembered, not the lent one', () => {
+  const { s, home, pages } = rig(); pages.open('notes'); pages.place('notes', { x: 0, y: 0, width: 900, height: 600 }); pages.open('settings', 'voice'); pages.release(); assert.deepEqual(s.bounds, home); assert.throws(() => pages.open('evil'), /no such page/);
+});
+
+test('a question for this window: in front of the cockpit at its own size, until the owner turns away', () => {
+  const { s, w, home, pages } = rig(); pages.open('notes'); pages.place('notes', { x: 0, y: 0, width: 900, height: 600 }); pages.front(); assert.deepEqual([s.bounds, s.top, s.shown], [home, true, true]); w.emit('blur'); assert.equal(s.top, false);
+});
+
+test('the page list is the same in the main window', () => {
+  const app = fs.readFileSync(path.join(__dirname, '../../src/renderer/app/App.tsx'), 'utf8'); const list = [.../COCKPIT_PAGES = \[([^\]]+)\]/.exec(app)[1].matchAll(/'(\w+)'/g)].map((m) => m[1]);
+  assert.deepEqual([...list, 'settings'], [...PAGES]); const { EN, BN } = require('../../electron/services/cockpit-link/strings'); for (const p of PAGES) assert.ok(EN.pages[p] && BN.pages[p], p);
+});

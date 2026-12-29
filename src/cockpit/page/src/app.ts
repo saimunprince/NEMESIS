@@ -139,7 +139,7 @@ export class App {
       offers: () => ({ pages: this.bridge.pages, actions: this.bridge.actions, modes: this.bridge.voice.modes }), typeKey: () => this.typeKey, wake: () => this.wake(), can: q => !this.online && !!(machine(q) || toTask(q) || powerOf(q)), hear: q => this.Request(q), ring: () => { if (!this.still) this.eye.Orb.Pulse = true; this.wake(); }, deepName: () => this.e.Original ? S.dock.deepFocus : S.dock.deepLook,
       modal: open => { if (open) { window.cockpit?.setClickThrough(false); this.through = false; window.cockpit?.focus(true); } else { window.cockpit?.focus(false); } },
     });
-    this.hub = new Hub({
+    this.hub = new Hub({ offers: () => this.offers,
       settings: page => this.opt.openSettings?.(page),
       alert: (title, text, act) => { this.notices.add({ title, text, tone: 'warn', act }, 'local'); if (this.notices.quiet()) return; Sound.play('warning', .8); this.ix.toast(`${title}: ${text}`.slice(0, 180), 'warn', 9); if (window.cockpit && document.hidden) window.cockpit.show?.(); this.wake(); },
       open: s => { this.OpenLive(s, 'local'); }, patch: (id, d) => this.PatchLive(id, d), isOpen: id => { const p = this.Of('live:' + id); return !!p && p.Leaving < 0; }, asleep: () => this.paused || this.hidden,
@@ -457,6 +457,8 @@ export class App {
   private gate: { state: 'locked' | 'signin'; text: string } | null = null;
   /** The core has an interface of its own to go back to. */
   private classic = false;
+  /** The core's own settings: one of its pages, in the place kept free for them. */
+  CoreSettings(section?: string) { this.OpenPage('settings', '', section ?? ''); this.wake(); }
   /** One of this computer's own windows, asked for from the settings page. */
   OpenWindow(id: string) { this.Act('settings', 'open.live:' + id); this.wake(); }
   get InCockpit() { return this.hud; }

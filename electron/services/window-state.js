@@ -137,7 +137,7 @@ function restoreWindowState({ file, screen, defaults }) {
  * @param {{ file: string, maximized?: boolean, delayMs?: number }} o  maximized: from restoreWindowState
  * @returns {{ save: () => void }}
  */
-function trackWindowState(win, { file, maximized = false, delayMs = SAVE_DELAY_MS }) {
+function trackWindowState(win, { file, maximized = false, delayMs = SAVE_DELAY_MS, lent = () => false }) {
   let timer = null;
   // Until the saved "maximised" has been applied, the file keeps saying so (a hidden start that is
   // closed before the window was ever shown must not forget it).
@@ -154,7 +154,8 @@ function trackWindowState(win, { file, maximized = false, delayMs = SAVE_DELAY_M
   const save = () => {
     if (timer) { clearTimeout(timer); timer = null; }
     // A full-screen window's place is the whole screen: not a place worth keeping.
-    try { if (win.isDestroyed() || win.isFullScreen()) return; } catch { return; }
+    // Nor is the place it stands in while a page of it is shown inside the cockpit (cockpit-pages.js).
+    try { if (win.isDestroyed() || win.isFullScreen() || lent()) return; } catch { return; }
     const state = snapshot();
     if (state) writeState(file, state);
   };

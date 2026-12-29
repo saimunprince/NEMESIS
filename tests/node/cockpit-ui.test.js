@@ -92,3 +92,8 @@ test('nothing in the imported cockpit acts on the PC or carries another product\
   assert.ok(files.length > 100);
   for (const f of files) { const s = fs.readFileSync(f, 'utf8'); assert.doesNotMatch(s, /itachi|sharingan|শারিঙ্গান/i, f); if (f.includes(`${path.sep}shell${path.sep}`)) assert.doesNotMatch(s, /taskkill|shutdown\.exe|LockWorkStation|AppsFolder|process\.kill/, f); }
 });
+
+test('its page may load only its own files and talk only to this PC', () => {
+  const html = fs.readFileSync(path.join(__dirname, '../../src/cockpit/page/index.html'), 'utf8'); const csp = /Content-Security-Policy" content="([^"]+)"/.exec(html)?.[1] ?? '';
+  assert.match(csp, /default-src 'none'/); assert.match(csp, /script-src 'self';/); assert.match(csp, /connect-src 'self' ws:\/\/127\.0\.0\.1:\*;/); assert.doesNotMatch(csp, /https?:|unsafe-eval/);
+});

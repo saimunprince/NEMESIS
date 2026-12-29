@@ -31,7 +31,7 @@ const isRect = (r) => Array.isArray(r) && r.length === 4 && r.every((v) => Numbe
  *   userDataDir, electron ({ BrowserWindow, globalShortcut, screen, shell, desktopCapturer, systemPreferences }), link (cockpit-link),
  *   mayShow() (not locked, signed in), showMain(), awayMain(), log; root, load, platform, now for tests
  */
-function createCockpitUi({ userDataDir, electron, link, mayShow = () => false, showMain = () => {}, awayMain = () => {}, log = console, root = ROOT, load = (n) => require(path.join(root, 'shell', `${n}.cjs`)), platform = current(), now = () => Date.now() }) {
+function createCockpitUi({ userDataDir, electron, link, mayShow = () => false, pages = null, showMain = () => {}, awayMain = () => {}, log = console, root = ROOT, load = (n) => require(path.join(root, 'shell', `${n}.cjs`)), platform = current(), now = () => Date.now() }) {
   const file = path.join(userDataDir, FILE_NAME);
   const linux = platform.os === 'linux';
   let on = false; let win = null; let timer = null; let displayId = 0; let failures = []; let lastError = ''; let seeing = false; let seenAt = 0; let reader = null; let typeKey = ''; let taken = [];
@@ -119,11 +119,11 @@ function createCockpitUi({ userDataDir, electron, link, mayShow = () => false, s
     });
     w.webContents.on('did-fail-load', (_e, code, _d, _u, main) => { if (main && code !== -3 && win === w) { lastError = 'load'; void leave(); } });
     w.on('page-title-updated', (e) => e.preventDefault());
-    w.on('closed', () => { if (win === w) { win = null; noKeys(); link.release(); } });
+    w.on('closed', () => { if (win === w) { win = null; pages?.release(); noKeys(); link.release(); } });
     w.once('ready-to-show', () => { if (win === w && may()) { w.showInactive(); awayMain(); } });
     await w.loadFile(path.join(root, 'page', 'index.html')).catch(() => { /* did-fail-load has said so */ });
   }
-  function shut() { const w = win; win = null; if (w) { noKeys(); try { if (!w.isDestroyed()) w.destroy(); } catch { /* gone */ } link.release(); } }
+  function shut() { const w = win; win = null; if (w) { pages?.release(); noKeys(); try { if (!w.isDestroyed()) w.destroy(); } catch { /* gone */ } link.release(); } }
 
   /** Locked or signed out: gone from the screen at once, and back when it is open again. */
   function look() {
@@ -146,7 +146,10 @@ function createCockpitUi({ userDataDir, electron, link, mayShow = () => false, s
   function start() { if (timer) return; timer = setInterval(look, 1000); timer.unref?.(); for (const s of screens) electron.screen.on(s, follow); look(); }
   function stop() { if (timer) { clearInterval(timer); timer = null; for (const s of screens) electron.screen.removeListener(s, follow); } shut(); try { if (reader) load('winread').stopReader(); } catch { /* not started */ } }
 
-  return { begin: () => { if (on) start(); }, stop, status, set, leave, look };
+  /** Where its window stands, for a page put inside it. */
+  const origin = () => { const b = alive() ? win.getContentBounds() : { x: 0, y: 0 }; return { x: b.x, y: b.y }; };
+
+  return { begin: () => { if (on) start(); }, stop, status, set, leave, look, origin };
 }
 
 module.exports = { createCockpitUi, FILE_NAME, TOPICS };

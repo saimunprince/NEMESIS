@@ -51,7 +51,8 @@ export type OverlayReply =
 /** Main → main window: a question to send through the chat. */
 export interface RelaySubmit {
   id: string;
-  kind: 'cursor' | 'area';
+  /** 'cockpit': its chat window can wait for the work desk's report, which the small answer boxes cannot. */
+  kind: 'cursor' | 'area' | 'cockpit';
   text: string;
   areaId?: string;
   voice: boolean;

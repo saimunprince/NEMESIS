@@ -32,4 +32,4 @@ Step 1 is done: `src/cockpit` holds the cockpit's source (brought in by `node to
 
 Kept out for now: opening and closing programs, the power, files, media and the clipboard from the cockpit. Jarvis's own screen hands could press those buttons, so they need an approval of their own first.
 
-Next: step 2 (Jarvis's full pages in the cockpit). Until then a page is reached through “Classic interface”.
+Step 2 is done for Notes, To-dos, Routines, Memory, Skills, Character, World, Status and Settings: the main window itself stands in the place the cockpit keeps free (`electron/services/cockpit-pages.js`) and goes back to its own place and size afterwards. Chat answers in both lanes. Not in the cockpit yet: the Visual Hub, files dropped into the chat, Jarvis's past chats, and one colour for both interfaces (step 3).

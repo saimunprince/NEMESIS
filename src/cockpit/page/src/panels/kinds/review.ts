@@ -2,6 +2,7 @@
 // The reviewer's controls. Part of this prototype only.
 // C# takes `Func<string, bool> on` (whether a control is lit); here that is KindContext.lit. Pressed buttons go back
 // through Acted (App.Act) by their id, as every Button does. The sound names come from KindContext.sounds() (C#: _s.Names).
+import { Inside } from '../../inside';
 import { ACCENT_CHOICES, ACCENTS as COLOURS, type AccentName } from '../../theme/theme';
 import { type Engine, Fx } from '../../engine/engine';
 import { type Words, Role } from '../../engine/words';
@@ -38,7 +39,7 @@ export class Review extends Panel {
     switch (tab) {
       case 'windows': return [
         { Group: IX.live.group, B: [...this.windows().slice(0, 24).map(([id, n]) => ['show.' + id, n] as [string, string]), ['show.world', IX.open.world], ['show.timer', IX.open.timer]], Cols: 4 },
-        { Group: words.show, B: [['show.today', words.today], ['show.knowledge', words.knowledge], ['show.steps', words.task], ['show.research', words.research], ['show.system', words.system], ['clear', this.on('homes') ? words.closeAll : words.showAll]], Cols: 4 }];
+        { Group: words.show, B: [['show.today', words.today], ...(Inside ? [] : [['show.knowledge', words.knowledge], ['show.steps', words.task], ['show.research', words.research], ['show.system', words.system]] as [string, string][]), ['clear', this.on('homes') ? words.closeAll : words.showAll]], Cols: 4 }];
       case 'look': return [
         { Group: words.accent, B: ACCENTS.map(a => ['theme.' + a, words.accents[a]] as [string, string]), Cols: 4 },
         { Group: words.typography, B: [['type.0', words.type0], ['type.1', words.type1], ['type.2', words.type2]], Cols: 3 },
@@ -46,7 +47,7 @@ export class Review extends Panel {
       case 'sound': return [
         { Group: words.sounds, B: [['mute', words.mute], ...this.Sounds.map(s => ['sound.' + s, s === 'advanced' ? deep : s === 'shift' ? words.deepen : words.soundNames[s] ?? s.charAt(0).toUpperCase() + s.slice(1)] as [string, string])], Cols: 4 }];
       case 'system': return [
-        { Group: words.states, B: [['boot', words.startup], ['listen', words.listening], ['speak', words.speaking], ['work', words.working], ['deep', deep]], Cols: 3 },
+        { Group: words.states, B: [['boot', words.startup], ...(Inside ? [] : [['listen', words.listening], ['speak', words.speaking], ['work', words.working]] as [string, string][]), ['deep', deep]], Cols: 3 },
         { Group: words.voice, B: [['wake', words.wake], ['settings', words.settings], ...(this.on('classic.can') ? [['classic', IX.classic] as [string, string]] : []), ['exit', words.exit]], Cols: 3 }];
     }
   }

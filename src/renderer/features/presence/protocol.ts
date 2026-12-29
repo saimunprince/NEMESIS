@@ -29,6 +29,8 @@ export interface PresenceSnapshot {
 export interface PresenceReply {
   id: string;
   text: string;
+  /** When it was said (ms), for the owner's own lines: an old one is not news. */
+  at?: number;
 }
 
 /** Roamies R7: where the floating window stands. 'top' is the notch, as before. */

@@ -526,7 +526,7 @@ function createMainWindow() {
     webPreferences: baseWebPreferences(),
   });
   win.once('ready-to-show', () => { if (!quiet.launch) win.show(); });
-  if (placed) trackWindowState(win, { file: stateFile, maximized: placed.maximized });
+  if (placed) trackWindowState(win, { file: stateFile, maximized: placed.maximized, lent: () => services.cockpitPages?.lent() === true });
   if (SMOKE || IS_DEV) {
     for (const ev of ['did-start-loading', 'did-start-navigation', 'did-navigate', 'did-stop-loading', 'did-frame-finish-load']) {
       win.webContents.on(ev, (...a) => console.log(`[Main][wc] ${ev}`, typeof a[1] === 'string' ? a[1] : ''));
@@ -660,6 +660,8 @@ async function loadMainWindow() {
 }
 
 function revealMain() {
+  // A page of it that stands in the cockpit gives the window back first.
+  if (services.cockpitPages?.lent()) services.cockpitPages.release(false);
   // The main window is in front from now on: the quiet start's background (floating only) ends.
   try { services.presence?.setBackground(false); } catch { /* ignore */ }
   quietWait?.release();
@@ -1934,8 +1936,9 @@ function buildServices() {
       mayAct: () => services.windowMayAct(),
       decline: (id) => { try { approvalGesture.forget(id); } catch { /* nothing shown */ } return services.voiceBeta.answerApproval({ id, approved: false }); },
       stopAll: () => services.emergencyStop.stopAll('floating'),
-      revealMain,
+      revealMain: () => { if (services.cockpitUi?.status().showing) services.cockpitPages.front(); else revealMain(); },
       leaveCockpit: () => { void services.cockpitUi?.leave(); },
+      pages: { list: require('./services/cockpit-pages').PAGES, open: (...a) => services.cockpitPages.open(...a), place: (...a) => services.cockpitPages.place(...a), close: (...a) => services.cockpitPages.close(...a) },
       openLink: (url) => { const ok = /^https:\/\//i.test(String(url || '')); if (ok) void shell.openExternal(url); return { ok }; },
       getLanguage: readLanguage,
       record: (kind, fields) => securityLog?.record(kind, fields),
@@ -1947,12 +1950,13 @@ function buildServices() {
     if (!safeMode) void services.cockpitLink.begin();
     // The cockpit as Jarvis's second interface (services/cockpit-ui.js). Off by default; the present one stays as it is.
     const { screen, desktopCapturer, systemPreferences, globalShortcut } = require('electron');
-    services.cockpitUi = require('./services/cockpit-ui').createCockpitUi({
+    services.cockpitPages = require('./services/cockpit-pages').createCockpitPages({ main: () => mainWindow, origin: () => services.cockpitUi.origin(), log: console });
+    services.cockpitUi = require('./services/cockpit-ui').createCockpitUi({ pages: services.cockpitPages,
       userDataDir, electron: { BrowserWindow, globalShortcut, screen, shell, desktopCapturer, systemPreferences }, link: services.cockpitLink,
       mayShow: () => !safeMode && services.windowMayAct(), showMain: revealMain,
       awayMain: () => { try { if (mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible()) mainWindow.minimize(); } catch { /* closing */ } }, log: console,
     });
-    require('./main/ipc/cockpit-link-handlers').registerCockpitUi({ ui: services.cockpitUi });
+    require('./main/ipc/cockpit-link-handlers').registerCockpitUi({ ui: services.cockpitUi, pageClosed: () => { const id = services.cockpitPages.shown(); if (id) { services.cockpitPages.release(); services.cockpitLink.pageClosed(id); } } });
     if (!safeMode && (!SMOKE || process.env.AXE_SMOKE_COCKPIT === '1')) services.cockpitUi.begin();
   } catch (err) { console.warn('[Cockpit] could not start:', err?.message || err); }
   try { services.voiceBeta.setListenMode(() => services.ptt.mode()); } catch { /* optional */ }

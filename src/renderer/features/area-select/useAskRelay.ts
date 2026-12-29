@@ -8,6 +8,8 @@ import { withAreaAsk } from './note';
 
 /** A question with no end of its turn after this long is given up in its box (first value). */
 export const RELAY_TIMEOUT_MS = 180_000;
+/** How long the cockpit's chat waits for the work desk's report. After that the report comes as a notice, like any other. */
+export const DESK_WAIT_MS = 300_000;
 
 /** The parts of the chat hook (hooks/useJarvis.ts) the relay uses. */
 export interface RelayJarvis {
@@ -42,7 +44,23 @@ export function replyAfter(messages: readonly Message[], userId: string): { foun
   return { found: true, text: parts.join('\n\n'), failed };
 }
 
+/** Work desk: what it said on taking the job, and its report or its failure once there is one. */
+export function deskAfter(messages: readonly Message[], userId: string): { found: boolean; taken: string; report: string; failed: string } {
+  const at = messages.findIndex((m) => m.id === userId);
+  const out = { found: at >= 0, taken: '', report: '', failed: '' };
+  if (at < 0) return out;
+  for (const m of messages.slice(at + 1)) {
+    if (m.role === 'user') break;
+    if (m.role === 'assistant') out.report = displayText(m.text).trim() || out.report;
+    else if (m.role === 'error') out.failed = m.text;
+    // The first notice says the desk has the job; one after it says that it stopped or failed.
+    else if (m.role === 'notice') { if (out.taken) out.failed = m.text; else out.taken = m.text; }
+  }
+  return out;
+}
+
 interface Pending {
+  desk: boolean;
   id: string;
   text: string;
   since: number;
@@ -72,21 +90,24 @@ export function useAskRelay(ipc: IpcClient, jarvis: RelayJarvis, locked: boolean
       if (shut) return answer(q.id, '', true, 'locked');
       // The classic lane sends typed lines to the background work desk, which answers later as a
       // report and has no `take_screenshot` with `area`: the box says so instead of a blank answer.
-      if (lane() === 'classic') return answer(q.id, '', true, 'lane');
+      const desk = lane() === 'classic';
+      if (desk && q.kind !== 'cockpit') return answer(q.id, '', true, 'lane');
       const words = q.kind === 'area' ? withAreaAsk(q.text, typeof q.areaId === 'string' ? q.areaId : '', q.voice === true) : q.text.trim();
       if (!words) return answer(q.id, '', true, 'failed');
       // Taken: main stops waiting for the page and shows "waiting for the answer".
       answer(q.id, '', false);
       const at = now();
-      pending.current = { id: q.id, text: words, since: at, started: at, userId: null, last: '' };
+      pending.current = { desk, id: q.id, text: words, since: at, started: at, userId: null, last: '' };
       if (q.voice === true && j.state.voice === 'off') j.startVoice({ greet: false });
       j.send(words);
     });
     const timer = setInterval(() => {
       const p = pending.current;
-      if (p && now() - p.started > RELAY_TIMEOUT_MS) {
+      if (p && now() - p.started > (p.desk ? DESK_WAIT_MS : RELAY_TIMEOUT_MS)) {
         pending.current = null;
-        answer(p.id, p.last, true, 'timeout');
+        // The desk has the job and goes on with it: that is no failure.
+        if (p.desk && p.last) answer(p.id, p.last, true);
+        else answer(p.id, p.last, true, 'timeout');
       }
     }, 5000);
     return () => {
@@ -106,6 +127,16 @@ export function useAskRelay(ipc: IpcClient, jarvis: RelayJarvis, locked: boolean
     if (!p.userId) {
       p.userId = findSent(messages, p.text, p.since);
       if (!p.userId) return;
+    }
+    if (p.desk) {
+      const d = deskAfter(messages, p.userId);
+      if (!d.found) return finish(p.last, 'failed');
+      if (d.report || d.failed) return finish(d.report || d.failed);
+      if (d.taken && d.taken !== p.last) {
+        p.last = d.taken;
+        void ipc.invoke('ask-relay:answer', { id: p.id, text: d.taken, done: false });
+      }
+      return;
     }
     const reply = replyAfter(messages, p.userId);
     // The conversation was changed under it (a new chat): the box keeps what it had.

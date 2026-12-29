@@ -24,7 +24,7 @@ export function lastReplyOf(messages: Jarvis['state']['messages'] | undefined): 
 export function lastHeardOf(messages: Jarvis['state']['messages'] | undefined): PresenceReply | undefined {
   const last = [...(messages ?? [])].reverse().find((m) => m.role === 'user' && !m.live);
   const text = last?.text.trim();
-  return last && text ? { id: last.id, text: text.slice(0, 300) } : undefined;
+  return last && text ? { id: last.id, text: text.slice(0, 300), at: last.at } : undefined;
 }
 
 export function snapshotOf(jarvis: Pick<Jarvis, 'state'>, core: CoreState, line: string, approvals: number): PresenceSnapshot {

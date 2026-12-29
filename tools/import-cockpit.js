@@ -69,7 +69,11 @@ for (const f of walk(path.join(from, 'src'))) {
   if (f === 'engine/shaders.ts') s = plainEye(s);
   out.set(dest, f.endsWith('.txt') ? s : rename(f, s));
 }
-out.set('page/index.html', rename('index.html', fs.readFileSync(path.join(from, 'index.html'), 'utf8').replace(/\r\n/g, '\n')));
+// Only its own files, and only this PC's link to talk to.
+const CSP = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; media-src 'self' blob:; connect-src 'self' ws://127.0.0.1:*; base-uri 'none'; form-action 'none'";
+const html = rename('index.html', fs.readFileSync(path.join(from, 'index.html'), 'utf8').replace(/\r\n/g, '\n'));
+if (html.split('<!--csp-->').length !== 2) throw new Error('index.html: no place for the content policy');
+out.set('page/index.html', html.replace('<!--csp-->', `<meta http-equiv="Content-Security-Policy" content="${CSP}" />`));
 out.set('page/public/cues.json', fs.readFileSync(path.join(from, '../assets/cues.json')));
 for (const n of SHELL) out.set(`shell/${n}.ts`, rename(n, readOnly(n, fs.readFileSync(path.join(from, 'electron', `${n}.ts`), 'utf8').replace(/\r\n/g, '\n'))));
 

@@ -238,6 +238,22 @@ describe('the main window relay', () => {
     expect(errorText('lane')).toMatch(/ক্লাসিক ওয়ার্ক ডেস্ক/);
   });
 
+  it("the work desk answers the cockpit's chat: first that it has the job, then its report", () => {
+    const f = fakeIpc();
+    let j = jarvisWith({ messages: [], turn: 'idle', voice: 'off' });
+    const { rerender } = renderHook(({ jarvis }) => useAskRelay(f.ipc, jarvis, false, () => 100, () => 'classic'), { initialProps: { jarvis: j } });
+    f.emit('ask-relay:submit', { id: 'q-1', kind: 'cockpit', text: 'compare laptops', voice: false });
+    expect(j.send).toHaveBeenCalledWith('compare laptops');
+    const user = msg({ id: 'u1', role: 'user', text: 'compare laptops', via: 'typed', at: 100 });
+    const taken = msg({ id: 'n1', role: 'notice', text: 'Started' });
+    j = { ...j, state: { messages: [user, taken], turn: 'idle', voice: 'off' } };
+    rerender({ jarvis: j });
+    expect(f.calls('ask-relay:answer').at(-1)).toEqual({ id: 'q-1', text: 'Started', done: false });
+    j = { ...j, state: { messages: [user, taken, msg({ id: 'desk-1', role: 'assistant', text: 'Take the first one.' })], turn: 'idle', voice: 'off' } };
+    rerender({ jarvis: j });
+    expect(f.calls('ask-relay:answer').at(-1)).toEqual({ id: 'q-1', text: 'Take the first one.', done: true });
+  });
+
   it('a turn that ends with nothing to show is an error, never an empty "done"', () => {
     const f = fakeIpc();
     let j = jarvisWith({ messages: [], turn: 'idle', voice: 'off' });

@@ -1,6 +1,7 @@
 // How the cockpit feels to use: the command palette, tooltips, keyboard focus, soft snapping while a window is dragged, and the
 // toast line. The App hands over a small Host; everything here is DOM or a few numbers, so it costs the drawing loop nothing
 // while idle (the tooltip and toast animate in CSS, the focus ring is drawn once by the panel that has it).
+import { Inside, Samples } from '../inside';
 import { SECTIONS } from '../features/settings';
 import { tx } from '../features/text';
 import { answer } from './calc';
@@ -195,14 +196,14 @@ export class Interact {
     for (const [id, title] of Object.entries(IX.open)) out.push({ id: 'open.' + id, title, group: P.panels, words: id, keys: id === 'review' ? 'Ctrl+Alt+P' : undefined, run: act('open.' + id) });
     for (const [id, title] of this.host.windows()) out.push({ id: 'open.' + id, title, group: P.panels, words: `${id} ${Also[id.replace(/^live:(n-)?/, '')] ?? ''}`, run: act('open.' + id) });
     for (const [id, title0] of Object.entries(IX.act)) {
-      if (id === 'exit' && !window.cockpit) continue; const title = id === 'deep' ? this.host.deepName() : title0;
+      if (id === 'exit' && !window.cockpit || Inside && Samples.has(id)) continue; const title = id === 'deep' ? this.host.deepName() : title0;
       out.push({ id, title, group: P.actions, words: id, keys: id === 'type' ? (this.host.typeKey() === 'Type' ? undefined : this.host.typeKey()) : DockKeys[id] ?? (id === 'close.top' ? 'Esc' : undefined), run: act(id) });
     }
     const has = this.host.offers(); for (const p of has.pages) out.push({ id: 'page:' + p.id, title: p.title, group: BX.pages, words: `${p.group} ${p.words}`, keys: p.keys || undefined, run: act('page:' + p.id) });
     for (const a of has.actions) out.push({ id: 'do:' + a.id, title: a.title, group: a.group || P.actions, words: a.words, keys: a.keys || undefined, run: act('do:' + a.id) });
     for (const m of has.modes) out.push({ id: 'voice:' + m.id, title: BX.mode(m.label), group: BX.voice, words: 'voice ' + m.id, run: act('voice:' + m.id) });
     if (this.host.lit('classic.can')) out.push({ id: 'classic', title: IX.classic, group: P.actions, words: 'classic', run: act('classic') });
-    for (const page of settingsStrings.pages) out.push({ id: 'settings:' + page, title: IX.settingsPage((settingsStrings.pageNames as Record<string, string>)[page] ?? page), group: P.settings, run: () => this.host.openSettings(page) });
+    if (!Inside) for (const page of settingsStrings.pages) out.push({ id: 'settings:' + page, title: IX.settingsPage((settingsStrings.pageNames as Record<string, string>)[page] ?? page), group: P.settings, run: () => this.host.openSettings(page) });
     for (const p of this.host.protocols()) out.push({ id: 'protocol:' + p.title, title: p.title, group: P.actions, words: 'protocol run', run: p.run });
     for (const r of this.host.records()) out.push({ ...r, quiet: true });
     for (const s of SECTIONS) out.push({ id: 'settings:n:' + s.id, title: IX.settingsPage(tx(s.label)), group: P.settings, words: `nemesis ${s.id} ${tx(s.note)}`, run: () => this.host.openSettings('n:' + s.id) });

@@ -31,6 +31,7 @@ const MAX_OPEN = 12;
 const MAX_WRONG = 8;           // wrong codes in a row before the link rests
 const REST_MS = 60 * 1000;
 const TICK_MS = 1000;
+const OLD_MS = 60 * 1000;        // a line said longer ago than this isn't news
 const MAX_QUESTION = 2000;     // the ask relay's own limit
 
 const LISTENING = new Set(['listening', 'transcribing']);
@@ -53,7 +54,7 @@ const hostAllowed = (host) => /^(127\.0\.0\.1|localhost)(:\d{1,5})?$/.test(Strin
  *   mayAct() (not locked, signed in), decline(id), stopAll(), revealMain(), openLink(url), getLanguage(),
  *   record(kind, fields) (security log), log; ports, now for tests
  */
-function createCockpitLink({ userDataDir, calls, relay = () => null, presence = () => null, mayAct = () => false, decline = async () => {}, stopAll = async () => {}, revealMain = () => {}, leaveCockpit = () => {}, openLink = () => null, getLanguage = () => 'en', record = () => {}, log = console, ports = PORTS, now = () => Date.now() }) {
+function createCockpitLink({ userDataDir, calls, relay = () => null, presence = () => null, mayAct = () => false, decline = async () => {}, stopAll = async () => {}, revealMain = () => {}, leaveCockpit = () => {}, pages = null, openLink = () => null, getLanguage = () => 'en', record = () => {}, log = console, ports = PORTS, now = () => Date.now() }) {
   const file = path.join(userDataDir, FILE_NAME);
   let settings = { on: false, code: '' };
   let server = null; let wss = null; let port = 0; let starting = null; let timer = null; let lastError = '';
@@ -102,10 +103,11 @@ function createCockpitLink({ userDataDir, calls, relay = () => null, presence = 
       const fresh = reply && reply.id && reply.id !== lastReply;
       if (fresh) lastReply = reply.id;
       // What was said before a cockpit was there, or before voice began, is not news.
+      // Voice that has only just come on still carries the last conversation's line, so its first look is only remembered.
       const heard = snap.voice === 'on' ? snap.heard : null;
       const said = Boolean(heard && heard.id && heard.id !== lastHeard);
       if (said) lastHeard = heard.id;
-      const news = said && talking;
+      const news = said && talking && !(heard.at && now() - heard.at > OLD_MS);
       if (!clients.size) return;
       tellMood();
       if (news && may()) tell('caption', { who: 'owner', text: String(heard.text || '').slice(0, 300) });
@@ -145,7 +147,7 @@ function createCockpitLink({ userDataDir, calls, relay = () => null, presence = 
     chat = q;
     const end = (error) => { if (chat !== q) return; chat = null; done(q.text, error); };
     q.end = end;
-    q.id = r.submit({ kind: 'cursor', text }, (u) => {
+    q.id = r.submit({ kind: 'cockpit', text }, (u) => {
       if (chat !== q) return;
       const next = typeof u.text === 'string' ? u.text : '';
       if (next && next !== q.text) { if (next.startsWith(q.text)) delta(next.slice(q.text.length)); q.text = next; }
@@ -249,6 +251,21 @@ function createCockpitLink({ userDataDir, calls, relay = () => null, presence = 
     },
     /** Only Jarvis's own cockpit window stands in place of the present interface, so only it can hand back to it. */
     'ui.classic'(c) { if (!c.own) throw new Error('not available'); leaveCockpit(); return {}; },
+    // Jarvis's own pages and settings, in its own window (services/cockpit-pages.js): a key or a PIN is only ever typed there.
+    'page.open'(c, p) {
+      if (!c.own || !pages) throw new Error('not available');
+      if (!may()) throw locked();
+      const id = idOf(p.id);
+      pages.open(id, id === 'settings' ? /^n:([a-z]{2,20})$/.exec(idOf(p.section))?.[1] ?? 'interface' : '');
+      return { title: w().pages[id] };
+    },
+    'page.place'(c, p) {
+      if (!c.own || !pages) throw new Error('not available');
+      const r = p.rect; const ok = r && ['x', 'y', 'width', 'height'].every((k) => Number.isFinite(r[k])) && r.width >= 200 && r.height >= 150 && r.width <= 8000 && r.height <= 8000;
+      pages.place(idOf(p.id), ok && may() ? r : null);
+      return {};
+    },
+    'page.close'(c, p) { if (!c.own || !pages) throw new Error('not available'); pages.close(idOf(p.id)); return {}; },
     'window.want'(c, p) {
       const id = idOf(p.window);
       if (!windows.has(id)) throw new Error('no such window');
@@ -304,7 +321,7 @@ function createCockpitLink({ userDataDir, calls, relay = () => null, presence = 
         }
         if (clients.size >= MAX_CLIENTS) { reply({ error: 'too many' }); return ws.close(4002, 'too many'); }
         c.ok = true; c.own = own; wrong = 0; clearTimeout(late);
-        reply({ result: { name: named('Jarvis'), ...(own ? { classic: true } : {}) } });
+        reply({ result: { name: named('Jarvis'), ...(own ? { classic: true, look: { lang: getLanguage() === 'bn' ? 'bn' : 'en' } } : {}), ...(own && pages ? { pages: pages.list.map((id) => ({ id, title: w().pages[id] })) } : {}) } });
         return welcome(c);
       }
       const run = Object.prototype.hasOwnProperty.call(methods, m.method) ? methods[m.method] : null;
@@ -384,7 +401,9 @@ function createCockpitLink({ userDataDir, calls, relay = () => null, presence = 
   function release() { held = ''; for (const c of clients) if (c.own) c.ws.terminate(); if (!settings.on) stop(); }
 
   read();
-  return { hold, release, begin: () => (settings.on ? start() : Promise.resolve(false)), stop, status, set, renew, address, tap, approval, notice, mayAct: may };
+  /** The page was closed from inside, with its own button: its place in the cockpit goes too. */
+  const pageClosed = (id) => { for (const c of clients) if (c.own) send(c, { event: 'page.hide', data: { id } }); };
+  return { hold, release, pageClosed, begin: () => (settings.on ? start() : Promise.resolve(false)), stop, status, set, renew, address, tap, approval, notice, mayAct: may };
 }
 
 module.exports = { createCockpitLink, originAllowed, hostAllowed, moodOf, PORTS, FILE_NAME };

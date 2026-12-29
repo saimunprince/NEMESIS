@@ -13,6 +13,7 @@ import { LX } from './strings';
 import { net, noteNet } from './flow';
 import type { Future } from '../features/future';
 import { PAGE_IDS, pageModules, pageTitle } from '../features/pages';
+import { Inside, windowHere } from '../inside';
 
 export interface HubHost {
   open(spec: unknown): void; patch(id: string, d: unknown): void; isOpen(id: string): boolean; asleep(): boolean;
@@ -24,6 +25,8 @@ export interface HubHost {
   /** The core's pages, actions and voice (src/bridge). */
   /** Opens the settings at one of their pages. */
   settings(page: string): void;
+  /** The windows the core itself offers. */
+  offers(): { id: string; title: string }[];
   /** Says something that can't wait: a notice, a line at the top and a sound, unless it is quiet. */
   alert(title: string, text: string, act: string): void;
   /** Set by the pages of src/features. */
@@ -62,7 +65,7 @@ export function saveLink(text: string): boolean {
 /** What usually waits at a port, for those whose program this account may not see. */
 export const Served: Record<number, string> = { 22: 'SSH', 53: 'DNS', 80: 'Web', 443: 'Web', 631: 'Printers', 3306: 'MySQL', 5432: 'PostgreSQL', 6379: 'Redis', 27017: 'MongoDB', 33060: 'MySQL' };
 export class Hub {
-  static readonly Ids = ['tasks', 'notices', 'apps', 'network', 'device', 'files', 'media', 'clipboard', 'windows', 'programs', 'layouts', 'link', 'welcome', 'pages', ...PAGE_IDS];
+  static readonly Ids = ['tasks', 'notices', 'apps', 'network', 'device', 'files', 'media', 'clipboard', 'windows', 'programs', 'layouts', 'link', 'welcome', 'pages', ...PAGE_IDS].filter(windowHere);
   /** What a window is called in the interface's language. */
   static Name(id: string): string { return IX.live.names[id] ?? pageTitle(id) ?? id; }
   private byMemory = false; private netTab: 'now' | 'who' | 'doors' = 'now'; private whoAt = 0; private seen: any = null; private net: any = undefined; private netAt = 0; private timers = new Map<string, number>(); private mods: Record<string, Module>;
@@ -129,10 +132,10 @@ export class Hub {
       welcome: {
         every: 60000,
         spec: () => { const w = LX.hello, C = ['blue', 'gold', 'emerald', 'violet', 'pink', 'crimson'], lit = (id: string) => H.lit(id); return { id: 'welcome', title: w.title, blocks: [
-          { type: 'tabs', key: 'tab', items: ['look', 'yours', 'link'].map((id, i) => ({ id, label: w.tabs[i] })), on: 'look' },
+          { type: 'tabs', key: 'tab', items: ['look', 'yours', ...(Inside ? [] : ['link'])].map((id, i) => ({ id, label: w.tabs[i] })), on: 'look' },
           { type: 'doc', key: 'a', tab: 'look', text: w.look, high: 420 }, { type: 'buttons', key: 'act1', tab: 'look', items: [{ id: 'hud.on', label: w.go[0] }, { id: 'palette', label: w.go[1] }] },
           { type: 'text', key: 'b', tab: 'yours', text: w.yours }, { type: 'buttons', key: 'act2', tab: 'yours', items: C.map((c, i) => ({ id: 'theme.' + c, label: w.colours[i], on: lit('theme.' + c) })) }, { type: 'buttons', key: 'act3', tab: 'yours', items: [{ id: 'lang.toggle', label: w.bangla }, { id: 'size.next', label: w.bigger }, { id: 'still', label: w.still, on: lit('still') }] },
-          { type: 'text', key: 'c', tab: 'link', text: w.link }, { type: 'buttons', key: 'act4', tab: 'link', items: [{ id: 'open.live:link', label: w.connect }] }] }; },
+          ...(Inside ? [] : [{ type: 'text', key: 'c', tab: 'link', text: w.link }, { type: 'buttons', key: 'act4', tab: 'link', items: [{ id: 'open.live:link', label: w.connect }] }])] }; },
         press: (b, i) => { if (!b.startsWith('act')) return; H.act(i); if (/^(theme|lang|size|still)/.test(i)) setTimeout(() => { const s = this.mods.welcome.spec() as any; H.patch('welcome', { title: s.title, blocks: Object.fromEntries(s.blocks.map((x: any) => { const { on: _on, ...rest } = x; return [x.key, x.type === 'tabs' ? rest : x]; })) }); }, 60); },
       },
       layouts: {
@@ -222,8 +225,8 @@ export class Hub {
     if (p === 'restart' || p === 'off') { this.open('programs'); return LX.pressIt(LX.power[p]); } if (p) { void this.power(p); return NX.f.doneIt; }
     const hit = find(this.programs, q!); if (!hit) return null; if (not) { void this.offerClose(hit); return LX.lookFor(hit.name); } void this.launch(hit.id); return LX.opening(hit.name);
   }
-  has(id: string) { return Object.prototype.hasOwnProperty.call(this.mods, id); }
-  open(id: string) { if (id === 'n-sketch') { sketch.toast = this.host.toast; sketch.toggle(); return; } this.host.open(this.mods[id].spec()); clearTimeout(this.timers.get(id)); void this.turn(id); }
+  has(id: string) { return Hub.Ids.includes(id) && Object.prototype.hasOwnProperty.call(this.mods, id); }
+  open(id: string) { if (!Hub.Ids.includes(id)) { this.host.toast(LX.notHere, 'warn'); return; } if (id === 'n-sketch') { sketch.toast = this.host.toast; sketch.toggle(); return; } this.host.open(this.mods[id].spec()); clearTimeout(this.timers.get(id)); void this.turn(id); }
   /** Straight to one thing: the apps by memory or processor, or one drive's files (which still ask before they are shown). */
   go(id: 'apps' | 'files', what: string) { if (id === 'apps') this.byMemory = what === 'mem'; else this.toPath(what); this.open(id); }
   /** Who is connected, at once. */

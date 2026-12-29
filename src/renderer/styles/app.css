@@ -6980,3 +6980,12 @@ html:lang(bn) * {
 @keyframes nx-fx-flash { from { opacity: 0.45; } to { opacity: 0; } }
 @keyframes nx-fx-scan { from { background-position: 0 100%; } to { background-position: 0 -100%; } }
 @media (prefers-reduced-motion: reduce) { :root[data-fx] #root { animation: none; } :root[data-fx] #root::after { content: none; } }
+
+/* This window standing in the cockpit (App.tsx, cockpit:page): the page alone; the cockpit draws the frame and the title. */
+html[data-cockpit='page'] {
+  --nx-topbar: 0px;
+}
+html[data-cockpit='page'] .nx-topbar,
+html[data-cockpit='page'] .nx-body {
+  visibility: hidden;
+}

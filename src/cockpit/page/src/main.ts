@@ -1,4 +1,5 @@
 // The cockpit page: picks the backend, hands it to the settings page, follows the saved sound settings and starts the App.
+import { Inside } from './inside';
 import { themePage } from './theme/css';
 import { App } from './app';
 import { chooseBackend } from './backend';
@@ -25,6 +26,7 @@ void prepareSounds();
 let setAt: [number, number] | null = null;   // where the owner put the settings window, until the cockpit closes
 let open: { el: HTMLElement; h: SettingsHandle } | null = null;
 function showSettings(section?: string) {
+  if (Inside) { app.CoreSettings(section); return; }   // the core has its own, and only those change anything
   if (open) { if (section) void open.h.go(section); return; }
   const el = document.createElement('div'); el.className = 'settings-overlay'; document.body.appendChild(el);
   window.cockpit?.setClickThrough(false); window.cockpit?.focus(true); document.dispatchEvent(new PointerEvent('pointerleave'));   // no tooltip of what is now underneath

@@ -1871,6 +1871,7 @@ export interface InvokeMap extends GeoInvokeMap {
   'cockpit-link:get': [undefined, CockpitLinkStatus | Failure];
   'cockpit-link:set': [{ on: boolean }, CockpitLinkStatus | Failure];
   'cockpit-link:renew': [undefined, CockpitLinkStatus | Failure];
+  'cockpit-ui:page-closed': [undefined, { ok: true } | Failure];
   'cockpit-ui:get': [undefined, CockpitUiStatus | Failure];
   'cockpit-ui:set': [{ on: boolean }, CockpitUiStatus | Failure];
   'cockpit-link:copy': [undefined, { ok: true; clearsInMs: number } | Failure];
@@ -2026,6 +2027,8 @@ export interface EventMap {
   /** Plans R2 / R8: a question for the chat (area-select.js / cursor-ask.js relay), the selection window open or shut, the answer box's state. */
   'ask-relay:submit': import('../features/area-select/protocol').RelaySubmit;
   'ask-area:state': { open: boolean };
+  /** This window stands in the cockpit and shows one page (electron/services/cockpit-pages.js); null: it has its own place again. */
+  'cockpit:page': { page: string | null; section?: string };
   'ask-overlay:update': import('../features/area-select/protocol').BubbleState;
   /** What the hand tracker sees (electron/services/gesture-control.js sanitizeTelemetry); null when it stops. Read by HandPanel.tsx readTelemetry. */
   'gesture:telemetry': unknown;

@@ -205,6 +205,25 @@ test('what the owner says aloud reaches the cockpit once, and not behind the loc
   c.ws.close(); r.end();
 });
 
+test('an old line is not told as if it had just been said, a new one is', async () => {
+  const r = await rig(); await r.link.set(true); const c = await r.cockpit(); const voice = (heard) => r.link.tap.snapshot({ voice: 'on', heard });
+  voice(undefined); voice({ id: 'old', text: 'hi', at: Date.now() - 3600_000 }); voice({ id: 'new', text: 'open mail', at: Date.now() }); await until(() => c.of('caption').length);
+  assert.deepEqual(c.of('caption').map((x) => x.text), ['open mail']); r.end();
+});
+
+test('pages: only for its own window, with checked places, and not while locked', async () => {
+  const did = []; const pages = { list: ['notes', 'settings'], open: (...a) => did.push(['open', ...a]), place: (...a) => did.push(['place', ...a]), close: (...a) => did.push(['close', ...a]) };
+  const r = await rig({ opts: { pages } }); const at = await r.link.hold(); const waits = []; const events = [];
+  const ws = new WebSocket(at.url); ws.on('message', (d) => { const m = JSON.parse(d); if (m.id) waits.shift()(m); else events.push(m); }); await new Promise((ok) => ws.once('open', ok)); const ask = (method, params) => new Promise((ok) => { waits.push(ok); ws.send(JSON.stringify({ id: 1, method, params })); });
+  const hello = (await ask('hello', { token: at.token })).result; assert.deepEqual(hello.pages, [{ id: 'notes', title: 'Notes' }, { id: 'settings', title: 'Settings' }]); assert.equal(hello.look.lang, 'en');
+  assert.equal((await ask('page.open', { id: 'notes' })).result.title, 'Notes'); await ask('page.open', { id: 'settings', section: 'n:voice' }); await ask('page.open', { id: 'settings', section: '<x>' });
+  const rect = { x: 10, y: 20, width: 900, height: 600 }; await ask('page.place', { id: 'notes', rect }); await ask('page.place', { id: 'notes', rect: { ...rect, width: 1e9 } }); await ask('page.place', { id: 'notes', rect: null }); await ask('page.close', { id: 'notes' });
+  assert.deepEqual(did, [['open', 'notes', ''], ['open', 'settings', 'voice'], ['open', 'settings', 'interface'], ['place', 'notes', rect], ['place', 'notes', null], ['place', 'notes', null], ['close', 'notes']]);
+  r.link.pageClosed('notes'); await until(() => events.some((e) => e.event === 'page.hide'));
+  r.state.may = false; assert.ok((await ask('page.open', { id: 'notes' })).error); await ask('page.place', { id: 'notes', rect }); assert.deepEqual(did.at(-1), ['place', 'notes', null]); r.link.release();
+  r.state.may = true; await r.link.set(true); const other = await r.cockpit(); assert.equal(other.hello.result.pages, undefined); assert.equal((await other.ask('page.open', { id: 'notes' })).error, 'not available'); r.end();
+});
+
 test('Jarvis\'s own cockpit window: its own code, only while it is open, and only it can hand back', async () => {
   let left = 0; let ears = false; const r = await rig({ opts: { leaveCockpit: () => { left += 1; } }, answers: { 'get-wake-word-enabled': () => ears, 'set-wake-word-enabled': (v) => { ears = v; } } });
   const at = await r.link.hold(); assert.match(at.token, /^[0-9a-f]{64}$/); assert.equal(r.link.status().on, false, 'the setting for other programs stays off');

@@ -546,3 +546,5 @@ Handled in `main/ipc/cockpit-link-handlers.js`; the service is `services/cockpit
 | `cockpit-link:renew` | invoke | none | refused while locked | makes a new code; every connected cockpit is dropped |
 | `cockpit-ui:get` | invoke | none | none needed | whether the cockpit is the chosen interface, is built in, and is on the screen |
 | `cockpit-ui:set` | invoke | `{ on: boolean }` | boolean only; refused while locked or signed out | the choice (`<userData>/cockpit-ui.json`); opens or closes the cockpit window |
+| `cockpit-ui:page-closed` | invoke | none | does nothing unless a page stands in the cockpit | the main window goes back to its own place |
+| `cockpit:page` | main → main window | `{ page, section? }`, `{ page: null }` | an unknown page or section is ignored | shows one page without the top strip while the window stands in the cockpit |

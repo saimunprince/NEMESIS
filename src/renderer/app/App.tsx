@@ -8,7 +8,7 @@ import { useVisualHub } from '../features/visual/VisualHub';
 import { visualHubFor } from '../services/visual/hub';
 import { PastChatView } from '../features/history/PastChatView';
 import { loadPastChats, type PastChat } from '../features/history/pastChats';
-import { SettingsView } from '../features/settings/SettingsView';
+import { SECTIONS, SettingsView } from '../features/settings/SettingsView';
 import { ipc as sharedIpc } from '../services/ipc';
 import { DesktopMenu } from '../features/presence/DesktopMenu';
 import { ProfileMenu } from '../features/profile/ProfileMenu';
@@ -120,6 +120,9 @@ export function App() {
   // Signed out, none of the shell below is mounted (features/signin/AccountGate.tsx).
   return <AccountGate ipc={ipc}>{(account) => <Shell account={account} />}</AccountGate>;
 }
+
+/** The pages the cockpit can show (PAGES in electron/services/cockpit-pages.js, without Settings). */
+const COCKPIT_PAGES = ['notes', 'todos', 'routines', 'memory', 'skills', 'character', 'world', 'status'] as const;
 
 function Shell({ account }: { account: GateAccount }) {
   const deps = useContext(SessionDepsContext);
@@ -330,6 +333,23 @@ function Shell({ account }: { account: GateAccount }) {
   useEffect(() => installUiSounds(), []);
   // An urgent alert sounds the alarm, also when interface sounds are off.
   useEffect(() => ipc.on('notify:urgent', () => void sfx('alarm')), [ipc]);
+  // Standing in the cockpit (electron/services/cockpit-pages.js): one page, without the top strip. Closing it there gives its place back.
+  const inCockpit = useRef('');
+  useEffect(() => ipc.on('cockpit:page', ({ page: next, section }) => {
+    const id = next === 'settings' ? next : COCKPIT_PAGES.find((p) => p === next);
+    inCockpit.current = id ?? '';
+    if (id) document.documentElement.dataset.cockpit = 'page';
+    else delete document.documentElement.dataset.cockpit;
+    if (id === 'settings') openSettings(SECTIONS.find((s) => s.id === section)?.id ?? 'interface');
+    else if (id) runCommandRef.current({ screen: id });
+    else runCommandRef.current({ screen: 'home' });
+  }), [ipc]);
+  useEffect(() => {
+    if (!inCockpit.current || page || settingsOpen) return undefined;
+    // A page that changes to another is closed for a moment in between.
+    const timer = setTimeout(() => { if (inCockpit.current) void ipc.invoke('cockpit-ui:page-closed'); }, 150);
+    return () => clearTimeout(timer);
+  }, [ipc, page, settingsOpen]);
   useEffect(() => {
     const sync = () => setSounds(sfxEnabled());
     window.addEventListener(SFX_EVENT, sync);
