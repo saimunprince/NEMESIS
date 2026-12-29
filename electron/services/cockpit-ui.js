@@ -9,18 +9,19 @@
  *   - its page may read the PC (processor, memory, drives, network). Files, media, clipboard, windows, programs and power are each off
  *     until the owner allows them, and every act needs the owner's own press: a script in the page has none, and one that Jarvis's own
  *     screen hands made doesn't count (approval-gesture.js)
- *   - where the session cannot give it such a window (Linux on Wayland: platform/cockpit-window.js) it is not offered, and the
- *     present interface stays; on X11 it closes itself when the X server will not take the rectangles that let clicks through
+ *   - Linux (platform/cockpit-window.js): on X11 it closes itself when the X server will not take the rectangles that let clicks
+ *     through. A Wayland client cannot give it such a window: chosen there, the choice is kept and nothing opens until the app has
+ *     started again, as an X11 client (electron/main.js, startSwitches). On COSMIC its window is kept above the others and its keys
+ *     are taken through COSMIC itself (the cockpit's cosmic.ts), and only while the cockpit is the chosen interface
  *   - when its page keeps failing it closes itself and the present interface comes back
  */
 const fs = require('fs');
 const path = require('path');
 const { current } = require('../platform');
-const { cockpitWindowing } = require('../platform/cockpit-window');
+const { cockpitWindowing, isXWindow, FILE_NAME } = require('../platform/cockpit-window');
 const { appWebPreferences } = require('./app-window-prefs');
 const { createApprovalGesture } = require('./approval-gesture');
 
-const FILE_NAME = 'cockpit-ui.json';
 const ROOT = path.join(__dirname, '../../dist/cockpit');
 const TOPICS = new Set(['apps', 'network', 'device', 'cores', 'talk', 'listening', 'health']);
 /** What only looks, once its right was given. Everything else acts. */
@@ -31,6 +32,10 @@ const LOOK_MS = 1500;
 const FADE_MS = 150;      // the page's own fade (app.ts, Screen)
 const STAY_MS = 700;      // the mouse only passing over another monitor calls nobody
 const WATCH_MS = 250;
+const TITLE = 'Cockpit';
+/** COSMIC finds the window it is to keep above the others by its title: one no other window is likely to have. */
+const COSMIC_TITLE = 'Cockpit overlay';
+const SAME_KEY_MS = 250;
 
 /** While the cockpit is on the screen. "Approve" is left out: a Yes is only ever pressed in Jarvis's own window. */
 const KEYS = [['Control+Alt+V', 'talk'], ['Control+Alt+X', 'clear.all'], ['Control+Alt+P', 'review'], ['Control+Alt+N', 'decline'], ['Control+Alt+H', 'hud'], ['Control+Alt+K', 'palette']];
@@ -51,12 +56,15 @@ function createCockpitUi({ userDataDir, electron, link, mayShow = () => false, p
   let following = true; let busy = false; let moving = null; let awaySince = 0; let watcher = null;
   /** The live lists (cockpit:live) ask the same reader helper as the readings do (shell/winread): it is stopped with them. */
   let liveAsked = false;
+  let fitted = ''; let cosmicKeys = false; let lastKey = ['', 0];
   try { const s = JSON.parse(fs.readFileSync(file, 'utf8')); on = s.on === true; displayId = Number(s.displayId) || 0; following = s.follow !== false; } catch { /* first run */ }
 
   const may = () => { try { return mayShow() === true; } catch { return false; } };
   const built = () => fs.existsSync(path.join(root, 'page', 'index.html'));
   const alive = () => Boolean(win) && !win.isDestroyed();
-  const status = () => ({ ok: true, on: on && caps.ok, available: built() && caps.ok, showing: alive() && win.isVisible(), error: lastError, reason: caps.ok ? '' : caps.reason });
+  /** Chosen in a process that cannot show it and could after a restart (Linux, a Wayland client): kept, and shown as chosen. */
+  const waits = () => !caps.ok && caps.restart;
+  const status = () => ({ ok: true, on: on && (caps.ok || waits()), available: built() && (caps.ok || waits()), showing: alive() && win.isVisible(), error: lastError, reason: caps.ok ? '' : caps.reason, needsRestart: on && waits() && built(), cosmic: caps.cosmic === true });
   function write() {
     try { fs.mkdirSync(userDataDir, { recursive: true }); const tmp = `${file}.${process.pid}.tmp`; fs.writeFileSync(tmp, JSON.stringify({ on, displayId, follow: following })); fs.renameSync(tmp, file); return true; } catch (err) { log.warn('[Cockpit] the choice could not be saved:', err?.message || err); return false; }
   }
@@ -64,9 +72,13 @@ function createCockpitUi({ userDataDir, electron, link, mayShow = () => false, p
   /** The whole of its monitor, whatever its size or scale, with nothing left at the edges; the page keeps clear of the taskbar by itself while only the orb shows.
    *  On Linux the monitor without the desktop's own bars: a bare window as large as the screen counts as full screen there. */
   const room = () => { const d = home(); return caps.area === 'workArea' ? d.workArea : d.bounds; };
+  const fit = (w, a) => { w.setResizable(true); w.setBounds(a); w.setResizable(false); };
   function follow() {
     if (!alive()) return;
-    const a = room(); const b = win.getBounds();
+    const a = room();
+    // COSMIC fits the window beside its panels and tells nobody, so its bounds say nothing: it is shown anew when the work area changed, and is fitted again then (stay).
+    if (caps.cosmic) { const s = JSON.stringify(a); if (s === fitted) return; fitted = s; const shown = win.isVisible(); win.hide(); fit(win, a); if (shown) win.showInactive(); return; }
+    const b = win.getBounds();
     if (a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height) return;
     win.setResizable(true); win.setBounds(a); win.setResizable(false); win.setAlwaysOnTop(true, 'screen-saver');
   }
@@ -91,6 +103,28 @@ function createCockpitUi({ userDataDir, electron, link, mayShow = () => false, p
     if (!awaySince) awaySince = now(); else if (now() - awaySince >= STAY_MS) go(d);
   }
   function changed() { follow(); if (alive()) win.webContents.send('cockpit:screen', screensNow('arrive')); }
+  // ---- COSMIC (the cockpit's cosmic.ts): it keeps no X window above the others and hands no keys to an X11 program that is not in front ----
+  const wait = (ms) => new Promise((r) => { const t = setTimeout(r, ms); t.unref?.(); });
+  /** Over all other windows on COSMIC too; a window just shown may take a moment to be known there. */
+  async function stay(w) {
+    const mine = () => win === w && !w.isDestroyed() && w.isVisible();
+    try {
+      await wait(150); if (!mine()) return;
+      const a = w.getBounds();   // COSMIC makes it as big as the screen when it is put above the rest: it gets its place back afterwards
+      for (let i = 0; i < 6 && mine(); i++) { if (await load('cosmic').above(COSMIC_TITLE)) { await wait(250); if (mine()) fit(w, a); return; } await wait(400); }
+    } catch (err) { log.warn('[Cockpit] above the others:', err?.message || err); }
+  }
+  /** Once in a run, and only from open(): the cockpit is the chosen interface then. The keys are added to COSMIC's custom shortcuts
+   *  the first time (cosmic.ts keeps the list as it was beside it); each press writes a word to a file that is watched. No word says yes. */
+  function keysThroughCosmic() {
+    if (cosmicKeys) return; cosmicKeys = true;
+    try { const dir = path.join(userDataDir, 'cockpit'); fs.mkdirSync(dir, { recursive: true }); load('cosmic').cosmicKeys(dir, (what) => pressed(String(what))); } catch (err) { log.warn('[Cockpit] keys:', err?.message || err); }
+  }
+  /** A key may come both ways on COSMIC (from the X server while the cockpit is in front, and from COSMIC): it counts once. */
+  function pressed(what) {
+    if (caps.cosmic) { const t = now(); if (lastKey[0] === what && t - lastKey[1] < SAME_KEY_MS) return; lastKey = [what, t]; }
+    hotkey(what);
+  }
   function hotkey(what) {
     if (!alive()) return;
     const w = win; const send = () => { if (!w.isDestroyed()) w.webContents.send('cockpit:hotkey', what); };
@@ -104,7 +138,7 @@ function createCockpitUi({ userDataDir, electron, link, mayShow = () => false, p
 
   /** Ours only while we hold them: one that another program (or another part of Jarvis) has stays theirs. */
   function keys() {
-    const add = (k, what) => { try { if (electron.globalShortcut.isRegistered(k) || !electron.globalShortcut.register(k, () => hotkey(what))) return false; taken.push(k); return true; } catch { return false; } };
+    const add = (k, what) => { try { if (electron.globalShortcut.isRegistered(k) || !electron.globalShortcut.register(k, () => pressed(what))) return false; taken.push(k); return true; } catch { return false; } };
     for (const [k, what] of KEYS) add(k, what);
     typeKey = TYPE_KEYS.find(([k]) => add(k, 'type'))?.[1] ?? '';
   }
@@ -156,7 +190,8 @@ function createCockpitUi({ userDataDir, electron, link, mayShow = () => false, p
     const touch = (l = boxes) => {
       boxes = l;
       if (caps.through !== 'x11-shape' || win !== w || w.isDestroyed()) return;
-      let told; try { told = Promise.resolve(load('shape').touchable(w.getNativeWindowHandle().readUInt32LE(0), l)); } catch (err) { told = Promise.reject(err); }
+      let told;
+      try { const id = w.getNativeWindowHandle().readUInt32LE(0); if (!isXWindow(id)) throw new Error('its window is not an X11 window'); told = Promise.resolve(load('shape').touchable(id, l)); } catch (err) { told = Promise.reject(err); }
       told.catch((err) => { log.warn('[Cockpit] mouse:', err?.message || err); if (win === w) { lastError = 'mouse'; void leave(); } });
     };
     w.webContents.on('input-event', (_e, input) => press.noteInput(input));
@@ -195,6 +230,7 @@ function createCockpitUi({ userDataDir, electron, link, mayShow = () => false, p
     if (caps.through === 'x11-shape') {
       w.on('show', () => { touch(); clearTimeout(again); again = setTimeout(() => touch(), 500); again.unref?.(); });
       w.on('closed', () => clearTimeout(again));
+      if (caps.cosmic) w.on('show', () => void stay(w));
     }
   }
 
@@ -205,15 +241,15 @@ function createCockpitUi({ userDataDir, electron, link, mayShow = () => false, p
     if (alive() || !on || !may()) return;
     if (following) displayId = near()?.id ?? displayId;
     busy = false;
-    const a = room();
+    const a = room(); fitted = JSON.stringify(a);
     const w = new electron.BrowserWindow({
       x: a.x, y: a.y, width: a.width, height: a.height, transparent: true, backgroundColor: '#00000000', frame: false, alwaysOnTop: true, skipTaskbar: true, resizable: false, movable: false,
-      minimizable: false, maximizable: false, fullscreenable: false, hasShadow: false, show: false, title: 'Cockpit',
+      minimizable: false, maximizable: false, fullscreenable: false, hasShadow: false, show: false, title: caps.cosmic ? COSMIC_TITLE : TITLE,
       webPreferences: appWebPreferences({ preload: path.join(__dirname, '../cockpit-preload.js'), partition: 'persist:cockpit', contextIsolation: true, nodeIntegration: false, sandbox: true, webviewTag: false, autoplayPolicy: 'no-user-gesture-required', backgroundThrottling: false }),
     });
     win = w; lastError = '';
     w.setAlwaysOnTop(true, 'screen-saver'); w.setVisibleOnAllWorkspaces(true); if (caps.through === 'forward') w.setIgnoreMouseEvents(true, { forward: true });
-    keys(); wire(w, address);
+    keys(); if (caps.cosmic) keysThroughCosmic(); wire(w, address);
     w.webContents.session.setPermissionRequestHandler((_wc, _what, answer) => answer(false));
     w.webContents.on('will-navigate', (e) => { if (e.url !== w.webContents.getURL()) e.preventDefault(); });
     w.webContents.setWindowOpenHandler(({ url }) => { openLink(url); return { action: 'deny' }; });
@@ -240,8 +276,10 @@ function createCockpitUi({ userDataDir, electron, link, mayShow = () => false, p
   async function set(next) {
     if (typeof next !== 'boolean') return { ok: false, code: 'bad_request' };
     if (!may()) return { ok: false, code: 'locked' };
-    if (next && !caps.ok) return { ok: false, code: 'unsupported', reason: caps.reason };
+    if (next && !caps.ok && !waits()) return { ok: false, code: 'unsupported', reason: caps.reason };
     if (next && !built()) return { ok: false, code: 'not_built' };
+    // A Wayland client: the choice is kept, nothing opens in this run, and the answer says the app has to start again.
+    if (waits()) { const was = on; on = next; if (!write()) { on = was; return { ok: false, code: 'save_failed' }; } return { ...status(), restart: next }; }
     if (!next) return leave();
     on = true; failures = [];
     if (!write()) { on = false; return { ok: false, code: 'save_failed' }; }
@@ -257,7 +295,10 @@ function createCockpitUi({ userDataDir, electron, link, mayShow = () => false, p
 
   const area = () => (alive() ? home().workArea : null);
 
-  return { begin: () => { if (on && caps.ok) start(); }, stop, status, set, leave, look, origin, area };
+  /** "Restart now" is offered only for that: the cockpit chosen, not showable in this run, and the window open to its owner. */
+  const mayRestart = () => may() && status().needsRestart;
+
+  return { begin: () => { if (on && caps.ok) start(); }, stop, status, set, leave, look, origin, area, mayRestart };
 }
 
 module.exports = { createCockpitUi, FILE_NAME, TOPICS };

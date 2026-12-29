@@ -140,8 +140,15 @@ test('two monitors: kept on one by choice, also after a restart, until told to f
 });
 
 // Linux has a file of its own (cockpit-linux.test.js): X11, XWayland (where the system does not say where the mouse is, and it stays put) and Wayland.
-test('Wayland: a window that could not be placed, kept on top or clicked through is not opened at all', async () => {
-  const r = rig({ two: true, platform: { os: 'linux', sessionType: 'wayland' } }); assert.equal((await r.ui.set(true)).code, 'unsupported'); assert.equal(r.wins.length, 0); r.end();
+test('Wayland: a window that could not be placed, kept on top or clicked through is not opened at all; the choice waits for a restart', async () => {
+  const r = rig({ two: true, platform: { os: 'linux', sessionType: 'wayland' } }); const s = await r.ui.set(true);
+  assert.deepEqual([s.ok, s.on, s.restart, s.needsRestart, s.showing], [true, true, true, true, false]); assert.deepEqual([r.wins.length, r.seen.held, r.seen.away, r.seen.keys.size], [0, 0, 0, 0]); r.end();
+});
+
+test('Windows: the answers carry no restart, and nothing of Linux is loaded', async () => {
+  const r = rig(); const s = await r.ui.set(true);
+  assert.deepEqual([s.needsRestart, s.cosmic, s.reason, 'restart' in s, r.ui.mayRestart()], [false, false, '', false, false]);
+  assert.deepEqual(r.seen.loaded.filter((n) => n === 'cosmic' || n === 'shape'), []); r.end();
 });
 
 // Production readiness (29 Dec 2026): the live lists (cockpit:live) start the same reader helper as the readings

@@ -32,10 +32,26 @@ export function InterfaceStyleGroup({ ipc }: { ipc: IpcClient }) {
     else setNote(cockpit((r as { code?: string } | null)?.code === 'locked' ? 'locked' : 'failed'));
     setBusy(false);
   };
+  const restart = async () => {
+    setBusy(true);
+    setNote('');
+    const r = await ipc.invoke('cockpit-ui:restart').catch(() => null);
+    if (!r || r.ok !== true) setNote(cockpit('failed'));
+    setBusy(false);
+  };
   const said = note || (!state.available ? cockpit('notBuilt') : !state.on && state.error ? cockpit('stopped') : '');
   return (
     <Group title={cockpit('style')} hint={said || undefined}>
       <Toggle label={cockpit('use')} checked={state.on} disabled={busy || !state.available} hint={cockpit('useHint')} onChange={(on) => void choose(on)} />
+      {state.cosmic && state.available && <p className="nx-micro">{cockpit('cosmicKeys')}</p>}
+      {state.needsRestart && (
+        <div>
+          <p role="status" className="nx-micro">{cockpit('restartNeeded')}</p>
+          <button type="button" className="nx-btn nx-btn-small nx-btn-primary" disabled={busy} onClick={() => void restart()}>
+            {cockpit('restartNow')}
+          </button>
+        </div>
+      )}
     </Group>
   );
 }

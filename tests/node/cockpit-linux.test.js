@@ -9,29 +9,32 @@ const os = require('os');
 const path = require('path');
 const { createCockpitUi, FILE_NAME } = require('../../electron/services/cockpit-ui');
 const { createCockpitPages } = require('../../electron/services/cockpit-pages');
-const { cockpitWindowing } = require('../../electron/platform/cockpit-window');
+const { cockpitWindowing, cockpitStartSwitches, startSwitches, restartOptions, switchGiven, isXWindow } = require('../../electron/platform/cockpit-window');
+const { registerCockpitUi } = require('../../electron/main/ipc/cockpit-link-handlers');
 const { describe } = require('../../electron/platform');
 
 const quiet = { log() {}, warn() {} };
 const later = (ms) => new Promise((r) => setTimeout(r, ms));
 const X11 = { os: 'linux', sessionType: 'x11' };
 const WAYLAND = { os: 'linux', sessionType: 'wayland' };
+const COSMIC = { os: 'linux', sessionType: 'wayland', desktop: 'COSMIC' };
+const GNOME = { os: 'linux', sessionType: 'wayland', desktop: 'ubuntu:GNOME' };
 
-function rig({ platform = X11, ozone = '', env = {}, two = false, chosen = false, shape = async () => {}, sources = [] } = {}) {
+function rig({ platform = X11, ozone = '', env = {}, two = false, chosen = false, shape = async () => {}, sources = [], handle = 0x2a00007, above = async () => true } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cockpit-linux-')); const root = path.join(dir, 'dist');
   fs.mkdirSync(path.join(root, 'page'), { recursive: true }); fs.writeFileSync(path.join(root, 'page', 'index.html'), '');
   if (chosen) fs.writeFileSync(path.join(dir, FILE_NAME), JSON.stringify({ on: true }));
-  const seen = { main: 0, away: 0, shapes: [], through: [], looked: 0, loaded: [], keys: new Map() }; const state = { mouse: { x: 5, y: 5 } }; const wins = [];
+  const seen = { main: 0, away: 0, shapes: [], through: [], looked: 0, loaded: [], keys: new Map(), sent: [], above: [], cosmicKeys: [], hidden: 0 }; const state = { mouse: { x: 5, y: 5 } }; const wins = [];
   class Win extends EventEmitter {
     constructor(o) {
       super(); this.o = o; this.dead = false; this.visible = false; wins.push(this);
       const handlers = new Map(); const ons = new EventEmitter();
-      this.webContents = Object.assign(new EventEmitter(), { handlers, ons, ipc: { handle: (c, f) => handlers.set(c, f), on: (c, f) => ons.on(c, f) }, session: { setPermissionRequestHandler() {} }, setWindowOpenHandler() {}, getURL: () => 'file:///page', send() {}, reload() {} });
+      this.webContents = Object.assign(new EventEmitter(), { handlers, ons, ipc: { handle: (c, f) => handlers.set(c, f), on: (c, f) => ons.on(c, f) }, session: { setPermissionRequestHandler() {} }, setWindowOpenHandler() {}, getURL: () => 'file:///page', send: (c, v) => { seen.sent.push([c, v]); }, reload() {} });
     }
-    isDestroyed() { return this.dead; } isVisible() { return this.visible && !this.dead; } showInactive() { this.visible = true; this.emit('show'); }
+    isDestroyed() { return this.dead; } isVisible() { return this.visible && !this.dead; } showInactive() { this.visible = true; this.emit('show'); } hide() { this.visible = false; seen.hidden += 1; }
     destroy() { this.dead = true; this.emit('closed'); } getBounds() { return this.o; } getContentBounds() { return this.o; }
     setBounds(b) { this.o = { ...this.o, ...b }; } setResizable() {} setAlwaysOnTop() {} setVisibleOnAllWorkspaces() {} setIgnoreMouseEvents(...a) { seen.through.push(a); }
-    getNativeWindowHandle() { const b = Buffer.alloc(8); b.writeUInt32LE(0x2a00007, 0); return b; }
+    getNativeWindowHandle() { const b = Buffer.alloc(8); b.writeUInt32LE(handle, 0); return b; }
     async loadFile() { this.emit('ready-to-show'); }
   }
   // A top bar of 32 px, as GNOME has: the work area is the monitor without it.
@@ -46,40 +49,205 @@ function rig({ platform = X11, ozone = '', env = {}, two = false, chosen = false
       globalShortcut: { isRegistered: () => false, register: (k, f) => { seen.keys.set(k, f); return true; }, unregister: (k) => seen.keys.delete(k) },
     },
     link: { hold: async () => ({ url: 'ws://127.0.0.1:1', token: 't' }), release() {} },
-    load: (n) => { seen.loaded.push(n); if (n === 'shape') return { touchable: (id, boxes) => { seen.shapes.push([id, boxes]); return shape(id, boxes); } }; return { stopHelper() {}, stopReader() {}, ringLuma: () => [0.5] }; },
+    load: (n) => {
+      seen.loaded.push(n);
+      if (n === 'cosmic') return { above: (title) => { seen.above.push(title); return above(title); }, cosmicKeys: (d, press) => { seen.cosmicKeys.push([d, press]); } };
+      if (n === 'shape') return { touchable: (id, boxes) => { seen.shapes.push([id, boxes]); return shape(id, boxes); } }; return { stopHelper() {}, stopReader() {}, ringLuma: () => [0.5] };
+    },
   });
   return { dir, ui, seen, state, wins, end() { ui.stop(); fs.rmSync(dir, { recursive: true, force: true }); } };
 }
 
 test('which sessions can give the cockpit its window, and how clicks pass through it', () => {
   const of = (platform, env, ozone = '') => cockpitWindowing({ desc: describe({ platform, env }), ozone, env });
-  assert.deepEqual(of('win32', {}), { ok: true, reason: '', through: 'forward', pointer: true, backdrop: true, area: 'bounds', xwayland: false });
-  assert.deepEqual(of('darwin', {}), { ok: true, reason: '', through: 'forward', pointer: true, backdrop: false, area: 'bounds', xwayland: false });
-  assert.deepEqual(of('linux', { XDG_SESSION_TYPE: 'x11', DISPLAY: ':0' }), { ok: true, reason: '', through: 'x11-shape', pointer: true, backdrop: true, area: 'workArea', xwayland: false });
-  // GNOME or COSMIC on Wayland, as the owner's PCs run: Electron is a Wayland client there and the cockpit is not offered.
+  assert.deepEqual(of('win32', {}), { ok: true, reason: '', through: 'forward', pointer: true, backdrop: true, area: 'bounds', xwayland: false, restart: false, cosmic: false });
+  assert.deepEqual(of('darwin', {}), { ok: true, reason: '', through: 'forward', pointer: true, backdrop: false, area: 'bounds', xwayland: false, restart: false, cosmic: false });
+  assert.deepEqual(of('linux', { XDG_SESSION_TYPE: 'x11', DISPLAY: ':0' }), { ok: true, reason: '', through: 'x11-shape', pointer: true, backdrop: true, area: 'workArea', xwayland: false, restart: false, cosmic: false });
+  // GNOME or COSMIC on Wayland, as the owner's PCs run: a process that is a Wayland client cannot show the cockpit, and could after a restart.
   const wayland = { XDG_SESSION_TYPE: 'wayland', WAYLAND_DISPLAY: 'wayland-0', DISPLAY: ':0' };
-  assert.deepEqual([of('linux', wayland).ok, of('linux', wayland).reason, of('linux', wayland).through], [false, 'wayland', 'none']);
-  assert.deepEqual([of('linux', wayland, 'wayland').ok, of('linux', wayland, 'auto').ok], [false, false]);
+  assert.deepEqual([of('linux', wayland).ok, of('linux', wayland).reason, of('linux', wayland).through, of('linux', wayland).restart], [false, 'wayland', 'none', true]);
+  // The owner's own switch stands: a restart would change nothing.
+  assert.deepEqual([of('linux', wayland, 'wayland').ok, of('linux', wayland, 'auto').ok, of('linux', wayland, 'wayland').restart, of('linux', wayland, 'auto').restart], [false, false, false, false]);
   // Started with --ozone-platform=x11: an X11 client under XWayland. The X11 way, without the pointer and without looking at the screen.
-  assert.deepEqual(of('linux', wayland, 'x11'), { ok: true, reason: '', through: 'x11-shape', pointer: false, backdrop: false, area: 'workArea', xwayland: true });
+  assert.deepEqual(of('linux', wayland, 'x11'), { ok: true, reason: '', through: 'x11-shape', pointer: false, backdrop: false, area: 'workArea', xwayland: true, restart: false, cosmic: false });
+  // The desktop's name comes from the resolver: COSMIC is asked itself for "above the others" and for the keys.
+  assert.equal(describe({ platform: 'linux', env: { ...wayland, XDG_CURRENT_DESKTOP: 'COSMIC' } }).desktop, 'COSMIC');
+  assert.equal(describe({ platform: 'win32', env: { XDG_CURRENT_DESKTOP: 'COSMIC' } }).desktop, '');
+  assert.deepEqual([of('linux', { ...wayland, XDG_CURRENT_DESKTOP: 'COSMIC' }, 'x11').cosmic, of('linux', { ...wayland, XDG_CURRENT_DESKTOP: 'pop:COSMIC' }).cosmic, of('linux', { ...wayland, XDG_CURRENT_DESKTOP: 'ubuntu:GNOME' }, 'x11').cosmic, of('win32', { XDG_CURRENT_DESKTOP: 'COSMIC' }).cosmic], [true, true, false, false]);
+  assert.deepEqual([of('linux', {}).restart, of('linux', { XDG_SESSION_TYPE: 'tty' }).restart], [false, false]);
   // XDG_SESSION_TYPE=x11 set by hand in a Wayland session does the same to Electron: still XWayland.
   assert.equal(of('linux', { XDG_SESSION_TYPE: 'x11', WAYLAND_DISPLAY: 'wayland-0', DISPLAY: ':0' }).xwayland, true);
   assert.deepEqual([of('linux', {}).ok, of('linux', {}).reason, of('linux', { XDG_SESSION_TYPE: 'tty' }).reason], [false, 'no-session', 'no-session']);
 });
 
-test('Wayland: the cockpit is refused with the reason, no window is made, and the present interface is left alone', async () => {
-  const r = rig({ platform: WAYLAND }); const s = await r.ui.set(true);
+test('before ready: which switches the app starts with for the cockpit, on every system and session', () => {
+  const sw = (platform, env, chosen, argv = ['/opt/Jarvis/jarvis']) => cockpitStartSwitches({ desc: describe({ platform, env }), chosen, argv });
+  const wayland = { XDG_SESSION_TYPE: 'wayland', WAYLAND_DISPLAY: 'wayland-0', DISPLAY: ':0' }; const x11 = { XDG_SESSION_TYPE: 'x11', DISPLAY: ':0' };
+  const seeThrough = [['enable-transparent-visuals', ''], ['disable-gpu-vsync', '']];
+  // Windows and macOS: never anything, chosen or not, whatever the environment says.
+  for (const p of ['win32', 'darwin', 'freebsd']) for (const chosen of [true, false]) assert.deepEqual(sw(p, { ...wayland, XDG_CURRENT_DESKTOP: 'COSMIC' }, chosen), [], `${p} ${chosen}`);
+  // Linux, the cockpit not chosen: the app starts exactly as it did before.
+  assert.deepEqual([sw('linux', wayland, false), sw('linux', x11, false), sw('linux', wayland, undefined), sw('linux', wayland, 'yes')], [[], [], [], []]);
+  // Linux X11, chosen: a window that can be seen through; it is an X11 client already.
+  assert.deepEqual(sw('linux', x11, true), seeThrough);
+  // Linux Wayland, chosen: the whole app as an X11 client, and the same two.
+  assert.deepEqual(sw('linux', wayland, true), [['ozone-platform', 'x11'], ...seeThrough]);
+  assert.deepEqual(sw('linux', { WAYLAND_DISPLAY: 'wayland-1' }, true)[0], ['ozone-platform', 'x11'], 'a Wayland session that only its socket tells of');
+  // The owner's own switch stands, in either spelling and whatever it asks for.
+  for (const own of [['--ozone-platform=wayland'], ['--ozone-platform', 'wayland'], ['--ozone-platform=x11'], ['--ozone-platform=auto'], ['--ozone-platform']]) assert.deepEqual(sw('linux', wayland, true, ['/opt/Jarvis/jarvis', '--hidden', ...own]), seeThrough, own.join(' '));
+  assert.deepEqual(sw('linux', wayland, true, ['/opt/Jarvis/jarvis', '--ozone-platform-hint=auto', '--no-ozone-platform'])[0], ['ozone-platform', 'x11'], 'another switch is not that one');
+  // No graphical session (a console, ssh): nothing.
+  assert.deepEqual([sw('linux', {}, true), sw('linux', { XDG_SESSION_TYPE: 'tty' }, true)], [[], []]);
+  assert.deepEqual([switchGiven(['a', '--ozone-platform=x11'], 'ozone-platform'), switchGiven(['a', '--ozone-platform', 'wayland'], 'ozone-platform'), switchGiven(['a', '--ozone-platform', '--other'], 'ozone-platform'), switchGiven(['a'], 'ozone-platform'), switchGiven(null, 'ozone-platform')], ['x11', 'wayland', '', null, null]);
+});
+
+test('before ready: the choice is read from the profile folder on Linux only, and a missing or broken file means not chosen', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cockpit-start-')); const linux = describe({ platform: 'linux', env: { XDG_SESSION_TYPE: 'wayland' } });
+  let reads = 0; const read = (...a) => { reads += 1; return fs.readFileSync(...a); };
+  assert.deepEqual(startSwitches({ userDataDir: dir, argv: ['jarvis'], desc: linux, read }), [], 'first run: no file');
+  fs.writeFileSync(path.join(dir, FILE_NAME), '{broken'); assert.deepEqual(startSwitches({ userDataDir: dir, argv: ['jarvis'], desc: linux, read }), []);
+  fs.writeFileSync(path.join(dir, FILE_NAME), JSON.stringify({ on: false })); assert.deepEqual(startSwitches({ userDataDir: dir, argv: ['jarvis'], desc: linux, read }), []);
+  fs.writeFileSync(path.join(dir, FILE_NAME), JSON.stringify({ on: 'true' })); assert.deepEqual(startSwitches({ userDataDir: dir, argv: ['jarvis'], desc: linux, read }), []);
+  fs.writeFileSync(path.join(dir, FILE_NAME), JSON.stringify({ on: true, displayId: 3 }));
+  assert.deepEqual(startSwitches({ userDataDir: dir, argv: ['jarvis'], desc: linux, read }).map((s) => s[0]), ['ozone-platform', 'enable-transparent-visuals', 'disable-gpu-vsync']);
+  assert.equal(reads, 5); reads = 0;
+  for (const platform of ['win32', 'darwin']) assert.deepEqual(startSwitches({ userDataDir: dir, argv: ['jarvis'], desc: describe({ platform, env: { XDG_SESSION_TYPE: 'wayland' } }), read }), []);
+  assert.equal(reads, 0, 'Windows and macOS: the file is not even opened');
+  assert.deepEqual(startSwitches({ userDataDir: dir }), [], 'and on this PC, as the app itself calls it');
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('Restart now: the switch goes on the command line itself, an AppImage starts from its own file, and elsewhere nothing is added', () => {
+  const wayland = describe({ platform: 'linux', env: { XDG_SESSION_TYPE: 'wayland' } }); const argv = ['/opt/Jarvis/jarvis', '--hidden'];
+  assert.deepEqual(restartOptions({ desc: wayland, argv, chosen: true, env: {} }), { args: ['--hidden', '--ozone-platform=x11'] });
+  assert.deepEqual(restartOptions({ desc: wayland, argv: [...argv, '--ozone-platform=wayland'], chosen: true, env: {} }), {}, 'the owner\'s own switch is not doubled');
+  assert.deepEqual(restartOptions({ desc: wayland, argv, chosen: true, env: { APPIMAGE: '/home/o/Jarvis.AppImage' } }), { args: ['--hidden', '--ozone-platform=x11'], execPath: '/home/o/Jarvis.AppImage' });
+  assert.deepEqual(restartOptions({ desc: X11, argv, chosen: true, env: {} }), {});
+  for (const platform of ['win32', 'darwin']) assert.deepEqual(restartOptions({ desc: describe({ platform, env: {} }), argv, chosen: true, env: { APPIMAGE: 'x' } }), {});
+});
+
+test('electron/main.js: the switches are appended before ready from the platform layer, and Restart now never runs in a smoke run', () => {
+  const main = fs.readFileSync(path.join(__dirname, '../../electron/main.js'), 'utf8');
+  const at = main.indexOf("require('./platform/cockpit-window').startSwitches({ userDataDir: USER_DATA, argv: process.argv })");
+  assert.ok(at > main.indexOf("app.setPath('userData', target)"), 'after the profile folder is known');
+  assert.ok(at > 0 && at < main.indexOf('app.whenReady()'), 'before ready');
+  assert.match(main, /restart: \(\) => \{ if \(SMOKE\) return; app\.relaunch\(require\('\.\/platform\/cockpit-window'\)\.restartOptions\(\{ chosen: true \}\)\); app\.quit\(\); \}/);
+  assert.doesNotMatch(main, /appendSwitch\('ozone-platform/, 'which switches, and when, is the platform layer\'s to say');
+});
+
+test('Wayland: chosen, the choice is saved and a restart is asked for; nothing opens in this run, and the present interface is left alone', async () => {
+  const r = rig({ platform: GNOME }); assert.deepEqual(r.ui.status(), { ok: true, on: false, available: true, showing: false, error: '', reason: 'wayland', needsRestart: false, cosmic: false });
+  assert.equal(r.ui.mayRestart(), false);
+  const s = await r.ui.set(true);
+  assert.deepEqual(s, { ok: true, on: true, available: true, showing: false, error: '', reason: 'wayland', needsRestart: true, cosmic: false, restart: true });
+  assert.deepEqual([r.wins.length, r.seen.away, r.seen.main, r.seen.keys.size, r.seen.loaded.length], [0, 0, 0, 0, 0]);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(r.dir, FILE_NAME), 'utf8')).on, true, 'the next start reads it');
+  r.ui.begin(); r.ui.look(); await later(30); assert.equal(r.wins.length, 0, 'and still nothing opens');
+  assert.deepEqual([r.ui.status().needsRestart, r.ui.mayRestart()], [true, true]);
+  // Turned off again in the same run: only the choice goes.
+  const off = await r.ui.set(false);
+  assert.deepEqual([off.ok, off.on, off.needsRestart, off.restart, r.seen.main, r.ui.mayRestart()], [true, false, false, false, 0, false]);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(r.dir, FILE_NAME), 'utf8')).on, false); r.end();
+});
+
+test('Wayland: the gates stay: locked it is refused, a profile without the cockpit says so, and the owner\'s own Wayland switch is not argued with', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cockpit-linux-')); let may = false;
+  const ui = createCockpitUi({ userDataDir: dir, root: path.join(dir, 'none'), log: quiet, platform: GNOME, env: {}, mayShow: () => may, electron: { app: { commandLine: { getSwitchValue: () => '' } } }, link: {} });
+  assert.deepEqual(await ui.set(true), { ok: false, code: 'locked' }); may = true;
+  assert.deepEqual(await ui.set(true), { ok: false, code: 'not_built' }); assert.deepEqual([ui.status().available, ui.status().needsRestart], [false, false]);
+  assert.equal(fs.existsSync(path.join(dir, FILE_NAME)), false); fs.rmSync(dir, { recursive: true, force: true });
+  const r = rig({ platform: GNOME, ozone: 'wayland' }); const s = await r.ui.set(true);
   assert.deepEqual([s.ok, s.code, s.reason], [false, 'unsupported', 'wayland']);
-  assert.deepEqual([r.wins.length, r.seen.away, r.seen.keys.size, r.seen.loaded.length], [0, 0, 0, 0]);
-  assert.deepEqual(r.ui.status(), { ok: true, on: false, available: false, showing: false, error: '', reason: 'wayland' });
+  assert.deepEqual(r.ui.status(), { ok: true, on: false, available: false, showing: false, error: '', reason: 'wayland', needsRestart: false, cosmic: false });
   assert.equal(fs.existsSync(path.join(r.dir, FILE_NAME)), false, 'nothing is written down'); r.end();
 });
 
-test('Wayland: a choice made on another session (X11, or this profile on Windows) opens nothing, and is still there afterwards', async () => {
+test('Wayland: a choice made earlier opens nothing in a Wayland client, waits for a restart, and is still there afterwards', async () => {
   const r = rig({ platform: WAYLAND, chosen: true }); r.ui.begin(); r.ui.look(); await later(30);
-  assert.deepEqual([r.wins.length, r.seen.away, r.ui.status().on, r.ui.status().showing], [0, 0, false, false]);
+  assert.deepEqual([r.wins.length, r.seen.away, r.ui.status().on, r.ui.status().showing, r.ui.status().needsRestart], [0, 0, true, false, true]);
   assert.equal(JSON.parse(fs.readFileSync(path.join(r.dir, FILE_NAME), 'utf8')).on, true); r.end();
-  const x = rig({ platform: X11, chosen: true }); x.ui.begin(); await later(30); assert.deepEqual([x.wins.length, x.ui.status().on], [1, true]); x.end();
+  const x = rig({ platform: X11, chosen: true }); x.ui.begin(); await later(30); assert.deepEqual([x.wins.length, x.ui.status().on, x.ui.status().needsRestart], [1, true, false]); x.end();
+});
+
+test('Wayland, after the restart (an X11 client under XWayland): it opens by itself with the X input shape, on the work area', async () => {
+  const r = rig({ platform: GNOME, ozone: 'x11', chosen: true, env: { WAYLAND_DISPLAY: 'wayland-0' } }); r.ui.begin(); await later(30);
+  assert.deepEqual([r.wins.length, r.seen.away], [1, 1]); const o = r.wins[0].o;
+  assert.deepEqual([o.x, o.y, o.width, o.height, o.title], [0, 32, 1920, 1048, 'Cockpit']);
+  assert.deepEqual(r.seen.shapes[0], [0x2a00007, []]); assert.deepEqual(r.seen.through, []);
+  assert.deepEqual(r.ui.status(), { ok: true, on: true, available: true, showing: true, error: '', reason: '', needsRestart: false, cosmic: false });
+  assert.deepEqual([r.seen.loaded.includes('cosmic'), r.seen.above.length, r.seen.cosmicKeys.length], [false, 0, 0], 'GNOME: nothing of COSMIC\'s');
+  assert.equal(r.seen.keys.has('Control+Alt+H'), true, 'its keys are asked of the X server, as before'); r.end();
+});
+
+test('a process that was to be an X11 client and is not: the cockpit closes before its window takes every click', async () => {
+  assert.deepEqual([isXWindow(0x2a00007), isXWindow(0x200000), isXWindow(1), isXWindow(7), isXWindow(0), isXWindow(NaN)], [true, true, false, false, false, false]);
+  const r = rig({ platform: GNOME, ozone: 'x11', chosen: true, handle: 3 }); r.ui.begin(); await later(30);
+  assert.deepEqual([r.wins.length, r.wins[0].dead, r.seen.shapes.length, r.seen.main, r.ui.status().on, r.ui.status().error], [1, true, 0, 1, false, 'mouse']); r.end();
+});
+
+test('Restart now (cockpit-ui:restart): only for a cockpit that waits for a restart, and not while locked', async () => {
+  const wire = (ui) => { const h = new Map(); let n = 0; registerCockpitUi({ ui, restart: () => { n += 1; }, ipcMain: { handle: (c, f) => h.set(c, f) } }); return { ask: () => h.get('cockpit-ui:restart')({}), n: () => n }; };
+  const r = rig({ platform: GNOME }); const a = wire(r.ui);
+  assert.deepEqual([await a.ask(), a.n()], [{ ok: false, code: 'not_needed' }, 0]);
+  await r.ui.set(true); assert.deepEqual([await a.ask(), a.n()], [{ ok: true }, 1]);
+  await r.ui.set(false); assert.deepEqual([await a.ask(), a.n()], [{ ok: false, code: 'not_needed' }, 1]); r.end();
+  for (const platform of [X11, { os: 'windows' }, { os: 'macos' }]) { const x = rig({ platform }); const b = wire(x.ui); await x.ui.set(true); assert.deepEqual([await b.ask(), b.n()], [{ ok: false, code: 'not_needed' }, 0], platform.os); x.end(); }
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cockpit-linux-')); fs.mkdirSync(path.join(dir, 'dist', 'page'), { recursive: true }); fs.writeFileSync(path.join(dir, 'dist', 'page', 'index.html'), ''); fs.writeFileSync(path.join(dir, FILE_NAME), JSON.stringify({ on: true }));
+  const locked = createCockpitUi({ userDataDir: dir, root: path.join(dir, 'dist'), log: quiet, platform: GNOME, env: {}, mayShow: () => false, electron: { app: { commandLine: { getSwitchValue: () => '' } } }, link: {} });
+  const c = wire(locked); assert.deepEqual([locked.status().needsRestart, await c.ask(), c.n()], [true, { ok: false, code: 'not_needed' }, 0]); fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('COSMIC, after the restart: kept above the others through COSMIC, its place given back, and the keys taken through COSMIC once', async () => {
+  // What COSMIC does to a window it puts above the rest: it makes it as big as the screen.
+  const r = rig({ platform: COSMIC, ozone: 'x11', chosen: true, above: async () => { r.wins[0].setBounds({ x: 0, y: 0, width: 1920, height: 1080 }); return true; } });
+  assert.equal(r.ui.status().cosmic, true); r.ui.begin(); await later(30);
+  assert.deepEqual([r.wins.length, r.wins[0].o.title], [1, 'Cockpit overlay']); const w = r.wins[0];
+  assert.equal(r.seen.cosmicKeys.length, 1); assert.equal(r.seen.cosmicKeys[0][0], path.join(r.dir, 'cockpit')); assert.equal(fs.existsSync(path.join(r.dir, 'cockpit')), true);
+  await later(200); assert.deepEqual(r.seen.above, ['Cockpit overlay']); assert.equal(w.o.height, 1080);
+  await later(400); assert.deepEqual([w.o.x, w.o.y, w.o.width, w.o.height], [0, 32, 1920, 1048], 'and it has its place beside the panel again');
+  // The keys: a word from COSMIC goes the same way as a key from the X server, and the same key coming both ways counts once.
+  const press = r.seen.cosmicKeys[0][1]; const words = () => r.seen.sent.filter(([c]) => c === 'cockpit:hotkey').map(([, v]) => v);
+  press('talk'); assert.deepEqual(words(), ['talk']); r.seen.keys.get('Control+Alt+V')(); assert.deepEqual(words(), ['talk'], 'once');
+  press('hud'); assert.deepEqual(words(), ['talk', 'hud']); await later(300); press('hud'); assert.deepEqual(words(), ['talk', 'hud', 'hud']);
+  // Closed and opened again in the same run: the shortcuts file is not gone through a second time, and a press with no cockpit does nothing.
+  await r.ui.set(false); press('talk'); assert.deepEqual(words(), ['talk', 'hud', 'hud']);
+  await r.ui.set(true); await later(20); assert.deepEqual([r.wins.length, r.seen.cosmicKeys.length], [2, 1]); r.end();
+});
+
+test('COSMIC: when the work area changes the window is hidden, fitted and shown anew, and put above the others again', async () => {
+  const r = rig({ platform: COSMIC, ozone: 'x11', two: true }); await r.ui.set(true); await later(600); const w = r.wins[0];
+  assert.deepEqual([r.seen.above.length, r.seen.hidden], [1, 0]);
+  assert.equal(await w.webContents.handlers.get('cockpit:next-screen')(), 2); await later(250);
+  assert.deepEqual([r.seen.hidden, w.o.x, w.o.width, w.visible], [1, -1280, 1280, true]);
+  await later(600); assert.equal(r.seen.above.length, 2); r.end();
+  // COSMIC does not know the window yet: asked a few times, then left as it is.
+  const slow = rig({ platform: COSMIC, ozone: 'x11', above: async () => false }); await slow.ui.set(true); await later(1300);
+  assert.ok(slow.seen.above.length >= 2 && slow.seen.above.length <= 6); assert.equal(slow.ui.status().showing, true); slow.end();
+  const broken = rig({ platform: COSMIC, ozone: 'x11', above: async () => { throw new Error('no socket'); } }); await broken.ui.set(true); await later(400);
+  assert.deepEqual([broken.seen.above.length, broken.ui.status().showing, broken.ui.status().on], [1, true, true], 'the cockpit stays; it is only not above the rest'); broken.end();
+});
+
+test('COSMIC: nothing of it before the cockpit is chosen, in a Wayland client, or on any other system', async () => {
+  const off = rig({ platform: COSMIC, ozone: 'x11' }); off.ui.begin(); off.ui.look(); await later(30);
+  assert.deepEqual([off.wins.length, off.seen.loaded.includes('cosmic'), off.seen.cosmicKeys.length, off.seen.above.length], [0, false, 0, 0], 'not chosen: COSMIC\'s shortcuts are not touched'); off.end();
+  const waiting = rig({ platform: COSMIC }); const s = await waiting.ui.set(true); await later(30);
+  assert.deepEqual([s.restart, s.cosmic, waiting.seen.loaded.includes('cosmic'), waiting.seen.cosmicKeys.length], [true, true, false, 0], 'chosen but not restarted: not yet'); waiting.end();
+  for (const platform of [{ os: 'windows', desktop: 'COSMIC' }, { os: 'macos', desktop: 'COSMIC' }, X11, GNOME]) {
+    const x = rig({ platform, ozone: 'x11' }); await x.ui.set(true); await later(250);
+    assert.deepEqual([x.wins.length, x.wins[0].o.title, x.seen.loaded.includes('cosmic'), x.seen.cosmicKeys.length, x.seen.above.length, x.ui.status().cosmic, x.ui.status().needsRestart], [1, 'Cockpit', false, 0, 0, false, false], platform.os); x.end();
+  }
+});
+
+test('the imported COSMIC helper: no key says yes, and the key file and the texts in COSMIC\'s list are the cockpit\'s own', () => {
+  const s = fs.readFileSync(path.join(__dirname, '../../src/cockpit/shell/cosmic.ts'), 'utf8');
+  const keys = /COSMIC_KEYS[^=]*=\s*(\[\[.*?\]\]);/.exec(s)[1];
+  assert.doesNotMatch(keys, /approve|allow|yes|'y'/i); assert.match(keys, /'decline'/);
+  assert.match(s, /description: Some\("Cockpit: \$\{what\}"\)/); assert.match(s, /\$XDG_RUNTIME_DIR\/cockpit\.key/); assert.match(s, /own \+ '\.before-cockpit'/);
+  assert.doesNotMatch(s, /jarvis/i, 'the assistant\'s name is the customer\'s to change');
+  // Every word COSMIC can send is one the X server's keys send too: no new way in.
+  const ui = fs.readFileSync(path.join(__dirname, '../../electron/services/cockpit-ui.js'), 'utf8');
+  for (const m of keys.matchAll(/, '([\w.]+)'\]/g)) assert.ok(ui.includes(`'${m[1]}'`), m[1]);
+  assert.match(fs.readFileSync(path.join(__dirname, '../../tools/import-cockpit.js'), 'utf8'), /'landed', 'cosmic'\]/);
 });
 
 test('X11: over the monitor without the desktop\'s own bars, so the window manager does not take it for a full-screen window', async () => {
