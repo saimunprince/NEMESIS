@@ -49,6 +49,8 @@ export function useMemory(ipc: IpcClient) {
   const loadList = useCallback(
     async (which: Filter) => {
       const mine = ++seq.current;
+      // A search this list overtakes drops its own answer, so it can no longer end "searching" itself.
+      setSearching(false);
       const res = await ipc.invoke('memory:list', listArgs(which));
       // A newer list or search was asked for meanwhile: its answer is the one to show.
       if (mine !== seq.current) return;
