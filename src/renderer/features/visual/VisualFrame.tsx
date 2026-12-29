@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { t } from '../../i18n';
 import { extractHtml, guardHtml } from '../../services/visual/html';
+import { ipc } from '../../services/ipc';
 
 /** While a page is being written the frame is redrawn at most this often (a redraw restarts it). */
 export const REDRAW_MS = 600;
@@ -15,6 +16,40 @@ const SCROLLBARS = '<style>::-webkit-scrollbar{width:10px;height:10px}::-webkit-
 function framed(raw: string): string {
   const doc = guardHtml(extractHtml(raw));
   return doc.replace(/^(<!DOCTYPE html><meta [^>]*>)/, `$1${SCROLLBARS}`);
+}
+
+/**
+ * SEC-03 step 3 (electron/services/hub-origin.js), off unless the app was started with JARVIS_HUB_ORIGIN=1.
+ * With it on, the page is handed to the main process and the frame loads it from an address of its own
+ * (jarvis-hub://page/...), so the app's own page needs no inline script in its policy. Main says which
+ * it is with the first answer; until then, and with the switch off, the frame is the srcdoc one below.
+ */
+const HUB_ADDRESS = /^jarvis-hub:\/\/page\/[0-9a-f]{32}$/;
+let hubOrigin: 'unknown' | 'on' | 'off' = 'unknown';
+/** Tests only. */
+export function resetHubOriginForTests(): void {
+  hubOrigin = 'unknown';
+}
+
+function useHubAddress(doc: string): { on: boolean; url: string } {
+  const [state, setState] = useState({ on: hubOrigin === 'on', url: '' });
+  useEffect(() => {
+    if (!doc || hubOrigin === 'off') return;
+    let live = true;
+    void ipc()
+      .invoke('visual-hub:page', { html: doc })
+      .then((reply) => {
+        const url = reply && reply.ok === true && HUB_ADDRESS.test(String(reply.url)) ? String(reply.url) : '';
+        if (url) hubOrigin = 'on';
+        // Locked or a page too large says nothing about the switch; every other refusal means it is off.
+        else if (hubOrigin === 'unknown' && !['locked', 'signed_out', 'bad_request'].includes(String((reply as { code?: string } | null)?.code))) hubOrigin = 'off';
+        if (live) setState({ on: hubOrigin === 'on', url });
+      });
+    return () => {
+      live = false;
+    };
+  }, [doc]);
+  return state;
 }
 
 /**
@@ -51,6 +86,9 @@ export function VisualFrame({ raw, live, title, style }: { raw: string; live: bo
     [],
   );
 
+  const hub = useHubAddress(doc);
   if (!doc) return null;
-  return <iframe className="nx-visual-frame" title={title || t('nav.visual')} sandbox="allow-scripts" srcDoc={doc} referrerPolicy="no-referrer" style={style} />;
+  if (!hub.on) return <iframe className="nx-visual-frame" title={title || t('nav.visual')} sandbox="allow-scripts" srcDoc={doc} referrerPolicy="no-referrer" style={style} />;
+  // The same sandbox, the page from its own address. Nothing is drawn while the address is on its way.
+  return hub.url ? <iframe className="nx-visual-frame" title={title || t('nav.visual')} sandbox="allow-scripts" src={hub.url} referrerPolicy="no-referrer" style={style} /> : null;
 }

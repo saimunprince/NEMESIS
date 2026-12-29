@@ -109,6 +109,7 @@ const CALLABLE = new Set([
   'voice-beta:token-use',
   'routines:run-now',
   'visual-hub-capture-page',
+  'visual-hub:page',
   'identity:authenticate',
   'tool-stats:summary',
   'workspaces:switch',
