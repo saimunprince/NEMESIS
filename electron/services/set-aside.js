@@ -30,6 +30,25 @@ function setAsideDamaged(file, { log = console, label = 'Store', now = Date.now 
 }
 
 /**
+ * The same, as a copy: for a file the key store could not read. The read may have failed only
+ * because the key store was not ready, so the file itself stays where it is (the caller is about
+ * to write a new one over it) and a copy is kept as `<file>.damaged-<time>`.
+ * @returns {string} where the copy is, '' when there was no file or it could not be copied
+ */
+function copyAsideDamaged(file, { log = console, label = 'Store', now = Date.now } = {}) {
+  let there = false;
+  try { there = fs.statSync(file).isFile(); } catch { there = false; }
+  if (!there) return '';
+  const aside = `${file}.damaged-${now()}`;
+  try { fs.copyFileSync(file, aside); } catch (err) {
+    log?.warn?.(`[${label}] the saved file could not be read and could not be kept aside:`, err?.message || err);
+    return '';
+  }
+  log?.warn?.(`[${label}] the saved file could not be read; a copy is kept as ${aside} before a new one is written.`);
+  return aside;
+}
+
+/**
  * For a store that reads with "anything unreadable is the fallback": called just before a save,
  * it keeps the file aside when it is there but is not JSON, so the save never replaces it.
  * A missing file and a file that parses (also `null`) are left alone.
@@ -43,4 +62,4 @@ function setAsideUnlessJson(file, o = {}) {
   try { JSON.parse(text.replace(/^\uFEFF/, '')); return ''; } catch { return setAsideDamaged(file, o); }
 }
 
-module.exports = { setAsideDamaged, setAsideUnlessJson };
+module.exports = { setAsideDamaged, copyAsideDamaged, setAsideUnlessJson };

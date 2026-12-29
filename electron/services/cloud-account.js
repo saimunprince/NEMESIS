@@ -74,6 +74,13 @@ function createCloudAccount({ configFile, sessionFile, keyStore, log = console }
       return saved && typeof saved === 'object' && !Array.isArray(saved) ? saved : {};
     } catch { return {}; }
   };
+  // A file that is there but did not read (damaged, or the key store was not ready) is copied
+  // aside before a new one is written over it.
+  const keepUnreadable = (file, readable) => {
+    let good = false;
+    try { good = readable(keyStore.readObject(file)); } catch { good = false; }
+    if (!good) require('./set-aside').copyAsideDamaged(file, { log, label: 'Account' });
+  };
   const consentOf = (userId) => {
     const a = Object.prototype.hasOwnProperty.call(consents(), userId) ? consents()[userId] : null;
     return a === 'yes' || a === 'no' ? a : null;
@@ -276,6 +283,7 @@ function createCloudAccount({ configFile, sessionFile, keyStore, log = console }
       const answer = yes === true ? 'yes' : 'no';
       try {
         fs.mkdirSync(path.dirname(consentFile), { recursive: true });
+        keepUnreadable(consentFile, (saved) => Boolean(saved?.answers) && typeof saved.answers === 'object' && !Array.isArray(saved.answers));
         keyStore.writeObject(consentFile, { answers: { ...consents(), [session.userId]: answer } });
       } catch (err) {
         log.warn('[Account] could not save the upload answer:', err?.code || err?.message || err);
@@ -313,6 +321,7 @@ function createCloudAccount({ configFile, sessionFile, keyStore, log = console }
       }
       try {
         fs.mkdirSync(path.dirname(uploadedFile), { recursive: true });
+        keepUnreadable(uploadedFile, (saved) => Array.isArray(saved?.users));
         keyStore.writeObject(uploadedFile, { users: [...new Set([...uploadedTo(), session.userId])] });
       } catch (err) { log.warn('[Account] could not note the upload:', err?.code || err?.message || err); }
       return { ok: true, sent };
