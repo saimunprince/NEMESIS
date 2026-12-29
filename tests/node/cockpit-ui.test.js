@@ -139,6 +139,7 @@ test('two monitors: kept on one by choice, also after a restart, until told to f
   assert.equal((await ask('cockpit:follow', true)).follow, true); await later(1400); assert.equal(w.o.x, 0); r.end();
 });
 
-test('where the system does not say where the mouse is (Wayland) it stays put', async () => {
-  const r = rig({ two: true, platform: { os: 'linux', sessionType: 'wayland' } }); r.state.mouse = { x: -50, y: 5 }; await r.ui.set(true); await later(1200); assert.equal(r.wins[0].o.x, 0); r.end();
+// Linux has a file of its own (cockpit-linux.test.js): X11, XWayland (where the system does not say where the mouse is, and it stays put) and Wayland.
+test('Wayland: a window that could not be placed, kept on top or clicked through is not opened at all', async () => {
+  const r = rig({ two: true, platform: { os: 'linux', sessionType: 'wayland' } }); assert.equal((await r.ui.set(true)).code, 'unsupported'); assert.equal(r.wins.length, 0); r.end();
 });

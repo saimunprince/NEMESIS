@@ -35,8 +35,9 @@ function registerCockpitLink({ link, clipboard, ipcMain = electronIpcMain, timer
 
 /**
  * Settings → Interface → Interface style (services/cockpit-ui).
- *   cockpit-ui:get                 { ok, on, available, showing, error }
- *   cockpit-ui:set { on }          the cockpit, or the present interface; refused behind Face Lock and while signed out
+ *   cockpit-ui:get                 { ok, on, available, showing, error, reason }; reason says why this session cannot show it ('wayland')
+ *   cockpit-ui:set { on }          the cockpit, or the present interface; refused behind Face Lock and while signed out, and with
+ *                                  { ok: false, code: 'unsupported', reason } where the session cannot show it (platform/cockpit-window.js)
  *   cockpit-ui:page-closed         the page shown inside the cockpit was closed with its own button
  */
 function registerCockpitUi({ ui, pageClosed = () => {}, ipcMain = electronIpcMain }) {

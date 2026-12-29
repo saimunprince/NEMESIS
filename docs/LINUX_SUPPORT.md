@@ -32,7 +32,7 @@ What an engineer needs on top of that is where the Linux code lives:
 | Tests | `tests/node/linux-desktop.test.js`, `tests/node/command-policy-posix.test.js`, `jarvis-voice/tests/test_safety_posix.py`, `test_hostos.py`, `test_lean_open_linux.py` | the POSIX ones are skipped on Windows |
 | CI | `.github/workflows/ci.yml`, job `linux` (`ubuntu-latest`) | Node tests, IPC contract, Python runtimes, voice tests; computer tests under `xvfb-run` with `continue-on-error` |
 
-Not available on Linux today, as the README and changelog already say: the push-to-talk global shortcut, the living wallpaper outside GNOME (see below), the on-screen HUD during computer control, the voice brain's own screen tools, and an installer. Face Lock and reminders while the app is closed have Linux code since; see "Linux catch-up" below.
+Not available on Linux as the README and changelog said on 3 December: the push-to-talk global shortcut, the living wallpaper outside GNOME (see below), the on-screen HUD during computer control, the voice brain's own screen tools, and an installer. Each has Linux code since: Face Lock and reminders while the app is closed in "Linux catch-up" below; the HUD, push-to-talk and the brain's screen tools in "Computer control on X11, the HUD, Esc and push-to-talk"; a `.deb`, a `.tar.gz` and the pacman target in sections 7 and 10. The cockpit (the second interface) is in "The cockpit on Linux": offered on X11 only.
 
 ### One screen session on Wayland (21 December 2026, not manually verified)
 
@@ -90,6 +90,35 @@ This replaces, for these four items, the "not available" sentence above: the voi
 - **Push-to-talk on X11**: `jarvis-computer/x11_shortcut.py` grabs the chosen key combination on the X root window with python-xlib and reports press and the real release (auto-repeat pairs are dropped). Without python-xlib it hands over to the portal helper (`portal_shortcut.py`), which KDE also offers on X11. On Wayland the portal helper is the only route.
 - Tests: `jarvis-voice/tests/test_linux_x11_desk.py`, `jarvis-computer/tests/test_linux_hud.py`, `jarvis-computer/tests/test_x11_shortcut.py`, `tests/node/linux-computer-control.test.js`. All with faked tools; none opens an X display.
 
+### The cockpit on Linux (29 December 2026, never run on Linux)
+
+The cockpit (the second interface, `docs/COCKPIT_UI_PLAN.md`) was written and run on Windows. Its Linux side was read and tested with a stood-in platform on Windows (`tests/node/cockpit-linux.test.js`); **nothing below was seen on a Linux desktop.** The cockpit's own program was run by its author on COSMIC through XWayland with Electron 34; this app runs Electron 45, which is a native Wayland client on a Wayland session, so that run does not carry over.
+
+What a session can give the cockpit's window is decided in one place, `electron/platform/cockpit-window.js`:
+
+| Session | The cockpit | How clicks pass through | Follows the mouse between monitors | Reads the screen's brightness behind its cards |
+|---|---|---|---|---|
+| X11 | offered | the X server is told the rectangles that take the mouse (the SHAPE extension's input shape, `src/cockpit/shell/shape.ts`) | yes | yes (`desktopCapturer`, no question asked on X11) |
+| Wayland (GNOME, KDE, COSMIC, Hyprland, Sway) | **not offered**: Settings, Interface shows the switch disabled (the note beside it still reads "The cockpit is not part of this build": the page has no sentence for this reason yet), `cockpit-ui:set` answers `unsupported` with the reason `wayland`, and a choice made earlier opens nothing | not possible: a Wayland client cannot place its window, keep it above the others, or give an input region to an X server, so it would be a monitor-sized window that takes every click | no | no |
+| Wayland, the app started with `--ozone-platform=x11` (XWayland) | offered, as on X11 | as on X11 | no (the X pointer goes stale over Wayland windows); "next screen" in the cockpit still moves it | no (an X11 grab shows XWayland windows only) |
+
+- **Its place on X11** is the monitor's work area, not the whole monitor as on Windows: GNOME's window manager takes a bare window as large as the screen for a full-screen one and hides its top bar.
+- **A cockpit that cannot be made click-through closes itself.** When the X server refuses the connection, has no SHAPE extension, or `DISPLAY` is not a local display (`ssh -X`), the cockpit closes, the choice goes back to the present interface, and Settings says the cockpit stopped. Before 29 Dec it only wrote a warning and stayed, taking every click on its monitor.
+- **The rectangles are told again when the window is shown**, and once more half a second later, because the window manager makes the window's frame as it is shown. Before 29 Dec they were emptied at that moment, so the resting orb could not be pressed until the layout changed.
+- **Pages inside the cockpit** (`electron/services/cockpit-pages.js`: the main window moved into the place the cockpit keeps free) use `setBounds`, `setAlwaysOnTop`, `showInactive` and `moveTop`, which an X11 window manager honours; `setShape` is Windows only. On Wayland none of that is reached, because the cockpit does not open.
+- **The PC side** (`src/cockpit/shell`): readings from `systeminformation`, `/proc` and `/sys`; files with `find` and `du`; sound with `pactl` and `playerctl`; windows with `wmctrl` (X11 windows only); programs from `.desktop` files, started with `gio launch`; power with `loginctl` and `systemctl`; other programs' notices with `busctl`; connections with `ss`; updates with `apt` (Debian's kind only). A missing tool answers "missing" or nothing; none of the Windows helpers (PowerShell, `tasklist`, `netstat`, `taskkill`) is started on Linux (read from the code).
+- **Packages**: `pnpm dist:linux` and `pnpm dist:arch` run `pnpm ui:build`, which builds `dist/cockpit`; `electron-builder.yml` ships `dist/**` and `electron/**` (so `electron/cockpit-preload.js`), and `systeminformation` is a runtime dependency. Not built on Linux since the cockpit came in.
+
+Not done, and why:
+
+| Gap | Where | Size |
+|---|---|---|
+| The cockpit on a Wayland session without a start-up switch. Either the app puts itself on XWayland when the cockpit is the chosen interface (a restart on the first choice, and the whole app then loses what it has as a Wayland client), or a layer-shell window (Electron has none) | all Wayland desktops | owner's decision first; medium |
+| COSMIC through XWayland: COSMIC ignores an X window's "always on top" and hands no keys to an X11 program that is not in front. The cockpit's own program asks COSMIC for a "sticky" window and writes its keys into COSMIC's custom shortcuts; that helper (`cosmic.ts`) was not brought into this app | Pop!_OS COSMIC | medium |
+| The cockpit's keys (`Ctrl+Alt+V`, `H`, `K` and the rest) through XWayland on GNOME and KDE: an X11 key grab fires only while an X11 window is in front | Wayland with `--ozone-platform=x11` | medium (the GlobalShortcuts portal) |
+| A transparent window on X11 needs a compositing window manager; the cockpit's own program also starts with `--enable-transparent-visuals` and `--disable-gpu-vsync`, this app does not | X11 | small once seen on a real desktop |
+| With two monitors on X11 the screen picture may be one picture of both, and the brightness behind the cards is then read from the wrong place (the glass is denser or thinner than it should be, nothing else) | X11, two monitors | small once seen |
+
 ### What that one run does and does not prove
 
 - It covered one distribution, one desktop, one session type, from source.
@@ -130,7 +159,7 @@ Smaller Linux items: two config folders that differ only in case (`~/.config/jar
 | Activating another window | EWMH message (proposed) | no general API on GNOME or KDE; compositor IPC on Sway and Hyprland | PY-10 |
 | Global shortcuts | `globalShortcut` registers normally | through the GlobalShortcuts portal: needs a portal identity, a consent on GNOME, and a backend that has the interface | EL-04, UI-07 |
 | Window placement, always-on-top, bring-to-front | work | `setPosition`, `setAlwaysOnTop`, `moveTop` are not supported; `getPosition` returns `[0, 0]`; saved positions are ignored | EL-03, EL-25 |
-| Overlay click-through with hover | not supported on Linux at all (`forward` is Windows and macOS only) | same, and the overlay cannot be pinned | EL-03 |
+| Overlay click-through with hover | Electron's `forward` is Windows and macOS only. The floating bar has no other way yet. The cockpit tells the X server which rectangles take the mouse instead ("The cockpit on Linux"); not run | not possible for a Wayland client, and the overlay cannot be pinned; the cockpit is not offered | EL-03 |
 | Clipboard | works | readable only while the app has focus | EL-24 |
 | Private-window blackout | possible from window geometry (proposed) | no global window geometry; proposed: refuse the task while a private window is focused | PY-13 |
 | Coordinates with scaling or several monitors | one X screen, origin 0,0; mixed DPI unproven | fractional scaling and mixed scale unproven | PY-15 |
@@ -208,7 +237,9 @@ Package names are given where the audits give them. JARVIS does not install or c
 | Autostart on bare window managers | `dex` | or systemd's xdg-autostart generator |
 | File-manager and trash actions | `xdg-utils` | |
 
-### To build packages (proposed; no Linux build exists)
+### To build packages
+
+A `.deb` and a `.tar.gz` were built on Pop!_OS on 16 December 2026 (section 10); the pacman target and `packaging/arch/PKGBUILD` exist and were never built on Arch. The list below is still the audit's proposal for an Arch build machine.
 
 `base-devel`, `git`, `libarchive` (for the pacman target), `xorg-server-xvfb` (for a display-less smoke run). The packaging audit's draft for a `PKGBUILD`: `depends=(gtk3 nss alsa-lib libxtst libx11 libsecret at-spi2-core xdg-desktop-portal python-gobject)`, `optdepends=(playerctl tesseract gnome-keyring kwallet xdg-desktop-portal-hyprland xdg-desktop-portal-wlr ydotool)`, `options=(!strip)`.
 
@@ -230,9 +261,9 @@ JARVIS stores API keys, the cloud session, mail tokens and connector secrets thr
 - **What to set up on Arch until the app handles this itself:** install `gnome-keyring` and `libsecret` (or `kwallet` and `kwallet-pam`), and make sure the keyring is started and unlocked at login. Whether that alone is enough on Hyprland or Sway is part of the same unverified question.
 - **Proposed app behaviour (both audits agree):** read the selected backend at start; treat `basic_text` and `unknown` as "no encryption"; show one clear message naming the package to install; keep fail-closed as the default; never switch to plain storage silently.
 
-## 7. Packaging for Arch (proposed)
+## 7. Packaging for Arch (not built on Arch)
 
-Nothing here exists. Details and the other targets (deb, rpm) are in the audit, findings PKG-01 to PKG-14.
+Written on 10 December, when nothing existed. Since then: `pnpm dist:linux` builds a `.tar.gz` and a `.deb` (built once, section 10), and `pnpm dist:arch` (electron-builder's pacman target) and `packaging/arch/PKGBUILD` exist but were never built on Arch. No AppImage and no rpm. The table below is the audit's plan, kept for the reasons it gives; details are in the audit, findings PKG-01 to PKG-14.
 
 | Route | How | Python runtimes | Notes |
 |---|---|---|---|

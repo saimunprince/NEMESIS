@@ -781,10 +781,12 @@ export interface CockpitUiStatus {
   ok: true;
   /** The cockpit is the chosen interface. */
   on: boolean;
-  /** This build has the cockpit in it. */
+  /** This build has the cockpit in it, and this session can show it (see `reason`). */
   available: boolean;
   showing: boolean;
   error: string;
+  /** Why this session cannot show it: 'wayland' (Linux on Wayland), 'no-session'; '' when it can. */
+  reason?: string;
 }
 
 export interface RecentNotification {

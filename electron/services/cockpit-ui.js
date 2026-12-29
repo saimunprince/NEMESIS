@@ -9,11 +9,14 @@
  *   - its page may read the PC (processor, memory, drives, network). Files, media, clipboard, windows, programs and power are each off
  *     until the owner allows them, and every act needs the owner's own press: a script in the page has none, and one that Jarvis's own
  *     screen hands made doesn't count (approval-gesture.js)
+ *   - where the session cannot give it such a window (Linux on Wayland: platform/cockpit-window.js) it is not offered, and the
+ *     present interface stays; on X11 it closes itself when the X server will not take the rectangles that let clicks through
  *   - when its page keeps failing it closes itself and the present interface comes back
  */
 const fs = require('fs');
 const path = require('path');
 const { current } = require('../platform');
+const { cockpitWindowing } = require('../platform/cockpit-window');
 const { appWebPreferences } = require('./app-window-prefs');
 const { createApprovalGesture } = require('./approval-gesture');
 
@@ -38,11 +41,12 @@ const isRect = (r) => Array.isArray(r) && r.length === 4 && r.every((v) => Numbe
 /**
  * @param {object} o
  *   userDataDir, electron ({ BrowserWindow, globalShortcut, screen, shell, desktopCapturer, systemPreferences }), link (cockpit-link),
- *   mayShow() (not locked, signed in), showMain(), awayMain(), log; root, load, platform, now for tests
+ *   mayShow() (not locked, signed in), showMain(), awayMain(), log; root, load, platform, env, now for tests
  */
-function createCockpitUi({ userDataDir, electron, link, mayShow = () => false, pages = null, showMain = () => {}, awayMain = () => {}, syntheticAge = () => null, refused = () => null, record = () => {}, folder = () => '', log = console, root = ROOT, load = (n) => require(path.join(root, 'shell', `${n}.cjs`)), platform = current(), now = () => Date.now() }) {
+function createCockpitUi({ userDataDir, electron, link, mayShow = () => false, pages = null, showMain = () => {}, awayMain = () => {}, syntheticAge = () => null, refused = () => null, record = () => {}, folder = () => '', log = console, root = ROOT, load = (n) => require(path.join(root, 'shell', `${n}.cjs`)), platform = current(), env = process.env, now = () => Date.now() }) {
   const file = path.join(userDataDir, FILE_NAME);
-  const linux = platform.os === 'linux';
+  /** What this session can give the window (platform/cockpit-window.js): not every one can. */
+  const caps = cockpitWindowing({ desc: platform, env, ozone: (() => { try { return String(electron.app?.commandLine?.getSwitchValue?.('ozone-platform') || ''); } catch { return ''; } })() });
   let on = false; let win = null; let timer = null; let displayId = 0; let failures = []; let lastError = ''; let seeing = false; let seenAt = 0; let reader = null; let typeKey = ''; let taken = [];
   let following = true; let busy = false; let moving = null; let awaySince = 0; let watcher = null;
   try { const s = JSON.parse(fs.readFileSync(file, 'utf8')); on = s.on === true; displayId = Number(s.displayId) || 0; following = s.follow !== false; } catch { /* first run */ }
@@ -50,23 +54,25 @@ function createCockpitUi({ userDataDir, electron, link, mayShow = () => false, p
   const may = () => { try { return mayShow() === true; } catch { return false; } };
   const built = () => fs.existsSync(path.join(root, 'page', 'index.html'));
   const alive = () => Boolean(win) && !win.isDestroyed();
-  const status = () => ({ ok: true, on, available: built(), showing: alive() && win.isVisible(), error: lastError });
+  const status = () => ({ ok: true, on: on && caps.ok, available: built() && caps.ok, showing: alive() && win.isVisible(), error: lastError, reason: caps.ok ? '' : caps.reason });
   function write() {
     try { fs.mkdirSync(userDataDir, { recursive: true }); const tmp = `${file}.${process.pid}.tmp`; fs.writeFileSync(tmp, JSON.stringify({ on, displayId, follow: following })); fs.renameSync(tmp, file); return true; } catch (err) { log.warn('[Cockpit] the choice could not be saved:', err?.message || err); return false; }
   }
   const home = () => electron.screen.getAllDisplays().find((d) => d.id === displayId) ?? electron.screen.getPrimaryDisplay();
-  /** The whole of its monitor, whatever its size or scale, with nothing left at the edges; the page keeps clear of the taskbar by itself while only the orb shows. */
+  /** The whole of its monitor, whatever its size or scale, with nothing left at the edges; the page keeps clear of the taskbar by itself while only the orb shows.
+   *  On Linux the monitor without the desktop's own bars: a bare window as large as the screen counts as full screen there. */
+  const room = () => { const d = home(); return caps.area === 'workArea' ? d.workArea : d.bounds; };
   function follow() {
     if (!alive()) return;
-    const a = home().bounds; const b = win.getBounds();
+    const a = room(); const b = win.getBounds();
     if (a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height) return;
     win.setResizable(true); win.setBounds(a); win.setResizable(false); win.setAlwaysOnTop(true, 'screen-saver');
   }
   // ---- more than one monitor: it is on the one the owner is using, unless they chose to keep it on one ----
   const screensNow = (what) => ({ what, screens: electron.screen.getAllDisplays().length, follow: following });
-  /** The monitor the mouse is on. Null where the system doesn't say (Wayland) or there is only one. */
+  /** The monitor the mouse is on. Null where the system doesn't say (Wayland, also for an X11 window under it) or there is only one. */
   function near() {
-    if (linux && platform.sessionType !== 'x11') return null;
+    if (!caps.pointer) return null;
     try { return electron.screen.getAllDisplays().length > 1 ? electron.screen.getDisplayNearestPoint(electron.screen.getCursorScreenPoint()) : null; } catch { return null; }
   }
   /** Its page fades out, the window goes over, and the page fades in there. */
@@ -142,7 +148,15 @@ function createCockpitUi({ userDataDir, electron, link, mayShow = () => false, p
   // ---- what the page may ask; only this window has these channels ----
   function wire(w, address) {
     const ipc = w.webContents.ipc; const read = () => { reader ??= load('readings'); return reader.read(); };
-    const touch = (l) => { if (linux) load('shape').touchable(w.getNativeWindowHandle().readUInt32LE(0), l).catch((err) => log.warn('[Cockpit] mouse:', err?.message || err)); };
+    // X11: the rectangles that take the mouse (the cockpit's shape.ts). The last ones are kept: the window's frame is made as it is shown,
+    // so they are told again then. A window that cannot be told them would take every click on its monitor, so it closes instead.
+    let boxes = []; let again = null;
+    const touch = (l = boxes) => {
+      boxes = l;
+      if (caps.through !== 'x11-shape' || win !== w || w.isDestroyed()) return;
+      let told; try { told = Promise.resolve(load('shape').touchable(w.getNativeWindowHandle().readUInt32LE(0), l)); } catch (err) { told = Promise.reject(err); }
+      told.catch((err) => { log.warn('[Cockpit] mouse:', err?.message || err); if (win === w) { lastError = 'mouse'; void leave(); } });
+    };
     w.webContents.on('input-event', (_e, input) => press.noteInput(input));
     w.webContents.on('before-input-event', (_e, input) => press.noteKey(input));
     ipc.handle('cockpit:pc', (e, right, what, arg) => (own(e, w) ? act(String(right), String(what), arg) : null));
@@ -159,7 +173,7 @@ function createCockpitUi({ userDataDir, electron, link, mayShow = () => false, p
     ipc.on('cockpit:busy', (_e, yes) => { busy = yes === true; });
     // How bright the screen is behind each window, from a thumbnail kept in memory only (Windows and X11, which ask nothing for it).
     ipc.handle('cockpit:backdrop', async (_e, rects) => {
-      if (platform.os !== 'windows' && !(linux && platform.sessionType === 'x11')) return null;
+      if (!caps.backdrop) return null;
       if (seeing || !Array.isArray(rects) || !rects.length || rects.length > 16 || now() - seenAt < LOOK_MS) return null;
       seeing = true; seenAt = now();
       try {
@@ -172,28 +186,31 @@ function createCockpitUi({ userDataDir, electron, link, mayShow = () => false, p
       } catch { return null; } finally { seeing = false; }
     });
     ipc.on('cockpit:touch', (_e, l) => { if (Array.isArray(l)) touch(l.slice(0, 200).filter(isRect)); });
-    ipc.on('cockpit:through', (_e, through) => { if (linux || w.isDestroyed()) return; if (through) w.setIgnoreMouseEvents(true, { forward: true }); else w.setIgnoreMouseEvents(false); });
+    ipc.on('cockpit:through', (_e, through) => { if (caps.through !== 'forward' || w.isDestroyed()) return; if (through) w.setIgnoreMouseEvents(true, { forward: true }); else w.setIgnoreMouseEvents(false); });
     ipc.on('cockpit:focus', (_e, focus) => { if (w.isDestroyed()) return; if (focus) { w.setFocusable(true); w.setSkipTaskbar(true); w.focus(); } else w.blur(); });
     ipc.on('cockpit:open-link', (_e, url) => openLink(url));
     ipc.on('cockpit:close', () => void leave());
-    if (linux) w.on('show', () => touch([]));
+    if (caps.through === 'x11-shape') {
+      w.on('show', () => { touch(); clearTimeout(again); again = setTimeout(() => touch(), 500); again.unref?.(); });
+      w.on('closed', () => clearTimeout(again));
+    }
   }
 
   async function open() {
-    if (alive() || !on || !may() || !built()) return;
+    if (alive() || !on || !caps.ok || !may() || !built()) return;
     const address = await link.hold();
     if (!address) { lastError = 'link'; return; }
     if (alive() || !on || !may()) return;
     if (following) displayId = near()?.id ?? displayId;
     busy = false;
-    const a = home().bounds;
+    const a = room();
     const w = new electron.BrowserWindow({
       x: a.x, y: a.y, width: a.width, height: a.height, transparent: true, backgroundColor: '#00000000', frame: false, alwaysOnTop: true, skipTaskbar: true, resizable: false, movable: false,
       minimizable: false, maximizable: false, fullscreenable: false, hasShadow: false, show: false, title: 'Cockpit',
       webPreferences: appWebPreferences({ preload: path.join(__dirname, '../cockpit-preload.js'), partition: 'persist:cockpit', contextIsolation: true, nodeIntegration: false, sandbox: true, webviewTag: false, autoplayPolicy: 'no-user-gesture-required', backgroundThrottling: false }),
     });
     win = w; lastError = '';
-    w.setAlwaysOnTop(true, 'screen-saver'); w.setVisibleOnAllWorkspaces(true); if (!linux) w.setIgnoreMouseEvents(true, { forward: true });
+    w.setAlwaysOnTop(true, 'screen-saver'); w.setVisibleOnAllWorkspaces(true); if (caps.through === 'forward') w.setIgnoreMouseEvents(true, { forward: true });
     keys(); wire(w, address);
     w.webContents.session.setPermissionRequestHandler((_wc, _what, answer) => answer(false));
     w.webContents.on('will-navigate', (e) => { if (e.url !== w.webContents.getURL()) e.preventDefault(); });
@@ -213,7 +230,7 @@ function createCockpitUi({ userDataDir, electron, link, mayShow = () => false, p
 
   /** Locked or signed out: gone from the screen at once, and back when it is open again. */
   function look() {
-    if (!on) return;
+    if (!on || !caps.ok) return;
     if (!may()) { if (alive()) shut(); } else if (!alive()) void open().catch((err) => log.warn('[Cockpit] could not open:', err?.message || err));
   }
   /** Back to the present interface, from the cockpit's own button. */
@@ -221,6 +238,7 @@ function createCockpitUi({ userDataDir, electron, link, mayShow = () => false, p
   async function set(next) {
     if (typeof next !== 'boolean') return { ok: false, code: 'bad_request' };
     if (!may()) return { ok: false, code: 'locked' };
+    if (next && !caps.ok) return { ok: false, code: 'unsupported', reason: caps.reason };
     if (next && !built()) return { ok: false, code: 'not_built' };
     if (!next) return leave();
     on = true; failures = [];
@@ -237,7 +255,7 @@ function createCockpitUi({ userDataDir, electron, link, mayShow = () => false, p
 
   const area = () => (alive() ? home().workArea : null);
 
-  return { begin: () => { if (on) start(); }, stop, status, set, leave, look, origin, area };
+  return { begin: () => { if (on && caps.ok) start(); }, stop, status, set, leave, look, origin, area };
 }
 
 module.exports = { createCockpitUi, FILE_NAME, TOPICS };
