@@ -17,6 +17,7 @@ percent-encoding, count as ENCODED / SECRET too.
 
 Ordinary use (a search, a page, a plain message) does not ask. The guard only adds a question:
 it never lets through a call another gate refused, and it never echoes the data in the question.
+A fault inside the check is a finding too (UNCHECKED): the call asks rather than passes unlooked-at.
 
 Switch: settings.toml [agent] outbound_guard (off by default while it is new; config.AgentLimits).
 """
@@ -28,11 +29,13 @@ import re
 from typing import Any
 from urllib.parse import unquote
 
-from jarvis_voice import audit, local_only
+from jarvis_voice import audit, chunks, local_only
 
 SECRET = "a key, token, password or card number"
 ENCODED = "a long block of encoded data"
 FILE = "a file from this PC"
+# N9: the check itself broke on this call. Not "nothing found": the call was not looked at, so it asks.
+UNCHECKED = "data that could not be checked"
 
 # Limits on how much of the arguments is looked at (a huge payload is itself checked by its size).
 _MAX_DEPTH = 6
@@ -188,6 +191,32 @@ def _walk(value: Any, key: str, depth: int, budget: list[int], found: list[str])
             found.append(ENCODED)
 
 
+def _strings(value: Any, depth: int, budget: list[int], out: list[str]) -> None:
+    if depth > _MAX_DEPTH or budget[0] <= 0:
+        return
+    if isinstance(value, dict):
+        for item in list(value.values())[:200]:
+            _strings(item, depth + 1, budget, out)
+    elif isinstance(value, (list, tuple)):
+        for item in list(value)[:200]:
+            _strings(item, depth + 1, budget, out)
+    elif isinstance(value, str) and "://" in value:
+        text = value[: budget[0]]
+        budget[0] -= len(text)
+        out.append(text)
+
+
+def _pieces(args: Any) -> bool:
+    """SEC-18: an encoded block cut into pieces, each under the limits, over the call's addresses
+    (several host labels, query parameters, path parts or URLs). Added up in chunks.py."""
+    texts: list[str] = []
+    _strings(args, 0, [_MAX_CHARS], texts)
+    addresses = [address for text in texts for address in chunks.split_addresses(text)]
+    if not addresses:
+        return False
+    return chunks.hosts_carry_chunks(host for host, _rest in addresses) or chunks.addresses_carry_chunks(addresses)
+
+
 def check(name: str, args: Any) -> str:
     """What unexpected data this call would carry off the PC (SECRET / ENCODED / FILE), else ""."""
     try:
@@ -195,9 +224,18 @@ def check(name: str, args: Any) -> str:
             return ""
         found: list[str] = []
         _walk(args, "", 0, [_MAX_CHARS], found)
+        if not found and _pieces(args):
+            found.append(ENCODED)
         return found[0] if found else ""
-    except Exception:  # noqa: BLE001 - a broken check never blocks or allows on its own
-        return ""
+    except Exception as error:  # noqa: BLE001 - a broken check is a finding of its own (fail closed)
+        # Only the kind of fault and the tool's name are logged: never the arguments.
+        try:
+            from loguru import logger
+
+            logger.warning("outbound guard: the check failed ({}) for {}; asking", type(error).__name__, str(name)[:80])
+        except Exception:  # noqa: BLE001
+            pass
+        return UNCHECKED
 
 
 def summary(name: str, what: str) -> str:
