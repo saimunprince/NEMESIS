@@ -1729,6 +1729,8 @@ function buildServices() {
       if (event?.type === 'changed') syncSpeakerPrints();
     },
     log: console,
+    // A People database that fails SQLite's quick check on open is said in Status, Problems (identity/service.js _reportDamage).
+    reportProblem: (entry) => problems.record(entry),
   });
   ipcIndex.setIdentityService(services.identity);
   // Before the first Owner is made, the Face Lock PIN is asked when Face Lock is set up (CORE-14).
