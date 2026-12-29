@@ -222,3 +222,53 @@ test('an empty request is refused before any call, and no error text carries the
   assert.equal(net.calls.length, 0);
   await assert.rejects(() => llm(REQ), (err) => !String(err.message).includes('g-test-key'));
 });
+
+// ── SEC-15, the memory side (29 Dec 2026) ───────────────────────────────────
+test('a PIN or one-time code typed in answer to a prompt for it never reaches the memory store, nor its export', (t) => {
+  const store = freshStore(t);
+  const feed = createChatFeed({ appendTurns: (i) => store.appendTurns(i), now: () => NOW });
+  const typed = chat('c-pin', [
+    msg('m1', 'user', 'Open my bank page, account 20451.'),
+    msg('m2', 'assistant', 'The page asks for a one-time code. What is the OTP?'),
+    msg('m3', 'user', 'it is 482 913'),
+    msg('m4', 'assistant', 'Thank you. And what is your PIN?'),
+    msg('m5', 'user', '7391'),
+    msg('m6', 'assistant', 'Done, Sir.'),
+    msg('m7', 'user', 'Remind me at 1830 to call 01711000000.'),
+  ]);
+  const before = JSON.stringify(typed);
+  assert.deepEqual(feed.feed([typed]), { fed: 1, turns: 7 });
+  assert.equal(JSON.stringify(typed), before, 'the chat handed in is not changed');
+  const kept = turnsIn(store);
+  const all = JSON.stringify(kept);
+  for (const secret of ['482 913', '482913', '7391']) assert.equal(all.includes(secret), false, 'no code in a turn');
+  assert.deepEqual(kept.filter((r) => r.speaker === 'user').map((r) => r.text), [
+    'Open my bank page, account 20451.',
+    'it is ••••',
+    '••••',
+    'Remind me at 1830 to call 01711000000.',
+  ]);
+  // Whatever the store holds anywhere (turns, search index, sessions) is without the codes.
+  for (const { name } of store.q("select name from sqlite_master where type = 'table'").all()) {
+    let rows = [];
+    try { rows = store.q(`select * from "${name}"`).all(); } catch { rows = []; }
+    const text = JSON.stringify(rows);
+    for (const secret of ['482 913', '482913', '7391']) assert.equal(text.includes(secret), false, `${name} holds no code`);
+  }
+});
+
+test('the prompt just before the newest turns still counts, and each person\'s own memory gets the masked turns too', (t) => {
+  const store = freshStore(t);
+  const feed = createChatFeed({ appendTurns: (i) => store.appendTurns(i), now: () => NOW });
+  const filler = Array.from({ length: MAX_TURNS - 1 }, (_, i) => msg(`f${i}`, i % 2 ? 'assistant' : 'user', `line ${i} of the talk`));
+  feed.feed([chat('c-long', [msg('p1', 'assistant', 'Please enter your PIN.'), msg('p2', 'user', '5521'), ...filler])]);
+  assert.equal(JSON.stringify(turnsIn(store)).includes('5521'), false);
+  assert.equal(turnsIn(store)[0].text, '••••');
+
+  const filed = [];
+  const routedFeed = createChatFeed({ appendTurns: () => { throw new Error('the one store is not used'); }, now: () => NOW });
+  routedFeed.setRouter({ active: () => true, fileTurns: (job) => { filed.push(job); return { stores: 1, turns: job.turns.length, waitMs: 0 }; } });
+  routedFeed.feed([chat('c-person', [msg('a1', 'assistant', 'What is the verification code?'), msg('a2', 'user', '90 41 77')])]);
+  assert.equal(JSON.stringify(filed).includes('90 41 77'), false);
+  assert.deepEqual(filed[0].turns.map((x) => x.text), ['What is the verification code?', '••••']);
+});

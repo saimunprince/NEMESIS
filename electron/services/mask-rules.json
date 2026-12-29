@@ -100,6 +100,11 @@
       "pattern": "(\\b[\\w-]*(?:api[_-]?key|apikey|key|token|secret|password|passwd|pwd|signature|sig|auth|code_verifier|refresh_token|access_token|id_token|client_secret|cookie|session[_-]?id)[\"']?\\s*[=:]\\s*[\"']?)([^\\s\"'&,;}<>]{4,})",
       "flags": "gi",
       "to": "$1<redacted>"
+    },
+    {
+      "pattern": "((?<![A-Za-z])(?:pin|passcode|pass[ _-]code|otp|one[- ]time (?:code|password|pin)|verification code|security code)(?:[ _-]?code)?(?![A-Za-z])[\"']?(?:\\s+(?:is|was))?\\s*[=:]?\\s*[\"']?)\\d(?:[ .-]?\\d){2,11}(?!\\d)",
+      "flags": "gi",
+      "to": "$1<pin>"
     }
   ],
   "personal": [

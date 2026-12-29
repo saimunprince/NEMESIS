@@ -58,6 +58,18 @@ function withoutSecrets(text) {
   }
 }
 
+/**
+ * SEC-15 (29 Dec 2026): what the user types in answer to a prompt for a PIN or a one-time code is a number
+ * and little else ("7391", "it is 482 913"). The chat file masks it by the prompt before it (chat-pin-mask.js);
+ * here there is no prompt to look at, so an ask that is only a number, with at most a short lead-in, has its
+ * digits masked the same way. A real request with a number in it ("open channel 2048") stays as it is.
+ */
+const NUMBER_ANSWER = /^(?:(?:it(?:'s| is)|its|here(?: it is)?|ok(?:ay)?|yes|sure|(?:the |my )?(?:pin|code|otp|passcode)(?: is)?|এটা|এটি|হলো|হল|কোড|পিন)[\s,:.-]*){0,3}[0-9\u09E6-\u09EF\u0966-\u096F][0-9\u09E6-\u09EF\u0966-\u096F\s.-]*[.!]?$/i;
+function cleanAsk(text) {
+  const out = clean(text, MAX_ASK, { secrets: true });
+  try { return NUMBER_ANSWER.test(out) ? require('./chat-pin-mask').maskDigitRuns(out) : out; } catch { return ''; }
+}
+
 function clean(text, max, { secrets = false } = {}) {
   // Keys, tokens, the user folder name and e-mail addresses (log-redact.js, rules shared with the page).
   let out = mask(String(text ?? ''));
@@ -173,7 +185,7 @@ function createProblems({ dir, now = () => Date.now(), appInfo = () => ({}) } = 
         // ('asks', and the details of 'unmet' entries, which carry the reply) are cleaned again.
         .map((p) => ({
           ...p,
-          asks: Array.isArray(p.asks) ? p.asks.map((a) => clean(a, MAX_ASK, { secrets: true })).filter(Boolean) : [],
+          asks: Array.isArray(p.asks) ? p.asks.map((a) => cleanAsk(a)).filter(Boolean) : [],
           ...(p.kind === 'unmet' && typeof p.detail === 'string' ? { detail: clean(p.detail, MAX_DETAIL, { secrets: true }) } : {}),
         }));
       nextId = list.reduce((n, p) => Math.max(n, Number(p.id) || 0), 0) + 1;
@@ -216,7 +228,7 @@ function createProblems({ dir, now = () => Date.now(), appInfo = () => ({}) } = 
         title = title.slice(page[0].length).trim() || title;
       }
       const detail = clean(input?.detail, MAX_DETAIL, { secrets: true });
-      const ask = clean(input?.ask, MAX_ASK, { secrets: true });
+      const ask = cleanAsk(input?.ask);
       const where = clean(input?.where, 120) || echoWhere || clean(whereFrom(input?.title, input?.detail), 120);
       const at = now();
       const key = keyOf(kind, source, title);

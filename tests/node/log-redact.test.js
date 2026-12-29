@@ -61,3 +61,47 @@ test('never throws on odd input', () => {
   assert.equal(redact(42), '42');
   assert.equal(typeof redact({ toString() { throw new Error('x'); } }), 'string');
 });
+
+// ── SEC-15, the log side (29 Dec 2026): a PIN or one-time code that is named in a line ──────────
+test('a named PIN, passcode or one-time code is removed from a log line, the words around it stay', () => {
+  const cases = [
+    ['[FaceLock] verify failed pin=482913 purpose=unlock', '482913', '[FaceLock] verify failed pin=<pin> purpose=unlock'],
+    ['[IPC] identity:pin-set failed: {"pin":"482913","ticket":"x"}', '482913', null],
+    ['[Voice] heard: my PIN is 4821', '4821', '[Voice] heard: my PIN is <pin>'],
+    ['[Browser] otp 55 12 00 typed into the page', '55 12 00', '[Browser] otp <pin> typed into the page'],
+    ['passcode: 9911', '9911', 'passcode: <pin>'],
+    ['Verification code: 889900.', '889900', 'Verification code: <pin>.'],
+    ['one-time password 73 91 04', '73 91 04', 'one-time password <pin>'],
+    ['security code 123', '123', 'security code <pin>'],
+    ['otp_code=551200&next=/home', '551200', 'otp_code=<pin>&next=/home'],
+  ];
+  for (const [line, secret, want] of cases) {
+    const out = redact(line);
+    assert.ok(!leaks(out, secret), `${secret} leaked: ${out}`);
+    if (want) assert.equal(out, want);
+  }
+});
+
+test('numbers that are not a PIN stay readable: ports, sizes, board pins, counts', () => {
+  for (const line of [
+    '[Cockpit] link on 127.0.0.1:47931', 'pinLength: 6', 'PIN length 6, 5 tries left', 'GPIO pin 13 high', '[Boards] pin 2 = 1023',
+    'pinned 2024 items', 'spin 3000 rpm', 'Timeout after 30 s on port 4512', 'status code 404', 'exit code 3221225477', 'zip code 90210',
+  ]) assert.equal(redact(line), line);
+});
+
+test('the security log and Problems use the same rule (one file: mask-rules.json)', () => {
+  const fs = require('fs'); const os = require('os'); const path = require('path');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jv-pin-log-'));
+  try {
+    const { createSecurityLog } = require('../../electron/services/security-log');
+    const log = createSecurityLog({ dir, asDefault: false });
+    log.record('risky_action', { what: 'browser_fill', note: 'typed otp 482913 into the bank page', pin: 'PIN: 7391' });
+    const text = fs.readFileSync(path.join(dir, 'security.log'), 'utf8');
+    assert.equal(/482913|7391/.test(text), false);
+    assert.match(text, /typed otp <pin> into the bank page/);
+    const { createProblems } = require('../../electron/services/problems');
+    const p = createProblems({ dir, now: () => Date.UTC(2026, 11, 29, 9) });
+    p.record({ kind: 'error', source: 'main', title: 'Unlock failed for pin=482913', detail: 'args: {"pin":"482913"}' });
+    assert.equal(JSON.stringify(p.items()).includes('482913'), false);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
