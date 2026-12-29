@@ -1,9 +1,14 @@
 name: CI
 
+# Work branches get a signal too: a push to cockpit-link or to a production-readiness-* branch runs
+# every job, and "Run workflow" (workflow_dispatch) runs them on any branch by hand. A branch that
+# also has an open pull request runs twice (push and pull_request); the concurrency group below
+# cancels only an older run of the same ref.
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, cockpit-link, 'production-readiness-*']
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -15,6 +20,10 @@ concurrency:
 # Kinds of test (docs/TESTING_STRATEGY.md, "Mocked, integration and real-device tests"): every job
 # below runs the mocked and integration suites only. Real-device checks (microphone, camera, a real
 # phone, a real desktop session, the screen-control benchmark, live model turns) never run here.
+#
+# Actions are pinned to a full commit SHA (the release is in the comment behind it), read from each
+# action's tags on 29 Dec 2026; all of them run on Node 24. To move one: take the commit SHA of the
+# new release tag, never a branch or a major tag.
 
 jobs:
   node:
@@ -22,15 +31,15 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # Full history: tests/node/provenance-overlap.test.js reads the reference commit 6e16a03 from
           # git and skips itself in a shallow clone, so without this the provenance check never ran here.
           fetch-depth: 0
       # The version comes from package.json `packageManager` (pnpm@10.x): naming it here too makes
       # the action stop with "Multiple versions of pnpm specified".
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: pnpm
@@ -40,7 +49,7 @@ jobs:
         shell: bash
         run: |
           set -e
-          for f in electron/main.js electron/preload.js $(git ls-files 'electron/services/*.js' 'electron/main/ipc/*.js' 'tools/*.js'); do node --check "$f"; done
+          for f in electron/main.js electron/preload.js electron/cockpit-preload.js $(git ls-files 'electron/services/*.js' 'electron/main/ipc/*.js' 'tools/*.js'); do node --check "$f"; done
       - name: Unit tests
         run: node --test "tests/node/*.test.js"
       - name: IPC contract
@@ -48,9 +57,14 @@ jobs:
       - name: New UI typecheck
         # Straight to the package: on Windows npx followed pnpm's shim to a path that does not exist.
         run: node node_modules/typescript/bin/tsc -p src/renderer/tsconfig.json
+      - name: Cockpit typecheck
+        # The cockpit page (src/cockpit): Vite builds it without checking types. Its tests are
+        # tests/node/cockpit-*.test.js, part of "Unit tests" above.
+        run: pnpm run cockpit:check
       - name: New UI tests
         run: pnpm ui:test
-      - name: New UI build
+      - name: New UI and cockpit build
+        # ui:build ends with cockpit:build (dist/cockpit/page and dist/cockpit/shell).
         run: pnpm ui:build
       - name: Python locks and SBOM match their sources
         # Each Python lock records the sha256 of the requirement files it was made from, and
@@ -61,17 +75,19 @@ jobs:
       - name: Dependency audit (shipped packages, high and above)
         # Full `pnpm audit`, sorted by the node SBOM: `--prod` alone would skip Electron and the
         # packages Vite bundles into the interface, which ship although they are devDependencies.
+        # Blocking since 29 Dec 2026: the baseline was triaged that day (`pnpm audit --prod` and the full
+        # `pnpm audit`: no finding at any level). A new High or Critical advisory on a shipped package
+        # fails this job, and so does an audit that gives no answer (exit 2): look at the step's output.
         run: node tools/audit-shipped.js --level high
-        continue-on-error: true   # reported, not blocking, until the baseline is triaged
 
   python:
     name: Python tests (voice engine, computer sidecar)
     runs-on: windows-latest
     timeout-minutes: 40
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v5
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
       - name: Build the Python runtimes
@@ -86,15 +102,15 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # The version comes from package.json `packageManager` (pnpm@10.x): naming it here too makes
       # the action stop with "Multiple versions of pnpm specified".
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: pnpm
-      - uses: astral-sh/setup-uv@v5
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - name: Install (no lifecycle scripts)
         run: pnpm install --frozen-lockfile --ignore-scripts
       - name: Unit tests
@@ -122,7 +138,7 @@ jobs:
           pacman -Syu --noconfirm --needed git which base-devel nodejs pnpm uv xorg-server-xvfb xorg-xauth gtk3 nss alsa-lib libxss libxtst libsecret at-spi2-core
           useradd -m builder
           git config --system --add safe.directory '*'
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # The tests run as an ordinary user: as root, the file-permission tests would pass or fail
       # for the wrong reason.
       - name: Hand the checkout to the build user
@@ -133,8 +149,8 @@ jobs:
         run: runuser -u builder -- bash -euc 'cd "$0" && node --test "tests/node/*.test.js"' "$GITHUB_WORKSPACE"
       - name: IPC contract
         run: runuser -u builder -- bash -euc 'cd "$0" && node tools/check-ipc.js' "$GITHUB_WORKSPACE"
-      - name: New UI typecheck, tests and build
-        run: runuser -u builder -- bash -euc 'cd "$0" && node node_modules/typescript/bin/tsc -p src/renderer/tsconfig.json && pnpm ui:test && pnpm ui:build' "$GITHUB_WORKSPACE"
+      - name: New UI and cockpit typecheck, tests and build
+        run: runuser -u builder -- bash -euc 'cd "$0" && node node_modules/typescript/bin/tsc -p src/renderer/tsconfig.json && pnpm run cockpit:check && pnpm ui:test && pnpm ui:build' "$GITHUB_WORKSPACE"
       - name: Build the Python runtimes (voice, computer)
         run: runuser -u builder -- bash -euc 'cd "$0" && node tools/setup-runtimes.js voice computer' "$GITHUB_WORKSPACE"
       - name: Voice engine tests
@@ -148,13 +164,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 50
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: pnpm
-      - uses: astral-sh/setup-uv@v5
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - name: Install (with Electron and the native-module check)
         run: pnpm install --frozen-lockfile
       - name: Build the Python runtimes
@@ -168,14 +184,67 @@ jobs:
       - name: No development tools in the package
         run: node tools/check-package.js release/linux-unpacked
 
+  installer:
+    name: Windows installer build check (NSIS, unsigned; nothing is published)
+    # The installer the customer gets, built the way the owner builds it by hand (`pnpm dist`), then
+    # checked for development tools, licence problems and the cockpit's files.
+    # Limits: the build is UNSIGNED (no certificate is in this repository or its secrets, and
+    # CSC_IDENTITY_AUTO_DISCOVERY=false stops electron-builder from looking for one); nothing is
+    # published (`publish: null` in electron-builder.yml and --publish never); the installer is not
+    # run, installed or kept: only its name, size and SHA-256 are uploaded. Installing it on a clean
+    # Windows PC stays a hand test (docs/production/INSTALLATION_FINAL_REPORT.md).
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - name: Install (with Electron and the native-module check)
+        run: pnpm install --frozen-lockfile
+      - name: Build the Python runtimes
+        # All four (python, voice, computer, wake): tools/prepare-dist.js stops without them. No
+        # speech model is needed: electron-builder.yml leaves voice-runtime/models out of the package.
+        run: node tools/setup-runtimes.js
+      - name: Build the installer (interface, cockpit, staged Python, NSIS)
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+        # pnpm hands the extra arguments to the last command of the script, electron-builder.
+        run: pnpm dist --publish never
+      - name: No development tools in the package, cockpit files present
+        run: node tools/check-package.js release/win-unpacked
+      - name: Installer file, size and SHA-256
+        shell: bash
+        run: |
+          set -e
+          ls release/*-Setup-*.exe
+          mkdir -p release/ci-installer
+          for f in release/*-Setup-*.exe; do
+            echo "$(basename "$f")  $(stat -c %s "$f") bytes  sha256 $(sha256sum "$f" | cut -d' ' -f1)"
+          done | tee release/ci-installer/installer.txt
+      - name: Keep the summary (not the installer)
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ci-installer
+          path: release/ci-installer/installer.txt
+          if-no-files-found: error
+      # Signing placeholder (disabled; nothing here runs). When the owner has a code-signing
+      # certificate: add it as the repository secrets WIN_CSC_LINK (base64 .pfx) and
+      # WIN_CSC_KEY_PASSWORD, remove CSC_IDENTITY_AUTO_DISCOVERY above and give the build step
+      #   env: { CSC_LINK: (the WIN_CSC_LINK secret), CSC_KEY_PASSWORD: (the WIN_CSC_KEY_PASSWORD secret) }
+      # Secrets are not handed to pull requests from forks, so sign only on push or a manual run.
+
   smoke:
     name: Electron smoke run (Linux, virtual display)
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: pnpm
@@ -191,7 +260,7 @@ jobs:
         run: xvfb-run -a --server-args="-screen 0 1440x900x24" node tools/ci-smoke.js
       - name: Keep the screenshot
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ci-smoke
           path: release/ci-smoke/
@@ -202,9 +271,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-      - uses: gitleaks/gitleaks-action@v2
+      - uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3.0.0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -97,6 +97,26 @@ in every CI run. The `node` job now checks out with `fetch-depth: 0`, and
 7. CI runs only on PRs and pushes to `main`; work branches such as `production-readiness-final`
    have no runs until a PR is opened.
 
+### Update, 29 December 2026 (branch cockpit-link)
+
+Changed in the workflows and checked on the Windows dev PC only; **no run on GitHub has been seen
+with these changes**, so each line is "written and parsed", not "green".
+
+- Item 2, closed: the audit step blocks. `pnpm audit --prod` and the full `pnpm audit` gave no
+  finding at any level on 29 Dec; `node tools/audit-shipped.js --level high` exits 0.
+- Item 3, closed: every `uses:` is a full commit SHA with its release in a comment, all on Node 24
+  (checkout v7.0.1, setup-node v7.2.0, upload-artifact v7.0.2, setup-uv v10.4.2, gitleaks-action
+  v3.0.0, pnpm/action-setup v6.1.1). SHAs were read from each action's tags, and `action.yml` at
+  that SHA was read for the runtime and the inputs used.
+- Item 5, closed as written: job `installer` on windows-latest runs `pnpm dist --publish never`
+  (unsigned) and `node tools/check-package.js release/win-unpacked`; only the installer's name,
+  size and SHA-256 are uploaded. Whether a clean runner finishes it inside 60 minutes is unknown.
+- Item 7, closed: pushes to `cockpit-link` and `production-readiness-*` and `workflow_dispatch`
+  start CI.
+- New: `pnpm run cockpit:check` in the node, arch and macOS jobs; `tools/check-package.js` fails a
+  package without the interface, the cockpit page, its PC side or its preload.
+- Still open: items 1 (if any of the three failures remains on the runners), 4 and 6.
+
 ## 6. What was run
 
 - `pnpm install --frozen-lockfile --lockfile-only --ignore-scripts`: no change.
