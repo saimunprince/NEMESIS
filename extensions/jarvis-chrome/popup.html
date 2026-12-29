@@ -7,26 +7,27 @@
 </head>
 <body>
 <h1>Jarvis</h1>
-<p id="status" role="status">Checking…</p>
+<p id="status" role="status" data-i18n="status.checking">Checking…</p>
 
 <section id="pairBox" hidden>
-  <p>Paste the pairing code from Jarvis (Settings → Safety → Chrome control → Pair Chrome).</p>
-  <input id="code" type="text" autocomplete="off" spellcheck="false" placeholder="JARVIS-12345-…" aria-label="Pairing code">
-  <button id="pair" type="button">Pair</button>
+  <p data-i18n="pair.help">Paste the pairing code from Jarvis (Settings → Safety → Chrome control → Pair Chrome).</p>
+  <input id="code" type="text" autocomplete="off" spellcheck="false" placeholder="JARVIS-12345-…" aria-label="Pairing code" data-i18n-label="pair.label">
+  <button id="pair" type="button" data-i18n="pair.button">Pair</button>
 </section>
 
 <section id="tabBox" hidden>
   <p id="site"></p>
-  <button id="hand" type="button" class="primary">Let Jarvis use this tab</button>
-  <button id="release" type="button" class="stop" hidden>Stop: take this tab back</button>
-  <p class="small">Jarvis can then read this tab and click or type in it. It asks you in Jarvis before anything is sent, bought, posted, deleted or signed in to, and it never types passwords or card numbers. Only sites you allowed in Jarvis work.</p>
+  <button id="hand" type="button" class="primary" data-i18n="tab.hand">Let Jarvis use this tab</button>
+  <button id="release" type="button" class="stop" data-i18n="tab.release" hidden>Stop: take this tab back</button>
+  <p class="small" data-i18n="tab.note">Jarvis can then read this tab and click or type in it. It asks you in Jarvis before anything is sent, bought, posted, deleted or signed in to, and it never types passwords or card numbers. Only sites you allowed in Jarvis work.</p>
 </section>
 
 <p id="msg" role="alert"></p>
 <footer>
-  <button id="stopAll" type="button" class="stop" hidden>Stop all tabs</button>
-  <button id="unpair" type="button" class="link" hidden>Unpair</button>
+  <button id="stopAll" type="button" class="stop" data-i18n="stop.all" hidden>Stop all tabs</button>
+  <button id="unpair" type="button" class="link" data-i18n="unpair.button" hidden>Unpair</button>
 </footer>
+<script src="popup-strings.js"></script>
 <script src="popup.js"></script>
 </body>
 </html>

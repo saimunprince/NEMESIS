@@ -10,7 +10,7 @@ import { LanguageControl } from '../settings/LanguageControl';
 import { ProfileSection } from '../settings/ProfileSection';
 import { SafetySection } from '../settings/SafetySection';
 import { SpeechControls } from '../settings/SpeechControls';
-import { Group, LoadError, Loading } from '../settings/ui';
+import { AdvancedContext, advancedShown, Group, LoadError, Loading } from '../settings/ui';
 import { useVoiceConfig } from '../settings/useVoiceConfig';
 import { PROFILE_EVENT, accountLine, initialOf, photoUrl, profileFailed, savedName, type AccountLine } from './logic';
 import '../../styles/profile.css';
@@ -200,7 +200,11 @@ function Avatar({ name, photo, big }: { name: string; photo: string; big?: boole
 function Cards({ ipc, conversationLive, onStatus }: Pick<ProfileMenuProps, 'ipc' | 'conversationLive' | 'onStatus'>) {
   // One copy of the voice settings for the safety, voice and brain cards.
   const voice = useVoiceConfig(ipc);
+  // The same rule as Settings ("Show advanced settings", settings/ui.tsx): what Settings keeps behind
+  // that switch is not shown here either. Read as the panel opens, so the switch is followed at once.
+  const [advanced] = useState(advancedShown);
   return (
+    <AdvancedContext.Provider value={advanced}>
     <div className="nx-prof-cards">
       <ProfileSection ipc={ipc} />
       <Group title={t('iface.language')} hint={t('iface.languageHint')}>
@@ -218,8 +222,10 @@ function Cards({ ipc, conversationLive, onStatus }: Pick<ProfileMenuProps, 'ipc'
         {!voice.config && (voice.error ? <LoadError text={voice.error} onRetry={() => void voice.reload()} /> : <Loading what={t('load.voice')} />)}
         <SpeechControls voice={voice} conversationLive={conversationLive} />
       </Group>
-      <BrainSection ipc={ipc} voice={voice} conversationLive={conversationLive} />
+      {/* AI brain is an advanced section in Settings (not in its short list). */}
+      {advanced && <BrainSection ipc={ipc} voice={voice} conversationLive={conversationLive} />}
       <AccountSection ipc={ipc} />
     </div>
+    </AdvancedContext.Provider>
   );
 }

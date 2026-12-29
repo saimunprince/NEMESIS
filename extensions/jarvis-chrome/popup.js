@@ -3,13 +3,14 @@
 
 const $ = (id) => document.getElementById(id);
 const send = (msg) => chrome.runtime.sendMessage(msg);
-const STATUS = {
-  not_paired: 'Not paired with Jarvis yet.',
-  offline: 'Jarvis is not answering. Is it open, with Chrome control switched on?',
-  not_connected: 'Jarvis is not answering.',
-  other_extension: 'Jarvis is paired with another copy of this extension. Make a new pairing code in Jarvis.',
-  forbidden: 'Jarvis refused this extension. Make a new pairing code in Jarvis.',
-};
+// The words (popup-strings.js, loaded before this file): English or Bangla by the browser's language.
+const LANG = popupLanguage(navigator);
+const T = (key, vars) => popupText(LANG, key, vars);
+const STATUS_CODES = ['not_paired', 'offline', 'not_connected', 'other_extension', 'forbidden'];
+const statusText = (code) => popupText(LANG, `status.${STATUS_CODES.includes(code) ? code : 'offline'}`);
+document.documentElement.lang = LANG;
+for (const el of document.querySelectorAll('[data-i18n]')) el.textContent = T(el.getAttribute('data-i18n'));
+for (const el of document.querySelectorAll('[data-i18n-label]')) el.setAttribute('aria-label', T(el.getAttribute('data-i18n-label')));
 
 let tab = null;
 
@@ -22,19 +23,19 @@ async function refresh(message) {
   $('pairBox').hidden = paired && s.code !== 'not_paired';
   $('unpair').hidden = !paired;
   if (!s || !s.connected) {
-    $('status').textContent = STATUS[(s && s.code) || 'offline'] || STATUS.offline;
+    $('status').textContent = statusText((s && s.code) || 'offline');
   } else if (s.locked) {
-    $('status').textContent = 'Jarvis is locked. Unlock it first.';
+    $('status').textContent = T('status.locked');
   } else {
-    $('status').textContent = 'Connected to Jarvis.';
+    $('status').textContent = T('status.connected');
   }
   const handed = new Set((s && s.handed) || []);
   $('stopAll').hidden = handed.size === 0;
   const url = tab && tab.url ? tab.url : '';
   const onThis = tab && handed.has(tab.id);
   $('tabBox').hidden = !paired || !s.connected;
-  $('site').textContent = onThis ? `Jarvis is using this tab (${new URL(url).hostname}).`
-    : url.startsWith('https://') ? `This tab: ${new URL(url).hostname}` : 'This tab is not an https page Jarvis can use.';
+  $('site').textContent = onThis ? T('site.using', { host: new URL(url).hostname })
+    : url.startsWith('https://') ? T('site.this', { host: new URL(url).hostname }) : T('site.notHttps');
   $('hand').hidden = Boolean(onThis);
   $('hand').disabled = !url.startsWith('https://') && !onThis;
   $('release').hidden = !onThis;
@@ -43,7 +44,7 @@ async function refresh(message) {
 $('pair').addEventListener('click', async () => {
   const r = await send({ type: 'pair', code: $('code').value });
   $('code').value = '';
-  await refresh(r && r.ok ? 'Paired.' : (r && r.message) || 'Pairing did not work.');
+  await refresh(r && r.ok ? T('pair.done') : (r && r.message) || T('pair.failed'));
 });
 
 $('hand').addEventListener('click', async () => {
@@ -53,15 +54,15 @@ $('hand').addEventListener('click', async () => {
   const url = current && current.url ? current.url : '';
   let origin = '';
   try { const u = new URL(url); if (u.protocol === 'https:') origin = `${u.origin}/*`; } catch (e) { origin = ''; }
-  if (!origin) { await refresh('Only https pages can be used.'); return; }
+  if (!origin) { await refresh(T('tab.onlyHttps')); return; }
   const granted = await chrome.permissions.request({ origins: [origin] });
-  if (!granted) { await refresh('Chrome access to this site was not given.'); return; }
+  if (!granted) { await refresh(T('tab.notGranted')); return; }
   const r = await send({ type: 'hand', tabId: current.id, url });
-  await refresh(r && r.ok ? '' : (r && r.message) || 'Jarvis said no.');
+  await refresh(r && r.ok ? '' : (r && r.message) || T('tab.refused'));
 });
 
-$('release').addEventListener('click', async () => { if (tab) await send({ type: 'release', tabId: tab.id }); await refresh('Stopped.'); });
-$('stopAll').addEventListener('click', async () => { await send({ type: 'release-all' }); await refresh('Stopped.'); });
-$('unpair').addEventListener('click', async () => { await send({ type: 'unpair' }); await refresh('Unpaired.'); });
+$('release').addEventListener('click', async () => { if (tab) await send({ type: 'release', tabId: tab.id }); await refresh(T('stop.done')); });
+$('stopAll').addEventListener('click', async () => { await send({ type: 'release-all' }); await refresh(T('stop.done')); });
+$('unpair').addEventListener('click', async () => { await send({ type: 'unpair' }); await refresh(T('unpair.done')); });
 
 refresh();

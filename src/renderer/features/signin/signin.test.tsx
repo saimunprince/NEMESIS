@@ -265,6 +265,54 @@ describe('sign-in screen', () => {
     expect((screen.getByRole('button', { name: 'Sign in' }) as HTMLButtonElement).disabled).toBe(false);
   });
 
+  it('Google: Cancel while waiting gives the form back at once and tells main; the late answer shows no error', async () => {
+    const user = userEvent.setup();
+    let finish: (v: unknown) => void = () => {};
+    // Main answers the cancel late: the form must not wait for it.
+    const ipc = gate({ 'cloud-account:google': () => new Promise((r) => (finish = r)), 'cloud-account:google-cancel': () => new Promise(() => {}) });
+    await user.click(await screen.findByRole('button', { name: 'Continue with Google' }));
+    expect((screen.getByLabelText('Email') as HTMLInputElement).disabled).toBe(true);
+    await user.click(await screen.findByRole('button', { name: 'Cancel' }));
+    expect(ipc.invoke).toHaveBeenCalledWith('cloud-account:google-cancel');
+    expect((screen.getByLabelText('Email') as HTMLInputElement).disabled).toBe(false);
+    expect((screen.getByRole('button', { name: 'Sign in' }) as HTMLButtonElement).disabled).toBe(false);
+    expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull();
+    expect(screen.getByRole('status').textContent).toBe('Google sign-in cancelled.');
+    // The user is typing an email when the cancelled sign-in answers: nothing changes on screen.
+    await user.type(screen.getByLabelText('Email'), 'asha@example.com');
+    await act(async () => finish({ ok: false, code: 'cancelled', message: 'The Google sign-in was cancelled.' }));
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect((screen.getByLabelText('Email') as HTMLInputElement).value).toBe('asha@example.com');
+    expect((screen.getByRole('button', { name: 'Sign in' }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it('Google: the Cancel button and its note read in Bangla', async () => {
+    const { setLanguage } = await import('../../i18n');
+    const user = userEvent.setup();
+    setLanguage('bn');
+    try {
+      gate({ 'cloud-account:google': () => new Promise(() => {}), 'cloud-account:google-cancel': { ok: true, cancelled: true } });
+      await user.click(await screen.findByRole('button', { name: 'Google দিয়ে চালিয়ে যান' }));
+      await user.click(await screen.findByRole('button', { name: 'বাতিল' }));
+      expect(screen.getByRole('status').textContent).toBe('Google সাইন ইন বাতিল করা হয়েছে।');
+    } finally {
+      setLanguage('en');
+    }
+  });
+
+  it('language: a choice main could not save goes back to the language before and says so', async () => {
+    const { language } = await import('../../i18n');
+    const user = userEvent.setup();
+    const ipc = gate({ 'language:set': { success: false, error: 'EACCES' } });
+    await screen.findByRole('heading', { name: 'Sign in to Jarvis' });
+    await user.click(screen.getByRole('button', { name: 'বাংলা' }));
+    expect(ipc.invoke).toHaveBeenCalledWith('language:set', { mode: 'bn' });
+    expect((await screen.findByRole('alert')).textContent).toBe('The language could not be saved. Try again.');
+    expect(language()).toBe('en');
+    expect(screen.getByRole('heading', { name: 'Sign in to Jarvis' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'English' }).getAttribute('aria-pressed')).toBe('true');
+  });
+
   it('Bangla: the screen reads in Bangla', async () => {
     const { setLanguage } = await import('../../i18n');
     setLanguage('bn');

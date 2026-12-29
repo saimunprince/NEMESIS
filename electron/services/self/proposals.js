@@ -77,11 +77,11 @@ const DECISIONS = Object.freeze(['accepted', 'dismissed']);
 const PLACES = Object.freeze(['tools', 'memory', 'connections', 'brain', 'settings', 'none']);
 /** Reasons (capabilities.js REASONS) a person can settle in the app without a key, permission or rule. */
 const FIXABLE_REASONS = Object.freeze({
-  not_connected: { place: 'connections', suggestion: 'Connect the account or service in Settings.' },
-  switched_off: { place: 'settings', suggestion: 'It is switched off in Settings. Switch it on if this task should use it.' },
-  lite_mode: { place: 'brain', suggestion: 'Lite mode leaves this out. Lite mode can be turned off in Settings > AI brain.' },
-  model_limit: { place: 'brain', suggestion: 'The brain in use cannot do this. Another brain can be chosen in Settings > AI brain.' },
-  needs_dependency: { place: 'none', suggestion: 'A program this needs is not on this computer. It has to be installed by a person.' },
+  not_connected: { place: 'connections' },
+  switched_off: { place: 'settings' },
+  lite_mode: { place: 'brain' },
+  model_limit: { place: 'brain' },
+  needs_dependency: { place: 'none' },
 });
 
 // First values, not measured: change them when real use shows they are too loud or too quiet.
@@ -112,8 +112,44 @@ const obj = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : null);
  * @param {() => number} [deps.now]
  * @param {{ warn?: Function }} [deps.log]
  */
+/**
+ * What a finding says, in English. This file reads no setting, so it does not know the interface
+ * language: whoever builds it may hand in `words(key, vars)` (main passes services/notice-strings.js,
+ * which has the same keys in English and Bangla); without it, or when it has no line, these are used.
+ */
+const WORDS = Object.freeze({
+  'self.toolFailing.title': 'A tool keeps failing: {tool}',
+  'self.toolFailing.seen': '{tool} failed {errors} of {calls} calls in the last {days} days ({pct} %).',
+  'self.toolFailing.suggestion': 'Check what this tool needs (its account, its connection or its setting) before it is used again.',
+  'self.lessonRepeated.title': 'The same failure keeps coming back: {tool}',
+  'self.lessonRepeated.seen': '{tool} failed the same way ({failure}) {times} times, the first of them in the last {days} days.',
+  'self.lessonRepeated.suggestion': 'Look at why this tool fails this way before it is used again.',
+  'self.memoryStale.title': '{count} unconfirmed memories were not used for {days} days',
+  'self.memoryStale.seen': '{count} memories are guesses nobody confirmed, and none of them was stored, mentioned or used in the last {days} days.',
+  'self.memoryStale.suggestion': 'Open the Memory page and confirm or delete them. Nothing is deleted for you.',
+  'self.memoryConflicts.title.one': '1 memory conflict is waiting',
+  'self.memoryConflicts.title.many': '{n} memory conflicts are waiting',
+  'self.memoryConflicts.seen': '{count} subject(s) have live memories that say different things.',
+  'self.memoryConflicts.seenAll': '{count} subject(s) have live memories that say different things ({memories} memories in all).',
+  'self.memoryConflicts.suggestion': 'Open the Memory page and settle each one: keep one, keep both, or correct it.',
+  'self.capabilityMissing.title': 'Work is waiting for something that is not available: {id}',
+  'self.capabilityMissing.seen': '{n} unfinished item(s) need {id}, which is not available ({reason}).',
+  'self.fix.not_connected': 'Connect the account or service in Settings.',
+  'self.fix.switched_off': 'It is switched off in Settings. Switch it on if this task should use it.',
+  'self.fix.lite_mode': 'Lite mode leaves this out. Lite mode can be turned off in Settings > AI brain.',
+  'self.fix.model_limit': 'The brain in use cannot do this. Another brain can be chosen in Settings > AI brain.',
+  'self.fix.needs_dependency': 'A program this needs is not on this computer. It has to be installed by a person.',
+});
+
 function createProposals(deps = {}) {
   const now = typeof deps.now === 'function' ? deps.now : Date.now;
+  const say = (key, vars = {}) => {
+    try {
+      const own = typeof deps.words === 'function' ? deps.words(key, vars) : null;
+      if (typeof own === 'string' && own && own !== key) return own;
+    } catch { /* the built-in English below */ }
+    return String(WORDS[key] || key).replace(/\{(\w+)\}/g, (whole, name) => (Object.prototype.hasOwnProperty.call(vars, name) ? String(vars[name]) : whole));
+  };
   const redact = redactor(deps.redact);
   const store = deps.store;
   const fail = (at, reason, extra) => ({ at, ok: false, reason, ...extra });
@@ -168,9 +204,9 @@ function createProposals(deps = {}) {
           subject: tool,
           personal: false,
           place: 'tools',
-          title: `A tool keeps failing: ${tool}`,
-          seen: `${tool} failed ${errors} of ${calls} calls in the last ${windowDays} days (${pct} %).`,
-          suggestion: 'Check what this tool needs (its account, its connection or its setting) before it is used again.',
+          title: say('self.toolFailing.title', { tool }),
+          seen: say('self.toolFailing.seen', { tool, errors, calls, days: windowDays, pct }),
+          suggestion: say('self.toolFailing.suggestion'),
           measure: 'tool_fail_rate',
           beforeValue: pct,
           rule: 'tool_failing',
@@ -188,9 +224,9 @@ function createProposals(deps = {}) {
           subject: `${tool}:${failure}`,
           personal: false,
           place: 'tools',
-          title: `The same failure keeps coming back: ${tool}`,
-          seen: `${tool} failed the same way (${failure}) ${times} times, the first of them in the last ${windowDays} days.`,
-          suggestion: 'Look at why this tool fails this way before it is used again.',
+          title: say('self.lessonRepeated.title', { tool }),
+          seen: say('self.lessonRepeated.seen', { tool, failure, times, days: windowDays }),
+          suggestion: say('self.lessonRepeated.suggestion'),
           rule: 'lesson_repeated',
           rows: [{ source: 'lessons', tool, failure, times, firstAt: first || null, lastAt: last || null, windowDays }],
         });
@@ -214,9 +250,9 @@ function createProposals(deps = {}) {
           subject: 'stale',
           personal: true,
           place: 'memory',
-          title: `${count} unconfirmed memories were not used for ${days} days`,
-          seen: `${count} memories are guesses nobody confirmed, and none of them was stored, mentioned or used in the last ${days} days.`,
-          suggestion: 'Open the Memory page and confirm or delete them. Nothing is deleted for you.',
+          title: say('self.memoryStale.title', { count, days }),
+          seen: say('self.memoryStale.seen', { count, days }),
+          suggestion: say('self.memoryStale.suggestion'),
           measure: 'memory_stale',
           beforeValue: count,
           rule: clean(stale.rule, 64) || 'unconfirmed_guess_idle',
@@ -236,11 +272,11 @@ function createProposals(deps = {}) {
           subject: 'conflicts',
           personal: true,
           place: 'memory',
-          title: count === 1 ? '1 memory conflict is waiting' : `${count} memory conflicts are waiting`,
+          title: count === 1 ? say('self.memoryConflicts.title.one') : say('self.memoryConflicts.title.many', { n: count }),
           seen: memories != null
-            ? `${count} subject(s) have live memories that say different things (${memories} memories in all).`
-            : `${count} subject(s) have live memories that say different things.`,
-          suggestion: 'Open the Memory page and settle each one: keep one, keep both, or correct it.',
+            ? say('self.memoryConflicts.seenAll', { count, memories })
+            : say('self.memoryConflicts.seen', { count }),
+          suggestion: say('self.memoryConflicts.suggestion'),
           measure: 'memory_conflicts',
           beforeValue: count,
           rule: 'same_subject_different_value',
@@ -285,9 +321,9 @@ function createProposals(deps = {}) {
         subject: id,
         personal: true,
         place: fix.place,
-        title: `Work is waiting for something that is not available: ${id}`,
-        seen: `${n} unfinished item(s) need ${id}, which is not available (${found.reason}).`,
-        suggestion: fix.suggestion,
+        title: say('self.capabilityMissing.title', { id }),
+        seen: say('self.capabilityMissing.seen', { n, id, reason: found.reason }),
+        suggestion: say(`self.fix.${found.reason}`),
         rule: 'capability_missing',
         rows: [{ source: registry.has(id) ? 'capabilities' : 'goals', capability: id, available: false, reason: found.reason, waiting: n }, ...found.goals],
       });
@@ -556,5 +592,6 @@ function createProposals(deps = {}) {
 }
 
 module.exports = {
+  WORDS,
   createProposals, SWITCH, KINDS, STATES, DECISIONS, PLACES, FIXABLE_REASONS, STALE_MIN, MAX_OPEN, MAX_NEW_PER_RUN, QUIET_MS,
 };

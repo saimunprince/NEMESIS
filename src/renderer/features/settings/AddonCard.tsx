@@ -3,6 +3,7 @@ import type { IpcClient } from '../../services/ipc';
 import type { AddonId, AddonState } from '../../types/ipc';
 import { Group, Loading } from './ui';
 import { addonError, adt, type AddonKey } from './addonStrings';
+import { t } from '../../i18n';
 
 export { ADDON_BN, ADDON_EN, adt, addonError } from './addonStrings';
 
@@ -116,7 +117,7 @@ export function AddonCard({ ipc, id }: { ipc: IpcClient; id: AddonId }) {
             <label className="nx-set-check">
               <input type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} /> {adt('agree')}
             </label>
-            <button type="button" className="nx-btn nx-btn-small nx-btn-primary" disabled={!agreed} onClick={() => void install()}>
+            <button type="button" className="nx-btn nx-btn-small nx-btn-primary" disabled={!agreed} title={agreed ? undefined : t('why.agreeFirst')} onClick={() => void install()}>
               {adt('install')}
             </button>
           </>

@@ -76,6 +76,8 @@ export function AccountSection({ ipc }: { ipc: IpcClient }) {
     act.reset();
     const result = await ipc.invoke('cloud-account:google');
     setGoogle(false);
+    // Cancelled from here (the button below): nothing failed, so nothing is reported.
+    if ((result as { code?: unknown } | null)?.code === 'cancelled') return;
     after(result, t('account.googleNote'));
   };
 
@@ -131,6 +133,11 @@ export function AccountSection({ ipc }: { ipc: IpcClient }) {
               <button type="button" className="nx-btn" onClick={() => void signInGoogle()} disabled={act.busy || google}>
                 {google ? t('account.googleWaiting') : t('account.google')}
               </button>
+              {google && (
+                <button type="button" className="nx-btn nx-btn-ghost" onClick={() => void ipc.invoke('cloud-account:google-cancel')}>
+                  {t('common.cancel')}
+                </button>
+              )}
             </div>
           </form>
           <SaveStatus state={act.state} />

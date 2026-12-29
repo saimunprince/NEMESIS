@@ -96,6 +96,8 @@ const pageCalls = require('./services/cockpit-link/page-calls').createPageCalls(
 const APP_NAME = 'Jarvis';
 // Plan R9: the assistant's chosen name in this process's notices, dialogs and tray (not in folder names).
 const { named } = require('./services/assistant-name');
+// Main's own words (dialogs, tray, notices), English and Bangla by the interface language (services/notice-strings.js).
+const { notice } = require('./services/notice-strings');
 const APP_ID = 'com.jarvis.desktop';
 /**
  * `AXE_PROFILE=jarvis-smoke` gives a second, independent profile (own userData, own single-instance lock) for tests while the real app runs.
@@ -110,6 +112,8 @@ const DIST_DIR = path.join(REPO_ROOT, 'dist');
 // Engines and runtimes sit beside the app when installed (resources/), at the repo root in dev.
 const RES_ROOT = app.isPackaged ? process.resourcesPath : REPO_ROOT;
 
+/** The profile folder once it is pinned below; null when that failed (then nothing is wiped). */
+let PINNED_USER_DATA = null;
 try {
   const target = path.join(app.getPath('appData'), USER_DATA_NAME);
   // One-time move from the pre-rename profile ("axe") so keys and settings entered there survive.
@@ -118,26 +122,7 @@ try {
     try { require('./main/bootstrap/legacy-profile').migrateLegacyProfile({ appDataDir: app.getPath('appData'), targetName: USER_DATA_NAME }); } catch (err) { console.warn('[Main] profile move failed:', err?.message || err); }
   }
   app.setPath('userData', target);
-  // "Delete all my data" (services/data-wipe.js): the request left a marker and restarted the app;
-  // the wipe runs here, before any service or log opens a file. A test profile (AXE_PROFILE) wipes
-  // only its own folder, never the shared Documents / appData folders.
-  try {
-    const real = USER_DATA_NAME === 'jarvis';
-    const extras = require('./platform/wipe-extras');
-    const home = real ? app.getPath('home') : '';
-    require('./services/data-wipe').runPendingWipe({
-      userDataDir: target,
-      appDataDir: real ? app.getPath('appData') : '',
-      documentsDir: real ? app.getPath('documents') : '',
-      homeDir: home,
-      extraFiles: real ? [extras.screenHandsTokenFile({ homeDir: home })].filter(Boolean) : [],
-      dataDirOverride: real ? process.env.JARVIS_DATA_DIR || '' : '',
-      tmpDir: real ? require('os').tmpdir() : '',
-    }, {
-      removeKey: real ? () => extras.removeSafeStorageKey({ appName: APP_NAME }) : undefined,
-      removeSchedules: real ? () => extras.removeReminderSchedules({ homeDir: home }) : undefined,
-    });
-  } catch (err) { console.warn('[Main] data erase failed:', err?.message || err); }
+  PINNED_USER_DATA = target;
 } catch (err) {
   console.warn('[Main] Could not pin userData directory:', err?.message || err);
 }
@@ -181,6 +166,51 @@ try {
   const again = SMOKE ? null : cw.startAgain({ userDataDir: USER_DATA, argv: process.argv });
   if (again) { process.env[cw.AGAIN] = '1'; console.log('[Main] cockpit: starting again as an X11 client'); app.relaunch(again); app.exit(0); }
 } catch (err) { console.warn('[Main] cockpit start again:', err?.message || err); }
+
+// ─── single instance ──────────────────────────────────────────────────────────
+
+// Taken here, before anything opens a file in the profile: a start that is refused touches nothing,
+// and "Delete all my data" below runs only in the start that holds the lock (R1).
+// Each refused request reaches the running app; the same launch id lets it act once (R13).
+const SINGLE_INSTANCE_DATA = { launch: require('crypto').randomBytes(8).toString('hex') };
+if (!app.requestSingleInstanceLock(SINGLE_INSTANCE_DATA)) {
+  // A Jarvis that is still closing can hold the lock for a moment; one more try before giving up.
+  const until = Date.now() + 1500;
+  while (Date.now() < until) { /* brief wait, before anything else has started */ }
+  if (!app.requestSingleInstanceLock(SINGLE_INSTANCE_DATA)) {
+    console.log('[Instance] Another instance owns the lock; asking it to come forward.');
+    app.exit(0);
+  }
+}
+
+// "Delete all my data" (services/data-wipe.js): the request left a marker and restarted the app;
+// the wipe runs here, before any service or log opens a file, and only by the start that holds the
+// single-instance lock (main/bootstrap/wipe-gate.js): a second start while the first is still
+// closing would delete against open files and take the marker away. Without the lock the marker
+// stays for the start that has it. A test profile (AXE_PROFILE) wipes only its own folder, never
+// the shared Documents / appData folders.
+try {
+  const wipeGate = require('./main/bootstrap/wipe-gate');
+  const decision = PINNED_USER_DATA ? wipeGate.wipeDecision({ pending: require('./services/data-wipe').pending(PINNED_USER_DATA), holdsLock: app.hasSingleInstanceLock() }) : 'none';
+  if (decision === 'run') {
+    const real = USER_DATA_NAME === 'jarvis';
+    const extras = require('./platform/wipe-extras');
+    const home = real ? app.getPath('home') : '';
+    require('./services/data-wipe').runPendingWipe({
+      userDataDir: PINNED_USER_DATA,
+      appDataDir: real ? app.getPath('appData') : '',
+      documentsDir: real ? app.getPath('documents') : '',
+      homeDir: home,
+      extraFiles: real ? [extras.screenHandsTokenFile({ homeDir: home })].filter(Boolean) : [],
+      dataDirOverride: real ? process.env.JARVIS_DATA_DIR || '' : '',
+      tmpDir: real ? require('os').tmpdir() : '',
+    }, {
+      removeKey: real ? () => extras.removeSafeStorageKey({ appName: APP_NAME }) : undefined,
+      removeSchedules: real ? () => extras.removeReminderSchedules({ homeDir: home }) : undefined,
+      keep: wipeGate.LOCK_FILES,
+    });
+  } else if (decision === 'keep') console.warn('[Main] data erase not run: this start does not hold the single-instance lock. The request is kept for the next start.');
+} catch (err) { console.warn('[Main] data erase failed:', err?.message || err); }
 try {
   for (const [name, value] of require('./platform/cockpit-window').startSwitches({ userDataDir: USER_DATA, argv: process.argv })) {
     if (value) app.commandLine.appendSwitch(name, value); else app.commandLine.appendSwitch(name);
@@ -268,9 +298,9 @@ const faultPolicy = require('./services/main-faults').createFaultPolicy({
   prompt: () => dialog.showMessageBox({
     type: 'error',
     title: named(APP_NAME),
-    message: named('Jarvis ran into an unexpected problem.'),
-    detail: 'It may not work correctly until it restarts. The problem was written to the app log.',
-    buttons: ['Restart now', 'Keep using'],
+    message: named(notice('dialog.fault.message')),
+    detail: notice('dialog.fault.detail'),
+    buttons: [notice('dialog.fault.restart'), notice('dialog.fault.keep')],
     defaultId: 0,
     cancelId: 1,
   }).then(({ response }) => (response === 0 ? 'restart' : 'keep')),
@@ -284,21 +314,6 @@ process.on('uncaughtException', (err) => faultPolicy.onUncaught(err));
 process.on('unhandledRejection', (err) => faultPolicy.onRejection(err));
 // After the policy has logged it: the queued log lines are written at once, the process may not live long.
 for (const fault of ['uncaughtException', 'unhandledRejection']) process.on(fault, () => logWriter?.flushSync());
-
-// ─── single instance ──────────────────────────────────────────────────────────
-
-// Each refused request reaches the running app; the same launch id lets it act once (R13).
-const SINGLE_INSTANCE_DATA = { launch: require('crypto').randomBytes(8).toString('hex') };
-if (!app.requestSingleInstanceLock(SINGLE_INSTANCE_DATA)) {
-  // A Jarvis that is still closing can hold the lock for a moment; one more try before giving up.
-  const until = Date.now() + 1500;
-  while (Date.now() < until) { /* brief wait, before anything else has started */ }
-  if (!app.requestSingleInstanceLock(SINGLE_INSTANCE_DATA)) {
-    console.log('[Instance] Another instance owns the lock; asking it to come forward.');
-    logWriter?.flushSync({ final: true });
-    app.exit(0);
-  }
-}
 
 // ─── ported modules (after the userData pin) ─────────────────────────────────
 
@@ -405,6 +420,17 @@ function wakeReason(text) {
   if (/model|onnx|sherpa|tokens\.txt|keywords/i.test(t)) return 'model';
   if (/modulenotfound|no module named|importerror|dll load failed/i.test(t)) return 'runtime';
   return 'unknown';
+}
+/**
+ * The page's wake word line (Settings > Voice) follows a start or a stop it did not ask for: the
+ * offline speech pack was installed or removed, Local-only mode was switched. Without this the line
+ * stayed on "not listening yet" until Settings was opened again.
+ */
+function announceWake() {
+  try {
+    const s = wakeStatus();
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('wake-word:state', { enabled: Boolean(s.enabled), running: Boolean(s.running), paused: s.paused || null });
+  } catch { /* no window: Settings reads the state when it opens */ }
 }
 /** For the self-check: on, listening, restarting, or stopped after repeated failures (and why). */
 function wakeStatus() {
@@ -576,9 +602,9 @@ function createMainWindow() {
     try {
       const { response } = await dialog.showMessageBox(win, {
         type: 'warning', title: named(APP_NAME), noLink: true, defaultId: 0, cancelId: 0,
-        message: named('Jarvis is not responding'),
-        detail: 'It may be busy with something large. You can wait, reload the window, or quit.',
-        buttons: ['Keep waiting', 'Reload', 'Quit'],
+        message: named(notice('dialog.unresponsive.message')),
+        detail: notice('dialog.unresponsive.detail'),
+        buttons: [notice('dialog.unresponsive.wait'), notice('dialog.reload'), notice('dialog.quit')],
       });
       if (win.isDestroyed()) return;
       if (response === 1) win.webContents.reloadIgnoringCache();
@@ -635,7 +661,7 @@ function createMainWindow() {
     console.error('[Main] Renderer gone:', d?.reason);
     if (d?.reason !== 'clean-exit' && !quitting) crashRecords?.record('window', String(d?.reason || '').replace(/[^a-z0-9_-]/gi, '_').toLowerCase());
     if (d?.reason !== 'clean-exit' && !quitting) {
-      dialog.showMessageBox(win, { type: 'error', title: named(APP_NAME), message: `${named(APP_NAME)} stopped unexpectedly.`, buttons: ['Reload', 'Quit'] })
+      dialog.showMessageBox(win, { type: 'error', title: named(APP_NAME), message: named(notice('dialog.gone.message')), buttons: [notice('dialog.reload'), notice('dialog.quit')] })
         .then(({ response }) => (response === 0 ? win.webContents.reload() : app.quit()));
     }
   });
@@ -1212,7 +1238,9 @@ function registerMainHandlers() {
   // the mode it may now use, so an online listener never keeps sending audio after the switch goes on.
   require('./services/local-only').onChange(() => {
     if (quitting || safeMode || !wakeSettings().enabled || wake.gaveUp) return;
-    if (wake.child || wake.timer || wake.localOnlyPaused) { wake.restarts = 0; startWakeWord(); }
+    if (wake.child || wake.timer || wake.localOnlyPaused) { wake.restarts = 0; startWakeWord(); } else return;
+    // Started again, or now paused by Local-only: the Settings line follows.
+    announceWake();
   });
   handle('set-wake-word-name', checked((v) => {
     const name = checks.wakeName(v);
@@ -1444,6 +1472,8 @@ function registerMainHandlers() {
     }
     return afterAccountChange(result);
   });
+  // D6: the Cancel button while the browser is open. Closes the callback server; the call above answers `cancelled`.
+  handle('cloud-account:google-cancel', () => services.account.cancelGoogleSignIn());
 
   // Owner rule, approval before data upload: local notes and to-dos go up only after the user's Yes (a real click), once per account.
   require('./main/ipc/upload-consent-handlers').registerUploadConsent({ ipcMain, getAccount: () => services.account, getLocalData: () => services.localData, gesture: approvalGesture, syntheticAge: () => (services.voiceBeta ? services.voiceBeta.syntheticInputAge() : null), isLocked: () => Boolean(services.faceLock?.isLocked?.()), log: console });
@@ -1469,13 +1499,13 @@ function registerMainHandlers() {
       const parent = mainWindow && !mainWindow.isDestroyed() ? mainWindow : undefined;
       const { response } = await dialog.showMessageBox(parent, {
         type: 'warning',
-        buttons: ['Cancel', 'Delete everything'],
+        buttons: [notice('dialog.erase.cancel'), notice('dialog.erase.confirm')],
         defaultId: 0,
         cancelId: 0,
         noLink: true,
         title: named(APP_NAME),
-        message: 'Delete all your data on this PC?',
-        detail: named('Chats, memory and its backups, saved keys, people, reminders, logs, settings and the Jarvis Data folder in Documents are deleted, and Jarvis restarts as new. This cannot be undone. Data in your online account is not deleted here.'),
+        message: notice('dialog.erase.message'),
+        detail: named(notice('dialog.erase.detail')),
       });
       return response === 1;
     },
@@ -1680,14 +1710,16 @@ function buildServices() {
     notify: (payload) => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('teach:event', payload); },
     confirm: async ({ name, kept, textKept, workflows }) => {
       const { named } = require('./services/assistant-name');
+      const stepsText = (n) => notice(n === 1 ? 'dialog.teach.step' : 'dialog.teach.steps', { n });
       const options = {
-        type: 'question', buttons: ['Save skill', 'Cancel'], defaultId: 1, cancelId: 1, noLink: true,
-        title: 'Save taught skill',
-        message: named(`Save the taught skill "${name}"?`),
+        type: 'question', buttons: [notice('dialog.teach.save'), notice('dialog.teach.cancel')], defaultId: 1, cancelId: 1, noLink: true,
+        title: notice('dialog.teach.title'),
+        // The skill's own name goes in after named(), so a name that says "Jarvis" stays as the user wrote it.
+        message: named(notice('dialog.teach.message')).replace('{name}', () => String(name)),
         detail: named([
-          `${kept} step${kept === 1 ? '' : 's'}. Typed text kept in the skill: ${textKept ? `${textKept} step${textKept === 1 ? '' : 's'}` : 'none'}. Passwords are never kept.`,
-          `When you use it, Jarvis shows the plan and waits for your yes before doing anything${workflows > 1 ? ` (in ${workflows} parts)` : ''}. Ctrl+Alt+Esc stops it at any step.`,
-          'The recording is deleted from this PC once the skill is saved.',
+          notice('dialog.teach.kept', { steps: stepsText(kept), text: textKept ? stepsText(textKept) : notice('dialog.teach.none') }),
+          notice('dialog.teach.use', { parts: workflows > 1 ? notice('dialog.teach.parts', { n: workflows }) : '' }),
+          notice('dialog.teach.recording'),
         ].join('\n\n')),
       };
       const win = mainWindow && !mainWindow.isDestroyed() ? mainWindow : null;
@@ -1913,7 +1945,8 @@ function buildServices() {
       onChange: (_id, state) => { try { mainWindow?.webContents.send('addons:changed', publicState(state)); } catch { /* window gone */ } },
       onInstalled: (id) => {
         try { services.voiceBeta?.addonsChanged?.(); } catch { /* next start picks it up */ }
-        if (id === 'offline-speech') { try { if (wakeSettings().enabled) startWakeWord(); } catch { /* the wake word starts with its switch */ } }
+        // Safe mode starts nothing on its own; the page's wake line is told either way (installed: listening; removed: why not).
+        if (id === 'offline-speech') { try { if (wakeSettings().enabled && !safeMode && !quitting) startWakeWord(); } catch { /* the wake word starts with its switch */ } announceWake(); }
       },
       onBeforeRemove: (id) => { if (id === 'offline-speech') { try { stopWakeWord(); } catch { /* not running */ } } },
     });
@@ -1922,7 +1955,7 @@ function buildServices() {
   } catch (err) { console.warn('[Addons] could not start:', err?.message || err); }
   // Roamies plan R11: a retired model was replaced (switch on): the user is told once.
   services.voiceBeta.onModelReplaced = ({ provider, from, to }) => {
-    try { services.notifyCenter?.notify?.({ key: `model-replaced-${provider}`, title: 'AI model replaced', body: `${provider} no longer offers ${from}, so ${to} is used from now on. You can pick another model in Settings > AI brain.`, priority: 'normal' }); } catch { /* the log line is enough */ }
+    try { services.notifyCenter?.notify?.({ key: `model-replaced-${provider}`, title: notice('model.replaced.title'), body: notice('model.replaced.body', { provider, from, to }), priority: 'normal' }); } catch { /* the log line is enough */ }
   };
   // Something the user must do (the desktop's screen sharing was stopped): told once, by the notify center.
   services.voiceBeta.onNotice = ({ key, title, body }) => {
@@ -2271,6 +2304,8 @@ function buildServices() {
       identity: () => services.identity,
       getDb: () => { const m = services.memory; return m && typeof m.ensure === 'function' && m.ensure() ? m.store.db : null; },
       isLocked: heldOrLocked,
+      // A proposal's words in the interface language (services/notice-strings.js 'self.*'); the Self service itself reads no setting.
+      words: (key, vars) => notice(key, vars),
       // The switch reaches a conversation that is already open (engine POST /self/config).
       onChanged: () => { try { void services.voiceBeta?.pushSelf?.(); } catch { /* the engine is optional */ } },
       // A record was written or a proposal decided: the Self page reads again. Only the kind is sent, never while locked.
@@ -2656,9 +2691,9 @@ function createTray() {
     appTray = new Tray(icon);
     appTray.setToolTip(named('Jarvis'));
     appTray.setContextMenu(Menu.buildFromTemplate([
-      { label: named('Show Jarvis'), click: () => revealMain() },
+      { label: named(notice('tray.show')), click: () => revealMain() },
       { type: 'separator' },
-      { label: 'Quit', click: () => app.quit() },
+      { label: notice('tray.quit'), click: () => app.quit() },
     ]));
     appTray.on('click', () => revealMain());
     if (!plan.probeHost) return;

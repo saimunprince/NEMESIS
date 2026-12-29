@@ -7,7 +7,7 @@ import {
 import { dateLocale, t, type MessageKey } from '../../i18n';
 import { formatArea, formatDistance, formatDuration, pathLength, ringArea, type LatLng } from './distance';
 import { createMapView, type MapView } from './mapView';
-import { emptyGeoMapState, MAX_AREAS, MAX_MARKERS, MAX_POINTS, MAX_ROUTES, mergeGeoMap, pushHistory, restoreGeoMap, serializeGeoMap, stateFromRow, type GeoMapState } from './state';
+import { finishWhy, emptyGeoMapState, MAX_AREAS, MAX_MARKERS, MAX_POINTS, MAX_ROUTES, mergeGeoMap, pushHistory, restoreGeoMap, serializeGeoMap, stateFromRow, type GeoMapState } from './state';
 import { Select } from '../../components/Select';
 import './geomap.css';
 
@@ -392,7 +392,7 @@ export function GeoMapPanel({ ipc, workspaceId = null, initialState, onStateChan
           {tool === 'route' && !status.features.route && <span className="nx-geo-sub"> {t('geo.noRoutingHint')}</span>}
           {tool === 'route' && draft.length >= 2 && <span> {t('geo.distance', { d: formatDistance(draftLen, locale) })}</span>}
           {tool === 'area' && draft.length >= 3 && <span> {t('geo.areaSize', { a: formatArea(draftArea, locale) })}</span>}
-          {tool !== 'marker' && <button type="button" className="nx-btn" disabled={routing || (tool === 'area' ? draft.length < 3 : draft.length < 2)} onClick={finish}>{t('geo.finish')}</button>}
+          {tool !== 'marker' && <button type="button" className="nx-btn" disabled={routing || (tool === 'area' ? draft.length < 3 : draft.length < 2)} title={finishWhy(tool, draft.length, routing)} onClick={finish}>{t('geo.finish')}</button>}
           <button type="button" className="nx-btn" onClick={() => chooseTool('pan')}>{t('geo.cancel')}</button>
         </div>
       )}

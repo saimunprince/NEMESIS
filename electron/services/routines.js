@@ -61,6 +61,8 @@ const path = require('path');
 const crypto = require('crypto');
 const cron = require('./cron');
 const { recordRisk } = require('./security-log'); // tamper-evident record of each routine run (P4)
+const { notice } = require('./notice-strings'); // the phone push title, English or Bangla
+const { named } = require('./assistant-name');
 const { cleanInclude } = require('./brief-context'); // plan D1: calendar / mail / reminders in a brief
 
 const FILE_NAME = 'routines.json';
@@ -806,7 +808,7 @@ function createRoutines({
     if (routine.delivery.phone && !failed) {
       if (typeof sendToPhone === 'function' && phoneReady()) {
         delivered.push('phone');
-        Promise.resolve(sendToPhone(clip(`${routine.name}: ${entry.text}`, 900), { title: 'Jarvis routine' }))
+        Promise.resolve(sendToPhone(clip(`${routine.name}: ${entry.text}`, 900), { title: named(notice('routine.push.title')) }))
           .then((res) => { if (res && res.ok === false) noteDelivery(routine.id, entry.at, `phone:${res.code || 'failed'}`); })
           .catch(() => noteDelivery(routine.id, entry.at, 'phone:failed'));
       } else {

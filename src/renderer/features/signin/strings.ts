@@ -55,6 +55,10 @@ export const SIGNIN_EN = {
   'signin.err.browser_failed': 'The browser could not be opened. Use email instead.',
   'signin.err.google_no_code': 'Google did not finish the sign-in. Try again.',
   'signin.err.google_unfinished': 'The sign-in could not be finished. Try again.',
+  'signin.err.cancelled': 'Google sign-in cancelled.',
+  'signin.googleCancel': 'Cancel',
+  'signin.languageNotSaved': 'The language could not be saved. Try again.',
+  'signin.googleCancelled': 'Google sign-in cancelled.',
 } as const;
 
 export type SigninKey = keyof typeof SIGNIN_EN;
@@ -107,6 +111,10 @@ export const SIGNIN_BN: Record<SigninKey, string> = {
   'signin.err.browser_failed': 'ব্রাউজার খোলা গেল না। ইমেইল ব্যবহার করুন।',
   'signin.err.google_no_code': 'Google সাইন ইন শেষ করেনি। আবার চেষ্টা করুন।',
   'signin.err.google_unfinished': 'সাইন ইন শেষ করা গেল না। আবার চেষ্টা করুন।',
+  'signin.err.cancelled': 'Google সাইন ইন বাতিল করা হয়েছে।',
+  'signin.googleCancel': 'বাতিল',
+  'signin.languageNotSaved': 'ভাষাটি সেভ করা যায়নি। আবার চেষ্টা করুন।',
+  'signin.googleCancelled': 'Google সাইন ইন বাতিল করা হয়েছে।',
 };
 
 export function signinText(key: SigninKey, vars?: Record<string, string | number>): string {

@@ -64,7 +64,8 @@ import { IdentityChip } from '../features/people/IdentityChip';
 import { Onboarding } from '../features/onboarding/Onboarding';
 import { QuietIndicator } from '../features/proactive/QuietIndicator';
 import { AccountGate, type GateAccount } from '../features/signin/AccountGate';
-import { needsOnboarding } from '../features/onboarding/logic';
+import { needsOnboarding, takeSetupOutcome, type SetupOutcome } from '../features/onboarding/logic';
+import { SetupOutcomeNote } from '../features/onboarding/SetupOutcomeNote';
 import { watchBrainHealth } from '../services/brainHealth';
 import type { SectionId } from '../features/settings/SettingsView';
 import { useSystemMetrics } from '../hooks/useSystemMetrics';
@@ -466,6 +467,25 @@ function Shell({ account }: { account: GateAccount }) {
     setTour(false);
     setExplore(true);
   };
+  // D7: setup ended with a new language and the window loaded again. What Finish could not save is
+  // said here, and the first-run tour starts after it (straight away when nothing failed).
+  const [afterSetup, setAfterSetup] = useState<SetupOutcome | null>(() => {
+    try {
+      return takeSetupOutcome(window.sessionStorage);
+    } catch {
+      return null;
+    }
+  });
+  const endAfterSetup = () => {
+    const first = afterSetup?.first === true;
+    setAfterSetup(null);
+    if (first && !reducedMotion()) startTour();
+  };
+  const afterSetupRef = useRef(endAfterSetup);
+  afterSetupRef.current = endAfterSetup;
+  useEffect(() => {
+    if (afterSetup && afterSetup.failed.length === 0) afterSetupRef.current();
+  }, [afterSetup]);
   const allCommands = (): LauncherCommand[] => [
     { id: 'home', label: t('launch.home'), group: t('launch.gView'), run: () => runCommand({ screen: 'home' }) },
     ...(['visual', 'world', 'notes', 'todos', 'routines', 'memory', 'skills', 'character', 'status'] as const).map((id) => ({ id, label: t('launch.open', { name: t(`nav.${id}`) }), group: t('launch.gPage'), run: () => openPage(id) })),
@@ -701,6 +721,7 @@ function Shell({ account }: { account: GateAccount }) {
       <SafeModeBanner ipc={ipc} onOpenStatus={() => openPage('status')} />
       <UploadConsent ipc={ipc} />
       <MemoryRecoveryBanner ipc={ipc} />
+      {afterSetup && <SetupOutcomeNote failed={afterSetup.failed} onClose={endAfterSetup} />}
       <ClipboardOffer ipc={ipc} />
     </div>
     </MeetingHost>

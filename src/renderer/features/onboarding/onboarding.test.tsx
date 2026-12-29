@@ -7,7 +7,7 @@ import { App } from '../../app/App';
 import { SessionDepsContext } from '../../hooks/useJarvis';
 import { language, setLanguage } from '../../i18n';
 import { Onboarding } from './Onboarding';
-import { SEEN_KEY, brainState, canContinue, cleanName, finishOnboarding, flowReducer, initialState, micLevel, needsOnboarding } from './logic';
+import { AFTER_KEY, SEEN_KEY, brainState, canContinue, cleanName, finishOnboarding, flowReducer, initialState, micLevel, needsOnboarding, saveSetupOutcome, takeSetupOutcome } from './logic';
 
 const CONFIG = { ok: true, mode: 'custom', provider: 'gemini', models: {}, ready: true, missing: [], characterId: null };
 
@@ -91,6 +91,96 @@ describe('onboarding logic', () => {
     const res = await finishOnboarding(createIpcClient(ipc.bridge), { name: 'R', language: 'en', character: 'male_jarvis', memoryOn: true }, localStorage, 'en');
     expect(res.failed).toEqual(['profile', 'character']);
     expect(ipc.invoke).not.toHaveBeenCalledWith('language:set', expect.anything());
+  });
+});
+
+describe('onboarding: memory that could not be read, and the outcome carried over a reload', () => {
+  afterEach(() => setLanguage('en'));
+
+  it('finish sends nothing to memory when its status was unknown (a paused memory stays paused)', async () => {
+    const ipc = fakeBridge({ 'load-user-profile': { name: 'R' }, 'save-user-profile': { success: true }, 'voice-beta:save-config': CONFIG, 'memory:set-paused': { ok: true } });
+    const res = await finishOnboarding(createIpcClient(ipc.bridge), { name: 'R', language: 'en', character: 'male_jarvis', memoryOn: true, memoryUnknown: true }, localStorage, 'en');
+    expect(res).toEqual({ ok: true, failed: [], reloading: false });
+    expect(ipc.invoke).not.toHaveBeenCalledWith('memory:set-paused', expect.anything());
+  });
+
+  it('the screen: memory:status that fails means Finish does not touch the pause', async () => {
+    const user = userEvent.setup();
+    const ipc = fakeBridge({
+      'language:get': { mode: 'en' }, 'load-user-profile': { name: 'Rahim' }, 'voice-beta:get-config': CONFIG,
+      'memory:status': { ok: false, code: 'not_ready' },
+      'save-user-profile': { success: true }, 'voice-beta:save-config': CONFIG, 'memory:set-paused': { ok: true, paused: false },
+    });
+    const onDone = vi.fn();
+    render(<Onboarding ipc={createIpcClient(ipc.bridge)} rerun onDone={onDone} onOpenSettings={vi.fn()} />);
+    await waitFor(() => expect((screen.getByLabelText('Your name') as HTMLInputElement).value).toBe('Rahim'));
+    for (let i = 0; i < 7; i++) await user.click(document.querySelector('.nx-onb button[type="submit"]')!);
+    await waitFor(() => expect(onDone).toHaveBeenCalled());
+    expect(ipc.invoke).toHaveBeenCalledWith('save-user-profile', expect.anything());
+    expect(ipc.invoke).not.toHaveBeenCalledWith('memory:set-paused', expect.anything());
+  });
+
+  it('the outcome is written once and read once; junk is ignored', () => {
+    saveSetupOutcome(sessionStorage, { failed: ['profile', 'memory'], first: true });
+    expect(takeSetupOutcome(sessionStorage)).toEqual({ failed: ['profile', 'memory'], first: true });
+    expect(takeSetupOutcome(sessionStorage)).toBeNull();
+    sessionStorage.setItem(AFTER_KEY, '{"failed":["profile","<b>x</b>"],"first":"yes"}');
+    expect(takeSetupOutcome(sessionStorage)).toEqual({ failed: ['profile'], first: false });
+    sessionStorage.setItem(AFTER_KEY, 'not json');
+    expect(takeSetupOutcome(sessionStorage)).toBeNull();
+    expect(takeSetupOutcome(null)).toBeNull();
+  });
+
+  it('D7: Finish with a new language and a failed part keeps the outcome for after the reload', async () => {
+    const user = userEvent.setup();
+    const ipc = fakeBridge({
+      'language:get': { mode: 'en' }, 'load-user-profile': { name: 'Rahim' }, 'voice-beta:get-config': CONFIG,
+      'memory:status': { ok: true, enabled: true, paused: false },
+      'save-user-profile': { success: false }, 'voice-beta:save-config': CONFIG, 'memory:set-paused': { ok: true, paused: false },
+      'language:set': { success: true, mode: 'bn', changed: true },
+    });
+    const onDone = vi.fn();
+    render(<Onboarding ipc={createIpcClient(ipc.bridge)} rerun={false} onDone={onDone} onOpenSettings={vi.fn()} />);
+    await waitFor(() => expect((screen.getByLabelText('Your name') as HTMLInputElement).value).toBe('Rahim'));
+    await user.click(screen.getByRole('button', { name: 'Continue' }));
+    await user.click(await screen.findByRole('radio', { name: /বাংলা/ }));
+    for (let i = 0; i < 6; i++) await user.click(document.querySelector('.nx-onb button[type="submit"]')!);
+    await waitFor(() => expect(ipc.invoke).toHaveBeenCalledWith('language:set', { mode: 'bn' }));
+    await waitFor(() => expect(sessionStorage.getItem(AFTER_KEY)).not.toBeNull());
+    expect(takeSetupOutcome(sessionStorage)).toEqual({ failed: ['profile'], first: true });
+    expect(onDone).not.toHaveBeenCalled();
+  });
+
+  const app = (ipc: ReturnType<typeof fakeBridge>) =>
+    render(
+      <SessionDepsContext.Provider value={{ ipc: createIpcClient(ipc.bridge), createClient: fakeRtc().factory, fetchImpl: vi.fn(async () => new Response('[]')) }}>
+        <App />
+      </SessionDepsContext.Provider>,
+    );
+
+  it('D7: after the reload the app says which parts were not saved, then starts the first-run tour', async () => {
+    const user = userEvent.setup();
+    saveSetupOutcome(sessionStorage, { failed: ['profile', 'character'], first: true });
+    app(fakeBridge({}));
+    const note = await screen.findByText('Some of it was not saved: your name, the character. You can set it in Settings.');
+    expect(document.getElementById('nx-tour-title')).toBeNull();
+    expect(sessionStorage.getItem(AFTER_KEY)).toBeNull();
+    await user.click(note.closest('[role="alert"]')!.querySelector('button')!);
+    expect(screen.queryByText(/Some of it was not saved/)).toBeNull();
+    await waitFor(() => expect(document.getElementById('nx-tour-title')).not.toBeNull());
+  });
+
+  it('D7: nothing failed: the tour starts straight after the reload; a re-run from Settings starts no tour', async () => {
+    saveSetupOutcome(sessionStorage, { failed: [], first: true });
+    const first = app(fakeBridge({}));
+    await waitFor(() => expect(document.getElementById('nx-tour-title')).not.toBeNull());
+    expect(screen.queryByText(/Some of it was not saved/)).toBeNull();
+    first.unmount();
+    saveSetupOutcome(sessionStorage, { failed: ['memory'], first: false });
+    app(fakeBridge({}));
+    const note = await screen.findByText('Some of it was not saved: memory. You can set it in Settings.');
+    await userEvent.click(note.closest('[role="alert"]')!.querySelector('button')!);
+    expect(document.getElementById('nx-tour-title')).toBeNull();
   });
 });
 

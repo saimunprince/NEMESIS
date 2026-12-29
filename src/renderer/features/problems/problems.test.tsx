@@ -89,6 +89,28 @@ describe('Status → Problems', () => {
     expect(invoke).toHaveBeenCalledWith('problems:clear');
   });
 
+  it('a Clear that main refuses, or that fails, says so (the list is read again and still shows the entries)', async () => {
+    for (const answer of [{ ok: false, code: 'locked' }, null, 'throws'] as const) {
+      const { ipc, invoke } = ipcWith();
+      (invoke as unknown as { mockImplementation: (f: (ch: string) => Promise<unknown>) => void }).mockImplementation(async (ch: string) => {
+        if (ch === 'problems:list') return { ok: true, items, summary: { error: 3, failed: 0, unmet: 1, warning: 0 }, file: '' };
+        if (ch === 'problems:clear') {
+          if (answer === 'throws') throw new Error('no handler');
+          return answer;
+        }
+        return { ok: true };
+      });
+      const view = render(<ProblemsView ipc={ipc} />);
+      await screen.findByText('KeyError: model');
+      const user = userEvent.setup();
+      await user.click(screen.getByRole('button', { name: 'Clear' }));
+      await user.click(screen.getByRole('button', { name: 'Clear all' }));
+      expect(await screen.findByText('The list could not be cleared.')).toBeTruthy();
+      expect(screen.getByText('KeyError: model')).toBeTruthy();
+      view.unmount();
+    }
+  });
+
   it('hides entries older than today by default (also for the counts); off shows the chosen range', async () => {
     const { ipc, invoke } = ipcWith();
     const NOW = new Date(2026, 11, 23, 15, 30).getTime();

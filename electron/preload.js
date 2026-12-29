@@ -277,6 +277,7 @@ const CALLABLE = new Set([
   'access-check',
   'routines:list',
   'cloud-account:google',
+  'cloud-account:google-cancel',
   'cloud-account:upload-ask',
   'cloud-account:upload-answer',
   'geo:forget',
@@ -497,7 +498,7 @@ const EVENTS = new Set([
   "voice-beta:approve-closed", "voice-beta:brain-health", "voice-beta:live-state",
   "voice-beta:model-replaced", "voice-beta:screen", "voice-beta:soul",
   "voice-beta:state", "voice-beta:task", "voice-beta:visual",
-  "voice-beta:work", "voice-beta:world", "wake-word-detected",
+  "voice-beta:work", "voice-beta:world", "wake-word-detected", "wake-word:state",
   "workspaces:event", "world-feed:updated",
 ]);
 

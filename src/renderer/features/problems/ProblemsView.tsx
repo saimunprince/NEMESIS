@@ -4,6 +4,7 @@ import type { IpcClient } from '../../services/ipc';
 import { copyText } from '../../services/copyText';
 import type { ProblemItem, ProblemKind, ProblemSummary } from '../../types/ipc';
 import { px } from './strings';
+import { t } from '../../i18n';
 import '../../styles/problems.css';
 
 const KINDS: readonly ProblemKind[] = ['error', 'failed', 'unmet', 'warning'];
@@ -90,7 +91,9 @@ export function ProblemsView({ ipc, now = () => Date.now() }: { ipc: IpcClient; 
   };
   const clear = async () => {
     setAsking(false);
-    await ipc.invoke('problems:clear').catch(() => null);
+    const res = await ipc.invoke('problems:clear').catch(() => null);
+    // The list is read again either way; a Clear that did nothing is said, not left looking like a success.
+    if (!res || res.ok !== true) flash(px('pr.clearFailed'), true);
     await load();
   };
 
@@ -122,7 +125,7 @@ export function ProblemsView({ ipc, now = () => Date.now() }: { ipc: IpcClient; 
           {px('pr.save')}
         </button>
         {!asking ? (
-          <button type="button" className="nx-btn nx-btn-small" onClick={() => setAsking(true)} disabled={!items?.length}>
+          <button type="button" className="nx-btn nx-btn-small" onClick={() => setAsking(true)} disabled={!items?.length} title={items?.length ? undefined : t('why.nothingToClear')}>
             {px('pr.clear')}
           </button>
         ) : (
