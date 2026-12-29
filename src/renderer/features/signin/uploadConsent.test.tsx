@@ -53,4 +53,16 @@ describe('copy local notes to the account: asked once, nothing sent without Yes'
     expect(await screen.findByText('Click the button to answer.')).toBeTruthy();
     expect(screen.getByRole('dialog')).toBeTruthy();
   });
+
+  it('a Yes whose copy failed (offline) says so instead of closing as if it worked', async () => {
+    const { ipc } = ipcWith({ ok: true, ask: true, id: 'upload-5', notes: 1, tasks: 1 }, { ok: false, code: 'upload_failed', answer: 'yes' });
+    render(<UploadConsent ipc={ipc} />);
+    fireEvent.click(await screen.findByText('Copy to my account'));
+    expect((await screen.findByRole('alert')).textContent).toContain('could not be made just now');
+    expect(screen.getByRole('dialog')).toBeTruthy();
+    // The answer is already saved: the two answer buttons are gone, only Close is left.
+    expect(screen.queryByText('Copy to my account')).toBeNull();
+    fireEvent.click(screen.getByText('Close'));
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
 });

@@ -1272,6 +1272,7 @@ export const en = {
   'upload.no': "Keep on this PC only",
   'upload.noGesture': "Click the button to answer.",
   'upload.failed': "The answer could not be saved. Try again.",
+  'upload.later': "Your answer is saved, but the copy could not be made just now (no connection?). Your notes and to-dos are still on this PC. The copy is tried again the next time the app starts.",
   'photos.album': "Picture memories",
   'photos.add': "Remember a picture",
   'photos.choose': "Choose a picture (JPG or PNG)",

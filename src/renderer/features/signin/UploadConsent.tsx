@@ -14,6 +14,8 @@ export function UploadConsent({ ipc }: { ipc: IpcClient }) {
   const [ask, setAsk] = useState<Ask | null>(null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState('');
+  // The Yes was saved but the copy itself failed (offline): say so; main tries again by itself.
+  const [later, setLater] = useState(false);
 
   useEffect(() => {
     let live = true;
@@ -33,7 +35,7 @@ export function UploadConsent({ ipc }: { ipc: IpcClient }) {
     if (r && r.ok === true) { setAsk(null); return; }
     const code = r && 'code' in r ? r.code : '';
     if (code === 'no_gesture') setProblem(t('upload.noGesture'));
-    else if (code === 'upload_failed') { setAsk(null); return; }
+    else if (code === 'upload_failed') setLater(true);
     else setProblem(t('upload.failed'));
   };
 
@@ -41,9 +43,16 @@ export function UploadConsent({ ipc }: { ipc: IpcClient }) {
     <Dialog titleId="nx-upload-consent" title={t('upload.title')} locked={busy} onClose={() => setAsk(null)}>
       <p>{t('upload.body', { notes: ask.notes, tasks: ask.tasks, name: assistantName() })}</p>
       {problem && <p className="nx-set-hint" data-kind="error" role="alert">{problem}</p>}
+      {later && <p className="nx-set-hint" data-kind="error" role="alert">{t('upload.later')}</p>}
       <div className="nx-dlg-foot">
-        <button type="button" className="nx-btn nx-btn-primary" disabled={busy} onClick={() => void answer(true)}>{t('upload.yes')}</button>
-        <button type="button" className="nx-btn" disabled={busy} onClick={() => void answer(false)}>{t('upload.no')}</button>
+        {later ? (
+          <button type="button" className="nx-btn nx-btn-primary" onClick={() => setAsk(null)}>{t('common.close')}</button>
+        ) : (
+          <>
+            <button type="button" className="nx-btn nx-btn-primary" disabled={busy} onClick={() => void answer(true)}>{t('upload.yes')}</button>
+            <button type="button" className="nx-btn" disabled={busy} onClick={() => void answer(false)}>{t('upload.no')}</button>
+          </>
+        )}
       </div>
     </Dialog>
   );
