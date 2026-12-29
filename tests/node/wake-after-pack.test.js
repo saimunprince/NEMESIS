@@ -40,7 +40,7 @@ test('the pack installed or removed: the listener starts (never in safe mode or 
 
 test('Local-only switched: the restarted (or now paused) listener is announced too', () => {
   const block = /require\('\.\/services\/local-only'\)\.onChange\(\(\) => \{[\s\S]*?\n {2}\}\);/.exec(src)?.[0] || '';
-  assert.match(block, /startWakeWord\(\); announceWake\(\);/);
+  assert.match(block, /\{ wake\.restarts = 0; startWakeWord\(\); \} else return;\n[^\n]*\n\s+announceWake\(\);/);
 });
 
 test('the event is on the preload list, typed for the page, and in the channel register', () => {

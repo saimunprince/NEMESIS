@@ -1219,7 +1219,9 @@ function registerMainHandlers() {
   // the mode it may now use, so an online listener never keeps sending audio after the switch goes on.
   require('./services/local-only').onChange(() => {
     if (quitting || safeMode || !wakeSettings().enabled || wake.gaveUp) return;
-    if (wake.child || wake.timer || wake.localOnlyPaused) { wake.restarts = 0; startWakeWord(); announceWake(); }
+    if (wake.child || wake.timer || wake.localOnlyPaused) { wake.restarts = 0; startWakeWord(); } else return;
+    // Started again, or now paused by Local-only: the Settings line follows.
+    announceWake();
   });
   handle('set-wake-word-name', checked((v) => {
     const name = checks.wakeName(v);
