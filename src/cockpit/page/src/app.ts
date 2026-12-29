@@ -113,11 +113,11 @@ export class App {
   private quality = new Quality(); private cw = 1920; private ch = 1080;
   /** The loop only asks for frames while something moves; asleep it waits on a timer, hidden it waits for nothing. */
   private raf = 0; private timer = 0; private paused = false; private lastTs = -1;
-  /** Smooth all the time: every display frame is drawn and the open cockpit never stops. Only on battery power does it save: half rate
-   *  while just the slow living turn moves, and still after half a minute alone. ?fullrate turns the saving off. */
+  /** Every display frame is drawn while it is in use. At rest (nobody works, speaks or touches it), the open cockpit too, about thirty a second
+   *  are: all of them kept a small PC's processor nearly half busy for nothing. ?fullrate turns the saving off. */
   /** On battery, or nobody has touched it for two minutes: the living lines rest and the rate halves. */
   private get Saving() { return !this.fullRate && (this.read.Battery >= 0 && !this.read.Charging || performance.now() - this.inputAt > 120_000); }
-  private calm = false; private skip = false; private halved = false; private fullRate = false; private inputAt = 0;
+  private calm = false; private quiet = false; private skip = false; private halved = false; private fullRate = false; private inputAt = 0;
   // ---- how it feels to use (src/interact): palette, tooltips, keyboard focus, snapping, toasts, and the layout for this screen ----
   private ix!: Interact; private L: Layout = layoutFor(1920, 1080); private dragRaw: V2 = { x: 0, y: 0 }; private guide: Guide | null = null;
 
@@ -351,7 +351,7 @@ export class App {
     if (!moving) { this.slept = true; this.nextWake = t + (this.askBy > 0 || this.panels.some(p => p.Until < Number.MAX_VALUE) || this.capTill > 0 ? .25 : this.timerOf.Running ? Math.min(1, this.timerOf.Left % 1000 / 1000 + .02) : this.hud ? 1 : 5); } else this.slept = false;
     this.perf.end(gap * 1000, joined, this.e.Draws, halved); if (this.e.Timing) this.perf.gpu(this.e.GpuScene, this.e.GpuPost);
     if (this.quality.frame(gap * 1000, joined && !halved, this.e.Timing ? this.e.GpuScene + this.e.GpuPost : 0, ts)) { this.pixels(); this.perf.changes++; }
-    this.skip = moving && this.calm && (this.Saving || !this.eye.Hud && !this.fullRate) && performance.now() - this.inputAt > 1500;
+    this.skip = moving && this.quiet && !this.fullRate && performance.now() - this.inputAt > 1500;
     this.perf.mode = this.slept ? 'asleep' : this.skip || halved ? 'half' : 'full';
     this.schedule(t);
   };
@@ -381,7 +381,7 @@ export class App {
     const up = this.timerOf.rang(); if (up) { this.TimeUp(up); m = true; }
     m = stepTheme(dt) || m;
     this.LiveSound();
-    const task = this.StepTask(dt); this.calm = eyeM && !m && !task && eye.Idling && this.pit.Alive.V < .02;
+    const task = this.StepTask(dt); this.quiet = !task && eye.Idling; this.calm = eyeM && !m && this.quiet && this.pit.Alive.V < .02;
     return task || m || eyeM;
   }
 

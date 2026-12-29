@@ -583,7 +583,8 @@ function createMainWindow() {
     ...WINDOW_CHROME.windowOptions,
     webPreferences: baseWebPreferences(),
   });
-  win.once('ready-to-show', () => { if (!quiet.launch) win.show(); });
+  // Not when the cockpit has just put it away: showing it would open it again behind the cockpit.
+  win.once('ready-to-show', () => { if (!quiet.launch && !win.isMinimized()) win.show(); });
   if (placed) trackWindowState(win, { file: stateFile, maximized: placed.maximized, lent: () => services.cockpitPages?.lent() === true });
   if (SMOKE || IS_DEV) {
     for (const ev of ['did-start-loading', 'did-start-navigation', 'did-navigate', 'did-stop-loading', 'did-frame-finish-load']) {
