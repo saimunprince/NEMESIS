@@ -1,5 +1,5 @@
 import { Blank } from '../../components/Blank';
-import { useCallback, useEffect, useId, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { t, dateFormat } from '../../i18n';
 import type { IpcClient } from '../../services/ipc';
 import type { FetchLike } from '../../services/engine';
@@ -130,18 +130,26 @@ export function NotesPage({ ipc, fetchImpl, onClose }: { ipc: IpcClient; fetchIm
   );
 }
 
+/** The longest note text the editor takes. */
+const NOTE_MAX = 20000;
+
 export function NoteEditor({ ipc, fetchImpl, note, onSaved, onDeleted, onCancel }: { ipc: IpcClient; fetchImpl?: FetchLike; note: Note | null; onSaved: (n: Note) => void; onDeleted: () => void; onCancel: () => void }) {
   const [title, setTitle] = useState(note?.title ?? '');
   const [body, setBody] = useState(note?.body ?? '');
   const save = useSaveState();
   const ids = useId();
   const dirty = title !== (note?.title ?? '') || body !== (note?.body ?? '');
+  const saving = useRef(false);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!title.trim() && !body.trim()) return save.failed(t('notes.writeFirst'));
+    // One save at a time: a second Enter or click before the first answers must not make a second note.
+    if (saving.current) return;
+    saving.current = true;
     save.saving();
     const res = await saveNote(ipc, { id: note?.id, title, body }, fetchImpl);
+    saving.current = false;
     if (res.ok) {
       save.reset();
       onSaved(res.value);
@@ -169,7 +177,13 @@ export function NoteEditor({ ipc, fetchImpl, note, onSaved, onDeleted, onCancel 
         <label className="nx-set-label" htmlFor={`${ids}-body`}>
           {t('notes.text')}
         </label>
-        <textarea id={`${ids}-body`} className="nx-input nx-textarea nx-note-body" rows={14} value={body} maxLength={20000} onChange={(e) => setBody(e.target.value)} />
+        <textarea id={`${ids}-body`} className="nx-input nx-textarea nx-note-body" rows={14} value={body} maxLength={NOTE_MAX} onChange={(e) => setBody(e.target.value)} aria-describedby={body.length >= NOTE_MAX ? `${ids}-limit` : undefined} />
+        {/* The box stops at the limit without a word (a long paste is cut): say so. */}
+        {body.length >= NOTE_MAX && (
+          <p id={`${ids}-limit`} className="nx-set-hint" data-kind="error" role="status">
+            {t('notes.limit', { max: NOTE_MAX })}
+          </p>
+        )}
       </div>
       <div className="nx-set-actions nx-skill-actions">
         <button type="submit" className="nx-btn nx-btn-primary" disabled={save.busy || !dirty} title={!dirty ? t('why.noChanges') : undefined}>

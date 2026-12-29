@@ -249,6 +249,7 @@ export const bn: Record<keyof typeof en, string> = {
   'notes.writeFirst': "আগে একটা শিরোনাম বা কিছু লেখা দিন।",
   'notes.edit': "নোট এডিট",
   'notes.title': "শিরোনাম",
+  'notes.limit': "এই নোটটি {max} অক্ষরের সীমায় পৌঁছে গেছে। এর পরে লেখা বা পেস্ট করা কিছু রাখা হয় না; বাকিটা আরেকটি নোটে রাখুন।",
   'notes.titlePlaceholder': "বাজারের তালিকা",
   'notes.text': "লেখা",
   'notes.deleteQ': "এই নোটটা মুছবেন?",

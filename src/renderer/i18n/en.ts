@@ -268,6 +268,7 @@ export const en = {
   'notes.writeFirst': "Write a title or some text first.",
   'notes.edit': "Edit note",
   'notes.title': "Title",
+  'notes.limit': "This note is at its limit of {max} characters. Anything typed or pasted past it is not kept; put the rest in a second note.",
   'notes.titlePlaceholder': "Shopping list",
   'notes.text': "Text",
   'notes.deleteQ': "Delete this note?",
