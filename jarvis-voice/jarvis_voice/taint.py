@@ -24,6 +24,8 @@ from __future__ import annotations
 
 import os
 import re
+import sys
+import time
 from collections.abc import Iterable, Mapping
 from typing import Any
 
@@ -290,9 +292,117 @@ def _browser_settings_file() -> str:
     return os.path.join(os.path.dirname(home), _BROWSER_SETTINGS_FILE)
 
 
+# The system Downloads folder can be moved in the OS while the engine runs (Windows: Properties >
+# Location; Linux: ~/.config/user-dirs.dirs). The app names it once, at start (download-folders.js,
+# from the same OS setting), so the engine asks the OS itself: one cheap look, at most once every
+# SYSTEM_LOOK_SECS, before a check. Where it was at the first look is where the app found it; only a
+# place that differs from the last look is ADDED (the old folder still holds downloaded files).
+SYSTEM_LOOK_SECS = 5.0
+_FOLDERID_DOWNLOADS = (0x374DE290, 0x123F, 0x4565, (0x91, 0x64, 0x39, 0xC4, 0x92, 0x5E, 0x46, 0x7B))
+_XDG_DOWNLOAD = re.compile(r'^\s*XDG_DOWNLOAD_DIR\s*=\s*"?([^"\n]*)"?\s*$', re.MULTILINE)
+_system_seen: str | None = None
+_system_looked = 0.0
+
+
+def _windows_downloads() -> str:
+    import ctypes
+    from ctypes import wintypes
+
+    class Guid(ctypes.Structure):
+        _fields_ = [("a", wintypes.DWORD), ("b", wintypes.WORD), ("c", wintypes.WORD), ("d", ctypes.c_ubyte * 8)]
+
+    a, b, c, d = _FOLDERID_DOWNLOADS
+    folder_id = Guid(a, b, c, (ctypes.c_ubyte * 8)(*d))
+    found = ctypes.c_void_p()
+    shell32 = ctypes.WinDLL("shell32")
+    ole32 = ctypes.WinDLL("ole32")
+    shell32.SHGetKnownFolderPath.argtypes = (ctypes.POINTER(Guid), wintypes.DWORD, wintypes.HANDLE, ctypes.POINTER(ctypes.c_void_p))
+    shell32.SHGetKnownFolderPath.restype = ctypes.c_long
+    ole32.CoTaskMemFree.argtypes = (ctypes.c_void_p,)
+    ole32.CoTaskMemFree.restype = None
+    dont_verify = 0x00004000  # KF_FLAG_DONT_VERIFY: the path as set, also when the drive is not there
+    try:
+        if shell32.SHGetKnownFolderPath(ctypes.byref(folder_id), dont_verify, None, ctypes.byref(found)) != 0 or not found.value:
+            return ""
+        return ctypes.wstring_at(found.value)
+    finally:
+        if found.value:
+            ole32.CoTaskMemFree(found)
+
+
+def _xdg_downloads(file: str, home: str) -> str:
+    """XDG_DOWNLOAD_DIR from a user-dirs.dirs file ("" when it is missing, unset, or the home folder itself)."""
+    try:
+        with open(file, encoding="utf-8", errors="replace") as handle:
+            text = handle.read(65536)
+    except OSError:
+        return ""
+    found = _XDG_DOWNLOAD.search(text)
+    if not found:
+        return ""
+    value = found.group(1).strip()
+    root = home.rstrip("/")
+    if value.startswith("$HOME"):
+        value = root + value[len("$HOME"):]
+    elif value.startswith("${HOME}"):
+        value = root + value[len("${HOME}"):]
+    if not value.startswith("/") or value.rstrip("/") == root:
+        return ""
+    return value
+
+
+def _system_downloads() -> str:
+    """Where the OS says the Downloads folder is now ("" when it does not say)."""
+    if os.name == "nt":
+        return _windows_downloads()
+    if sys.platform.startswith("linux"):
+        home = os.path.expanduser("~")
+        config = os.environ.get("XDG_CONFIG_HOME", "").strip() or os.path.join(home, ".config")
+        return _xdg_downloads(os.path.join(config, "user-dirs.dirs"), home)
+    return ""  # macOS keeps Downloads in the home folder
+
+
+def _look_at_system_folder(first: bool = False) -> None:
+    """Never raises. `first`: only remember where it is (the app's list already holds the place at start)."""
+    global _system_seen, _system_looked
+    now = time.monotonic()
+    if not first and _system_seen is not None and now - _system_looked < SYSTEM_LOOK_SECS:
+        return
+    _system_looked = now
+    try:
+        found = _clean_folders([_system_downloads()])
+    except Exception:  # noqa: BLE001 - the OS did not answer: asked again at the next look
+        return
+    folder = found[0] if found else ""
+    if first or _system_seen is None:
+        _system_seen = folder
+        return
+    if not folder or folder == _system_seen:
+        return
+    _system_seen = folder
+    _add_session_folders([folder])
+
+
+def _add_session_folders(folders: Iterable[str]) -> None:
+    global _download_folders
+    new = [item for item in folders if item not in _download_folders]
+    if not new:
+        return
+    kept = list(_download_folders) + new
+    # Full (not reachable by hand): the oldest folder added while running goes, never one known at start.
+    while len(kept) > max(_SESSION_FOLDERS_MAX, _from_start + 1):
+        del kept[_from_start]
+    _download_folders = tuple(kept)
+
+
+_look_at_system_folder(first=True)
+
+
 def refresh_download_folders() -> tuple[str, ...]:
-    """Add the browser's downloads folder as it is set now. Never removes a folder; never raises."""
+    """Add the browser's downloads folder as it is set now, and the system Downloads folder when the
+    OS moved it. Never removes a folder; never raises."""
     global _download_folders, _settings_stamp
+    _look_at_system_folder()
     file = _browser_settings_file()
     if not file:
         return _download_folders
@@ -309,13 +419,7 @@ def refresh_download_folders() -> tuple[str, ...]:
         return _download_folders
     _settings_stamp = stamp
     folder = saved.get("downloadsDir") if isinstance(saved, dict) else None
-    new = [item for item in _clean_folders([folder]) if item not in _download_folders]
-    if new:
-        kept = list(_download_folders) + new
-        # Full (not reachable by hand): the oldest folder added while running goes, never one known at start.
-        while len(kept) > max(_SESSION_FOLDERS_MAX, _from_start + 1):
-            del kept[_from_start]
-        _download_folders = tuple(kept)
+    _add_session_folders(_clean_folders([folder]))
     return _download_folders
 
 
@@ -325,6 +429,7 @@ def set_download_folders(folders: Iterable[Any]) -> tuple[str, ...]:
     _download_folders = _clean_folders(folders or ())
     _from_start = len(_download_folders)
     _settings_stamp = None
+    _look_at_system_folder(first=True)
     return _download_folders
 
 
