@@ -89,6 +89,35 @@ describe('profile helpers', () => {
 });
 
 describe('the profile button', () => {
+  it('follows "Show advanced settings": without it the panel has no AI brain card and no Never-run list, with it both', async () => {
+    const KEY = 'jarvis-next:settings-advanced';
+    localStorage.removeItem(KEY);
+    try {
+      setup();
+      await openPanel();
+      // The everyday cards are there.
+      await waitFor(() => expect(document.getElementById('nx-set-safety-title')).not.toBeNull());
+      await waitFor(() => expect(document.getElementById('nx-set-account-title')).not.toBeNull());
+      // What Settings keeps behind the switch is not.
+      expect(document.getElementById('nx-set-brain-title')).toBeNull();
+      expect(screen.queryByText(t('blocked.title'))).toBeNull();
+      cleanup();
+      // Settings itself, same switch off: the same two are hidden there.
+      render(<SettingsView ipc={createIpcClient(fakeBridge({ 'voice-beta:get-config': CONFIG }).bridge)} open onClose={() => {}} speakReplies onSpeakReplies={() => {}} conversationLive={false} initialSection="safety" />);
+      await act(async () => {});
+      expect(document.querySelector('.nx-settings-tab[data-section="brain"]')).toBeNull();
+      expect(screen.queryByText(t('blocked.title'))).toBeNull();
+      cleanup();
+      localStorage.setItem(KEY, '1');
+      setup();
+      await openPanel();
+      await waitFor(() => expect(document.getElementById('nx-set-brain-title')).not.toBeNull());
+      await waitFor(() => expect(screen.queryByText(t('blocked.title'))).not.toBeNull());
+    } finally {
+      localStorage.setItem(KEY, '1');
+    }
+  });
+
   it('shows the initial of the saved name', async () => {
     setup();
     await waitFor(() => expect(avatarButton().textContent).toBe('R'));
