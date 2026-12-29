@@ -20,6 +20,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const { writeAtomic } = require('./atomic-write');
 
 const SAVE_DELAY_MS = 400;
 /** This much of the saved window must be on a screen for the window to go back there. */
@@ -103,7 +104,7 @@ function readState(file) {
 function writeState(file, state) {
   try {
     fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(file, JSON.stringify(state), 'utf8');
+    writeAtomic(file, JSON.stringify(state));
     return true;
   } catch (err) {
     console.warn('[WindowState] could not save the window place:', err.message);
@@ -205,4 +206,4 @@ function besideWindow(win, screen, { width, height }) {
   }
 }
 
-module.exports = { fitToDisplays, restoreWindowState, trackWindowState, besideWindow, readState, cleanState, MIN_VISIBLE };
+module.exports = { fitToDisplays, restoreWindowState, trackWindowState, besideWindow, readState, writeState, cleanState, MIN_VISIBLE };

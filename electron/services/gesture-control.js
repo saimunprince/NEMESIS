@@ -13,6 +13,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const { writeAtomic } = require('./atomic-write');
 const electron = require('electron');
 const { GestureMotor } = require('./gesture-motor');
 const { current } = require('../platform');
@@ -116,7 +117,8 @@ class GestureControl {
   _writePrefs() {
     try {
       fs.mkdirSync(path.dirname(this._prefsPath), { recursive: true });
-      fs.writeFileSync(this._prefsPath, JSON.stringify(this._prefs, null, 2));
+      require('./set-aside').setAsideUnlessJson(this._prefsPath, { label: 'Gesture' });
+      writeAtomic(this._prefsPath, JSON.stringify(this._prefs, null, 2));
     } catch (problem) {
       console.warn('[Gesture] settings were not saved:', problem && problem.message);
     }

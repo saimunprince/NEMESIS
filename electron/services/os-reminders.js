@@ -487,6 +487,7 @@ function createOsReminders({
 
 module.exports = {
   createOsReminders,
+  UNIT_PREFIX,
   reminderIdFromArgv,
   nextSlot,
   plan,

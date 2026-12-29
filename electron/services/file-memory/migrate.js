@@ -8,6 +8,7 @@
 // marked and never runs again.
 
 const notes = require('./store');
+const { writeAtomic } = require('../atomic-write');
 const nodePath = require('path');
 const fs = require('fs');
 const { tmpdir } = require('os');
@@ -406,7 +407,41 @@ function loadMarker(file) {
 }
 
 function saveMarker(file, marker) {
-  try { fs.writeFileSync(file, `${JSON.stringify(marker, null, 2)}\n`); } catch { /* next run will try again */ }
+  try { writeAtomic(file, `${JSON.stringify(marker, null, 2)}\n`); } catch { /* next run will try again */ }
+}
+
+// The throw-away copy of the old database lives in a temp folder named for the process that made
+// it. A run that was killed leaves its folder behind (it holds every old conversation): the next
+// run removes the folders whose process is gone, and old-style ones nobody touched for a while.
+const SCRATCH_PREFIX = 'jarvis-memory-move-';
+const SCRATCH_NAME = /^jarvis-memory-move-(?:(\d{1,10})-)?[\w-]{1,40}$/;
+const OLD_SCRATCH_MS = 10 * 60 * 1000;
+const scratchInUse = new Set();
+
+function alive(pid) {
+  try { process.kill(pid, 0); return true; } catch (fault) { return Boolean(fault && fault.code === 'EPERM'); }
+}
+
+function clearStaleScratch({ tmp = tmpdir(), now = Date.now() } = {}) {
+  let names = [];
+  try { names = fs.readdirSync(tmp); } catch { return 0; }
+  let removed = 0;
+  for (const name of names) {
+    const match = SCRATCH_NAME.exec(name);
+    if (!match) continue;
+    const full = nodePath.join(tmp, name);
+    if (scratchInUse.has(full)) continue;
+    let stale = false;
+    if (match[1]) {
+      const pid = Number(match[1]);
+      stale = pid === process.pid || !alive(pid);
+    } else {
+      try { stale = now - fs.statSync(full).mtimeMs > OLD_SCRATCH_MS; } catch { stale = false; }
+    }
+    if (!stale) continue;
+    try { fs.rmSync(full, { recursive: true, force: true }); removed += 1; } catch { /* next start */ }
+  }
+  return removed;
 }
 
 // Reads the backed-up database through a throw-away copy, so even the backup is never opened.
@@ -414,13 +449,15 @@ function databaseFromBackup(backup, openSqlite) {
   const copy = nodePath.join(backup, 'memory.db');
   if (!plainFile(copy)) return { memories: [], intentions: [], episodes: [] };
   if (typeof openSqlite !== 'function') throw new Error('sqlite_unavailable');
-  const scratch = fs.mkdtempSync(nodePath.join(tmpdir(), 'jarvis-memory-move-'));
+  const scratch = fs.mkdtempSync(nodePath.join(tmpdir(), `${SCRATCH_PREFIX}${process.pid}-`));
+  scratchInUse.add(scratch);
   try {
     const target = nodePath.join(scratch, 'memory.db');
     fs.copyFileSync(copy, target);
     for (const tail of ['-wal', '-shm']) copyOver(copy + tail, target + tail);
     return readLegacyDb(openSqlite, target);
   } finally {
+    scratchInUse.delete(scratch);
     fs.rmSync(scratch, { recursive: true, force: true });
   }
 }
@@ -442,6 +479,7 @@ async function runMigration({ store, accountDir, sources = {}, openSqlite, now =
   const note = typeof log === 'function' ? log : () => {};
   const markerFile = nodePath.join(accountDir, MARKER_FILE);
   const before = loadMarker(markerFile);
+  try { clearStaleScratch({ now }); } catch { /* the move itself matters more */ }
   // An earlier run that found nothing at all is looked at once more: until 27 Dec 2026 the app
   // handed this migration no sources, so it wrote "done" with nothing copied. `recheck` keeps an
   // account that truly has no earlier memory from being looked at on every start.
@@ -477,10 +515,18 @@ async function runMigration({ store, accountDir, sources = {}, openSqlite, now =
   }
 
   const plan = planMigration({ legacy, extras: readExtras(sources), taken: takenNames(store), now });
-  const outcome = plan.notes.length ? await store.bulkWrite(plan.notes) : { written: 0, failed: [] };
-  const counts = Object.assign({}, plan.counts, { notesWritten: outcome.written, notesFailed: outcome.failed.length });
+  // A run after one that left notes behind writes only the notes that are not there yet: what was
+  // moved (and may have been changed since) is not written again, and nothing is doubled.
+  const resumed = Boolean(before && before.done === false && before.counts);
+  const there = (rel) => fs.existsSync(nodePath.join(store.dir, ...String(rel).split('/')));
+  const todo = resumed ? plan.notes.filter((item) => !there(item.rel)) : plan.notes;
+  const outcome = todo.length ? await store.bulkWrite(todo) : { written: 0, failed: [] };
+  const counts = Object.assign({}, plan.counts, { notesWritten: outcome.written + (plan.notes.length - todo.length), notesFailed: outcome.failed.length });
   const finishedAt = new Date(now).toISOString();
-  const marker = { counts, copied, backup, attempts, at: finishedAt, done: true, version: MIGRATION_VERSION };
+  // Done only when every note moved. Notes that keep failing are tried on a few starts, then the
+  // run is closed with the failures named (the earlier memory stays whole in the backup).
+  const done = outcome.failed.length === 0 || attempts >= TRIES_FOR_A_BROKEN_DB;
+  const marker = { counts, copied, backup, attempts, at: finishedAt, done, version: MIGRATION_VERSION };
   if (emptyRun || (before && before.recheck)) marker.recheck = true;
   if (legacyError) marker.legacyError = legacyError;
   if (outcome.failed.length) marker.failed = outcome.failed.slice(0, 20);
@@ -489,12 +535,14 @@ async function runMigration({ store, accountDir, sources = {}, openSqlite, now =
   const tally = plan.counts;
   const bad = outcome.failed.length ? `, ${outcome.failed.length} failed` : '';
   const kinds = `${tally.memories} memories, ${tally.followUps} follow-ups, ${tally.conversationNotes} summaries, ${tally.extras} other files`;
+  if (!done) note('warn', `[FileMemory] ${outcome.failed.length} notes were not moved — will retry next time (${attempts}/${TRIES_FOR_A_BROKEN_DB})`);
   note('info', `[FileMemory] migration complete: ${outcome.written} notes (${kinds})${bad}`);
   return { ok: true, marker };
 }
 
 module.exports = {
   runMigration,
+  clearStaleScratch,
   planMigration,
   makeBackup,
   readLegacyDb,

@@ -98,8 +98,11 @@ const APP_NAME = 'Jarvis';
 // Plan R9: the assistant's chosen name in this process's notices, dialogs and tray (not in folder names).
 const { named } = require('./services/assistant-name');
 const APP_ID = 'com.jarvis.desktop';
-/** `AXE_PROFILE=jarvis-smoke` gives a second, independent profile (own userData, own single-instance lock) for tests while the real app runs. */
-const USER_DATA_NAME = String((!app.isPackaged && process.env.AXE_PROFILE) || 'jarvis').replace(/[^\w.-]/g, '') || 'jarvis';
+/**
+ * `AXE_PROFILE=jarvis-smoke` gives a second, independent profile (own userData, own single-instance lock) for tests while the real app runs.
+ * A smoke run (AXE_SMOKE=1) without a profile name uses `jarvis-smoke`, never the real profile (main/bootstrap/jarvis-bootstrap.js).
+ */
+const USER_DATA_NAME = require('./main/bootstrap/jarvis-bootstrap').profileName({ isPackaged: app.isPackaged, env: process.env });
 // Neither switch works in an installed build: an environment variable must not open devtools or run test scripts there.
 const IS_DEV = !app.isPackaged && process.env.NODE_ENV === 'development';
 const SMOKE = !app.isPackaged && process.env.AXE_SMOKE === '1';
@@ -130,7 +133,11 @@ try {
       homeDir: home,
       extraFiles: real ? [extras.screenHandsTokenFile({ homeDir: home })].filter(Boolean) : [],
       dataDirOverride: real ? process.env.JARVIS_DATA_DIR || '' : '',
-    }, { removeKey: real ? () => extras.removeSafeStorageKey({ appName: APP_NAME }) : undefined });
+      tmpDir: real ? require('os').tmpdir() : '',
+    }, {
+      removeKey: real ? () => extras.removeSafeStorageKey({ appName: APP_NAME }) : undefined,
+      removeSchedules: real ? () => extras.removeReminderSchedules({ homeDir: home }) : undefined,
+    });
   } catch (err) { console.warn('[Main] data erase failed:', err?.message || err); }
 } catch (err) {
   console.warn('[Main] Could not pin userData directory:', err?.message || err);
@@ -354,9 +361,9 @@ function readJson(file, fallback) {
 }
 function writeJson(file, data) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  const tmp = `${file}.tmp-${process.pid}`;
-  fs.writeFileSync(tmp, JSON.stringify(data, null, 2), 'utf8');
-  fs.renameSync(tmp, file);
+  // A file that is there but is not JSON read as the fallback (readJson): keep it, never save over it.
+  require('./services/set-aside').setAsideUnlessJson(file, { label: 'Settings' });
+  require('./services/atomic-write').writeAtomic(file, JSON.stringify(data, null, 2));
   return true;
 }
 const OK = { success: true };
@@ -1086,7 +1093,11 @@ function checked(fn, onInvalid = checks.invalidReply) {
 }
 function jsonPair(loadChannel, saveChannel, file, fallback, saved = OK) {
   handle(loadChannel, () => readJson(file(), fallback));
-  handle(saveChannel, checked((data) => { writeJson(file(), checks.checkJsonStore(saveChannel, data) ?? fallback); return saved; }));
+  handle(saveChannel, checked((data) => {
+    const next = checks.checkJsonStore(saveChannel, data) ?? fallback;
+    writeJson(file(), next);
+    return saved;
+  }));
 }
 
 function registerMainHandlers() {
@@ -1442,7 +1453,7 @@ function registerMainHandlers() {
       if (!real) return { userDataDir: USER_DATA, appDataDir: '', documentsDir: '', homeDir: '' };
       const home = app.getPath('home');
       const token = require('./platform/wipe-extras').screenHandsTokenFile({ homeDir: home });
-      return { userDataDir: USER_DATA, appDataDir: app.getPath('appData'), documentsDir: app.getPath('documents'), homeDir: home, extraFiles: token ? [token] : [], dataDirOverride: process.env.JARVIS_DATA_DIR || '' };
+      return { userDataDir: USER_DATA, appDataDir: app.getPath('appData'), documentsDir: app.getPath('documents'), homeDir: home, extraFiles: token ? [token] : [], dataDirOverride: process.env.JARVIS_DATA_DIR || '', tmpDir: require('os').tmpdir() };
     },
     isLocked: () => Boolean(services.faceLock?.isLocked?.()),
     peopleGate: () => require('./services/identity/ipc-gate').mayRun({ getService: () => services.identity, action: 'manage_people', name: 'data:erase-all' }),
@@ -1512,7 +1523,7 @@ function registerMainHandlers() {
     const mode = typeof arg === 'object' ? arg?.mode : arg;
     if (!LANGUAGES.includes(mode)) return { success: false, error: 'unknown language' };
     if (mode === readLanguage()) return { success: true, mode, changed: false };
-    try { fs.writeFileSync(languageFile(), JSON.stringify({ mode })); } catch (err) { return { success: false, error: err?.message || 'not saved' }; }
+    try { writeJson(languageFile(), { mode }); } catch (err) { return { success: false, error: err?.message || 'not saved' }; }
     try { services.voiceBeta?.hangup?.(); } catch { /* no session */ }
     setTimeout(() => { try { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.reload(); } catch { /* gone */ } }, 500);
     return { success: true, mode, changed: true };
@@ -2560,7 +2571,14 @@ function afterFirstPaint() {
 }
 
 async function shutdownServices() {
+  // Order (electron/main/shutdown-runner.js): the saves first, so they are done before anything can
+  // use up the quit's time; then the steps that only stop a service (skipped past the overall cap);
+  // last the stores are closed and everything is saved once more, for what the stopping wrote.
   const steps = [
+    ['chats:save', async () => { try { await services.chatStore?.idle?.(); } catch { /* ignore */ } services.chatStore?.flushSync?.(); }, 'data'],
+    ['tool-stats:save', () => { services.toolStats?.flush?.(); }, 'data'],
+    ['devices:save', () => services.devices?.flush(), 'data'],
+    ['keys:save', () => keyStore.flush(), 'data'],
     ['wake', () => stopWakeWord({ sync: true })],
     ['learnedWake', () => { if (learnedWake.timer) { clearInterval(learnedWake.timer); learnedWake.timer = null; } }],
     // A meeting still recording: the kept WAV gets its real header and the Linux pw-loopback child is ended.
@@ -2592,33 +2610,22 @@ async function shutdownServices() {
     ['proactive', () => services.proactive?.stop()],
     ['ptt', () => services.ptt?.shutdown()],
     ['overlay', () => services.overlay?.destroy()],
-    // People: each person's own open stores are closed, and no chat waits for a speaker any more.
-    ['memoryScope', () => { try { chatFeed.close(); } catch { /* */ } services.memoryScope?.shutdown(); }],
-    ['memory', () => services.memory?.shutdown()],
     ['browser', () => services.browser?.shutdown()],
     ['workspaces', () => services.workspaces?.shutdown()],
     ['geo', () => services.geo?.stop()],
-    ['fileMemory', () => services.fileMemory?.close()],
-    ['chats', async () => { try { await services.chatStore?.idle?.(); } catch { /* ignore */ } services.chatStore?.flushSync?.(); }],
-    ['tool-stats', () => { services.toolStats?.flush?.(); }],
+    // People: each person's own open stores are closed, and no chat waits for a speaker any more.
+    ['memoryScope', () => { try { chatFeed.close(); } catch { /* */ } services.memoryScope?.shutdown(); }, 'data'],
+    ['memory', () => services.memory?.shutdown(), 'data'],
+    ['fileMemory', () => services.fileMemory?.close(), 'data'],
+    ['chats', async () => { try { await services.chatStore?.idle?.(); } catch { /* ignore */ } services.chatStore?.flushSync?.(); }, 'data'],
+    ['tool-stats', () => { services.toolStats?.flush?.(); }, 'data'],
     // Key files are encrypted and written in the background (async safeStorage): wait for them.
-    ['chromeControl', () => services.chromeControl?.shutdown()],
-    ['connectors', () => services.connectors?.shutdown()],
-    ['devices', () => services.devices?.flush()],
-    ['keys', () => keyStore.flush()],
+    ['chromeControl', () => services.chromeControl?.shutdown(), 'data'],
+    ['connectors', () => services.connectors?.shutdown(), 'data'],
+    ['devices', () => services.devices?.flush(), 'data'],
+    ['keys', () => keyStore.flush(), 'data'],
   ];
-  const began = Date.now();
-  for (const [name, fn] of steps) {
-    const t = Date.now();
-    let timer = null;
-    try {
-      const capped = await Promise.race([Promise.resolve(fn()).then(() => 'done'), new Promise((r) => { timer = setTimeout(() => r('cap'), 2500); })]);
-      // A slow step is named in the log, so a slow quit can be traced to its service.
-      if (capped === 'cap') console.warn(`[Shutdown] ${name}: still running after 2.5 s, moving on`);
-      else if (Date.now() - t > 300) console.log(`[Shutdown] ${name}: ${Date.now() - t} ms`);
-    } catch (err) { console.warn(`[Shutdown] ${name}:`, err?.message || err); } finally { clearTimeout(timer); }
-  }
-  console.log(`[Shutdown] services closed in ${Date.now() - began} ms`);
+  await require('./main/shutdown-runner').runShutdownSteps(steps);
 }
 
 // ─── lifecycle ────────────────────────────────────────────────────────────────

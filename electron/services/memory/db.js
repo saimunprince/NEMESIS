@@ -222,14 +222,22 @@ function recoverDamagedDb(base, { now = Date.now(), driver: given } = {}) {
   const file = dbPath(base);
   let aside = `${file}.damaged-${stamp(now)}`;
   if (fs.existsSync(aside)) aside += `-${process.pid}`;
-  if (fs.existsSync(file)) {
-    try { fs.renameSync(file, aside); } catch (err) { return { ok: false, error: err.message }; }
-  }
-  // The WAL and shared-memory files travel with it under the same suffix.
+  // The WAL and shared-memory files travel with it under the same suffix, and they go first: a
+  // restored backup must never sit beside the old database's journal (SQLite would replay it into
+  // the backup). If any of the three cannot be moved, what was moved is put back and nothing is restored.
   const tail = aside.slice(file.length);
-  for (const extra of ['-wal', '-shm']) {
-    const from = file + extra;
-    try { if (fs.existsSync(from)) fs.renameSync(from, from + tail); } catch { /* ignore */ }
+  const moved = [];
+  const putBack = () => { for (const [from, to] of moved.reverse()) { try { fs.renameSync(to, from); } catch { /* stays aside */ } } };
+  for (const from of [`${file}-wal`, `${file}-shm`, file]) {
+    if (!fs.existsSync(from)) continue;
+    const to = from === file ? aside : from + tail;
+    try {
+      fs.renameSync(from, to);
+      moved.push([from, to]);
+    } catch (err) {
+      putBack();
+      return { ok: false, error: err.message };
+    }
   }
   const outcome = { ok: true, movedTo: aside, restoredFrom: null, restoredAt: null };
   for (const b of listBackups(base)) {

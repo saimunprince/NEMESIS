@@ -25,6 +25,7 @@
  */
 const fs = require('fs');
 const path = require('path');
+const { writeAtomic } = require('./atomic-write');
 const { osName } = require('../platform');
 const { systemSoundRoute } = require('../platform/system-sound');
 
@@ -273,7 +274,8 @@ function createMeetingNotes({
     }
     try {
       fsImpl.mkdirSync(path.dirname(settingsPath), { recursive: true });
-      fsImpl.writeFileSync(settingsPath, JSON.stringify(next));
+      require('./set-aside').setAsideUnlessJson(settingsPath, { fs: fsImpl, label: 'Meeting' });
+      writeAtomic(settingsPath, JSON.stringify(next), { fs: fsImpl });
     } catch {
       return { ok: false, code: 'save_failed' };
     }

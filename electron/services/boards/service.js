@@ -174,6 +174,7 @@ function createBoards({
 } = {}) {
   if (!userDataDir) throw new Error('boards: userDataDir is required');
   const file = path.join(userDataDir, FILE);
+  let damaged = false; // boards.json was there but could not be read at the start
   let config = load();
   /** id → the live connection of a configured board */
   const conns = new Map();
@@ -187,7 +188,11 @@ function createBoards({
   const cancel = (t) => { if (t) timers.clearTimeout(t); };
 
   function load() {
-    try { return cleanConfig(JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, ''))); } catch { return defaultConfig(); }
+    try { return cleanConfig(JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, ''))); } catch (err) {
+      // There but unreadable: the first save keeps it aside, it is never written over.
+      damaged = !(err && err.code === 'ENOENT');
+      return defaultConfig();
+    }
   }
 
   function save(next) {
@@ -195,6 +200,7 @@ function createBoards({
     const tmp = `${file}.${process.pid}.tmp`;
     try {
       fs.mkdirSync(userDataDir, { recursive: true });
+      if (damaged) { require('../set-aside').setAsideDamaged(file, { log, label: 'Boards', now }); damaged = false; }
       fs.writeFileSync(tmp, JSON.stringify(clean, null, 2));
       fs.renameSync(tmp, file);
     } catch (err) {

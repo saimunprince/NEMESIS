@@ -626,8 +626,17 @@ class SkillsLibrary {
           ? parts.data.name
           : ((legacyFields(parts.block) || {}).name || '');
         const slug = slugify(declared) || slugify(stem);
-        if (!isValidName(slug) || fs.existsSync(path.join(dir, slug))) continue;
-        fs.mkdirSync(path.join(dir, slug));
+        if (!isValidName(slug)) continue;
+        // A folder that is there and empty is what a crash between the two steps below leaves:
+        // it is used. A folder that holds anything belongs to something else.
+        const home = path.join(dir, slug);
+        if (fs.existsSync(home)) {
+          let empty = false;
+          try { empty = fs.statSync(home).isDirectory() && fs.readdirSync(home).length === 0; } catch { empty = false; }
+          if (!empty) continue;
+        } else {
+          fs.mkdirSync(home);
+        }
         fs.renameSync(path.join(dir, file), path.join(dir, slug, SKILL_FILE));
         const oldState = path.join(dir, '..', '.states', `core-${stem}.json`);
         try {
