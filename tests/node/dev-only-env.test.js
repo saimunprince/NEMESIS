@@ -16,5 +16,9 @@ test('AXE_LOCAL_EMAIL is ignored in an installed build', () => {
 
 test('the smoke switch and the test profile need a development build', () => {
   assert.match(main, /const SMOKE = !app\.isPackaged && process\.env\.AXE_SMOKE === '1';/);
-  assert.match(main, /\(!app\.isPackaged && process\.env\.AXE_PROFILE\)/);
+  // The profile name is decided in main/bootstrap/jarvis-bootstrap.js, which is told whether the build is installed.
+  assert.match(main, /profileName\(\{ isPackaged: app\.isPackaged, env: process\.env \}\)/);
+  const { profileName } = require('../../electron/main/bootstrap/jarvis-bootstrap');
+  assert.equal(profileName({ isPackaged: true, env: { AXE_PROFILE: 'other', AXE_SMOKE: '1' } }), 'jarvis', 'an installed build never takes another profile');
+  assert.equal(profileName({ isPackaged: false, env: { AXE_PROFILE: 'other' } }), 'other');
 });

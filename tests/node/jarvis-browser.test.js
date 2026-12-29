@@ -601,7 +601,9 @@ test('IPC: wiring (preload allowlist, typed table, main.js, emergency stop) and 
   assert.match(main, /browser: \(reason\) => services\.browserAutomation\?\.stopAll/);
   assert.match(main, /installAppNavigationGuard\(contents/);
   // main.js serves IPC only to the app's own top frame (isAppUrl): a website's frame is refused.
-  assert.match(main, /if \(!trusted\(event\)\) \{ refuse\(channel, event\); throw/);
+  // The gate itself lives in services/ipc-sender-gate.js; main.js installs it on ipcMain.
+  assert.match(fs.readFileSync(path.join(__dirname, '../../electron/services/ipc-sender-gate.js'), 'utf8'), /if \(!trusted\(event\)\) \{ refuse\(channel, event\); throw/);
+  assert.match(main, /require\('\.\/services\/ipc-sender-gate'\)/);
   assert.equal(isAppUrl('https://example.com/', 'http://127.0.0.1:5173'), false);
   assert.equal(isAppUrl('http://127.0.0.1:5173@evil.example/', 'http://127.0.0.1:5173'), false);
 });
