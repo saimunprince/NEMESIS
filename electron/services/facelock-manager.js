@@ -33,12 +33,26 @@ class FaceLockManager {
     this._closed = this.state !== null; // a configured lock always starts closed
   }
 
+  // A file that cannot be read is "off": a half-written file must never shut the owner out.
+  // It is remembered, so the first write over it keeps a copy (_keepUnreadable).
   _load() {
+    let state = null;
     try {
-      return rules.sanitizeState(this._store.readObject(this._file));
+      state = rules.sanitizeState(this._store.readObject(this._file));
     } catch {
-      return null;
+      state = null;
     }
+    this._unreadable = state === null && fs.existsSync(this._file);
+    return state;
+  }
+
+  // Before the first write over a file that did not read: a copy beside it, once, and a line in
+  // the log. A copy, never a move: the read may have failed only because the key store was not
+  // ready, and moving the file away would then remove a working lock.
+  _keepUnreadable() {
+    if (!this._unreadable) return;
+    this._unreadable = false;
+    require('./set-aside').copyAsideDamaged(this._file, { label: 'FaceLock', now: this._clock });
   }
 
   setWindow(win) {
@@ -165,6 +179,7 @@ class FaceLockManager {
   async _persist(next) {
     const keys = this._store;
     try {
+      this._keepUnreadable();
       if (typeof keys.writeObjectDurable === 'function') await keys.writeObjectDurable(this._file, next);
       else keys.writeObject(this._file, next);
     } catch (problem) {
