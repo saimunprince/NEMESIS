@@ -1,9 +1,9 @@
 /*
- * The pages as the cockpit draws them. Only while this window stands in the cockpit (html[data-cockpit], App.tsx): the present
- * interface never sees these rules. Glass slabs with a light edge, titles on a lit line, buttons that glow. No blur and nothing
+ * This window in the cockpit's design. Only while the cockpit is in use (html[data-look='cockpit'], useCockpitHome.ts): the classic
+ * interface never sees these rules. What depends on standing inside the cockpit's frame hangs on html[data-cockpit] (App.tsx). Glass slabs with a light edge, titles on a lit line, buttons that glow. No blur and nothing
  * that moves by itself, so a page costs no more here than it did before. Every colour comes from the accent in use.
  */
-:root[data-cockpit] {
+:root[data-look='cockpit'] {
   --ck: var(--nx-accent-rgb);
   --ck-edge: linear-gradient(135deg, rgba(var(--ck), 0.85), rgba(var(--ck), 0.16) 32%, rgba(var(--ck), 0.1) 64%, rgba(var(--nx-ice-rgb), 0.62));
   --ck-edge-soft: linear-gradient(135deg, rgba(var(--ck), 0.46), rgba(var(--ck), 0.12) 40%, rgba(var(--nx-ice-rgb), 0.3));
@@ -13,8 +13,8 @@
 }
 
 /* ---- ground and frame ---- */
-:root[data-cockpit] .nx-settings,
-:root[data-cockpit] .nx-ws {
+:root[data-look='cockpit'] .nx-settings,
+:root[data-look='cockpit'] .nx-ws {
   background:
     radial-gradient(circle at 1px 1px, rgba(var(--ck), 0.09) 1px, transparent 1.4px) 0 0 / 22px 22px,
     radial-gradient(120% 60% at 50% 0, rgba(var(--ck), 0.05), transparent 70%),
@@ -28,8 +28,9 @@
   justify-content: flex-end;
 }
 :root[data-cockpit] .nx-settings-head .nx-settings-title,
-:root[data-cockpit] .nx-settings-head [data-autofocus]:not(:focus-visible),
-:root[data-cockpit] .nx-settings-head-actions > .nx-btn-ghost:last-child:not(:focus-visible),
+:root[data-cockpit] .nx-settings-head [data-autofocus],
+:root[data-cockpit] .nx-settings-head-actions > .nx-btn-ghost:last-child,
+:root[data-cockpit] .nx-ws-headactions > .nx-btn-ghost:last-child,
 :root[data-cockpit] .nx-ws-title {
   position: absolute;
   width: 1px;
@@ -39,96 +40,96 @@
   clip-path: inset(50%);
   white-space: nowrap;
 }
-:root[data-cockpit] .nx-settings-head:not(:has(.nx-page-actions > :nth-child(2), .nx-settings-head-actions > :nth-child(2))):not(:has(:focus-visible)) {
+:root[data-cockpit] .nx-settings-head:not(:has(.nx-page-actions > :nth-child(2), .nx-settings-head-actions > :nth-child(2))) {
   height: 10px;
   min-height: 0;
   padding-block: 0;
 }
 
 /* ---- slabs: groups, cards, rows ---- */
-:root[data-cockpit] .nx-set-group,
-:root[data-cockpit] .nx-weather,
-:root[data-cockpit] .nx-card,
-:root[data-cockpit] .nx-ws-panel,
-:root[data-cockpit] .nx-chr-prompt {
+:root[data-look='cockpit'] .nx-set-group,
+:root[data-look='cockpit'] .nx-weather,
+:root[data-look='cockpit'] .nx-card,
+:root[data-look='cockpit'] .nx-ws-panel,
+:root[data-look='cockpit'] .nx-chr-prompt {
   border: 1px solid transparent;
   border-radius: 16px;
   background: var(--ck-slab) padding-box, var(--ck-edge) border-box;
   box-shadow: inset 0 1px 0 rgba(var(--nx-ice-rgb), 0.14), inset 0 0 22px rgba(var(--ck), 0.07);
 }
-:root[data-cockpit] .nx-skill-row,
-:root[data-cockpit] .nx-mem-item,
-:root[data-cockpit] .nx-chr-card,
-:root[data-cockpit] .nx-status-row,
-:root[data-cockpit] .nx-meet-card,
-:root[data-cockpit] .nx-remind {
+:root[data-look='cockpit'] .nx-skill-row,
+:root[data-look='cockpit'] .nx-mem-item,
+:root[data-look='cockpit'] .nx-chr-card,
+:root[data-look='cockpit'] .nx-status-row,
+:root[data-look='cockpit'] .nx-meet-card,
+:root[data-look='cockpit'] .nx-remind {
   border: 1px solid transparent;
   border-radius: 13px;
   background: var(--ck-slab) padding-box, var(--ck-edge-soft) border-box;
   transition: box-shadow 0.15s;
 }
-:root[data-cockpit] .nx-skill-row:hover,
-:root[data-cockpit] .nx-mem-item:hover,
-:root[data-cockpit] .nx-chr-card:hover,
-:root[data-cockpit] .nx-skill-row:focus-within {
+:root[data-look='cockpit'] .nx-skill-row:hover,
+:root[data-look='cockpit'] .nx-mem-item:hover,
+:root[data-look='cockpit'] .nx-chr-card:hover,
+:root[data-look='cockpit'] .nx-skill-row:focus-within {
   background: var(--ck-slab) padding-box, var(--ck-edge) border-box;
   box-shadow: 0 0 14px rgba(var(--ck), 0.16);
 }
-:root[data-cockpit] .nx-skill-row[aria-current='true'],
-:root[data-cockpit] .nx-mem-item[aria-current='true'],
-:root[data-cockpit] .nx-chr-card[data-on='true'],
-:root[data-cockpit] .nx-remind[data-on='true'] {
+:root[data-look='cockpit'] .nx-skill-row[aria-current='true'],
+:root[data-look='cockpit'] .nx-mem-item[aria-current='true'],
+:root[data-look='cockpit'] .nx-chr-card[data-on='true'],
+:root[data-look='cockpit'] .nx-remind[data-on='true'] {
   background: linear-gradient(180deg, rgba(var(--ck), 0.26), rgba(var(--ck), 0.09)) padding-box, linear-gradient(var(--ck-ground), var(--ck-ground)) padding-box, var(--ck-edge) border-box;
   box-shadow: 0 0 16px rgba(var(--ck), 0.2), inset 0 1px 0 rgba(var(--nx-ice-rgb), 0.3);
 }
-:root[data-cockpit] .nx-set-section-title,
-:root[data-cockpit] .nx-set-group > .nx-micro:first-child {
+:root[data-look='cockpit'] .nx-set-section-title,
+:root[data-look='cockpit'] .nx-set-group > .nx-micro:first-child {
   font-family: var(--nx-display);
   letter-spacing: 0.1em;
 }
 
 /* ---- buttons ---- */
-:root[data-cockpit] .nx-btn,
-:root[data-cockpit] .nx-chip,
-:root[data-cockpit] .nx-chr-pick,
-:root[data-cockpit] .nx-input.nx-select {
+:root[data-look='cockpit'] .nx-btn,
+:root[data-look='cockpit'] .nx-chip,
+:root[data-look='cockpit'] .nx-chr-pick,
+:root[data-look='cockpit'] .nx-input.nx-select {
   border: 1px solid transparent;
   border-radius: 9px;
   color: var(--nx-text);
   background: linear-gradient(180deg, rgba(var(--ck), 0.2), rgba(var(--ck), 0.07)) padding-box, linear-gradient(var(--ck-ground), var(--ck-ground)) padding-box, var(--ck-edge-soft) border-box;
   box-shadow: inset 0 1px 0 rgba(var(--nx-ice-rgb), 0.16);
 }
-:root[data-cockpit] .nx-btn:hover:not(:disabled),
-:root[data-cockpit] .nx-chip:hover,
-:root[data-cockpit] .nx-chr-pick:hover,
-:root[data-cockpit] .nx-input.nx-select:hover {
+:root[data-look='cockpit'] .nx-btn:hover:not(:disabled),
+:root[data-look='cockpit'] .nx-chip:hover,
+:root[data-look='cockpit'] .nx-chr-pick:hover,
+:root[data-look='cockpit'] .nx-input.nx-select:hover {
   background: linear-gradient(180deg, rgba(var(--ck), 0.36), rgba(var(--ck), 0.14)) padding-box, linear-gradient(var(--ck-ground), var(--ck-ground)) padding-box, var(--ck-edge) border-box;
   box-shadow: inset 0 1px 0 rgba(var(--nx-ice-rgb), 0.3), 0 0 12px rgba(var(--ck), 0.24);
 }
-:root[data-cockpit] .nx-btn.nx-btn-primary {
+:root[data-look='cockpit'] .nx-btn.nx-btn-primary {
   color: #fff;
   background: linear-gradient(180deg, color-mix(in srgb, rgb(var(--ck)) 62%, #02141c), color-mix(in srgb, rgb(var(--ck)) 34%, #02141c)) padding-box, linear-gradient(180deg, var(--nx-ice), rgba(var(--ck), 0.6)) border-box;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.4), 0 0 14px rgba(var(--ck), 0.26);
   text-shadow: 0 1px 2px rgba(0, 0, 0, 0.55);
 }
-:root[data-cockpit] .nx-btn.nx-btn-primary:hover:not(:disabled) {
+:root[data-look='cockpit'] .nx-btn.nx-btn-primary:hover:not(:disabled) {
   background: linear-gradient(180deg, color-mix(in srgb, rgb(var(--ck)) 72%, #02141c), color-mix(in srgb, rgb(var(--ck)) 44%, #02141c)) padding-box, linear-gradient(180deg, #fff, rgba(var(--ck), 0.8)) border-box;
 }
-:root[data-cockpit] .nx-btn.nx-btn-ghost {
+:root[data-look='cockpit'] .nx-btn.nx-btn-ghost {
   background: none;
   box-shadow: none;
 }
-:root[data-cockpit] .nx-btn.nx-btn-ghost:hover:not(:disabled) {
+:root[data-look='cockpit'] .nx-btn.nx-btn-ghost:hover:not(:disabled) {
   background: rgba(var(--ck), 0.16);
 }
-:root[data-cockpit] .nx-btn.nx-btn-danger {
+:root[data-look='cockpit'] .nx-btn.nx-btn-danger {
   color: var(--nx-bad);
   background: linear-gradient(rgba(var(--nx-bad-rgb), 0.14), rgba(var(--nx-bad-rgb), 0.06)) padding-box, linear-gradient(var(--ck-ground), var(--ck-ground)) padding-box, linear-gradient(rgba(var(--nx-bad-rgb), 0.6), rgba(var(--nx-bad-rgb), 0.3)) border-box;
 }
 
 /* ---- tabs: a lit line under the one that is open ---- */
-:root[data-cockpit] .nx-vs,
-:root[data-cockpit] .nx-set-seg {
+:root[data-look='cockpit'] .nx-vs,
+:root[data-look='cockpit'] .nx-set-seg {
   padding: 0;
   gap: 4px;
   border: 0;
@@ -136,50 +137,120 @@
   border-radius: 0;
   background: none;
 }
-:root[data-cockpit] .nx-vs-tab,
-:root[data-cockpit] .nx-set-seg-item {
+:root[data-look='cockpit'] .nx-vs-tab,
+:root[data-look='cockpit'] .nx-set-seg-item {
   border-radius: 6px 6px 0 0;
 }
-:root[data-cockpit] .nx-vs-tab[aria-selected='true'],
-:root[data-cockpit] .nx-vs-tab[aria-pressed='true'],
-:root[data-cockpit] .nx-vs-tab[aria-checked='true'],
-:root[data-cockpit] .nx-vs-tab[data-on='true'],
-:root[data-cockpit] .nx-set-seg-item[data-on='true'],
-:root[data-cockpit] .nx-set-seg-item:has(input:checked) {
+:root[data-look='cockpit'] .nx-vs-tab[aria-selected='true'],
+:root[data-look='cockpit'] .nx-vs-tab[aria-pressed='true'],
+:root[data-look='cockpit'] .nx-vs-tab[aria-checked='true'],
+:root[data-look='cockpit'] .nx-vs-tab[data-on='true'],
+:root[data-look='cockpit'] .nx-set-seg-item[data-on='true'],
+:root[data-look='cockpit'] .nx-set-seg-item:has(input:checked) {
   color: #fff;
   background: linear-gradient(0deg, rgba(var(--ck), 0.3), transparent 80%);
   box-shadow: inset 0 -3px 0 var(--nx-accent), 0 3px 10px -2px rgba(var(--ck), 0.6);
 }
-:root[data-cockpit] .nx-settings-tab {
+:root[data-look='cockpit'] .nx-settings-tab {
   border-radius: 10px;
 }
 
 /* ---- fields and switches ---- */
-:root[data-cockpit] .nx-input:not(.nx-select) {
+:root[data-look='cockpit'] .nx-input:not(.nx-select) {
   border: 1px solid transparent;
   border-radius: 8px;
   background: linear-gradient(var(--ck-well), var(--ck-well)) padding-box, linear-gradient(180deg, rgba(var(--ck), 0.5), rgba(var(--ck), 0.24)) border-box;
   box-shadow: inset 0 1px 6px rgba(0, 0, 0, 0.5);
 }
-:root[data-cockpit] .nx-input:focus-visible {
+:root[data-look='cockpit'] .nx-input:focus-visible {
   background: linear-gradient(var(--ck-well), var(--ck-well)) padding-box, linear-gradient(var(--nx-ice), var(--nx-accent)) border-box;
   box-shadow: 0 0 12px rgba(var(--ck), 0.35);
 }
-:root[data-cockpit] .nx-input[aria-invalid='true'] {
+:root[data-look='cockpit'] .nx-input[aria-invalid='true'] {
   background: linear-gradient(var(--ck-well), var(--ck-well)) padding-box, linear-gradient(var(--nx-bad), var(--nx-bad)) border-box;
 }
-:root[data-cockpit] .nx-blank-mark {
+:root[data-look='cockpit'] .nx-blank-mark {
   border: 2px solid transparent;
   background: linear-gradient(var(--ck-well), var(--ck-well)) padding-box, conic-gradient(var(--nx-accent) 0 16%, rgba(var(--ck), 0.25) 18% 50%, var(--nx-accent) 52% 66%, rgba(var(--ck), 0.25) 68%) border-box;
   box-shadow: 0 0 18px rgba(var(--ck), 0.22);
 }
 
 /* ---- scroll bars, also in the parts that kept the system's ---- */
-:root[data-cockpit] .nx-settings * {
+:root[data-look='cockpit'] .nx-settings * {
   scrollbar-width: thin;
   scrollbar-color: rgba(var(--ck), 0.42) transparent;
 }
 
-:root[data-cockpit] .nx-mem-detail {
+:root[data-look='cockpit'] .nx-mem-detail {
   background: none;
+}
+
+/* ---- what comes over a page or asks something: cards, questions, menus ---- */
+:root[data-look='cockpit'] .nx-dlg,
+:root[data-look='cockpit'] .nx-lock-card,
+:root[data-look='cockpit'] .nx-onb .nx-onb-card,
+:root[data-look='cockpit'] .nx-tour .nx-tour-card,
+:root[data-look='cockpit'] .nx-launch .nx-launch-box,
+:root[data-look='cockpit'] .nx-glass {
+  border: 1px solid transparent;
+  border-radius: 18px;
+  background: var(--ck-slab) padding-box, var(--ck-edge) border-box;
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.6), 0 0 26px rgba(var(--ck), 0.14), inset 0 1px 0 rgba(var(--nx-ice-rgb), 0.18);
+}
+:root[data-look='cockpit'] .nx-select-pop .nx-select-list,
+:root[data-look='cockpit'] .nx-ws-menu,
+:root[data-look='cockpit'] .nx-pick-pop,
+:root[data-look='cockpit'] .nx-theme-pop,
+:root[data-look='cockpit'] .nx-desk-pop,
+:root[data-look='cockpit'] .nx-prof-pop,
+:root[data-look='cockpit'] .nx-aware-pop,
+:root[data-look='cockpit'] .nx-pres-menu,
+:root[data-look='cockpit'] .nx-vt-menu {
+  border: 1px solid transparent;
+  border-radius: 12px;
+  background: var(--ck-slab) padding-box, var(--ck-edge-soft) border-box;
+  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.6), 0 0 16px rgba(var(--ck), 0.14);
+}
+:root[data-look='cockpit'] .nx-bill-card,
+:root[data-look='cockpit'] .nx-doc-card,
+:root[data-look='cockpit'] .nx-explore-card,
+:root[data-look='cockpit'] .nx-img-card,
+:root[data-look='cockpit'] .nx-mail-card,
+:root[data-look='cockpit'] .nx-mem-card,
+:root[data-look='cockpit'] .nx-photo-card,
+:root[data-look='cockpit'] .nx-pres-card,
+:root[data-look='cockpit'] .nx-sh-card,
+:root[data-look='cockpit'] .nx-status-panel,
+:root[data-look='cockpit'] .nx-todo-box {
+  border: 1px solid transparent;
+  border-radius: 13px;
+  background: var(--ck-slab) padding-box, var(--ck-edge-soft) border-box;
+}
+:root[data-look='cockpit'] .nx-dlg-title,
+:root[data-look='cockpit'] .nx-approve-title,
+:root[data-look='cockpit'] .nx-lock-title,
+:root[data-look='cockpit'] .nx-tour-title {
+  font-family: var(--nx-display);
+  letter-spacing: 0.04em;
+}
+/* A question that needs the owner's Yes stays amber, so it is never taken for just another window. */
+:root[data-look='cockpit'] .nx-approve {
+  border: 1px solid transparent;
+  border-radius: 16px;
+  background: linear-gradient(180deg, #2a1d06, #110b02) padding-box, linear-gradient(135deg, #ffd479, rgba(255, 179, 71, 0.3) 40%, rgba(255, 179, 71, 0.75)) border-box;
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.6), 0 0 24px rgba(255, 179, 71, 0.2), inset 0 1px 0 rgba(255, 236, 200, 0.25);
+}
+
+/* ---- the desk (work lists, system readings, console) and the voice readings ---- */
+:root[data-cockpit='desk'] .nx-drawer {
+  background: var(--ck-ground);
+  backdrop-filter: none;
+}
+:root[data-look='cockpit'] .nx-drawer .nx-panel,
+:root[data-look='cockpit'] .nx-drawer .nx-drawer-pane > .nx-wing,
+:root[data-look='cockpit'] .nx-diag {
+  border: 1px solid transparent;
+  border-radius: 16px;
+  background: var(--ck-slab) padding-box, var(--ck-edge) border-box;
+  box-shadow: inset 0 1px 0 rgba(var(--nx-ice-rgb), 0.14), inset 0 0 22px rgba(var(--ck), 0.07);
 }

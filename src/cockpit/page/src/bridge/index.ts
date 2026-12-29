@@ -7,6 +7,7 @@
 // Everything that arrives is cleaned here; nothing is ever drawn as anything but plain words.
 import { setCoreColour } from '../theme/theme';
 import { FirstAccent } from '../prefs';
+import { ICONS } from '../engine/icons';
 import { Inside } from '../inside';
 import type { CoreState } from '../orb/orbScene';
 import { ACCENTS, ACCENT_CHOICES, type AccentName } from '../theme/theme';
@@ -19,13 +20,13 @@ import { BX } from './strings';
 
 /** Pages a core often has, each with a sign of its own. */
 const PageIcons: Record<string, string> = { visual: 'layout', notes: 'text', todos: 'tick', routines: 'clock', memory: 'memory', skills: 'package', character: 'chat', world: 'cloud', status: 'processor', settings: 'settings' };
-export interface Offer { id: string; title: string; group: string; words: string; keys: string }
+export interface Offer { id: string; title: string; group: string; words: string; keys: string; /** A name from ICONS. */ icon?: string }
 export interface BridgeHost { online(): boolean; send(method: string, args?: unknown): Promise<any>; toast(text: string, tone: 'info' | 'good' | 'warn'): void; changed(): void }
 
 const text = (v: unknown, max: number) => (typeof v === 'string' ? v : '').replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g, ' ').trim().slice(0, max);
 const ident = (v: unknown) => (typeof v === 'string' ? v : '').replace(/[^\w.\-@/]/g, '_').slice(0, 80);
 function offers(v: unknown, most: number): Offer[] {
-  const seen = new Set<string>(); return (Array.isArray(v) ? v.slice(0, most) : []).map((x: any) => ({ id: ident(x?.id), title: text(x?.title, 60), group: text(x?.group, 30), words: text(x?.words, 160), keys: text(x?.keys, 24) })).filter(x => x.id && x.title && !seen.has(x.id) && !!seen.add(x.id));
+  const seen = new Set<string>(); return (Array.isArray(v) ? v.slice(0, most) : []).map((x: any) => ({ id: ident(x?.id), title: text(x?.title, 60), group: text(x?.group, 30), words: text(x?.words, 160), keys: text(x?.keys, 24), ...(typeof x?.icon === 'string' && Object.hasOwn(ICONS, x.icon) ? { icon: x.icon as string } : {}) })).filter(x => x.id && x.title && !seen.has(x.id) && !!seen.add(x.id));
 }
 const CORE: CoreState[] = ['offline', 'starting', 'idle', 'listening', 'transcribing', 'thinking', 'speaking', 'completed', 'memory', 'tool', 'vision', 'approval', 'error'];
 export const coreState = (v: unknown): CoreState | null => CORE.includes(v as CoreState) ? v as CoreState : null;
@@ -88,7 +89,12 @@ export class Bridge {
   }
   /** What the "Everything" window shows. */
   spec(tab: string) {
-    const row = (icon: string) => (x: Offer) => ({ icon: PageIcons[x.id] ?? icon, id: x.id, title: x.title, note: x.group, value: x.keys }), items = [{ id: 'pages', label: BX.pages }, ...(this.actions.length ? [{ id: 'actions', label: BX.actions }] : []), ...(this.voice.modes.length ? [{ id: 'voice', label: BX.voice }] : [])], on = items.some(i => i.id === tab) ? tab : 'pages';
+    // many pages, in groups: a tab for each group instead of one long list
+    const groups = [...new Set(this.pages.map(p => p.group))]; if (groups.length > 1 && groups.length < 7 && this.pages.length > 12 && !this.actions.length && !this.voice.modes.length) {
+      const items = groups.map((g, i) => ({ id: 'g' + i, label: g || BX.pages })), on = items.some(i => i.id === tab) ? tab : 'g0';
+      return { id: 'pages', title: BX.pages, blocks: [{ type: 'tabs', key: 'tab', items, on }, ...groups.map((g, i) => ({ type: 'list', key: 'pages' + i, tab: 'g' + i, press: true, find: true, rows: 12, items: this.pages.filter(p => p.group === g).map(p => ({ icon: p.icon ?? PageIcons[p.id] ?? 'page', id: p.id, title: p.title, value: p.keys })) }))] };
+    }
+    const row = (icon: string) => (x: Offer) => ({ icon: x.icon ?? PageIcons[x.id] ?? icon, id: x.id, title: x.title, note: x.group, value: x.keys }), items = [{ id: 'pages', label: BX.pages }, ...(this.actions.length ? [{ id: 'actions', label: BX.actions }] : []), ...(this.voice.modes.length ? [{ id: 'voice', label: BX.voice }] : [])], on = items.some(i => i.id === tab) ? tab : 'pages';
     return { id: 'pages', title: Inside && items.length === 1 ? BX.pages : BX.all, blocks: [...(items.length > 1 ? [{ type: 'tabs', key: 'tab', items, on }] : []), { type: 'list', key: 'pages', tab: 'pages', items: this.pages.map(row('page')), press: true, find: true, rows: 10, empty: BX.none, icon: 'page' }, { type: 'list', key: 'actions', tab: 'actions', items: this.actions.map(row('action')), press: true, find: true, rows: 9 }, { type: 'buttons', key: 'voice', tab: 'voice', items: this.voice.modes.map(m => ({ ...m, on: m.id === this.voice.on })) }] };
   }
 }

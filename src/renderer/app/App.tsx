@@ -20,6 +20,7 @@ import { watchWakeName } from '../features/settings/wakeName';
 import { wakeCommandEnabled, wakeCommandOf } from '../services/wakeCommand';
 import { OPEN_PAGE_EVENT } from '../features/character/CharacterRow';
 import { FeedbackButton } from '../features/feedback/FeedbackButton';
+import { FeedbackDialog } from '../features/feedback/FeedbackDialog';
 import { BillingButton } from '../features/billing/BillingButton';
 import { BillingPanel } from '../features/billing/BillingPanel';
 import { AwarenessFlag, AwarenessMenu } from '../features/awareness/AwarenessMenu';
@@ -124,7 +125,9 @@ export function App() {
 }
 
 /** The pages the cockpit can show (PAGES in electron/services/cockpit-pages.js, without Settings). */
-const COCKPIT_PAGES = ['visual', 'notes', 'todos', 'routines', 'memory', 'skills', 'character', 'world', 'status'] as const;
+const COCKPIT_PAGES = ['visual', 'notes', 'todos', 'routines', 'memory', 'skills', 'character', 'world', 'status', 'self'] as const;
+/** …and what is no page of its own: the top bar's pop-ups and the windows over the shell, as `menu.x` and `dialog.x`. */
+const COCKPIT_PARTS = ['menu.aware', 'menu.desktop', 'dialog.voice', 'dialog.billing', 'dialog.feedback'] as const;
 
 function Shell({ account }: { account: GateAccount }) {
   const deps = useContext(SessionDepsContext);
@@ -139,12 +142,21 @@ function Shell({ account }: { account: GateAccount }) {
   const hubState = useVisualHub(hub);
   // The Visual Hub is drawn over the orb when asked for.
   const [visualOpen, setVisualOpen] = useState(false);
-  const [drawer, setDrawerState] = useState<DrawerTab | null>(() => {
+  const [ownDrawer, setDrawerState] = useState<DrawerTab | null>(() => {
     const saved = pageStorage()?.getItem(DRAWER_KEY);
     return (DRAWER_TABS as readonly string[]).includes(saved ?? '') ? (saved as DrawerTab) : null;
   });
+  // In the cockpit's frame the drawer fills the window at the tab asked for; the user's own drawer is left as it was.
+  const [deskTab, setDeskTab] = useState<DrawerTab | null>(null);
+  const [part, setPart] = useState<(typeof COCKPIT_PARTS)[number] | null>(null);
+  const [diagOpen, setDiagOpen] = useState(false);
+  const [billingOpen, setBillingOpen] = useState(false);
+  const drawer = deskTab ?? ownDrawer;
+  const deskNow = useRef(deskTab);
+  deskNow.current = deskTab;
   const [lastTab, setLastTab] = useState<DrawerTab>(drawer ?? 'chat');
   const setDrawer = useCallback((next: DrawerTab | null) => {
+    if (deskNow.current) { setDeskTab(next); return; }
     setDrawerState(next);
     if (next) setLastTab(next);
     try {
@@ -335,25 +347,39 @@ function Shell({ account }: { account: GateAccount }) {
   useEffect(() => installUiSounds(), []);
   // An urgent alert sounds the alarm, also when interface sounds are off.
   useEffect(() => ipc.on('notify:urgent', () => void sfx('alarm')), [ipc]);
-  useCockpitHome(ipc, lock.status === null || lock.status.locked, () => void dashboard.refreshTodos());
+  useCockpitHome(ipc, lock.status === null || lock.status.locked, () => void dashboard.refreshTodos(), selfShown);
   // Standing in the cockpit (electron/services/cockpit-pages.js): one page, without the top strip. Closing it there gives its place back.
   const inCockpit = useRef('');
   useEffect(() => ipc.on('cockpit:page', ({ page: next, section, colour }) => {
-    const id = next === 'settings' ? next : COCKPIT_PAGES.find((p) => p === next);
-    inCockpit.current = id ?? '';
-    if (id) document.documentElement.dataset.cockpit = id === 'visual' ? 'hub' : 'page';
+    const [base, sub] = (next ?? '').split('.');
+    const tab = base === 'desk' ? DRAWER_TABS.find((d) => d === sub) ?? null : null;
+    const over = COCKPIT_PARTS.find((p) => p === next) ?? null;
+    const id = base === 'settings' ? base : COCKPIT_PAGES.find((p) => p === base);
+    const kind = id === 'visual' ? 'hub' : tab ? 'desk' : id || over ? 'page' : '';
+    inCockpit.current = kind && (id ?? next ?? '');
+    if (kind) document.documentElement.dataset.cockpit = kind;
     else delete document.documentElement.dataset.cockpit;
-    setCockpitTint(id ? colour || null : null);
-    if (id === 'settings') openSettings(SECTIONS.find((s) => s.id === section)?.id ?? 'interface');
+    setCockpitTint(kind ? colour || null : null);
+    setDeskTab(tab);
+    setPart(over);
+    setDiagOpen(false);
+    setBillingOpen(false);
+    if (id === 'settings') openSettings(SECTIONS.find((s) => s.id === (sub || section))?.id ?? 'interface');
+    else if (id === 'self') openPage('self');
     else if (id) runCommandRef.current({ screen: id });
     else runCommandRef.current({ screen: 'home' });
+    if (id === 'visual' && sub && panelTypes().some((d) => d.type === sub)) requestPanel(sub);
+    // A page put away on the way here is not this one closing.
+    if (over === 'dialog.voice') setDiagOpen(true);
+    if (over === 'dialog.billing') setBillingOpen(true);
   }), [ipc]);
   useEffect(() => {
-    if (!inCockpit.current || page || settingsOpen || (inCockpit.current === 'visual' && visualOpen)) return undefined;
+    const standing = page || settingsOpen || deskTab || diagOpen || billingOpen || (part && part !== 'dialog.voice' && part !== 'dialog.billing');
+    if (!inCockpit.current || standing || (inCockpit.current === 'visual' && visualOpen)) return undefined;
     // A page that changes to another is closed for a moment in between.
     const timer = setTimeout(() => { if (inCockpit.current) void ipc.invoke('cockpit-ui:page-closed'); }, 150);
     return () => clearTimeout(timer);
-  }, [ipc, page, settingsOpen, visualOpen]);
+  }, [ipc, page, settingsOpen, visualOpen, deskTab, diagOpen, billingOpen, part]);
   useEffect(() => {
     const sync = () => setSounds(sfxEnabled());
     window.addEventListener(SFX_EVENT, sync);
@@ -374,12 +400,10 @@ function Shell({ account }: { account: GateAccount }) {
   // The command launcher: Ctrl + K opens and closes it.
   const [launcher, setLauncher] = useState(false);
   // Live voice diagnostics: Ctrl + Shift + D (features/status/VoiceDiagnostics.tsx).
-  const [diagOpen, setDiagOpen] = useState(false);
   const closeDiag = useCallback(() => setDiagOpen(false), []);
   const [tour, setTour] = useState(false);
   const [explore, setExplore] = useState(false);
   // Opened from the profile panel; lives here because that panel closes on a click outside it.
-  const [billingOpen, setBillingOpen] = useState(false);
   // Anything the shell draws over the Visual Hub (a page, Settings, the drawer, the launcher, a tour)
   // takes the Jarvis Browser page off screen while it is there: the page is a native view on top.
   useBrowserOverlay(settingsOpen || page !== null || pastOpen !== null || drawer !== null || launcher || tour || explore || billingOpen, 'app-cover');
@@ -502,8 +526,8 @@ function Shell({ account }: { account: GateAccount }) {
           <>
           <FeedbackButton ipc={ipc} />
           <ExploreButton onOpen={startExplore} open={explore} />
-          <DesktopMenu ipc={ipc} />
-          <AwarenessMenu ipc={ipc} mind={mind} onOpenKeys={() => openSettings('keys')} />
+          <DesktopMenu ipc={ipc} lent={part === 'menu.desktop'} onLent={() => setPart(null)} />
+          <AwarenessMenu ipc={ipc} mind={mind} lent={part === 'menu.aware'} onLent={() => setPart(null)} onOpenKeys={() => openSettings('keys')} />
           <button type="button" className="nx-icon-btn" data-tour="launcher" aria-label={t('launch.button')} title={t('launch.button')} aria-haspopup="dialog" onClick={() => setLauncher(true)}>
             <Icon name="search" />
           </button>
@@ -665,6 +689,7 @@ function Shell({ account }: { account: GateAccount }) {
         </ErrorBoundary>
       )}
       {launcher && <Launcher commands={commands} onClose={() => setLauncher(false)} />}
+      {part === 'dialog.feedback' && <FeedbackDialog ipc={ipc} onClose={() => setPart(null)} />}
       {diagOpen && <VoiceDiagnostics read={jarvis.diagnostics} onClose={closeDiag} />}
       <ApprovalBanner ipc={ipc} onCount={setApprovals} />
       <SafeModeBanner ipc={ipc} onOpenStatus={() => openPage('status')} />

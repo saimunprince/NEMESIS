@@ -4,6 +4,7 @@ import type { IpcClient } from '../../services/ipc';
 import { Icon } from '../../components/Icon';
 import { Select } from '../../components/Select';
 import type { PresencePlacement, PresenceState } from './protocol';
+import { useLent, type Lent } from '../cockpit/useLent';
 import { useBrowserOverlay } from '../../services/browser/overlay';
 
 type Patch = { enabled?: boolean; wallpaper?: boolean; placement?: PresencePlacement; hideFromCapture?: boolean; showReplies?: boolean; keepReplies?: boolean };
@@ -38,8 +39,9 @@ export function wallStatusText(state: PresenceState): string | null {
  * minimised, the living wallpaper (where this PC can do it), and a button that goes to the
  * desktop now. Every switch shows what the main process answered, not what was asked for.
  */
-export function DesktopMenu({ ipc }: { ipc: IpcClient }) {
+export function DesktopMenu({ ipc, lent = false, onLent }: { ipc: IpcClient } & Lent) {
   const [open, setOpen] = useState(false);
+  useLent(lent, open, () => { setOpen(true); }, () => { setOpen(false); }, onLent);
   useBrowserOverlay(open, 'desktop-menu');
   // null until the main process has answered; 'none' when it cannot.
   const [state, setState] = useState<PresenceState | 'none' | null>(null);
@@ -55,7 +57,7 @@ export function DesktopMenu({ ipc }: { ipc: IpcClient }) {
     void ipc.invoke('presence:get-state').then((r) => live && take(r), () => live && setState('none'));
     const off = ipc.on('presence:state', (s) => setState(s));
     const onDown = (e: MouseEvent) => {
-      if (wrap.current && !wrap.current.contains(e.target as Node)) setOpen(false);
+      if (!lent && wrap.current && !wrap.current.contains(e.target as Node)) setOpen(false);
     };
     document.addEventListener('mousedown', onDown);
     return () => {
@@ -63,7 +65,7 @@ export function DesktopMenu({ ipc }: { ipc: IpcClient }) {
       off();
       document.removeEventListener('mousedown', onDown);
     };
-  }, [ipc, open]);
+  }, [ipc, open, lent]);
 
   const set = async (patch: Patch) => {
     setBusy(true);

@@ -131,19 +131,28 @@ function createCockpitLink({ userDataDir, calls, relay = () => null, presence = 
 
   // ---- the home screen of the main window, as it is: for Jarvis's own cockpit only ----
   let homeNow = null; let spoken = '';
-  const pageNames = () => pages.list.map((id) => ({ id, title: w().pages[id] }));
+  // The Self page is only for whom the main window shows it to. In another language the English name still finds a page.
+  const offered = (id) => id !== 'self' || homeNow?.self === true;
+  const pageNames = () => pages.list.map((p) => (typeof p === 'string' ? { id: p } : p)).filter((p) => offered(p.id)).map((p) => {
+    const title = pageTitle(p.id); const en = named(words('en').pages[p.id]);
+    return { id: p.id, title, ...(p.group ? { group: named(w().groups[p.group]), icon: p.icon } : {}), ...(en !== title ? { words: en } : {}) };
+  });
+  const pageTitle = (id) => named(w().pages[id]);
   const cut = (v, n) => String(v ?? '').slice(0, n);
   const owned = () => [...clients].some((c) => c.own);
   function home(raw) {
     if (raw) {
+      const selfWas = homeNow?.self === true;
       const list = (v, n) => (Array.isArray(v) ? v.slice(0, n) : []);
       homeNow = {
+        self: raw.self === true,
         state: cut(raw.state, 60), eye: cut(raw.eye, 60), note: cut(raw.note, 240), lane: raw.lane === 'classic' ? 'classic' : 'new',
         colour: /^#[0-9a-f]{6}$/i.test(raw.colour) ? raw.colour : '',
         gauges: list(raw.gauges, 10).map((g) => ({ label: cut(g?.label, 40), value: cut(g?.value, 40), none: g?.none === true })),
         flags: list(raw.flags, 12).map((f) => ({ label: cut(f?.label, 40), note: cut(f?.note, 200), on: f?.on === true, tone: cut(f?.tone, 10) })),
         todos: list(raw.todos, 100).filter((t) => typeof t?.id === 'string' && t.id).map((t) => ({ id: cut(t.id, 80), title: cut(t.title, 200), at: Number.isFinite(t.at) ? t.at : null, allDay: t.allDay === true, focus: t.focus === true })),
       };
+      if (pages && selfWas !== homeNow.self) for (const c of clients) if (c.own) send(c, { event: 'pages', data: { items: pageNames() } });
       tellHome();
       // This interface changed its language: the cockpit follows, and so do the names of the pages and windows it was given.
       const lang = getLanguage() === 'bn' ? 'bn' : 'en';
@@ -347,8 +356,9 @@ function createCockpitLink({ userDataDir, calls, relay = () => null, presence = 
       if (!c.own || !pages) throw new Error('not available');
       if (!may()) throw locked();
       const id = idOf(p.id);
+      if (!offered(id)) throw new Error(w().refused);
       pages.open(id, id === 'settings' ? /^n:([a-z]{2,20})$/.exec(idOf(p.section))?.[1] ?? 'interface' : '', String(p.look?.colour ?? ''));
-      return { title: w().pages[id] };
+      return { title: pageTitle(id) };
     },
     'page.place'(c, p) {
       if (!c.own || !pages) throw new Error('not available');

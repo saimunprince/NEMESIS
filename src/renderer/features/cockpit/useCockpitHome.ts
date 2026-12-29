@@ -38,9 +38,9 @@ export function readHome(doc: Document = document): Omit<CockpitHome, 'todos'> {
 const forCockpit = (t: TodoItem) => ({ id: t.id, title: t.title, at: t.dueAt ? Date.parse(t.dueAt) || null : null, allDay: t.allDay, focus: t.focus });
 
 /** Tells the cockpit (electron/services/cockpit-link) what this home screen shows, and does its to-dos and lane here. Quiet while no cockpit is open. */
-export function useCockpitHome(ipc: IpcClient, locked: boolean, onTodos: () => void): void {
-  const live = useRef({ locked, onTodos });
-  live.current = { locked, onTodos };
+export function useCockpitHome(ipc: IpcClient, locked: boolean, onTodos: () => void, self = false): void {
+  const live = useRef({ locked, onTodos, self });
+  live.current = { locked, onTodos, self };
 
   useEffect(() => {
     let watching = false;
@@ -59,7 +59,7 @@ export function useCockpitHome(ipc: IpcClient, locked: boolean, onTodos: () => v
       // Both are away while a page covers the home screen: the last ones still hold.
       if (home.gauges.length) gauges = home.gauges;
       if (home.colour) colour = home.colour;
-      const next: CockpitHome = { ...home, gauges, colour, todos };
+      const next: CockpitHome = { ...home, gauges, colour, todos, self: live.current.self };
       const text = JSON.stringify(next);
       if (text === last) return;
       last = text;
@@ -75,6 +75,9 @@ export function useCockpitHome(ipc: IpcClient, locked: boolean, onTodos: () => v
     const watch = (on: boolean) => {
       if (on === watching || ended) return;
       watching = on;
+      // While the cockpit is in use this window wears its design too (styles/cockpit-skin.css); the classic interface takes it off again.
+      if (on) document.documentElement.dataset.look = 'cockpit';
+      else delete document.documentElement.dataset.look;
       last = '';
       observer.disconnect();
       if (slow) clearInterval(slow);
@@ -101,6 +104,7 @@ export function useCockpitHome(ipc: IpcClient, locked: boolean, onTodos: () => v
     void ipc.invoke('cockpit-ui:home', null).then((r) => { if (r && 'watch' in r) watch(r.watch === true); }, () => undefined);
     return () => {
       ended = true;
+      delete document.documentElement.dataset.look;
       for (const off of offs) off();
       observer.disconnect();
       if (timer) clearTimeout(timer);

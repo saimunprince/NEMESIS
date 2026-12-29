@@ -6986,7 +6986,8 @@ html[data-cockpit] {
   --nx-topbar: 0px;
 }
 html[data-cockpit] .nx-topbar,
-html[data-cockpit='page'] .nx-body {
+html[data-cockpit='page'] .nx-body,
+html[data-cockpit='page'] .nx-drawer {
   visibility: hidden;
 }
 /* The Visual Hub is no page over the shell but its middle: the shell stays, with nothing but the hub in it. */
@@ -6996,6 +6997,38 @@ html[data-cockpit='hub'] .nx-home > :not(.nx-home-hub) {
 }
 html[data-cockpit='hub'] .nx-body {
   display: block;
+}
+/* The drawer alone, over the whole place. */
+html[data-cockpit='desk'] .nx-body > :not(.nx-drawer),
+html[data-cockpit='desk'] .nx-drawer-head > .nx-icon-btn {
+  display: none;
+}
+html[data-cockpit='desk'] .nx-body > .nx-drawer {
+  inset: 0;
+  width: 100%;
+  border-left: 0;
+  transition: none;
+}
+html[data-cockpit] .nx-diag {
+  inset: 24px 0 auto;
+  width: min(600px, 92vw);
+  margin-inline: auto;
+  max-height: calc(100vh - 48px);
+}
+/* Its window is lent to the cockpit: there is nothing here to put down. */
+html[data-cockpit] .nx-desk-foot {
+  display: none;
+}
+/* A pop-up of the top bar alone: the bar itself is hidden, its pop-up is not. */
+html[data-cockpit] .nx-aware-pop,
+html[data-cockpit] .nx-desk-pop {
+  visibility: visible;
+  position: fixed;
+  inset: 24px 0 auto;
+  width: min(600px, 92vw);
+  max-height: calc(100vh - 48px);
+  margin-inline: auto;
+  overflow-y: auto;
 }
 html[data-cockpit='hub'] .nx-home,
 html[data-cockpit='hub'] .nx-home[data-drawer='true'] {

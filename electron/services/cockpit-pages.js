@@ -6,20 +6,34 @@
  * keeps free, shows one page without its top strip, and goes back to its own place and size when the page is closed. So a key, a PIN
  * or a Yes is still only ever typed or pressed in Jarvis's own window.
  */
-const PAGES = Object.freeze(['visual', 'notes', 'todos', 'routines', 'memory', 'skills', 'character', 'world', 'status', 'settings']);
+const list = (group, rows) => rows.trim().split(/\s+/).map((r) => { const [id, icon] = r.split(':'); return { id, icon, group }; });
+/** Everything of Jarvis's own that can stand there, in the groups and the order it is offered. `a.b` is part b of a (App.tsx, cockpit:page). */
+const PLACES = Object.freeze([
+  ...list('daily', 'notes:text todos:tick routines:clock memory:memory world:cloud desk.work:list'),
+  ...list('jarvis', 'character:chat skills:package status:processor self:ring menu.aware:target menu.desktop:window desk.system:drive desk.console:code dialog.voice:mic dialog.billing:number dialog.feedback:mail'),
+  ...list('hub', 'visual:layout visual.tasks:tick visual.files:folder visual.browser:window visual.map:network visual.research:target visual.monitoring:processor visual.visual:picture'),
+  ...list('settings', `settings:settings settings.keys:link settings.brain:processor settings.memory:memory settings.voice:mic settings.gesture:target
+    settings.safety:tick settings.facelock:ring settings.people:phone settings.notify:bell settings.startup:action settings.interface:layout settings.devices:drive settings.teach:video
+    settings.profile:text settings.account:cloud settings.billing:number settings.mail:mail settings.home:app settings.map:network settings.connectors:link settings.phone:phone settings.about:page`),
+]);
+const PAGES = Object.freeze(PLACES.map((p) => p.id));
 /** The narrowest the pages are laid out for; a smaller place is met by drawing them smaller. */
 const LAID_OUT = 1120;
 const LEAST = 0.6;
 
+const { current } = require('../platform');
 const { showWindowButtons } = require('../platform/window-chrome');
 
 /** @param {object} o  main() → the main window or null; origin() → where the cockpit's window stands on the screen */
-function createCockpitPages({ main, origin = () => ({ x: 0, y: 0 }), buttons = showWindowButtons, later = setTimeout, log = console }) {
+function createCockpitPages({ main, origin = () => ({ x: 0, y: 0 }), buttons = showWindowButtons, later = setTimeout, os = current().os, log = console }) {
   let kept = null;      // the main window's own place while it is lent
   let shown = '';
   let going = null;     // one page is often closed for the next: the window waits a moment before it goes back
   const win = () => { const w = main(); return w && !w.isDestroyed() ? w : null; };
   const tell = (w, data) => { try { w.webContents.send('cockpit:page', data); } catch { /* its page is loading */ } };
+
+  /** Windows draws an edge and round corners on every window; one with a shape of its own has neither. An empty shape gives them back. */
+  const bare = (w, shape) => { if (os !== 'windows') return; try { w.setShape(shape); } catch (err) { log.warn('[Cockpit] window edge:', err?.message || err); } };
 
   function open(id, section = '', colour = '') {
     const w = win();
@@ -44,7 +58,9 @@ function createCockpitPages({ main, origin = () => ({ x: 0, y: 0 }), buttons = s
     if (w.isMinimized()) w.restore();
     if (w.isMaximized()) w.unmaximize();
     w.setMinimumSize(320, 240);
-    w.setBounds({ x: Math.round(o.x + rect.x), y: Math.round(o.y + rect.y), width: Math.round(rect.width), height: Math.round(rect.height) });
+    const width = Math.round(rect.width); const height = Math.round(rect.height);
+    w.setBounds({ x: Math.round(o.x + rect.x), y: Math.round(o.y + rect.y), width, height });
+    bare(w, [{ x: 0, y: 0, width, height }]);
     w.webContents.setZoomFactor(Math.min(1, Math.max(LEAST, rect.width / LAID_OUT)));
     w.setAlwaysOnTop(true, 'screen-saver', 1);
     w.showInactive();
@@ -57,7 +73,7 @@ function createCockpitPages({ main, origin = () => ({ x: 0, y: 0 }), buttons = s
     kept = null; shown = '';
     if (!w || !k) return;
     try {
-      w.hide(); tell(w, { page: null }); buttons(w, true);
+      w.hide(); bare(w, []); tell(w, { page: null }); buttons(w, true);
       w.setAlwaysOnTop(false); w.webContents.setZoomFactor(1);
       w.setMinimumSize(k.minWidth, k.minHeight); w.setBounds(k.bounds);
       if (k.maximized) w.maximize();
@@ -81,4 +97,4 @@ function createCockpitPages({ main, origin = () => ({ x: 0, y: 0 }), buttons = s
   return { open, place, close, release, front, lent: () => Boolean(kept), shown: () => shown };
 }
 
-module.exports = { createCockpitPages, PAGES, LAID_OUT };
+module.exports = { createCockpitPages, PAGES, PLACES, LAID_OUT };

@@ -51,9 +51,10 @@ function createCockpitUi({ userDataDir, electron, link, mayShow = () => false, p
     try { fs.mkdirSync(userDataDir, { recursive: true }); const tmp = `${file}.${process.pid}.tmp`; fs.writeFileSync(tmp, JSON.stringify({ on, displayId })); fs.renameSync(tmp, file); return true; } catch (err) { log.warn('[Cockpit] the choice could not be saved:', err?.message || err); return false; }
   }
   const home = () => electron.screen.getAllDisplays().find((d) => d.id === displayId) ?? electron.screen.getPrimaryDisplay();
+  /** The whole of its monitor, whatever its size or scale, with nothing left at the edges; the page keeps clear of the taskbar by itself while only the orb shows. */
   function follow() {
     if (!alive()) return;
-    const a = home().workArea; const b = win.getBounds();
+    const a = home().bounds; const b = win.getBounds();
     if (a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height) return;
     win.setResizable(true); win.setBounds(a); win.setResizable(false); win.setAlwaysOnTop(true, 'screen-saver');
   }
@@ -147,7 +148,7 @@ function createCockpitUi({ userDataDir, electron, link, mayShow = () => false, p
     const address = await link.hold();
     if (!address) { lastError = 'link'; return; }
     if (alive() || !on || !may()) return;
-    const a = home().workArea;
+    const a = home().bounds;
     const w = new electron.BrowserWindow({
       x: a.x, y: a.y, width: a.width, height: a.height, transparent: true, backgroundColor: '#00000000', frame: false, alwaysOnTop: true, skipTaskbar: true, resizable: false, movable: false,
       minimizable: false, maximizable: false, fullscreenable: false, hasShadow: false, show: false, title: 'Cockpit',

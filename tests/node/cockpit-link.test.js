@@ -284,3 +284,14 @@ test('reminders say their time in words, never as a schedule line, and an absent
   assert.ok((await said('bn')).every((v) => v && !/[*]/.test(v)));
   assert.match((await make('en').look('jarvis-home')).blocks.say.text, /smart home/);
 });
+test('pages: grouped with a sign, and the Self page only for whom the main window shows it to', async () => {
+  const did = []; const pages = { list: [{ id: 'notes', group: 'daily', icon: 'text' }, { id: 'self', group: 'jarvis', icon: 'ring' }, { id: 'settings.voice', group: 'settings', icon: 'mic' }], open: (id) => did.push(id), place() {}, close() {} };
+  const r = await rig({ opts: { pages } }); const at = await r.link.hold(); const waits = []; const events = [];
+  const ws = new WebSocket(at.url); ws.on('message', (d) => { const m = JSON.parse(d); if (m.id) waits.shift()(m); else events.push(m); }); await new Promise((ok) => ws.once('open', ok)); const ask = (method, params) => new Promise((ok) => { waits.push(ok); ws.send(JSON.stringify({ id: 1, method, params })); });
+  try {
+    const hello = (await ask('hello', { token: at.token })).result; assert.deepEqual(hello.pages, [{ id: 'notes', title: 'Notes', group: 'Everyday', icon: 'text' }, { id: 'settings.voice', title: 'Voice settings', group: 'Settings', icon: 'mic' }]);
+    assert.ok((await ask('page.open', { id: 'self' })).error); assert.equal((await ask('page.open', { id: 'settings.voice' })).result.title, 'Voice settings');
+    r.link.home({ state: 'x', self: true }); await until(() => events.some((e) => e.event === 'pages')); assert.equal(events.find((e) => e.event === 'pages').data.items.length, 3);
+    await ask('page.open', { id: 'self' }); assert.deepEqual(did, ['settings.voice', 'self']);
+  } finally { r.end(); }
+});

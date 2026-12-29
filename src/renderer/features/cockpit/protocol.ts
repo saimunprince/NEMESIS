@@ -4,6 +4,8 @@ export interface CockpitHome {
   eye: string;
   note: string;
   lane: 'new' | 'classic';
+  /** The Self page is there for this person. */
+  self?: boolean;
   gauges: { label: string; value: string; none: boolean }[];
   flags: { label: string; note: string; on: boolean; tone: string }[];
   /** The accent this interface wears, as CSS writes it. */

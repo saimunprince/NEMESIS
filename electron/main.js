@@ -1939,7 +1939,7 @@ function buildServices() {
       revealMain: () => { if (services.cockpitUi?.status().showing) services.cockpitPages.front(); else revealMain(); },
       leaveCockpit: () => { void services.cockpitUi?.leave(); },
       toPage: (channel, data) => { try { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, data); } catch { /* its page is loading */ } },
-      pages: { list: require('./services/cockpit-pages').PAGES, open: (...a) => services.cockpitPages.open(...a), place: (...a) => services.cockpitPages.place(...a), close: (...a) => services.cockpitPages.close(...a) },
+      pages: { list: require('./services/cockpit-pages').PLACES, open: (...a) => services.cockpitPages.open(...a), place: (...a) => services.cockpitPages.place(...a), close: (...a) => services.cockpitPages.close(...a) },
       openLink: (url) => { const ok = /^https:\/\//i.test(String(url || '')); if (ok) void shell.openExternal(url); return { ok }; },
       getLanguage: readLanguage,
       record: (kind, fields) => securityLog?.record(kind, fields),

@@ -35,7 +35,9 @@ describe('the home screen, for the cockpit', () => {
     await act(async () => { await new Promise((r) => setTimeout(r, 200)); });
     expect(told()).toHaveLength(0);
     open = true;
+    expect(document.documentElement.dataset.look).toBeUndefined();
     act(() => emit('cockpit:watch', { on: true }));
+    expect(document.documentElement.dataset.look).toBe('cockpit');
     await waitFor(() => expect(told()).toHaveLength(1));
     act(() => { document.querySelector('.nx-stage-state')!.textContent = 'Thinking'; });
     await waitFor(() => expect(told()).toHaveLength(2));

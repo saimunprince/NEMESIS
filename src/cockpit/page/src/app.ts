@@ -87,7 +87,7 @@ export interface AppOptions { quietStart?: boolean; rest?: boolean; mute?: boole
 export class App {
   // ---- the stage ----
   private e!: Engine; private t!: Words; private eye!: Oculus; private pit!: Cockpit; ctx!: KindContext;
-  private w = 1920; private h = 1080; private workBottom = 1080; private k = 1; private dpr = 1;
+  private w = 1920; private h = 1080; /** Where the taskbar begins. */ private areaBottom = 1080; private k = 1; private dpr = 1;
   private panels: Panel[] = []; private kept = new Map<string, V2 & { /** how wide the screen was then */ w?: number }>(); /** where the moved cards of the side columns stand now */ private docked = new Map<string, V2>();
   private still = false; private hidden = false; private mic = false; private wakeOn = false; private online = false; private greeted = false; private levelDemo = false; private preview = false;
   private _now = 0; private speakTill = 0; private exitAt = 0; private askBy = 0; private stepsRun: DemoStepsRun | null = null;
@@ -191,7 +191,7 @@ export class App {
     const cw = innerWidth, ch = innerHeight; this.cw = cw; this.ch = ch; this.dpr = devicePixelRatio || 1; this.L = layoutFor(cw, ch); this.k = (this.L.k || 1) * this.zoom; this.ix?.scale(this.k); this.t.setScale(this.k * this.dpr);
     this.w = cw / this.k; this.h = ch / this.k;
     let wb = ch; try { const wa = await window.cockpit?.workArea(); if (wa) wb = Math.min(ch, wa.y + wa.height); } catch { /* the whole window */ }
-    this.workBottom = wb / this.k;
+    this.areaBottom = wb / this.k;
     this.pixels(); this.wake();
   }
   /** The canvas's exact size in device pixels (125 %, 150 % scaling round differently from width x ratio), so it is never resampled. */
@@ -483,6 +483,7 @@ export class App {
     if (!this.online) { Sound.play('warning'); this.ix.toast(IX.toast.offline, 'warn'); return; } const t = title || this.bridge.pages.find(p => p.id === id)?.title || id, was = this.Of('page') as PagePanel | null;
     // the page is what was asked for: the lists it was picked from go, and windows the owner had put in its place stand beside it
     for (const p of this.panels) if (p.Leaving < 0 && p.Kind === 'live') { if (Lists.includes(p.Id) && !p.Pinned) p.Dismiss(); else p.Kept = false; }
+    this.kept.delete(this.Key('page'));   // it always opens in the free middle, at the size of this screen
     if (was && was.Leaving < 0 && was.Page !== id && this.pageTold) { void this.Send('page.close', { id: was.Page }); this.pageAt = ''; }
     if (was && was.Leaving < 0) { was.Page = id; was.Title = t; was.Say = ''; was.Bad = false; was.Build(); } else this.OpenKind('page', { Page: id, Title: t, Size: this.PageRoom() }); this.pageTold = id; this.pageAt = '';
     void this.backend.send('page.open', { id, ...(section ? { section } : {}), look: this.bridge.Look }).then(r => { const p = this.Of('page') as PagePanel | null; if (p && p.Page === id) { if (typeof r?.title === 'string') p.Title = r.title.slice(0, 60); p.Say = BX.stands; this.wake(); } }, e => { const p = this.Of('page') as PagePanel | null; if (p && p.Page === id) { p.Bad = true; p.Say = String(e?.message ?? '').slice(0, 160) || BX.failed; this.pageTold = ''; this.wake(); } });
@@ -495,7 +496,7 @@ export class App {
     if (!this.pageTold) return; const p = this.Of('page') as PagePanel | null; if (!p || p.Leaving >= 0 || !this.online) { const id = this.pageTold; this.pageTold = ''; this.pageAt = ''; if (this.online) void this.Send('page.close', { id }); return; }
     p.Under = this.panels.some(o => o.Kind === 'approval' && o.Leaving < 0 && o.X.To < p.X.To + p.W && p.X.To < o.X.To + o.W && o.Y.To < p.Y.To + p.H && p.Y.To < o.Y.To + o.H);
     if (p.Bad) return; const h = p.Hole, k = this.k, x = p.X.V + h.x, y = p.Y.V + h.y, still = p.Age > Cue.Glass + .2 && p.X.Still && p.Y.Still && !p.Held; const c = this.chat.Rect, over = (a: number, b: number, w: number, hh: number) => a < x + h.w && x < a + w && b < y + h.h && y < b + hh;
-    const covered = !still || this.hidden || !!this.gate || this.typing && over(this.BarAt[0], this.BarAt[1], BarW, this.BarH) || this.ix.palette.isOpen || !!document.querySelector('.settings-overlay:not(:has(.out))') || !!c && over(c.left / k, c.top / k, c.width / k, c.height / k) || this.panels.some(o => o !== p && o.Leaving < 0 && o.Id !== 'dock' && over(o.X.To, o.Y.To, o.W, o.H));
+    const covered = !still || this.hidden || !!this.gate || this.typing && over(this.BarAt[0], this.BarAt[1], BarW, this.BarH) || this.ix.palette.isOpen || !!document.querySelector('.settings-overlay:not(:has(.out))') || !!c && over(c.left / k, c.top / k, c.width / k, c.height / k) || this.panels.some(o => o !== p && o.Leaving < 0 && !Fixed(o.Id) && over(o.X.To, o.Y.To, o.W, o.H));
     const r = covered ? null : { x: Math.round(x * k), y: Math.round(y * k), width: Math.round(h.w * k), height: Math.round(h.h * k) }, at = JSON.stringify(r) + (r ? `${screenX},${screenY}` : ''); if (at === this.pageAt) return; this.pageAt = at; void this.Send('page.place', { id: p.Page, rect: r, ...(r ? { screen: { x: screenX + r.x, y: screenY + r.y } } : {}) });
   }
   private hub!: Hub; private tasks = new Tasks();
@@ -632,6 +633,8 @@ export class App {
   }
 
   // ---- where things live ----
+  /** Open, the cockpit has the whole screen; with only the orb there it stays off the taskbar. */
+  private get workBottom() { return this.hud ? this.h : this.areaBottom; }
   private get Bottom() { return this.workBottom - 12; }
   private get Rest(): [number, number, number] {
     const r = this.orbOver || this.orbHeld ? 32 : 25, o = this.orbAt; if (!o) return [this.w - 62, this.Bottom - 42, r];

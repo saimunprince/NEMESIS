@@ -10,6 +10,7 @@ import { ThoughtsPage } from './ThoughtsPage';
 import { CameraControl } from './CameraControl';
 import { at } from './strings';
 import '../../styles/awareness.css';
+import { useLent, type Lent } from '../cockpit/useLent';
 import { useBrowserOverlay } from '../../services/browser/overlay';
 
 /** 'cloud' or a provider id → the name the user knows it by. */
@@ -52,7 +53,7 @@ export function stateLine(view: AwarenessView, name: string, now = Date.now()): 
   }
 }
 
-interface Props {
+interface Props extends Lent {
   ipc: IpcClient;
   /** The mind the app shell keeps running (useAwarenessMind): this menu switches it, it never makes one. */
   mind: Pick<AwarenessBrain, 'start' | 'stop' | 'retry'>;
@@ -65,12 +66,13 @@ interface Props {
  * that goes, and the way to its thoughts. The mind itself runs in the app shell
  * (features/awareness/useAwarenessMind.ts), also while this menu is not on screen.
  */
-export function AwarenessMenu({ ipc, mind, onOpenKeys }: Props) {
+export function AwarenessMenu({ ipc, mind, onOpenKeys, lent = false, onLent }: Props) {
   const view = useAwarenessView();
   const [open, setOpen] = useState(false);
   useBrowserOverlay(open, 'awareness-menu');
   const [asking, setAsking] = useState(false);
   const [thoughts, setThoughts] = useState(false);
+  useLent(lent, open || thoughts, () => { setOpen(true); setAsking(false); setThoughts(false); }, () => { setOpen(false); setThoughts(false); }, onLent);
   const [name, setName] = useState('');
   // Where a thought would go, as Settings has it now ('' until read).
   const [place, setPlace] = useState('');
@@ -96,7 +98,7 @@ export function AwarenessMenu({ ipc, mind, onOpenKeys }: Props) {
     // Something may have been set up since the brain refused.
     mind.retry();
     const onDown = (e: MouseEvent) => {
-      if (wrap.current && !wrap.current.contains(e.target as Node)) setOpen(false);
+      if (!lent && wrap.current && !wrap.current.contains(e.target as Node)) setOpen(false);
     };
     document.addEventListener('mousedown', onDown);
     return () => {
@@ -104,7 +106,7 @@ export function AwarenessMenu({ ipc, mind, onOpenKeys }: Props) {
       document.removeEventListener('mousedown', onDown);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ipc, open]);
+  }, [ipc, open, lent]);
 
   const who = name || CHARACTER.name;
   const turnOn = () => {

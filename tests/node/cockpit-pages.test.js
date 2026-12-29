@@ -12,10 +12,10 @@ function rig({ maximized = false, later = (f) => { f(); } } = {}) {
   const s = { bounds: { ...home }, max: maximized, min: [1100, 640], shown: true, minimized: true, top: false, zoom: 1, sent: [], buttons: true };
   const w = Object.assign(new EventEmitter(), {
     isDestroyed: () => false, getMinimumSize: () => s.min, setMinimumSize: (a, b) => { s.min = [a, b]; }, getNormalBounds: () => ({ ...s.bounds }), setBounds: (b) => { s.bounds = { ...b }; }, isMaximized: () => s.max, maximize: () => { s.max = true; }, unmaximize: () => { s.max = false; },
-    hide: () => { s.shown = false; }, show: () => { s.shown = true; }, showInactive: () => { s.shown = true; }, minimize: () => { s.minimized = true; }, restore: () => { s.minimized = false; }, isMinimized: () => s.minimized, focus() {}, moveTop() {}, setAlwaysOnTop: (v) => { s.top = v; },
+    hide: () => { s.shown = false; }, show: () => { s.shown = true; }, showInactive: () => { s.shown = true; }, minimize: () => { s.minimized = true; }, restore: () => { s.minimized = false; }, isMinimized: () => s.minimized, focus() {}, moveTop() {}, setShape: (l) => { s.shape = l; }, setAlwaysOnTop: (v) => { s.top = v; },
     webContents: { send: (c, d) => s.sent.push([c, d]), setZoomFactor: (z) => { s.zoom = z; } },
   });
-  return { s, w, home, pages: createCockpitPages({ main: () => w, origin: () => ({ x: 1000, y: 0 }), buttons: (_w, on) => { s.buttons = on; }, later }) };
+  return { s, w, home, pages: createCockpitPages({ main: () => w, origin: () => ({ x: 1000, y: 0 }), buttons: (_w, on) => { s.buttons = on; }, later, os: 'windows' }) };
 }
 
 test('a page stands exactly in its place, and everything goes back afterwards', () => {
@@ -40,5 +40,18 @@ test('a question for this window: in front of the cockpit at its own size, until
 
 test('the page list is the same in the main window', () => {
   const app = fs.readFileSync(path.join(__dirname, '../../src/renderer/app/App.tsx'), 'utf8'); const list = [.../COCKPIT_PAGES = \[([^\]]+)\]/.exec(app)[1].matchAll(/'(\w+)'/g)].map((m) => m[1]);
-  assert.deepEqual([...list, 'settings'], [...PAGES]); const { EN, BN } = require('../../electron/services/cockpit-link/strings'); for (const p of PAGES) assert.ok(EN.pages[p] && BN.pages[p], p);
+  for (const p of list) assert.ok(PAGES.includes(p), p); const parts = [.../COCKPIT_PARTS = \[([^\]]+)\]/.exec(app)[1].matchAll(/'([\w.]+)'/g)].map((m) => m[1]); const desk = ['chat', 'system', 'work', 'console'];
+  const sections = [...fs.readFileSync(path.join(__dirname, '../../src/renderer/features/settings/SettingsView.tsx'), 'utf8').matchAll(/\{ id: '(\w+)', group: '/g)].map((m) => m[1]);
+  assert.deepEqual(PAGES.filter((p) => p.startsWith('settings.')).map((p) => p.slice(9)), sections);
+  for (const p of PAGES) { const [a, b] = p.split('.'); assert.ok(b === undefined ? list.includes(a) || a === 'settings' : a === 'settings' || a === 'visual' || (a === 'desk' ? desk.includes(b) : parts.includes(p)), p); }
+  for (const p of parts) assert.ok(PAGES.includes(p), p); const { EN, BN } = require('../../electron/services/cockpit-link/strings'); for (const p of PAGES) assert.ok(EN.pages[p] && BN.pages[p], p);
+});
+test('every place has a group, a sign and a name in both languages', () => {
+  const { PLACES } = require('../../electron/services/cockpit-pages'); const { EN, BN } = require('../../electron/services/cockpit-link/strings');
+  assert.equal(new Set(PLACES.map((p) => p.id)).size, PLACES.length); const names = PLACES.map((p) => EN.pages[p.id]); assert.equal(new Set(names).size, names.length);
+  for (const p of PLACES) assert.ok(p.icon && EN.groups[p.group] && BN.groups[p.group], p.id);
+});
+test('lent, the window has no edge of the system\'s; given back, it has it again', () => {
+  const { s, pages } = rig(); pages.open('notes'); pages.place('notes', { x: 0, y: 0, width: 900, height: 600 }); assert.deepEqual(s.shape, [{ x: 0, y: 0, width: 900, height: 600 }]);
+  pages.release(); assert.deepEqual(s.shape, []);
 });

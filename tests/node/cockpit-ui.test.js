@@ -47,6 +47,7 @@ test('chosen: it opens over the screen, the main window steps aside, and the cho
   const r = rig(); const s = await r.ui.set(true);
   assert.deepEqual([s.on, s.showing, r.seen.away, r.wins.length], [true, true, 1, 1]);
   assert.equal(JSON.parse(fs.readFileSync(path.join(r.dir, FILE_NAME), 'utf8')).on, true);
+  assert.deepEqual([r.wins[0].o.width, r.wins[0].o.height], [100, 100], 'the whole monitor, also under the taskbar');
   const p = r.wins[0].o.webPreferences;
   assert.deepEqual([p.contextIsolation, p.nodeIntegration, p.sandbox, p.webviewTag], [true, false, true, false]); r.end();
 });

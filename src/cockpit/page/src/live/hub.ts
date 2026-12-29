@@ -149,7 +149,7 @@ export class Hub {
           H.patch('layouts', { blocks: layoutBlocks() });
         },
       },
-      pages: { every: 1e9, spec: () => H.everything(), press: (b, i) => { if (b === 'tab') H.tab(i); else if (b === 'pages') H.page(i); else if (b === 'actions') H.run(i); else if (b === 'voice') H.mode(i); } },
+      pages: { every: 1e9, spec: () => H.everything(), press: (b, i) => { if (b === 'tab') H.tab(i); else if (/^pages\d?$/.test(b)) H.page(i); else if (b === 'actions') H.run(i); else if (b === 'voice') H.mode(i); } },
       notices: {
         every: 20000,
         spec: () => { const b = noticeBlocks(); return { id: 'notices', title: LX.inbox, note: b.note, blocks: [{ type: 'list', key: 'list', ...b.list, press: true, rows: 6, lines: 2, empty: LX.none, icon: 'bell' }, { type: 'buttons', key: 'quiet', ...b.quiet }, { type: 'text', key: 'about', tone: 'quiet', ...b.about }, { type: 'buttons', key: 'do', items: [{ id: 'read', label: LX.readAll }, { id: 'clear', label: LX.clear }] }] }; },
