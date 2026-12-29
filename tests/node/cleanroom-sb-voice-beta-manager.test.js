@@ -268,3 +268,26 @@ test('engine HTTP uses the injected fetch when given; global fetch stays the def
     assert.deepEqual(seen, ['http://127.0.0.1:4322/beta/hangup']);
   } finally { plain.child = null; global.fetch = realFetch; }
 });
+
+// Production readiness (29 Dec 2026): a settings file that cannot be opened read as all defaults, and the
+// next change of any setting wrote those defaults (with empty keys) over it.
+test('saveConfig: a settings file that cannot be read is kept aside before it is replaced', async () => {
+  const { mgr, dir } = manager();
+  const damaged = '{"version":1,"keys":{"gemini":"AIza-not-a-real-key"},"lite":tr';
+  fs.writeFileSync(mgr.configPath, damaged);
+  const answer = await quietly(() => mgr.saveConfig({ lite: true }));
+  assert.notEqual(answer.ok, false);
+  const aside = fs.readdirSync(dir).filter((n) => n.startsWith('voice_beta.json.unreadable-'));
+  assert.equal(aside.length, 1);
+  assert.equal(fs.readFileSync(path.join(dir, aside[0]), 'utf8'), damaged, 'the old bytes are kept as they were');
+  // The new file opens, so a second save keeps no second copy.
+  await quietly(() => mgr.saveConfig({ lite: false }));
+  assert.equal(fs.readdirSync(dir).filter((n) => n.startsWith('voice_beta.json.unreadable-')).length, 1);
+});
+
+test('saveConfig: no settings file yet, or a readable one: nothing is set aside', async () => {
+  const { mgr, dir } = manager();
+  await quietly(() => mgr.saveConfig({ lite: true }));
+  await quietly(() => mgr.saveConfig({ lite: false }));
+  assert.deepEqual(fs.readdirSync(dir).filter((n) => n.includes('unreadable')), []);
+});

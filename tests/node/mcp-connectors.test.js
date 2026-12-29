@@ -378,3 +378,24 @@ test('F7: a key or token in the error message is redacted, not only in the outpu
   assert.equal(connectorErrorText(err, null), 'failed');
   assert.equal(connectorErrorText(Object.assign(new Error('slow'), { code: 'timeout', stderr: 'x' })), 'slow');
 });
+
+// Production readiness (29 Dec 2026): a broken connectors.json read as "no connectors", and adding one
+// wrote a one-entry list over it (the tokens of the lost ones were then swept away too).
+test('a broken list file is kept aside before a new connector is written over it', async () => {
+  const { svc, userDataDir } = setup();
+  const file = path.join(userDataDir, 'connectors.json');
+  const damaged = '{"version":1,"connectors":[{"id":"c-old","name":"Old one","kind":"local","comm';
+  fs.writeFileSync(file, damaged);
+  const pv = svc.preview(localDraft());
+  const added = await svc.add(localDraft(), { confirmLine: pv.commandLine });
+  svc.shutdown();                                      // before any check: a failed one must not leave the stand-in running
+  assert.equal(added.ok, true, JSON.stringify(added));
+  const aside = fs.readdirSync(userDataDir).filter((n) => n.startsWith('connectors.json.damaged-'));
+  assert.equal(aside.length, 1, 'the broken file is kept');
+  assert.equal(fs.readFileSync(path.join(userDataDir, aside[0]), 'utf8'), damaged);
+  assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).connectors.length, 1);
+  // A list that reads cleanly: nothing more is set aside.
+  await svc.remove(added.connector.id);
+  assert.equal(fs.readdirSync(userDataDir).filter((n) => n.startsWith('connectors.json.damaged-')).length, 1);
+  svc.shutdown();
+});

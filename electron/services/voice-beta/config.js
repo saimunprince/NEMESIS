@@ -144,6 +144,19 @@ class ConfigPart {
     const config = this._read();
     const refusal = this._applyPatch(config, p);
     if (refusal) return { ok: false, code: refusal };
+    // A settings file that is there but cannot be opened (damaged, or sealed under another keyring)
+    // read as all defaults above. It is kept aside before this save replaces it: it holds the
+    // saved keys and every voice setting.
+    try {
+      if (require('../durable-save').unreadableThere(keyStore, this.configPath)) {
+        const aside = `${this.configPath}.unreadable-${Date.now()}`;
+        fs.copyFileSync(this.configPath, aside);
+        console.warn(`[VoiceBeta] the saved settings could not be read; they are kept as ${path.basename(aside)} and new settings are written.`);
+      }
+    } catch (err) {
+      console.error('[VoiceBeta] the unreadable settings file could not be kept aside, so nothing was written:', err?.code || err?.message || 'error');
+      return { ok: false, code: 'save_failed' };
+    }
     try {
       keyStore.writeObject(this.configPath, { version: 1, updatedAt: Date.now(), ...config });
     } catch (err) {
