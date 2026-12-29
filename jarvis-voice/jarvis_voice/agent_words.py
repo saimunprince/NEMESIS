@@ -152,6 +152,10 @@ STALLED_MESSAGE = (
     "The brain stopped answering for {secs} seconds in the middle of this, so I stopped waiting. "
     "Please try again, or pick another brain."
 )
+EMPTY_REPLY_MESSAGE = (
+    "The brain answered with nothing at all, so there is no reply. Please ask again, or pick another "
+    "brain in Settings."
+)
 START_FAILED_MESSAGE = (
     "The brain couldn't start, so there is no answer right now. Please try again, or pick another "
     "brain in Settings."

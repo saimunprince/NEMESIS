@@ -147,7 +147,7 @@ _STARTING_STATE = (
     error_told giving_up held_attach hold_said hush_rest interrupted lean_claimed
     lean_forget_ran lean_shrink lean_told may_continue memory_saved message_done message_thought
     moved notice_due nudged quiet_turn recall_retried reply_open reread retry_turn settled spoke
-    stop_after_compact summarized talk_recorded tool_tried unheard used_tools user_pending
+    stop_after_compact summarized talk_recorded tool_tried turn_output unheard used_tools user_pending
     user_speaking working
 """),
     (None, """
@@ -890,6 +890,7 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
         self._turn_line = line
         self._spoke = False
         self._turn_spoken = 0
+        self._turn_output = False
         self._hush_rest = False
         self._quiet_turn = False
         self._may_continue = False
@@ -1578,6 +1579,11 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
             await self._record_brain_use(message, aborted)
         if not failed and not aborted and await self._retry_handed_back():
             return
+        if not failed and not aborted and not synthetic and self._said_nothing():
+            # A finished turn with no word and no tool call: say so, never leave them with silence.
+            logger.warning("brain: the turn ended with an empty reply")
+            await self._fail_turn("brain_empty_reply", EMPTY_REPLY_MESSAGE)
+            return
         await self._settle_claims(silent=aborted or failed)
         self._disarm_timers()
         self._drop_until = 0.0
@@ -1611,6 +1617,21 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
                                           "cost_usd": getattr(message, "total_cost_usd", None)})
         self._interrupted = False
         self._cue_turn = False
+
+    def _said_nothing(self) -> bool:
+        """Their own line got a finished turn with nothing in it: no text, no tool call.
+
+        Not a cue or a notice (nobody asked), not "Compact now", and not with the floor gate on:
+        there, staying quiet is an answer, and the app is told it by the `floor` event."""
+        run = self._run
+        return bool(
+            self._working and not self._turn_output and not self._cue_turn
+            and run is not None and run.trigger == "user"
+            and self._last_query != "/compact" and not self._compacting
+            and not self._config.floor
+            and not self._used_tools and not self._tool_tried and not self._turn_spoken
+            and not self._user_speaking and not self._closed
+        )
 
     @staticmethod
     def _result_error(message: Any, text: str) -> dict[str, Any]:

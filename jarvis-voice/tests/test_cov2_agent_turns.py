@@ -534,5 +534,66 @@ class Interrupt(BrainCase):
         self.assertTrue(brain.working)
 
 
+class EmptyReply(BrainCase):
+    """A turn that ends well with no word and no tool call is told to them: never plain silence."""
+
+    def told(self) -> list[dict]:
+        return [e for e in self.of("error") if e.get("kind") == "brain_empty_reply"]
+
+    async def test_a_reply_with_nothing_in_it_is_said_out_loud_as_a_failure(self) -> None:
+        brain = await self.started()
+        await brain.say("what is the capital of France?")
+        await self.feed(message_start(), message_end(), result())
+        self.assertFalse(brain.working)
+        self.assertEqual(len(self.told()), 1)
+        self.assertTrue(self.told()[0]["detail"].startswith("jarvis:brain_empty_reply: "))
+        self.assertEqual([(r["status"], r["error_kind"]) for r in self.of("run")], [("failed", "brain_empty_reply")])
+        self.assertEqual(len(self.of("turn_end")), 1)
+        # The conversation goes on.
+        await brain.say("are you there?")
+        await self.feed(reply("Yes."), result())
+        self.assertEqual(self.spoken(), "Yes.")
+        self.assertEqual(len(self.told()), 1)
+
+    async def test_a_result_with_no_message_at_all_and_blank_text_count_as_nothing(self) -> None:
+        brain = await self.started()
+        await brain.say("hello")
+        await self.feed(result())
+        self.assertEqual(len(self.told()), 1)
+        await brain.say("hello again")
+        await self.feed(message_start(), text_delta("  \n "), message_end(), result())
+        self.assertEqual(len(self.told()), 2)
+
+    async def test_words_or_a_tool_call_are_not_an_empty_reply(self) -> None:
+        brain = await self.started(voice=False)
+        await brain.say("how far is the moon?")
+        await self.feed(reply("Far."), result())
+        await brain.say("open the downloads folder")
+        await self.feed(message_start(), tool_block("t1", SHELL), message_end("tool_use"), result())
+        self.assertEqual(self.told(), [])
+        self.assertEqual(self.of("error"), [])
+
+    async def test_with_the_floor_gate_on_staying_quiet_is_an_answer(self) -> None:
+        brain = await self.started(floor=True)
+        await brain.say("hmm")
+        await self.feed(message_start(), message_end(), result())
+        self.assertEqual(self.of("floor"), [{"decision": "quiet", "why": "other", "cue": False}])
+        self.assertEqual(self.of("error"), [])
+
+    async def test_a_stopped_turn_a_failed_turn_and_a_compact_are_not_called_empty(self) -> None:
+        brain = await self.started()
+        await brain.say("tell me a story")
+        await brain.interrupt()
+        await self.feed(result(reason="aborted_streaming"))
+        self.assertEqual(self.told(), [])
+        await brain.say("hello")
+        await self.feed(result(is_error=True, errors=["the request failed"]))
+        self.assertEqual(self.told(), [])
+        self.assertEqual(len(self.of("error")), 1)
+        self.assertTrue(await brain.compact_now())
+        await self.feed(result())
+        self.assertEqual(self.told(), [])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -404,6 +404,8 @@ class StreamMixin:
             self._note_usage(kind, event)
         block = event.get("content_block") or {}
         opens_tool = self._track_stream(kind, event, block)
+        if opens_tool or (kind == "content_block_delta" and str((event.get("delta") or {}).get("text") or "").strip()):
+            self._turn_output = True    # the turn holds words or a tool call (agent.py _said_nothing)
         if self._dropping():
             return      # a stopped turn: bookkeeping only
         if opens_tool:
