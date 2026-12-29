@@ -71,24 +71,23 @@ const pageCalls = require('./services/cockpit-link/page-calls').createPageCalls(
       return require('./services/identity/channel-rules').check(channel, () => require('./main/ipc/index').getIdentityService());
     } catch { return null; }
   };
-  const handleRaw = ipcMain.handle.bind(ipcMain);
-  ipcMain.handle = (channel, listener) => {
-    const run = (event, ...args) => {
-      const refused = peopleRefusal(channel);
-      if (refused) return refused;
-      return listener(event, ...args);
-    };
-    // The cockpit link reads through a fixed few of these handlers, behind the same People rules (services/cockpit-link/page-calls.js).
-    pageCalls.offer(channel, run);
-    return handleRaw(channel, (event, ...args) => {
-      if (!trusted(event)) { refuse(channel, event); throw new Error('Not allowed from this page.'); }
-      return run(event, ...args);
-    });
-  };
-  const onRaw = ipcMain.on.bind(ipcMain);
-  ipcMain.on = (channel, listener) => onRaw(channel, (event, ...args) => {
-    if (!trusted(event)) { refuse(channel, event); try { event.returnValue = null; } catch { /* async */ } return undefined; }
-    return listener(event, ...args);
+  // N8: while Face Lock is closed or nobody is signed in, only what the lock screen and the sign-in
+  // screen need answers (services/held-channels.js). Asked here, once, for every handler of the app.
+  const heldGate = require('./services/held-channels').createHeldGate({
+    isLocked: () => Boolean(services.faceLock?.isLocked?.()),
+    // The same rule as the jobs main runs on its own (buildServices: signedOut, windowMayAct).
+    isSignedOut: () => {
+      const gate = require('./services/signin-gate');
+      return gate.heldWhileSignedOut(services.account?.status?.()) && !gate.smokeSkipsSignIn({ smoke: SMOKE, env: process.env });
+    },
+    getLanguage: () => readLanguage(),
+  });
+  require('./services/ipc-sender-gate').installSenderGate({
+    ipcMain, trusted, refuse,
+    held: (channel) => heldGate.check(channel),
+    rules: [peopleRefusal],
+    // The cockpit link reads through a fixed few of these handlers, behind the same rules (services/cockpit-link/page-calls.js).
+    offer: (channel, run) => pageCalls.offer(channel, run),
   });
 }
 

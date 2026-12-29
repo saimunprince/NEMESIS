@@ -77,9 +77,14 @@ describe('lock screen', () => {
 
   it('a locked app shows only the lock screen; unlocking brings the app back', async () => {
     const user = userEvent.setup();
+    // As main answers: locked until the PIN was right, open after it.
+    let open = false;
     const ipc = fakeBridge({
-      'facelock:status': LOCKED,
-      'facelock:verify-pin': { ok: true, status: { ...LOCKED, locked: false } },
+      'facelock:status': () => ({ ...LOCKED, locked: !open }),
+      'facelock:verify-pin': () => {
+        open = true;
+        return { ok: true, status: { ...LOCKED, locked: false } };
+      },
     });
     render(
       <SessionDepsContext.Provider value={{ ipc: createIpcClient(ipc.bridge), createClient: fakeRtc().factory, fetchImpl: vi.fn(async () => new Response('[]')) }}>
@@ -88,6 +93,11 @@ describe('lock screen', () => {
     );
     await screen.findByRole('heading', { name: 'Jarvis is locked' });
     expect(screen.queryByRole('button', { name: 'Settings' })).toBeNull();
+    // N8: locked at the start, nothing of the shell is mounted, so the page asks main only what the
+    // sign-in gate and the lock screen need (electron/services/held-channels.js refuses the rest).
+    await new Promise((r) => setTimeout(r, 50));
+    const asked = [...new Set(ipc.invoke.mock.calls.map((c) => String(c[0])))].sort();
+    expect(asked).toEqual(['auth-get-profile', 'cloud-account:status', 'facelock:status']);
     await user.type(screen.getByLabelText('PIN'), '482913');
     await user.click(screen.getByRole('button', { name: 'Unlock' }));
     await screen.findByRole('button', { name: 'Settings' });
@@ -104,6 +114,11 @@ describe('lock screen', () => {
     await screen.findByRole('button', { name: 'Settings' });
     act(() => ipc.emit('facelock:event', { type: 'locked', status: LOCKED }));
     await screen.findByText('Jarvis is locked');
+    // The shell stays mounted behind it (hidden): what was on screen is there again after the unlock.
+    expect(document.querySelector('.nx-app')?.hasAttribute('hidden')).toBe(true);
+    act(() => ipc.emit('facelock:event', { type: 'unlocked', status: { ...LOCKED, locked: false } }));
+    await screen.findByRole('button', { name: 'Settings' });
+    expect(document.querySelectorAll('.nx-lock').length).toBe(0);
   });
 });
 
