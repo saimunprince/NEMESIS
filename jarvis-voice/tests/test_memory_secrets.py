@@ -116,5 +116,16 @@ class TheMemorySaveMasksAndKeeps(unittest.TestCase):
             self.assertEqual(text, f"Saved to memory: {fact}")
 
 
+class ASecondSecretLeftUnmasked(unittest.TestCase):
+    def test_a_line_that_still_names_an_unmasked_password_is_refused_whole(self):
+        refused = "Their wifi password is correct horse battery staple and the key is sk-ant-abc123def456ghi789jkl012mno345"
+        self.assertEqual(lean._without_secrets(refused), "")
+        self.assertEqual(lean._without_secrets("The cvv they use and the key is sk-ant-abc123def456ghi789jkl012mno345"), "")
+
+    def test_a_masked_password_with_the_rest_of_the_line_is_kept(self):
+        self.assertEqual(lean._without_secrets("Their password is hunter2 and they like tea"), "Their password is [redacted password] and they like tea")
+        self.assertEqual(lean._without_secrets("The otp is 482913 for the bank"), "The otp is [redacted otp] for the bank")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -1118,6 +1118,8 @@ _NAME_SKIP = frozenset({
 # a code with nothing masked in it, and a long run of digits.
 _SECRET = re.compile(r"\b(password|passcode|passwd|pin code|otp|one[- ]time code|cvv)\b|\b(?:\d[ -]?){12,19}\b", re.I)
 _LONG_DIGITS = re.compile(r"\b(?:\d[ -]?){12,19}\b")
+_NAMED = re.compile(r"(?<!\[redacted )\b(password|passcode|passwd|pin code|otp|one[- ]time code|cvv)\b", re.I)
+_MASKED_NEXT = re.compile(r"\W*(?:(?:is|was|are|were|will be|to)\W+)?\[redacted [a-z_]+\]", re.I)
 _SECRET_REFUSED = "Not saved: passwords, codes and card numbers never go into memory."
 
 
@@ -1130,6 +1132,11 @@ def _without_secrets(text: str) -> str:
         return "" if _SECRET.search(text) else text
     if memory_secrets.ONLY_PLACEHOLDERS.search(masked.strip()) or _LONG_DIGITS.search(masked):
         return ""
+    # A second secret that the app's rule did not mask (a passphrase of several words): the line still names
+    # a password or a code whose value stands unmasked, so it is refused whole, as before.
+    for named in _NAMED.finditer(masked):
+        if not _MASKED_NEXT.match(masked, named.end()):
+            return ""
     return masked
 
 
