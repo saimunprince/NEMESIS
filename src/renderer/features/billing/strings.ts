@@ -63,6 +63,12 @@ export const BILL_EN = {
   'bill.setTitle': 'Subscription',
   'bill.setIntro': 'Your licence, and how to pay for this copy of Jarvis.',
   'bill.navNote': 'Licence and payment',
+  // Failure codes of payment-claim-submit (electron/services/billing.js).
+  'bill.err.bad_image': 'Attach your payment screenshot first.',
+  'bill.err.too_large': 'That image is too large. Send a screenshot under 4 MB.',
+  'bill.err.upload_failed': 'The screenshot could not be uploaded. Try again.',
+  'bill.err.server': 'The payment could not be recorded. Try again.',
+  'bill.err.network': 'The server could not be reached. Check your internet connection and try again.',
 } as const;
 
 export type BillKey = keyof typeof BILL_EN;
@@ -123,7 +129,19 @@ export const BILL_BN: Record<BillKey, string> = {
   'bill.setTitle': 'সাবস্ক্রিপশন',
   'bill.setIntro': 'আপনার লাইসেন্স, আর Jarvis-এর এই কপির জন্য টাকা দেওয়ার উপায়।',
   'bill.navNote': 'লাইসেন্স ও পেমেন্ট',
+  'bill.err.bad_image': 'আগে আপনার পেমেন্টের স্ক্রিনশট যোগ করুন।',
+  'bill.err.too_large': 'ছবিটি খুব বড়। ৪ MB-এর ছোট একটি স্ক্রিনশট পাঠান।',
+  'bill.err.upload_failed': 'স্ক্রিনশটটি আপলোড করা যায়নি। আবার চেষ্টা করুন।',
+  'bill.err.server': 'পেমেন্টটি নথিভুক্ত করা যায়নি। আবার চেষ্টা করুন।',
+  'bill.err.network': 'সার্ভারে পৌঁছানো যায়নি। ইন্টারনেট সংযোগ দেখে আবার চেষ্টা করুন।',
 };
+
+/** Why a claim was not sent: main's code in the user's language; main's own sentence only for a code not known here. */
+export function claimProblem(failed: { code?: string; reason: string }): string {
+  const key = `bill.err.${failed.code || ''}`;
+  if (key in BILL_EN) return bt(key as BillKey);
+  return failed.reason ? bt('bill.claimFailedWhy', { reason: failed.reason }) : bt('bill.claimFailed');
+}
 
 export function bt(key: BillKey, vars?: Record<string, string | number>): string {
   if (key in english) return t(key as unknown as MessageKey, vars);

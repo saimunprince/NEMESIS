@@ -119,7 +119,8 @@ export type SubmitResult =
   /** `existing`: a claim was already waiting, so this screenshot was not sent (send again with replace). */
   | { kind: 'sent'; claim: Claim; existing: boolean }
   | { kind: 'sign-in' }
-  | { kind: 'failed'; reason: string };
+  /** `code`: main's failure code, which the panel says in the user's language; `reason` is main's own (English) sentence. */
+  | { kind: 'failed'; reason: string; code?: string };
 
 export async function submitClaim(ipc: IpcClient, arg: { method: string; image: ProofImage; replace: boolean }): Promise<SubmitResult> {
   let raw: unknown;
@@ -132,7 +133,7 @@ export async function submitClaim(ipc: IpcClient, arg: { method: string; image: 
   const claim = o.success === true ? claimFrom(o.claim) : null;
   if (claim) return { kind: 'sent', claim, existing: o.existing === true };
   const f = failureOf(raw);
-  return f.code === 'sign_in_required' ? { kind: 'sign-in' } : { kind: 'failed', reason: f.reason };
+  return f.code === 'sign_in_required' ? { kind: 'sign-in' } : { kind: 'failed', reason: f.reason, code: f.code };
 }
 
 /** The main process refuses a screenshot over 4 MB. */
