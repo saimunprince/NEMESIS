@@ -44,7 +44,7 @@ _PROVIDER_HINTS = (
     ("key_invalid", ("user not found", "no auth credentials found", "unauthenticated",
                      "invalid_api_key", "incorrect api key", "invalid api key",
                      "authentication_error", "invalid x-api-key", "api_key_invalid",
-                     "api key not valid")),
+                     "api key not valid", "api key expired")),
     ("no_credit", ("requires more credits", "payment required", "insufficient credits",
                    "insufficient_quota", "credit balance is too low")),
     ("context_too_small", ("prompt is too long", "context length exceeded", "maximum context length",
@@ -53,10 +53,26 @@ _PROVIDER_HINTS = (
     ("rate_limit", ("quota", "too many requests", "rate limit", "rate_limit", "resource_exhausted")),
     ("model_not_found", ("unknown model", "does not exist", "is not found for api version",
                          "model_not_found", "not_found_error")),
-    ("overloaded", ("internal server error", "unavailable", "overloaded")),
+    ("overloaded", ("internal server error", "unavailable", "overloaded", "bad gateway",
+                    "gateway timeout", "gateway time-out")),
     ("network", ("network is unreachable", "timed out", "connecterror", "connection error",
-                 "name resolution", "getaddrinfo")),
+                 "name resolution", "getaddrinfo", "timeout", "connection reset", "connection aborted",
+                 "server disconnected", "peer closed connection", "remoteprotocolerror",
+                 "all connection attempts failed", "cannot connect to host", "econnreset",
+                 "socket hang up")),
 )
+
+# A bare HTTP status ("Error code: 429", "HTTP 401", "status 503") when no word above matched. Only a
+# number that is named as a status counts, never any three digits in the text. 403 and 404 are left
+# out: they mean too many different things to word for the user.
+_STATUS = re.compile(
+    r"(?:error code|status(?:[ _]code)?|http(?:/\d(?:\.\d)?)?)\s*[:=]?\s*\(?(\d{3})(?!\d)|^\s*(\d{3})\s+[A-Za-z]",
+    re.IGNORECASE,
+)
+_BY_STATUS = {
+    401: "key_invalid", 402: "no_credit", 408: "network", 429: "rate_limit",
+    500: "overloaded", 502: "overloaded", 503: "overloaded", 504: "overloaded", 529: "overloaded",
+}
 
 # Used only when no word matched.
 _BY_CATEGORY = {
@@ -91,6 +107,11 @@ def _suffix(text, category, cloud=False):
         hit = _first_hit(lowered, _PROVIDER_HINTS)
     if hit is not None:
         return hit
+    status = _STATUS.search(str(text or ""))
+    if status is not None:
+        hit = _BY_STATUS.get(int(status.group(1) or status.group(2)))
+        if hit is not None:
+            return hit
     return "failed" if category is None else _BY_CATEGORY.get(category, "failed")
 
 

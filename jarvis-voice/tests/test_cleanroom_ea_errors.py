@@ -169,5 +169,63 @@ class ConstantsTest(unittest.TestCase):
         self.assertEqual(errors.CATEGORY_OF_CODE["daily_quota"], ErrorCategory.QUOTA)
 
 
+class StatusAndTimeoutTest(unittest.TestCase):
+    """A provider that sends only a status number, or a client library's own timeout name, still gets a
+    code the app can word (29 Dec 2026): before, these were all `<provider>_failed`."""
+
+    def test_a_bare_status_number_is_read_only_where_it_is_named_as_one(self):
+        cases = [
+            ("Error code: 429", "groq_rate_limit"),
+            ("HTTP 429", "groq_rate_limit"),
+            ("status_code: 429, body: {}", "groq_rate_limit"),
+            ("server rejected WebSocket connection: HTTP 429", "groq_rate_limit"),
+            ("Error code: 401", "groq_key_invalid"),
+            ("401 Unauthorized", "groq_key_invalid"),
+            ("Error code: 402", "groq_no_credit"),
+            ("Error code: 500", "groq_overloaded"),
+            ("request failed (status 503)", "groq_overloaded"),
+            ("Error code: 502 - Bad Gateway", "groq_overloaded"),
+            ("504 Gateway Timeout", "groq_overloaded"),
+            # Not a status: three digits in ordinary text, a longer number, a status with no fixed meaning.
+            ("the answer has 500 words", "groq_failed"),
+            ("It used 4290 tokens", "groq_failed"),
+            ("error code: 40112", "groq_failed"),
+            ("403 Forbidden", "groq_failed"),
+            ("Error code: 404", "groq_failed"),
+        ]
+        for text, code in cases:
+            with self.subTest(text=text):
+                self.assertEqual(errors.code_for(text, "groq", cloud=False), code)
+
+    def test_words_still_win_over_the_number(self):
+        self.assertEqual(errors.code_for("Error code: 429 - requests per day used up", "gemini", cloud=False), "gemini_daily_quota")
+        self.assertEqual(errors.code_for("Error code: 400 - API key not valid", "gemini", cloud=False), "gemini_key_invalid")
+        self.assertEqual(errors.code_for("Error code: 429 - usage limit reached", "cloud", cloud=True), "cloud_limit")
+
+    def test_timeouts_and_dropped_connections_are_the_network_code(self):
+        for text in (
+            "APITimeoutError", "httpx.ReadTimeout", "asyncio.TimeoutError", "Request timed out.",
+            "Connection reset by peer", "Server disconnected without sending a response.",
+            "RemoteProtocolError: peer closed connection without sending complete message body",
+            "All connection attempts failed", "Cannot connect to host api.example.com:443",
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(errors.code_for(text, "groq", cloud=False), "network")
+                self.assertFalse(errors.is_permanent(text, cloud=False))
+
+    def test_which_of_them_a_retry_cannot_help(self):
+        self.assertTrue(errors.is_permanent("Error code: 401", cloud=False))
+        self.assertTrue(errors.is_permanent("API key expired. Please renew the API key.", cloud=False))
+        self.assertFalse(errors.is_permanent("Error code: 429", cloud=False))
+        self.assertTrue(errors.is_rate_limited("HTTP 429", cloud=False))
+        self.assertFalse(errors.is_permanent("Error code: 503", cloud=False))
+
+    def test_the_message_for_the_app_carries_the_code(self):
+        out = errors.describe(_frame("Error code: 429", BRAIN), _settings())
+        self.assertEqual((out["code"], out["permanent"], out["fatal"]), ("anthropic_rate_limit", False, False))
+        out = errors.describe(_frame("ReadTimeout", VOICE), _settings())
+        self.assertEqual(out["code"], "network")
+
+
 if __name__ == "__main__":
     unittest.main()
