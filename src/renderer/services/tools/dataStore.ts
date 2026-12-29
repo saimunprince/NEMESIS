@@ -8,7 +8,10 @@ import type { IpcClient } from '../ipc';
 import type { FetchLike } from '../engine';
 
 export type Rows = Array<Record<string, unknown>>;
-export type StoreAnswer = { ok: true; rows: Rows } | { ok: false; error: string };
+/** Why a call failed. `error` is the English line (the brain's tools read it); the pages say `code` in the interface language (services/personalData.ts). */
+export type StoreCode = 'store_off' | 'refused' | 'status' | 'unreachable';
+export type StoreFailure = { ok: false; error: string; code: StoreCode; status?: number; detail?: string };
+export type StoreAnswer = { ok: true; rows: Rows } | StoreFailure;
 
 export interface DataStore {
   userId: string | null;
@@ -27,9 +30,9 @@ export function tokenSubject(token: string): string | null {
   }
 }
 
-export async function openDataStore(ipc: IpcClient, fetchImpl: FetchLike): Promise<DataStore | { error: string }> {
+export async function openDataStore(ipc: IpcClient, fetchImpl: FetchLike): Promise<DataStore | { error: string; code: 'store_off' }> {
   const config = (await ipc.invoke('jarvis-cloud-supabase-config')) as { url?: string | null; anonKey?: string | null };
-  if (!config || typeof config !== 'object' || !config.url || !config.anonKey) return { error: 'The notes and to-do store is not running.' };
+  if (!config || typeof config !== 'object' || !config.url || !config.anonKey) return { error: 'The notes and to-do store is not running.', code: 'store_off' };
   const token = await ipc.invoke('jarvis-cloud-token');
   const headers: Record<string, string> = { apikey: config.anonKey, 'content-type': 'application/json' };
   let userId: string | null = null;
@@ -49,12 +52,16 @@ export async function openDataStore(ipc: IpcClient, fetchImpl: FetchLike): Promi
         });
         if (!res.ok) {
           const detail = (await res.json().catch(() => null)) as { message?: string } | null;
-          return { ok: false, error: detail?.message ? `${res.status}: ${detail.message}` : `The store answered ${res.status}.` };
+          return detail?.message
+            ? { ok: false, code: 'refused', status: res.status, detail: `${res.status}: ${detail.message}`, error: `${res.status}: ${detail.message}` }
+            : { ok: false, code: 'status', status: res.status, error: `The store answered ${res.status}.` };
         }
         const rows = (await res.json().catch(() => [])) as unknown;
         return { ok: true, rows: Array.isArray(rows) ? (rows as Rows) : [] };
       } catch (err) {
-        return { ok: false, error: err instanceof Error ? err.message : 'The store could not be reached.' };
+        return err instanceof Error && err.message
+          ? { ok: false, code: 'unreachable', detail: err.message, error: err.message }
+          : { ok: false, code: 'unreachable', error: 'The store could not be reached.' };
       }
     },
   };

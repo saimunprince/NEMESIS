@@ -3362,6 +3362,22 @@ export const en = {
   'memRecover.empty': "The memory file was damaged and no usable backup was found, so it was set aside and memory started again, empty.",
   'memRecover.kept': "The damaged file is kept at {path}.",
   'memRecover.ok': "OK",
+  'data.err.storeOff': "The notes and to-do store is not running.",
+  'data.err.status': "The store answered {status}.",
+  'data.err.refused': "The store refused this ({detail}).",
+  'data.err.unreachable': "The store could not be reached.",
+  'data.err.unreachableDetail': "The store could not be reached ({detail}).",
+  'data.err.badId': "That item has no valid id.",
+  'data.err.noteEmpty': "Write a title or some text first.",
+  'data.err.noteGone': "That note is gone (deleted elsewhere?).",
+  'data.err.saveNotConfirmed': "The store did not confirm the save.",
+  'data.err.todoEmpty': "Write what to do first.",
+  'data.err.todoNeedsWords': "A to-do needs some words.",
+  'data.err.todoNotConfirmed': "The store did not confirm the new to-do.",
+  'data.err.todoGone': "That to-do is gone (deleted elsewhere?).",
+  'data.err.notDeleted': "The store kept it: nothing was deleted. You may not be allowed to delete this item.",
+  'data.err.pickDay': "Pick a day for the time.",
+  'data.err.badDate': "That is not a valid date.",
 } as const;
 
 export type MessageKey = keyof typeof en;
