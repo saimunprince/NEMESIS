@@ -16,7 +16,9 @@ from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import server  # noqa: E402
+# The server module is loaded the way the other server tests load it (with its test token set first): loading it bare
+# here would leave a module without that token for every server test that runs afterwards.
+from tests.test_cleanroom_srv_gate import server  # noqa: E402
 from jarvis_voice import children  # noqa: E402
 
 SDK_MODULE = "claude_agent_sdk._internal.transport.subprocess_cli"
