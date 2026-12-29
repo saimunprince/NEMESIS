@@ -126,10 +126,10 @@ test('profile: an undecodable token still gives the email', (t) => {
 test('signIn: input is checked before any network call', async (t) => {
   const calls = fakeFetch(t, () => { throw new Error('no network expected'); });
   const { account } = setup(t);
-  assert.deepEqual(await account.signIn({ email: 'bad', password: 'secret1' }), { ok: false, message: 'Enter your email address.' });
-  assert.deepEqual(await account.signIn({ email: 'a@b.co', password: '123' }), { ok: false, message: 'The password needs at least 6 characters.' });
+  assert.deepEqual(await account.signIn({ email: 'bad', password: 'secret1' }), { ok: false, code: 'bad_email', message: 'Enter your email address.' });
+  assert.deepEqual(await account.signIn({ email: 'a@b.co', password: '123' }), { ok: false, code: 'short_password', message: 'The password needs at least 6 characters.' });
   const { account: unconfigured } = setup(t, { config: null });
-  assert.deepEqual(await unconfigured.signIn({ email: 'a@b.co', password: 'secret1' }), { ok: false, message: 'Accounts are not set up in this build.' });
+  assert.deepEqual(await unconfigured.signIn({ email: 'a@b.co', password: 'secret1' }), { ok: false, code: 'not_configured', message: 'Accounts are not set up in this build.' });
   assert.equal(calls.length, 0);
 });
 
@@ -317,4 +317,21 @@ test('uploadLocal: nothing goes up until the user said yes for this account; a n
   assert.equal(JSON.stringify(keyStore.files.get(path.join(path.dirname(sessionFile), 'account-upload-consent.json'))).includes('hello'), false);
   await account.signOut();
   assert.deepEqual(account.setUploadConsent(true), { ok: false, code: 'signed_out' });
+});
+
+// Main-side messages were English only: every failure the sign-in screen can show carries a code the
+// page turns into the user's language (src/renderer/features/signin/strings.ts `signin.err.*`).
+test('account failures carry a code for the page to translate', async () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', '..', 'electron', 'services', 'cloud-account.js'), 'utf8');
+  const strings = fs.readFileSync(path.join(__dirname, '..', '..', 'src', 'renderer', 'features', 'signin', 'strings.ts'), 'utf8');
+  // No failure answer is built with a message and no code.
+  const bare = src.split(/\r?\n/).filter((line) => /\{ ok: false, message:/.test(line));
+  assert.deepEqual(bare, []);
+  const codes = new Set([...src.matchAll(/ok: (?:false|true, needsConfirmation: true), (?:\.\.\.\(problem \? null : \{ )?code: '([a-z_]+)'(?: \}\))?, message:/g)].map((m) => m[1]));
+  for (const code of Object.keys(require('../../electron/services/cloud-account').MESSAGES || {})) codes.add(code);
+  assert.ok(codes.size >= 10, [...codes].join(','));
+  for (const code of codes) {
+    const rows = strings.split(`'signin.err.${code}':`).length - 1;
+    assert.equal(rows, 2, `signin.err.${code} needs an English and a Bangla row`);
+  }
 });

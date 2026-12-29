@@ -138,7 +138,7 @@ function KeyRow({ slot, ipc, voice, conversationLive }: { slot: KeySlot } & Prop
             }
           }}
         />
-        <button type="button" className="nx-btn nx-btn-primary nx-btn-small" onClick={onSave} disabled={save.busy || !draft.trim()}>
+        <button type="button" className="nx-btn nx-btn-primary nx-btn-small" onClick={onSave} disabled={save.busy || !draft.trim()} title={!draft.trim() ? t('why.keyFirst') : undefined}>
           {t('common.save')}
         </button>
         {state?.set && (
@@ -156,7 +156,7 @@ function KeyRow({ slot, ipc, voice, conversationLive }: { slot: KeySlot } & Prop
         <button type="button" className="nx-btn nx-btn-small nx-btn-ghost" onClick={() => void paste()} disabled={save.busy} aria-label={tx('keys.pasteFor', { name: slot.label })}>
           {tx('keys.pasteButton')}
         </button>
-        <button type="button" className="nx-btn nx-btn-small nx-btn-ghost" onClick={() => setShown((on) => !on)} disabled={!draft} aria-pressed={shown} aria-label={tx(shown ? 'keys.hideFor' : 'keys.showFor', { name: slot.label })}>
+        <button type="button" className="nx-btn nx-btn-small nx-btn-ghost" onClick={() => setShown((on) => !on)} disabled={!draft} title={!draft ? t('why.keyFirst') : undefined} aria-pressed={shown} aria-label={tx(shown ? 'keys.hideFor' : 'keys.showFor', { name: slot.label })}>
           {tx(shown ? 'keys.hide' : 'keys.show')}
         </button>
         <SavedKey reveal={reveal} label={slot.label} available={Boolean(savedKeyChannel) && isSet} />

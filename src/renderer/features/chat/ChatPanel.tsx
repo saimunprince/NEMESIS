@@ -22,7 +22,7 @@ export function ChatPanel({ jarvis, onCommand, dock = true, onSettings }: { jarv
           <Icon name="chat" size={14} />
           {t('chat.title')}
         </h2>
-        <button type="button" className="nx-btn nx-btn-small" onClick={jarvis.newChat} disabled={empty}>
+        <button type="button" className="nx-btn nx-btn-small" onClick={jarvis.newChat} disabled={empty} title={empty ? t('why.chatEmpty') : undefined}>
           <Icon name="plus" size={14} />
           {t('history.new')}
         </button>

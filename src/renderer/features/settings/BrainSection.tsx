@@ -205,7 +205,7 @@ export function BrainSection({ ipc, voice, conversationLive }: Props) {
               if (e.key === 'Enter' && urlChanged()) void autoSave();
             }}
           />
-          <button type="button" className="nx-btn nx-btn-small" onClick={() => void runCheck()} disabled={check.kind === 'checking' || !url.trim()}>
+          <button type="button" className="nx-btn nx-btn-small" onClick={() => void runCheck()} disabled={check.kind === 'checking' || !url.trim()} title={!url.trim() ? t('why.typeFirst') : undefined}>
             {check.kind === 'checking' ? t('settings.brain.checking') : t('settings.brain.check')}
           </button>
         </div>

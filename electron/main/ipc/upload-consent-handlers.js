@@ -19,6 +19,7 @@ const crypto = require('crypto');
 // engine). Left out, every Yes is refused: a caller must say how it knows the click was a person's.
 function registerUploadConsent({ ipcMain, getAccount, getLocalData, gesture, syntheticAge, isLocked = () => false, log = console }) {
   let pending = null; // the id of the one question on screen
+  let retried = false; // a Yes whose copy failed is tried again once per run
 
   const counts = () => {
     const data = getLocalData();
@@ -32,6 +33,19 @@ function registerUploadConsent({ ipcMain, getAccount, getLocalData, gesture, syn
     if (isLocked()) return { ok: true, ask: false };
     const account = getAccount();
     const state = account && typeof account.uploadConsent === 'function' ? account.uploadConsent() : null;
+    // A Yes whose copy failed (offline at the time): the answer stands, so try the copy again, once per
+    // run, when the page asks at its start. Without this it waited for the next sign-in, which a kept
+    // session never has.
+    if (state && state.answer === 'yes' && !state.uploaded && !retried) {
+      retried = true;
+      const waiting = counts();
+      if (waiting && (waiting.notes.length || waiting.tasks.length)) {
+        Promise.resolve()
+          .then(() => account.uploadLocal({ notes: waiting.notes, tasks: waiting.tasks }))
+          .then((sent) => { if (sent && sent.sent && Object.keys(sent.sent).length) log.log('[Account] carried local notes and to-dos into the account:', JSON.stringify(sent.sent)); })
+          .catch((err) => log.warn('[Account] the copy of local notes and to-dos failed again:', err?.message || err));
+      }
+    }
     if (!state || state.uploaded || state.answer) return { ok: true, ask: false };
     const rows = counts();
     if (!rows || (!rows.notes.length && !rows.tasks.length)) return { ok: true, ask: false };

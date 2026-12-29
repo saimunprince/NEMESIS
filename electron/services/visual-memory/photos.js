@@ -465,4 +465,5 @@ module.exports = {
   FOLDER,
   PhotoError,
   PhotoMemory,
+  TEXT,
 };

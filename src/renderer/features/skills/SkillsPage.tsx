@@ -366,7 +366,7 @@ function SkillEditor({ ipc, name, start, onSaved, onDeleted, onCancel }: { ipc: 
         <label className="nx-set-label" htmlFor={`${ids}-whenToUse`}>
           {t('skills.whenToUse')} <span className="nx-optional">{t('common.optional')}</span>
         </label>
-        <input {...field('whenToUse')} className="nx-input" value={form.whenToUse} maxLength={1024} onChange={(e) => set('whenToUse', e.target.value)} placeholder={t('skills.whenPlaceholder')} />
+        <input {...field('whenToUse')} className="nx-input" value={form.whenToUse} maxLength={500} onChange={(e) => set('whenToUse', e.target.value)} placeholder={t('skills.whenPlaceholder')} />
       </div>
       <div className="nx-field">
         <label className="nx-set-label" htmlFor={`${ids}-content`}>

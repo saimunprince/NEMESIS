@@ -127,8 +127,8 @@ function createFollowUps({
       try {
         sent = await notify({
           key: `followup:${row.id}`,
-          title: 'How did it go?',
-          body: `${what}. Tell Jarvis how it went when you have a moment.`,
+          title: require('./notice-strings').notice('followup.title'),
+          body: require('./notice-strings').notice('followup.body', { what }),
           priority: 'normal',
           phone: true,
         });

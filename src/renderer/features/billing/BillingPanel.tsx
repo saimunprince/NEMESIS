@@ -5,7 +5,7 @@ import { prepareProof, readClaim, readLicence, submitClaim, type Claim, type Cla
 import { readOwnerConfig, type OwnerConfig, type PaymentMethod } from '../../services/ownerConfig';
 import { Dialog } from '../../components/Dialog';
 import { Icon } from '../../components/Icon';
-import { bt, type BillKey } from './strings';
+import { bt, claimProblem, type BillKey } from './strings';
 import '../../styles/billing.css';
 
 export interface BillingPanelProps {
@@ -293,7 +293,7 @@ function ClaimCard({ ipc, status, method, onAccount, prepare, onBusy, onClaim, o
       setReplacing(false);
       setNote({ kind: result.existing ? 'error' : 'info', text: bt(result.existing ? 'bill.claimExisting' : 'bill.claimSentNow') });
     } else if (result.kind === 'sign-in') onSignIn();
-    else setNote({ kind: 'error', text: result.reason ? bt('bill.claimFailedWhy', { reason: result.reason }) : bt('bill.claimFailed') });
+    else setNote({ kind: 'error', text: claimProblem(result) });
   };
 
   return (
@@ -354,7 +354,7 @@ function ClaimCard({ ipc, status, method, onAccount, prepare, onBusy, onClaim, o
                 {t('common.cancel')}
               </button>
             )}
-            <button type="button" className="nx-btn nx-btn-primary nx-btn-small" disabled={!proof || sending} onClick={() => void send()}>
+            <button type="button" className="nx-btn nx-btn-primary nx-btn-small" disabled={!proof || sending} title={!proof ? bt('bill.err.bad_image') : undefined} onClick={() => void send()}>
               {sending ? (
                 <>
                   <span className="nx-spinner" aria-hidden="true" /> {bt('bill.sending')}

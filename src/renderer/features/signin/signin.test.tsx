@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { setLanguage } from '../../i18n';
 import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createIpcClient } from '../../services/ipc';
@@ -67,6 +68,27 @@ describe('sign-in gate logic', () => {
     expect(resultMessage({ ok: false, code: 'invalid_credentials', message: 'Wrong email or password.' }, 'fallback')).toBe('Wrong email or password.');
     expect(resultMessage({ ok: false, code: 'ipc_failed', message: "Error invoking remote method 'x'" }, 'fallback')).toBe('fallback');
     expect(resultMessage(undefined, 'fallback')).toBe('fallback');
+  });
+
+  it('a failure code from the account service is said in the interface language, not in main\'s English', () => {
+    setLanguage('bn');
+    try {
+      const said = resultMessage({ ok: false, code: 'network', message: 'Could not reach the account server. Check the internet connection.' }, 'fallback');
+      expect(said).toBe('অ্যাকাউন্ট সার্ভারে পৌঁছানো গেল না। ইন্টারনেট সংযোগ দেখুন।');
+      expect(resultMessage({ ok: false, code: 'google_timeout', message: 'The sign-in window was left open too long. Try again.' }, 'fallback')).not.toMatch(/[A-Za-z]{4}/);
+      expect(resultMessage({ ok: true, needsConfirmation: true, code: 'confirm_email', message: 'Almost there: …' }, 'fallback')).toMatch(/নিশ্চিতকরণ/);
+      // A code the screen does not know keeps the server's own words.
+      expect(resultMessage({ ok: false, code: 'some_new_code', message: 'Server words.' }, 'fallback')).toBe('Server words.');
+    } finally { setLanguage('en'); }
+  });
+
+  it('every code the account service answers with has English and Bangla words', async () => {
+    const { SIGNIN_EN, SIGNIN_BN } = await import('./strings');
+    for (const code of ['invalid_credentials', 'email_not_confirmed', 'user_already_exists', 'weak_password', 'over_email_send_rate_limit', 'email_address_invalid', 'signup_disabled', 'network', 'timeout', 'not_configured', 'bad_email', 'short_password', 'incomplete_answer', 'confirm_email', 'google_off', 'google_timeout', 'google_page_failed', 'browser_failed', 'google_no_code', 'google_unfinished']) {
+      const key = `signin.err.${code}` as keyof typeof SIGNIN_EN;
+      expect(SIGNIN_EN[key], code).toBeTruthy();
+      expect(SIGNIN_BN[key], code).toMatch(/[\u0980-\u09FF]/);
+    }
   });
 });
 

@@ -554,6 +554,16 @@ test('settings: in-memory profile by default; persistent only when switched on; 
   c.shutdown();
 });
 
+test('clear data: a partition that cannot be cleared is reported, not called cleared', async () => {
+  const { c, fake } = makeBrowser();
+  await c.newTab({ url: 'https://example.com/' });
+  fake.sessions.get('jarvis-browser').clearStorageData = async () => { throw new Error('disk busy'); };
+  const res = await c.clearData({});
+  assert.equal(res.ok, false);
+  assert.equal(res.code, 'failed');
+  c.shutdown();
+});
+
 // ── IPC ──────────────────────────────────────────────────────────────────────
 
 test('IPC: only the main window is served; input checked; locked hides the page', async () => {

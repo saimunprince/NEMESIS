@@ -7,6 +7,8 @@
  * session the server rejects is dropped by the service, after which the status says so).
  */
 
+import { SIGNIN_EN, signinText, type SigninKey } from './strings';
+
 /** Set by "Continue on this PC only" when this build has no account server. Read only while `configured` is false. */
 export const LOCAL_ONLY_KEY = 'jarvis_signin_local_only';
 
@@ -106,6 +108,9 @@ export function resultMessage(raw: unknown, fallback: string): string {
   const r = (raw && typeof raw === 'object' ? raw : {}) as { message?: unknown; error?: unknown; code?: unknown };
   // The ipc client's own failures (no answer, a thrown handler) carry technical text, not the service's words.
   if (r.code === 'ipc_failed' || r.code === 'empty' || r.code === 'no_bridge' || r.code === 'not_allowed') return fallback;
+  // A code the screen knows is said in the user's language; the service's own (English) words are for the rest.
+  const key = typeof r.code === 'string' && /^[a-z_]{1,40}$/.test(r.code) ? `signin.err.${r.code}` : '';
+  if (key && key in SIGNIN_EN) return signinText(key as SigninKey);
   const text = typeof r.message === 'string' && r.message ? r.message : typeof r.error === 'string' ? r.error : '';
   return text ? text.slice(0, 240) : fallback;
 }

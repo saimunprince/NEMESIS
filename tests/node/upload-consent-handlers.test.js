@@ -96,3 +96,25 @@ test('locked: an answer is refused', async () => {
   assert.deepEqual(await b.call('cloud-account:upload-answer', { id, yes: true }), { ok: false, code: 'locked' });
   assert.equal(a.state.uploads + b.state.uploads, 0);
 });
+
+test('a Yes whose copy failed is tried again when the page next asks, once per run, and never without a Yes', async () => {
+  const a = setup({ consent: { answer: 'yes', uploaded: false } });
+  assert.deepEqual(await a.call('cloud-account:upload-ask'), { ok: true, ask: false }, 'the question is not shown again');
+  await new Promise((r) => setImmediate(r));
+  assert.equal(a.state.uploads, 1, 'the copy is tried again');
+  assert.equal(a.state.tables.notes.length, 1);
+  await a.call('cloud-account:upload-ask');
+  await new Promise((r) => setImmediate(r));
+  assert.equal(a.state.uploads, 1, 'once per run');
+
+  for (const consent of [{ answer: 'no', uploaded: false }, { answer: null, uploaded: false }, { answer: 'yes', uploaded: true }]) {
+    const b = setup({ consent });
+    await b.call('cloud-account:upload-ask');
+    await new Promise((r) => setImmediate(r));
+    assert.equal(b.state.uploads, 0, JSON.stringify(consent));
+  }
+  const locked = setup({ consent: { answer: 'yes', uploaded: false }, locked: true });
+  await locked.call('cloud-account:upload-ask');
+  await new Promise((r) => setImmediate(r));
+  assert.equal(locked.state.uploads, 0, 'not while locked');
+});

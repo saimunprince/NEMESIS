@@ -175,7 +175,7 @@ export function PrivacyDataGroup({ ipc }: { ipc: IpcClient }) {
           </label>
           <input id="nx-erase-word" className="nx-input" autoComplete="off" value={typed} onChange={(e) => setTyped(e.target.value)} disabled={erasing} />
           <div className="nx-set-actions">
-            <button type="button" className="nx-btn nx-btn-danger" data-erase-confirm="" onClick={() => void erase()} disabled={!typedOk || erasing}>
+            <button type="button" className="nx-btn nx-btn-danger" data-erase-confirm="" onClick={() => void erase()} disabled={!typedOk || erasing} title={!typedOk ? t('why.typeWordFirst') : undefined}>
               {t('erase.confirm')}
             </button>
             <button type="button" className="nx-btn" onClick={cancel} disabled={erasing}>

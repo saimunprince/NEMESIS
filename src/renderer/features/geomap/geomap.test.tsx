@@ -232,6 +232,16 @@ describe('GeoMapPanel', () => {
     await waitFor(() => expect(fake.maps[0].styles).toContain('jarvis-tiles://maptiler/maps/hybrid/style.json'));
   });
 
+  it('the "My location" question takes the focus on Not now and closes on Escape', async () => {
+    setup();
+    await waitFor(() => expect(fake.maps).toHaveLength(1));
+    fireEvent.click(screen.getByRole('button', { name: enGeo['geo.myLocation'] }));
+    const ask = screen.getByRole('alertdialog');
+    expect(document.activeElement).toBe(within(ask).getByRole('button', { name: enGeo['geo.notNow'] }));
+    fireEvent.keyDown(document.activeElement as Element, { key: 'Escape' });
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+  });
+
   it('restores the workspace map: view and markers', async () => {
     setup({ 'geo:map-get': { ok: true, map: { workspaceId: WS, provider: 'maptiler', style: 'streets-v2', center: { lat: 23.8, lng: 90.4 }, zoom: 9, bearing: 0, pitch: 0, layers: { markers: [{ id: 'm1', lat: 23.8, lng: 90.4, label: 'Office' }] }, updatedAt: 1 } } });
     await waitFor(() => expect(fake.maps).toHaveLength(1));

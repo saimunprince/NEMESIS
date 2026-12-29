@@ -163,9 +163,6 @@ function createBilling({ account, appConfig, base, device = () => ({ id: '', nam
       try {
         const existing = await latestClaim(token);
         if (existing && existing.status === 'pending' && !arg.replace) return { success: true, existing: true, claim: claimView(existing) };
-        if (existing && existing.status === 'pending' && arg.replace) {
-          await rest(`/rest/v1/payment_claims?ref=eq.${encodeURIComponent(existing.ref)}`, { method: 'DELETE', token });
-        }
         const file = `${state.userId}/${Date.now()}.${type.split('/')[1].replace('jpeg', 'jpg')}`;
         const up = await rest(`/storage/v1/object/payment-proofs/${file}`, { method: 'POST', token, body: bytes, headers: { 'Content-Type': type, 'x-upsert': 'false' } });
         if (!up.ok) { log.warn('[Billing] upload:', up.status, up.data?.message); return { success: false, code: 'upload_failed', error: 'The screenshot could not be uploaded. Please try again.' }; }
@@ -175,6 +172,12 @@ function createBilling({ account, appConfig, base, device = () => ({ id: '', nam
           body: JSON.stringify({ method, email: state.email || null, order_kind: 'lifetime', image_path: file }),
         });
         if (!made.ok) { log.warn('[Billing] claim:', made.status, made.data?.message); return { success: false, code: 'server', error: 'The payment could not be recorded. Please try again.' }; }
+        // Replacing: the earlier pending claim goes only now, with the new one stored. Taken away first, a
+        // failed upload left the user with no claim at all while the page still showed the old one as waiting.
+        if (existing && existing.status === 'pending' && arg.replace) {
+          const gone = await rest(`/rest/v1/payment_claims?ref=eq.${encodeURIComponent(existing.ref)}`, { method: 'DELETE', token }).catch(() => null);
+          if (!gone || !gone.ok) log.warn('[Billing] the earlier claim could not be removed:', gone ? gone.status : 'network');
+        }
         return { success: true, claim: claimView(made.data?.[0]) };
       } catch (err) {
         log.warn('[Billing] submit:', err?.message || err);

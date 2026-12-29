@@ -109,6 +109,12 @@ describe('Skills page', () => {
     expect(await screen.findByText('It needs Jarvis 9.0.0 or newer.')).toBeTruthy();
   });
 
+  it('"When to use" stops at the 500 characters the library accepts (no confirm for a save it refuses)', async () => {
+    const { user } = setup();
+    await user.click(await screen.findByRole('button', { name: /New skill/ }));
+    expect((screen.getByLabelText(/When to use/) as HTMLInputElement).maxLength).toBe(500);
+  });
+
   it('creates a new skill through skills-save', async () => {
     const { user, invoke } = setup();
     await user.click(await screen.findByRole('button', { name: /New skill/ }));

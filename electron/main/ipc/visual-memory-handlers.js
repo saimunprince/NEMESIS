@@ -86,7 +86,8 @@ function registerVisualMemoryHandlers({ getVisualMemoryService, getMainWindow } 
       if (!svc) return { ok: false, reason: 'not_initialised' };
       if (onlyMain && !isMainWindow(event)) return { ok: false, reason: 'forbidden' };
       try {
-        return await run(svc, V.objectArg(raw, { depth: 4 }));
+        // A refusal goes out with its code, so the page can say it in the user's language (visual-memory/codes.js).
+        return require('../../services/visual-memory/codes').withCode(await run(svc, V.objectArg(raw, { depth: 4 })));
       } catch (err) {
         return err instanceof V.ValidationError
           ? { ok: false, reason: 'bad_input', text: badInputText(err) }

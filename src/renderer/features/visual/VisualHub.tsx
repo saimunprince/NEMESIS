@@ -170,7 +170,7 @@ export function VisualHubView({ hub, onClose, ipc, onExplain }: { hub: Hub; onCl
             <span>{t('visual.change')}</span>
           </label>
         )}
-        <button type="submit" className="nx-btn nx-btn-primary nx-btn-small" disabled={!prompt.trim()}>
+        <button type="submit" className="nx-btn nx-btn-primary nx-btn-small" disabled={!prompt.trim()} title={!prompt.trim() ? t('why.typeFirst') : undefined}>
           <Icon name="spark" size={13} /> {t('visual.draw')}
         </button>
       </form>

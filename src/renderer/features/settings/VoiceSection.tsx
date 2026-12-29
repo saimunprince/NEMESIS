@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { t } from '../../i18n';
 import type { IpcClient } from '../../services/ipc';
 import type { ConfigPatch, PttFullState } from '../../types/ipc';
-import { errorText, PTT_CHOICES, pttChoiceId, pttProblem, savedNote, tx, type PttChoice } from './logic';
+import { errorText, PTT_CHOICES, pttChoiceId, pttProblem, savedNote, tx, wakePausedText, type PttChoice } from './logic';
 import { watchWakeName } from './wakeName';
 import { CharacterRow } from '../character/CharacterRow';
 import '../../styles/settings-extra.css';
@@ -118,7 +118,9 @@ export function VoiceSection({ ipc, voice, conversationLive, speakReplies, onSpe
     if (result && typeof result === 'object' && 'success' in result && result.success === true) {
       setWake(result.enabled === true);
       window.dispatchEvent(new Event('jarvis:wake-word'));
-      wakeSave.saved(t('settings.savedNow'));
+      const paused = wakePausedText(result.enabled === true ? result.paused : null);
+      if (paused) wakeSave.failed(paused);
+      else wakeSave.saved(t('settings.savedNow'));
     } else wakeSave.failed(errorText(result));
   };
 

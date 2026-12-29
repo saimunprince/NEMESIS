@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createIpcClient } from '../../services/ipc';
 import { fakeBridge } from '../../test/fakes';
@@ -216,6 +216,18 @@ describe('the Routines page', () => {
     expect(onClose).not.toHaveBeenCalled();
     await user.keyboard('{Escape}');
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('a double click on the delete Yes deletes once (no "that routine is gone" after a good delete)', async () => {
+    const fake = fakeBridge({ 'routines:list': list([routine()]), 'routines:delete': { ok: true } });
+    render(<RoutinesPage ipc={createIpcClient(fake.bridge)} onClose={() => {}} />);
+    await screen.findByText('Morning');
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    const yes = within(screen.getByRole('group', { name: /Its history goes with it/ })).getByRole('button', { name: 'Delete' });
+    fireEvent.click(yes);
+    fireEvent.click(yes);
+    await waitFor(() => expect(fake.invoke.mock.calls.filter(([ch]) => ch === 'routines:delete').length).toBeGreaterThan(0));
+    expect(fake.invoke.mock.calls.filter(([ch]) => ch === 'routines:delete')).toHaveLength(1);
   });
 
   it('creates a routine from the form (source page, phone off by default)', async () => {

@@ -347,6 +347,15 @@ export function errorText(result: unknown): string {
   return text ? String(text).slice(0, 200) : t('settings.wrong');
 }
 
+/**
+ * The wake word was switched on and saved, but main could not start the listener (main.js `wake.paused`):
+ * the line shown beside the switch. Empty when it is listening or off.
+ */
+export function wakePausedText(paused: unknown): string {
+  if (paused !== 'no_pack' && paused !== 'local_only' && paused !== 'runtime') return '';
+  return t('wake.savedPaused', { reason: t(`doctor.reason.${paused}` as MessageKey) });
+}
+
 /** Engine settings are read when a conversation starts: say so. */
 export function savedNote(conversationLive: boolean): string {
   return conversationLive

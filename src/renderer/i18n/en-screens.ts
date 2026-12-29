@@ -74,6 +74,8 @@ export const enScreens = {
   'onb.charText': 'Pick a character. You can change it any time.',
   'onb.charJarvis': 'Jarvis',
   'onb.charMore': 'You can also write your own character later, on the Character page.',
+  'onb.charKept': 'You already use another character. It stays as it is unless you pick one here.',
+  'onb.charKeptShort': 'Your current character (unchanged)',
   'onb.memTitle': 'Should Jarvis remember?',
   'onb.memText': 'With memory on, Jarvis keeps what you tell it — your preferences, plans and people — so you do not have to repeat yourself.',
   'onb.memOn': 'Memory is on',

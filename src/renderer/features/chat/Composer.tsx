@@ -156,7 +156,7 @@ export function Composer({ state, onSend, onStop, ipc, onTyping }: Props) {
           <Icon name="stop" size={16} />
         </button>
       )}
-      <button type="submit" className="nx-send-btn" disabled={!text.trim() && !files.length} aria-label={t('composer.send')} title={t('composer.send')}>
+      <button type="submit" className="nx-send-btn" disabled={!text.trim() && !files.length} aria-label={t('composer.send')} title={!text.trim() && !files.length ? t('why.typeFirst') : t('composer.send')}>
         <Icon name="send" size={18} />
       </button>
     </form>

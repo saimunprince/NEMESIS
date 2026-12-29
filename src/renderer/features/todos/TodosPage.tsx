@@ -223,6 +223,7 @@ export function TodoForm({
   const [time, setTime] = useState(initial.time);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const sending = useRef(false);
   const ids = useId();
   // The user can decline the reading ("keep my words"); typing a different date phrase asks again.
   const [declined, setDeclined] = useState('');
@@ -234,9 +235,13 @@ export function TodoForm({
     if (!title.trim()) return setError(t('todos.writeFirst'));
     const due = guess ? dueFromForm(guess.date, guess.time) : dueFromForm(date, time);
     if (!due.ok) return setError(due.error);
+    // One at a time: a second Enter before the first answers must not add the to-do twice.
+    if (sending.current) return;
+    sending.current = true;
     setBusy(true);
     setError('');
     const problem = await onSubmit({ title: guess ? guess.title : title.trim(), dueAt: due.dueAt, allDay: due.allDay });
+    sending.current = false;
     setBusy(false);
     if (problem) setError(problem);
   };

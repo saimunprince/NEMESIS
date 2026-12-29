@@ -84,6 +84,8 @@ export function Onboarding({ ipc, rerun, onDone, onOpenSettings, settingsRound =
       if (name) patch.name = name;
       else if (cleanName(suggested.current)) patch.name = cleanName(suggested.current);
       if (cfg && cfg.ok === true && (cfg.characterId === 'female_soulmate' || cfg.characterId === 'male_jarvis')) patch.character = cfg.characterId;
+      // Another character is active (chosen on the Character page): keep it unless one is picked here.
+      else if (cfg && cfg.ok === true && typeof cfg.characterId === 'string' && cfg.characterId) patch.keepCharacter = true;
       if (mem && mem.ok === true && 'enabled' in mem && mem.enabled === true) patch.memoryOn = !(mem as { paused?: boolean }).paused;
       else setMemoryOff(true);
       dispatch({ type: 'set', patch });
@@ -250,13 +252,14 @@ export function Onboarding({ ipc, rerun, onDone, onOpenSettings, settingsRound =
               <p className="nx-onb-text">{t('onb.charText')}</p>
               <div className="nx-onb-choices" role="radiogroup" aria-label={t('onb.charTitle')}>
                 {CHARACTERS.map((c) => (
-                  <label key={c.id} className="nx-onb-choice" data-on={answers.character === c.id ? 'true' : undefined}>
-                    <input type="radio" name={`${ids}-char`} checked={answers.character === c.id} onChange={() => dispatch({ type: 'set', patch: { character: c.id } })} />
+                  <label key={c.id} className="nx-onb-choice" data-on={!answers.keepCharacter && answers.character === c.id ? 'true' : undefined}>
+                    <input type="radio" name={`${ids}-char`} checked={!answers.keepCharacter && answers.character === c.id} onChange={() => dispatch({ type: 'set', patch: { character: c.id, keepCharacter: false } })} />
                     <span className="nx-onb-choice-title">{t(c.title)}</span>
                     <span className="nx-onb-choice-hint">{t(c.blurb)}</span>
                   </label>
                 ))}
               </div>
+              {answers.keepCharacter && <p className="nx-set-hint">{t('onb.charKept')}</p>}
               <p className="nx-set-hint">{t('onb.charMore')}</p>
             </>
           )}
@@ -328,7 +331,7 @@ export function Onboarding({ ipc, rerun, onDone, onOpenSettings, settingsRound =
                 </div>
                 <div>
                   <dt className="nx-micro">{t('onb.sumCharacter')}</dt>
-                  <dd>{t(CHARACTERS.find((c) => c.id === answers.character)!.title)}</dd>
+                  <dd>{answers.keepCharacter ? t('onb.charKeptShort') : t(CHARACTERS.find((c) => c.id === answers.character)!.title)}</dd>
                 </div>
                 <div>
                   <dt className="nx-micro">{t('onb.sumMemory')}</dt>

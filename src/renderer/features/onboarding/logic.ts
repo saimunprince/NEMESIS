@@ -22,6 +22,8 @@ export interface Answers {
   name: string;
   language: LanguageMode;
   character: CharacterChoice;
+  /** Setup run again while another character (not one of the two offered here) is active, and none picked: leave it. */
+  keepCharacter?: boolean;
   memoryOn: boolean;
 }
 
@@ -106,8 +108,11 @@ export async function finishOnboarding(ipc: IpcClient, answers: Answers, storage
   // The avatar in the top bar reads the name again.
   else announceProfileChange();
 
-  const character = await ipc.invoke('voice-beta:save-config', { characterId: answers.character });
-  if (!character || character.ok !== true) failed.push('character');
+  // The active character is one this screen does not offer, and the user picked neither: it stays.
+  if (!answers.keepCharacter) {
+    const character = await ipc.invoke('voice-beta:save-config', { characterId: answers.character });
+    if (!character || character.ok !== true) failed.push('character');
+  }
 
   const memory = await ipc.invoke('memory:set-paused', { paused: !answers.memoryOn });
   // Memory switched off for the whole app answers enabled:false; there is nothing to pause then.

@@ -182,7 +182,7 @@ test('faces: a taught face also becomes one album photo a day', async (t) => {
   const text = fs.readFileSync(note, 'utf8');
   assert.match(text, /description: "Photo of Asha's face"\n/);
   assert.match(text, /from 23 Nov 2026, saved with the camera\./);
-  assert.match(text, /\n\nAsha's own face, captured by the webcam so Jarvis can recognise Asha\.\n$/);
+  assert.match(text, /\n\nAsha's own face, captured by the webcam so Asha can be recognised\.\n$/);
   assert.equal(await svc.faces.memoryOf('self'), 'photo-memory/2026-11-23-ashas-face.md');
   assert.deepEqual(svc.status().face, { known: true, name: 'Asha', photo: true, since: DAY1 });
   assert.equal(svc.facePhoto(120).ok, true);
@@ -218,5 +218,5 @@ test('faces: no name gives the neutral album texts', async (t) => {
   await svc.enrollFace({ templates: templates(), photo: PNG_B64 });
   const text = fs.readFileSync(path.join(dir, 'Memory', 'u-1', 'photo-memory', '2026-11-23-my-face.md'), 'utf8');
   assert.match(text, /description: "Photo of My face"\n/);
-  assert.match(text, /\n\nTheir own face, captured by the webcam so Jarvis can recognise them\.\n$/);
+  assert.match(text, /\n\nTheir own face, captured by the webcam so they can be recognised\.\n$/);
 });

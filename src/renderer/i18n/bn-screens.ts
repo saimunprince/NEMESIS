@@ -70,6 +70,8 @@ export const bnScreens: Record<keyof typeof enScreens, string> = {
   'onb.charText': 'একটি চরিত্র বেছে নিন। পরে যেকোনো সময় বদলাতে পারবেন।',
   'onb.charJarvis': 'Jarvis',
   'onb.charMore': 'চাইলে পরে চরিত্র পাতায় নিজের চরিত্রও লিখতে পারবেন।',
+  'onb.charKept': 'আপনি আগে থেকেই অন্য একটি চরিত্র ব্যবহার করছেন। এখানে কোনোটি বেছে না নিলে সেটিই থাকবে।',
+  'onb.charKeptShort': 'আপনার বর্তমান চরিত্র (অপরিবর্তিত)',
   'onb.memTitle': 'Jarvis কি মনে রাখবে?',
   'onb.memText': 'মেমরি চালু থাকলে আপনি যা বলেন — পছন্দ, পরিকল্পনা, মানুষজন — Jarvis মনে রাখে, তাই বারবার বলতে হয় না।',
   'onb.memOn': 'মেমরি চালু',

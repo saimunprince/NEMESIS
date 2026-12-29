@@ -8,6 +8,7 @@ import { ConfirmButton } from '../../components/PageShell';
 import { Icon } from '../../components/Icon';
 import { LoadError, Loading, SaveStatus, useSaveState } from '../settings/ui';
 import { MemoryFace, WhoIsThis } from './MemoryFace';
+import { photoProblem } from './logic';
 
 type List = { kind: 'loading' } | { kind: 'off' } | { kind: 'error' } | { kind: 'ready'; photos: PhotoMemory[] };
 
@@ -80,7 +81,7 @@ export function MemoryPhotos({ ipc }: { ipc: IpcClient }) {
     const res = await ipc.invoke('visual-memory:open', { path: rel });
     setOpen((cur) => {
       if (!cur || cur.rel !== rel) return cur;
-      return res && res.ok === true ? { rel, data: res, error: '' } : { rel, data: null, error: (res && typeof res.text === 'string' && res.text) || t('photos.openFailed') };
+      return res && res.ok === true ? { rel, data: res, error: '' } : { rel, data: null, error: photoProblem(res, t('photos.openFailed')) };
     });
   };
 
@@ -92,7 +93,7 @@ export function MemoryPhotos({ ipc }: { ipc: IpcClient }) {
       setOpen(null);
       act.reset();
       void load();
-    } else act.failed((res && typeof res.text === 'string' && res.text) || t('photos.forgetFailed'));
+    } else act.failed(photoProblem(res, t('photos.forgetFailed')));
   };
 
   const submit = async (e: FormEvent) => {
@@ -114,7 +115,7 @@ export function MemoryPhotos({ ipc }: { ipc: IpcClient }) {
       if (fileInput.current) fileInput.current.value = '';
       add.saved(t('photos.saved'));
       void load();
-    } else add.failed((res && typeof res.text === 'string' && res.text) || t('photos.saveFailed'));
+    } else add.failed(photoProblem(res, t('photos.saveFailed')));
   };
 
   return (

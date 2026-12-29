@@ -336,7 +336,7 @@ function DraftsCard({ ipc, count, paused, onChanged }: { ipc: IpcClient; count: 
               <div className="nx-set-actions">
                 {d.kind === 'memory' ? (
                   <>
-                    <button type="button" className="nx-btn nx-btn-primary nx-btn-small" disabled={paused || act.busy} onClick={() => void approve(d)}>
+                    <button type="button" className="nx-btn nx-btn-primary nx-btn-small" disabled={paused || act.busy} title={paused ? t('why.memoryPaused') : undefined} onClick={() => void approve(d)}>
                       {t('memory.drafts.approve')}
                     </button>
                     {editing?.id === d.id ? (
@@ -344,7 +344,7 @@ function DraftsCard({ ipc, count, paused, onChanged }: { ipc: IpcClient; count: 
                         {t('common.cancel')}
                       </button>
                     ) : (
-                      <button type="button" className="nx-btn nx-btn-ghost nx-btn-small" disabled={paused || act.busy} onClick={() => setEditing({ id: d.id, text: d.text })}>
+                      <button type="button" className="nx-btn nx-btn-ghost nx-btn-small" disabled={paused || act.busy} title={paused ? t('why.memoryPaused') : undefined} onClick={() => setEditing({ id: d.id, text: d.text })}>
                         {t('common.edit')}
                       </button>
                     )}
@@ -397,7 +397,7 @@ function AddCard({ ipc, paused, onAdded }: { ipc: IpcClient; paused: boolean; on
           <span>{t('memory.alwaysPin')}</span>
         </label>
         <div className="nx-set-actions">
-          <button type="submit" className="nx-btn nx-btn-primary nx-btn-small" disabled={paused || save.busy}>
+          <button type="submit" className="nx-btn nx-btn-primary nx-btn-small" disabled={paused || save.busy} title={paused ? t('why.memoryPaused') : undefined}>
             <Icon name="plus" size={14} /> {t('memory.remember')}
           </button>
         </div>

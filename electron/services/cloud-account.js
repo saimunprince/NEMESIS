@@ -104,7 +104,9 @@ function createCloudAccount({ configFile, sessionFile, keyStore, log = console }
       const code = String(data?.error_code || data?.code || data?.error || res.status);
       return { ok: false, code, message: MESSAGES[code] || String(data?.msg || data?.error_description || data?.message || 'The account server refused the request.') };
     } catch (err) {
-      return { ok: false, code: 'network', message: err?.name === 'AbortError' ? 'The account server did not answer in time.' : 'Could not reach the account server. Check the internet connection.' };
+      return err?.name === 'AbortError'
+        ? { ok: false, code: 'timeout', message: 'The account server did not answer in time.' }
+        : { ok: false, code: 'network', message: 'Could not reach the account server. Check the internet connection.' };
     } finally {
       clearTimeout(timer);
     }
@@ -172,10 +174,11 @@ function createCloudAccount({ configFile, sessionFile, keyStore, log = console }
 
   const clean = (value) => String(value ?? '').trim();
   const checkInput = (email, password) => {
-    if (!config) return 'Accounts are not set up in this build.';
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return 'Enter your email address.';
-    if (password.length < 6) return 'The password needs at least 6 characters.';
-    return '';
+    // Each failure carries a code: the page says it in the user's language (features/signin/strings.ts).
+    if (!config) return { ok: false, code: 'not_configured', message: 'Accounts are not set up in this build.' };
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return { ok: false, code: 'bad_email', message: 'Enter your email address.' };
+    if (password.length < 6) return { ok: false, code: 'short_password', message: 'The password needs at least 6 characters.' };
+    return null;
   };
 
   return {
@@ -187,20 +190,20 @@ function createCloudAccount({ configFile, sessionFile, keyStore, log = console }
     async signUp({ email, password } = {}) {
       email = clean(email).toLowerCase(); password = String(password ?? '');
       const problem = checkInput(email, password);
-      if (problem) return { ok: false, message: problem };
+      if (problem) return problem;
       const res = await call('signup', { email, password });
       if (!res.ok) return res;
       if (adopt(res.data, { persist: false })) return signedIn();
-      return { ok: true, needsConfirmation: true, message: 'Almost there: open the confirmation link we emailed you, then sign in.', ...view() };
+      return { ok: true, needsConfirmation: true, code: 'confirm_email', message: 'Almost there: open the confirmation link we emailed you, then sign in.', ...view() };
     },
 
     async signIn({ email, password } = {}) {
       email = clean(email).toLowerCase(); password = String(password ?? '');
       const problem = checkInput(email, password);
-      if (problem) return { ok: false, message: problem };
+      if (problem) return problem;
       const res = await call('token?grant_type=password', { email, password });
       if (!res.ok) return res;
-      if (!adopt(res.data, { persist: false })) return { ok: false, message: 'The account server sent an incomplete answer.' };
+      if (!adopt(res.data, { persist: false })) return { ok: false, code: 'incomplete_answer', message: 'The account server sent an incomplete answer.' };
       return signedIn();
     },
 
@@ -211,12 +214,12 @@ function createCloudAccount({ configFile, sessionFile, keyStore, log = console }
      * under URL Configuration → Redirect URLs.
      */
     async signInWithGoogle({ openBrowser, resultPage, waitMs = 5 * 60 * 1000 } = {}) {
-      if (!config) return { ok: false, message: 'Accounts are not set up in this build.' };
+      if (!config) return { ok: false, code: 'not_configured', message: 'Accounts are not set up in this build.' };
       // Ask first whether Google is switched on, so the browser does not open on an error page.
       try {
         const probe = await fetch(`${config.url}/auth/v1/authorize?provider=google&redirect_to=${encodeURIComponent('http://127.0.0.1/callback')}`, { redirect: 'manual', signal: AbortSignal.timeout(TIMEOUT_MS) });
-        if (probe.status === 400) return { ok: false, message: 'Google sign-in is not switched on for this server yet. Use email for now.' };
-      } catch { return { ok: false, message: 'Could not reach the account server. Check the internet connection.' }; }
+        if (probe.status === 400) return { ok: false, code: 'google_off', message: 'Google sign-in is not switched on for this server yet. Use email for now.' };
+      } catch { return { ok: false, code: 'network', message: 'Could not reach the account server. Check the internet connection.' }; }
       const verifier = crypto.randomBytes(48).toString('base64url');
       const challenge = crypto.createHash('sha256').update(verifier).digest('base64url');
       const page = (kind, extra = {}) => (resultPage ? resultPage({ kind, ...extra }) : `<!doctype html><meta charset="utf-8"><title>Jarvis</title><p style="font:16px system-ui;padding:40px">${kind === 'ok' ? 'You are signed in. You can close this tab.' : 'Sign-in did not work. You can close this tab.'}</p>`);
@@ -229,16 +232,16 @@ function createCloudAccount({ configFile, sessionFile, keyStore, log = console }
           const code = url.searchParams.get('code');
           const problem = url.searchParams.get('error_description') || url.searchParams.get('error');
           let result;
-          if (!code) result = { ok: false, message: problem || 'Google did not send a sign-in code.' };
+          if (!code) result = { ok: false, ...(problem ? null : { code: 'google_no_code' }), message: problem || 'Google did not send a sign-in code.' };
           else {
             const exchanged = await call('token?grant_type=pkce', { auth_code: code, code_verifier: verifier });
-            result = exchanged.ok && adopt(exchanged.data, { persist: false }) ? await signedIn() : { ok: false, message: exchanged.message || 'The sign-in could not be finished.' };
+            result = exchanged.ok && adopt(exchanged.data, { persist: false }) ? await signedIn() : { ok: false, code: exchanged.code || 'google_unfinished', message: exchanged.message || 'The sign-in could not be finished.' };
           }
           res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
           res.end(page(result.ok ? 'ok' : 'fail', result.ok ? { email: view().email } : { message: result.message }));
           done(result);
         });
-        const timer = setTimeout(() => done({ ok: false, message: 'The sign-in window was left open too long. Try again.' }), waitMs);
+        const timer = setTimeout(() => done({ ok: false, code: 'google_timeout', message: 'The sign-in window was left open too long. Try again.' }), waitMs);
         function done(result) {
           if (finished) return;
           finished = true;
@@ -246,11 +249,11 @@ function createCloudAccount({ configFile, sessionFile, keyStore, log = console }
           setTimeout(() => { try { server.close(); } catch { /* closed */ } }, 1500);
           resolve(result);
         }
-        server.on('error', () => done({ ok: false, message: 'Could not start the sign-in page on this PC.' }));
+        server.on('error', () => done({ ok: false, code: 'google_page_failed', message: 'Could not start the sign-in page on this PC.' }));
         server.listen(0, '127.0.0.1', () => {
           const redirect = `http://127.0.0.1:${server.address().port}/callback`;
           const authorize = `${config.url}/auth/v1/authorize?${new URLSearchParams({ provider: 'google', redirect_to: redirect, code_challenge: challenge, code_challenge_method: 's256' })}`;
-          Promise.resolve(openBrowser(authorize)).catch(() => done({ ok: false, message: 'Could not open the browser.' }));
+          Promise.resolve(openBrowser(authorize)).catch(() => done({ ok: false, code: 'browser_failed', message: 'Could not open the browser.' }));
         });
       });
     },
@@ -344,4 +347,4 @@ function createCloudAccount({ configFile, sessionFile, keyStore, log = console }
   };
 }
 
-module.exports = { createCloudAccount };
+module.exports = { createCloudAccount, MESSAGES };
