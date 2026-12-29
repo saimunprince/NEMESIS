@@ -2486,12 +2486,63 @@ _SPLAT_CALL = re.compile(_WEB_CMDLET + r"[^\n;|]*\s@\w+")
 _SPLAT_BODY = re.compile(r"@\{[^}]*\b(?:body|infile|form)\s*=")
 _VARIABLE_CALL = re.compile(r"&\s*\$\w+([^\n;|]*)")
 
+# SEC-18: data that leaves in the address itself. A name lookup, or a plain fetch, whose address is
+# built from data (a variable or a command's output glued to a domain, or put in the query string)
+# carries that data to whoever runs the domain's name server or web server, with no upload flag at
+# all. An ordinary lookup or fetch of a written-out address is not touched.
+# Read one statement at a time with plain, non-overlapping searches, so a very long command costs
+# time in proportion to its length.
+_STATEMENT_END = re.compile(r"[\n;]")
+_FILLED = re.compile(r"\$[\w{(:]|`|%\w+%")              # a variable, a sub-expression, a back-tick, %NAME%
+_DOMAIN_TAIL = re.compile(r"\.[a-z0-9-]+\.[a-z]{2,}\b")  # ...something.tld
+_LOOKUP_WORD = re.compile(
+    # A word of its own (not write-host, $host, test-ping); "host" only where a command can stand.
+    r"(?<![\w$.-])(?:nslookup|resolve-dnsname|dig|drill|ping|pathping|tracert|traceroute|test-connection"
+    r"|test-netconnection|tnc)(?:\.exe)?(?![\w-])|(?:^|[|&({])\s*host\s|\bnet\.dns\]::\w+\s*\("
+)
+# A written-out name with a label too long to be a name (a DNS label holds 63 characters): an encoded block.
+_LONG_LABEL = re.compile(r"(?<![\w-])[a-z0-9_-]{50,63}\.[a-z0-9-]+\.[a-z]{2,}\b")
+_FETCH_WORD = re.compile(
+    r"\b(?:irm|iwr|invoke-restmethod|invoke-webrequest|curl|wget)(?:\.exe)?(?![\w-])"
+    r"|\.download(?:string|file|data)(?:async|taskasync)?\s*\("
+)
+_ADDRESS = re.compile(r"\bhttps?://[^\s'\"]+")
+_QUERY_VARIABLE = re.compile(r"\$[\w{]")
+
+
+def _address_carries_data(address: str) -> bool:
+    """A fetched address filled in with a command's output, or with a variable in its host or query."""
+    if "$(" in address or "`" in address:
+        return True
+    rest = address.split("://", 1)[1]
+    cut = re.search(r"[/?#]", rest)
+    host = rest[: cut.start()] if cut else rest
+    if _QUERY_VARIABLE.search(host) and _DOMAIN_TAIL.search(host):
+        return True
+    mark = rest.find("?")
+    return mark >= 0 and bool(_QUERY_VARIABLE.search(rest, mark))
+
+
+def _data_in_address(view: str) -> bool:
+    for statement in _STATEMENT_END.split(view):
+        lookup = _LOOKUP_WORD.search(statement)
+        if lookup:
+            words = statement[lookup.end():]
+            if _LONG_LABEL.search(words) or (_FILLED.search(words) and _DOMAIN_TAIL.search(words)):
+                return True
+        fetch = _FETCH_WORD.search(statement)
+        if fetch and any(_address_carries_data(m.group(0)) for m in _ADDRESS.finditer(statement, fetch.end())):
+            return True
+    return False
+
 
 def _sending(text: str, views: list[str]) -> bool:
     if _CURL_SHORT.search(text):
         return True
     for view in views:
         if _SENDS.search(view) or _SENDS_AT.search(view):
+            return True
+        if _data_in_address(view):
             return True
         if _SPLAT_CALL.search(view) and _SPLAT_BODY.search(view):
             return True
