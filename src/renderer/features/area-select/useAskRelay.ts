@@ -1,3 +1,4 @@
+import { stagePictures, withAttachments } from '../../services/attachments';
 import { useEffect, useRef } from 'react';
 import type { IpcClient } from '../../services/ipc';
 import type { Message, Turn, Voice } from '../../state/chatMachine';
@@ -16,6 +17,7 @@ export interface RelayJarvis {
   state: { messages: Message[]; turn: Turn; voice: Voice };
   send: (text: string) => void;
   startVoice: (options?: { greet?: boolean }) => void;
+  newChat?: () => void;
 }
 
 /** The user line a sent question became: the newest typed line with exactly these words, at or after `since`. */
@@ -84,7 +86,15 @@ export function useAskRelay(ipc: IpcClient, jarvis: RelayJarvis, locked: boolean
   useEffect(() => {
     const answer = (id: string, text: string, done: boolean, error?: string) =>
       void ipc.invoke('ask-relay:answer', { id, text, done, ...(error ? { error } : {}) });
-    const off = ipc.on('ask-relay:submit', (q: RelaySubmit) => {
+    /** The cockpit's files as the chat box sends them: pictures staged first, others by their own path. */
+    const attached = async (q: RelaySubmit): Promise<string | null> => {
+      const files = q.files ?? [];
+      const staged = await stagePictures(ipc, files.flatMap((f) => ('data' in f ? [f] : [])));
+      if (!staged.ok) return null;
+      let next = 0;
+      return withAttachments(q.text, files.map((f) => ('data' in f ? staged.files[next++] : f)));
+    };
+    const take = async (q: RelaySubmit): Promise<void> => {
       if (typeof q.id !== 'string' || typeof q.text !== 'string') return;
       const { jarvis: j, locked: shut } = live.current;
       if (shut) return answer(q.id, '', true, 'locked');
@@ -92,15 +102,24 @@ export function useAskRelay(ipc: IpcClient, jarvis: RelayJarvis, locked: boolean
       // report and has no `take_screenshot` with `area`: the box says so instead of a blank answer.
       const desk = lane() === 'classic';
       if (desk && q.kind !== 'cockpit') return answer(q.id, '', true, 'lane');
-      const words = q.kind === 'area' ? withAreaAsk(q.text, typeof q.areaId === 'string' ? q.areaId : '', q.voice === true) : q.text.trim();
+      const withFiles = q.kind === 'cockpit' && q.files?.length ? await attached(q).catch(() => null) : undefined;
+      if (withFiles === null) return answer(q.id, '', true, 'failed');
+      if (q.kind === 'cockpit' && q.fresh === true && j.state.voice === 'off') {
+        j.newChat?.();
+        // The new, empty conversation is there from the next drawing on.
+        await new Promise((done) => setTimeout(done, 60));
+        if (live.current.locked) return answer(q.id, '', true, 'locked');
+      }
+      const words = withFiles !== undefined ? withFiles : q.kind === 'area' ? withAreaAsk(q.text, typeof q.areaId === 'string' ? q.areaId : '', q.voice === true) : q.text.trim();
       if (!words) return answer(q.id, '', true, 'failed');
       // Taken: main stops waiting for the page and shows "waiting for the answer".
       answer(q.id, '', false);
       const at = now();
       pending.current = { desk, id: q.id, text: words, since: at, started: at, userId: null, last: '' };
       if (q.voice === true && j.state.voice === 'off') j.startVoice({ greet: false });
-      j.send(words);
-    });
+      live.current.jarvis.send(words);
+    };
+    const off = ipc.on('ask-relay:submit', (q: RelaySubmit) => void take(q));
     const timer = setInterval(() => {
       const p = pending.current;
       if (p && now() - p.started > (p.desk ? DESK_WAIT_MS : RELAY_TIMEOUT_MS)) {

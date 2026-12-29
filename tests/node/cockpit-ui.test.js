@@ -11,10 +11,10 @@ const { createCockpitUi, FILE_NAME } = require('../../electron/services/cockpit-
 const quiet = { log() {}, warn() {} };
 const later = (ms) => new Promise((r) => setTimeout(r, ms));
 
-function rig({ built = true, link = { url: 'ws://127.0.0.1:1', token: 't' } } = {}) {
+function rig({ built = true, hands = () => null, refused = () => null, link = { url: 'ws://127.0.0.1:1', token: 't' } } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cockpit-ui-')); const root = path.join(dir, 'dist');
   if (built) { fs.mkdirSync(path.join(root, 'page'), { recursive: true }); fs.writeFileSync(path.join(root, 'page', 'index.html'), ''); }
-  const seen = { main: 0, away: 0, held: 0, released: 0, opened: [], loaded: [], keys: new Map() }; const state = { may: true }; const wins = [];
+  const seen = { main: 0, away: 0, held: 0, released: 0, opened: [], loaded: [], keys: new Map(), did: [], logged: [] }; const state = { may: true }; const wins = [];
   class Win extends EventEmitter {
     constructor(o) {
       super(); this.o = o; this.dead = false; this.visible = false; wins.push(this);
@@ -32,7 +32,8 @@ function rig({ built = true, link = { url: 'ws://127.0.0.1:1', token: 't' } } = 
     userDataDir: dir, root, log: quiet, platform: { os: 'windows' }, mayShow: () => state.may, showMain: () => { seen.main += 1; }, awayMain: () => { seen.away += 1; },
     electron: { BrowserWindow: Win, screen, shell: { openExternal: (u) => { seen.opened.push(u); } }, desktopCapturer: {}, systemPreferences: {}, globalShortcut: { isRegistered: (k) => k === 'Control+Alt+Space', register: (k, f) => { seen.keys.set(k, f); return true; }, unregister: (k) => seen.keys.delete(k) } },
     link: { hold: async () => { seen.held += 1; return link; }, release: () => { seen.released += 1; } },
-    load: (n) => { seen.loaded.push(n); return { read: () => ({ cpu: 0.5 }), live: async (t) => ({ topic: t }), stopReader() {} }; },
+    syntheticAge: () => hands(), refused, record: (_k, f) => seen.logged.push(f),
+    load: (n) => { seen.loaded.push(n); return { Pc: class { constructor() { this.on = new Set(); } allowed(r) { return this.on.has(r); } allow(r, v) { if (v) this.on.add(r); else this.on.delete(r); return v; } async do(r, w, a) { if (!this.on.has(r)) return { off: true }; seen.did.push([r, w, a]); return { ok: true }; } stop() {} }, stopHelper() {}, read: () => ({ cpu: 0.5 }), live: async (t) => ({ topic: t }), stopReader() {} }; },
   });
   return { dir, ui, seen, state, wins, end() { ui.stop(); fs.rmSync(dir, { recursive: true, force: true }); } };
 }
@@ -78,19 +79,41 @@ test('not built in, or no link: it does not open', async () => {
   const b = rig({ link: null }); const s = await b.ui.set(true); assert.deepEqual([s.showing, s.error, b.seen.away], [false, 'link', 0]); b.end();
 });
 
-test('its page can read the PC and nothing more', async () => {
-  const r = rig(); await r.ui.set(true); const w = r.wins[0]; const names = [...w.webContents.handlers.keys()];
-  assert.deepEqual(names.filter((n) => /pc|allow|power|file|program/i.test(n)), []);
+test('its page: readings by a fixed list, web addresses only, no camera or microphone', async () => {
+  const r = rig(); await r.ui.set(true); const w = r.wins[0];
   assert.deepEqual(await w.webContents.handlers.get('cockpit:live')({}, 'apps'), { topic: 'apps' }); assert.equal(await w.webContents.handlers.get('cockpit:live')({}, 'constructor'), null);
   w.webContents.ons.emit('cockpit:open-link', {}, 'file:///C:/Windows'); w.popup({ url: 'https://example.com/a' }); assert.deepEqual(r.seen.opened, ['https://example.com/a']);
   let asked = null; w.permission({}, 'media', (v) => { asked = v; }); assert.equal(asked, false); r.end();
 });
 
-test('nothing in the imported cockpit acts on the PC or carries another product\'s name', () => {
+/** A new press, later than the one before it. */
+const click = (w) => { const t = Date.now(); while (Date.now() <= t); w.webContents.emit('input-event', {}, { type: 'mouseUp', button: 'left' }); };
+test('PC actions: nothing before the owner allowed it, and every act needs a press of its own', async () => {
+  const r = rig(); await r.ui.set(true); const w = r.wins[0]; const pc = (...a) => w.webContents.handlers.get('cockpit:pc')({}, ...a); const allow = (...a) => w.webContents.handlers.get('cockpit:allow')({}, ...a);
+  assert.deepEqual(await pc('programs', 'list'), { off: true }); assert.equal(await allow('programs', true), false, 'a script alone cannot allow it'); click(w); assert.equal(await allow('programs', true), true);
+  assert.equal(await pc('programs', 'start', 'x'), null, 'the press was spent on allowing'); assert.deepEqual(await pc('programs', 'list'), { ok: true });
+  click(w); assert.deepEqual(await pc('programs', 'power', 'off'), { ok: true }); assert.equal(await pc('programs', 'power', 'off'), null); assert.deepEqual(r.seen.did, [['programs', 'list', undefined], ['programs', 'power', 'off']]);
+  assert.equal(await pc('__proto__', 'list'), null); assert.equal(await allow('programs', false), false); assert.deepEqual(await pc('programs', 'list'), { off: true });
+  const other = w.webContents.handlers.get('cockpit:pc'); click(w); assert.equal(await other({ senderFrame: {} }, 'programs', 'list'), null, 'a frame inside the page asks in vain'); r.end();
+});
+
+test('PC actions: a press made by Jarvis\'s own screen hands never counts, nor when it cannot be told', async () => {
+  for (const [hands, want] of [[() => 300, null], [() => { throw new Error('no answer'); }, null], [() => undefined, null], [() => 60_000, { ok: true }], [() => null, { ok: true }]]) {
+    let ask = () => null; const r = rig({ hands: () => ask() }); await r.ui.set(true); const w = r.wins[0]; click(w); await w.webContents.handlers.get('cockpit:allow')({}, 'files', true); await later(5);
+    ask = hands; click(w); assert.deepEqual(await w.webContents.handlers.get('cockpit:pc')({}, 'files', 'open', 'C:\\a.txt'), want); r.end();
+  }
+});
+
+test('PC actions: not while locked, nor for someone People keeps out', async () => {
+  let no = null; const r = rig({ refused: () => no }); await r.ui.set(true); const w = r.wins[0]; const pc = (...a) => w.webContents.handlers.get('cockpit:pc')({}, ...a);
+  click(w); await w.webContents.handlers.get('cockpit:allow')({}, 'files', true); assert.deepEqual(await pc('files', 'list'), { ok: true }); no = { ok: false }; assert.equal(await pc('files', 'list'), null); no = null; r.state.may = false; assert.equal(await pc('files', 'list'), null); r.end();
+});
+
+test('nothing in the imported cockpit carries another product\'s name', () => {
   const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)]));
   const root = path.join(__dirname, '../../src/cockpit'); const files = walk(root).filter((f) => /\.(ts|mts|html|json)$/.test(f));
   assert.ok(files.length > 100);
-  for (const f of files) { const s = fs.readFileSync(f, 'utf8'); assert.doesNotMatch(s, /itachi|sharingan|শারিঙ্গান/i, f); if (f.includes(`${path.sep}shell${path.sep}`)) assert.doesNotMatch(s, /taskkill|shutdown\.exe|LockWorkStation|AppsFolder|process\.kill/, f); }
+  for (const f of files) { const s = fs.readFileSync(f, 'utf8'); assert.doesNotMatch(s, /itachi|sharingan|শারিঙ্গান/i, f); }
 });
 
 test('its page may load only its own files and talk only to this PC', () => {

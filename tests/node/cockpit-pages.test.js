@@ -7,7 +7,7 @@ const fs = require('fs');
 const path = require('path');
 const { createCockpitPages, PAGES } = require('../../electron/services/cockpit-pages');
 
-function rig({ maximized = false } = {}) {
+function rig({ maximized = false, later = (f) => { f(); } } = {}) {
   const home = { x: 50, y: 60, width: 1280, height: 820 };
   const s = { bounds: { ...home }, max: maximized, min: [1100, 640], shown: true, minimized: true, top: false, zoom: 1, sent: [], buttons: true };
   const w = Object.assign(new EventEmitter(), {
@@ -15,7 +15,7 @@ function rig({ maximized = false } = {}) {
     hide: () => { s.shown = false; }, show: () => { s.shown = true; }, showInactive: () => { s.shown = true; }, minimize: () => { s.minimized = true; }, restore: () => { s.minimized = false; }, isMinimized: () => s.minimized, focus() {}, moveTop() {}, setAlwaysOnTop: (v) => { s.top = v; },
     webContents: { send: (c, d) => s.sent.push([c, d]), setZoomFactor: (z) => { s.zoom = z; } },
   });
-  return { s, w, home, pages: createCockpitPages({ main: () => w, origin: () => ({ x: 1000, y: 0 }), buttons: (_w, on) => { s.buttons = on; } }) };
+  return { s, w, home, pages: createCockpitPages({ main: () => w, origin: () => ({ x: 1000, y: 0 }), buttons: (_w, on) => { s.buttons = on; }, later }) };
 }
 
 test('a page stands exactly in its place, and everything goes back afterwards', () => {
@@ -27,6 +27,11 @@ test('a page stands exactly in its place, and everything goes back afterwards', 
 
 test('from one page to the next the first place is remembered, not the lent one', () => {
   const { s, home, pages } = rig(); pages.open('notes'); pages.place('notes', { x: 0, y: 0, width: 900, height: 600 }); pages.open('settings', 'voice'); pages.release(); assert.deepEqual(s.bounds, home); assert.throws(() => pages.open('evil'), /no such page/);
+});
+
+test('one page closed for the next: the window does not go home in between', async () => {
+  const { s, home, pages } = rig({ later: setTimeout }); pages.open('notes'); const at = { x: 0, y: 0, width: 900, height: 600 }; pages.place('notes', at); pages.close('notes'); assert.equal(s.shown, false); pages.open('memory'); pages.place('memory', at);
+  await new Promise((r) => setTimeout(r, 220)); assert.equal(pages.lent(), true); assert.equal(s.bounds.width, 900); pages.close('memory'); await new Promise((r) => setTimeout(r, 220)); assert.deepEqual(s.bounds, home);
 });
 
 test('a question for this window: in front of the cockpit at its own size, until the owner turns away', () => {

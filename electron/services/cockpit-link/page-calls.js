@@ -14,6 +14,7 @@ const ALLOWED = Object.freeze(new Set([
   'mail-calendar:status', 'mail-calendar:calendar', 'mail-calendar:search',
   'world-feed:get', 'home:state',
   'get-wake-word-enabled', 'set-wake-word-enabled',
+  'load-chats',
 ]));
 /** Of voice-beta:tasks only these: nothing here starts a task or gives one new words. */
 const TASK_ACTIONS = new Set(['list', 'pause', 'resume', 'stop']);

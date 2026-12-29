@@ -6,17 +6,23 @@
  * (minimised, still running the conversation), and "Classic interface" in the cockpit brings it back.
  *   - it talks to Jarvis through the cockpit link (cockpit-link/index.js), with a code made for this one window
  *   - locked, signed out, or in safe mode it isn't on the screen at all
- *   - its page may read the PC (processor, memory, drives, network); opening programs, files or the power is not offered
+ *   - its page may read the PC (processor, memory, drives, network). Files, media, clipboard, windows, programs and power are each off
+ *     until the owner allows them, and every act needs the owner's own press: a script in the page has none, and one that Jarvis's own
+ *     screen hands made doesn't count (approval-gesture.js)
  *   - when its page keeps failing it closes itself and the present interface comes back
  */
 const fs = require('fs');
 const path = require('path');
 const { current } = require('../platform');
 const { appWebPreferences } = require('./app-window-prefs');
+const { createApprovalGesture } = require('./approval-gesture');
 
 const FILE_NAME = 'cockpit-ui.json';
 const ROOT = path.join(__dirname, '../../dist/cockpit');
 const TOPICS = new Set(['apps', 'network', 'device', 'cores', 'talk', 'listening', 'health']);
+/** What only looks, once its right was given. Everything else acts. */
+const LOOKS = new Set(['places', 'list', 'find', 'sizes', 'now', 'state']);
+const RIGHTS = new Set(['files', 'media', 'clipboard', 'windows', 'programs', 'others']);
 const FAIL_MS = 5 * 60 * 1000;
 const LOOK_MS = 1500;
 
@@ -31,7 +37,7 @@ const isRect = (r) => Array.isArray(r) && r.length === 4 && r.every((v) => Numbe
  *   userDataDir, electron ({ BrowserWindow, globalShortcut, screen, shell, desktopCapturer, systemPreferences }), link (cockpit-link),
  *   mayShow() (not locked, signed in), showMain(), awayMain(), log; root, load, platform, now for tests
  */
-function createCockpitUi({ userDataDir, electron, link, mayShow = () => false, pages = null, showMain = () => {}, awayMain = () => {}, log = console, root = ROOT, load = (n) => require(path.join(root, 'shell', `${n}.cjs`)), platform = current(), now = () => Date.now() }) {
+function createCockpitUi({ userDataDir, electron, link, mayShow = () => false, pages = null, showMain = () => {}, awayMain = () => {}, syntheticAge = () => null, refused = () => null, record = () => {}, folder = () => '', log = console, root = ROOT, load = (n) => require(path.join(root, 'shell', `${n}.cjs`)), platform = current(), now = () => Date.now() }) {
   const file = path.join(userDataDir, FILE_NAME);
   const linux = platform.os === 'linux';
   let on = false; let win = null; let timer = null; let displayId = 0; let failures = []; let lastError = ''; let seeing = false; let seenAt = 0; let reader = null; let typeKey = ''; let taken = [];
@@ -61,10 +67,51 @@ function createCockpitUi({ userDataDir, electron, link, mayShow = () => false, p
   }
   function noKeys() { for (const k of taken) { try { electron.globalShortcut.unregister(k); } catch { /* the app is closing */ } } taken = []; typeKey = ''; }
 
+  // ---- what it may do on this PC ----
+  const press = createApprovalGesture(); let pc = null;
+  function thePc() {
+    if (pc) return pc;
+    const { app, shell, clipboard, nativeImage } = electron; const help = load('winhelp');
+    pc = new (load('pc').Pc)({
+      dir: path.join(userDataDir, 'cockpit'), folder, open: (p) => shell.openPath(p), reveal: (p) => shell.showItemInFolder(p), ask: help.ask, stop: help.stopHelper,
+      small: (f) => nativeImage.createFromPath(f).resize({ width: 64 }).toDataURL(), target: (l) => { try { return shell.readShortcutLink(l).target; } catch { return ''; } },
+      icon: async (f) => { const i = await app.getFileIcon(f, { size: 'normal' }); return i.isEmpty() ? '' : i.toDataURL(); },
+      told: (n) => { if (alive()) win.webContents.send('cockpit:told', n); },
+      clip: { text: () => clipboard.readText(), set: (t) => clipboard.writeText(t), secret: () => ['ExcludeClipboardContentFromMonitorProcessing', 'Clipboard Viewer Ignore', 'x-kde-passwordManagerHint'].some((f) => clipboard.has(f)) },
+    });
+    return pc;
+  }
+  const own = (e, w) => win === w && !w.isDestroyed() && (!e.senderFrame || e.senderFrame === w.webContents.mainFrame);
+  async function owners(what) {
+    if (!may() || refused()) return false;
+    const r = await press.takeHumanPress(syntheticAge);
+    if (!r.ok) record('risky_action', { what: 'cockpit_act_refused', act: what, code: r.code });
+    return r.ok;
+  }
+  async function act(right, what, arg) {
+    if (!RIGHTS.has(right) || !may() || refused()) return null;
+    if (LOOKS.has(what)) return thePc().do(right, what, arg);
+    if (!thePc().allowed(right)) return { off: true };
+    if (!(await owners(`${right}.${what}`))) return null;
+    if (right === 'programs') record('risky_action', { what: 'cockpit_act', act: `${right}.${what}` });
+    return thePc().do(right, what, arg);
+  }
+  /** Turning one off is always possible. */
+  async function allow(right, yes) {
+    if (!RIGHTS.has(right)) return false;
+    if (yes && !(await owners(`allow.${right}`))) return thePc().allowed(right);
+    record('risky_action', { what: yes ? 'cockpit_allowed' : 'cockpit_disallowed', act: right });
+    return thePc().allow(right, yes);
+  }
+
   // ---- what the page may ask; only this window has these channels ----
   function wire(w, address) {
     const ipc = w.webContents.ipc; const read = () => { reader ??= load('readings'); return reader.read(); };
     const touch = (l) => { if (linux) load('shape').touchable(w.getNativeWindowHandle().readUInt32LE(0), l).catch((err) => log.warn('[Cockpit] mouse:', err?.message || err)); };
+    w.webContents.on('input-event', (_e, input) => press.noteInput(input));
+    w.webContents.on('before-input-event', (_e, input) => press.noteKey(input));
+    ipc.handle('cockpit:pc', (e, right, what, arg) => (own(e, w) ? act(String(right), String(what), arg) : null));
+    ipc.handle('cockpit:allow', (e, right, yes) => (own(e, w) ? allow(String(right), yes === true) : false));
     ipc.on('cockpit:link', (e) => { e.returnValue = { link: address, platform: platform.os === 'windows' ? 'win32' : platform.os === 'macos' ? 'darwin' : 'linux' }; });
     ipc.handle('cockpit:readings', read);
     ipc.handle('cockpit:vitals', () => { const r = read(); return { cpu: r.cpu, ram: r.ram, gpu: r.gpu, heat: r.heat }; });
@@ -144,7 +191,7 @@ function createCockpitUi({ userDataDir, electron, link, mayShow = () => false, p
   }
   const screens = ['display-metrics-changed', 'display-added', 'display-removed'];
   function start() { if (timer) return; timer = setInterval(look, 1000); timer.unref?.(); for (const s of screens) electron.screen.on(s, follow); look(); }
-  function stop() { if (timer) { clearInterval(timer); timer = null; for (const s of screens) electron.screen.removeListener(s, follow); } shut(); try { if (reader) load('winread').stopReader(); } catch { /* not started */ } }
+  function stop() { if (timer) { clearInterval(timer); timer = null; for (const s of screens) electron.screen.removeListener(s, follow); } shut(); try { pc?.stop(); if (pc) load('winhelp').stopHelper(); } catch { /* not started */ } try { if (reader) load('winread').stopReader(); } catch { /* not started */ } }
 
   /** Where its window stands, for a page put inside it. */
   const origin = () => { const b = alive() ? win.getContentBounds() : { x: 0, y: 0 }; return { x: b.x, y: b.y }; };

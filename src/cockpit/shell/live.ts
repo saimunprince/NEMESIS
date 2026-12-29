@@ -12,6 +12,11 @@ const busy = new Map<string, Promise<unknown>>();
 /** What the desktop itself stands on, and shells with whatever runs in them: never offered to be closed. */
 const Keep = /^(systemd|gnome-(shell|session|terminal-)|plasmashell|kwin|ksmserver|kded|sway$|hyprland|xorg|mutter|\(|dbus|cosmic-(comp|session|panel|applet|osd|bg|settings-d|greeter|notif|workspaces|launcher|app-l|idle)|xdg-|xwayland|pipewire|wireplumber|pulse|gnome-keyring|ssh|gpg|login|greetd|fcitx|ibus|(ba|z|fi|da)?sh$|sudo|tmux|screen$)/i;
 const owned = (pid: number) => { try { return fs.statSync('/proc/' + pid).uid === process.getuid?.(); } catch { return false; } };
+/** Asks a program of the owner's to close, as a menu's Quit does (SIGTERM, so it can save). Only its first process is asked; its helpers go with it. */
+export async function end(name: string): Promise<{ ok: boolean } | null> {
+  if (Win) return wpc.end(name); if (process.platform !== 'linux' || Keep.test(name)) return null; const l = (await si.processes()).list.filter(p => p.name === name && owned(p.pid)), all = new Set(l.map(p => p.pid)); if (!l.length || all.has(process.pid)) return { ok: false };
+  let ok = false; for (const p of l) if (!all.has(p.parentPid)) try { process.kill(p.pid, 'SIGTERM'); ok = true; } catch { /* gone already */ } return { ok };
+}
 async function apps() {
   if (Win) { const [r, mine] = await Promise.all([win.apps(), wpc.windowed().catch(() => new Map<string, number[]>())]); return r && { ...r, apps: r.apps.map(a => ({ ...a, mine: mine.has(a.name) })), total: os.totalmem() }; }
   const p = await si.processes(); const by = new Map<string, { name: string; cpu: number; mem: number; n: number; mine: boolean }>();

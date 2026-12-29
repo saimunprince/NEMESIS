@@ -197,7 +197,7 @@ class AskRelay {
   }
 
   /** Returns the question's id, or null when it could not be sent (`onUpdate` has been told why). */
-  submit({ kind, text, areaId, voice } = {}, onUpdate = () => {}) {
+  submit({ kind, text, areaId, voice, files, fresh } = {}, onUpdate = () => {}) {
     this.cancel();
     const win = this._main();
     if (!win) { onUpdate({ text: '', done: true, error: 'no_window' }); return null; }
@@ -211,7 +211,7 @@ class AskRelay {
     entry.timer?.unref?.();
     this.pending = entry;
     try {
-      win.webContents.send('ask-relay:submit', { id, kind: kind === 'area' || kind === 'cockpit' ? kind : 'cursor', text: String(text || '').slice(0, MAX_QUESTION), ...(areaId ? { areaId } : {}), voice: voice === true });
+      win.webContents.send('ask-relay:submit', { id, kind: kind === 'area' || kind === 'cockpit' ? kind : 'cursor', text: String(text || '').slice(0, MAX_QUESTION), ...(areaId ? { areaId } : {}), ...(kind === 'cockpit' && files?.length ? { files } : {}), ...(kind === 'cockpit' && fresh ? { fresh: true } : {}), voice: voice === true });
     } catch (err) {
       this.cancel();
       onUpdate({ text: '', done: true, error: 'no_window' });

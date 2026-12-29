@@ -56,13 +56,21 @@ export function setLookAccentSource(source: (() => Rgb | null) | null): void {
   lookAccent = source;
 }
 
+// While this window stands in the cockpit its page takes the cockpit's colour (app/App.tsx). Not saved, and gone with it.
+let cockpitTint: Rgb | null = null;
+export function setCockpitTint(colour: string | null): void {
+  const rgb = colour ? parseColour(colour) : null;
+  cockpitTint = rgb ? readableAccent(rgb) : null;
+  applyTheme(currentTheme());
+}
+
 export function applyTheme(id: ThemeId = currentTheme()): void {
   if (typeof document === 'undefined') return;
   const root = document.documentElement;
   const before = `${root.dataset.theme ?? 'default'}|${root.dataset.accent ?? ''}`;
   if (id === 'default') delete root.dataset.theme;
   else root.dataset.theme = id;
-  showAccent(root, savedAccent()?.rgb ?? (id === 'default' ? (lookAccent?.() ?? null) : null));
+  showAccent(root, cockpitTint ?? savedAccent()?.rgb ?? (id === 'default' ? (lookAccent?.() ?? null) : null));
   if (before !== `${id}|${root.dataset.accent ?? ''}`) window.dispatchEvent(new Event(THEME_EVENT));
 }
 

@@ -56,6 +56,10 @@ export interface RelaySubmit {
   text: string;
   areaId?: string;
   voice: boolean;
+  /** 'cockpit' only: files on this PC by their path, pictures by what is in them (a data address). */
+  files?: ({ name: string; path: string } | { name: string; data: string; mimeType: string })[];
+  /** 'cockpit' only: the first message of a new chat there. */
+  fresh?: boolean;
 }
 
 /** Main window → main: the reply so far (`done` at the end of the turn). */

@@ -6982,10 +6982,26 @@ html:lang(bn) * {
 @media (prefers-reduced-motion: reduce) { :root[data-fx] #root { animation: none; } :root[data-fx] #root::after { content: none; } }
 
 /* This window standing in the cockpit (App.tsx, cockpit:page): the page alone; the cockpit draws the frame and the title. */
-html[data-cockpit='page'] {
+html[data-cockpit] {
   --nx-topbar: 0px;
 }
-html[data-cockpit='page'] .nx-topbar,
+html[data-cockpit] .nx-topbar,
 html[data-cockpit='page'] .nx-body {
   visibility: hidden;
+}
+/* The Visual Hub is no page over the shell but its middle: the shell stays, with nothing but the hub in it. */
+html[data-cockpit='hub'] .nx-body > :not(.nx-home),
+html[data-cockpit='hub'] .nx-home > :not(.nx-home-hub) {
+  display: none;
+}
+html[data-cockpit='hub'] .nx-body {
+  display: block;
+}
+html[data-cockpit='hub'] .nx-home,
+html[data-cockpit='hub'] .nx-home[data-drawer='true'] {
+  inset: 0;
+}
+html[data-cockpit='hub'] .nx-home > .nx-home-hub {
+  inset: 0;
+  width: 100%;
 }

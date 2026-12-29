@@ -6,7 +6,8 @@
  *   - the names of the product it grew out of go (the assistant's name comes from this app), and so does its drawing of an eye:
  *     the middle of the cockpit is this app's own orb;
  *   - its recordings stay behind (this app's sounds are made in code), and so do its demo pages and its own Electron window;
- *   - of its PC side only the read-only readings come along. Opening programs, files, the clipboard and the power stay out.
+ *   - what its PC side can do (files, media, clipboard, windows, programs, power) is guarded here, in electron/services/cockpit-ui.js:
+ *     each is off until the owner allows it, and each act needs the owner's own press.
  * The script fails when something it has to change is no longer there, or when a name is left.
  */
 const fs = require('fs');
@@ -16,7 +17,7 @@ const from = path.resolve(process.argv[2] || '');
 const to = path.resolve(__dirname, '../src/cockpit');
 if (!fs.existsSync(path.join(from, 'src/app.ts'))) { console.error('usage: node tools/import-cockpit.js <the cockpit\'s folder>'); process.exit(2); }
 
-const SHELL = ['live', 'readings', 'winread', 'winhelp', 'winpc', 'backdrop', 'shape'];
+const SHELL = ['live', 'readings', 'winread', 'winhelp', 'winpc', 'backdrop', 'shape', 'pc', 'programs', 'walk', 'others', 'landed'];
 const LEFT_OUT = /^sound\/lab\.ts$/;
 
 /** Changes that need more than a new name: file -> [text, replacement]. Each must be found exactly once. */
@@ -25,24 +26,6 @@ const PATCHES = {
   'src/panels/kinds/review.ts': [["['holo', words.holo], ", '']],
   'src/engine/motion.ts': [["'../../../assets/cues.json'", "'../../public/cues.json'"]],
 };
-/** What acts on the PC stays out of the PC side: [file, from this text, up to this text]. */
-const CUTS = [
-  ['winpc', '/** Not programs: papers,', "/** Windows' own, and shells"],
-  ['winpc', '/** Asks its windows to close,', '\nconst names = async'],
-  ['winpc', "import type { Program }", '\nconst Sys = '],
-  ['live', '/** Asks a program of the owner', 'async function apps()'],
-];
-function readOnly(name, text) {
-  let t = text;
-  for (const [n, a, b] of CUTS) {
-    if (n !== name) continue;
-    const i = t.indexOf(a); const j = t.indexOf(b, i);
-    if (i < 0 || j < 0) throw new Error(`${name}.ts: not found: ${a}`);
-    t = t.slice(0, i) + t.slice(j);
-  }
-  if (/taskkill|shutdown\.exe|LockWorkStation|AppsFolder|process\.kill/.test(t)) throw new Error(`${name}.ts still acts on the PC`);
-  return t;
-}
 /** The drawing of the eye becomes a plain ring; nothing asks for it while the orb stands in the middle. */
 function plainEye(text) {
   const a = text.indexOf('const IRIS = /* glsl */ `'); const b = text.indexOf('`;', a);
@@ -75,7 +58,7 @@ const html = rename('index.html', fs.readFileSync(path.join(from, 'index.html'),
 if (html.split('<!--csp-->').length !== 2) throw new Error('index.html: no place for the content policy');
 out.set('page/index.html', html.replace('<!--csp-->', `<meta http-equiv="Content-Security-Policy" content="${CSP}" />`));
 out.set('page/public/cues.json', fs.readFileSync(path.join(from, '../assets/cues.json')));
-for (const n of SHELL) out.set(`shell/${n}.ts`, rename(n, readOnly(n, fs.readFileSync(path.join(from, 'electron', `${n}.ts`), 'utf8').replace(/\r\n/g, '\n'))));
+for (const n of SHELL) out.set(`shell/${n}.ts`, rename(n, fs.readFileSync(path.join(from, 'electron', `${n}.ts`), 'utf8').replace(/\r\n/g, '\n')));
 
 const left = [...out].filter(([f, s]) => typeof s === 'string' && !f.endsWith('.txt') && /itachi|sharingan|শারিঙ্গান/i.test(s)).map(([f]) => f);
 if (left.length) { console.error('a name is left in:', left.join(', ')); process.exit(1); }

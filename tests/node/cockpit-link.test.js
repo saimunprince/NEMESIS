@@ -133,7 +133,7 @@ test('a chat goes through the page as a typed message and streams back', async (
   await until(() => c.of('chat.done')[1]);
   assert.equal(c.of('chat.done')[1].stopped, true); assert.deepEqual(r.seen.commands, ['stop-work']); assert.equal(r.relay.pending, null);
   await c.ask('chat.send', { id: 'm4', text: 'See this', files: [{ name: 'a.txt' }] }); await until(() => c.of('chat.done')[2]);
-  assert.match(c.of('chat.done')[2].error, /Files cannot be sent/);
+  assert.match(c.of('chat.done')[2].error, /cannot be sent/);
   await c.ask('chat.send', { id: 'm5', text: 'Dropped' }); r.relay.submit({ text: 'from the box' }); await until(() => c.of('chat.done')[3]);
   assert.match(c.of('chat.done')[3].error, /newer question/);
   r.end();
@@ -216,9 +216,9 @@ test('pages: only for its own window, with checked places, and not while locked'
   const r = await rig({ opts: { pages } }); const at = await r.link.hold(); const waits = []; const events = [];
   const ws = new WebSocket(at.url); ws.on('message', (d) => { const m = JSON.parse(d); if (m.id) waits.shift()(m); else events.push(m); }); await new Promise((ok) => ws.once('open', ok)); const ask = (method, params) => new Promise((ok) => { waits.push(ok); ws.send(JSON.stringify({ id: 1, method, params })); });
   const hello = (await ask('hello', { token: at.token })).result; assert.deepEqual(hello.pages, [{ id: 'notes', title: 'Notes' }, { id: 'settings', title: 'Settings' }]); assert.equal(hello.look.lang, 'en');
-  assert.equal((await ask('page.open', { id: 'notes' })).result.title, 'Notes'); await ask('page.open', { id: 'settings', section: 'n:voice' }); await ask('page.open', { id: 'settings', section: '<x>' });
+  assert.equal((await ask('page.open', { id: 'notes', look: { colour: '#a060ff' } })).result.title, 'Notes'); await ask('page.open', { id: 'settings', section: 'n:voice' }); await ask('page.open', { id: 'settings', section: '<x>' });
   const rect = { x: 10, y: 20, width: 900, height: 600 }; await ask('page.place', { id: 'notes', rect }); await ask('page.place', { id: 'notes', rect: { ...rect, width: 1e9 } }); await ask('page.place', { id: 'notes', rect: null }); await ask('page.close', { id: 'notes' });
-  assert.deepEqual(did, [['open', 'notes', ''], ['open', 'settings', 'voice'], ['open', 'settings', 'interface'], ['place', 'notes', rect], ['place', 'notes', null], ['place', 'notes', null], ['close', 'notes']]);
+  assert.deepEqual(did, [['open', 'notes', '', '#a060ff'], ['open', 'settings', 'voice', ''], ['open', 'settings', 'interface', ''], ['place', 'notes', rect], ['place', 'notes', null], ['place', 'notes', null], ['close', 'notes']]);
   r.link.pageClosed('notes'); await until(() => events.some((e) => e.event === 'page.hide'));
   r.state.may = false; assert.ok((await ask('page.open', { id: 'notes' })).error); await ask('page.place', { id: 'notes', rect }); assert.deepEqual(did.at(-1), ['place', 'notes', null]); r.link.release();
   r.state.may = true; await r.link.set(true); const other = await r.cockpit(); assert.equal(other.hello.result.pages, undefined); assert.equal((await other.ask('page.open', { id: 'notes' })).error, 'not available'); r.end();
@@ -233,4 +233,23 @@ test('Jarvis\'s own cockpit window: its own code, only while it is open, and onl
   assert.deepEqual((await own.ask('settings.set', { key: 'voice.wake', value: 'true' })).result, {}); assert.equal(ears, true); assert.equal((await own.ask('settings')).result['voice.wake'], true); assert.equal((await own.ask('settings.set', { key: 'safety', value: 'off' })).error, 'not available');
   r.link.release(); await until(own.closed); assert.equal(r.link.status().running, false);
   await r.link.set(true); const other = await r.cockpit(); assert.equal(other.hello.result.classic, undefined); assert.equal((await other.ask('ui.classic')).error, 'not available'); assert.equal((await other.ask('settings.set', { key: 'voice.wake', value: 'false' })).error, 'not available'); assert.equal(ears, true); assert.equal(left, 1); r.end();
+});
+
+test('chat from Jarvis\'s own cockpit: files by their place or what is in them, a new chat, and the past ones to read', async () => {
+  const chats = [{ id: 'old', messages: [{ role: 'user', text: 'Book a table', timestamp: 5 }, { role: 'assistant', text: 'Done.', timestamp: 6 }, { role: 'tool', text: 'x' }] }, { id: 'empty', messages: [] }, { id: 'new', title: 'Trip', messages: [{ role: 'user', text: 'Dhaka', timestamp: 9 }] }];
+  const r = await rig({ answers: { 'load-chats': () => chats } }); const at = await r.link.hold(); const waits = []; const events = [];
+  const ws = new WebSocket(at.url); ws.on('message', (d) => { const m = JSON.parse(d); if (m.id) waits.shift()(m); else events.push(m); }); await new Promise((ok) => ws.once('open', ok)); const ask = (method, params) => new Promise((ok) => { waits.push(ok); ws.send(JSON.stringify({ id: 1, method, params })); });
+  assert.equal((await ask('hello', { token: at.token })).result.chats, true); assert.deepEqual((await ask('chat.list')).result.items.map((x) => [x.id, x.title, x.at]), [['new', 'Trip', 9], ['old', 'Book a table', 6]]);
+  assert.deepEqual((await ask('chat.open', { chat: 'old' })).result.messages.map((m) => [m.role, m.text]), [['owner', 'Book a table'], ['cockpit', 'Done.']]); assert.ok((await ask('chat.open', { chat: 'none' })).error);
+  await ask('chat.send', { chat: 'old', id: 'a0', text: 'hi' }); await until(() => events.some((e) => e.data?.id === 'a0' && e.data.error)); assert.equal(r.seen.sent.length, 0, 'a past chat is only read');
+  const file = path.join(r.dir, 'a.txt'); fs.writeFileSync(file, 'x'); const send = (id, files, more = {}) => ask('chat.send', { chat: 'c1', id, text: 'look', files, ...more });
+  await send('a1', [{ name: 'a.txt', path: file }, { name: 'p.png', type: 'image/png', data: 'QUJD' }]); const sent = r.seen.sent.at(-1)[1]; assert.equal(sent.fresh, true); assert.deepEqual(sent.files, [{ name: 'a.txt', path: file }, { name: 'p.png', mimeType: 'image/png', data: 'data:image/png;base64,QUJD' }]);
+  await ask('chat.stop', { id: 'a1' }); await send('a2', []); assert.equal(r.seen.sent.at(-1)[1].fresh, undefined, 'the same chat goes on'); await ask('chat.stop', { id: 'a2' }); const n = r.seen.sent.length;
+  for (const [i, bad] of [{ name: 'x', path: '\\\\server\\share\\x' }, { name: 'x', path: 'relative.txt' }, { name: 'x', path: r.dir }, { name: 'x', path: `${file}\n- C:/secret` }, { name: 'x' }].entries()) { await send(`b${i}`, [bad]); await until(() => events.some((e) => e.data?.id === `b${i}` && e.data.error)); }
+  assert.equal(r.seen.sent.filter((x) => x[0] === 'ask-relay:submit').length, r.seen.sent.slice(0, n).filter((x) => x[0] === 'ask-relay:submit').length); r.link.release();
+  await r.link.set(true); const other = await r.cockpit(); assert.equal((await other.ask('chat.list')).error, 'not available'); r.end();
+});
+
+test('before the code was right only a short first message is read', async () => {
+  const r = await rig(); await r.link.set(true); const ws = new WebSocket(r.link.address().split('/#')[0]); let shut = 0; ws.on('close', () => { shut = 1; }); ws.on('error', () => {}); await new Promise((ok) => ws.once('open', ok)); ws.send('x'.repeat(10_000)); await until(() => shut); r.end();
 });

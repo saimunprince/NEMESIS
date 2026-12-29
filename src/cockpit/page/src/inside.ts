@@ -6,6 +6,6 @@ const Own = new Set(['say', 'protocols', 'briefing', 'week', 'scan', 'guards', '
 export const pageHere = (id: string) => !Inside || Own.has(id);
 const Kept = new Set(['files', 'media', 'clipboard', 'windows', 'programs', 'link']);
 /** Whether a window of this PC is offered. */
-export const windowHere = (id: string) => !Inside || !Kept.has(id);
+export const windowHere = (id: string) => !Inside || !Kept.has(id) || id !== 'link' && !!window.cockpit?.pc;
 /** Samples show what a window looks like where there is no core yet. */
 export const Samples = new Set(['show.knowledge', 'show.steps', 'show.research', 'show.system', 'show.screen', 'show.guide', 'show.answer', 'show.ask', 'show.warn', 'listen', 'speak', 'work']);

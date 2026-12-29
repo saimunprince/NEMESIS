@@ -4,10 +4,36 @@ import { execFile, spawn } from 'child_process';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
+import type { Program } from './programs';
 
 const Sys = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32'), PS = path.join(Sys, 'WindowsPowerShell\\v1.0\\powershell.exe');
 const run = (cmd: string, args: string[], timeout: number) => new Promise<string | null>(res => execFile(cmd, args, { timeout, maxBuffer: 8e6, windowsHide: true }, (e, out) => res(e ? null : String(out))));
 const shell = async (script: string, wait: number): Promise<any> => { const o = await run(PS, ['-NoProfile', '-NonInteractive', '-Command', `$ErrorActionPreference='Stop'; $ProgressPreference='SilentlyContinue'; [Console]::OutputEncoding=New-Object Text.UTF8Encoding $false; ${script}`], wait); try { return o === null ? null : JSON.parse(o); } catch { return null; } };
+
+/** Not programs: papers, web pages and removers that sit in the Start menu too. */
+const NotOne = (name: string, id: string) => /^https?:/i.test(id) || /\.(txt|url|html?|chm|pdf|rtf|md|hlp)$/i.test(id) || /(^|\\)unins\w*\.exe$/i.test(id) || /^(uninstall|remove)\b|\buninstall(er)?$/i.test(name);
+let known = new Set<string>();
+/** Every shortcut of the Start menu, by its name: where it leads says what runs and whose picture it has. */
+function links() {
+  const by = new Map<string, string>(), walk = (d: string, deep: number) => { let l: fs.Dirent[] = []; try { l = fs.readdirSync(d, { withFileTypes: true }); } catch { return; } for (const e of l) { if (e.isDirectory()) { if (deep < 5) walk(path.join(d, e.name), deep + 1); } else if (/\.lnk$/i.test(e.name)) { const n = e.name.slice(0, -4).toLowerCase(); if (!by.has(n)) by.set(n, path.join(d, e.name)); } } };
+  for (const r of [process.env.APPDATA, process.env.ProgramData]) if (r) walk(path.join(r, 'Microsoft\\Windows\\Start Menu\\Programs'), 0); return by;
+}
+/** `target`: where a shortcut leads. `icon`: a file's picture as a small data address. */
+export async function programs(target: (lnk: string) => string, icon: (file: string) => Promise<string>): Promise<Program[] | null> {
+  const l = await shell('ConvertTo-Json @(Get-StartApps | ForEach-Object { ,@([string]$_.Name,[string]$_.AppID) }) -Compress -Depth 3', 20_000); if (!Array.isArray(l)) return null; const at = links();
+  const list = l.filter((x: any) => Array.isArray(x) && x[0] && x[1] && !NotOne(x[0], x[1])).map((x: any) => ({ name: String(x[0]).slice(0, 80), id: String(x[1]) })); known = new Set(list.map(x => x.id));
+  const out = await Promise.all(list.map(async ({ name, id }): Promise<Program> => { const lnk = at.get(name.toLowerCase()), exe = lnk ? target(lnk) : ''; return { id, name, words: name, about: '', run: /\.exe$/i.test(exe) ? path.win32.basename(exe) : /([^\\]+\.exe)$/i.exec(id)?.[1] ?? '', icon: lnk ? await icon(/\.exe$/i.test(exe) ? exe : lnk).catch(() => '') : '' }; }));
+  return out.sort((a, b) => a.name.localeCompare(b.name)).slice(0, 400);
+}
+/** Explorer starts it, as the Start menu would: it is not the cockpit's child and stays when the cockpit closes. Its exit code says nothing. */
+export const start = (id: string) => !known.has(id) ? Promise.resolve(null) : new Promise<{ ok: boolean }>(res => { const p = spawn(path.join(Sys, '..', 'explorer.exe'), ['shell:AppsFolder\\' + id], { detached: true, stdio: 'ignore', cwd: os.homedir() }); p.on('error', () => res({ ok: false })); p.on('spawn', () => res({ ok: true })); p.unref(); });
+
+/** Restart and off give the open programs their usual chance to save: no /f here. */
+export const Power: Record<string, [string, string[]]> = {
+  lock: [path.join(Sys, 'rundll32.exe'), ['user32.dll,LockWorkStation']], restart: [path.join(Sys, 'shutdown.exe'), ['/r', '/t', '0']], off: [path.join(Sys, 'shutdown.exe'), ['/s', '/t', '0']],
+  sleep: [PS, ['-NoProfile', '-NonInteractive', '-Command', "Add-Type -AssemblyName System.Windows.Forms; [void][System.Windows.Forms.Application]::SetSuspendState('Suspend',$false,$false)"]],
+};
+export const power = async (what: string) => Object.hasOwn(Power, what) ? { ok: await run(...Power[what], 20_000) !== null } : null;
 
 /** Windows' own, and shells with whatever runs in them: never offered to be closed. */
 const Keep = /^(explorer|dwm|csrss|winlogon|services|lsass|svchost|sihost|ctfmon|taskmgr|taskhostw|system|systemsettings|applicationframehost|textinputhost|shellexperiencehost|startmenuexperiencehost|searchhost|searchapp|lockapp|widgets|runtimebroker|securityhealth\w*|cmd|powershell|pwsh|windowsterminal|openconsole|conhost|wsl\w*|bash|mintty|cockpit)$/i;
@@ -19,6 +45,11 @@ export async function windowed(fresh = false): Promise<Map<string, number[]>> {
     const me = process.pid, l = await shell(`$s=(Get-Process -Id ${me}).SessionId; ConvertTo-Json @(Get-Process | Where-Object { $_.SessionId -eq $s -and $_.MainWindowHandle -ne 0 -and $_.MainWindowTitle } | ForEach-Object { ,@([string]$_.ProcessName,[int]$_.Id) }) -Compress -Depth 3`, 9000), m = new Map<string, number[]>();
     if (Array.isArray(l)) for (const [name, id] of l) if (typeof name === 'string' && Number.isInteger(id) && id !== me && name.toLowerCase() !== own && !Keep.test(name)) m.set(name, [...(m.get(name) ?? []), id]); open = m; openAt = Date.now();
   })().finally(() => { asking = null; })); return open;
+}
+/** Asks its windows to close, as their own cross does: it may still ask to save, or stay. Never by force. */
+export async function end(name: string): Promise<{ ok: boolean } | null> {
+  if (Keep.test(name)) return null; const ids = (await windowed(true)).get(name); if (!ids?.length) return { ok: false };
+  return { ok: await run(path.join(Sys, 'taskkill.exe'), ids.flatMap(i => ['/PID', String(i)]), 8000) !== null };
 }
 
 const names = async () => { const m = new Map<number, string>(), o = await run(path.join(Sys, 'tasklist.exe'), ['/FO', 'CSV', '/NH'], 8000); for (const l of (o ?? '').split('\n')) { const x = /^"([^"]+)","(\d+)"/.exec(l); if (x) m.set(Number(x[2]), x[1].replace(/\.exe$/i, '')); } return m; };

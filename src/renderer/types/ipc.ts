@@ -2028,7 +2028,7 @@ export interface EventMap {
   'ask-relay:submit': import('../features/area-select/protocol').RelaySubmit;
   'ask-area:state': { open: boolean };
   /** This window stands in the cockpit and shows one page (electron/services/cockpit-pages.js); null: it has its own place again. */
-  'cockpit:page': { page: string | null; section?: string };
+  'cockpit:page': { page: string | null; section?: string; colour?: string };
   'ask-overlay:update': import('../features/area-select/protocol').BubbleState;
   /** What the hand tracker sees (electron/services/gesture-control.js sanitizeTelemetry); null when it stops. Read by HandPanel.tsx readTelemetry. */
   'gesture:telemetry': unknown;

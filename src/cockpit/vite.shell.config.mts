@@ -3,9 +3,9 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const names = ['live', 'readings', 'winread', 'backdrop', 'shape'];
+const names = ['live', 'readings', 'winread', 'winhelp', 'backdrop', 'shape', 'pc', 'walk'];
 
-/** The cockpit's read-only PC side (src/cockpit/shell) -> dist/cockpit/shell, for Electron's main process (services/cockpit-ui). */
+/** The cockpit's PC side (src/cockpit/shell) -> dist/cockpit/shell, for Electron's main process (services/cockpit-ui). */
 export default defineConfig({
   root: here,
   publicDir: false,

@@ -25,7 +25,9 @@ const { named } = require('../assistant-name');
 const FILE_NAME = 'cockpit-link.json';
 const PORTS = [47931, 47941, 47951];
 const HELLO_MS = 5000;
-const MAX_MESSAGE = 256 * 1024;
+const MAX_MESSAGE = 20 * 1024 * 1024;   // a picture in a chat message; before the code was right only MAX_HELLO
+const MAX_HELLO = 4096;
+const MAX_FILES = 5;                    // the chat box's own limit
 const MAX_CLIENTS = 4;
 const MAX_OPEN = 12;
 const MAX_WRONG = 8;           // wrong codes in a row before the link rests
@@ -54,6 +56,16 @@ const hostAllowed = (host) => /^(127\.0\.0\.1|localhost)(:\d{1,5})?$/.test(Strin
  *   mayAct() (not locked, signed in), decline(id), stopAll(), revealMain(), openLink(url), getLanguage(),
  *   record(kind, fields) (security log), log; ports, now for tests
  */
+/** The chat file as the cockpit shows it: newest first, words only. */
+function pastChats(raw) {
+  return (Array.isArray(raw) ? raw : []).map((c) => {
+    const messages = (Array.isArray(c?.messages) ? c.messages : []).filter((m) => (m?.role === 'user' || m?.role === 'assistant') && typeof m.text === 'string' && m.text.trim())
+      .map((m, i) => ({ id: `m${i}`, role: m.role === 'user' ? 'owner' : 'cockpit', text: m.text.replace(/\n*\[(?:Attached from the chat box|Camera button)[\s\S]*$/, '').trim().slice(0, 20000), at: Number(m.timestamp) || 0 }));
+    const title = String(c?.title || messages.find((m) => m.role === 'owner')?.text || '').replace(/\s+/g, ' ').trim().slice(0, 80);
+    return { id: typeof c?.id === 'string' ? c.id.slice(0, 80) : '', title, messages, at: Math.max(0, ...messages.map((m) => m.at)) };
+  }).filter((c) => c.id && c.messages.length).sort((a, b) => b.at - a.at);
+}
+
 function createCockpitLink({ userDataDir, calls, relay = () => null, presence = () => null, mayAct = () => false, decline = async () => {}, stopAll = async () => {}, revealMain = () => {}, leaveCockpit = () => {}, pages = null, openLink = () => null, getLanguage = () => 'en', record = () => {}, log = console, ports = PORTS, now = () => Date.now() }) {
   const file = path.join(userDataDir, FILE_NAME);
   let settings = { on: false, code: '' };
@@ -139,7 +151,7 @@ function createCockpitLink({ userDataDir, calls, relay = () => null, presence = 
   // ---- questions ----
   const failure = (code) => say({ no_window: 'noWindow', no_answer: 'noAnswer', locked: 'locked', lane: 'lane', timeout: 'timeout', replaced: 'replaced' }[code] || 'wentWrong');
   /** One at a time, like the box beside the mouse: both use the one relay to the page. */
-  function question(text, { delta = () => {}, done }) {
+  function question(text, { delta = () => {}, done, files = [], fresh = false }) {
     const r = relay();
     if (!r) throw new Error(say('noWindow'));
     if (chat || r.pending) throw new Error(say('busy'));
@@ -147,7 +159,7 @@ function createCockpitLink({ userDataDir, calls, relay = () => null, presence = 
     chat = q;
     const end = (error) => { if (chat !== q) return; chat = null; done(q.text, error); };
     q.end = end;
-    q.id = r.submit({ kind: 'cockpit', text }, (u) => {
+    q.id = r.submit({ kind: 'cockpit', text, files, fresh }, (u) => {
       if (chat !== q) return;
       const next = typeof u.text === 'string' ? u.text : '';
       if (next && next !== q.text) { if (next.startsWith(q.text)) delta(next.slice(q.text.length)); q.text = next; }
@@ -193,6 +205,21 @@ function createCockpitLink({ userDataDir, calls, relay = () => null, presence = 
     if (ok) for (const c of clients) for (const [id, m] of c.open) if (now() - m.at >= windows.every(id)) void show(c, id);
   }
 
+  /** Files from Jarvis's own cockpit window: pictures by what is in them, others by where they are on this PC. Null: one of them can't be sent. */
+  function filesOf(c, list) {
+    if (!Array.isArray(list) || !list.length) return [];
+    if (!c.own || list.length > MAX_FILES) return null;
+    const out = [];
+    for (const f of list) {
+      const name = String(f?.name || 'file').replace(/[\r\n]/g, ' ').slice(0, 200); const type = String(f?.type || ''); const at = typeof f?.path === 'string' ? f.path : '';
+      if (/^image\/(png|jpeg|webp|gif)$/.test(type) && typeof f.data === 'string' && /^[A-Za-z0-9+/=]+$/.test(f.data)) { out.push({ name, mimeType: type, data: `data:${type};base64,${f.data}` }); continue; }
+      // No network address: opening one could send the owner's sign-in away.
+      if (!at || !path.isAbsolute(at) || /[\0\r\n]/.test(at) || /^[\\/]{2}/.test(at)) return null;
+      try { if (!fs.statSync(at).isFile()) return null; } catch { return null; }
+      out.push({ name, path: path.normalize(at) });
+    }
+    return out;
+  }
   const locked = () => new Error(say('locked'));
   const idOf = (v) => (typeof v === 'string' ? v.slice(0, 80) : '');
   const methods = {
@@ -223,14 +250,36 @@ function createCockpitLink({ userDataDir, calls, relay = () => null, presence = 
       if (!may()) throw locked();
       const id = idOf(p.id); const text = String(p.text || '').trim().slice(0, MAX_QUESTION);
       const finish = (data) => send(c, { event: 'chat.done', data: { id, ...data } });
-      if (Array.isArray(p.files) && p.files.length) { finish({ error: say('files') }); return {}; }
-      if (!id || !text) throw new Error('empty');
+      const files = filesOf(c, p.files);
+      if (!files) { finish({ error: say('files') }); return {}; }
+      if (!id || (!text && !files.length)) throw new Error('empty');
+      const which = idOf(p.chat);
+      if (c.past?.has(which)) { finish({ error: say('pastChat') }); return {}; }
+      // A new chat here is a new chat in Jarvis too; one that goes on after a restart is not.
+      const fresh = Boolean(c.own && which && which !== c.chat && !(Array.isArray(p.history) && p.history.length));
+      c.chat = which;
       const q = question(text, {
+        files, fresh,
         delta: (more) => send(c, { event: 'chat.delta', data: { id, text: more } }),
         done: (answer, error) => finish(!may() ? { error: say('locked') } : error === 'stopped' ? { stopped: true } : error ? { text: answer || undefined, error: failure(error) } : { text: answer }),
       });
       q.client = c; q.chat = id;
       return {};
+    },
+    /** Jarvis's own past chats, to read. The same People rule as its chat list. */
+    async 'chat.list'(c) {
+      if (!c.own) throw new Error('not available');
+      if (!may()) throw locked();
+      const l = pastChats(await calls.call('load-chats'));
+      c.past = new Set(l.map((x) => x.id));
+      return { items: l.slice(0, 500).map(({ id, title, at }) => ({ id, title, at })) };
+    },
+    async 'chat.open'(c, p) {
+      if (!c.own) throw new Error('not available');
+      if (!may()) throw locked();
+      const one = pastChats(await calls.call('load-chats')).find((x) => x.id === idOf(p.chat));
+      if (!one) throw new Error(say('gone'));
+      return { messages: one.messages.slice(-400) };
     },
     'chat.stop'(c, p) { if (chat && chat.client === c && chat.chat === idOf(p.id)) stopQuestion(); return {}; },
     listen() { if (!may()) throw locked(); presence()?.command({ type: 'toggle' }); return {}; },
@@ -256,7 +305,7 @@ function createCockpitLink({ userDataDir, calls, relay = () => null, presence = 
       if (!c.own || !pages) throw new Error('not available');
       if (!may()) throw locked();
       const id = idOf(p.id);
-      pages.open(id, id === 'settings' ? /^n:([a-z]{2,20})$/.exec(idOf(p.section))?.[1] ?? 'interface' : '');
+      pages.open(id, id === 'settings' ? /^n:([a-z]{2,20})$/.exec(idOf(p.section))?.[1] ?? 'interface' : '', String(p.look?.colour ?? ''));
       return { title: w().pages[id] };
     },
     'page.place'(c, p) {
@@ -307,6 +356,7 @@ function createCockpitLink({ userDataDir, calls, relay = () => null, presence = 
       if (!clients.size) { clearInterval(timer); timer = null; mood = ''; windows.forget(); try { presence()?.linkChanged(); } catch { /* closing */ } }
     });
     ws.on('message', (data, binary) => {
+      if (!c.ok && data.length > MAX_HELLO) return ws.terminate();
       let m = null;
       try { m = binary ? null : JSON.parse(data.toString()); } catch { /* refused below */ }
       if (!m || typeof m !== 'object' || typeof m.method !== 'string') return ws.terminate();
@@ -321,7 +371,7 @@ function createCockpitLink({ userDataDir, calls, relay = () => null, presence = 
         }
         if (clients.size >= MAX_CLIENTS) { reply({ error: 'too many' }); return ws.close(4002, 'too many'); }
         c.ok = true; c.own = own; wrong = 0; clearTimeout(late);
-        reply({ result: { name: named('Jarvis'), ...(own ? { classic: true, look: { lang: getLanguage() === 'bn' ? 'bn' : 'en' } } : {}), ...(own && pages ? { pages: pages.list.map((id) => ({ id, title: w().pages[id] })) } : {}) } });
+        reply({ result: { name: named('Jarvis'), ...(own ? { classic: true, look: { lang: getLanguage() === 'bn' ? 'bn' : 'en' } } : {}), ...(own ? { chats: true } : {}), ...(own && pages ? { pages: pages.list.map((id) => ({ id, title: w().pages[id] })) } : {}) } });
         return welcome(c);
       }
       const run = Object.prototype.hasOwnProperty.call(methods, m.method) ? methods[m.method] : null;
@@ -406,4 +456,4 @@ function createCockpitLink({ userDataDir, calls, relay = () => null, presence = 
   return { hold, release, pageClosed, begin: () => (settings.on ? start() : Promise.resolve(false)), stop, status, set, renew, address, tap, approval, notice, mayAct: may };
 }
 
-module.exports = { createCockpitLink, originAllowed, hostAllowed, moodOf, PORTS, FILE_NAME };
+module.exports = { createCockpitLink, pastChats, originAllowed, hostAllowed, moodOf, PORTS, FILE_NAME };

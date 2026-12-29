@@ -4,7 +4,7 @@ import type { IpcClient } from '../../services/ipc';
 import type { Message } from '../../state/chatMachine';
 import { setLanguage } from '../../i18n';
 import { readRoute } from '../windows/route';
-import { splitAttachments } from '../../services/attachments';
+import { splitAttachments, withAttachments } from '../../services/attachments';
 import { takeScreenshot } from '../../services/tools/screenshot';
 import { AreaSelectPage, normalRect, panelPlace } from './AreaSelectPage';
 import { AskBubblePage, errorText } from '../cursor-ask/AskBubblePage';
@@ -236,6 +236,17 @@ describe('the main window relay', () => {
     expect(errorText('lane')).toMatch(/classic work desk/);
     setLanguage('bn');
     expect(errorText('lane')).toMatch(/ক্লাসিক ওয়ার্ক ডেস্ক/);
+  });
+
+  it("the cockpit's files go the chat box's way, and its new chat starts a new one here", async () => {
+    const f = fakeIpc();
+    const newChat = vi.fn();
+    const j = { ...jarvisWith({ messages: [], turn: 'idle', voice: 'off' }), newChat };
+    renderHook(() => useAskRelay(f.ipc, j, false, () => 100, () => 'new'));
+    f.emit('ask-relay:submit', { id: 'q-1', kind: 'cockpit', text: 'read it', voice: false, fresh: true, files: [{ name: 'a.txt', path: 'C:/a.txt' }] });
+    await waitFor(() => expect(j.send).toHaveBeenCalled());
+    expect(newChat).toHaveBeenCalledTimes(1);
+    expect(j.send).toHaveBeenCalledWith(withAttachments('read it', [{ name: 'a.txt', path: 'C:/a.txt' }]));
   });
 
   it("the work desk answers the cockpit's chat: first that it has the job, then its report", () => {

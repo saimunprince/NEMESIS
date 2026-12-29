@@ -101,6 +101,19 @@ function createApprovalGesture({ now = () => Date.now() } = {}) {
       const quiet = typeof age === 'number' && Number.isFinite(age) && age >= 0 && age >= now() - gestureAt + SYNTH_QUIET_MS;
       return quiet ? { ok: true } : { ok: false, code: 'synthetic_input' };
     },
+    /**
+     * Was there just now a press that a person made in this window (the cockpit's PC actions)? The same rules as an Approve: at most
+     * MAX_GAP_MS old, spent by one act, and the screen hands quiet from SYNTH_QUIET_MS before it until now.
+     */
+    async takeHumanPress(readSyntheticAge) {
+      const t = now();
+      if (!lastAt || lastAt <= usedAt || t - lastAt > MAX_GAP_MS) return { ok: false, code: 'no_gesture' };
+      usedAt = lastAt;
+      const gestureAt = usedAt; let age;
+      try { age = await readSyntheticAge(); } catch { age = undefined; }
+      if (age === null) return { ok: true };
+      return typeof age === 'number' && Number.isFinite(age) && age >= 0 && age >= now() - gestureAt + SYNTH_QUIET_MS ? { ok: true } : { ok: false, code: 'synthetic_input' };
+    },
     _state() { return { lastAt, usedAt, shown: shown.size, mainContentsId }; },
   };
 }
