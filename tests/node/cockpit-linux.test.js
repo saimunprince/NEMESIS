@@ -138,3 +138,22 @@ test('a page lent to the cockpit: the window goes back to its place even when it
   assert.deepEqual([s.bounds, s.top, s.zoom, s.min, pages.lent()], [home, false, 1, [1100, 640], false]);
   assert.equal(s.shape, 0, 'the window is given a shape on Windows only');
 });
+
+test('a Linux package carries the cockpit: both builds run for dist:linux and dist:arch, and every part its window loads is built', () => {
+  const root = path.join(__dirname, '../..'); const read = (f) => fs.readFileSync(path.join(root, f), 'utf8');
+  const pkg = JSON.parse(read('package.json'));
+  for (const s of ['dist:linux', 'dist:arch']) assert.match(pkg.scripts[s], /^pnpm run ui:build && /, s);
+  assert.match(pkg.scripts['ui:build'], /pnpm run cockpit:build/);
+  assert.match(pkg.scripts['cockpit:build'], /src\/cockpit\/vite\.config\.mts.*src\/cockpit\/vite\.shell\.config\.mts/);
+  assert.ok(pkg.dependencies.systeminformation, 'the readings need it at run time: it is left out of the bundle');
+  const files = /\nfiles:\n((?:  .*\n)+)/.exec(read('electron-builder.yml').replace(/\r\n/g, '\n'))[1];
+  assert.match(files, /- electron\/\*\*/); assert.match(files, /- dist\/\*\*/); assert.doesNotMatch(files, /!.*cockpit/);
+  // Linux file names are exact: each name the window loads is an entry of the shell build, and each file one of them imports is there under that very name.
+  const built = [.../const names = \[([^\]]+)\]/.exec(read('src/cockpit/vite.shell.config.mts'))[1].matchAll(/'(\w+)'/g)].map((m) => m[1]);
+  const loaded = [...new Set([...read('electron/services/cockpit-ui.js').matchAll(/\bload\('(\w+)'\)/g)].map((m) => m[1]))];
+  assert.ok(loaded.includes('shape') && loaded.length >= 6); for (const n of loaded) assert.ok(built.includes(n), n);
+  const shell = path.join(root, 'src/cockpit/shell'); const there = fs.readdirSync(shell);
+  for (const f of there.filter((n) => n.endsWith('.ts'))) for (const m of fs.readFileSync(path.join(shell, f), 'utf8').matchAll(/from '\.\/(\w+)'/g)) assert.ok(there.includes(`${m[1]}.ts`), `${f}: ./${m[1]}`);
+  assert.equal(fs.existsSync(path.join(root, 'electron/cockpit-preload.js')), true);
+  for (const f of ['AnekBangla.ttf', 'Orbitron.woff2', 'Oxanium.ttf']) assert.ok(fs.readdirSync(path.join(root, 'src/cockpit/page/src/fonts')).includes(f), f);
+});
