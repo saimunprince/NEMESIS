@@ -1164,6 +1164,7 @@ export const en = {
   'blocked.save': "Save list",
   'blocked.saved': "Saved: {n} phrases. Used from the next conversation.",
   'blocked.notSaved': "Could not save the list.",
+  'blocked.savedSome': "Saved {n} phrases, but {left} lines were left out and are not blocked. A phrase needs 2 to 120 characters, and the list holds 50 phrases at most. Shorten or remove them and save again.",
   'blocked.failed': "Could not read the list.",
   'remind.kept': "Repeats past 7 days: Jarvis keeps it going as a notification until you remove it here.",
   'remind.remove': "Remove",
