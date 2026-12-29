@@ -17,13 +17,15 @@ const from = path.resolve(process.argv[2] || '');
 const to = path.resolve(__dirname, '../src/cockpit');
 if (!fs.existsSync(path.join(from, 'src/app.ts'))) { console.error('usage: node tools/import-cockpit.js <the cockpit\'s folder>'); process.exit(2); }
 
-const SHELL = ['live', 'readings', 'winread', 'winhelp', 'winpc', 'backdrop', 'shape', 'pc', 'programs', 'walk', 'others', 'landed'];
+const SHELL = ['live', 'readings', 'winread', 'winhelp', 'winpc', 'backdrop', 'shape', 'pc', 'programs', 'walk', 'others', 'landed', 'cosmic'];
 const LEFT_OUT = /^sound\/lab\.ts$/;
 
 /** Changes that need more than a new name: file -> [text, replacement]. Each must be found exactly once. */
 const PATCHES = {
   'src/prefs.ts': [["export const holoCentre = () => settingsStore.get(Keys.centre, 'holo') !== 'eye';", 'export const holoCentre = () => true;'], ["'contrast', 'holo', 'era']", "'contrast', 'era']"]],
   'src/engine/motion.ts': [["'../../../assets/cues.json'", "'../../public/cues.json'"]],
+  // COSMIC's list of custom shortcuts shows this text beside each key the cockpit adds (electron/services/cockpit-ui.js).
+  'electron/cosmic.ts': [['description: Some("ITACHI: ${what}")', 'description: Some("Cockpit: ${what}")']],
 };
 /** The drawing of the eye becomes a plain ring; nothing asks for it while the orb stands in the middle. */
 function plainEye(text) {
@@ -57,7 +59,11 @@ const html = rename('index.html', fs.readFileSync(path.join(from, 'index.html'),
 if (html.split('<!--csp-->').length !== 2) throw new Error('index.html: no place for the content policy');
 out.set('page/index.html', html.replace('<!--csp-->', `<meta http-equiv="Content-Security-Policy" content="${CSP}" />`));
 out.set('page/public/cues.json', fs.readFileSync(path.join(from, '../assets/cues.json')));
-for (const n of SHELL) out.set(`shell/${n}.ts`, rename(n, fs.readFileSync(path.join(from, 'electron', `${n}.ts`), 'utf8').replace(/\r\n/g, '\n')));
+for (const n of SHELL) {
+  let s = fs.readFileSync(path.join(from, 'electron', `${n}.ts`), 'utf8').replace(/\r\n/g, '\n');
+  for (const [a, b] of PATCHES[`electron/${n}.ts`] || []) { if (s.split(a).length !== 2) throw new Error(`${n}.ts: not found once: ${a}`); s = s.replace(a, () => b); }
+  out.set(`shell/${n}.ts`, rename(n, s));
+}
 
 const left = [...out].filter(([f, s]) => typeof s === 'string' && !f.endsWith('.txt') && /itachi|sharingan|শারিঙ্গান/i.test(s)).map(([f]) => f);
 if (left.length) { console.error('a name is left in:', left.join(', ')); process.exit(1); }
