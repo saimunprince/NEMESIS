@@ -65,15 +65,15 @@ test('never throws on odd input', () => {
 // ── SEC-15, the log side (29 Dec 2026): a PIN or one-time code that is named in a line ──────────
 test('a named PIN, passcode or one-time code is removed from a log line, the words around it stay', () => {
   const cases = [
-    ['[FaceLock] verify failed pin=482913 purpose=unlock', '482913', '[FaceLock] verify failed pin=<pin> purpose=unlock'],
+    ['[FaceLock] verify failed pin=482913 purpose=unlock', '482913', '[FaceLock] verify failed pin=<redacted> purpose=unlock'],
     ['[IPC] identity:pin-set failed: {"pin":"482913","ticket":"x"}', '482913', null],
-    ['[Voice] heard: my PIN is 4821', '4821', '[Voice] heard: my PIN is <pin>'],
-    ['[Browser] otp 55 12 00 typed into the page', '55 12 00', '[Browser] otp <pin> typed into the page'],
-    ['passcode: 9911', '9911', 'passcode: <pin>'],
-    ['Verification code: 889900.', '889900', 'Verification code: <pin>.'],
-    ['one-time password 73 91 04', '73 91 04', 'one-time password <pin>'],
-    ['security code 123', '123', 'security code <pin>'],
-    ['otp_code=551200&next=/home', '551200', 'otp_code=<pin>&next=/home'],
+    ['[Voice] heard: my PIN is 4821', '4821', '[Voice] heard: my PIN is <redacted>'],
+    ['[Browser] otp 55 12 00 typed into the page', '55 12 00', '[Browser] otp <redacted> typed into the page'],
+    ['passcode: 9911', '9911', 'passcode: <redacted>'],
+    ['Verification code: 889900.', '889900', 'Verification code: <redacted>.'],
+    ['one-time password 73 91 04', '73 91 04', 'one-time password <redacted>'],
+    ['security code 123', '123', 'security code <redacted>'],
+    ['otp_code=551200&next=/home', '551200', 'otp_code=<redacted>&next=/home'],
   ];
   for (const [line, secret, want] of cases) {
     const out = redact(line);
@@ -98,7 +98,7 @@ test('the security log and Problems use the same rule (one file: mask-rules.json
     log.record('risky_action', { what: 'browser_fill', note: 'typed otp 482913 into the bank page', pin: 'PIN: 7391' });
     const text = fs.readFileSync(path.join(dir, 'security.log'), 'utf8');
     assert.equal(/482913|7391/.test(text), false);
-    assert.match(text, /typed otp <pin> into the bank page/);
+    assert.match(text, /typed otp <redacted> into the bank page/);
     const { createProblems } = require('../../electron/services/problems');
     const p = createProblems({ dir, now: () => Date.UTC(2026, 11, 29, 9) });
     p.record({ kind: 'error', source: 'main', title: 'Unlock failed for pin=482913', detail: 'args: {"pin":"482913"}' });

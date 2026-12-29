@@ -181,8 +181,8 @@ test('HS-01: a PIN the user typed is masked in the ask and the details, in the l
   p.record({ kind: 'unmet', source: 'conversation', title: "Jarvis could not do it: I can't store that", detail: 'Reply: I cannot keep your PIN 918273 here.', ask: 'My bank PIN is 918273, please remember it.' });
   const [e] = p.items();
   assert.doesNotMatch(JSON.stringify(e), /918273/);
-  // The mark is the log rule's (<pin>, mask-rules.json, since 29 Dec) or the memory rule's ([redacted otp]): whichever saw it first.
-  assert.match(e.asks[0], /\[redacted [a-z_]+\]|<pin>/);
+  // The mark is the log rule's (<redacted>, mask-rules.json, since 29 Dec) or the memory rule's ([redacted otp]): whichever saw it first.
+  assert.match(e.asks[0], /\[redacted [a-z_]+\]|<redacted>/);
   assert.match(e.asks[0], /^My bank PIN is /, 'the rest of the line stays readable');
   assert.doesNotMatch(p.report(), /918273/);
   // Ordinary numbers are not secrets: ports and times stay.

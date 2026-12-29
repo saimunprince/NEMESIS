@@ -42,10 +42,10 @@ describe('shared masking (electron/services/mask-rules.json)', () => {
 
 describe('a named PIN or one-time code (SEC-15, the same rule file as main)', () => {
   it('is hidden in the Console and Status > Logs, and ordinary numbers stay', () => {
-    expect(mask('[FaceLock] pin=482913 wrong')).toBe('[FaceLock] pin=<pin> wrong');
-    expect(mask('my PIN is 4821')).toBe('my PIN is <pin>');
-    expect(mask('otp 55 12 00 typed')).toBe('otp <pin> typed');
-    expect(maskStrict('Verification code: 889900')).toBe('Verification code: <pin>');
+    expect(mask('[FaceLock] pin=482913 wrong')).toBe('[FaceLock] pin=<redacted> wrong');
+    expect(mask('my PIN is 4821')).toBe('my PIN is <redacted>');
+    expect(mask('otp 55 12 00 typed')).toBe('otp <redacted> typed');
+    expect(maskStrict('Verification code: 889900')).toBe('Verification code: <redacted>');
     for (const line of ['pinLength: 6', 'GPIO pin 13 high', 'port 47931', 'status code 404', 'pinned 2024 items']) expect(mask(line)).toBe(line);
   });
 });
