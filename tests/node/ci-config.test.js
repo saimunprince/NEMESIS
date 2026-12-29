@@ -365,10 +365,13 @@ function writeAsar(file, paths) {
   fs.writeFileSync(file, Buffer.concat([head, json, Buffer.alloc(padded - json.length)]));
 }
 
-function fakeBuild(dir, { asar = [], extra = [] } = {}) {
+// What the cockpit needs in app.asar (tools/check-package.js requiredMissing).
+const COCKPIT_FILES = ['electron/cockpit-preload.js', 'dist/cockpit/page/index.html', ...require('../../tools/check-package.js').cockpitShellNames().map((n) => `dist/cockpit/shell/${n}.cjs`)];
+
+function fakeBuild(dir, { asar = [], extra = [], cockpit = COCKPIT_FILES } = {}) {
   const res = path.join(dir, 'resources');
   fs.mkdirSync(res, { recursive: true });
-  writeAsar(path.join(res, 'app.asar'), ['package.json', 'electron/main.js', 'dist/next/index.html', 'node_modules/ws/package.json', ...asar]);
+  writeAsar(path.join(res, 'app.asar'), ['package.json', 'electron/main.js', 'dist/next/index.html', 'node_modules/ws/package.json', ...cockpit, ...asar]);
   for (const f of ['jarvis-voice/requirements.txt', 'jarvis-computer/requirements.txt', 'voice-runtime/venv/Lib/site-packages/numpy/__init__.py', ...extra]) {
     fs.mkdirSync(path.dirname(path.join(res, f)), { recursive: true });
     fs.writeFileSync(path.join(res, f), '');
@@ -402,6 +405,73 @@ test('check-package: a clean build passes; dev dependencies, dev files and dev t
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
+});
+
+test('check-package: a package without the cockpit page, its PC side or its preload fails', () => {
+  const { check, cockpitShellNames, requiredMissing } = require('../../tools/check-package.js');
+  // The names come from the cockpit's own build config; the ones cockpit-ui.js loads are among them.
+  const names = cockpitShellNames();
+  for (const n of ['live', 'readings', 'winhelp', 'backdrop', 'shape', 'pc']) assert.ok(names.includes(n), `${n} is a cockpit shell entry`);
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-pkgcheck-cockpit-'));
+  try {
+    const none = path.join(tmp, 'none');
+    fakeBuild(none, { cockpit: [] });
+    const p = check(none, pkg).problems.join('\n');
+    for (const want of ['dist/cockpit/page/index.html is missing', 'electron/cockpit-preload.js is missing', 'dist/cockpit/shell/pc.cjs is missing']) assert.ok(p.includes(want), `${want} not reported:\n${p}`);
+    const part = path.join(tmp, 'part');
+    fakeBuild(part, { cockpit: COCKPIT_FILES.filter((f) => f !== 'dist/cockpit/shell/live.cjs') });
+    assert.deepStrictEqual(check(part, pkg).problems, ['app.asar: dist/cockpit/shell/live.cjs is missing (the cockpit PC side; pnpm ui:build ends with cockpit:build)']);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+  assert.ok(requiredMissing(COCKPIT_FILES).some((x) => x.includes('dist/next/index.html')), 'the interface page is required too');
+  // The packaging config still takes both folders whole (dist/cockpit is under dist/, the preload under electron/).
+  const files = yaml.load(read('electron-builder.yml')).files;
+  for (const f of ['electron/**', 'dist/**']) assert.ok(files.includes(f), `electron-builder.yml files: ${f}`);
+  for (const f of files.filter((x) => x.startsWith('!'))) assert.doesNotMatch(f, /cockpit/, 'no files rule leaves the cockpit out');
+});
+
+test('the cockpit is built, type-checked and tested in CI; the installer is built on Windows and checked', () => {
+  assert.match(pkg.scripts['ui:build'], /pnpm run cockpit:build$/, 'ui:build ends with the cockpit build');
+  assert.ok(fs.readdirSync(path.join(ROOT, 'tests', 'node')).some((n) => /^cockpit-.*\.test\.js$/.test(n)), 'cockpit tests are in the Node test folder CI runs');
+  for (const job of ['node', 'arch']) {
+    const all = steps(job).map(runOf).join('\n');
+    assert.match(all, /pnpm run cockpit:check/, `${job}: cockpit typecheck`);
+    assert.match(all, /pnpm ui:build/, `${job}: cockpit build (in ui:build)`);
+    assert.match(all, /node --test "tests\/node\/\*\.test\.js"/, `${job}: cockpit tests (in the Node tests)`);
+  }
+  assert.match(yaml.load(read('.github/workflows/macos.yml')).jobs.macos.steps.map(runOf).join('\n'), /pnpm run cockpit:check/);
+  const inst = ci.jobs.installer;
+  assert.strictEqual(String(inst['runs-on']), 'windows-latest');
+  const all = steps('installer').map(runOf).join('\n');
+  assert.match(all, /pnpm install --frozen-lockfile(?! --ignore-scripts)/);
+  assert.match(all, /setup-runtimes\.js/);
+  assert.match(all, /pnpm dist --publish never/, 'the installer is built and never published');
+  assert.match(all, /check-package\.js release\/win-unpacked/);
+  // Unsigned and secret-free: no step of the job reads a secret, and the installer itself is not uploaded.
+  assert.doesNotMatch(JSON.stringify(inst), /secrets\./, 'the installer job uses no secret');
+  const up = steps('installer').filter((s) => /upload-artifact/.test(String(s.uses)));
+  assert.strictEqual(up.length, 1);
+  assert.doesNotMatch(String(up[0].with.path), /\.exe|\*/, 'only the summary file is uploaded');
+});
+
+test('CI workflows: every action is pinned to a commit SHA, work branches are triggered, the audit and the scans block', () => {
+  for (const file of ['.github/workflows/ci.yml', '.github/workflows/macos.yml']) {
+    const uses = read(file).split(/\r?\n/).filter((l) => /^\s*(- )?uses:/.test(l));
+    assert.ok(uses.length > 0, file);
+    for (const l of uses) assert.match(l, /uses: [\w.-]+\/[\w.-]+@[0-9a-f]{40} # v\d+\.\d+\.\d+$/, `${file}: ${l.trim()}`);
+  }
+  const on = ci.on ?? ci[true];
+  assert.ok('pull_request' in on && 'workflow_dispatch' in on);
+  for (const b of ['main', 'cockpit-link', 'production-readiness-*']) assert.ok(on.push.branches.includes(b), b);
+  for (const [name, job] of Object.entries(ci.jobs)) {
+    assert.notStrictEqual(job['continue-on-error'], true, name);
+    for (const s of job.steps) assert.notStrictEqual(s['continue-on-error'], true, `${name}: ${s.name || s.uses} must block`);
+    for (const n of [].concat(job.needs || [])) assert.ok(ci.jobs[n], `${name} needs ${n}`);
+  }
+  assert.ok(steps('node').some((s) => runOf(s).includes('node tools/audit-shipped.js --level high')), 'dependency audit');
+  assert.ok(steps('secrets').some((s) => /^gitleaks\/gitleaks-action@/.test(String(s.uses))), 'secret scan');
+  assert.deepStrictEqual(ci.permissions, { contents: 'read' });
 });
 
 test('check-package: build and test tools that come in through other packages are flagged at any depth', () => {
