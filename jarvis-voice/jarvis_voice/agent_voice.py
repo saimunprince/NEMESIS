@@ -15,7 +15,7 @@ import time
 
 from loguru import logger
 
-from jarvis_voice import brain_ladder, honesty, verify_done
+from jarvis_voice import brain_ladder, honesty, pin_mask, verify_done
 from jarvis_voice.agent_labels import _ERROR_HINTS, run_kind
 from jarvis_voice.agent_words import _clip
 
@@ -179,6 +179,7 @@ class VoiceMixin:
         # Kept for later checks: how much was said, the recent tail, and when.
         self._spoken_tail = (self._spoken_tail + text)[-_TAIL_CHARS:]
         self._turn_spoken += len(text)
+        pin_mask.reply_said(self._spoken_tail[-self._turn_spoken:])  # SEC-15: is a PIN answer expected next?
         self._last_said = time.monotonic()
         if self._lean_track:
             self._lean_reply.append(text)

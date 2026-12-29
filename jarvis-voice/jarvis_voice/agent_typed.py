@@ -22,7 +22,12 @@ class TypedMemoryMixin:
         claims = getattr(self, "_claims", None)
         if self._config.lean is None or not getattr(claims, "asked_to_remember", False):
             return fact
-        return lean.fact_with_their_words(fact, self._turn_line) or fact
+        return lean.fact_with_their_words(fact, self._line_to_keep()) or fact
+
+    def _line_to_keep(self) -> str:
+        """Their line as it may be stored: a PIN or one-time code given in answer is masked (pin_mask.py)."""
+        kept = getattr(self, "_kept_line", None)
+        return kept if isinstance(kept, str) else self._turn_line
 
     def _memory_changed(self, text: Any) -> None:
         """Lean: a save / delete went through — their next line tells the brain (lean.memory_news_note)."""
@@ -147,7 +152,7 @@ class TypedMemoryMixin:
             return False  # People: memory is closed for this person, so the engine saves nothing for them
         if not self._typed_on() or not (getattr(self, "_lean_claimed", False) or self._typed.claimed or self._claims.holding):
             return False
-        fact = lean.fact_from_line(self._turn_line)
+        fact = lean.fact_from_line(self._line_to_keep())
         if not fact:
             return False
         try:
