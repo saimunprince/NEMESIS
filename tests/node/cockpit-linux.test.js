@@ -42,9 +42,10 @@ function rig({ platform = X11, ozone = '', env = {}, two = false, chosen = false
   const other = { id: 2, bounds: { x: -1280, y: 0, width: 1280, height: 720 }, workArea: { x: -1280, y: 0, width: 1280, height: 720 } };
   const screen = Object.assign(new EventEmitter(), { getAllDisplays: () => (two ? [display, other] : [display]), getPrimaryDisplay: () => display, getDisplayMatching: () => display, getCursorScreenPoint: () => state.mouse, getDisplayNearestPoint: (p) => (two && p.x < 0 ? other : display) });
   const ui = createCockpitUi({
-    userDataDir: dir, root, log: quiet, platform, env, mayShow: () => true, showMain: () => { seen.main += 1; }, awayMain: () => { seen.away += 1; },
+    userDataDir: dir, root, log: quiet, platform, env, argv: ['jarvis', ...(ozone ? [`--ozone-platform=${ozone}`] : [])], mayShow: () => true, showMain: () => { seen.main += 1; }, awayMain: () => { seen.away += 1; },
     electron: {
-      app: { commandLine: { getSwitchValue: (n) => (n === 'ozone-platform' ? ozone : '') } }, BrowserWindow: Win, screen, shell: { openExternal() {} }, systemPreferences: {},
+      // As Electron 45 answers on Wayland: 'wayland', also when nobody gave the switch.
+      app: { commandLine: { getSwitchValue: (n) => (n === 'ozone-platform' ? ozone || (platform.sessionType === 'wayland' ? 'wayland' : '') : '') } }, BrowserWindow: Win, screen, shell: { openExternal() {} }, systemPreferences: {},
       desktopCapturer: { getSources: async () => { seen.looked += 1; return sources; } },
       globalShortcut: { isRegistered: () => false, register: (k, f) => { seen.keys.set(k, f); return true; }, unregister: (k) => seen.keys.delete(k) },
     },

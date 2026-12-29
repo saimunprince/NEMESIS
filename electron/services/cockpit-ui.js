@@ -18,7 +18,7 @@
 const fs = require('fs');
 const path = require('path');
 const { current } = require('../platform');
-const { cockpitWindowing, isXWindow, FILE_NAME } = require('../platform/cockpit-window');
+const { cockpitWindowing, isXWindow, switchGiven, FILE_NAME } = require('../platform/cockpit-window');
 const { appWebPreferences } = require('./app-window-prefs');
 const { createApprovalGesture } = require('./approval-gesture');
 
@@ -48,10 +48,11 @@ const isRect = (r) => Array.isArray(r) && r.length === 4 && r.every((v) => Numbe
  *   userDataDir, electron ({ BrowserWindow, globalShortcut, screen, shell, desktopCapturer, systemPreferences }), link (cockpit-link),
  *   mayShow() (not locked, signed in), showMain(), awayMain(), log; root, load, platform, env, now for tests
  */
-function createCockpitUi({ userDataDir, electron, link, mayShow = () => false, pages = null, showMain = () => {}, awayMain = () => {}, syntheticAge = () => null, refused = () => null, record = () => {}, folder = () => '', log = console, root = ROOT, load = (n) => require(path.join(root, 'shell', `${n}.cjs`)), platform = current(), env = process.env, now = () => Date.now() }) {
+function createCockpitUi({ userDataDir, electron, link, mayShow = () => false, pages = null, showMain = () => {}, awayMain = () => {}, syntheticAge = () => null, refused = () => null, record = () => {}, folder = () => '', log = console, root = ROOT, load = (n) => require(path.join(root, 'shell', `${n}.cjs`)), platform = current(), env = process.env, argv = process.argv, now = () => Date.now() }) {
   const file = path.join(userDataDir, FILE_NAME);
   /** What this session can give the window (platform/cockpit-window.js): not every one can. */
-  const caps = cockpitWindowing({ desc: platform, env, ozone: (() => { try { return String(electron.app?.commandLine?.getSwitchValue?.('ozone-platform') || ''); } catch { return ''; } })() });
+  // Read from the command line itself: Electron's own commandLine says 'wayland' on Wayland also when nobody asked for it.
+  const caps = cockpitWindowing({ desc: platform, env, ozone: switchGiven(argv, 'ozone-platform') || '' });
   let on = false; let win = null; let timer = null; let displayId = 0; let failures = []; let lastError = ''; let seeing = false; let seenAt = 0; let reader = null; let typeKey = ''; let taken = [];
   let following = true; let busy = false; let moving = null; let awaySince = 0; let watcher = null;
   /** The live lists (cockpit:live) ask the same reader helper as the readings do (shell/winread): it is stopped with them. */
