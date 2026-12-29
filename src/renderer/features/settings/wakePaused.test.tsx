@@ -26,7 +26,7 @@ describe('wake word switch: saved is not the same as listening', () => {
     });
     const ipc = { available: true, invoke, on: () => () => {} } as unknown as IpcClient;
     const voice = { state: { kind: 'loading' }, save: vi.fn(), reload: vi.fn() } as unknown as VoiceConfigApi;
-    render(<VoiceSection ipc={ipc} voice={voice} conversationLive={false} />);
+    render(<VoiceSection ipc={ipc} voice={voice} conversationLive={false} speakReplies onSpeakReplies={() => {}} />);
     await userEvent.click(await screen.findByRole('checkbox', { name: /^Wake word/ }));
     expect(await screen.findByText(/not listening yet: the offline speech pack is not installed/)).toBeTruthy();
     expect(screen.queryByText('Saved.')).toBeNull();
