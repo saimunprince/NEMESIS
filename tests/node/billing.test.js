@@ -229,3 +229,29 @@ test('claimStatus: maps the latest claim row', async (t) => {
   assert.deepEqual(result.claim.order, { kind: 'plan' });
   assert.equal(result.claim.methodLabel, 'Nagad');
 });
+
+test('submitClaim replace: the earlier pending claim is removed only after the new one is stored', async (t) => {
+  const pending = [{ ref: 'OLD', status: 'pending', order_kind: 'lifetime', method: 'bkash', submitted_at: 'x' }];
+  // The upload fails: the old claim must still be there.
+  const failed = fakeFetch(t, (call) => {
+    if (call.url.includes('/rest/v1/payment_claims') && call.method === 'GET') return { data: pending };
+    if (call.url.includes('/storage/v1/object/payment-proofs/')) return { status: 500, data: { message: 'down' } };
+    return { data: null };
+  });
+  const res = await billing().submitClaim({ image: { data: 'aGk=', mediaType: 'image/png' }, method: 'bkash', replace: true });
+  assert.equal(res.success, false);
+  assert.equal(res.code, 'upload_failed');
+  assert.equal(failed.filter((c) => c.method === 'DELETE').length, 0, 'nothing was taken away');
+
+  // The upload and the new row succeed: then the old one goes, after the insert.
+  const ok = fakeFetch(t, (call) => {
+    if (call.url.includes('/rest/v1/payment_claims') && call.method === 'GET') return { data: pending };
+    if (call.url.includes('/rest/v1/payment_claims') && call.method === 'POST') return { status: 201, data: [{ ref: 'NEW', status: 'pending', order_kind: 'lifetime', method: 'bkash', submitted_at: 'y' }] };
+    return { data: null };
+  });
+  const done = await billing().submitClaim({ image: { data: 'aGk=', mediaType: 'image/png' }, method: 'bkash', replace: true });
+  assert.equal(done.success, true);
+  const order = ok.filter((c) => c.url.includes('/rest/v1/payment_claims') && c.method !== 'GET').map((c) => c.method);
+  assert.deepEqual(order, ['POST', 'DELETE']);
+  assert.ok(ok.find((c) => c.method === 'DELETE').url.includes('ref=eq.OLD'));
+});
