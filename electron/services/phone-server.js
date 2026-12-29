@@ -13,6 +13,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { writeAtomic } = require('./atomic-write');
 const https = require('https');
 
 // The first free one is used; phones open whatever address the QR code shows.
@@ -82,7 +83,7 @@ function createPhoneServer({ phoneDir, certFile, getConfig, log = console, getIn
       extensions: [{ name: 'subjectAltName', altNames: [{ type: 2, value: 'localhost' }, ...addresses.map((ip) => ({ type: 7, ip }))] }],
     });
     const fresh = { cert: made.cert, key: made.private, addresses };
-    try { fs.mkdirSync(path.dirname(certFile), { recursive: true }); fs.writeFileSync(certFile, JSON.stringify(fresh), { mode: 0o600 }); } catch (err) { log.warn('[Phone] could not keep the certificate:', err?.message || err); }
+    try { fs.mkdirSync(path.dirname(certFile), { recursive: true }); writeAtomic(certFile, JSON.stringify(fresh), { mode: 0o600 }); } catch (err) { log.warn('[Phone] could not keep the certificate:', err?.message || err); }
     return fresh;
   }
 

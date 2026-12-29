@@ -7,10 +7,10 @@
 // writes are whole-or-nothing and run in one queue, and a note over the size limit is refused.
 
 const official = require('./official');
+const { writeAtomic, TEMP_TAG } = require('../atomic-write');
 const platformPaths = require('../../platform/paths');
 const nodePath = require('path');
 const fs = require('fs');
-const { randomInt } = require('crypto');
 const { EventEmitter } = require('events');
 
 const { VIRTUAL_ROOT, INDEX_FILE, memoryTool: says } = official;
@@ -27,7 +27,6 @@ const LIMITS = Object.freeze({
 const IMAGE_FILE = /\.(?:heic|gif|bmp|png|webp|jpe?g)$/i;
 const PICTURE_NAME = /^[0-9A-Za-z][\w.-]{0,150}\.(?:png|webp|jpe?g)$/i;
 const RESERVED_DEVICE = /^(?:con|prn|aux|nul|com\d|lpt\d)(?:\..*)?$/i;
-const TEMP_TAG = '.tmp-';
 const STALE_TEMP_MS = 60000;
 const TYPE_CHARS = 40;
 const INDEX_LOWER = INDEX_FILE.toLowerCase();
@@ -76,33 +75,6 @@ function inside(child, parent) {
   if (child === parent) return true;
   const withSep = parent.endsWith(nodePath.sep) ? parent : parent + nodePath.sep;
   return child.startsWith(withSep);
-}
-
-function pause(ms) {
-  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
-}
-
-const RETRYABLE = new Set(['EPERM', 'EBUSY', 'EACCES']);
-
-function writeAtomic(file, data) {
-  const suffix = Date.now().toString(36) + randomInt(36 ** 4).toString(36).padStart(4, '0');
-  const scratch = nodePath.join(nodePath.dirname(file), `.${nodePath.basename(file)}${TEMP_TAG}${process.pid}-${suffix}`);
-  fs.writeFileSync(scratch, data);
-  let tries = 0;
-  for (;;) {
-    try {
-      fs.renameSync(scratch, file);
-      return;
-    } catch (fault) {
-      tries += 1;
-      if (fault && RETRYABLE.has(fault.code) && tries <= 4) {
-        pause(30 * tries); // an indexer or virus scanner may hold the file for a moment
-        continue;
-      }
-      try { fs.unlinkSync(scratch); } catch { /* nothing to remove */ }
-      throw fault;
-    }
-  }
 }
 
 // --- reading a note --------------------------------------------------------------------------

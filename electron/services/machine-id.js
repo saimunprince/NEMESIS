@@ -12,6 +12,7 @@ const crypto = require('crypto');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { writeAtomic } = require('./atomic-write');
 
 const FILE = 'machine-id.json';
 const ID_SHAPE = /^[0-9a-f]{32}$/;
@@ -76,7 +77,7 @@ function readSaved(userDataDir) {
 function save(userDataDir, id) {
   try {
     fs.mkdirSync(userDataDir, { recursive: true });
-    fs.writeFileSync(path.join(userDataDir, FILE), JSON.stringify({ id, createdAt: new Date().toISOString() }));
+    writeAtomic(path.join(userDataDir, FILE), JSON.stringify({ id, createdAt: new Date().toISOString() }));
   } catch {
     /* a read-only profile just means we compute it again next time */
   }

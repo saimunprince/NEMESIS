@@ -17,6 +17,7 @@
  */
 const fs = require('fs');
 const path = require('path');
+const { writeAtomic } = require('../atomic-write');
 
 const SETTINGS_FILE = 'browser_settings.json';
 const SEARCH_ENGINES = Object.freeze({
@@ -72,7 +73,7 @@ function createBrowserSettings({ userDataDir, fsImpl = fs } = {}) {
     if (file) {
       try {
         fsImpl.mkdirSync(path.dirname(file), { recursive: true });
-        fsImpl.writeFileSync(file, JSON.stringify(next));
+        writeAtomic(file, JSON.stringify(next), { fs: fsImpl });
       } catch (err) {
         return { ok: false, code: 'not_saved', message: String(err?.message || 'not saved').slice(0, 200) };
       }

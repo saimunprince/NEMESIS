@@ -337,9 +337,7 @@ function readJson(file, fallback) {
 }
 function writeJson(file, data) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  const tmp = `${file}.tmp-${process.pid}`;
-  fs.writeFileSync(tmp, JSON.stringify(data, null, 2), 'utf8');
-  fs.renameSync(tmp, file);
+  require('./services/atomic-write').writeAtomic(file, JSON.stringify(data, null, 2));
   return true;
 }
 const OK = { success: true };
@@ -1491,7 +1489,7 @@ function registerMainHandlers() {
     const mode = typeof arg === 'object' ? arg?.mode : arg;
     if (!LANGUAGES.includes(mode)) return { success: false, error: 'unknown language' };
     if (mode === readLanguage()) return { success: true, mode, changed: false };
-    try { fs.writeFileSync(languageFile(), JSON.stringify({ mode })); } catch (err) { return { success: false, error: err?.message || 'not saved' }; }
+    try { writeJson(languageFile(), { mode }); } catch (err) { return { success: false, error: err?.message || 'not saved' }; }
     try { services.voiceBeta?.hangup?.(); } catch { /* no session */ }
     setTimeout(() => { try { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.reload(); } catch { /* gone */ } }, 500);
     return { success: true, mode, changed: true };

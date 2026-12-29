@@ -10,6 +10,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const { writeAtomic } = require('./atomic-write');
 
 const FILE_NAME = 'assistant-name.json';
 const DEFAULT_NAME = 'Jarvis';
@@ -54,7 +55,7 @@ function createAssistantName({ userDataDir }) {
       if (wanted === this.get()) return { ok: true, name: wanted, changed: false };
       try {
         if (wanted === DEFAULT_NAME) fs.rmSync(file, { force: true });
-        else fs.writeFileSync(file, JSON.stringify({ name: wanted }));
+        else writeAtomic(file, JSON.stringify({ name: wanted }));
       } catch {
         return { ok: false, code: 'not_saved' };
       }

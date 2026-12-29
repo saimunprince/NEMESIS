@@ -9,6 +9,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const { writeAtomic } = require('./atomic-write');
 const { app, BrowserWindow, ipcMain, powerMonitor, screen } = require('electron');
 const { PresenceNative } = require('./desktop-presence-native');
 const placement = require('./presence-placement');
@@ -290,7 +291,7 @@ class DesktopPresence {
   _savePrefs() {
     try {
       fs.mkdirSync(this.userDataDir, { recursive: true });
-      fs.writeFileSync(path.join(this.userDataDir, PREFS_FILE), JSON.stringify(this.prefs, null, 2));
+      writeAtomic(path.join(this.userDataDir, PREFS_FILE), JSON.stringify(this.prefs, null, 2));
     } catch (err) {
       console.warn('[Presence] prefs were not saved:', err && err.message);
     }

@@ -42,6 +42,7 @@ const http = require('http');
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
+const { writeAtomic } = require('./atomic-write');
 const webSafety = require('./web-safety');
 const { classifyField } = require('./browser/guards');
 const { recordRisk: defaultRecordRisk } = require('./security-log');
@@ -189,7 +190,7 @@ function createSettings({ userDataDir, keyStore, fsImpl = fs }) {
   const write = (next) => {
     if (file) {
       fsImpl.mkdirSync(path.dirname(file), { recursive: true });
-      fsImpl.writeFileSync(file, JSON.stringify(next));
+      writeAtomic(file, JSON.stringify(next), { fs: fsImpl });
     }
     cache = next;
   };

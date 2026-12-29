@@ -8,6 +8,7 @@
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
+const { writeAtomic } = require('../atomic-write');
 const vb = require('./shared');
 
 // Which notebooks the engine opened for which chat (event `notebook`), so deleting the chat can
@@ -90,7 +91,7 @@ class FilesPart {
   _writeNotebookIndex(index) {
     try {
       fs.mkdirSync(path.dirname(this._notebookIndexPath()), { recursive: true });
-      fs.writeFileSync(this._notebookIndexPath(), JSON.stringify(index), 'utf8');
+      writeAtomic(this._notebookIndexPath(), JSON.stringify(index));
       return true;
     } catch (err) {
       console.warn('[VoiceBeta] the chat notebook list was not saved:', err?.code || 'error');
