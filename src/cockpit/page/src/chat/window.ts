@@ -51,6 +51,8 @@ export class ChatWindow {
   }
   get Open() { return !!this.root; }
   /** The window's place in CSS pixels, or null while it is closed. */
+  /** Asked every frame: no measuring of the page for it. */
+  get Shown() { return this.root != null; }
   get Rect() { return this.root?.getBoundingClientRect() ?? null; }
   private blank(): Chat { return { id: id(), title: '', used: Date.now(), messages: [] }; }
 

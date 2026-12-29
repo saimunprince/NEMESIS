@@ -56,6 +56,12 @@ export interface CockpitBridge {
   onTold?(fn: (n: { id: string; app: string; title: string; text: string; file?: string; size?: number }) => void): void;
   /** Moves the overlay to the next screen and remembers it. Answers how many screens there are. */
   nextScreen?(): Promise<number>;
+  /** Whether it goes along to the screen the owner is using; with an argument, sets that. */
+  followScreen?(on?: boolean): Promise<Screens>;
+  /** It is about to change screens, or has. */
+  onScreen?(fn: (s: Screens) => void): void;
+  /** Something of it is open, so it stays where it is. */
+  busy?(on: boolean): void;
   /** Hides the overlay; the tray icon brings it back. */
   hide?(): void;
   /** Brings a hidden overlay back (the timer ran out). */
@@ -65,3 +71,4 @@ export interface CockpitBridge {
 }
 
 declare global { interface Window { cockpit?: CockpitBridge } }
+export interface Screens { what: 'leave' | 'arrive' | 'now'; screens: number; follow: boolean }

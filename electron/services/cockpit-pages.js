@@ -24,8 +24,8 @@ const LEAST = 0.6;
 const { current } = require('../platform');
 const { showWindowButtons } = require('../platform/window-chrome');
 
-/** @param {object} o  main() → the main window or null; origin() → where the cockpit's window stands on the screen */
-function createCockpitPages({ main, origin = () => ({ x: 0, y: 0 }), buttons = showWindowButtons, later = setTimeout, os = current().os, log = console }) {
+/** @param {object} o  main() → the main window or null; origin() → where the cockpit's window stands on the screen; area() → the free part of that monitor */
+function createCockpitPages({ main, origin = () => ({ x: 0, y: 0 }), area = () => null, buttons = showWindowButtons, later = setTimeout, os = current().os, log = console }) {
   let kept = null;      // the main window's own place while it is lent
   let shown = '';
   let going = null;     // one page is often closed for the next: the window waits a moment before it goes back
@@ -80,12 +80,23 @@ function createCockpitPages({ main, origin = () => ({ x: 0, y: 0 }), buttons = s
       if (away) w.minimize();
     } catch (err) { log.warn('[Cockpit] the window could not go back:', err?.message || err); }
   }
+  /** The question is asked on the monitor the owner is looking at, not on another one. */
+  function beside(w) {
+    const a = area(); if (!a) return;
+    const b = w.getBounds(); const x = b.x + b.width / 2; const y = b.y + b.height / 2;
+    if (x >= a.x && x < a.x + a.width && y >= a.y && y < a.y + a.height) return;
+    const big = w.isMaximized(); if (big) w.unmaximize();
+    const width = Math.min(b.width, a.width); const height = Math.min(b.height, a.height);
+    w.setBounds({ x: Math.round(a.x + (a.width - width) / 2), y: Math.round(a.y + (a.height - height) / 2), width, height });
+    if (big) w.maximize();
+  }
   /** For a question only this window may answer: over the cockpit, until the owner turns to something else. */
   function front() {
     release(false);
     const w = win();
     if (!w) return;
     if (w.isMinimized()) w.restore();
+    beside(w);
     w.setAlwaysOnTop(true, 'screen-saver', 1); w.show(); w.focus();
     w.once('blur', () => { if (!w.isDestroyed() && !kept) w.setAlwaysOnTop(false); });
   }

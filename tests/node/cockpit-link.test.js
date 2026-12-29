@@ -329,3 +329,21 @@ test('every event the cockpit sends to the main window is let through by its pre
   const sent = ['electron/services/cockpit-link/index.js', 'electron/services/cockpit-pages.js'].flatMap((f) => [...read(f).matchAll(/(?:toPage|\.send)\('(cockpit:[a-z]+)'/g)].map((m) => m[1]));
   assert.ok(sent.length >= 5); for (const ch of new Set(sent)) assert.ok(pre.includes(`"${ch}"`), ch);
 });
+
+test('the way it listens, hold to talk and a pressed notice: from Jarvis\'s own cockpit, never while locked, but letting go always counts', async () => {
+  const sent = []; const shown = []; const r = await rig({ opts: { presence: () => ({ command: (c) => sent.push(c), linkChanged() {} }), pages: { list: ['todos'], open: (id) => shown.push(id), place() {}, close() {} } } });
+  await r.link.set(true); const at = await r.link.hold(); const own = await r.cockpit(at.token); const other = await r.cockpit(); const last = () => own.of('voice').at(-1);
+  await until(last); assert.deepEqual([last().on, last().hold, last().modes.map((m) => m.id)], ['conversation', false, ['conversation', 'ptt']]);
+  assert.deepEqual((await own.ask('voice.mode', { id: 'ptt' })).result, {}); assert.deepEqual(sent.at(-1), { type: 'listen', mode: 'ptt' }); assert.ok((await own.ask('voice.mode', { id: 'spy' })).error);
+  r.link.tap.snapshot({ voice: 'on', listenMode: 'ptt', core: 'listening' }); await until(() => last().hold); assert.match((await own.ask('voice.mode', { id: 'conversation' })).error, /conversation/);
+  await own.ask('ptt', { down: true }); assert.deepEqual(sent.at(-1), { type: 'ptt', state: 'down' });
+  r.state.may = false; await own.ask('ptt', { down: false }); assert.deepEqual(sent.at(-1), { type: 'ptt', state: 'up' }); assert.ok((await own.ask('ptt', { down: true })).error); r.state.may = true;
+  for (const m of ['voice.mode', 'ptt']) assert.ok((await other.ask(m, { id: 'ptt', down: true })).error, m); assert.equal(other.of('voice').length, 0);
+  await own.ask('notice.act', { id: 'window.jarvis-tasks' }); await until(() => own.of('window.open').some((d) => d.window.id === 'jarvis-tasks')); await own.ask('notice.act', { id: 'todo' }); await until(() => own.of('page.show').some((d) => d.id === 'todos'));
+  assert.deepEqual((await own.ask('notice.act', { id: 'x1' })).result, {}, 'one that only tells something'); r.end();
+});
+
+test('a question that could not be handed over does not block the next one', async () => {
+  let broken = true; const r = await rig({ opts: { relay: () => ({ pending: null, submit() { if (broken) throw new Error('gone'); return 'q'; }, cancel() {} }) } }); await r.link.set(true); const c = await r.cockpit();
+  assert.match((await c.ask('ask', { text: 'one' })).error, /gone/); broken = false; assert.equal((await c.ask('ask', { text: 'two' })).error, undefined); r.end();
+});

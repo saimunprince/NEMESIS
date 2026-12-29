@@ -78,7 +78,7 @@ const EN = {
     approval: { name: 'Approval', head: 'Needs your approval', approve: 'Approve', decline: 'Decline', orSay: 'or say yes or no' },
     review: {
       name: 'Controls', tabs: { windows: 'Windows', look: 'Look', sound: 'Sound', system: 'System' },
-      arrange: 'Arrange', layouts: 'My layouts', side: 'Side by side', reset: 'Reset layout',
+      arrange: 'Arrange', layouts: 'My layouts', side: 'Side by side', reset: 'Reset layout', follow: 'Follow my screen', next: 'Other screen', hold: 'Hold to talk',
       show: 'Show a window', states: 'Preview its states', typography: 'Typography', sounds: 'Sounds', voice: 'Voice and app',
       today: 'Today', knowledge: 'Knowledge', task: 'Task', research: 'Research', system: 'System', closeAll: 'Close all', showAll: 'Show all',
       startup: 'Startup', listening: 'Listening', speaking: 'Speaking', working: 'Working', deepFocus: 'Deep focus', deepLook: 'Deep focus',
@@ -181,7 +181,7 @@ const BN: Strings = {
     approval: { name: 'অনুমোদন', head: 'আপনার অনুমোদন লাগবে', approve: 'অনুমোদন', decline: 'না', orSay: 'অথবা হ্যাঁ বা না বলুন' },
     review: {
       name: 'কন্ট্রোল', tabs: { windows: 'উইন্ডো', look: 'চেহারা', sound: 'শব্দ', system: 'সিস্টেম' },
-      arrange: 'সাজানো', layouts: 'আমার সাজানো', side: 'পাশাপাশি', reset: 'আগের মতো',
+      arrange: 'সাজানো', layouts: 'আমার সাজানো', side: 'পাশাপাশি', reset: 'আগের মতো', follow: 'আমার স্ক্রিনে থাকুক', next: 'অন্য স্ক্রিন', hold: 'চেপে ধরে কথা',
       show: 'একটি উইন্ডো দেখান', states: 'অবস্থাগুলো দেখুন', typography: 'অক্ষরের ধরন', sounds: 'শব্দ', voice: 'ভয়েস ও অ্যাপ',
       today: 'আজ', knowledge: 'জ্ঞান', task: 'কাজ', research: 'গবেষণা', system: 'সিস্টেম', closeAll: 'সব বন্ধ', showAll: 'সব দেখান',
       startup: 'চালু হওয়া', listening: 'শোনা', speaking: 'বলা', working: 'কাজ চলছে', deepFocus: 'গভীর মনোযোগ', deepLook: 'গভীর মনোযোগ',

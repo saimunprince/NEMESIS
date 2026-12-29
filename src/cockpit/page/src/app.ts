@@ -48,6 +48,7 @@ import type { Instrument } from './panels/kinds/instrument';
 import type { GuidePanel } from './panels/kinds/guide';
 import type { Scene } from './panels/kinds/scene';
 import { WsBackend, type Backend } from './backend';
+import type { Screens } from './backend/types';
 import { S } from './strings';
 import * as Sound from './sound';
 import { PerfMeter } from './engine/perf';
@@ -167,7 +168,7 @@ export class App {
       glance: async () => { const x = await this.getReadings(); return x && { cpu: x.cpu, ram: x.ram }; }, timer: () => this.timerOf.On ? Timer.text(this.timerOf.Left) : null,
     });
     try { for (const id of JSON.parse(localStorage.getItem('cockpit.pins') ?? '[]')) if (CanPin.includes(id) || typeof id === 'string' && id.startsWith('live:') && Hub.Ids.includes(id.slice(5))) this.pins.add(id); const o = JSON.parse(localStorage.getItem('cockpit.orb') ?? 'null'); if (o && Number.isFinite(o.x) && Number.isFinite(o.y)) this.orbAt = o; } catch { /* the usual places */ }
-    await this.measure(); this.watchPixels(); addEventListener('resize', () => void this.measure().then(() => { this.Fit(); this.Flow(); this.Arrange(); this.Home(); this.Regrow(); this.chat.stand(); }));
+    await this.measure(); this.watchPixels(); addEventListener('resize', () => void this.Settle()); window.cockpit?.onScreen?.(s => this.Screen(s)); void window.cockpit?.followScreen?.().then(s => this.Screen(s));
     this.Home(true); this.Load(); this.input(); this.typingInput();
     this.backend.onStatus(on => { if (on) { void this.Hello(); return; } if (this.online) this.ix.toast(IX.toast.offline, 'warn'); this.online = false; this.home = null; this.tasks.far(null); this.bridge.gone(); this.eye.Core = null; { const g = this.Of('page') as PagePanel | null; if (g) { g.Say = BX.offline; g.Bad = false; this.pageTold = this.pageAt = ''; } for (const a of [...this.asks]) this.Settled(a.Key, 'gone'); this.offers = []; for (const p of this.panels) if (p instanceof LivePanel && p.Owner === 'core') p.Stale = true; this.mic = false; this.eye.Set(State.Ambient); this.held = false; this.eye.Relax(); this.Home(); } this.wake(); });
     this.backend.on('*', ((n: string, d: any) => { this.Event(n, d ?? {}); this.wake(); }) as any);
@@ -184,6 +185,19 @@ export class App {
     // hidden, no frames run: the timer still has to ring, and bring the overlay back
     window.setInterval(() => { const up = this.paused ? this.timerOf.rang() : 0; if (up) this.TimeUp(up); this.Remind(); this.AsksDue(); }, 1000);
     this.last = performance.now() / 1000; this.kick(); this.Glances();
+  }
+
+  private Settle() { return this.measure().then(() => { this.Fit(); this.Flow(); this.Arrange(); this.Home(); this.Regrow(); this.chat.stand(); this.Rects(); }); }
+  /** Going over to another monitor: out of sight there, measured anew (its taskbar may stand elsewhere), and back in sight here. */
+  private screens = { screens: 1, follow: false }; private busyTold = false;
+  private Screen(s: Screens) {
+    this.screens = s; const b = document.body.style; b.transition = this.still ? 'none' : `opacity ${s.what === 'leave' ? 140 : 240}ms ease-out`;
+    if (s.what === 'leave') b.opacity = '0'; else if (s.what === 'arrive') void this.Settle().finally(() => { b.opacity = '1'; this.wake(); }); this.wake();
+  }
+  /** While anything of it is in use it stays on its monitor. */
+  private TellBusy() {
+    const on = this.hud || this.typing || !!this.grabbed || !!this.orbHeld || this.ix.palette.isOpen || this.chat.Shown || sketch.isOpen || this.panels.some(p => p.Leaving < 0 && !p.Pinned);
+    if (on !== this.busyTold) { this.busyTold = on; window.cockpit?.busy?.(on); }
   }
 
   /** The stage is 1920 x 1080 design pixels scaled to the window, like the cockpit's 1080-line design units. */
@@ -333,7 +347,7 @@ export class App {
     const dt = this.slept ? .010 : Math.min(gap, .05); this._now += this.slept ? gap : dt;
     const moving = this.Step(dt);
     if (this.hidden) { this.e.Begin(); this.e.End(); this.slept = true; this.nextWake = t + 3600; this.perf.mode = 'asleep'; this.perf.end(gap * 1000, joined, this.e.Draws); this.schedule(t); return; }
-    this.Tighten(t); this.Picture(); this.e.End(); this.TellPage();
+    this.Tighten(t); this.Picture(); this.e.End(); this.TellPage(); this.TellBusy();
     if (!moving) { this.slept = true; this.nextWake = t + (this.askBy > 0 || this.panels.some(p => p.Until < Number.MAX_VALUE) || this.capTill > 0 ? .25 : this.timerOf.Running ? Math.min(1, this.timerOf.Left % 1000 / 1000 + .02) : this.hud ? 1 : 5); } else this.slept = false;
     this.perf.end(gap * 1000, joined, this.e.Draws, halved); if (this.e.Timing) this.perf.gpu(this.e.GpuScene, this.e.GpuPost);
     if (this.quality.frame(gap * 1000, joined && !halved, this.e.Timing ? this.e.GpuScene + this.e.GpuPost : 0, ts)) { this.pixels(); this.perf.changes++; }
@@ -898,6 +912,7 @@ export class App {
   /** Whether a control is lit: the dock and the Controls panel both ask (Acts.cs OpenReview, Hud.cs Lit). */
   Lit(id: string): boolean {
     switch (id) {
+      case 'screen.follow': return this.screens.follow; case 'screens': return this.screens.screens > 1; case 'hold': return this.bridge.voice.on === 'ptt'; case 'hold.can': return this.bridge.voice.modes.length > 1;
       case 'classic.can': return this.classic && this.online; case 'deep': return this.eye.Deep; case 'type': return this.typing; case 'talk': return this.mic || this.eye.State === State.Listening && !this.preview;
       case 'review': { const r = this.Of('review'); return !!r && r.Leaving < 0 || !!document.querySelector('.settings-overlay'); } case 'hud': return false;
       case 'timer.on': return this.timerOf.On; case 'timer.run': return this.timerOf.Running;
@@ -1113,6 +1128,8 @@ export class App {
       case 'palette': this.ix.palette.toggle(); break;
       case 'layout.reset': this.ResetLayout(); break;
       case 'side': settingsStore.set('ui.side', String(!this.Lit('side'))); if (!this.Side) for (const p of this.Readers.slice(0, -1)) p.Dismiss(); this.Arrange(); this.Home(); break;
+      case 'screen.follow': void window.cockpit?.followScreen?.(!this.screens.follow).then(s => { this.Screen(s); this.ix.toast(s.follow ? LX.follows : LX.stays, 'good'); }); break;
+      case 'hold': this.bridge.mode(this.Lit('hold') ? 'conversation' : 'ptt'); break;
       case 'screen.next': void (window.cockpit?.nextScreen?.() ?? Promise.resolve(1)).then(n => { if (n < 2) this.ix.toast(LX.oneScreen); }); break;
       case 'copy.said': { const t = this.said || this.step || this.heard; if (!t) { this.ix.toast(IX.toast.nothingToCopy); break; } void navigator.clipboard?.writeText(t).then(() => this.ix.toast(IX.toast.copied, 'good'), () => this.ix.toast(IX.toast.nothingToCopy, 'warn')); break; }
       case 'clear.all': if (this.hud) { this.CloseAll(); this.Hud(false); } else this.CloseAll(); break;

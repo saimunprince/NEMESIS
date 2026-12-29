@@ -36,6 +36,7 @@ class Sketch {
   private back: Stroke[][] = []; private forth: Stroke[][] = []; toast: (t: string, tone: 'good' | 'warn') => void = () => {};
   private get l() { return this.boards[this.at]; }
 
+  get isOpen() { return this.root != null; }
   toggle() { if (this.root) this.close(); else this.open(); }
   open() {
     if (this.root) return; chatStyle(); try { this.boards = clean(JSON.parse(localStorage.getItem(Key) ?? 'null')); } catch { /* a new one */ } this.at = Math.min(this.at, this.boards.length - 1); this.back = []; this.forth = [];

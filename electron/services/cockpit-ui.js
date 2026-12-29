@@ -25,6 +25,9 @@ const LOOKS = new Set(['places', 'list', 'find', 'sizes', 'now', 'state']);
 const RIGHTS = new Set(['files', 'media', 'clipboard', 'windows', 'programs', 'others']);
 const FAIL_MS = 5 * 60 * 1000;
 const LOOK_MS = 1500;
+const FADE_MS = 150;      // the page's own fade (app.ts, Screen)
+const STAY_MS = 700;      // the mouse only passing over another monitor calls nobody
+const WATCH_MS = 250;
 
 /** While the cockpit is on the screen. "Approve" is left out: a Yes is only ever pressed in Jarvis's own window. */
 const KEYS = [['Control+Alt+V', 'talk'], ['Control+Alt+X', 'clear.all'], ['Control+Alt+P', 'review'], ['Control+Alt+N', 'decline'], ['Control+Alt+H', 'hud'], ['Control+Alt+K', 'palette']];
@@ -41,14 +44,15 @@ function createCockpitUi({ userDataDir, electron, link, mayShow = () => false, p
   const file = path.join(userDataDir, FILE_NAME);
   const linux = platform.os === 'linux';
   let on = false; let win = null; let timer = null; let displayId = 0; let failures = []; let lastError = ''; let seeing = false; let seenAt = 0; let reader = null; let typeKey = ''; let taken = [];
-  try { const s = JSON.parse(fs.readFileSync(file, 'utf8')); on = s.on === true; displayId = Number(s.displayId) || 0; } catch { /* first run */ }
+  let following = true; let busy = false; let moving = null; let awaySince = 0; let watcher = null;
+  try { const s = JSON.parse(fs.readFileSync(file, 'utf8')); on = s.on === true; displayId = Number(s.displayId) || 0; following = s.follow !== false; } catch { /* first run */ }
 
   const may = () => { try { return mayShow() === true; } catch { return false; } };
   const built = () => fs.existsSync(path.join(root, 'page', 'index.html'));
   const alive = () => Boolean(win) && !win.isDestroyed();
   const status = () => ({ ok: true, on, available: built(), showing: alive() && win.isVisible(), error: lastError });
   function write() {
-    try { fs.mkdirSync(userDataDir, { recursive: true }); const tmp = `${file}.${process.pid}.tmp`; fs.writeFileSync(tmp, JSON.stringify({ on, displayId })); fs.renameSync(tmp, file); return true; } catch (err) { log.warn('[Cockpit] the choice could not be saved:', err?.message || err); return false; }
+    try { fs.mkdirSync(userDataDir, { recursive: true }); const tmp = `${file}.${process.pid}.tmp`; fs.writeFileSync(tmp, JSON.stringify({ on, displayId, follow: following })); fs.renameSync(tmp, file); return true; } catch (err) { log.warn('[Cockpit] the choice could not be saved:', err?.message || err); return false; }
   }
   const home = () => electron.screen.getAllDisplays().find((d) => d.id === displayId) ?? electron.screen.getPrimaryDisplay();
   /** The whole of its monitor, whatever its size or scale, with nothing left at the edges; the page keeps clear of the taskbar by itself while only the orb shows. */
@@ -58,11 +62,41 @@ function createCockpitUi({ userDataDir, electron, link, mayShow = () => false, p
     if (a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height) return;
     win.setResizable(true); win.setBounds(a); win.setResizable(false); win.setAlwaysOnTop(true, 'screen-saver');
   }
+  // ---- more than one monitor: it is on the one the owner is using, unless they chose to keep it on one ----
+  const screensNow = (what) => ({ what, screens: electron.screen.getAllDisplays().length, follow: following });
+  /** The monitor the mouse is on. Null where the system doesn't say (Wayland) or there is only one. */
+  function near() {
+    if (linux && platform.sessionType !== 'x11') return null;
+    try { return electron.screen.getAllDisplays().length > 1 ? electron.screen.getDisplayNearestPoint(electron.screen.getCursorScreenPoint()) : null; } catch { return null; }
+  }
+  /** Its page fades out, the window goes over, and the page fades in there. */
+  function go(d, then = () => {}) {
+    if (!alive() || moving) return;
+    const w = win; displayId = d.id; awaySince = 0;
+    w.webContents.send('cockpit:screen', screensNow('leave'));
+    moving = setTimeout(() => { moving = null; if (win !== w || w.isDestroyed()) return; follow(); w.webContents.send('cockpit:screen', screensNow('arrive')); then(); }, FADE_MS);
+  }
+  /** Only the resting orb goes along by itself: an open cockpit stays where it was opened until it is called. */
+  function watch() {
+    const d = following && !busy && !moving && alive() && win.isVisible() ? near() : null;
+    if (!d || d.id === home().id) { awaySince = 0; return; }
+    if (!awaySince) awaySince = now(); else if (now() - awaySince >= STAY_MS) go(d);
+  }
+  function changed() { follow(); if (alive()) win.webContents.send('cockpit:screen', screensNow('arrive')); }
+  function hotkey(what) {
+    if (!alive()) return;
+    const w = win; const send = () => { if (!w.isDestroyed()) w.webContents.send('cockpit:hotkey', what); };
+    const d = following && what !== 'decline' ? near() : null;
+    if (!d || d.id === home().id || moving) { send(); return; }
+    // The key that opens and closes it: open on the other monitor, it comes here instead of closing there.
+    go(d, what === 'hud' && busy ? undefined : send);
+  }
+
   function openLink(url) { try { const u = new URL(String(url)); if (u.protocol === 'https:' || u.protocol === 'http:') void electron.shell.openExternal(u.href); } catch { /* not an address */ } }
 
   /** Ours only while we hold them: one that another program (or another part of Jarvis) has stays theirs. */
   function keys() {
-    const add = (k, what) => { try { if (electron.globalShortcut.isRegistered(k) || !electron.globalShortcut.register(k, () => { if (alive()) win.webContents.send('cockpit:hotkey', what); })) return false; taken.push(k); return true; } catch { return false; } };
+    const add = (k, what) => { try { if (electron.globalShortcut.isRegistered(k) || !electron.globalShortcut.register(k, () => hotkey(what))) return false; taken.push(k); return true; } catch { return false; } };
     for (const [k, what] of KEYS) add(k, what);
     typeKey = TYPE_KEYS.find(([k]) => add(k, 'type'))?.[1] ?? '';
   }
@@ -120,7 +154,9 @@ function createCockpitUi({ userDataDir, electron, link, mayShow = () => false, p
     ipc.handle('cockpit:work-area', () => { const wb = w.getContentBounds(); const a = electron.screen.getDisplayMatching(wb).workArea; return { x: a.x - wb.x, y: a.y - wb.y, width: a.width, height: a.height }; });
     ipc.handle('cockpit:reduced-motion', () => { try { return electron.systemPreferences.getAnimationSettings().prefersReducedMotion; } catch { return false; } });
     ipc.handle('cockpit:type-key', () => typeKey || 'Type');
-    ipc.handle('cockpit:next-screen', () => { const all = electron.screen.getAllDisplays(); if (all.length > 1) { displayId = all[(all.findIndex((d) => d.id === home().id) + 1) % all.length].id; follow(); write(); } return all.length; });
+    ipc.handle('cockpit:next-screen', () => { const all = electron.screen.getAllDisplays(); if (all.length > 1 && !moving) { following = false; go(all[(all.findIndex((d) => d.id === home().id) + 1) % all.length]); write(); } return all.length; });
+    ipc.handle('cockpit:follow', (_e, yes) => { if (typeof yes === 'boolean' && yes !== following) { following = yes; awaySince = 0; write(); } return screensNow('now'); });
+    ipc.on('cockpit:busy', (_e, yes) => { busy = yes === true; });
     // How bright the screen is behind each window, from a thumbnail kept in memory only (Windows and X11, which ask nothing for it).
     ipc.handle('cockpit:backdrop', async (_e, rects) => {
       if (platform.os !== 'windows' && !(linux && platform.sessionType === 'x11')) return null;
@@ -148,6 +184,8 @@ function createCockpitUi({ userDataDir, electron, link, mayShow = () => false, p
     const address = await link.hold();
     if (!address) { lastError = 'link'; return; }
     if (alive() || !on || !may()) return;
+    if (following) displayId = near()?.id ?? displayId;
+    busy = false;
     const a = home().bounds;
     const w = new electron.BrowserWindow({
       x: a.x, y: a.y, width: a.width, height: a.height, transparent: true, backgroundColor: '#00000000', frame: false, alwaysOnTop: true, skipTaskbar: true, resizable: false, movable: false,
@@ -171,7 +209,7 @@ function createCockpitUi({ userDataDir, electron, link, mayShow = () => false, p
     w.once('ready-to-show', () => { if (win === w && may()) { w.showInactive(); awayMain(); } });
     await w.loadFile(path.join(root, 'page', 'index.html')).catch(() => { /* did-fail-load has said so */ });
   }
-  function shut() { const w = win; win = null; if (w) { pages?.release(); noKeys(); try { if (!w.isDestroyed()) w.destroy(); } catch { /* gone */ } link.release(); } }
+  function shut() { const w = win; win = null; clearTimeout(moving); moving = null; if (w) { pages?.release(); noKeys(); try { if (!w.isDestroyed()) w.destroy(); } catch { /* gone */ } link.release(); } }
 
   /** Locked or signed out: gone from the screen at once, and back when it is open again. */
   function look() {
@@ -191,13 +229,15 @@ function createCockpitUi({ userDataDir, electron, link, mayShow = () => false, p
     return status();
   }
   const screens = ['display-metrics-changed', 'display-added', 'display-removed'];
-  function start() { if (timer) return; timer = setInterval(look, 1000); timer.unref?.(); for (const s of screens) electron.screen.on(s, follow); look(); }
-  function stop() { if (timer) { clearInterval(timer); timer = null; for (const s of screens) electron.screen.removeListener(s, follow); } shut(); try { pc?.stop(); if (pc) load('winhelp').stopHelper(); } catch { /* not started */ } try { if (reader) load('winread').stopReader(); } catch { /* not started */ } }
+  function start() { if (timer) return; timer = setInterval(look, 1000); timer.unref?.(); watcher = setInterval(watch, WATCH_MS); watcher.unref?.(); for (const s of screens) electron.screen.on(s, changed); look(); }
+  function stop() { if (timer) { clearInterval(timer); timer = null; clearInterval(watcher); watcher = null; for (const s of screens) electron.screen.removeListener(s, changed); } shut(); try { pc?.stop(); if (pc) load('winhelp').stopHelper(); } catch { /* not started */ } try { if (reader) load('winread').stopReader(); } catch { /* not started */ } }
 
   /** Where its window stands, for a page put inside it. */
   const origin = () => { const b = alive() ? win.getContentBounds() : { x: 0, y: 0 }; return { x: b.x, y: b.y }; };
 
-  return { begin: () => { if (on) start(); }, stop, status, set, leave, look, origin };
+  const area = () => (alive() ? home().workArea : null);
+
+  return { begin: () => { if (on) start(); }, stop, status, set, leave, look, origin, area };
 }
 
 module.exports = { createCockpitUi, FILE_NAME, TOPICS };

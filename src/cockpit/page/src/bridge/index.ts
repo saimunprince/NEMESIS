@@ -90,7 +90,7 @@ export class Bridge {
   /** What the "Everything" window shows. */
   spec(tab: string) {
     // many pages, in groups: a tab for each group instead of one long list
-    const groups = [...new Set(this.pages.map(p => p.group))]; if (groups.length > 1 && groups.length < 6 && this.pages.length > 12 && !this.voice.modes.length) {
+    const groups = [...new Set(this.pages.map(p => p.group))]; if (groups.length > 1 && groups.length < 6 && this.pages.length > 12) {
       const items = [...groups.map((g, i) => ({ id: 'g' + i, label: g || BX.pages })), ...(this.actions.length ? [{ id: 'actions', label: BX.actions }] : [])], on = items.some(i => i.id === tab) ? tab : 'g0';
       return { id: 'pages', title: BX.pages, blocks: [{ type: 'tabs', key: 'tab', items, on }, ...groups.map((g, i) => ({ type: 'list', key: 'pages' + i, tab: 'g' + i, press: true, find: true, rows: 12, items: this.pages.filter(p => p.group === g).map(p => ({ icon: p.icon ?? PageIcons[p.id] ?? 'page', id: p.id, title: p.title, value: p.keys })) })), { type: 'list', key: 'actions', tab: 'actions', press: true, find: true, rows: 12, items: this.actions.map(a => ({ icon: a.icon ?? 'action', id: a.id, title: a.title, note: a.group, value: a.keys })) }] };
     }

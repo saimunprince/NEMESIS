@@ -11,25 +11,26 @@ const { createCockpitUi, FILE_NAME } = require('../../electron/services/cockpit-
 const quiet = { log() {}, warn() {} };
 const later = (ms) => new Promise((r) => setTimeout(r, ms));
 
-function rig({ built = true, hands = () => null, refused = () => null, link = { url: 'ws://127.0.0.1:1', token: 't' } } = {}) {
+function rig({ built = true, hands = () => null, refused = () => null, link = { url: 'ws://127.0.0.1:1', token: 't' }, two = false, platform = { os: 'windows' } } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cockpit-ui-')); const root = path.join(dir, 'dist');
   if (built) { fs.mkdirSync(path.join(root, 'page'), { recursive: true }); fs.writeFileSync(path.join(root, 'page', 'index.html'), ''); }
-  const seen = { main: 0, away: 0, held: 0, released: 0, opened: [], loaded: [], keys: new Map(), did: [], logged: [] }; const state = { may: true }; const wins = [];
+  const seen = { main: 0, away: 0, held: 0, released: 0, opened: [], loaded: [], keys: new Map(), did: [], all: [], logged: [] }; const state = { may: true, mouse: { x: 5, y: 5 } }; const wins = [];
   class Win extends EventEmitter {
     constructor(o) {
       super(); this.o = o; this.dead = false; this.visible = false; wins.push(this);
       const handlers = new Map(); const ons = new EventEmitter();
-      this.webContents = Object.assign(new EventEmitter(), { handlers, ons, ipc: { handle: (c, f) => handlers.set(c, f), on: (c, f) => ons.on(c, f) }, session: { setPermissionRequestHandler: (f) => { this.permission = f; } }, setWindowOpenHandler: (f) => { this.popup = f; }, getURL: () => 'file:///page', send: (c, v) => { seen.sent = [c, v]; }, reload: () => { this.reloads = (this.reloads || 0) + 1; } });
+      this.webContents = Object.assign(new EventEmitter(), { handlers, ons, ipc: { handle: (c, f) => handlers.set(c, f), on: (c, f) => ons.on(c, f) }, session: { setPermissionRequestHandler: (f) => { this.permission = f; } }, setWindowOpenHandler: (f) => { this.popup = f; }, getURL: () => 'file:///page', send: (c, v) => { seen.sent = [c, v]; seen.all.push(v); }, reload: () => { this.reloads = (this.reloads || 0) + 1; } });
     }
     isDestroyed() { return this.dead; } isVisible() { return this.visible && !this.dead; } showInactive() { this.visible = true; }
     destroy() { this.dead = true; this.emit('closed'); } getBounds() { return this.o; } getContentBounds() { return this.o; }
-    setBounds() {} setResizable() {} setAlwaysOnTop() {} setVisibleOnAllWorkspaces() {} setIgnoreMouseEvents() {}
+    setBounds(b) { this.o = { ...this.o, ...b }; } setResizable() {} setAlwaysOnTop() {} setVisibleOnAllWorkspaces() {} setIgnoreMouseEvents() {}
     async loadFile() { this.emit('ready-to-show'); }
   }
   const display = { id: 1, bounds: { x: 0, y: 0, width: 100, height: 100 }, workArea: { x: 0, y: 0, width: 100, height: 90 } };
-  const screen = Object.assign(new EventEmitter(), { getAllDisplays: () => [display], getPrimaryDisplay: () => display, getDisplayMatching: () => display });
+  const other = { id: 2, bounds: { x: -200, y: -10, width: 200, height: 120 }, workArea: { x: -200, y: -10, width: 200, height: 120 } };
+  const screen = Object.assign(new EventEmitter(), { getAllDisplays: () => (two ? [display, other] : [display]), getPrimaryDisplay: () => display, getDisplayMatching: () => display, getCursorScreenPoint: () => state.mouse, getDisplayNearestPoint: (p) => (two && p.x < 0 ? other : display) });
   const ui = createCockpitUi({
-    userDataDir: dir, root, log: quiet, platform: { os: 'windows' }, mayShow: () => state.may, showMain: () => { seen.main += 1; }, awayMain: () => { seen.away += 1; },
+    userDataDir: dir, root, log: quiet, platform, mayShow: () => state.may, showMain: () => { seen.main += 1; }, awayMain: () => { seen.away += 1; },
     electron: { BrowserWindow: Win, screen, shell: { openExternal: (u) => { seen.opened.push(u); } }, desktopCapturer: {}, systemPreferences: {}, globalShortcut: { isRegistered: (k) => k === 'Control+Alt+Space', register: (k, f) => { seen.keys.set(k, f); return true; }, unregister: (k) => seen.keys.delete(k) } },
     link: { hold: async () => { seen.held += 1; return link; }, release: () => { seen.released += 1; } },
     syntheticAge: () => hands(), refused, record: (_k, f) => seen.logged.push(f),
@@ -120,4 +121,24 @@ test('nothing in the imported cockpit carries another product\'s name', () => {
 test('its page may load only its own files and talk only to this PC', () => {
   const html = fs.readFileSync(path.join(__dirname, '../../src/cockpit/page/index.html'), 'utf8'); const csp = /Content-Security-Policy" content="([^"]+)"/.exec(html)?.[1] ?? '';
   assert.match(csp, /default-src 'none'/); assert.match(csp, /script-src 'self';/); assert.match(csp, /connect-src 'self' ws:\/\/127\.0\.0\.1:\*;/); assert.doesNotMatch(csp, /https?:|unsafe-eval/);
+});
+
+test('two monitors: the resting orb goes where the owner is, an open cockpit stays, and a shortcut calls it over', async () => {
+  const r = rig({ two: true }); await r.ui.set(true); const w = r.wins[0]; const at = () => w.o.x; const kinds = () => r.seen.all.filter((x) => x?.what).map((x) => x.what);
+  assert.equal(at(), 0); r.state.mouse = { x: -50, y: 5 }; await later(400); assert.equal(at(), 0, 'only passing over it calls nobody');
+  await later(1100); assert.equal(at(), -200); assert.deepEqual(kinds(), ['leave', 'arrive']); assert.equal(w.o.width, 200, 'the whole of that monitor, whatever its size');
+  w.webContents.ons.emit('cockpit:busy', {}, true); r.state.mouse = { x: 5, y: 5 }; await later(1400); assert.equal(at(), -200, 'in use: it stays');
+  r.seen.keys.get('Control+Alt+H')(); await later(250); assert.equal(at(), 0, 'called: it comes'); assert.equal(r.seen.all.includes('hud'), false, 'and does not close on arriving');
+  r.state.mouse = { x: -50, y: 5 }; r.seen.keys.get('Control+Alt+V')(); await later(250); assert.deepEqual([at(), r.seen.all.at(-1)], [-200, 'talk']); r.end();
+});
+
+test('two monitors: kept on one by choice, also after a restart, until told to follow again', async () => {
+  const r = rig({ two: true }); await r.ui.set(true); const w = r.wins[0]; const ask = (c, ...a) => w.webContents.handlers.get(c)({}, ...a);
+  assert.deepEqual(await ask('cockpit:follow'), { what: 'now', screens: 2, follow: true }); assert.equal(await ask('cockpit:next-screen'), 2); await later(1300);
+  assert.equal(w.o.x, -200, 'the mouse is on the first one and it stays'); const kept = JSON.parse(fs.readFileSync(path.join(r.dir, FILE_NAME), 'utf8')); assert.deepEqual([kept.displayId, kept.follow], [2, false]);
+  assert.equal((await ask('cockpit:follow', true)).follow, true); await later(1400); assert.equal(w.o.x, 0); r.end();
+});
+
+test('where the system does not say where the mouse is (Wayland) it stays put', async () => {
+  const r = rig({ two: true, platform: { os: 'linux', sessionType: 'wayland' } }); r.state.mouse = { x: -50, y: 5 }; await r.ui.set(true); await later(1200); assert.equal(r.wins[0].o.x, 0); r.end();
 });

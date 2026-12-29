@@ -40,7 +40,7 @@ export class Review extends Panel {
       case 'windows': return [
         { Group: IX.live.group, B: [...this.windows().filter(([id]) => id !== 'live:layouts').slice(0, 24).map(([id, n]) => ['show.' + id, n] as [string, string]), ['show.world', IX.open.world], ['show.timer', IX.open.timer]], Cols: 4 },
         { Group: words.show, B: [['show.today', words.today], ...(Inside ? [] : [['show.knowledge', words.knowledge], ['show.steps', words.task], ['show.research', words.research], ['show.system', words.system]] as [string, string][]), ['clear', this.on('homes') ? words.closeAll : words.showAll]], Cols: 4 },
-        { Group: words.arrange, B: [['show.live:layouts', words.layouts], ['side', words.side], ['layout.reset', words.reset]], Cols: 3 }];
+        { Group: words.arrange, B: [['show.live:layouts', words.layouts], ['side', words.side], ['layout.reset', words.reset], ...(this.on('screens') ? [['screen.follow', words.follow], ['screen.next', words.next]] as [string, string][] : [])], Cols: 3 }];
       case 'look': return [
         { Group: words.accent, B: ACCENTS.map(a => ['theme.' + a, words.accents[a]] as [string, string]), Cols: 4 },
         { Group: words.typography, B: [...(Inside ? [['type.3', getName()] as [string, string]] : []), ['type.0', words.type0], ['type.1', words.type1], ['type.2', words.type2]], Cols: 3 },
@@ -49,7 +49,7 @@ export class Review extends Panel {
         { Group: words.sounds, B: [['mute', words.mute], ...this.Sounds.map(s => ['sound.' + s, s === 'advanced' ? deep : s === 'shift' ? words.deepen : words.soundNames[s] ?? s.charAt(0).toUpperCase() + s.slice(1)] as [string, string])], Cols: 4 }];
       case 'system': return [
         { Group: words.states, B: [['boot', words.startup], ...(Inside ? [] : [['listen', words.listening], ['speak', words.speaking], ['work', words.working]] as [string, string][]), ['deep', deep]], Cols: 3 },
-        { Group: words.voice, B: [['wake', words.wake], ['settings', words.settings], ...(this.on('classic.can') ? [['classic', IX.classic] as [string, string]] : []), ...(Inside ? [] : [['exit', words.exit]] as [string, string][])], Cols: 3 }];
+        { Group: words.voice, B: [['wake', words.wake], ...(this.on('hold.can') ? [['hold', words.hold] as [string, string]] : []), ['settings', words.settings], ...(this.on('classic.can') ? [['classic', IX.classic] as [string, string]] : []), ...(Inside ? [] : [['exit', words.exit]] as [string, string][])], Cols: 3 }];
     }
   }
   private static high(g: Group[]) { return g.reduce((y, g) => y + Head + Math.ceil(g.B.length / g.Cols) * Row + 10, 0); }

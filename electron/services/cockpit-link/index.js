@@ -107,6 +107,17 @@ function createCockpitLink({ userDataDir, calls, relay = () => null, presence = 
     tell('mood', { mood });
     tell('mic', { open: may() && snap.voice === 'on' && (snap.listenMode !== 'ptt' || snap.holding === true) });
   }
+  /** How it listens: an open conversation, or only while Talk is held. For Jarvis's own cockpit. */
+  let voiceTold = '';
+  const voiceNow = () => ({ modes: [{ id: 'conversation', label: say('openTalk') }, { id: 'ptt', label: say('holdTalk') }], on: snap.listenMode === 'ptt' ? 'ptt' : 'conversation', hold: snap.voice === 'on' && snap.listenMode === 'ptt' });
+  function tellVoice(only = null) {
+    if (!may()) return;
+    const data = voiceNow(); const text = JSON.stringify(data);
+    if (only) { send(only, { event: 'voice', data }); return; }
+    if (text === voiceTold) return;
+    voiceTold = text;
+    for (const c of clients) if (c.own) send(c, { event: 'voice', data });
+  }
   const tap = {
     wanted: () => clients.size > 0,
     snapshot(s) {
@@ -122,6 +133,7 @@ function createCockpitLink({ userDataDir, calls, relay = () => null, presence = 
       if (said) lastHeard = heard.id;
       const news = said && talking && !(heard.at && now() - heard.at > OLD_MS);
       if (!clients.size) return;
+      tellVoice();
       tellMood();
       if (news && may()) tell('caption', { who: 'owner', text: String(heard.text || '').slice(0, 300) });
       // A spoken or typed answer that is not already on its way into a chat window.
@@ -204,12 +216,12 @@ function createCockpitLink({ userDataDir, calls, relay = () => null, presence = 
     chat = q;
     const end = (error) => { if (chat !== q) return; chat = null; done(q.text, error); };
     q.end = end;
-    q.id = r.submit({ kind: 'cockpit', text, files, fresh }, (u) => {
+    try { q.id = r.submit({ kind: 'cockpit', text, files, fresh }, (u) => {
       if (chat !== q) return;
       const next = typeof u.text === 'string' ? u.text : '';
       if (next && next !== q.text) { if (next.startsWith(q.text)) delta(next.slice(q.text.length)); q.text = next; }
       if (u.done) end(u.error);
-    });
+    }); } catch (err) { chat = null; throw err; }   // or every later question would be told that this one is still going
     return q;
   }
   function stopQuestion() {
@@ -244,7 +256,7 @@ function createCockpitLink({ userDataDir, calls, relay = () => null, presence = 
       tellMood(true);
       if (ok) for (const c of clients) openAsks(c);
       else { windows.forget(); for (const id of asks.keys()) tell('approval.close', { id }); }
-      if (ok) { tellHome(); tellActions(); }
+      if (ok) { tellHome(); tellActions(); voiceTold = ''; tellVoice(); }
       for (const c of clients) for (const [id, m] of c.open) { m.at = 0; void show(c, id); }
     }
     // The relay's question was dropped for a newer one (the box beside the mouse): say so instead of waiting for ever.
@@ -348,6 +360,29 @@ function createCockpitLink({ userDataDir, calls, relay = () => null, presence = 
     },
     'chat.stop'(c, p) { if (chat && chat.client === c && chat.chat === idOf(p.id)) stopQuestion(); return {}; },
     listen() { if (!may()) throw locked(); presence()?.command({ type: 'toggle' }); return {}; },
+    'voice.mode'(c, p) {
+      if (!c.own || !['conversation', 'ptt'].includes(p.id)) throw new Error('not available');
+      if (!may()) throw locked();
+      // An open conversation keeps the way it listens (features/presence/usePresenceHost.ts).
+      if (snap.voice === 'on') throw new Error(say('talkFirst'));
+      presence()?.command({ type: 'listen', mode: p.id });
+      return {};
+    },
+    /** Letting go always counts, also behind the lock. */
+    ptt(c, p) {
+      if (!c.own) throw new Error('not available');
+      const down = p.down === true;
+      if (down && !may()) throw locked();
+      presence()?.command({ type: 'ptt', state: down ? 'down' : 'up' });
+      return {};
+    },
+    /** A notice was pressed: what it is about opens. Most only tell something, and have nothing to open. */
+    'notice.act'(c, p) {
+      const id = idOf(p.id); const about = id.startsWith('window.') ? id.slice(7) : '';
+      if (about && windows.has(about) && (c.own || !windows.ownOnly(about))) return methods['window.want'](c, { window: about });
+      if (id === 'todo' && c.own && pages) send(c, { event: 'page.show', data: { id: 'todos', title: pageTitle('todos') } });
+      return {};
+    },
     async stop() { if (!stopQuestion()) { try { presence()?.command({ type: 'stop-work' }); } catch { /* closing */ } } await stopAll(); return {}; },
     /** Never a Yes from here (see the top of this file): Jarvis's own window comes forward with its question. */
     approve(_c, p) {
@@ -374,6 +409,8 @@ function createCockpitLink({ userDataDir, calls, relay = () => null, presence = 
       pages.open(id, id === 'settings' ? /^n:([a-z]{2,20})$/.exec(idOf(p.section))?.[1] ?? 'interface' : '', String(p.look?.colour ?? ''));
       return { title: pageTitle(id) };
     },
+    /** Its look is its own; only a page of ours that stands in it follows the colour. */
+    'look.changed'(c, p) { return c.own && pages && p.colour ? methods['page.look'](c, p) : {}; },
     /** The cockpit's colour changed while a page of ours stands in it. */
     'page.look'(c, p) {
       if (!c.own || !pages) throw new Error('not available');
@@ -417,7 +454,7 @@ function createCockpitLink({ userDataDir, calls, relay = () => null, presence = 
     send(c, { event: 'windows', data: { items: windows.offers(c.own === true) } });
     send(c, { event: 'mood', data: { mood: may() ? moodOf(snap.core) : 'idle' } });
     if (may()) openAsks(c);
-    if (c.own) { toPage('cockpit:watch', { on: true }); tellHome(); }
+    if (c.own) { toPage('cockpit:watch', { on: true }); tellHome(); tellActions(); tellVoice(c); }
   }
   function connection(ws) {
     const c = { ws, open: new Map(), ok: false };

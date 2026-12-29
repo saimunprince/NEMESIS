@@ -1952,7 +1952,7 @@ function buildServices() {
     if (!safeMode) void services.cockpitLink.begin();
     // The cockpit as Jarvis's second interface (services/cockpit-ui.js). Off by default; the present one stays as it is.
     const { screen, desktopCapturer, systemPreferences, globalShortcut, clipboard, nativeImage } = require('electron');
-    services.cockpitPages = require('./services/cockpit-pages').createCockpitPages({ main: () => mainWindow, origin: () => services.cockpitUi.origin(), log: console });
+    services.cockpitPages = require('./services/cockpit-pages').createCockpitPages({ main: () => mainWindow, origin: () => services.cockpitUi.origin(), area: () => services.cockpitUi.area(), log: console });
     services.cockpitUi = require('./services/cockpit-ui').createCockpitUi({ pages: services.cockpitPages,
       userDataDir, electron: { app, BrowserWindow, clipboard, globalShortcut, nativeImage, screen, shell, desktopCapturer, systemPreferences },
       folder: (n) => app.getPath(n), record: (kind, fields) => securityLog?.record(kind, fields), refused: () => { try { return require('./services/identity/channel-rules').check('cockpit-ui:set', () => require('./main/ipc/index').getIdentityService()); } catch { return null; } },

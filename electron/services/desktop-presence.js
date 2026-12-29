@@ -479,9 +479,9 @@ class DesktopPresence {
 
   linkChanged() { this._sendHostConfig(); }
 
-  /** The link's Talk and Stop, checked and passed on like the floating window's own. */
+  /** The link's Talk, Stop, way of listening and hold-to-talk, checked and passed on like the floating window's own. */
   command(command) {
-    if (command?.type === 'toggle' || command?.type === 'stop-work') this._onCommand(command);
+    if (['toggle', 'stop-work', 'listen', 'ptt'].includes(command?.type)) this._onCommand(command);
   }
 
   _overlayLoadedNow() {
