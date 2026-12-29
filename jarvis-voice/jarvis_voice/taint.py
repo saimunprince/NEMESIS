@@ -29,6 +29,8 @@ import time
 from collections.abc import Iterable, Mapping
 from typing import Any
 
+from jarvis_voice import hostos
+
 SHELL_TOOLS = frozenset({"PowerShell", "Bash"})
 WRITE_TOOLS = frozenset({"Write", "Edit", "MultiEdit", "NotebookEdit"})
 # Work that runs later or elsewhere: a background agent (tasks/tools.py) and scheduled prompts (schedules.py).
@@ -353,9 +355,9 @@ def _xdg_downloads(file: str, home: str) -> str:
 
 def _system_downloads() -> str:
     """Where the OS says the Downloads folder is now ("" when it does not say)."""
-    if os.name == "nt":
+    if hostos.on_windows():
         return _windows_downloads()
-    if sys.platform.startswith("linux"):
+    if hostos.on_linux():
         home = os.path.expanduser("~")
         config = os.environ.get("XDG_CONFIG_HOME", "").strip() or os.path.join(home, ".config")
         return _xdg_downloads(os.path.join(config, "user-dirs.dirs"), home)

@@ -52,7 +52,7 @@ class EndAll(unittest.TestCase):
     def test_the_brain_cli_and_the_tracked_helpers_are_ended(self):
         children.track(Child(7002, polls=True))
         children.track(Child(7003))
-        with mock.patch.object(children.os, "name", "nt"):
+        with mock.patch.object(children.hostos, "on_windows", lambda: True):
             self.assertEqual(children.end_all(), 3)
         self.assertEqual(sorted(self.signals), [(7001, signal.SIGTERM), (7002, signal.SIGTERM), (7003, signal.SIGTERM)])
 
@@ -63,7 +63,7 @@ class EndAll(unittest.TestCase):
         children.track(Child(None))
         children.track(Child(True))
         children.track(Child(7001))  # the same process twice is signalled once
-        with mock.patch.object(children.os, "name", "nt"):
+        with mock.patch.object(children.hostos, "on_windows", lambda: True):
             self.assertEqual(children.end_all(), 1)
         self.assertEqual(self.signals, [(7001, signal.SIGTERM)])
 
@@ -71,7 +71,7 @@ class EndAll(unittest.TestCase):
         children.track(Child(7006))
         clock = iter(range(0, 1000))
         gone = {7001}
-        with mock.patch.object(children.os, "name", "posix"), \
+        with mock.patch.object(children.hostos, "on_windows", lambda: False), \
                 mock.patch.object(children.time, "monotonic", lambda: next(clock) * 0.3), \
                 mock.patch.object(children, "_gone", lambda pid: pid in gone), \
                 mock.patch.object(children.signal, "SIGKILL", 9, create=True):

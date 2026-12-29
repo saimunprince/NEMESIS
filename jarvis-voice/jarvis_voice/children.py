@@ -24,6 +24,8 @@ import threading
 import time
 from typing import Any
 
+from jarvis_voice import hostos
+
 GRACE_SECS = 1.0   # how long a child gets to leave after the terminate signal (POSIX)
 POLL_SECS = 0.05
 
@@ -97,7 +99,7 @@ def end_all(grace: float = GRACE_SECS) -> int:
     except Exception:  # noqa: BLE001
         return 0
     sent = [pid for pid in pids if _signal(pid, signal.SIGTERM)]  # Windows: TerminateProcess
-    if os.name == "nt" or not sent:
+    if hostos.on_windows() or not sent:
         return len(sent)
     left = list(sent)
     deadline = time.monotonic() + max(0.0, grace)
