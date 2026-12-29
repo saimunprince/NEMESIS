@@ -106,7 +106,7 @@ What a session can give the cockpit's window is decided in one place, `electron/
 
 **How the app becomes an X11 client.** Before `ready`, `electron/main.js` asks `startSwitches` (`electron/platform/cockpit-window.js`), which reads `cockpit-ui.json` in the profile folder, on Linux only. When it says `on: true`: `enable-transparent-visuals` and `disable-gpu-vsync` on X11 and Wayland alike (as the cockpit's own Linux build starts), and `ozone-platform=x11` on a Wayland session unless the command line already carries an `--ozone-platform` switch. When the cockpit is not chosen, and on Windows and macOS, nothing is added and the file is not opened. "Restart now" starts the app again with `--ozone-platform=x11` on the command line itself (`restartOptions`; from an AppImage through the image's own file), and never in a smoke run.
 
-**Not known: whether a switch appended from `main.js` is early enough.** Chromium chooses between X11 and Wayland very early in its start. If Electron 45 has already chosen by the time `main.js` runs, the switch appended there changes nothing and the app is still a Wayland client on a start from the desktop icon (the "Restart now" start is not affected: its switch is on the command line). The cockpit then notices that its window has no X11 window number (`isXWindow`), closes itself, goes back to the present interface and Settings says the cockpit stopped; it does not stay as a window that takes every click. Should that happen on the first hand test, the remedy is to put `--ozone-platform=x11` in the `Exec=` line of `jarvis.desktop` (`tools/install-linux-desktop.js`) while the cockpit is chosen, or to have the app start itself again once at start-up; neither is built.
+**The switch has to be on the command line.** Chromium chooses between X11 and Wayland before any of the app's code runs, so a switch appended from `main.js` comes too late for that choice (Electron's own Wayland write-up says the same of its hint switch). A start from the desktop icon therefore starts the app once more with `--ozone-platform=x11` on the command line (`startAgain` in `electron/platform/cockpit-window.js`; once only, marked by `JARVIS_COCKPIT_X11=1`; never in a smoke run; never over the owner's own `--ozone-platform`). "Restart now" does the same. Should the second start still be a Wayland client, the cockpit notices that its window is not an X11 one, closes itself and the present interface comes back. Written and simulated; never run on Linux.
 
 **What the whole app gives up as an X11 client on a Wayland session** (read from the code, not seen): see "Running the whole app under XWayland" below.
 
@@ -154,7 +154,7 @@ Read from the code on 29 December; none of it seen. It applies only while the co
 6. COSMIC: Settings, Keyboard, custom shortcuts lists seven entries "Cockpit: ..."; `custom.before-cockpit` lies beside the file if there were shortcuts before. With Files in front, `Ctrl+Alt+H` opens and closes the cockpit, once per press. There is no entry for approve.
 7. GNOME: with the cockpit or the main window in front `Ctrl+Alt+H` works; with Files in front it does not (expected, see above).
 8. Move a panel or change the scale: the cockpit fits the new work area. Two monitors: "next screen" in the cockpit moves it.
-9. Quit the app and start it from the icon (not "Restart now"). Expected: the cockpit again. If instead Settings says "The cockpit stopped, so this interface came back", the switch appended at start-up came too late (see "Not known" above): write that down.
+9. Quit the app and start it from the icon (not "Restart now"). Expected: the app starts, starts itself once more (a short flash), and the cockpit is there again. If instead Settings says "The cockpit stopped, so this interface came back", the second start was still a Wayland client: write that down, with the log line `[Main] cockpit: starting again as an X11 client` if it is there.
 10. "Classic interface" in the cockpit: the main window comes back; the next start is a Wayland client again (`xlsclients` no longer lists it).
 11. Look at the main window at 125 % or 150 % scale under XWayland: sharp or soft.
 
@@ -162,7 +162,7 @@ Not done, and why:
 
 | Gap | Where | Size |
 |---|---|---|
-| Whether the start-up switch takes effect when it is appended from `main.js` (see "Not known") | all Wayland desktops | one hand test; small fix if not |
+| Whether the second start with the switch on the command line works from every way of starting (icon, autostart, AppImage) | all Wayland desktops | one hand test |
 | The cockpit as a real Wayland window (layer-shell): Electron has none. The app is an X11 client instead, with what that costs (table above) | all Wayland desktops | large |
 | The cockpit's keys over native Wayland windows on GNOME and KDE (the GlobalShortcuts portal) | GNOME, KDE through XWayland | medium |
 | KDE, Hyprland, Sway through XWayland: only the general X11 way; nobody looked at what each does with "above the others" and a window that is not focused | those desktops | unknown until seen |

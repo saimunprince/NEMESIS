@@ -101,6 +101,27 @@ test('before ready: which switches the app starts with for the cockpit, on every
   assert.deepEqual([switchGiven(['a', '--ozone-platform=x11'], 'ozone-platform'), switchGiven(['a', '--ozone-platform', 'wayland'], 'ozone-platform'), switchGiven(['a', '--ozone-platform', '--other'], 'ozone-platform'), switchGiven(['a'], 'ozone-platform'), switchGiven(null, 'ozone-platform')], ['x11', 'wayland', '', null, null]);
 });
 
+test('a start from the icon on Wayland starts the app once more with the switch on the command line, once only, and nowhere else', () => {
+  const { startAgain, AGAIN } = require('../../electron/platform/cockpit-window');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cockpit-again-')); const way = describe({ platform: 'linux', env: { XDG_SESSION_TYPE: 'wayland' } });
+  const ask = (o) => startAgain({ userDataDir: dir, argv: ['/opt/Jarvis/jarvis', '--hidden'], desc: way, env: {}, ...o });
+  assert.equal(ask(), null, 'the cockpit is not chosen: the app stays a Wayland client');
+  fs.writeFileSync(path.join(dir, FILE_NAME), JSON.stringify({ on: true }));
+  assert.deepEqual(ask().args, ['--hidden', '--ozone-platform=x11']);
+  assert.deepEqual(ask({ env: { APPIMAGE: '/home/u/Jarvis.AppImage' } }), { args: ['--hidden', '--ozone-platform=x11'], execPath: '/home/u/Jarvis.AppImage' });
+  assert.equal(ask({ argv: ['/opt/Jarvis/jarvis', '--ozone-platform=x11'] }), null, 'started with it: nothing more');
+  assert.equal(ask({ argv: ['/opt/Jarvis/jarvis', '--ozone-platform=wayland'] }), null, "the owner's own switch stays");
+  assert.equal(ask({ env: { [AGAIN]: '1' } }), null, 'once only');
+  assert.equal(ask({ desc: describe({ platform: 'linux', env: { XDG_SESSION_TYPE: 'x11' } }) }), null);
+  let reads = 0; const read = () => { reads += 1; return '{"on":true}'; };
+  for (const platform of ['win32', 'darwin']) assert.equal(startAgain({ userDataDir: dir, argv: ['jarvis'], desc: describe({ platform, env: { XDG_SESSION_TYPE: 'wayland' } }), env: {}, read }), null);
+  assert.equal(reads, 0, 'Windows and macOS: the file is not even opened');
+  const main = fs.readFileSync(path.join(__dirname, '../../electron/main.js'), 'utf8');
+  assert.match(main, /const again = SMOKE \? null : cw\.startAgain\(/, 'never in a smoke run');
+  assert.ok(main.indexOf('cw.startAgain(') < main.indexOf('requestSingleInstanceLock'), 'before the app takes its single place');
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
 test('before ready: the choice is read from the profile folder on Linux only, and a missing or broken file means not chosen', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cockpit-start-')); const linux = describe({ platform: 'linux', env: { XDG_SESSION_TYPE: 'wayland' } });
   let reads = 0; const read = (...a) => { reads += 1; return fs.readFileSync(...a); };

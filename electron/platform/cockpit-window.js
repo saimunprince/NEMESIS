@@ -116,9 +116,25 @@ function restartOptions({ desc = current(), argv = process.argv, chosen = false,
 }
 
 /**
+ * Chromium chooses X11 or Wayland before any of the app's own code runs, so a switch appended in main.js comes too late for it
+ * (Electron's own account of its Wayland default says so). A start from the desktop's icon therefore starts the app once more,
+ * with the switch on the command line: the options for app.relaunch, or null when this start is already as it should be. The
+ * mark in the environment makes it happen once only: were the second start still without the switch, the app carries on as it
+ * is and the cockpit's own check (isXWindow) closes the cockpit.
+ */
+const AGAIN = 'JARVIS_COCKPIT_X11';
+function startAgain({ userDataDir, argv = process.argv, desc = current(), env = process.env, read = fs.readFileSync } = {}) {
+  if (desc.os !== 'linux' || (env && env[AGAIN] === '1')) return null;
+  const chosen = cockpitChosen(userDataDir, read);
+  if (!cockpitStartSwitches({ desc, chosen, argv }).some(([n]) => n === 'ozone-platform')) return null;
+  return restartOptions({ desc, argv, chosen, env });
+}
+
+/**
  * An X11 window's number is never this small: a client's numbers start at its own base, 0x200000 or above. A Wayland client's
  * windows are counted 1, 2, 3. So a process that was to be an X11 client and is not is noticed before its window takes every click.
  */
 const isXWindow = (id) => Number.isInteger(id) && id >= 0x200000;
 
-module.exports = { cockpitWindowing, cockpitStartSwitches, cockpitChosen, startSwitches, restartOptions, switchGiven, isXWindow, FILE_NAME };
+module.exports = {
+  startAgain, AGAIN, cockpitWindowing, cockpitStartSwitches, cockpitChosen, startSwitches, restartOptions, switchGiven, isXWindow, FILE_NAME };

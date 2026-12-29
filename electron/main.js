@@ -166,6 +166,13 @@ const USER_DATA = app.getPath('userData');
 // (under XWayland), because a Wayland client cannot place the cockpit's window, keep it above the others or let clicks through it;
 // and its window is made see-through. Decided in platform/cockpit-window.js from this profile's choice; nothing on Windows or macOS,
 // nothing while the cockpit is not chosen, and never over an --ozone-platform switch the app was started with.
+// Chromium has chosen X11 or Wayland before this file runs, so that one switch has to be on the command line: the app starts
+// itself once more with it (never in a smoke run), and what is appended below is for the switches that are read later.
+try {
+  const cw = require('./platform/cockpit-window');
+  const again = SMOKE ? null : cw.startAgain({ userDataDir: USER_DATA, argv: process.argv });
+  if (again) { process.env[cw.AGAIN] = '1'; console.log('[Main] cockpit: starting again as an X11 client'); app.relaunch(again); app.exit(0); }
+} catch (err) { console.warn('[Main] cockpit start again:', err?.message || err); }
 try {
   for (const [name, value] of require('./platform/cockpit-window').startSwitches({ userDataDir: USER_DATA, argv: process.argv })) {
     if (value) app.commandLine.appendSwitch(name, value); else app.commandLine.appendSwitch(name);
