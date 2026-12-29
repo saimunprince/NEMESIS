@@ -174,3 +174,15 @@ test('main.js puts the gate on ipcMain before any handler registers, with Face L
   assert.equal((main.match(/ipcMain\.handle\s*=/g) || []).length, 0);
   assert.equal((main.match(/ipcMain\.on\s*=/g) || []).length, 0);
 });
+
+test('behind the lock screen of a signed-in account nobody signs in as another; signed out, the sign-in screen works, also when locked too', () => {
+  const at = { locked: true, signedOut: false };
+  const gate = createHeldGate({ isLocked: () => at.locked, isSignedOut: () => at.signedOut });
+  for (const channel of ['cloud-account:sign-in', 'cloud-account:sign-up', 'cloud-account:google']) assert.equal(gate.check(channel).code, 'locked', channel);
+  assert.equal(gate.check('cloud-account:status'), null);
+  assert.equal(gate.check('facelock:verify-pin'), null);
+  at.signedOut = true;
+  for (const channel of ['cloud-account:sign-in', 'cloud-account:sign-up', 'cloud-account:google']) assert.equal(gate.check(channel), null, channel);
+  Object.assign(at, { locked: false, signedOut: false });
+  assert.equal(gate.check('cloud-account:sign-in'), null, 'open app: Settings may still switch account');
+});

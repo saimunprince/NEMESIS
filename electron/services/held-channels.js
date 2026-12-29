@@ -40,6 +40,9 @@ const WHILE_HELD = Object.freeze(new Set([
   'chats:upsert', 'problems:add',
 ]));
 
+/** Signing in is for the sign-in screen: behind the lock screen of an account that is signed in, nobody signs in as another. */
+const SIGN_IN = Object.freeze(new Set(['cloud-account:sign-in', 'cloud-account:sign-up', 'cloud-account:google']));
+
 const WORDS = Object.freeze({
   en: { locked: 'Jarvis is locked. Unlock it first.', signed_out: 'Sign in to Jarvis first.' },
   bn: { locked: 'Jarvis লক করা আছে। আগে আনলক করুন।', signed_out: 'আগে Jarvis-এ সাইন ইন করুন।' },
@@ -60,16 +63,15 @@ function refusal(code, language = 'en') {
  * A question that throws counts as held: when the lock cannot be asked, the answer is no.
  */
 function createHeldGate({ isLocked = () => false, isSignedOut = () => false, getLanguage = () => 'en' } = {}) {
-  const state = () => {
-    try { if (isLocked() === true) return 'locked'; } catch { return 'locked'; }
-    try { if (isSignedOut() === true) return 'signed_out'; } catch { return 'signed_out'; }
-    return '';
-  };
+  const lockedNow = () => { try { return isLocked() === true; } catch { return true; } };
+  const signedOutNow = () => { try { return isSignedOut() === true; } catch { return true; } };
+  const state = () => (lockedNow() ? 'locked' : signedOutNow() ? 'signed_out' : '');
   return {
     state,
     /** null when the channel may answer now; else the refusal to answer with. */
     check(channel) {
-      if (typeof channel === 'string' && WHILE_HELD.has(channel)) return null;
+      const listed = typeof channel === 'string' && WHILE_HELD.has(channel);
+      if (listed && !(SIGN_IN.has(channel) && lockedNow() && !signedOutNow())) return null;
       const why = state();
       if (!why) return null;
       let language = 'en';
@@ -79,4 +81,4 @@ function createHeldGate({ isLocked = () => false, isSignedOut = () => false, get
   };
 }
 
-module.exports = { WHILE_HELD, WORDS, refusal, createHeldGate };
+module.exports = { WHILE_HELD, SIGN_IN, WORDS, refusal, createHeldGate };
