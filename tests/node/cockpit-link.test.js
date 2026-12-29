@@ -64,7 +64,9 @@ test('off by default, and nothing listens until it is switched on', async () => 
 });
 
 test('only this PC, only the cockpit page, only with the code', async () => {
-  assert.deepEqual(['', 'null', 'file://', 'http://localhost:5173', 'http://127.0.0.1:5221'].map(originAllowed), [true, true, true, true, true]);
+  assert.deepEqual(['', undefined, 'file://', 'http://localhost:5173', 'http://127.0.0.1:5221'].map(originAllowed), [true, true, true, true, true]);
+  // N1: a page without an address of its own (a data: page, a sandboxed frame any web page can make) is no cockpit.
+  assert.deepEqual(['null', 'NULL', 'file:', 'file:///C:/x.html', 'data:', 'blob:null'].map(originAllowed), [false, false, false, false, false, false]);
   assert.deepEqual(['https://evil.example', 'http://localhost.evil.example', 'http://127.0.0.1.evil.example', 'https://localhost', 'chrome-extension://abc'].map(originAllowed), [false, false, false, false, false]);
   assert.deepEqual(['127.0.0.1:47931', 'localhost', 'evil.example:47931', ''].map(hostAllowed), [true, true, false, false]);
   const r = await rig(); await r.link.set(true);
@@ -84,13 +86,16 @@ test('only this PC, only the cockpit page, only with the code', async () => {
   r.end();
 });
 
-test('wrong codes from a page without an address of its own (Origin: null) do not shut out Jarvis\'s own window or a program', async () => {
-  // Any web page can make such a frame and reach 127.0.0.1; it cannot guess the code, and its tries must not rest the link for the others.
+test('a page without an address of its own (Origin: null) is refused at the door, also with the right code, and cannot shut out Jarvis\'s own window or a program', async () => {
+  // Any web page can make such a frame and reach 127.0.0.1. N1: it never gets as far as the code, so it cannot try codes
+  // and its tries cannot rest the link for the others.
   const r = await rig(); await r.link.set(true);
   try {
-  for (let i = 0; i < 9; i++) assert.equal((await r.cockpit(`x${i}`, { origin: 'null' })).hello.error, 'wrong token');
-  assert.equal((await r.cockpit(undefined, { origin: 'null' })).hello.error, 'wrong token', 'that kind of page rests, also with the right code');
-  assert.ok(r.seen.logged.some(([, f]) => f.what === 'cockpit_wrong_code'));
+  for (let i = 0; i < 9; i++) assert.equal((await r.cockpit(`x${i}`, { origin: 'null' })).hello, null);
+  assert.equal((await r.cockpit(undefined, { origin: 'null' })).hello, null, 'the right code does not help');
+  assert.equal(r.link.status().connected, 0);
+  assert.equal(r.seen.logged.filter(([, f]) => f.what === 'cockpit_refused_origin' && f.from === 'null').length, 10);
+  assert.equal(r.seen.logged.some(([, f]) => f.what === 'cockpit_wrong_code'), false, 'no code was tried');
   const own = await r.link.hold();
   assert.equal((await r.cockpit(own.token, { origin: 'file://' })).hello.result.classic, true, "Jarvis's own cockpit window still gets in");
   assert.equal(typeof (await r.cockpit()).hello.result.name, 'string', 'and so does a cockpit program with the code');
