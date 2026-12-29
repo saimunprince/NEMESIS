@@ -11,6 +11,11 @@
  * Refused while Jarvis is locked or held (Face Lock, signed out): code 'locked'. Without
  * `confirmed: true`: 'not_confirmed'. No key saved: 'not_set'.
  *
+ * SEC-09: the page's `confirmed: true` is only a request. Before a key is shown or copied, main
+ * asks the person itself (`confirm`, a native dialog made by key-reveal-handlers.js). No `confirm`,
+ * a No, a closed dialog, a fault, or a second request while one is open: 'not_confirmed'. The lock
+ * is checked again after the answer.
+ *
  * Every show and copy writes a `key_viewed` entry to the security log (slot and action, never the
  * key). The key is never logged and never kept here, except inside the one clipboard timer.
  */
@@ -25,13 +30,16 @@ const fail = (code, message) => ({ ok: false, code, message });
  * @param {object} o
  * @param {(slot: string) => string} o.readSavedKey   the saved key of a slot ('' = none)
  * @param {() => boolean} [o.isLocked]                 true while Jarvis is locked or held
+ * @param {(ask: { slot: string, action: 'show' | 'copy' }) => boolean | Promise<boolean>} o.confirm
+ *        main's own question to the person; only `true` is a yes. Without it nothing is revealed.
  * @param {() => ({ record: Function } | null)} [o.getSecurityLog]
  * @param {{ readText: () => Promise<string>, writeText: (text: string) => Promise<void> }} [o.clipboard]
  * @param {{ setTimeout: Function, clearTimeout: Function }} [o.timers]
  * @param {number} [o.clearAfterMs]
  */
-function createKeyReveal({ readSavedKey, isLocked, getSecurityLog, clipboard = null, timers = { setTimeout, clearTimeout }, clearAfterMs = CLIPBOARD_CLEAR_MS, log = console } = {}) {
+function createKeyReveal({ readSavedKey, isLocked, confirm = null, getSecurityLog, clipboard = null, timers = { setTimeout, clearTimeout }, clearAfterMs = CLIPBOARD_CLEAR_MS, log = console } = {}) {
   let pendingClear = null; // { timer, key }
+  let asking = false; // one question at a time
 
   const locked = () => { try { return Boolean(isLocked?.()); } catch { return true; } };
   const audit = (slot, action) => {
@@ -39,7 +47,7 @@ function createKeyReveal({ readSavedKey, isLocked, getSecurityLog, clipboard = n
   };
 
   /** Checks the request and reads the key. Returns { ok: true, key } or a failure. */
-  function take(args) {
+  function check(args) {
     const a = args && typeof args === 'object' && !Array.isArray(args) ? args : {};
     const slot = typeof a.slot === 'string' ? a.slot : '';
     if (!SLOTS.has(slot)) return fail('bad_request', 'Unknown key.');
@@ -49,6 +57,26 @@ function createKeyReveal({ readSavedKey, isLocked, getSecurityLog, clipboard = n
     try { key = String(readSavedKey?.(slot) ?? '').trim(); } catch { key = ''; }
     if (!key || key.length > MAX_KEY || /\s/.test(key)) return fail('not_set', 'No key is saved here.');
     return { ok: true, slot, key };
+  }
+
+  /** The request checked, then main's own question; the key only after a yes while still unlocked. */
+  async function take(args, action) {
+    const got = check(args);
+    if (!got.ok) return got;
+    if (typeof confirm !== 'function' || asking) return fail('not_confirmed', 'Confirm first.');
+    asking = true;
+    let yes = false;
+    try {
+      yes = (await confirm({ slot: got.slot, action })) === true;
+    } catch (err) {
+      log.warn?.('[KeyReveal] the confirmation could not be asked:', err?.message || 'error');
+      yes = false;
+    } finally {
+      asking = false;
+    }
+    if (!yes) return fail('not_confirmed', 'Confirm first.');
+    if (locked()) return fail('locked', 'Jarvis is locked.');
+    return got;
   }
 
   async function clearIfStill(key) {
@@ -62,8 +90,8 @@ function createKeyReveal({ readSavedKey, isLocked, getSecurityLog, clipboard = n
   }
 
   return {
-    show(args) {
-      const got = take(args);
+    async show(args) {
+      const got = await take(args, 'show');
       if (!got.ok) return got;
       audit(got.slot, 'show');
       return { ok: true, key: got.key };
@@ -71,7 +99,7 @@ function createKeyReveal({ readSavedKey, isLocked, getSecurityLog, clipboard = n
 
     async copy(args) {
       if (!clipboard) return fail('unavailable', 'The clipboard is not available.');
-      const got = take(args);
+      const got = await take(args, 'copy');
       if (!got.ok) return got;
       try {
         await clipboard.writeText(got.key);

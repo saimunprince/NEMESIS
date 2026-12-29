@@ -743,6 +743,10 @@ function setupSession() {
   // this policy, and they carry their own inline <script>. 'wasm-unsafe-eval' is for MediaPipe
   // and onnxruntime (Face Lock, gestures). connect-src stays open: the user can point the app at
   // any provider or a LAN Ollama.
+  // SEC-03: frames are named, not whole schemes. The page makes two kinds of frame: the Visual Hub's
+  // srcdoc one (no address, so nothing to allow) and the info panel's video player, whose address
+  // is always one of the two below (features/windows/markdown.tsx, videoEmbed). A new embed needs
+  // its origin added here; tests/node/app-csp.test.js checks the two against the page.
   const csp = [
     "default-src 'self'",
     "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' blob:",
@@ -752,7 +756,7 @@ function setupSession() {
     'img-src * data: blob: jarvis-tiles:',
     "style-src 'self' 'unsafe-inline' https:",
     "font-src 'self' data: https:",
-    "frame-src 'self' https: http: blob: data:",
+    "frame-src 'self' https://www.youtube-nocookie.com https://player.vimeo.com",
     "object-src 'none'",
     "base-uri 'self'",
     "form-action 'self'",
@@ -2311,7 +2315,7 @@ function buildServices() {
   } catch (err) { console.warn('[Self] could not start:', err?.message || err); }
   // Settings > AI keys > Show / Copy saved key (owner, 9 Dec 2026): only on a confirmed request, never while locked or signed out.
   try {
-    services.keyReveal = require('./main/ipc/key-reveal-handlers').registerKeyReveal({ getVoiceBeta: () => services.voiceBeta, isLocked: heldOrLocked, getSecurityLog: () => securityLog, log: console });
+    services.keyReveal = require('./main/ipc/key-reveal-handlers').registerKeyReveal({ getVoiceBeta: () => services.voiceBeta, isLocked: heldOrLocked, getSecurityLog: () => securityLog, getWindow: () => mainWindow, getLanguage: readLanguage, log: console });
   } catch (err) { console.warn('[KeyReveal] could not start:', err?.message || err); }
   // Settings > AI keys: files saved without a keyring and session-only keys, names only (remediation S01).
   try { require('./main/ipc/key-store-status-handlers').registerKeyStoreStatus({ keyStore }); } catch (err) { console.warn('[KeyStore] status channel could not start:', err?.message || err); }

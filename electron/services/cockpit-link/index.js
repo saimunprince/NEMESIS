@@ -47,6 +47,12 @@ function originAllowed(origin) {
   if (!origin || origin === 'null' || origin === 'file://') return true;
   return /^http:\/\/(localhost|127\.0\.0\.1)(:\d{1,5})?$/.test(origin);
 }
+/**
+ * Who is at the other end, by what the browser says of it: a program (no Origin), a page without an address of its own
+ * ('null': a data: page, or a sandboxed frame any web page can make), a file, or a page served on this PC. Wrong codes are
+ * counted for each kind by itself, so a web page's frame cannot make the link rest for Jarvis's own window or a program.
+ */
+const kindOf = (origin) => (!origin ? 'program' : origin === 'null' ? 'null' : origin === 'file://' ? 'file' : 'local');
 /** A web page can point its own host name at 127.0.0.1; the Host header then still names it. */
 const hostAllowed = (host) => /^(127\.0\.0\.1|localhost)(:\d{1,5})?$/.test(String(host || ''));
 
@@ -70,7 +76,7 @@ function createCockpitLink({ userDataDir, calls, relay = () => null, presence = 
   const file = path.join(userDataDir, FILE_NAME);
   let settings = { on: false, code: '' };
   let server = null; let wss = null; let port = 0; let starting = null; let timer = null; let lastError = '';
-  let wrong = 0; let restUntil = 0;
+  const tries = new Map();                   // kindOf(origin) -> { wrong, restUntil }
   let held = '';                             // the code of Jarvis's own cockpit window (services/cockpit-ui.js), made anew each time it opens
   const clients = new Set();                 // those that brought the code
   const asks = new Map();                    // open approval questions, id -> ask
@@ -456,8 +462,11 @@ function createCockpitLink({ userDataDir, calls, relay = () => null, presence = 
     if (may()) openAsks(c);
     if (c.own) { toPage('cockpit:watch', { on: true }); tellHome(); tellActions(); tellVoice(c); }
   }
-  function connection(ws) {
+  function connection(ws, req) {
     const c = { ws, open: new Map(), ok: false };
+    const kind = kindOf(req?.headers?.origin);
+    if (!tries.has(kind)) tries.set(kind, { wrong: 0, restUntil: 0 });
+    const t = tries.get(kind);
     const late = setTimeout(() => { if (!c.ok) ws.terminate(); }, HELLO_MS);
     late.unref?.();
     ws.on('error', () => { /* close follows */ });
@@ -477,13 +486,13 @@ function createCockpitLink({ userDataDir, calls, relay = () => null, presence = 
       const reply = (body) => send(c, { id: m.id, ...body });
       if (!c.ok) {
         const own = Boolean(held) && sameCode(params.token ?? '', held);
-        if (m.method !== 'hello' || now() < restUntil || !(own || (settings.on && settings.code && sameCode(params.token ?? '', settings.code)))) {
-          if (now() >= restUntil && ++wrong >= MAX_WRONG) { wrong = 0; restUntil = now() + REST_MS; record('risky_action', { what: 'cockpit_wrong_code', times: MAX_WRONG }); }
+        if (m.method !== 'hello' || now() < t.restUntil || !(own || (settings.on && settings.code && sameCode(params.token ?? '', settings.code)))) {
+          if (now() >= t.restUntil && ++t.wrong >= MAX_WRONG) { t.wrong = 0; t.restUntil = now() + REST_MS; record('risky_action', { what: 'cockpit_wrong_code', times: MAX_WRONG, from: kind }); }
           reply({ error: 'wrong token' });
           return ws.close(4001, 'wrong token');
         }
         if (clients.size >= MAX_CLIENTS) { reply({ error: 'too many' }); return ws.close(4002, 'too many'); }
-        c.ok = true; c.own = own; wrong = 0; clearTimeout(late);
+        c.ok = true; c.own = own; t.wrong = 0; clearTimeout(late);
         reply({ result: { name: named('Jarvis'), ...(own ? { classic: true, look: { lang: getLanguage() === 'bn' ? 'bn' : 'en' } } : {}), ...(own ? { chats: true } : {}), ...(own && pages ? { pages: pageNames() } : {}) } });
         return welcome(c);
       }

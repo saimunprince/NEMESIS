@@ -34,6 +34,24 @@ export const SAVED_KEY_CHANNELS: Partial<Record<KeyName, string>> = {
 /** How long a shown key stays on screen. */
 export const REVEAL_MS = 20_000;
 
+/** How long an answer waits for the window to have the focus again after main's own dialog closed. */
+export const FOCUS_WAIT_MS = 1500;
+
+/** True once this window has the focus (now, or within FOCUS_WAIT_MS); a key is never put on an unfocused window. */
+function focused(): Promise<boolean> {
+  if (document.hasFocus()) return Promise.resolve(true);
+  return new Promise((resolve) => {
+    const done = (yes: boolean) => {
+      clearTimeout(timer);
+      window.removeEventListener('focus', onFocus);
+      resolve(yes);
+    };
+    const onFocus = () => done(true);
+    const timer = setTimeout(() => done(false), FOCUS_WAIT_MS);
+    window.addEventListener('focus', onFocus);
+  });
+}
+
 /** The key-proxy stand-ins: never shown as a key. */
 const STAND_IN = /jarvis[\s_-]*key[\s_-]*proxy|jarvis00keyproxy/i;
 
@@ -101,6 +119,10 @@ export function useSavedKey(ipc: IpcClient, name: KeyName, channel: string | und
   const turn = useRef(0);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const alive = useRef(true);
+  // SEC-09: main asks in its own dialog before it answers. That dialog takes the focus from this
+  // window, so a blur while a request is out does not drop it; the answer is shown only once the
+  // window has the focus again (see focused()).
+  const asking = useRef(0);
 
   const hide = useCallback(() => {
     turn.current += 1;
@@ -138,13 +160,21 @@ export function useSavedKey(ipc: IpcClient, name: KeyName, channel: string | und
     let gate: Gate = '';
     const locked = await isLocked();
     if (!locked && mine === turn.current) {
+      asking.current += 1;
       try {
         const reply = await call(ipc, channel, { slot: name, confirmed: true });
         found = keyFromReply(reply);
         ({ code, gate } = gateOf(reply));
       } catch {
         found = '';
+      } finally {
+        asking.current -= 1;
       }
+    }
+    let away = false;
+    if (found && alive.current && mine === turn.current && !(await focused())) {
+      found = '';
+      away = true;
     }
     if (!alive.current || mine !== turn.current) return; // hidden, locked or gone meanwhile
     setBusy(false);
@@ -153,6 +183,7 @@ export function useSavedKey(ipc: IpcClient, name: KeyName, channel: string | und
       setProving(gate === 'prove');
       return setNote(reasonText(code));
     }
+    if (code === 'not_confirmed' || away) return; // No in main's own dialog, or the window is not in front: nothing to say
     if (!found) return setNote(code === 'not_set' ? sk('keys.saved.notSet') : tx('keys.saved.failed'));
     setKey(found);
     timer.current = setTimeout(hide, REVEAL_MS);
@@ -163,10 +194,13 @@ export function useSavedKey(ipc: IpcClient, name: KeyName, channel: string | und
     setNote('');
     let reply: unknown = null;
     if (!(await isLocked())) {
+      asking.current += 1;
       try {
         reply = await call(ipc, COPY_SAVED_CHANNEL, { slot: name, confirmed: true });
       } catch {
         reply = null;
+      } finally {
+        asking.current -= 1;
       }
     } else reply = { ok: false, code: 'locked' };
     if (!alive.current) return;
@@ -180,6 +214,7 @@ export function useSavedKey(ipc: IpcClient, name: KeyName, channel: string | und
       setProving(gate === 'prove');
       return setNote(reasonText(code));
     }
+    if (codeOf(reply) === 'not_confirmed') return; // No in main's own dialog
     if (mine !== turn.current && !ok) return;
     setNote(ok ? sk('keys.saved.copied') : sk('keys.saved.copyFailed'));
   }, [ipc, name, hide, isLocked]);
@@ -189,13 +224,16 @@ export function useSavedKey(ipc: IpcClient, name: KeyName, channel: string | und
     const onHidden = () => {
       if (document.visibilityState === 'hidden') hide();
     };
-    window.addEventListener('blur', hide);
+    const onBlur = () => {
+      if (asking.current === 0) hide();
+    };
+    window.addEventListener('blur', onBlur);
     document.addEventListener('visibilitychange', onHidden);
     const off = ipc.on('facelock:event', (event) => {
       if (event?.type === 'locked' || event?.status?.locked === true) hide();
     });
     return () => {
-      window.removeEventListener('blur', hide);
+      window.removeEventListener('blur', onBlur);
       document.removeEventListener('visibilitychange', onHidden);
       off();
       hide();

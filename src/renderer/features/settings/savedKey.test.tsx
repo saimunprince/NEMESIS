@@ -4,7 +4,7 @@ import { createIpcClient } from '../../services/ipc';
 import { redact } from '../../services/logs';
 import { fakeBridge } from '../../test/fakes';
 import { tx } from './logic';
-import { COPY_SAVED_CHANNEL, keyFromReply, REVEAL_MS, SAVED_KEY_CHANNELS, SavedKey, SHOW_SAVED_CHANNEL, useSavedKey } from './savedKey';
+import { COPY_SAVED_CHANNEL, FOCUS_WAIT_MS, keyFromReply, REVEAL_MS, SAVED_KEY_CHANNELS, SavedKey, SHOW_SAVED_CHANNEL, useSavedKey } from './savedKey';
 import { sk } from './savedKeyStrings';
 
 const SECRET = 'sk-or-v1-THIS-IS-A-FULL-SAVED-KEY-77aa';
@@ -143,16 +143,61 @@ describe('show saved key', () => {
     expect(screen.getByText(sk('keys.saved.notSet'))).toBeTruthy();
   });
 
-  it('an answer that arrives after the window lost focus is dropped', async () => {
+  it('an answer that arrives while the window is still out of focus is dropped', async () => {
+    vi.useFakeTimers();
+    const focus = vi.spyOn(document, 'hasFocus').mockReturnValue(false);
     let answer: (value: unknown) => void = () => {};
     const s = setup({ [CHANNEL]: () => new Promise((resolve) => (answer = resolve)) });
     await s.reveal();
     act(() => void window.dispatchEvent(new Event('blur')));
     await act(async () => {
       answer({ ok: true, key: SECRET });
-      await Promise.resolve();
+      for (let i = 0; i < 6; i += 1) await Promise.resolve();
     });
     expect(s.onScreen()).toBe(false);
+    await act(async () => {
+      vi.advanceTimersByTime(FOCUS_WAIT_MS);
+      for (let i = 0; i < 6; i += 1) await Promise.resolve();
+    });
+    expect(s.onScreen()).toBe(false);
+    expect(s.showButton().hasAttribute('disabled')).toBe(false);
+    focus.mockRestore();
+  });
+
+  it("SEC-09: main's own dialog takes the focus while it asks; the key is shown once the window has it back", async () => {
+    const focus = vi.spyOn(document, 'hasFocus').mockReturnValue(false);
+    let answer: (value: unknown) => void = () => {};
+    const s = setup({ [CHANNEL]: () => new Promise((resolve) => (answer = resolve)) });
+    await s.reveal();
+    act(() => void window.dispatchEvent(new Event('blur'))); // the native dialog opened
+    await act(async () => {
+      answer({ ok: true, key: SECRET }); // Yes was pressed there
+      for (let i = 0; i < 6; i += 1) await Promise.resolve();
+    });
+    expect(s.onScreen()).toBe(false); // not before the window is in front again
+    await act(async () => {
+      window.dispatchEvent(new Event('focus'));
+      for (let i = 0; i < 6; i += 1) await Promise.resolve();
+    });
+    expect(s.onScreen()).toBe(true);
+    focus.mockRestore();
+    // A later blur hides it as before.
+    act(() => void window.dispatchEvent(new Event('blur')));
+    expect(s.onScreen()).toBe(false);
+  });
+
+  it("SEC-09: a No in main's own dialog shows no key and no error, for Show and for Copy", async () => {
+    const s = setup({ [CHANNEL]: { ok: false, code: 'not_confirmed' } });
+    await s.reveal();
+    expect(document.querySelector('[data-saved-key]')).toBeNull();
+    expect(screen.queryByText(tx('keys.saved.failed'))).toBeNull();
+    expect(s.showButton().hasAttribute('disabled')).toBe(false);
+    cleanup();
+    const c = setup({ [COPY_SAVED_CHANNEL]: { ok: false, code: 'not_confirmed' } });
+    await c.reveal();
+    await c.click(screen.getByRole('button', { name: sk('keys.saved.copyFor', { name: 'OpenRouter' }) }));
+    expect(screen.queryByText(sk('keys.saved.copyFailed'))).toBeNull();
+    expect(screen.queryByText(sk('keys.saved.copied'))).toBeNull();
   });
 
   it('a refusal, an empty answer or a stand-in key shows no key', async () => {

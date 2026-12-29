@@ -84,6 +84,22 @@ test('only this PC, only the cockpit page, only with the code', async () => {
   r.end();
 });
 
+test('wrong codes from a page without an address of its own (Origin: null) do not shut out Jarvis\'s own window or a program', async () => {
+  // Any web page can make such a frame and reach 127.0.0.1; it cannot guess the code, and its tries must not rest the link for the others.
+  const r = await rig(); await r.link.set(true);
+  try {
+  for (let i = 0; i < 9; i++) assert.equal((await r.cockpit(`x${i}`, { origin: 'null' })).hello.error, 'wrong token');
+  assert.equal((await r.cockpit(undefined, { origin: 'null' })).hello.error, 'wrong token', 'that kind of page rests, also with the right code');
+  assert.ok(r.seen.logged.some(([, f]) => f.what === 'cockpit_wrong_code'));
+  const own = await r.link.hold();
+  assert.equal((await r.cockpit(own.token, { origin: 'file://' })).hello.result.classic, true, "Jarvis's own cockpit window still gets in");
+  assert.equal(typeof (await r.cockpit()).hello.result.name, 'string', 'and so does a cockpit program with the code');
+  // Each kind still rests after its own eight wrong codes.
+  for (let i = 0; i < 8; i++) assert.equal((await r.cockpit(`y${i}`, { origin: 'file://' })).hello.error, 'wrong token');
+  assert.equal((await r.cockpit(own.token, { origin: 'file://' })).hello.error, 'wrong token');
+  } finally { r.end(); }
+});
+
 test('eight wrong codes make the link rest, also for the right one', async () => {
   const r = await rig(); await r.link.set(true);
   for (let i = 0; i < 8; i++) assert.equal((await r.cockpit(`x${i}`)).hello.error, 'wrong token');

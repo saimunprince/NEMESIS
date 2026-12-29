@@ -157,6 +157,9 @@ function keyHandlers(getIdentity) {
     ipcMain: { handle: (c, f) => handlers.set(c, f) },
     clipboard,
     timers: fakeTimers,
+    // SEC-09: main's own question; here the person says yes, so only People's rules decide.
+    dialog: { showMessageBox: async () => ({ response: 0 }) },
+    getWindow: () => ({ isDestroyed: () => false }),
     log: quiet,
   });
   return { call: (ch, arg) => handlers.get(ch)({}, arg), clipboard };
