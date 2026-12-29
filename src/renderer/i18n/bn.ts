@@ -3345,4 +3345,12 @@ export const bn: Record<keyof typeof en, string> = {
   'data.err.notDeleted': "ভান্ডার এটি রেখে দিয়েছে: কিছুই মোছা হয়নি। হয়তো এটি মোছার অনুমতি আপনার নেই।",
   'data.err.pickDay': "সময়ের জন্য একটি দিন বেছে নিন।",
   'data.err.badDate': "এটি সঠিক তারিখ নয়।",
+  'why.noBack': "এই ট্যাবে আগের কোনো পাতা নেই।",
+  'why.noForward': "এই ট্যাবে পরের কোনো পাতা নেই।",
+  'why.noTab': "কোনো ট্যাব খোলা নেই।",
+  'why.noPage': "এই ট্যাবে এখনো কোনো পাতা খোলা নেই।",
+  'why.mapNeedPoints': "আগে ম্যাপে অন্তত {n}টি বিন্দুতে ক্লিক করুন।",
+  'why.mapRouting': "পথটি বের করা হচ্ছে।",
+  'why.agreeFirst': "আগে বাক্সে টিক দিয়ে শর্তগুলোতে সম্মতি দিন।",
+  'why.nothingToClear': "মোছার মতো কিছু নেই।",
 };

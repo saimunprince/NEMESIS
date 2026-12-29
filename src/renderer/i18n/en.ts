@@ -3378,6 +3378,14 @@ export const en = {
   'data.err.notDeleted': "The store kept it: nothing was deleted. You may not be allowed to delete this item.",
   'data.err.pickDay': "Pick a day for the time.",
   'data.err.badDate': "That is not a valid date.",
+  'why.noBack': "There is no earlier page in this tab.",
+  'why.noForward': "There is no later page in this tab.",
+  'why.noTab': "No tab is open.",
+  'why.noPage': "This tab has no page open yet.",
+  'why.mapNeedPoints': "Click at least {n} points on the map first.",
+  'why.mapRouting': "The route is being worked out.",
+  'why.agreeFirst': "Tick the box to agree to the terms first.",
+  'why.nothingToClear': "There is nothing to clear.",
 } as const;
 
 export type MessageKey = keyof typeof en;

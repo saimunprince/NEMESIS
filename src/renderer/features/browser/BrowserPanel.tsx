@@ -226,11 +226,11 @@ export function BrowserPanel({ workspaceId = null, visible = true, initialUrl = 
       </div>
 
       <div className="browser-toolbar" style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
-        <button type="button" aria-label={tr('br.back')} disabled={!active?.canGoBack} onClick={() => tabCmd('browser:back')}>←</button>
-        <button type="button" aria-label={tr('br.forward')} disabled={!active?.canGoForward} onClick={() => tabCmd('browser:forward')}>→</button>
+        <button type="button" aria-label={tr('br.back')} disabled={!active?.canGoBack} title={active?.canGoBack ? undefined : tr(active ? 'why.noBack' : 'why.noTab')} onClick={() => tabCmd('browser:back')}>←</button>
+        <button type="button" aria-label={tr('br.forward')} disabled={!active?.canGoForward} title={active?.canGoForward ? undefined : tr(active ? 'why.noForward' : 'why.noTab')} onClick={() => tabCmd('browser:forward')}>→</button>
         {active?.loading
           ? <button type="button" aria-label={tr('br.stop')} onClick={() => tabCmd('browser:stop')}>✕</button>
-          : <button type="button" aria-label={tr('br.reload')} disabled={!active} onClick={() => tabCmd('browser:reload')}>↻</button>}
+          : <button type="button" aria-label={tr('br.reload')} disabled={!active} title={active ? undefined : tr('why.noTab')} onClick={() => tabCmd('browser:reload')}>↻</button>}
         <form onSubmit={(e) => void go(e)} style={{ flex: 1, display: 'flex' }}>
           <input
             aria-label={tr('br.address')}
@@ -243,10 +243,10 @@ export function BrowserPanel({ workspaceId = null, visible = true, initialUrl = 
             style={{ flex: 1 }}
           />
         </form>
-        <button type="button" aria-label={tr('br.zoomOut')} disabled={!active?.live} onClick={() => active && void api.invoke('browser:zoom', { tabId: active.id, delta: -0.1 })}>−</button>
+        <button type="button" aria-label={tr('br.zoomOut')} disabled={!active?.live} title={active?.live ? undefined : tr(active ? 'why.noPage' : 'why.noTab')} onClick={() => active && void api.invoke('browser:zoom', { tabId: active.id, delta: -0.1 })}>−</button>
         <span aria-label={tr('br.zoomLevel')}>{Math.round((active?.zoom ?? 1) * 100)}%</span>
-        <button type="button" aria-label={tr('br.zoomIn')} disabled={!active?.live} onClick={() => active && void api.invoke('browser:zoom', { tabId: active.id, delta: 0.1 })}>+</button>
-        <button type="button" aria-label={tr('br.bookmarkThis')} disabled={!active?.url} onClick={() => active && void api.invoke('browser:bookmark-add', { url: active.url, title: active.title, ...(ws ? { workspaceId: ws } : {}) }).then((r) => setNotice(r.ok ? (r.existed ? tr('br.alreadyBookmarked') : tr('br.bookmarked')) : message(r.code, r.message)))}>☆</button>
+        <button type="button" aria-label={tr('br.zoomIn')} disabled={!active?.live} title={active?.live ? undefined : tr(active ? 'why.noPage' : 'why.noTab')} onClick={() => active && void api.invoke('browser:zoom', { tabId: active.id, delta: 0.1 })}>+</button>
+        <button type="button" aria-label={tr('br.bookmarkThis')} disabled={!active?.url} title={active?.url ? undefined : tr(active ? 'why.noPage' : 'why.noTab')} onClick={() => active && void api.invoke('browser:bookmark-add', { url: active.url, title: active.title, ...(ws ? { workspaceId: ws } : {}) }).then((r) => setNotice(r.ok ? (r.existed ? tr('br.alreadyBookmarked') : tr('br.bookmarked')) : message(r.code, r.message)))}>☆</button>
         <button type="button" aria-label={tr('br.bookmarks')} aria-expanded={menu === 'bookmarks'} onClick={() => setMenu(menu === 'bookmarks' ? null : 'bookmarks')}>{tr('br.bookmarks')}</button>
         <button type="button" aria-label={tr('br.history')} aria-expanded={menu === 'history'} onClick={() => setMenu(menu === 'history' ? null : 'history')}>{tr('br.history')}</button>
         {downloading > 0 && <span aria-label={tr('br.downloading')}>↓ {downloading}</span>}

@@ -6,6 +6,14 @@
  */
 import type { GeoMapRow, GeoMapSave } from '../../services/geo';
 import { pathLength, ringArea, type LatLng } from './distance';
+import { t } from '../../i18n';
+
+/** Why the Finish button of a drawing is off (its `title`), or undefined while it works: an area needs 3 points, a route 2. */
+export function finishWhy(tool: 'area' | 'route' | 'pan' | 'marker', points: number, routing: boolean): string | undefined {
+  if (routing) return t('why.mapRouting');
+  const need = tool === 'area' ? 3 : 2;
+  return points < need ? t('why.mapNeedPoints', { n: need }) : undefined;
+}
 
 export const GEOMAP_STATE_VERSION = 1;
 export const MAX_MARKERS = 200;
