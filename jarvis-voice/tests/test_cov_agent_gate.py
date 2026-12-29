@@ -391,8 +391,10 @@ class TheHooksAnswer(GateCase):
     def test_a_hook_call_with_nothing_in_it_does_not_crash(self):
         output = self.hook(self.brain(), {})
         self.assertEqual(output["permissionDecision"], "deny")  # R12: no tool named is no listed tool; nobody said yes
+        # A shell call with no command at all is malformed: refused, not waved through (29 Dec 2026).
         output = self.hook(self.brain(), {"tool_name": "PowerShell", "tool_input": None})
-        self.assertEqual(output["permissionDecision"], "allow")
+        self.assertEqual(output["permissionDecision"], "deny")
+        self.assertIn("malformed", output["permissionDecisionReason"])
 
     def test_can_use_tool_gives_the_same_decision(self):
         from claude_agent_sdk import PermissionResultAllow, PermissionResultDeny
@@ -403,8 +405,86 @@ class TheHooksAnswer(GateCase):
         denied = asyncio.run(brain._can_use_tool("PowerShell", {"command": "format d:"}, None))
         self.assertIsInstance(denied, PermissionResultDeny)
         self.assertTrue(denied.message.startswith("REFUSED: it would format a drive"))
+        # A read that names no file is malformed: refused, not waved through (29 Dec 2026).
         denied = asyncio.run(brain._can_use_tool("Read", None, None))
-        self.assertIsInstance(denied, PermissionResultAllow)
+        self.assertIsInstance(denied, PermissionResultDeny)
+        self.assertIn("malformed", denied.message)
+        denied = asyncio.run(brain._can_use_tool("PowerShell", ["Get-Date"], None))
+        self.assertIsInstance(denied, PermissionResultDeny)
+        self.assertIsInstance(asyncio.run(brain._can_use_tool("Read", {"file_path": os.path.join(self.work, "a.txt")}, None)),
+                              PermissionResultAllow)
+
+
+class MalformedCalls(GateCase):
+    """A tool call whose shape is wrong is refused before any check reads it: the safety review reads
+    `command`, `file_path` and `url` as text, so a list or a number there must never be let through."""
+
+    def decision(self, name, args, brain=None):
+        output = self.hook(brain or self.brain(), {"tool_name": name, "tool_input": args}, "call-m")
+        return output["permissionDecision"], output.get("permissionDecisionReason", "")
+
+    def test_well_formed_calls_still_pass(self):
+        inside = os.path.join(self.work, "notes.txt")
+        for name, args in (
+            ("PowerShell", {"command": "Get-Date"}),
+            ("Bash", {"command": "date", "run_in_background": False}),
+            ("Read", {"file_path": inside}),
+            ("Read", {"path": inside}),
+            ("Glob", {"pattern": "*.txt"}),
+            ("Grep", {"pattern": "x"}),
+            ("TodoWrite", {}),
+            ("TodoWrite", None),  # a tool that needs nothing: no arguments is not malformed
+        ):
+            with self.subTest(name=name, args=args):
+                self.assertEqual(self.decision(name, args)[0], "allow")
+
+    def test_arguments_that_are_not_an_object_are_refused(self):
+        for name in ("PowerShell", "Bash", "Write", "Read", "WebFetch", "TodoWrite", "mcp__jarvis__remember"):
+            for args in ("Get-Date", ["Get-Date"], 5, True):
+                with self.subTest(name=name, args=args):
+                    verdict, reason = self.decision(name, args)
+                    self.assertEqual(verdict, "deny")
+                    self.assertIn("malformed", reason)
+                    self.assertIn("nothing was run", reason)
+
+    def test_a_built_in_tool_without_its_main_text_is_refused(self):
+        for name, args in (
+            ("PowerShell", None), ("PowerShell", {}), ("PowerShell", {"command": ""}), ("PowerShell", {"command": "   "}),
+            ("PowerShell", {"command": None}), ("PowerShell", {"command": 5}), ("PowerShell", {"command": ["Remove-Item", "x"]}),
+            ("PowerShell", {"cmd": "Get-Date"}), ("Bash", {"command": {"run": "date"}}),
+            ("Write", {"content": "x"}), ("Write", {"file_path": 5, "content": "x"}), ("Edit", {"file_path": ["a.txt"]}),
+            ("NotebookEdit", {"notebook_path": None}), ("Read", {}), ("Read", {"file_path": None}),
+            # One good name does not excuse a second one of the wrong type: the checks read both.
+            ("Write", {"file_path": os.path.join(self.work, "a.txt"), "path": ["C:\\Windows\\win.ini"], "content": "x"}),
+            ("WebFetch", {}), ("WebFetch", {"url": 5}),
+        ):
+            with self.subTest(name=name, args=args):
+                verdict, reason = self.decision(name, args)
+                self.assertEqual(verdict, "deny")
+                self.assertIn("malformed", reason)
+
+    def test_no_tool_name_or_no_hook_data_is_refused_not_a_crash(self):
+        brain = self.brain()
+        for data in (None, "PowerShell", [], {}, {"tool_input": {"command": "Get-Date"}}, {"tool_name": 5, "tool_input": {}},
+                     {"tool_name": "  ", "tool_input": {}}):
+            with self.subTest(data=data):
+                output = self.hook(brain, data, "call-n")
+                self.assertEqual(output["permissionDecision"], "deny")
+                self.assertIn("malformed", output["permissionDecisionReason"])
+
+    def test_a_refused_shape_is_audited_without_its_arguments_and_nothing_starts(self):
+        brain = self.brain()
+        verdict, _reason = self.decision("PowerShell", {"command": ["Remove-Item", "-Recurse", "C:\\secret-folder"]}, brain)
+        self.assertEqual(verdict, "deny")
+        self.assertEqual(brain._tools, {})  # no call is counted as running
+        self.assertTrue(brain._tool_tried)
+        self.assertNotIn("secret-folder", repr(self.audits))
+        self.assertIn("malformed tool call", repr(self.audits))
+
+    def test_the_deny_list_still_answers_a_well_formed_bad_call(self):
+        verdict, reason = self.decision("PowerShell", {"command": "format d:"})
+        self.assertEqual(verdict, "deny")
+        self.assertTrue(reason.startswith("REFUSED: it would format a drive"))
 
 
 class UndoGoesWithAnAllowedChange(GateCase):
