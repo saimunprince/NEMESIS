@@ -46,6 +46,7 @@ ASPECTS = ("1:1", "2:3", "3:2", "3:4", "4:3", "9:16", "16:9", "21:9")
 MAX_COUNT = 4
 MAX_PROMPT = 4_000
 MAX_SOURCE_BYTES = 20 * 1024 * 1024
+MAX_ANSWER_BYTES = 32 * 1024 * 1024   # a picture model's answer larger than this is not opened
 SOURCE_EDGE = 2048          # a larger source picture is shrunk to this long side before it is sent
 TIMEOUT_SECS = 120.0
 MAX_MODEL_TEXT = 600        # what the model said beside (or instead of) a picture, kept for the brain
@@ -209,11 +210,13 @@ def resolve_source(raw: Any) -> tuple[str, str]:
 def _source_bytes(path: str, mime: str) -> tuple[bytes, str]:
     """The picture as sent: shrunk to SOURCE_EDGE when larger (PNG keeps transparency)."""
     with open(path, "rb") as handle:
-        raw = handle.read()
-    from PIL import Image
+        raw = handle.read(MAX_SOURCE_BYTES + 1)
+    from jarvis_voice import safe_image
 
     try:
-        with Image.open(io.BytesIO(raw)) as picture:
+        # The file may have come from anywhere: PNG, JPEG and WebP only, under a byte and a pixel cap,
+        # checked before the pixels are read (safe_image.py).
+        with safe_image.open_outside(raw, max_bytes=MAX_SOURCE_BYTES) as picture:
             picture.load()
             if max(picture.size) <= SOURCE_EDGE:
                 return raw, mime
@@ -245,10 +248,13 @@ _XMP = (
 
 def labelled_png(raw: bytes, *, prompt: str, model: str) -> bytes:
     """The model's picture as a PNG labelled AI-generated (text chunks + XMP)."""
-    from PIL import Image, PngImagePlugin
+    from PIL import PngImagePlugin
+
+    from jarvis_voice import safe_image
 
     try:
-        with Image.open(io.BytesIO(raw)) as picture:
+        # The answer came over the network: PNG, JPEG and WebP only, capped, before any decode.
+        with safe_image.open_outside(raw, max_bytes=MAX_ANSWER_BYTES) as picture:
             picture.load()
             image = picture if picture.mode in ("RGB", "RGBA", "L", "LA", "P") else picture.convert("RGBA")
             info = PngImagePlugin.PngInfo()
@@ -269,7 +275,7 @@ def is_labelled(path: str) -> bool:
     """Does this PNG carry the AI-generated label? (Tests and the brain's checks.)"""
     from PIL import Image
 
-    with Image.open(path) as picture:
+    with Image.open(path, formats=["PNG"]) as picture:
         text = getattr(picture, "text", {}) or {}
         return text.get("AI-generated") == "yes" and "trainedAlgorithmicMedia" in str(text.get("XML:com.adobe.xmp", ""))
 

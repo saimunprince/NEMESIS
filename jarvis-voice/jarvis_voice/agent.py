@@ -35,7 +35,7 @@ from jarvis_voice import approval, brain_ladder, hostos, safety, taint, usage
 # Memory, learning and honesty.
 from jarvis_voice import app_memory, honesty, lean, lessons, procedures, promises, research
 # Turn helpers.
-from jarvis_voice import hold_line, host, pseudo_calls, schedules, script_guard, undo, unheard
+from jarvis_voice import hold_line, host, pin_mask, pseudo_calls, schedules, script_guard, undo, unheard
 # Sibling files that hold code once kept here; their names stay reachable as agent.<name>.
 from jarvis_voice import agent_compact, agent_config, agent_labels, agent_sdk, agent_words
 from jarvis_voice.agent_app_tools import AppToolsMixin
@@ -887,6 +887,12 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
         return True
 
     def _reset_turn(self, line: str, *, cue: bool) -> None:
+        if not cue:
+            # SEC-15: an answer to "what is your PIN?" is kept masked (pin_mask.py). The live turn uses
+            # the real line; `_kept_line` is the copy for anything the engine stores or logs.
+            if line != getattr(self, "_turn_line", None) or not hasattr(self, "_kept_line"):
+                reply = self._spoken_tail[-self._turn_spoken:] if getattr(self, "_turn_spoken", 0) else ""
+                self._kept_line = pin_mask.note_answer(line, reply)
         self._turn_line = line
         self._spoke = False
         self._turn_spoken = 0

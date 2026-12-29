@@ -355,6 +355,18 @@ def _parent_alive(parent: tuple[str, Any] | None) -> bool:
         return False
 
 
+def _leave_with_the_app() -> None:
+    """Ends the engine's known children (the brain CLI, the helpers), then exits with status 0.
+    os._exit runs no exit handlers, so nothing else would end them (children.py)."""
+    try:
+        from jarvis_voice import children  # noqa: PLC0415
+
+        children.end_all()
+    except Exception:  # noqa: BLE001 — the exit never waits on this
+        pass
+    os._exit(0)
+
+
 async def _watch_parent() -> None:
     """Exit (status 0) once the app's process is gone: the engine must never outlive it."""
     parent = _open_parent()
@@ -363,7 +375,7 @@ async def _watch_parent() -> None:
         if _parent_alive(parent):
             continue
         logger.warning("The app closed; the engine follows it.")
-        os._exit(0)
+        _leave_with_the_app()
 
 
 def _guard_parent(parent: tuple[str, Any] | None, stop: Any, poll: float = _PARENT_POLL_SECS) -> None:
@@ -374,7 +386,7 @@ def _guard_parent(parent: tuple[str, Any] | None, stop: Any, poll: float = _PARE
     while parent is not None and not stop.wait(poll):
         gone = 0 if _parent_alive(parent) else gone + 1
         if gone >= 2:
-            os._exit(0)
+            _leave_with_the_app()
 
 
 def _start_parent_guard() -> Any:

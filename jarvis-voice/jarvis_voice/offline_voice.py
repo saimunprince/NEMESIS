@@ -327,7 +327,9 @@ class OfflineSTTService(SegmentedSTTService):
             return
         await self.stop_processing_metrics()
         if text:
-            logger.debug(f"Offline ears: [{text}]")
+            from jarvis_voice import pin_mask
+
+            logger.debug(f"Offline ears: [{pin_mask.heard(text)}]")  # SEC-15: a PIN answer is not logged
             yield TranscriptionFrame(text, self._user_id, time_now_iso8601(), self._language or None)
 
 

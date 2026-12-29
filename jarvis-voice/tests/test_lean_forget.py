@@ -204,7 +204,13 @@ class TestSaveFromTheirLine(unittest.TestCase):
         ok, text = lean.save_memory(str(folder), lean.fact_from_line("mone rakho amar priyo rong teal"))
         self.assertTrue(ok, text)
         self.assertIn('amar priyo rong teal', (folder / lean.MEMORY_INDEX).read_text(encoding="utf-8"))
-        ok, _ = lean.save_memory(str(folder), lean.fact_from_line("Remember my password is hunter2"))
+        # The secret itself never reaches the file: it is masked and the rest kept, as the app does
+        # (tests/test_memory_secrets.py); a line that is only a secret is still refused.
+        ok, text = lean.save_memory(str(folder), lean.fact_from_line("Remember my password is hunter2"))
+        self.assertTrue(ok, text)
+        self.assertNotIn("hunter2", text)
+        self.assertNotIn("hunter2", "".join(p.read_text(encoding="utf-8") for p in folder.iterdir()))
+        ok, _ = lean.save_memory(str(folder), "4111 1111 1111 1111")
         self.assertFalse(ok)
 
     def test_claimed_flag(self) -> None:

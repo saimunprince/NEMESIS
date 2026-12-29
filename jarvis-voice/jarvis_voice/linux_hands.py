@@ -191,10 +191,12 @@ class HelperLink:
 
     def _spawn_helper(self) -> Any:
         env = {k: v for k, v in os.environ.items() if k not in ("PYTHONHOME", "PYTHONPATH", "VIRTUAL_ENV", "__PYVENV_LAUNCHER__")}
-        return subprocess.Popen(  # noqa: S603 - the fixed system interpreter and our own helper file
+        from jarvis_voice import children
+
+        return children.track(subprocess.Popen(  # noqa: S603 - the fixed system interpreter and our own helper file
             [self._python, "-I", self._helper, "--serve", *(["--reads"] if self._reads else []), *(["--act"] if self._act else [])],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, bufsize=1, env=env,
-        )
+        ))  # ended with the engine when the app is gone
 
     def _reader(self, proc: Any, answers: "queue.Queue[dict[str, Any]]") -> None:
         for line in proc.stdout:

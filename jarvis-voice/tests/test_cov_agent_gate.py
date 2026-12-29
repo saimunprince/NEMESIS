@@ -481,6 +481,68 @@ class MalformedCalls(GateCase):
         self.assertNotIn("secret-folder", repr(self.audits))
         self.assertIn("malformed tool call", repr(self.audits))
 
+    def app_brain(self):
+        from jarvis_voice.config import AgentTool
+
+        tools = [
+            AgentTool("remember", "save", {"type": "object", "properties": {
+                "text": {"type": "string"}, "tags": {"type": "array", "items": {"type": "string"}},
+                "pinned": {"type": "boolean"}, "weight": {"type": "number"}, "extra": {"type": "object"},
+                "when": {"type": ["string", "null"]}, "free": {}}, "required": ["text"]}),
+            AgentTool("set_volume", "volume", {"type": "object", "properties": {"level": {"type": "integer"}}, "required": ["level"]}),
+            AgentTool("ping_app", "nothing needed", {"type": "object", "properties": {}}),
+        ]
+        return self.brain(app_tools=tools)
+
+    def test_an_app_tool_with_a_missing_or_wrong_typed_field_is_refused(self):
+        brain = self.app_brain()
+        for name, args in (
+            ("mcp__jarvis__remember", {"text": 5}), ("mcp__jarvis__remember", {"text": ["a", "b"]}),
+            ("mcp__jarvis__remember", {"text": {"a": 1}}), ("mcp__jarvis__remember", {"text": True}),
+            ("mcp__jarvis__remember", {"text": None}), ("mcp__jarvis__remember", {}), ("mcp__jarvis__remember", None),
+            ("mcp__jarvis__remember", {"tags": ["x"]}),
+            ("mcp__jarvis__remember", {"text": "milk", "tags": "x"}), ("mcp__jarvis__remember", {"text": "milk", "extra": "x"}),
+            ("mcp__jarvis__remember", {"text": "milk", "pinned": 1}), ("mcp__jarvis__remember", {"text": "milk", "weight": "heavy"}),
+            ("mcp__jarvis__remember", {"text": "milk", "weight": True}), ("mcp__jarvis__remember", {"text": "milk", "when": 5}),
+            ("mcp__jarvis__set_volume", {}), ("mcp__jarvis__set_volume", {"level": "loud"}),
+            ("mcp__jarvis__set_volume", {"level": [5]}), ("mcp__jarvis__set_volume", {"level": 1.5}),
+        ):
+            with self.subTest(name=name, args=args):
+                verdict, reason = self.decision(name, args, brain)
+                self.assertEqual(verdict, "deny")
+                self.assertIn("malformed", reason)
+                self.assertIn("nothing was run", reason)
+
+    def test_a_well_formed_app_tool_call_is_not_malformed(self):
+        from jarvis_voice import agent_gate
+
+        brain = self.app_brain()
+        schemas = brain._app_schemas()
+        for name, args in (
+            ("mcp__jarvis__remember", {"text": "milk"}),
+            ("mcp__jarvis__remember", {"text": "milk", "tags": ["a"], "pinned": True, "weight": 2, "extra": {}, "when": None, "free": [1]}),
+            ("mcp__jarvis__remember", {"text": "milk", "weight": 0.5, "when": "today", "pinned": "true", "unknown": 5}),
+            ("mcp__jarvis__set_volume", {"level": 40}), ("mcp__jarvis__set_volume", {"level": "40"}),
+            ("mcp__jarvis__set_volume", {"level": 40.0}),
+            ("mcp__jarvis__ping_app", {}), ("mcp__jarvis__ping_app", None),
+            ("mcp__jarvis__not_declared", {"text": 5}),  # no schema known: the other gates decide
+            ("mcp__other__remember", {"text": 5}),
+        ):
+            with self.subTest(name=name, args=args):
+                self.assertEqual(agent_gate.malformed_call(name, args, schemas), "")
+
+    def test_a_refused_app_call_is_audited_without_its_arguments(self):
+        brain = self.app_brain()
+        verdict, _reason = self.decision("mcp__jarvis__remember", {"text": ["private-thing"]}, brain)
+        self.assertEqual(verdict, "deny")
+        self.assertNotIn("private-thing", repr(self.audits))
+        self.assertIn("malformed tool call", repr(self.audits))
+        from claude_agent_sdk import PermissionResultDeny
+
+        denied = asyncio.run(brain._can_use_tool("mcp__jarvis__remember", {"text": 5}, None))
+        self.assertIsInstance(denied, PermissionResultDeny)
+        self.assertIn("malformed", denied.message)
+
     def test_the_deny_list_still_answers_a_well_formed_bad_call(self):
         verdict, reason = self.decision("PowerShell", {"command": "format d:"})
         self.assertEqual(verdict, "deny")

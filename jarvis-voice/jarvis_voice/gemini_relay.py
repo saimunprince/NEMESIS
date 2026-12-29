@@ -427,11 +427,14 @@ _attach_cache: OrderedDict[tuple[str, int, float], tuple[str, str]] = OrderedDic
 
 def _make_smaller(data: bytes, mime: str) -> tuple[bytes, str]:
     try:
-        from PIL import Image
+        from PIL import Image  # noqa: F401 - no Pillow: the picture goes on as it is
+        from jarvis_voice import safe_image
     except ImportError:
         return data, mime
     try:
-        with Image.open(io.BytesIO(data)) as picture:
+        # An attachment's bytes come from outside: only PNG, JPEG and WebP are decoded here, under a
+        # byte and a pixel cap (safe_image.py). Anything else goes on as it is, undecoded.
+        with safe_image.open_outside(data, max_bytes=MAX_ATTACH_BYTES) as picture:
             if max(picture.size) <= ATTACH_EDGE and len(data) <= 1_500_000:
                 return data, mime
             small = picture.convert("RGB")

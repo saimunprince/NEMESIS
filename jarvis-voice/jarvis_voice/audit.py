@@ -68,6 +68,16 @@ def redact(text: Any) -> str:
         return "[redaction failed]"
 
 
+def _pin_scrub(text: str) -> str:
+    """SEC-15: the digits of a PIN the user just gave never go into a security event (pin_mask.py)."""
+    try:
+        from jarvis_voice import pin_mask
+
+        return pin_mask.scrub(text)
+    except Exception:  # noqa: BLE001
+        return text
+
+
 def _clean(value: Any) -> Any:
     if isinstance(value, bool) or (isinstance(value, (int, float)) and value == value and abs(value) != float("inf")):
         return value
@@ -78,7 +88,7 @@ def _clean(value: Any) -> Any:
             text = json.dumps(value, ensure_ascii=False, default=str)
         except Exception:  # noqa: BLE001
             text = "[unserializable]"
-    text = redact(text)
+    text = _pin_scrub(redact(text))
     return text if len(text) <= MAX_VALUE else text[:MAX_VALUE] + "…"
 
 

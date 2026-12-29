@@ -23,6 +23,7 @@ from typing import Any
 
 from loguru import logger
 
+from jarvis_voice import pin_mask
 from jarvis_voice.audit import redact
 
 MAX_CID = 40
@@ -68,10 +69,10 @@ def patch(record: dict[str, Any]) -> None:
         extra = record["extra"]
         if not extra.get("cid"):
             extra["cid"] = _current.get() or "-"
-        record["message"] = redact(record["message"])
+        record["message"] = pin_mask.scrub(redact(record["message"]))
         for key, value in list(extra.items()):
             if isinstance(value, str) and key != "cid":
-                extra[key] = redact(value)
+                extra[key] = pin_mask.scrub(redact(value))
         _patch_exception(record)
     except Exception:  # noqa: BLE001 — logging must never break the engine
         pass

@@ -1112,7 +1112,25 @@ _NAME_SKIP = frozenset({
     "have", "likes", "like", "his", "her", "my", "it", "in", "on", "for", "with", "s",
 })
 # Secrets never go into memory (the prompt says so too; this is the check in code).
+# The secret itself is masked by the app's own rule (memory_secrets.py, a port of
+# electron/services/memory/secrets.js) and the rest of the line is kept, as the app does. This older,
+# cruder check still refuses what that rule lets through unmasked: a line that names a password or
+# a code with nothing masked in it, and a long run of digits.
 _SECRET = re.compile(r"\b(password|passcode|passwd|pin code|otp|one[- ]time code|cvv)\b|\b(?:\d[ -]?){12,19}\b", re.I)
+_LONG_DIGITS = re.compile(r"\b(?:\d[ -]?){12,19}\b")
+_SECRET_REFUSED = "Not saved: passwords, codes and card numbers never go into memory."
+
+
+def _without_secrets(text: str) -> str:
+    """The line as memory may keep it: secrets masked like the app masks them, "" when it must not be kept."""
+    from jarvis_voice import memory_secrets
+
+    masked, kinds = memory_secrets.redact_secrets(text)
+    if not kinds:
+        return "" if _SECRET.search(text) else text
+    if memory_secrets.ONLY_PLACEHOLDERS.search(masked.strip()) or _LONG_DIGITS.search(masked):
+        return ""
+    return masked
 
 
 def _note_name(fact: str) -> str:
@@ -1128,8 +1146,9 @@ def save_memory(memory_dir: str, fact: Any) -> tuple[bool, str]:
         return False, "There is no memory folder in this session; nothing was saved."
     if not text:
         return False, "Nothing was saved: write the fact in `fact`."
-    if _SECRET.search(text):
-        return False, "Not saved: passwords, codes and card numbers never go into memory."
+    text = _without_secrets(text)
+    if not text:
+        return False, _SECRET_REFUSED
     folder = Path(memory_dir)
     folder.mkdir(parents=True, exist_ok=True)
     index = folder / MEMORY_INDEX
