@@ -1,0 +1,32 @@
+'use strict';
+/**
+ * A user-data file that is there but cannot be used (not JSON, the wrong shape) is kept, never
+ * written over: it is moved beside itself as `<file>.damaged-<time>` before the store starts
+ * again with nothing, and the log says so. Used by the small JSON stores whose "fresh start"
+ * would otherwise replace the damaged file on the next save.
+ */
+const fs = require('fs');
+
+/**
+ * @param {string} file
+ * @param {{ log?: object, label?: string, now?: () => number }} [o]
+ * @returns {string} where the file was kept, '' when there was no file or it could not be kept
+ */
+function setAsideDamaged(file, { log = console, label = 'Store', now = Date.now } = {}) {
+  let there = false;
+  try { there = fs.statSync(file).isFile(); } catch { there = false; }
+  if (!there) return '';
+  const aside = `${file}.damaged-${now()}`;
+  try {
+    fs.renameSync(file, aside);
+  } catch {
+    try { fs.copyFileSync(file, aside); } catch (err) {
+      log?.warn?.(`[${label}] the saved file could not be read and could not be kept aside:`, err?.message || err);
+      return '';
+    }
+  }
+  log?.warn?.(`[${label}] the saved file could not be read; it is kept as ${aside} and a new one is started.`);
+  return aside;
+}
+
+module.exports = { setAsideDamaged };

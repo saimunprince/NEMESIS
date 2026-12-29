@@ -201,3 +201,24 @@ test('IPC refuses changes while Jarvis is locked', async (t) => {
   assert.equal((await handlers['context-reminders:add']({}, { kind: 'back', text: 'x' })).code, 'locked');
   assert.equal((await handlers['context-reminders:list']({})).ok, true);
 });
+
+// Production readiness (29 Dec 2026): a file that cannot be read loaded as "no reminders", and the next
+// add or remove saved that over it.
+test('a damaged file is kept aside before the list starts empty; a missing one sets nothing aside', (t) => {
+  const ctx = setup(t);
+  const dir = path.dirname(ctx.file);
+  assert.equal(fs.existsSync(dir) ? fs.readdirSync(dir).length : 0, 0, 'no file yet: nothing is set aside');
+
+  for (const damaged of ['{"version":1,"items":[{"id":"x","kind":"idle","text":"stre', JSON.stringify({ version: 1, items: 'none' })]) {
+    fs.rmSync(dir, { recursive: true, force: true });
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(ctx.file, damaged);
+    const svc = ctx.make();
+    t.after(() => svc.stop());
+    svc.list();
+    const aside = fs.readdirSync(dir).filter((n) => n.startsWith('context-reminders.json.damaged-'));
+    assert.equal(aside.length, 1, 'the damaged file is kept');
+    assert.equal(fs.readFileSync(path.join(dir, aside[0]), 'utf8'), damaged);
+    assert.equal(fs.existsSync(ctx.file), false, 'nothing was written over it');
+  }
+});

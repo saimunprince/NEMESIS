@@ -316,3 +316,23 @@ test('a failed read of the harness file removes no scheduled task', async (t) =>
   assert.deepEqual(res.removed, []);
   assert.equal(ctx.scheduler.tasks.size, 2);
 });
+
+// Production readiness (29 Dec 2026): "Delete all my data" removes the tasks, then the app quits, and the
+// quit runs one last sync (main.js shutdownServices). The reminders file is emptied only by the next
+// start, so that sync put every task back.
+test('after removeAll, the sync on quit schedules nothing again', async (t) => {
+  const ctx = setup(t, { items: [oneShot('a1', '30 14 3 12 *'), oneShot('b2', '0 15 3 12 *')] });
+  await ctx.svc.sync();
+  assert.equal(ctx.scheduler.tasks.size, 2);
+  await ctx.svc.removeAll();
+  ctx.svc.stop();
+  const last = await ctx.svc.sync();                   // what shutdownServices does
+  assert.equal(last.erased, true);
+  assert.deepEqual(last.created, []);
+  ctx.svc.start();
+  ctx.svc.syncSoon();
+  await new Promise((r) => setTimeout(r, 30));
+  ctx.svc.stop();
+  assert.equal(ctx.scheduler.tasks.size, 0, 'no task came back');
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(ctx.dir, 'os-reminders.json'), 'utf8')).tasks, {});
+});

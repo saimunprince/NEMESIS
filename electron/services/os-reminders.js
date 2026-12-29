@@ -300,6 +300,7 @@ function createOsReminders({
 
   let running = null;
   let again = false;
+  let erased = false;       // "Delete all my data" ran: nothing is scheduled again in this run
   let timer = null;
   let debounce = null;
   let watcher = null;
@@ -407,6 +408,10 @@ function createOsReminders({
 
   /** Make the \Jarvis\ tasks match the store. Calls during a sync queue one more. */
   function sync() {
+    // After "Delete all my data" nothing is scheduled again in this run (the sync on quit would
+    // otherwise put back every task removeAll just removed: the reminders file is emptied only
+    // by the next start).
+    if (erased) return Promise.resolve({ ok: true, supported, created: [], kept: [], removed: [], errors: [], erased: true });
     if (running) {
       again = true;
       return running;
@@ -423,14 +428,14 @@ function createOsReminders({
 
   /** Sync a moment later (many file changes in a row → one sync). */
   function syncSoon() {
-    if (!supported) return;
+    if (!supported || erased) return;
     if (debounce) clearTimeout(debounce);
     debounce = setTimeout(() => { debounce = null; sync().catch(() => {}); }, debounceMs);
     if (typeof debounce.unref === 'function') debounce.unref();
   }
 
   function start() {
-    if (!supported || timer) return;
+    if (!supported || timer || erased) return;
     sync().catch(() => {});
     timer = setInterval(() => { sync().catch(() => {}); }, intervalMs);
     if (typeof timer.unref === 'function') timer.unref();
@@ -461,6 +466,8 @@ function createOsReminders({
 
   /** "Delete all my data": stop, then remove every \\Jarvis\\reminder-* task (or Linux unit) and the state. */
   async function removeAll() {
+    erased = true;
+    again = false;
     stop();
     const result = { ok: true, removed: [], errors: [] };
     if (!supported) return result;

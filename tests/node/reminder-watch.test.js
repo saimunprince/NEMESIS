@@ -219,3 +219,23 @@ test('session state unknown: waits instead of risking a double reminder', async 
   await watch.tick();
   assert.equal(ctx.sent.length, 1);
 });
+
+// Production readiness (29 Dec 2026): a state file that cannot be read was replaced at once by a fresh one,
+// and the recurring reminders kept after they ended (which live only in this file) were gone for good.
+test('a damaged state file is kept aside, not written over; a missing one is a plain fresh start', async (t) => {
+  const ctx = setup(t, { seedState: false });
+  await ctx.watch.tick();
+  const dir = path.dirname(ctx.stateFile);
+  assert.deepEqual(fs.readdirSync(dir), ['reminder-watch.json'], 'no file yet: nothing is set aside');
+
+  for (const damaged of ['{"version":1,"fired":{"a":1},"kept":{"r1":{"ended":tr', JSON.stringify({ version: 1, kept: { r1: { ended: true } } })]) {
+    for (const name of fs.readdirSync(dir)) fs.rmSync(path.join(dir, name));
+    fs.writeFileSync(ctx.stateFile, damaged);
+    const watch = ctx.make();
+    await watch.tick();
+    const aside = fs.readdirSync(dir).filter((n) => n.startsWith('reminder-watch.json.damaged-'));
+    assert.equal(aside.length, 1, 'the damaged file is kept');
+    assert.equal(fs.readFileSync(path.join(dir, aside[0]), 'utf8'), damaged, 'with its bytes as they were');
+    assert.deepEqual(JSON.parse(fs.readFileSync(ctx.stateFile, 'utf8')).fired, {}, 'and a new state was started');
+  }
+});
