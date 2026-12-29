@@ -213,3 +213,79 @@ describe('the chat', () => {
     expect(next.queue).toEqual(initialChatState.queue);
   });
 });
+
+// HS-08, second round (29 Dec 2026): the same family of misses for the other commands. "টা" written onto
+// the word, "একটু / ektu" and a closing "তো / to" around the command, the verb said first in English,
+// "কটা বাজে", and a site named with its dot. All of these went to the AI (nothing at all with no model).
+describe('HS-08 round two: the same Bangla forms for every quick command', () => {
+  it.each([
+    ['ইউটিউবটা খোলো', 'site:youtube'],
+    ['ক্যালকুলেটরটা খোলো', 'app:calculator'],
+    ['youtubeta kholo', 'site:youtube'],
+    ['আওয়াজটা কমাও', 'key:volume_down:few'],
+    ['ভলিউমটা বাড়াও', 'key:volume_up:few'],
+    ['স্ক্রিনটা লক করো', 'lock'],
+    ['পরের গানটা দাও', 'key:next'],
+    ['আগের গানটা দাও', 'key:previous'],
+    ['porer gaan ta dao', 'key:next'],
+    ['ager gaan ta dao', 'key:previous'],
+    ['porer ta dao', 'key:next'],
+    ['gaanta thamao', 'key:play_pause'],
+    ['gaan bondho', 'key:play_pause'],
+    ['gaan ta ektu thamao', 'key:play_pause'],
+    ['gaan ta thamao to', 'key:play_pause'],
+    ['গানটা থামাও তো', 'key:play_pause'],
+    ['youtube ta ektu kholo', 'site:youtube'],
+    ['ektu youtube kholo', 'site:youtube'],
+    ['youtube kholo to', 'site:youtube'],
+    ['একটু ইউটিউব খোলো', 'site:youtube'],
+    ['ইউটিউব খোলো একটু', 'site:youtube'],
+    ['ইউটিউব খোলো তো', 'site:youtube'],
+    ['জার্ভিস, দয়া করে ইউটিউব খোলো', 'site:youtube'],
+    ['doya kore youtube kholo', 'site:youtube'],
+    ['ektu volume barao', 'key:volume_up:one'],
+    ['volume barao to', 'key:volume_up:few'],
+    ['ভলিউম বাড়াও একটু', 'key:volume_up:one'],
+    ['turn up the volume', 'key:volume_up:few'],
+    ['turn down the volume', 'key:volume_down:few'],
+    ['increase the volume', 'key:volume_up:few'],
+    ['lower the volume a little', 'key:volume_down:one'],
+    ['কটা বাজে', 'time'],
+    ['এখন কটা বাজে?', 'time'],
+    ['কয়টা বাজে', 'time'],
+    ['open x.com', 'site:x'],
+    ['Open YouTube.', 'site:youtube'],
+  ])('"%s" → %s', (line, want) => {
+    expect(kind(line)).toBe(want);
+  });
+
+  it('still leaves to Jarvis a line that says no, asks, or says more than the command', () => {
+    for (const line of [
+      'gaan thamao na',
+      'gaan thamio na',
+      'গান থামিও না',
+      'youtube kholo na',
+      'volume barao na',
+      "don't mute",
+      'volume not up',
+      'unlock the screen',
+      // "give it later" is not "the next song": a song word or "ta" has to follow.
+      'porer dao',
+      'ager dao',
+      'পরের',
+      // "to" closes a Banglish verb only.
+      'go to',
+      'open youtube to',
+      'volume up to',
+      'ektu',
+      'একটু',
+      'ektu por youtube kholo',
+      'youtube kholo to keno?',
+      'gaan ta ektu thamao ar volume barao',
+      'turn up the volume and open youtube',
+      'what is x.com',
+    ]) {
+      expect(kind(line), line).toBeNull();
+    }
+  });
+});

@@ -231,5 +231,119 @@ class DownloadFoldersTaint(unittest.TestCase):
                 os.environ[taint.DOWNLOAD_FOLDERS_ENV] = old
 
 
+class DownloadFolderChangedWhileRunning(unittest.TestCase):
+    """FEATURES_A open item 3: a downloads folder changed in the browser's settings counts as outside content
+    at the next check, with no engine restart. The taint gate only ever gains folders."""
+
+    def setUp(self):
+        import tempfile
+
+        self.saved = taint.download_folders()
+        self.old_home = os.environ.get("JARVIS_VOICE_AGENT_HOME")
+        self.tmp = tempfile.TemporaryDirectory()
+        self.user_data = self.tmp.name
+        os.environ["JARVIS_VOICE_AGENT_HOME"] = os.path.join(self.user_data, "voice-beta-agent")
+        self.settings = os.path.join(self.user_data, "browser_settings.json")
+        base = os.path.abspath(os.sep)
+        self.first = os.path.join(base, "JB saves")
+        self.second = os.path.join(base, "Work", "From the web")
+        self.clean = os.path.join(base, "Work", "Mine", "plan.md")
+        taint.set_download_folders([self.first])
+
+    def tearDown(self):
+        if self.old_home is None:
+            os.environ.pop("JARVIS_VOICE_AGENT_HOME", None)
+        else:
+            os.environ["JARVIS_VOICE_AGENT_HOME"] = self.old_home
+        self.tmp.cleanup()
+        taint.set_download_folders(self.saved)
+
+    def write(self, text):
+        import time
+
+        with open(self.settings, "w", encoding="utf-8") as handle:
+            handle.write(text)
+        # A new time stamp even where the clock is coarse.
+        stamp = time.time_ns() + self.write_count * 2_000_000_000
+        os.utime(self.settings, ns=(stamp, stamp))
+
+    write_count = 0
+
+    def save(self, text):
+        self.write_count += 1
+        self.write(text)
+
+    def read(self, path):
+        return taint.source("Read", {"file_path": path})
+
+    def test_a_folder_chosen_while_the_engine_runs_is_outside_content_at_once(self):
+        import json
+
+        inside = os.path.join(self.second, "invoice.pdf")
+        self.assertEqual(self.read(inside), "")  # before the change: an ordinary folder
+        self.save(json.dumps({"downloadsDir": self.second}))
+        self.assertEqual(self.read(inside), taint.DOWNLOADED_FILE)
+        self.assertEqual(
+            taint.source("PowerShell", {"command": f'Get-Content "{inside}"'}), taint.DOWNLOADED_FILE,
+        )
+        # The gate itself: after that read, an action is a question.
+        self.assertTrue(taint.gated_action("Bash", {"command": "echo hi"}, sources=[self.read(inside)]))
+
+    def test_the_folder_used_before_the_change_stays_outside_content(self):
+        import json
+
+        self.save(json.dumps({"downloadsDir": self.second}))
+        self.assertEqual(self.read(os.path.join(self.second, "a.txt")), taint.DOWNLOADED_FILE)
+        self.assertEqual(self.read(os.path.join(self.first, "b.txt")), taint.DOWNLOADED_FILE)
+        # Back to the system folder (''): nothing is taken off the list.
+        self.save(json.dumps({"downloadsDir": ""}))
+        self.assertEqual(self.read(os.path.join(self.second, "a.txt")), taint.DOWNLOADED_FILE)
+        self.assertEqual(self.read(os.path.join(self.first, "b.txt")), taint.DOWNLOADED_FILE)
+
+    def test_the_users_own_folders_stay_clean_after_a_change(self):
+        import json
+
+        self.save(json.dumps({"downloadsDir": self.second}))
+        # No source found means the turn is not tainted, so the gate is not asked (agent_gate.py).
+        self.assertEqual(self.read(self.clean), "")
+        self.assertEqual(taint.source("PowerShell", {"command": f'Get-Content "{self.clean}"'}), "")
+
+    def test_a_broken_or_odd_settings_file_never_shrinks_the_list_and_is_read_again(self):
+        import json
+
+        for text in ("{ half", "[]", '"text"', json.dumps({"downloadsDir": 7}), json.dumps({"downloadsDir": "relative"})):
+            with self.subTest(text=text):
+                self.save(text)
+                self.assertEqual(self.read(os.path.join(self.first, "b.txt")), taint.DOWNLOADED_FILE)
+                self.assertEqual(taint.download_folders(), (os.path.normcase(self.first),))
+        self.save(json.dumps({"downloadsDir": self.second}))
+        self.assertEqual(self.read(os.path.join(self.second, "a.txt")), taint.DOWNLOADED_FILE)
+
+    def test_a_drive_root_or_the_home_folder_is_not_taken_from_the_settings_either(self):
+        import json
+
+        for folder in (os.path.abspath(os.sep), os.path.expanduser("~")):
+            self.save(json.dumps({"downloadsDir": folder}))
+            self.assertEqual(self.read(self.clean), "")
+            self.assertEqual(taint.download_folders(), (os.path.normcase(self.first),))
+
+    def test_no_settings_file_and_no_engine_home_change_nothing(self):
+        self.assertEqual(taint.refresh_download_folders(), (os.path.normcase(self.first),))
+        os.environ.pop("JARVIS_VOICE_AGENT_HOME", None)
+        self.assertEqual(taint.refresh_download_folders(), (os.path.normcase(self.first),))
+
+    def test_many_changes_keep_the_folders_known_at_start(self):
+        import json
+
+        base = os.path.abspath(os.sep)
+        for index in range(taint._SESSION_FOLDERS_MAX + 5):
+            self.save(json.dumps({"downloadsDir": os.path.join(base, "saves", f"n{index}")}))
+            taint.refresh_download_folders()
+        kept = taint.download_folders()
+        self.assertEqual(len(kept), taint._SESSION_FOLDERS_MAX)
+        self.assertEqual(kept[0], os.path.normcase(self.first))
+        self.assertEqual(kept[-1], os.path.normcase(os.path.join(base, "saves", f"n{taint._SESSION_FOLDERS_MAX + 4}")))
+
+
 if __name__ == "__main__":
     unittest.main()

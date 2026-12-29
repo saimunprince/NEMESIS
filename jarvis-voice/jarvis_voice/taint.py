@@ -271,11 +271,60 @@ def _folders_from_env() -> tuple[str, ...]:
 
 _download_folders: tuple[str, ...] = _folders_from_env()
 
+# The Jarvis Browser's downloads folder can be changed in Settings while the engine runs. The app keeps it in
+# <userData>/browser_settings.json (electron/services/browser/settings.js, `downloadsDir`), and the engine's own
+# folder is <userData>/voice-beta-agent, so the file is one folder up. It is looked at before every check (one
+# stat; read again only when it changed), and a new folder is ADDED: the folder used before the change still
+# holds downloaded files, so it stays outside content for the rest of the session. A file that cannot be read
+# (half written) changes nothing and is read again at the next check.
+_BROWSER_SETTINGS_FILE = "browser_settings.json"
+_SESSION_FOLDERS_MAX = 64
+_settings_stamp: tuple[str, int, int] | None = None
+_from_start = len(_download_folders)
+
+
+def _browser_settings_file() -> str:
+    home = os.environ.get("JARVIS_VOICE_AGENT_HOME", "").strip().rstrip("\\/")
+    if not home or not os.path.isabs(home):
+        return ""
+    return os.path.join(os.path.dirname(home), _BROWSER_SETTINGS_FILE)
+
+
+def refresh_download_folders() -> tuple[str, ...]:
+    """Add the browser's downloads folder as it is set now. Never removes a folder; never raises."""
+    global _download_folders, _settings_stamp
+    file = _browser_settings_file()
+    if not file:
+        return _download_folders
+    try:
+        info = os.stat(file)
+        stamp = (file, info.st_mtime_ns, info.st_size)
+        if stamp == _settings_stamp:
+            return _download_folders
+        import json
+
+        with open(file, encoding="utf-8") as handle:
+            saved = json.load(handle)
+    except (OSError, ValueError):
+        return _download_folders
+    _settings_stamp = stamp
+    folder = saved.get("downloadsDir") if isinstance(saved, dict) else None
+    new = [item for item in _clean_folders([folder]) if item not in _download_folders]
+    if new:
+        kept = list(_download_folders) + new
+        # Full (not reachable by hand): the oldest folder added while running goes, never one known at start.
+        while len(kept) > max(_SESSION_FOLDERS_MAX, _from_start + 1):
+            del kept[_from_start]
+        _download_folders = tuple(kept)
+    return _download_folders
+
 
 def set_download_folders(folders: Iterable[Any]) -> tuple[str, ...]:
     """Replace the app's download folders (tests; the engine reads them from its environment at start)."""
-    global _download_folders
+    global _download_folders, _settings_stamp, _from_start
     _download_folders = _clean_folders(folders or ())
+    _from_start = len(_download_folders)
+    _settings_stamp = None
     return _download_folders
 
 
@@ -284,6 +333,7 @@ def download_folders() -> tuple[str, ...]:
 
 
 def _in_download_folder(text: str) -> bool:
+    refresh_download_folders()
     if not text or not _download_folders:
         return False
     try:
@@ -298,6 +348,7 @@ def _in_download_folder(text: str) -> bool:
 
 def _names_download_folder(command: str) -> bool:
     """A shell command that names one of the app's download folders (judged from its words)."""
+    refresh_download_folders()
     if not _download_folders:
         return False
     text = os.path.normcase(command.replace("/", "\\") if _BOTH_SEPARATORS else command)

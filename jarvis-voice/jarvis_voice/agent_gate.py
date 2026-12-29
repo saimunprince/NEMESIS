@@ -77,8 +77,41 @@ _LINE_BREAK = re.compile(r"[\r\n]")
 _DECIDE_FAILED = (
     "REFUSED: the safety check for this call could not be finished, so it was not run. Tell them briefly."
 )
+_MALFORMED = (
+    "REFUSED: this tool call was malformed ({why}), so nothing was run. Make the call again through the "
+    "tool interface with proper arguments, or tell them briefly that it could not be done."
+)
+# The one text a built-in tool cannot work without (any one of the names). A call where it is missing,
+# empty or not a text is refused here: the safety review reads these fields as text, and a list or a
+# number in their place must never be reviewed as one thing and run as another.
+_NEEDED_TEXT = {
+    **{name: ("command",) for name in safety.SHELL_TOOLS},
+    **{name: ("file_path", "path", "notebook_path") for name in safety.WRITE_TOOLS},
+    "Read": ("file_path", "path"),
+    "WebFetch": ("url",),
+}
 
 # ── Module helpers ───────────────────────────────────────────────────────────
+
+
+def malformed_call(name: Any, args: Any) -> str:
+    """Why a tool call cannot be judged as it stands, or "" when its shape is fine.
+
+    No tool name, arguments that are not an object, or a built-in tool without its main text field.
+    `None` arguments count as none given (a tool that takes nothing)."""
+    if not isinstance(name, str) or not name.strip():
+        return "no tool was named"
+    if args is not None and not isinstance(args, dict):
+        return "its arguments are not an object"
+    needed = _NEEDED_TEXT.get(name)
+    if needed:
+        given = args or {}
+        if not any(isinstance(given.get(key), str) and given.get(key).strip() for key in needed):
+            return f'"{needed[0]}" has to be a text'
+        wrong = next((key for key in needed if given.get(key) is not None and not isinstance(given.get(key), str)), "")
+        if wrong:
+            return f'"{wrong}" has to be a text'
+    return ""
 
 
 def _stretch_pair(value: Any) -> tuple[int, int] | None:
@@ -205,12 +238,17 @@ class ToolGateMixin:
     # ── SDK hooks ────────────────────────────────────────────────────────────
 
     async def _pre_tool_use(self, input_data: Any, tool_use_id: Any, context: Any) -> dict[str, Any]:
-        data = input_data or {}
-        name = str(data.get("tool_name") or "")
+        data = input_data if isinstance(input_data, dict) else {}
+        name = data.get("tool_name")
         args = data.get("tool_input")
+        why = malformed_call(name, args)
+        name = name if isinstance(name, str) else ""
         args = args if isinstance(args, dict) else {}
         call = tool_use_id or data.get("tool_use_id") or None
-        allowed, message = await self._safe_decide(name, args, call)
+        if why:
+            allowed, message = False, self._refuse_malformed(name, why)
+        else:
+            allowed, message = await self._safe_decide(name, args, call)
         out: dict[str, Any] = {"hookEventName": "PreToolUse", "permissionDecision": "allow" if allowed else "deny"}
         if not allowed:
             out["permissionDecisionReason"] = message
@@ -235,11 +273,24 @@ class ToolGateMixin:
     async def _can_use_tool(self, name: str, args: Any, context: Any) -> Any:
         from jarvis_voice import agent_sdk
 
+        why = malformed_call(name, args)
+        if why:
+            return agent_sdk.PermissionResultDeny(message=self._refuse_malformed(name if isinstance(name, str) else "", why))
         allowed, message = await self._safe_decide(name, args if isinstance(args, dict) else {},
                                                    getattr(context, "tool_use_id", None))
         if allowed:
             return agent_sdk.PermissionResultAllow()
         return agent_sdk.PermissionResultDeny(message=message)
+
+    def _refuse_malformed(self, name: str, why: str) -> str:
+        """A call whose shape is wrong is refused before any check reads it. Its arguments are not logged."""
+        self._tool_tried = True
+        logger.warning(f"brain: malformed call to {name or 'an unnamed tool'} refused ({why})")
+        try:
+            self._audit_denied(name, {}, f"malformed tool call: {why}")
+        except Exception as exc:  # the refusal stands without its audit line
+            logger.debug(f"brain: malformed call not audited — {type(exc).__name__}")
+        return _MALFORMED.format(why=why)
 
     async def _safe_decide(self, name: str, args: dict, call: Any) -> tuple[bool, str]:
         try:

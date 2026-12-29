@@ -62,6 +62,9 @@ class _Client:
             await self.queue.put(_result(True, 429))
             return
         await self.queue.put(StreamEvent(uuid="u", session_id="s", event={"type": "message_start", "message": {}}))
+        # An answer has words in it: a turn with none is an empty reply, which is a failure of its own.
+        await self.queue.put(StreamEvent(uuid="u", session_id="s", event={
+            "type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "Yes."}}))
         await self.queue.put(_result(False))
 
     async def interrupt(self) -> None:
