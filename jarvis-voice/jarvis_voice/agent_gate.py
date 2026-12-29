@@ -343,7 +343,7 @@ class ToolGateMixin:
                 if isinstance(name, str) and isinstance(schema, dict):
                     found[name] = schema
         except Exception as exc:  # no schemas: the shape check of the built-in tools still stands
-            logger.debug(f"brain: app tool schemas not read â€” {type(exc).__name__}")
+            logger.debug(f"brain: app tool schemas not read — {type(exc).__name__}")
         return found
 
     def _refuse_malformed(self, name: str, why: str) -> str:

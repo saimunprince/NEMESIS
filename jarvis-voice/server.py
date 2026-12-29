@@ -362,7 +362,7 @@ def _leave_with_the_app() -> None:
         from jarvis_voice import children  # noqa: PLC0415
 
         children.end_all()
-    except Exception:  # noqa: BLE001 â€” the exit never waits on this
+    except Exception:  # noqa: BLE001 — the exit never waits on this
         pass
     os._exit(0)
 

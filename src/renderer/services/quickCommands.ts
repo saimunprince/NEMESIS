@@ -183,8 +183,11 @@ function matchLine(line: string): QuickCommand | null {
   if (volumeRe(up).test(line) || /^(?:louder|a bit louder|turn it up)$/.test(line)) return { kind: 'key', id: 'volume_up', amount: amountOf(line) };
   if (volumeRe(down).test(line) || /^(?:quieter|a bit quieter|turn it down)$/.test(line)) return { kind: 'key', id: 'volume_down', amount: amountOf(line) };
 
-  // ── mute (the key turns sound off and on again) ──
-  if (/^(?:mute|unmute|mute (?:it|the sound|sound|volume|koro|kor|করো)|(?:sound|volume|awaj|আওয়াজ|সাউন্ড) (?:off|on|bondho koro|bondho|chalu koro|বন্ধ করো|চালু করো)|মিউট(?: করো)?|আনমিউট(?: করো)?)$/.test(line))
+  // ── mute ──
+  // The key is a toggle and nothing tells the app whether the PC is muted now. So only "sound off"
+  // presses it. "unmute", "sound on", "sound chalu koro" are not matched here: on a PC that is not
+  // muted the key would mute it, the opposite of what was asked. Those lines go to Jarvis.
+  if (/^(?:mute|mute (?:it|the sound|sound|volume|koro|kor|করো)|(?:sound|volume|awaj|আওয়াজ|সাউন্ড) (?:off|bondho koro|bondho|বন্ধ করো)|মিউট(?: করো)?)$/.test(line))
     return { kind: 'key', id: 'mute' };
 
   // ── playing ──

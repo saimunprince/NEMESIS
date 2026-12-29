@@ -87,6 +87,19 @@ describe('quick commands: what a whole line asks for', () => {
       expect(kind(line), line).toBeNull();
   });
 
+  it('never presses the mute key for "sound on": the key is a toggle, and the PC may not be muted', () => {
+    // Nothing tells the app whether the PC is muted. "sound on" on a PC that is not muted would
+    // mute it, so these lines go to Jarvis, who can look before acting.
+    for (const line of [
+      'sound on', 'volume on', 'unmute', 'Unmute.', 'Jarvis, unmute', 'sound chalu koro', 'volume chalu koro', 'awaj chalu koro',
+      'আওয়াজ চালু করো', 'সাউন্ড চালু করো', 'সাউন্ড on', 'আনমিউট', 'আনমিউট করো', 'sound ta chalu koro', 'ektu sound on',
+    ])
+      expect(kind(line), line).toBeNull();
+    // Turning the sound off stays one key press.
+    for (const line of ['mute', 'mute it', 'mute the sound', 'mute koro', 'sound off', 'volume off', 'sound bondho koro', 'awaj bondho', 'সাউন্ড বন্ধ করো', 'মিউট', 'মিউট করো'])
+      expect(kind(line), line).toBe('key:mute');
+  });
+
   it('becomes one fixed action for the main process', () => {
     expect(quickAction({ kind: 'key', id: 'volume_up', amount: 'lot' })).toEqual({ action: 'key', id: 'volume_up', amount: 'lot' });
     expect(quickAction({ kind: 'site', id: 'youtube', name: 'YouTube' })).toEqual({ action: 'open_site', id: 'youtube' });
