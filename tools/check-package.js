@@ -10,6 +10,10 @@
  *   - app.asar holding a top-level node_modules/<name> that is only a devDependency in package.json
  *     (vite, vitest, typescript, electron-builder, ...) or the folders tests/, tools/, coverage/,
  *     .venv-dev/, src/
+ *   - app.asar without the interface or the cockpit (`requiredMissing` below): dist/next/index.html,
+ *     dist/cockpit/page/index.html, electron/cockpit-preload.js and every dist/cockpit/shell/<name>.cjs
+ *     that src/cockpit/vite.shell.config.mts builds. A build made without `pnpm ui:build` (or with a
+ *     `files` list that lost dist/ or electron/) packs fine and then shows no window.
  *   - app.asar holding node_modules/<name>/package.json at any depth for a package that only build
  *     and test tools use: scope "excluded" and never "required" in docs/sbom/node.cdx.json
  *     (rolldown, app-builder-lib, @vitest/spy, node-gyp, ...), plus a short list of well-known
@@ -152,6 +156,32 @@ function asarPackages(list) {
   return out;
 }
 
+/** The entry names of the cockpit's PC side, read from its Vite config (`const names = [...]`); null when unreadable. */
+function cockpitShellNames(root = ROOT) {
+  let text = '';
+  try { text = fs.readFileSync(path.join(root, 'src', 'cockpit', 'vite.shell.config.mts'), 'utf8'); } catch { return null; }
+  const m = /const names = \[([^\]]*)\]/.exec(text);
+  const names = m ? [...m[1].matchAll(/'([\w-]+)'/g)].map((x) => x[1]) : [];
+  return names.length ? names : null;
+}
+
+/**
+ * What the app loads at run time and app.asar must therefore hold: the interface page, and the
+ * cockpit's page, preload and PC side (electron/services/cockpit-ui.js reads dist/cockpit and
+ * ../cockpit-preload.js). `list`: the archive's file names. Returns the missing ones as sentences.
+ */
+function requiredMissing(list, shellNames = cockpitShellNames()) {
+  const have = new Set(list);
+  const out = [];
+  const need = (p, why) => { if (!have.has(p)) out.push(`app.asar: ${p} is missing (${why})`); };
+  need('dist/next/index.html', 'the interface; run pnpm ui:build before packaging');
+  need('dist/cockpit/page/index.html', 'the cockpit page; pnpm ui:build ends with cockpit:build');
+  need('electron/cockpit-preload.js', 'the cockpit preload; electron-builder.yml files must keep electron/**');
+  if (!shellNames) out.push('src/cockpit/vite.shell.config.mts: the list of cockpit shell entries (const names = [...]) could not be read');
+  for (const n of shellNames || []) need(`dist/cockpit/shell/${n}.cjs`, 'the cockpit PC side; pnpm ui:build ends with cockpit:build');
+  return out;
+}
+
 function check(dir, pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')), devNames = null) {
   const problems = [];
   const notes = [];
@@ -171,6 +201,7 @@ function check(dir, pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.js
     if (names.has(n) && !(devOnly.includes(n) && top.has(n) && p === `node_modules/${n}/package.json`)) problems.push(`app.asar: ${p} is a build or test tool (only development packages use ${n})`);
   }
   for (const f of ['tests/', 'tools/', 'coverage/', '.venv-dev/', 'src/']) if (list.includes(f)) problems.push(`app.asar: ${f} must not ship`);
+  problems.push(...requiredMissing(list));
 
   for (const eng of ['jarvis-voice', 'jarvis-computer']) {
     const base = path.join(res, eng);
@@ -339,8 +370,8 @@ if (require.main === module) {
   console.log(`${dir}: app.asar ${entries} entries`);
   for (const n of notes) console.log(`note: ${n}`);
   for (const p of problems) console.error(`FAIL: ${p}`);
-  console.log(problems.length ? `${problems.length} problem(s)` : 'no development tools and no licence problems found in the package');
+  console.log(problems.length ? `${problems.length} problem(s)` : 'no development tools and no licence problems found in the package; the interface and the cockpit are in it');
   process.exit(problems.length ? 1 : 0);
 }
 
-module.exports = { asarList, asarPackages, devOnlyNames, check, lockNames, venvExtras, KNOWN_DEV_TOOLS, licenceProblems, asarRead, packageOs };
+module.exports = { requiredMissing, cockpitShellNames, asarList, asarPackages, devOnlyNames, check, lockNames, venvExtras, KNOWN_DEV_TOOLS, licenceProblems, asarRead, packageOs };
