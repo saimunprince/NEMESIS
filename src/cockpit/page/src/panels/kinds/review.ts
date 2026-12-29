@@ -43,12 +43,12 @@ export class Review extends Panel {
       case 'look': return [
         { Group: words.accent, B: ACCENTS.map(a => ['theme.' + a, words.accents[a]] as [string, string]), Cols: 4 },
         { Group: words.typography, B: [...(Inside ? [['type.3', getName()] as [string, string]] : []), ['type.0', words.type0], ['type.1', words.type1], ['type.2', words.type2]], Cols: 3 },
-        { Group: words.reach, B: [['size.next', words.size(textSize())], ['contrast', words.contrast], ['era', '2077'], ['dim', words.dim], ['still', words.still], ['lang.' + (getLang() === 'bn' ? 'en' : 'bn'), words.language]], Cols: 3 }];
+        { Group: words.reach, B: [['size.next', words.size(textSize())], ['contrast', words.contrast], ...(Inside ? [] : [['holo', words.holo]] as [string, string][]), ['era', '2077'], ['dim', words.dim], ['still', words.still], ...(Inside ? [] : [['lang.' + (getLang() === 'bn' ? 'en' : 'bn'), words.language]] as [string, string][])], Cols: 3 }];
       case 'sound': return [
         { Group: words.sounds, B: [['mute', words.mute], ...this.Sounds.map(s => ['sound.' + s, s === 'advanced' ? deep : s === 'shift' ? words.deepen : words.soundNames[s] ?? s.charAt(0).toUpperCase() + s.slice(1)] as [string, string])], Cols: 4 }];
       case 'system': return [
         { Group: words.states, B: [['boot', words.startup], ...(Inside ? [] : [['listen', words.listening], ['speak', words.speaking], ['work', words.working]] as [string, string][]), ['deep', deep]], Cols: 3 },
-        { Group: words.voice, B: [['wake', words.wake], ['settings', words.settings], ...(this.on('classic.can') ? [['classic', IX.classic] as [string, string]] : []), ['exit', words.exit]], Cols: 3 }];
+        { Group: words.voice, B: [['wake', words.wake], ['settings', words.settings], ...(this.on('classic.can') ? [['classic', IX.classic] as [string, string]] : []), ...(Inside ? [] : [['exit', words.exit]] as [string, string][])], Cols: 3 }];
     }
   }
   private static high(g: Group[]) { return g.reduce((y, g) => y + Head + Math.ceil(g.B.length / g.Cols) * Row + 10, 0); }

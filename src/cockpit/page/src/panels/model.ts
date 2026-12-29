@@ -52,9 +52,9 @@ export function machine(P: Pen, parts: Part[], x: number, y: number, w: number, 
     else if (p.kind === 'card') { Box(P, at, 0, 0, 66, 128, 24, 16, v * q, warm(p), q); tags.push({ p, at: { x: -30, y: 2, z: 74 }, up: -20 }); }
     else if (p.kind === 'disk') { const i = disks.indexOf(p); if (i < 0) continue; const n = disks.length, z = n === 1 ? -14 : -62 + i * Math.min(48, 104 / (n - 1)); Box(P, at, -104, 0, z, 62, 34, Math.min(34, 96 / n), v * q, warm(p), q); tags.push({ p, at: { x: -136, y: -34, z }, up: 40 + (n - 1 - i) * 14, dx: n > 1 ? 26 - 52 * i / (n - 1) : 0 }); }
   }
-  const put: [number, number][] = [];
+  const put: [number, number][] = [], stems = tags.filter(g => !g.dx).map(g => transform(g.at, at));
   for (const g of tags) {
-    const a = transform(g.at, at); let ly = a.y - g.up * Math.min(1.2, s); const lx = Math.min(x + w - 46, Math.max(x + 40, a.x + (g.dx ?? 0))); for (let n = 0; n < 16 && put.some(o => Math.abs(o[0] - lx) < 84 && Math.abs(o[1] - ly) < 35); n++) ly -= 9; if (ly < y + 52) { ly = y + 52; for (let n = 0; n < 30 && put.some(o => Math.abs(o[0] - lx) < 84 && Math.abs(o[1] - ly) < 35); n++) ly += 9; } ly = Math.min(y + h - 4, ly); put.push([lx, ly]);
+    const a = transform(g.at, at); let ly = a.y - g.up * Math.min(1.2, s); const near = Math.min(x + w - 46, Math.max(x + 40, a.x + (g.dx ?? 0))), cross = g.dx ? stems.find(o => o.x > near && o.x - near < 40 && o.y > ly - 34) : null, lx = cross ? Math.max(x + 40, cross.x - 40) : near; for (let n = 0; n < 16 && put.some(o => Math.abs(o[0] - lx) < 84 && Math.abs(o[1] - ly) < 35); n++) ly -= 9; if (ly < y + 52) { ly = y + 52; for (let n = 0; n < 30 && put.some(o => Math.abs(o[0] - lx) < 84 && Math.abs(o[1] - ly) < 35); n++) ly += 9; } ly = Math.min(y + h - 4, ly); put.push([lx, ly]);
     P.line(a.x, a.y, lx, ly + (g.up > 0 ? 2 : -26), 1, al(P.ink, .55 * q), .1, -118); P.dot(a.x, a.y, 1.8, al(Tone.Ice, q), .4, -118);
     P.word(g.p.label, lx - 60, ly - 31, 120, false, Tone.Mist, 'center'); P.word(g.p.value, lx - 60, ly - 17, 120, true, g.p.tone === 'warn' ? Tone.Amber : Tone.Ice, 'center');
   }

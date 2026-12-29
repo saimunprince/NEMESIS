@@ -3,7 +3,7 @@ import { digits, getLang } from '../i18n';
 import { S } from '../strings';
 import { sameDay } from '../live/tasks';
 import { live, type HubHost, type Module } from '../live/hub';
-import type { ReadingsSample } from '../cockpit/readings';
+import { GB, type ReadingsSample } from '../cockpit/readings';
 import type { PerfMeter } from '../engine/perf';
 import { NX } from './strings';
 
@@ -18,7 +18,7 @@ export function add(list: Problem[], kind: Kind, text: string, at: number): Prob
 export function judge(id: string, r: ReadingsSample | null): [string, 'good' | 'warn'] | null {
   if (!r) return null; const pct = (x: number): [string, 'good' | 'warn'] => [`${Math.round(x * 100)} %`, x >= .9 ? 'warn' : 'good'];
   if (id === 'cpu') return pct(r.cpu); if (id === 'ram') return pct(r.ram); if (id === 'heat') { const h = parseFloat(r.heat); return Number.isFinite(h) && h > 0 ? [`${Math.round(h)} °C`, h >= 85 ? 'warn' : 'good'] : null; }
-  if (id === 'disk') { if (!r.drives.length) return null; const gb = Math.min(...r.drives.map(d => d.Total - d.Used)) / 1e9; return [NX.free(Math.round(gb)), gb < 10 ? 'warn' : 'good']; } return null;
+  if (id === 'disk') { if (!r.drives.length) return null; const gb = Math.min(...r.drives.map(d => d.Total - d.Used)) / GB; return [NX.free(Math.round(gb)), gb < 10 ? 'warn' : 'good']; } return null;
 }
 type Row = { id: string; title: string; value: string; tone: 'good' | 'warn' | 'quiet' | 'normal' | 'accent'; icon: string };
 /** What a press on a row opens. */

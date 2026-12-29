@@ -69,6 +69,8 @@ import * as Live from './sound/live';
 const LeftSide = ['vitals', 'cores', 'voice'], RightSide = ['today', 'drives', 'links', 'world'];
 /** Windows that can be pinned to the desktop: the cockpit's own. */
 const CanPin = ['vitals', 'cores', 'drives', 'voice', 'links', 'world', 'today', 'timer'];
+/** The windows that only list what can be opened. */
+const Lists = ['live:pages', 'live:nemesis'];
 const Fixed = (id: string) => id === 'dock' || LeftSide.includes(id) || RightSide.includes(id);
 const BarW = 640, BarPad = 24, BarLines = 4;
 type Mark = { X: number; Y: number; W: number; H: number; L: string | null };
@@ -154,7 +156,7 @@ export class App {
     });
     this.chat = new ChatWindow({
       kept: () => this.bridge.chats && this.online,
-      backend: this.backend, online: () => this.online, still: () => this.still, toast: (t, tone) => this.ix.toast(t, tone ?? 'info', 5), sound: n => Sound.play(n, .6), local: t => this.Local(t), changed: () => { this.Arrange(); this.Home(); this.wake(); }, place: () => this.ChatPlace(),
+      backend: this.backend, online: () => this.online, still: () => this.still, toast: (t, tone) => this.ix.toast(t, tone ?? 'info', 5), sound: n => Sound.play(n, .6), local: t => this.Local(t), own: t => this.hub.future?.said(t, false, true) || null, changed: () => { this.Arrange(); this.Home(); this.wake(); }, place: () => this.ChatPlace(),
       busy: on => { const e = this.eye; if (on) { if (e.State === State.Ambient) { e.Set(State.Thinking); this.chatThinks = true; } } else if (this.chatThinks) { this.chatThinks = false; if (e.State === State.Thinking && !e.Deep) e.Set(State.Ambient); } this.Home(); this.wake(); },
     });
     this.drops();
@@ -479,6 +481,8 @@ export class App {
   /** Opens one of the core's full pages: a place is kept free in the middle and the app's own window stands in it. */
   private OpenPage(id: string, title = '', section = '') {
     if (!this.online) { Sound.play('warning'); this.ix.toast(IX.toast.offline, 'warn'); return; } const t = title || this.bridge.pages.find(p => p.id === id)?.title || id, was = this.Of('page') as PagePanel | null;
+    // the page is what was asked for: the lists it was picked from go, and windows the owner had put in its place stand beside it
+    for (const p of this.panels) if (p.Leaving < 0 && p.Kind === 'live') { if (Lists.includes(p.Id) && !p.Pinned) p.Dismiss(); else p.Kept = false; }
     if (was && was.Leaving < 0 && was.Page !== id && this.pageTold) { void this.Send('page.close', { id: was.Page }); this.pageAt = ''; }
     if (was && was.Leaving < 0) { was.Page = id; was.Title = t; was.Say = ''; was.Bad = false; was.Build(); } else this.OpenKind('page', { Page: id, Title: t, Size: this.PageRoom() }); this.pageTold = id; this.pageAt = '';
     void this.backend.send('page.open', { id, ...(section ? { section } : {}), look: this.bridge.Look }).then(r => { const p = this.Of('page') as PagePanel | null; if (p && p.Page === id) { if (typeof r?.title === 'string') p.Title = r.title.slice(0, 60); p.Say = BX.stands; this.wake(); } }, e => { const p = this.Of('page') as PagePanel | null; if (p && p.Page === id) { p.Bad = true; p.Say = String(e?.message ?? '').slice(0, 160) || BX.failed; this.pageTold = ''; this.wake(); } });
@@ -499,6 +503,7 @@ export class App {
   private offers: { id: string; title: string }[] = [];
   private OpenLive(spec: unknown, owner: 'core' | 'local') {
     const s = cleanWindow(spec); if (!s || this.hidden) return; if (owner === 'core' && Hub.Ids.includes(s.id)) s.id = 'core.' + s.id;   // a core can't take over this PC's own windows
+    if (Lists.includes('live:' + s.id)) for (const p of this.panels) if (Lists.includes(p.Id) && p.Id !== 'live:' + s.id && !p.Pinned && p.Leaving < 0) p.Dismiss();   // one list at a time
     const was = this.Of('live:' + s.id); if ((!was || was.Leaving >= 0) && this.panels.filter(p => p.Kind === 'live' && p.Leaving < 0).length >= 12) return;
     this.OpenKind('live', { Spec: s, Owner: owner, Woke: () => this.wake(), Edit: this.EditField, Out: (what: string, v: string) => { if (what === 'copy') void navigator.clipboard?.writeText(v).then(() => this.ix.toast(LX.copiedText, 'good'), () => this.ix.toast(LX.failed, 'warn')); else if (window.cockpit?.openLink) window.cockpit.openLink(v); else window.open(v, '_blank', 'noopener,noreferrer'); }, Pick: (f: Field, done: (v: string) => void) => pickFile(f.accept === 'image' ? 'image/*' : f.accept, done, () => this.ix.toast(LX.tooBig, 'warn', 5)), Changed: (p: LivePanel, block: string, field: string, values: Record<string, unknown>) => { if (p.Owner === 'local') this.hub.press(p.Spec.id, block, 'change', values); else if (this.online && !p.Stale) { clearTimeout(this.changeTimer); this.changeTimer = window.setTimeout(() => void this.Send('window.act', { window: p.Spec.id, block, item: 'change', field, values }), 160); } }, Room: this.hud ? Math.max(260, this.Bottom - 146 - 136) : this.Bottom - 120 });
     const due = this.expected.get('live:' + s.id); if (due != null) { this.expected.delete('live:' + s.id); if (this._now < due) this.Call(this.Of('live:' + s.id)); }
@@ -528,10 +533,10 @@ export class App {
   private called = new Set<string>(); private expected = new Map<string, number>();
   private Call(p: Panel | null | undefined) { if (!p || p.Pinned || p.Kept) return; this.called.add(p.Id); p.Until = this._now + 25; }
   /** Opens or closes the window a sentence asks for. True when that was all it asked. */
-  private Summon(text: string): boolean {
+  private Summon(text: string, typed = false): boolean {
     const pc = this.Pc(text); if (pc) { void pc.then(r => this.ix.toast(r.text, r.ok ? 'good' : 'warn', Math.max(5, r.text.length / 12))); return true; }
     if (powerOf(text)) { const s = this.Ordered(text); if (s) { this.ix.toast(s, 'good', 5); return true; } }
-    if (this.hub.future?.said(text)) return true; const sum = answer(text); if (sum) { this.ix.toast(sum, 'good', 9); return true; }
+    if (this.hub.future?.said(text, true, typed)) return true; const sum = answer(text); if (sum) { this.ix.toast(sum, 'good', 9); return true; }
     const core = (id: string) => this.online ? this.offers.find(o => o.id.replace(/^jarvis-/, '') === id && !Hub.Ids.includes(o.id))?.id ?? null : null, own = ['timer', 'chat', 'today'], w = wish(text, id => this.hub.has(id) || own.includes(id) || core(id) != null || this.hub.has('n-' + id)); if (!w) { const s = this.Ordered(text); if (s) this.ix.toast(s, 'good', 5); return !!s || this.PageWish(text); } if (!this.hub.has(w.id) && !own.includes(w.id) && core(w.id) == null) w.id = 'n-' + w.id;
     if (w.id.startsWith('n-') && this.PageWish(text)) return w.only;   // Jarvis's own page of that name comes before the cockpit's stand-in for it
     const far = this.hub.has(w.id) || own.includes(w.id) ? null : core(w.id), at = far ? 'live:' + far : own.includes(w.id) ? w.id : 'live:' + w.id, was = this.Of(at), up = !!was && was.Leaving < 0;
@@ -737,7 +742,7 @@ export class App {
     if (old) {   // the same window with new contents: it stays where it is and only the words change
       this.panels.splice(this.panels.indexOf(old), 1); p.X.Jump(old.X.V); p.Y.Jump(old.Y.V); p.X.To = old.X.To; p.Y.To = old.Y.To; p.Right = old.Right; p.Hover = old.Hover; p.Kept = old.Kept; p.Held = old.Held; p.Pressed = old.Pressed; p.Mouse = old.Mouse; p.Build(); p.Yaw = old.Yaw; p.Age = Cue.Glass; p.Take(old);
     } else {
-      const a = this.Slot(p); p.Kept = this.hud && !Fixed(p.Id) && this.kept.has(this.Key(p.Id)) || p.Kept; p.X.Jump(a.x); p.Y.Jump(a.y); p.Right = p.Framed ? a.x + p.W / 2 > this.w / 2 : false; p.Build(); p.Yaw = 0; p.Age = 0; Live.setPan((a.x + p.W / 2) / this.w * 2 - 1); p.Wait = this.still || this.wave < 0 ? 0 : this.wave++ * .06; p.Clock = this.still || p.Wait > 0 ? null : Sound.playClock('panel', this.eye.Booting ? .6 : .85);
+      const a = this.Slot(p); p.Kept = this.hud && !Fixed(p.Id) && this.kept.has(this.Key(p.Id)) && !(p.Kind === 'live' && this.PageOpen) || p.Kept; p.X.Jump(a.x); p.Y.Jump(a.y); p.Right = p.Framed ? a.x + p.W / 2 > this.w / 2 : false; p.Build(); p.Yaw = 0; p.Age = 0; Live.setPan((a.x + p.W / 2) / this.w * 2 - 1); p.Wait = this.still || this.wave < 0 ? 0 : this.wave++ * .06; p.Clock = this.still || p.Wait > 0 ? null : Sound.playClock('panel', this.eye.Booting ? .6 : .85);
     }
     p.Speak = p.Id !== 'dock'; p.Origin = { x: this.eye.X.V, y: this.eye.Y.V }; p.Acted = (id, b) => { this.Act(id, b); }; p.Until = seconds > 0 ? this._now + seconds : Number.MAX_VALUE; this.panels.push(p); this.Rects(); this.Flow(); this.Arrange(p); this.Home(); this.wake(); return p;
   }
@@ -1372,7 +1377,7 @@ export class App {
   /** Sends a request exactly as if it had been said, and shows it as yours. */
   private Request(text: string) {
     const task = this.online ? null : toTask(text); if (task) { this.AddTask(task); return; }
-    if (this.Summon(text)) { Sound.play('activate', .5); return; }
+    if (this.Summon(text, true)) { Sound.play('activate', .5); return; }
     this.heard = text; this.said = this.online ? '' : S.coreNotRunningCantDo; this.step = ''; this.cap.To = 1; this.capAge = 0; this.capTill = this._now + (this.online ? 30 : 8); this.preview = false; this.Home(); if (!this.online) { this.hub.future?.scan.wrong('unmet', text); Sound.play('warning'); return; }
     this.backend.send('ask', { text, via: 'typed' }).catch(e => { console.warn('ask', e); this.said = S.didntReach; this.capTill = this._now + 8; this.cap.To = 1; this.Home(); this.wake(); });
   }

@@ -2,6 +2,8 @@
 
 import { Inside } from '../inside';
 export interface Drive { Letter: string; Used: number; Total: number; /** Where it is mounted, when its letter does not say (Linux). */ Path?: string }
+/** What this PC calls a gigabyte: a core counts as Windows does. */
+export const GB = Inside ? 2 ** 30 : 1e9;
 export const full = (d: Drive) => d.Used / d.Total;
 export const free = (d: Drive) => d.Total - d.Used;
 

@@ -338,7 +338,7 @@ export class LivePanel extends Panel {
         case 'text': this.Text(b.text, b.big ? Role.Title : Role.Body, b.big ? 24 : 16, x, y, w, this.tint(b.tone, b.big ? Tone.Ice : Tone.Mist), d, b.big ? 3 : 12, b.big ? -10 : 0); break;
         case 'player': this.player(b, x, y, w, d, q); break;
         case 'flow': this.traffic(b, x, y, w, d, q); break;
-        case 'facts': if (b.tiles) { this.tiles(b, x, y, w, d); break; } b.items.forEach((f, i) => { const fy = y + i * 27, l = Math.min(w * .36, this.Text(f.label, Role.Label, 14, x, fy, w * .36, Tone.Faint, d + i * .03, 1).W) + 14; this.Roll(b.key + f.label, f.value, Role.Body, 15.5, x + l, fy - 1, w - l, this.tint(f.tone), d + i * .03, 1, 0, { right: true }); }); break;
+        case 'facts': if (b.tiles) { this.tiles(b, x, y, w, d); break; } b.items.forEach((f, i) => { const fy = y + i * 27, l = Math.min(w * .36, this.Text(f.label, Role.Label, 14, x, fy, w * .36, Tone.Faint, d + i * .03, 1).W) + 14; this.Roll(b.key + f.label, f.value, Role.Body, this.T.Fit(f.value, Role.Body, 15.5, w - l), x + l, fy - 1, w - l, this.tint(f.tone), d + i * .03, 1, 0, { right: true }); }); break;
         case 'progress': { const v = this.ease(b.key, b.value), c = this.tint(b.tone, this.Ink); this.Text(b.label, Role.Label, 14.5, x, y, w * .5, Tone.Mist, d, 1); this.Text(b.text || `${Math.round(b.value * 100)} %`, Role.Numeral, 15, x + w * .45, y, w * .55, this.tint(b.tone), d, 1, 0, { right: true, hot: 0 }); this.bar(x, y + 30, w, 4, v, c, q); break; }
         case 'tabs': this.tabs(b, x, y, w, d, q); break;
         case 'calendar': this.month(b, x, y, w, d, q); break;
@@ -404,7 +404,7 @@ export class LivePanel extends Panel {
   /** Facts side by side, each in a small sheet of its own. */
   private tiles(b: Extract<Block, { type: 'facts' }>, x: number, y: number, w: number, d: number) {
     const n = Math.min(4, b.items.length), tw = (w - (n - 1) * 8) / n; b.items.forEach((f, i) => { const tx = x + i % n * (tw + 8), ty = y + Math.floor(i / n) * 60, q = this.Show(d + i * .05, .4);
-      this.E.Quad(Fx.Glass, tx, ty, tw, 54, Tone.Ice, [q, 0, .5, 8], [tw, 54, 1, 0], [.10, .40, 0, 0], null, -1); this.Text(f.label, Role.Label, 12.5, tx + 10, ty + 8, tw - 16, Tone.Faint, d + i * .05, 1, -3); this.Roll(b.key + f.label, f.value, Role.Numeral, 15.5, tx + 10, ty + 27, tw - 16, this.tint(f.tone), d + i * .05, 1, -3, { hot: 0 }); });
+      this.E.Quad(Fx.Glass, tx, ty, tw, 54, Tone.Ice, [q, 0, .5, 8], [tw, 54, 1, 0], [.10, .40, 0, 0], null, -1); this.Text(f.label, Role.Label, 12.5, tx + 10, ty + 8, tw - 16, Tone.Faint, d + i * .05, 1, -3); this.Roll(b.key + f.label, f.value, Role.Numeral, this.T.Fit(f.value, Role.Numeral, 15.5, tw - 18), tx + 10, ty + 27, tw - 16, this.tint(f.tone), d + i * .05, 1, -3, { hot: 0 }); });
   }
   /** A stopwatch's face: the second goes round it, the minute in the ring inside, and the figures stand each in a place of its own. */
   private dial(b: Extract<Block, { type: 'dial' }>, x: number, y: number, w: number, d: number, q: number) {
@@ -481,7 +481,7 @@ export class LivePanel extends Panel {
     if (n > 1) { const a = 46 + phase - 1, e = a - 46 + 1, dot = (o: number, up: number, c: V4) => { const v = Mo.Mix(F[o + 46], F[o + 47], e), dy = share && up < 0 ? top + h - 7 - v * (h * (1 - mid) - 16) : my - up * v * ((up > 0 ? h * mid : h * (1 - mid)) - 7); this.Dot(x + w, dy, 3, al(Tone.Ice, q), .5, -6); this.Arc(x + w, dy, 6.5, 1.2, 0, 1, al(c, .8 * q), .3, 0, 0, -6); }; dot(0, 1, cIn); dot(48, -1, cOut); }
   }
   private chart(b: Extract<Block, { type: 'chart' }>, x: number, y: number, w: number, d: number, q: number) {
-    const c = this.tint(b.tone, this.Ink), top = y + 26, h = 60, v = b.values; this.Text(b.label, Role.Label, 14, x, y, w * .5, Tone.Mist, d, 1); if (b.text) this.Text(b.text, Role.Numeral, 15, x + w * .5, y, w * .5, Tone.Ice, d, 1, 0, { right: true, hot: 0 });
+    const c = this.tint(b.tone, this.Ink), top = y + 26, h = 60, v = b.values, l = Math.min(w * .5, this.Text(b.label, Role.Label, 14, x, y, w * .5, Tone.Mist, d, 1).W) + 12; if (b.text) this.Text(b.text, Role.Numeral, this.T.Fit(b.text, Role.Numeral, 15, w - l), x + l, y, w - l, Tone.Ice, d, 1, 0, { right: true, hot: 0 });
     for (let i = 0; i <= 2; i++) this.Line(x, top + h * i / 2, x + w, top + h * i / 2, 1, al(this.Accent, (i === 2 ? .35 : .13) * q), 0, q); if (!v.length) return;
     const most = this.ease(b.key + '/max', b.max > 0 ? b.max : Math.max(1e-9, ...v) * 1.1) || 1, Y = (a: number) => top + h - Math.min(1, Math.max(0, a / most)) * h * q;
     if (b.style === 'bars') { const bw = w / v.length; v.forEach((a, i) => { const px = x + (i + .5) * bw, yy = Y(a); if (top + h - yy > .5) this.Line(px, top + h, px, yy, Math.max(1.5, Math.min(18, bw * .6)), al(c, .85 * q), .2, 1, 0, 0, -2); }); return; }

@@ -262,7 +262,25 @@ test('the home screen reaches only its own cockpit, cut to size, and its to-dos 
   assert.equal(r.link.home(raw).watch, true); await until(() => events.some((e) => e.event === 'home')); const h = events.find((e) => e.event === 'home').data; assert.deepEqual([h.state, h.lane, h.note.length, h.todos.length, h.gauges[0].value], ['Standby', 'classic', 240, 1, '8']);
   r.link.home({ ...raw, colour: 'red;}' }); await until(() => events.filter((e) => e.event === 'home').length > 1); assert.equal(events.filter((e) => e.event === 'home').at(-1).data.colour, '');
   lang = 'bn'; r.link.home(raw); await until(() => events.some((e) => e.event === 'look')); assert.equal(events.find((e) => e.event === 'look').data.lang, 'bn');
+  await until(() => events.filter((e) => e.event === 'windows').length > 1); assert.ok(events.filter((e) => e.event === 'windows').at(-1).data.items.some((x) => x.id === 'jarvis-mail' && x.title === BN.mail), 'the names follow the language');
   await ask('todo', { what: 'add', title: ' Tea ', at: 9 }); await ask('todo', { what: 'done', id: 't1' }); await ask('todo', { what: 'lane' }); assert.deepEqual(page, [['cockpit:todo', { what: 'add', title: 'Tea', at: 9, allDay: false }], ['cockpit:todo', { what: 'done', id: 't1' }], ['cockpit:todo', { what: 'lane' }]]);
   assert.ok((await ask('todo', { what: 'format' })).error); assert.ok((await ask('todo', { what: 'done' })).error); r.state.may = false; assert.ok((await ask('todo', { what: 'lane' })).error); r.state.may = true;
   r.link.release(); await until(() => page.some((p) => p[1].on === false)); await r.link.set(true); const other = await r.cockpit(); r.link.home(raw); await later(30); assert.deepEqual(other.of('home'), []); assert.equal((await other.ask('todo', { what: 'lane' })).error, 'not available'); r.end();
+});
+
+test('reminders say their time in words, never as a schedule line, and an absent smart home is named as one', async () => {
+  const { createWindows } = require('../../electron/services/cockpit-link/windows');
+  const { words } = require('../../electron/services/cockpit-link/strings');
+  const items = [
+    { prompt: 'Bank', cron: '30 14 9 12 *', recurring: false }, { prompt: 'Water', cron: '0 17 * * *', recurring: true },
+    { prompt: 'Walk', cron: '0 9 * * 6', recurring: true }, { prompt: 'Stand up', cron: '*/5 * * * *', recurring: true },
+  ];
+  const make = (language) => createWindows({
+    call: async (ch) => (ch === 'voice-beta:reminders' ? { ok: true, items } : ch === 'home:state' ? { ok: false, code: 'not_configured' } : { ok: false }),
+    getWords: () => words(language), getLanguage: () => language,
+  });
+  const said = async (language) => (await make(language).look('jarvis-reminders')).blocks.list.items.map((x) => x.value);
+  assert.deepEqual((await said('en')).map((v) => v.replace(/\s/g, ' ')), ['9 Dec, 2:30 pm', 'every day, 5:00 pm', 'Sat, 9:00 am', 'repeats']);
+  assert.ok((await said('bn')).every((v) => v && !/[*]/.test(v)));
+  assert.match((await make('en').look('jarvis-home')).blocks.say.text, /smart home/);
 });

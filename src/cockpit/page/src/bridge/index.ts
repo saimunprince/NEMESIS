@@ -17,6 +17,8 @@ import { Flags, type Flag } from './flags';
 import { effect, isEffect } from '../interact/effect';
 import { BX } from './strings';
 
+/** Pages a core often has, each with a sign of its own. */
+const PageIcons: Record<string, string> = { visual: 'layout', notes: 'text', todos: 'tick', routines: 'clock', memory: 'memory', skills: 'package', character: 'chat', world: 'cloud', status: 'processor', settings: 'settings' };
 export interface Offer { id: string; title: string; group: string; words: string; keys: string }
 export interface BridgeHost { online(): boolean; send(method: string, args?: unknown): Promise<any>; toast(text: string, tone: 'info' | 'good' | 'warn'): void; changed(): void }
 
@@ -86,7 +88,7 @@ export class Bridge {
   }
   /** What the "Everything" window shows. */
   spec(tab: string) {
-    const row = (icon: string) => (x: Offer) => ({ icon, id: x.id, title: x.title, note: x.group, value: x.keys }), items = [{ id: 'pages', label: BX.pages }, ...(this.actions.length ? [{ id: 'actions', label: BX.actions }] : []), ...(this.voice.modes.length ? [{ id: 'voice', label: BX.voice }] : [])], on = items.some(i => i.id === tab) ? tab : 'pages';
-    return { id: 'pages', title: BX.all, blocks: [{ type: 'tabs', key: 'tab', items, on }, { type: 'list', key: 'pages', tab: 'pages', items: this.pages.map(row('page')), press: true, find: true, rows: 8, empty: BX.none, icon: 'page' }, { type: 'list', key: 'actions', tab: 'actions', items: this.actions.map(row('action')), press: true, find: true, rows: 9 }, { type: 'buttons', key: 'voice', tab: 'voice', items: this.voice.modes.map(m => ({ ...m, on: m.id === this.voice.on })) }] };
+    const row = (icon: string) => (x: Offer) => ({ icon: PageIcons[x.id] ?? icon, id: x.id, title: x.title, note: x.group, value: x.keys }), items = [{ id: 'pages', label: BX.pages }, ...(this.actions.length ? [{ id: 'actions', label: BX.actions }] : []), ...(this.voice.modes.length ? [{ id: 'voice', label: BX.voice }] : [])], on = items.some(i => i.id === tab) ? tab : 'pages';
+    return { id: 'pages', title: Inside && items.length === 1 ? BX.pages : BX.all, blocks: [...(items.length > 1 ? [{ type: 'tabs', key: 'tab', items, on }] : []), { type: 'list', key: 'pages', tab: 'pages', items: this.pages.map(row('page')), press: true, find: true, rows: 10, empty: BX.none, icon: 'page' }, { type: 'list', key: 'actions', tab: 'actions', items: this.actions.map(row('action')), press: true, find: true, rows: 9 }, { type: 'buttons', key: 'voice', tab: 'voice', items: this.voice.modes.map(m => ({ ...m, on: m.id === this.voice.on })) }] };
   }
 }

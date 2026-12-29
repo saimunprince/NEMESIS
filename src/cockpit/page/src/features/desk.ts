@@ -4,7 +4,7 @@ import { digits, getLang } from '../i18n';
 import { S } from '../strings';
 import { comesOn, sameDay } from '../live/tasks';
 import type { HubHost, Module } from '../live/hub';
-import type { ReadingsSample } from '../cockpit/readings';
+import { GB, type ReadingsSample } from '../cockpit/readings';
 import { saveFile } from '../live/editor';
 import { NX } from './strings';
 import type { Rec, Shelf } from './pages';
@@ -84,8 +84,8 @@ export class Desk {
     const today = () => this.entries(pick).map(({ id, icon, title, note, tone }) => ({ id, icon, title, note, tone }));
     const marks = () => { const [y, m] = month.split('-').map(Number); return Array.from({ length: new Date(y, m, 0).getDate() }, (_, i) => { const date = `${month}-${String(i + 1).padStart(2, '0')}`, e = this.entries(date); return { date, n: e.length, tone: e.some(x => x.tone === 'warn') ? 'warn' : e.every(x => x.tone === 'quiet') ? 'quiet' : 'accent' }; }).filter(d => d.n); };
     const line = (label: string, i: 1 | 2 | 3 | 4, unit: string, l: Mark[], key: string, tone = 'normal') => {
-      const got = l.filter(x => i === 4 ? x[4] >= 0 : i !== 3 || x[3] > 0); if (got.length < 2) return null; const n = Math.min(60, got.length), v = Array.from({ length: n }, (_, k) => { const part = got.slice(Math.floor(k * got.length / n), Math.floor((k + 1) * got.length / n)); return part.reduce((s, x) => s + x[i], 0) / part.length; });
-      return { type: 'chart', key, label, style: 'line', keep: n, values: v, max: i === 4 ? 0 : 100, tone, text: digits(`${F().most} ${Math.max(...got.map(x => x[i]))}${unit}  ·  ${F().now} ${got.at(-1)![i]}${unit}`) };
+      const got = l.filter(x => i === 4 ? x[4] >= 0 : i !== 3 || x[3] > 0); if (got.length < 2) return null; const n = Math.min(60, got.length), v = Array.from({ length: n }, (_, k) => { const part = got.slice(Math.floor(k * got.length / n), Math.floor((k + 1) * got.length / n)); return part.reduce((s, x) => s + x[i], 0) / part.length; }), show = (a: number) => i === 4 ? Math.round(a * 1e10 / GB) / 10 : a;   // kept in thousands of millions, shown as this PC counts
+      return { type: 'chart', key, label, style: 'line', keep: n, values: v, max: i === 4 ? 0 : 100, tone, text: digits(`${F().most} ${show(Math.max(...got.map(x => x[i])))}${unit}  ·  ${F().now} ${show(got.at(-1)![i])}${unit}`) };
     };
     return {
       'n-calendar': { every: 60000, look: async () => ({ blocks: { cal: { days: marks() }, day: { items: today() } } }),

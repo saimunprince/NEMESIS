@@ -1,5 +1,6 @@
 // Ported from Hud.cs: the cockpit frame, the crown with name, time and date, the chips beside it, the dial round the
 // eye, the dock, and the home panels (System, Cores, Storage, Voice, Accounts).
+import { Inside } from '../inside';
 import { Fx, type Engine } from '../engine/engine';
 import { type Words, Role, Pad } from '../engine/words';
 import { Mo, Spring, Tone } from '../engine/motion';
@@ -156,7 +157,7 @@ export class Cockpit extends Panel {
 export class Dock extends Panel {
   get Id() { return 'dock'; }
   /** Read every frame, so the labels follow the language. */
-  static get Items(): [string, string, string][] { const d = S.dock; return [['talk', '\uE720', d.talk], ['type', '\uE765', d.type], ['show.chat', '\uE8BD', IX.open.chat], ['show.today', '\uE787', d.today], ['show.live:notices', '\uEA8F', LX.inbox], ['show.live:nemesis', '\uECAA', NX.brand], ...(Dock.Pages ? [['show.live:pages', '\uE71D', BX.all] as [string, string, string]] : []), ['show.vitals', '\uE9D9', d.system], ['show.drives', '\uEDA2', d.storage], ['show.links', '\uE71B', d.accounts], ['deep', '\uE7B3', d.deepLook], ['review', '\uE713', d.controls], ['hud', '\uE711', d.close]]; }
+  static get Items(): [string, string, string][] { const d = S.dock; return [['talk', '\uE720', d.talk], ['type', '\uE765', d.type], ['show.chat', '\uE8BD', IX.open.chat], ['show.today', '\uE787', d.today], ['show.live:notices', '\uEA8F', LX.inbox], ['show.live:nemesis', '\uECAA', Inside ? BX.windows : NX.brand], ...(Dock.Pages ? [['show.live:pages', '\uE71D', Inside ? BX.pages : BX.all] as [string, string, string]] : []), ['show.vitals', '\uE9D9', d.system], ['show.drives', '\uEDA2', d.storage], ['show.links', '\uE71B', d.accounts], Inside ? ['palette', '\uE721', BX.find] : ['deep', '\uE7B3', d.deepLook], ['review', '\uE713', d.controls], ['hud', '\uE711', d.close]]; }
   /** The core has pages of its own to open. */
   static Pages = false;
   private _spin = 0; private _over = -1;

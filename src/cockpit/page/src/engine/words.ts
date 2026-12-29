@@ -108,6 +108,7 @@ export class Words {
     const W = (t: string) => icon && !this.iconFace ? sz * [...t].length : m.measureText(t).width;
     const out: { t: string; w: number; ww: number }[] = [];
     for (const para of (text.length === 0 ? ' ' : text).split('\n')) {
+      const whole = W(para.replace(/\s+$/, '')); if (whole <= maxW) { out.push({ t: para, w: whole, ww: /\s$/.test(para) ? W(para) : whole }); continue; }   // most lines fit as they are: no need to try them word by word
       const words = (para.match(/\S+\s*|\s+/g) ?? ['']).flatMap(w => icon ? [w] : w.split(DASH));
       let cur = '';
       const push = (t: string) => out.push({ t, w: W(t.replace(/\s+$/, '')), ww: W(t) });
@@ -166,6 +167,13 @@ export class Words {
     if (!byText) { byText = new Map(); this.cache.set(text, byText); } byText.set(key, b); this.blocks++; return b;
   }
 
+  private fits = new Map<string, number>();
+  /** The size at which a reading stands whole on one line of that width: its own, or down to 70 % of it. */
+  Fit(text: string, role: Role, size: number, width: number): number {
+    const key = `${getLang()}|${this.sup}|${this.Type}|${role}|${size}|${Math.round(width)}|${text}`, had = this.fits.get(key); if (had) return had;
+    const w = Math.max(...this.lay(text, role, size, 1e5, 0).shown.map(l => l.w)) / this.sup, to = w <= width ? size : Math.max(size * .7, Math.floor(size * width / w * 10 - .5) / 10);
+    if (this.fits.size > 600) this.fits.clear(); this.fits.set(key, to); return to;
+  }
   /** The lines a text breaks into, and how high one is. Nothing is drawn. */
   Lines(text: string, role: Role, size: number, width: number): { lines: string[]; high: number } { const L = this.lay(text, role, size, width, 0); return { lines: L.shown.map(l => l.t), high: L.sz * L.line / this.sup }; }
 

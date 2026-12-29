@@ -5,7 +5,7 @@ import { IX } from '../interact/strings';
 import { Served } from '../live/hub';
 import { LX } from '../live/strings';
 import { S } from '../strings';
-import { Readings, type ReadingsSample } from '../cockpit/readings';
+import { GB, Readings, type ReadingsSample } from '../cockpit/readings';
 import { NX } from './strings';
 
 type Ask = 'heat' | 'cpu' | 'ram' | 'disk' | 'battery' | 'uptime' | 'ip' | 'online' | 'topcpu' | 'topram' | 'all';
@@ -67,6 +67,6 @@ export async function serve(m: Machine, h: Hands): Promise<{ text: string; ok: b
   if (a === 'topcpu' || a === 'topram') { const x = await h.live('apps'), mem = a === 'topram', l = [...x?.apps ?? []].sort((p: any, q: any) => mem ? q.mem - p.mem : q.cpu - p.cpu).slice(0, 3); return l.length ? yes(`${mem ? S.vitals.ram : S.vitals.cpu}: ${l.map((p: any) => `${p.name} ${mem ? (p.mem / 1e9).toFixed(1) + ' GB' : p.cpu.toFixed(0) + ' %'}`).join(', ')}`) : no(); }
   const r = await h.readings(); if (!r) return no(); const heat = r.heat && r.heat !== '–' ? `${r.heat} °C` : '', disks = r.drives.map(d => `${S.vitals.drive(d.Letter)}: ${LX.free(Readings.Size(d.Total - d.Used))}`).join(', ');
   if (a === 'heat') return heat ? yes(`${S.vitals.gpu}: ${heat}`) : no(); if (a === 'cpu') return yes(`${S.vitals.cpu}: ${pct(r.cpu)}`); if (a === 'disk') return disks ? yes(disks) : no(); if (a === 'battery') return r.battery >= 0 ? yes(`${L.battery}: ${r.battery} %`) : no(F.noBattery);
-  if (a === 'ram') { const d = await h.live('device'); return yes(`${S.vitals.ram}: ${d ? LX.free(`${((d.total - d.used) / 1e9).toFixed(1)} GB`) + ', ' : ''}${F.used(pct(r.ram))}`); }
+  if (a === 'ram') { const d = await h.live('device'); return yes(`${S.vitals.ram}: ${d ? LX.free(`${((d.total - d.used) / GB).toFixed(1)} GB`) + ', ' : ''}${F.used(pct(r.ram))}`); }
   return yes([`${S.vitals.cpu} ${pct(r.cpu)}`, `${S.vitals.ram} ${pct(r.ram)}`, heat && `${S.vitals.gpu} ${heat}`, disks, r.battery >= 0 && `${L.battery} ${r.battery} %`].filter(Boolean).join('  ·  '));
 }

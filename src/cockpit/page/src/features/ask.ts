@@ -14,10 +14,10 @@ const Spans: [Span, RegExp][] = [['yesterday', W('yesterday|gotokal|গতকা
 const Days = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
 const Plain = W("how|much|money|did|do|does|have|has|had|i|i've|on|for|in|the|my|so|far|total|a|of|was|is|taka|tk|koto|kato|koro|korlam|korechi|korsi|hoyeche|hoise|holo|ache|amar|ami|e|te|er|কত|টাকা|আমার|আমি|করলাম|করেছি|হলো|হয়েছে|হয়েছে|হল", 'giu');
 
-export function reply(text: string, k: Kept, now = Date.now()): string | null {
+export function reply(text: string, k: Kept, now = Date.now(), own = false): string | null {
   const s = text.replace(/[০-৯]/g, d => String(d.charCodeAt(0) - 0x9e6)).replace(/^\s*(?:hey |ok )?(?:jarvis|cockpit|nemesis|জার্ভিস)[\s,:]+/i, '').replace(/[?।!.,]+/g, ' ').replace(/[’]/g, "'").replace(/\s+/g, ' ').trim(), today = iso(now), F = NX.f; if (!s || s.length > 120) return null; let m;
-  if (/^(?:what(?:'s| is) the time(?: now)?|what time is it(?: now)?|(?:ekhon )?koyta baje|(?:এখন )?(?:কয়টা|কয়টা|কটা) বাজে)$/iu.test(s)) return digits(S.clock(new Date(now)));
-  if (/^(?:what(?:'s| is) (?:the date|today's date|the date today)|what day is (?:it|today)|ajke? (?:ki bar|koto tarikh)|(?:আজ|আজকে) (?:কী বার|কি বার|কত তারিখ))$/iu.test(s)) return digits(new Date(now).toLocaleDateString(getLang() === 'bn' ? 'bn-BD' : 'en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }));
+  if (!own && /^(?:what(?:'s| is) the time(?: now)?|what time is it(?: now)?|(?:ekhon )?koyta baje|(?:এখন )?(?:কয়টা|কয়টা|কটা) বাজে)$/iu.test(s)) return digits(S.clock(new Date(now)));
+  if (!own && /^(?:what(?:'s| is) (?:the date|today's date|the date today)|what day is (?:it|today)|ajke? (?:ki bar|koto tarikh)|(?:আজ|আজকে) (?:কী বার|কি বার|কত তারিখ))$/iu.test(s)) return digits(new Date(now).toLocaleDateString(getLang() === 'bn' ? 'bn-BD' : 'en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }));
   const within = (sp: Span) => { const from = sp === 'week' ? shift(today, -6) : sp === 'yesterday' ? shift(today, -1) : today, last = shift(today.slice(0, 7) + '-01', -1).slice(0, 7); return (d: string) => sp === 'month' ? d.startsWith(today.slice(0, 7)) : sp === 'last' ? d.startsWith(last) : sp === 'year' ? d.startsWith(today.slice(0, 4)) : sp === 'yesterday' ? d === from : d >= from && d <= today; };
   const span = (or: Span): [Span, string] => { const hit = Spans.find(([, r]) => r.test(s)); return hit ? [hit[0], s.replace(hit[1], ' ')] : [or, s]; }, much = W('how much|how long|koto|কত').test(s);
   const Spent = W('spen[dt]|spending|paid|khoroch|khoros|খরচ'), Got = W('earn(?:ed)?|income|receive[d]?|আয়|আয়|income');
@@ -26,6 +26,7 @@ export function reply(text: string, k: Kept, now = Date.now()): string | null {
     return digits(`${got ? F.earned : F.spent}${on ? ` (${on})` : ''}, ${F.spans[sp]}: ${l.reduce((a, r) => a + (Number(r.v.amount) || 0), 0).toLocaleString('en-US', { maximumFractionDigits: 2 })}`);
   }
   if (much && W('focus(?:ed)?|ফোকাস').test(s)) { const [sp] = span('today'), fits = within(sp); return `${F.focus}, ${F.spans[sp]}: ${F.min(k.focus.filter(x => fits(iso(x.at))).reduce((a, x) => a + x.min, 0))}`; }
+  if (own) return null;   // days, notes and people are the core's
   if ((m = /^(?:what'?s|what is|what do i have|what have i got|anything)(?: my plan| planned| up| on)?(?: for| on)? (today|tomorrow|sunday|monday|tuesday|wednesday|thursday|friday|saturday)$/i.exec(s) ?? /^(ajke|aj|agamikal|kalke|আজকে|আজ|আগামীকাল|কালকে|কাল) (?:amar |আমার )?(?:ki ki|ki|কী কী|কী|কি কি|কি) (?:kaj |কাজ )?(?:ache|korte hobe|আছে|করতে হবে)$/iu.exec(s))) {
     const w = m[1].toLowerCase(), named = Days.indexOf(w), day = named >= 0 ? shift(today, (named - new Date(now).getDay() + 7) % 7) : /^(today|aj|ajke|আজ|আজকে)$/.test(w) ? today : shift(today, 1), l = entries(day, today, k.tasks, k.shelf).filter(e => !e.id.startsWith('j.'));
     return `${digits(S.day(new Date(day + 'T12:00')))}: ${l.length ? digits(l.slice(0, 4).map(e => { const t = e.at && S.clock(new Date(`2000-01-01T${e.at}`)); return t ? `${t} ${e.title}` : e.title; }).join(', ') + (l.length > 4 ? ` +${l.length - 4}` : '')) : F.freeDay}`;

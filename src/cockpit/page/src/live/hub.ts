@@ -134,7 +134,7 @@ export class Hub {
         spec: () => { const w = LX.hello, C = ['blue', 'gold', 'emerald', 'violet', 'pink', 'crimson'], lit = (id: string) => H.lit(id); return { id: 'welcome', title: w.title, blocks: [
           { type: 'tabs', key: 'tab', items: ['look', 'yours', ...(Inside ? [] : ['link'])].map((id, i) => ({ id, label: w.tabs[i] })), on: 'look' },
           { type: 'doc', key: 'a', tab: 'look', text: w.look, high: 420 }, { type: 'buttons', key: 'act1', tab: 'look', items: [{ id: 'hud.on', label: w.go[0] }, { id: 'palette', label: w.go[1] }] },
-          { type: 'text', key: 'b', tab: 'yours', text: w.yours }, { type: 'buttons', key: 'act2', tab: 'yours', items: C.map((c, i) => ({ id: 'theme.' + c, label: w.colours[i], on: lit('theme.' + c) })) }, { type: 'buttons', key: 'act3', tab: 'yours', items: [{ id: 'lang.toggle', label: w.bangla }, { id: 'size.next', label: w.bigger }, { id: 'still', label: w.still, on: lit('still') }] },
+          { type: 'text', key: 'b', tab: 'yours', text: w.yours }, { type: 'buttons', key: 'act2', tab: 'yours', items: C.map((c, i) => ({ id: 'theme.' + c, label: w.colours[i], on: lit('theme.' + c) })) }, { type: 'buttons', key: 'act3', tab: 'yours', items: [...(Inside ? [] : [{ id: 'lang.toggle', label: w.bangla }]), { id: 'size.next', label: w.bigger }, { id: 'still', label: w.still, on: lit('still') }] },
           ...(Inside ? [] : [{ type: 'text', key: 'c', tab: 'link', text: w.link }, { type: 'buttons', key: 'act4', tab: 'link', items: [{ id: 'open.live:link', label: w.connect }] }])] }; },
         press: (b, i) => { if (!b.startsWith('act')) return; H.act(i); if (/^(theme|lang|size|still)/.test(i)) setTimeout(() => { const s = this.mods.welcome.spec() as any; H.patch('welcome', { title: s.title, blocks: Object.fromEntries(s.blocks.map((x: any) => { const { on: _on, ...rest } = x; return [x.key, x.type === 'tabs' ? rest : x]; })) }); }, 60); },
       },
@@ -196,7 +196,7 @@ export class Hub {
           const parts = [...r.drives.slice(0, 5).map(v => ({ id: 'd' + v.Letter, kind: 'disk', label: v.Letter, value: Readings.Size(v.Total - v.Used), share: v.Total > 0 ? v.Used / v.Total : 0, tone: v.Total > 0 && v.Used / v.Total > .93 ? 'warn' : 'normal' })), { id: 'cpu', kind: 'chip', label: L().cpu, value: pct(cpu * 100), share: cpu, cells: r.cores, tone: hot(cpu) },
             { id: 'ram', kind: 'sticks', label: L().memory, value: pct(d.used / d.total * 100), share: d.used / d.total, tone: hot(d.used / d.total) }, { id: 'gpu', kind: 'card', label: LX.graphics, value: pct(r.gpu * 100), share: r.gpu, tone: hot(r.gpu) }];
           return { note: d.name, blocks: { model: { parts }, flow: { in: net.cpu, out: net.ram, n: net.n },
-            tiles: { items: [{ label: L().memory, value: `${(d.used / 1e9).toFixed(1)} / ${size(d.total)}`, tone: hot(d.used / d.total) }, { label: LX.threads, value: String(d.threads) }, { label: L().uptime, value: L().time(h, m) }, ...(r.battery >= 0 ? [{ label: L().battery, value: `${r.battery} %` }] : [])] },
+            tiles: { items: [{ label: L().memory, value: `${size(d.used).replace(/ GB$/, '')} / ${size(d.total)}`, tone: hot(d.used / d.total) }, { label: LX.threads, value: String(d.threads) }, { label: L().uptime, value: L().time(h, m) }, ...(r.battery >= 0 ? [{ label: L().battery, value: `${r.battery} %` }] : [])] },
             facts: { items: [{ label: L().system, value: d.os }, { label: L().processor, value: String(d.cpu).replace(/ with Radeon.*| \d+-Core Processor| CPU @.*/i, '') }] } } };
         },
       },

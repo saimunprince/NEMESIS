@@ -8,6 +8,7 @@ import './styles/app.css';
 // Colour themes: after app.css, whose variables they swap.
 import './styles/themes.css';
 import './styles/polish-consistency.css';
+import './styles/cockpit-skin.css'; // last: only inside the cockpit
 import { withName } from './i18n/name';
 import { applySystemToDocument } from './i18n/system';
 import { applyMotion } from './services/motion';

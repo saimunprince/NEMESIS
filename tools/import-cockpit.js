@@ -23,7 +23,6 @@ const LEFT_OUT = /^sound\/lab\.ts$/;
 /** Changes that need more than a new name: file -> [text, replacement]. Each must be found exactly once. */
 const PATCHES = {
   'src/prefs.ts': [["export const holoCentre = () => settingsStore.get(Keys.centre, 'holo') !== 'eye';", 'export const holoCentre = () => true;'], ["'contrast', 'holo', 'era']", "'contrast', 'era']"]],
-  'src/panels/kinds/review.ts': [["['holo', words.holo], ", '']],
   'src/engine/motion.ts': [["'../../../assets/cues.json'", "'../../public/cues.json'"]],
 };
 /** The drawing of the eye becomes a plain ring; nothing asks for it while the orb stands in the middle. */

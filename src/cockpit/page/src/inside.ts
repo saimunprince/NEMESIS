@@ -8,4 +8,6 @@ const Kept = new Set(['files', 'media', 'clipboard', 'windows', 'programs', 'lin
 /** Whether a window of this PC is offered. */
 export const windowHere = (id: string) => !Inside || !Kept.has(id) || id !== 'link' && !!window.cockpit?.pc;
 /** Samples show what a window looks like where there is no core yet. */
-export const Samples = new Set(['show.knowledge', 'show.steps', 'show.research', 'show.system', 'show.screen', 'show.guide', 'show.answer', 'show.ask', 'show.warn', 'listen', 'speak', 'work']);
+export const Samples = new Set(['show.knowledge', 'show.steps', 'show.research', 'show.system', 'show.screen', 'show.guide', 'show.answer', 'show.ask', 'show.warn', 'listen', 'speak', 'work', 'open.knowledge', 'open.research', 'open.steps', 'open.system', 'open.answer', 'open.approval', 'open.guide',
+  // the language is the core's setting; it draws its own orb, and closing this window doesn't quit it
+  'eye.original', 'eye.deepLook', 'holo', 'exit', 'lang.toggle']);

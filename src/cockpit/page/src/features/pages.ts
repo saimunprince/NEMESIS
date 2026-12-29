@@ -2,6 +2,7 @@
 // works here by itself and is kept on this computer. The others show what only Jarvis knows, so until it is linked they are empty and say so.
 import { Inside, pageHere } from '../inside';
 import { getLang } from '../i18n';
+import { GB } from '../cockpit/readings';
 import { S } from '../strings';
 import { sameDay } from '../live/tasks';
 import { LX } from '../live/strings';
@@ -121,6 +122,8 @@ const Groups: string[][] = ([['say', 'protocols', 'briefing', 'week', 'scan', 'g
 const News = ['themes', 'explore', 'awareness', 'todos', 'gesture', 'history', 'chat', 'desktop', 'logs', 'profile'];
 
 const Own: Record<string, [string, string]> = { briefing: ['nx.briefing', 'text'], week: ['nx.week', 'number'], say: ['nx.say', 'chat'], calendar: ['nx.calendar', 'calendar'], trends: ['nx.trends', 'processor'], scan: ['nx.scan', 'tick'], sketch: ['nx.sketch', 'picture'], problems: ['nx.problems', 'bell'], vault: ['nx.vault', 'drive'], focus: ['nx.focus', 'clock'], clock: ['nx.clock', 'clock'], blackbox: ['nx.blackbox', 'drive'] };
+/** What stands before the core's own windows in the list. */
+const CoreIcons: Record<string, string> = { tasks: 'tick', promises: 'chat', routines: 'clock', calendar: 'calendar', mail: 'mail', news: 'page', reminders: 'bell', home: 'network', health: 'processor' };
 const Before = 'n-', titleOf = (id: string) => Own[id] ? tx(Own[id][0]) : id === 'status' ? tx(w('nav.status')) : id === 'news' ? tx(w('whatsnew.title')) : tx((BOOKS[id] ?? WAITS[id]).title), iconOf = (id: string) => Own[id] ? Own[id][1] : id === 'status' ? 'tick' : id === 'news' ? 'page' : (BOOKS[id] ?? WAITS[id]).icon;
 /** The ids start with "n-", so a core's own window called "mail" keeps its name. */
 export const PAGE_IDS = ['nemesis', ...Groups.flat().map(id => Before + id)];
@@ -184,7 +187,7 @@ export function pageModules(H: HubHost, again: (id: string) => void): Record<str
 
   // the state of things: what this computer can tell without Jarvis, and nothing more
   const checks = async () => {
-    const r = await H.readings(), free = r?.drives.length ? Math.min(...r.drives.map(d => d.Total - d.Used)) / 1e9 : null; let mic = ''; try { mic = (await navigator.permissions.query({ name: 'microphone' as PermissionName })).state; } catch { /* the browser does not say */ }
+    const r = await H.readings(), free = r?.drives.length ? Math.min(...r.drives.map(d => d.Total - d.Used)) / GB : null; let mic = ''; try { mic = (await navigator.permissions.query({ name: 'microphone' as PermissionName })).state; } catch { /* the browser does not say */ }
     const row = (key: string, value: string, tone: string) => ({ label: tx(key), value, tone }), net = navigator.onLine, l = H.link();
     return [{ label: NX.brand, value: tx(l === 'online' ? w('core.idle') : w('status.offline')), tone: l === 'online' ? 'good' : 'warn' }, row(w('doctor.id.network'), net ? NX.yes : NX.no, net ? 'good' : 'warn'), ...(free == null ? [] : [row(w('doctor.id.disk'), NX.free(Math.round(free)), free < 2 ? 'warn' : 'good')]), ...(mic ? [row(w('doctor.id.microphone'), mic === 'granted' ? NX.yes : mic === 'denied' ? NX.no : NX.ask, mic === 'denied' ? 'warn' : 'normal')] : []),
       ...['skills', 'routines', 'notes', 'people'].map(id => ({ label: titleOf(id), value: String(shelves[id].list.length), tone: 'normal' }))];
@@ -192,7 +195,7 @@ export function pageModules(H: HubHost, again: (id: string) => void): Record<str
   out[Before + 'status'] = { every: 5000, spec: () => ({ id: Before + 'status', title: titleOf('status'), blocks: [{ type: 'facts', key: 'facts', items: [] }, { type: 'buttons', key: 'do', items: [{ id: 'link', label: NX.link }, { id: 'set', label: NX.settings }] }, { type: 'text', key: 'say', tone: 'quiet', text: NX.onlyPart }] }), look: async () => ({ blocks: { facts: { items: await checks() } } }), press: (_k, i) => { if (i === 'link') H.act('open.live:link'); else H.settings('n:about'); } };
   out[Before + 'news'] = { every: 1e9, spec: () => ({ id: Before + 'news', title: titleOf('news'), blocks: [{ type: 'doc', key: 'doc', high: 420, text: News.map(n => all('whatsnew.').includes(`whatsnew.${n}.b`) ? `## ${tx(`whatsnew.${n}.t`)}\n${tx(`whatsnew.${n}.b`)}` : '').filter(Boolean).join('\n\n') }] }) };
   out[Before + 'sketch'] = { every: 1e9, spec: () => ({}) };   // its own board (sketch.ts), opened by the hub
-  out.nemesis = { every: 1e9, spec: () => ({ id: 'nemesis', title: NX.all, blocks: [{ type: 'tabs', key: 'tab', on: Inside ? 'core' : 't0', items: [...(Inside ? [{ id: 'core', label: NX.brand }] : []), ...Groups.map((g, i) => ({ id: 't' + i, label: NX.tabs[i], n: g.length })).filter(t => t.n).map(({ n: _n, ...t }) => t)] }, ...(Inside ? [{ type: 'list', key: 'core', tab: 'core', press: true, rows: 10, items: H.offers().map(o => ({ id: o.id, icon: 'app', title: o.title })) }] : []), ...Groups.map((g, i) => ({ type: 'list', key: 'l' + i, tab: 't' + i, press: true, rows: 10, items: g.map(id => ({ id, icon: iconOf(id), title: titleOf(id), value: shelves[id]?.list.length ? String(shelves[id].list.length) : '' })) })), { type: 'buttons', key: 'do', items: [{ id: 'set', label: NX.settings }] }, ...(Inside ? [] : [{ type: 'text', key: 'say', tone: 'quiet', text: NX.apart }])] }),
+  out.nemesis = { every: 1e9, spec: () => ({ id: 'nemesis', title: NX.all, blocks: [{ type: 'tabs', key: 'tab', on: Inside ? 'core' : 't0', items: [...(Inside ? [{ id: 'core', label: NX.brand }] : []), ...Groups.map((g, i) => ({ id: 't' + i, label: NX.tabs[i], n: g.length })).filter(t => t.n).map(({ n: _n, ...t }) => t)] }, ...(Inside ? [{ type: 'list', key: 'core', tab: 'core', press: true, rows: 10, items: H.offers().map(o => ({ id: o.id, icon: CoreIcons[o.id.replace(/^[a-z]+-/, '')] ?? 'app', title: o.title })) }] : []), ...Groups.map((g, i) => ({ type: 'list', key: 'l' + i, tab: 't' + i, press: true, rows: 10, items: g.map(id => ({ id, icon: iconOf(id), title: titleOf(id), value: shelves[id]?.list.length ? String(shelves[id].list.length) : '' })) })), { type: 'buttons', key: 'do', items: [{ id: 'set', label: NX.settings }] }, ...(Inside ? [] : [{ type: 'text', key: 'say', tone: 'quiet', text: NX.apart }])] }),
     press: (k, i) => { if (k === 'tab') return; if (k === 'core') { H.act('show.core:' + i); return; } if (k === 'do') H.settings('n:brain'); else H.act('open.live:' + Before + i); } };
   return out;
 }

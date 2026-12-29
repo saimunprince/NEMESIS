@@ -27,6 +27,18 @@ function createWindows({ call, getWords, getLanguage = () => 'en', health = () =
     if (/people|not_allowed|denied|identity|refused/.test(code)) return t('refused');
     return t('failed');
   };
+  /** A reminder's schedule in words: "9 Dec, 2:30 pm", "every day, 5:00 pm", "Sat, 9:00 am"; "repeats" for the rest. */
+  const schedule = (x) => {
+    const m = /^(\d{1,2}) (\d{1,2}) (\*|\d{1,2}) (\*|\d{1,2}) (\*|[0-7])$/.exec(String(x.cron || '').trim());
+    if (!m) return x.recurring ? t('repeats') : '';
+    const [, min, hour, day, month, week] = m;
+    const locale = getLanguage() === 'bn' ? 'bn-BD' : 'en-GB';
+    const say = (at, options) => new Intl.DateTimeFormat(locale, options).format(at);
+    const clock = say(new Date(2024, 0, 1, +hour, +min), { hour: 'numeric', minute: '2-digit', hour12: true });
+    if (day !== '*' && month !== '*' && week === '*') return `${say(new Date(2024, +month - 1, +day), { day: 'numeric', month: 'short' })}, ${clock}`;
+    if (day === '*' && month === '*') return `${week === '*' ? t('everyDay') : say(new Date(2024, 0, 7 + (+week % 7)), { weekday: 'short' })}, ${clock}`;
+    return `${x.recurring ? `${t('repeats')}, ` : ''}${clock}`;
+  };
   const rows = (items, extra = {}) => ({ list: { items, empty: t('none'), ...extra } });
   const buttons = (items) => ({ items });
   const problem = (r) => ({ note: '', blocks: { say: { text: why(r) }, list: { items: [], empty: '' }, act: buttons([]) } });
@@ -118,14 +130,14 @@ function createWindows({ call, getWords, getLanguage = () => 'en', health = () =
       async read() {
         const r = await call('voice-beta:reminders');
         if (r?.ok !== true) return problem(r);
-        return good(String((r.items || []).length), rows((r.items || []).slice(0, 100).map((x, i) => ({ id: `r${i}`, title: text(x.prompt, 200), value: x.recurring ? t('repeats') : text(x.cron, 40) })), { press: false }));
+        return good(String((r.items || []).length), rows((r.items || []).slice(0, 100).map((x, i) => ({ id: `r${i}`, title: text(x.prompt, 200), value: schedule(x) })), { press: false }));
       },
     },
     home: {
       every: 10000,
       async read() {
         const r = await call('home:state', { max: 60 });
-        if (r?.ok !== true) return problem(r);
+        if (r?.ok !== true) { const no = problem(r); if (no.blocks.say.text === t('notConnected')) no.blocks.say.text = t('noHome'); return no; }
         return good(`${(r.entities || []).length} / ${r.visible ?? 0}`, rows((r.entities || []).map((x, i) => ({ id: `h${i}`, title: text(x.name || x.id, 100), note: text(x.area, 60), value: text(x.state, 40), tone: x.state === 'on' ? 'accent' : x.state === 'unavailable' ? 'quiet' : 'normal' })), { press: false }));
       },
     },
@@ -135,7 +147,7 @@ function createWindows({ call, getWords, getLanguage = () => 'en', health = () =
         const [s, k] = await Promise.all([call('voice-beta:status'), call('voice-beta:tasks', { action: 'list' })]);
         const h = health();
         return good('', { say: { text: s?.error ? text(s.error.message || s.error.code, 300) : '' }, list: { items: [
-          { id: 'a', title: t('engine'), value: text(s?.state || '', 30), tone: s?.state === 'ready' ? 'good' : s?.error ? 'warn' : 'normal' },
+          { id: 'a', title: t('engine'), value: t(String(s?.state || 'stopped')), tone: s?.state === 'ready' ? 'good' : s?.error ? 'warn' : 'normal' },
           { id: 'b', title: t('voice'), value: t(h.voice ? 'on' : 'offWord'), tone: h.voice ? 'accent' : 'quiet' },
           { id: 'c', title: t('work'), value: t(h.working ? 'yes' : 'no'), tone: h.working ? 'accent' : 'quiet' },
           { id: 'd', title: t('open'), value: String((k?.tasks || []).filter((x) => /running|paused|waiting|queued|needs/.test(x.status)).length) },

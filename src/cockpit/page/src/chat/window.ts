@@ -7,6 +7,7 @@ import { CX } from './strings';
 import { IX } from '../interact/strings';
 import { BX } from '../bridge/strings';
 import { getName } from '../i18n';
+import { Inside } from '../inside';
 import { block, split } from './markdown';
 import { type Card, type Chat, type Message, Store } from './store';
 import { chatStyle } from './style';
@@ -19,6 +20,8 @@ export interface ChatHost {
   place(): { x: number; y: number; w: number; h: number };
   /** What this PC answers by itself, or null. */
   local(text: string): Promise<string | null>;
+  /** What the cockpit answers itself beside a core: its own books, clock and windows. */
+  own(text: string): string | null;
   /** The eye thinks while a reply is on its way. */
   busy(on: boolean): void;
   changed(): void; toast(text: string, tone?: 'info' | 'good' | 'warn'): void; sound(name: string): void; still(): boolean;
@@ -152,6 +155,8 @@ export class ChatWindow {
     if (!this.host.online()) {
       const said = files.length ? null : await this.host.local(m.text); if (said == null) m.state = 'unsent'; else { m.state = 'done'; const a: Message = { id: 'r-' + m.id, role: 'cockpit', text: said, at: Date.now(), state: 'done' }; c.messages.push(a); if (this.root) this.row(a); } this.soon(m.id); this.note(); this.save(c); return;
     }
+    const own = Inside && !files.length ? this.host.own(m.text) : null;   // the cockpit's own books and windows; everything else is the core's
+    if (own) { m.state = 'done'; const a: Message = { id: 'r-' + m.id, role: 'cockpit', text: own, at: Date.now(), state: 'done' }; c.messages.push(a); if (this.root) this.row(a); this.soon(m.id); this.note(); this.save(c); return; }
     m.state = 'done'; this.paint(m.id); const a: Message = { id: 'r-' + m.id, role: 'cockpit', text: '', at: Date.now(), state: 'waiting' }; const before = c.messages.slice(0, c.messages.indexOf(m)).filter(x => x.text && x.state !== 'unsent').slice(-40); let n = 0; const history = before.reverse().filter(x => (n += x.text.length) < 60_000).reverse().map(x => ({ role: x.role, text: x.text }));
     c.messages.push(a); this.running.set(a.id, { chat: c, m: a }); if (this.root) this.row(a); this.note(); this.button(); this.down(); this.host.busy(true); this.save(c);
     this.host.backend.send('chat.send', { chat: c.id, id: a.id, text: m.text, files, history }).catch(e => { if (this.running.has(a.id)) { console.warn('chat', e); const said = String(e?.message ?? ''); this.finish({ id: a.id }, 'failed', null, /timed out|isn't running|core stopped/.test(said) ? '' : said.slice(0, 300)); } });
