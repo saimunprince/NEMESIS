@@ -239,3 +239,39 @@ The PC was under heavy load from other agents during these runs; every failure b
 | IPC contract | `node tools/check-ipc.js` | `allowlist 437 · handled 437 · owed 0 · unreachable 0` |
 | Computer HUD (Python) | `node tools/run-py-tests.js computer` | Ran 315, OK |
 | Voice engine (Python) | the full run hung at start-up under load twice and was stopped; the relevant modules were run instead: approval, config, connectors, local_only, outbound_guard, release_gates, safety, stop_all, taint (219, OK) and every test file that uses `_review` / `_approval` / `AgentLimits` / outbound (15 files, 346, OK) | OK; full voice suite still to be rerun on a quiet PC |
+
+---
+
+## 7. Update, 29 December 2026 (branch `cockpit-link`)
+
+Findings from section 2, as they stand now:
+
+| ID | Now | What was done | Test |
+|---|---|---|---|
+| SEC-03 | Narrowed, one part behind a switch | `frame-src` is `'self'` plus the two video player origins; `style-src` and `font-src` without `https:`; `connect-src 'self' https: http: ws: wss: jarvis-tiles:`. `script-src 'unsafe-inline'` stays until Visual Hub pages are served from their own origin: built (`electron/services/hub-origin.js`, scheme `jarvis-hub:`), off unless `JARVIS_HUB_ORIGIN=1`, not yet seen in the running app | `tests/node/app-csp.test.js`, `src/renderer/features/visual/hubOrigin.test.tsx` |
+| SEC-09 | Fixed | The page's `confirmed: true` is only a request; main asks in a native dialog (Cancel is the default), and without a window or a dialog nothing is shown | `tests/node/key-reveal.test.js`, `savedKey.test.tsx` |
+| SEC-15 | Fixed for what the app and the engine keep | Problems keeps 120 characters after redaction; a PIN, passcode or one-time code given in answer is masked in `chats.json`, memory turns, Problems, the app, security and page logs, and in the engine's log, security events and saved lines. Not covered: the brain CLI's own session notebook and what the model later writes in its own words | `chat-pin-mask.test.js`, `memory-chat-feed.test.js`, `problems.test.js`, `log-redact.test.js`, `test_pin_mask.py` |
+| SEC-18 | Narrowed | `safety.sends_off_pc` and `outbound.check` now see name lookups and fetches that carry data, encoded labels, pieces under the thresholds added up per host, read-then-send in one command, inline code (`python -c`, `node -e`, ...) and encoded PowerShell commands. Still unseen by a pattern rule: pieces over several commands or several domains, a read in one command and the send in a later one, code in a script file, very short pieces | `test_sec18_url_dns.py`, `test_sec18_chunks_inline.py` |
+| SEC-26, SEC-33, SEC-39, SEC-40 | Unchanged | Owner items (hand tests, certificate, decision) | |
+
+New in this round:
+
+| ID | Severity | Finding | Now |
+|---|---|---|---|
+| N1 | Low | The cockpit link let `Origin: null` through to the code check; eight wrong codes rested the link for every caller | Fixed: `null` refused at the door, wrong codes counted per kind of caller |
+| N2 | Low | A caller could send frames up to 20 MB before its code was checked | Fixed: 4 KB until the code was right |
+| N3 | Low | The page-calls list says nothing acts, but three calls do | The note now names them; they stay behind `mayAct` and People's rules |
+| N4 | Low | The link code lay in plain text in the profile | Fixed: kept through the key store; a plain file from an older build is converted |
+| N5 | Low | "Would run something" went by the file-name ending only (`x.exe.` passed) | Fixed: by the name Windows reads |
+| N6 | Info | The cockpit opened `http:` links | Fixed: https and mailto only |
+| N7 | Info | Most cockpit window channels answered any frame of that window | Fixed: its own main frame only |
+| N8 | Medium | No lock or sign-in check on the data channels: a script in the page could read, export or change memory, People and picture memory behind the lock screen | Fixed: one gate (`held-channels.js`, `ipc-sender-gate.js`); the shell mounts only after the first unlock |
+| N9 | Info | A fault inside the outbound guard meant "no finding" | Fixed: it asks |
+| N10 | Low | Malformed tool calls (non-object arguments, a shell command that is a list, an app tool with a wrong-typed field) were allowed | Fixed: refused as malformed, audited without the arguments |
+| N11 | Low | The engine could leave the brain CLI and helpers running when the app died | Fixed for the known children; their process trees are left on purpose |
+| N12 | Low | Pillow 13.0.0, CVE-2026-137940, no fixed release | Narrowed: outside pictures open only as PNG, JPEG or WebP under byte and pixel caps |
+
+Owner decisions unchanged from section 5. One addition: decide whether `JARVIS_HUB_ORIGIN` becomes the default after the hand check, which closes SEC-03.
+
+To check by hand in the running app: the native key confirmation with the Settings page lent to the cockpit; lock and unlock Windows with the app open (nothing empty afterwards, an answer that finished while locked is in the chat); the cockpit connects after a restart (the encrypted code); map tiles, Face Lock scan, meeting notes and a LAN model under the narrower policy; a PIN answer does not show in Memory or Problems.
+
