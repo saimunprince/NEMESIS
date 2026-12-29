@@ -33,7 +33,7 @@
     "test": "node --test \"tests/node/*.test.js\"",
     "test:py": "node tools/run-py-tests.js voice",
     "test:computer": "node tools/run-py-tests.js computer",
-    "test:all": "node --test \"tests/node/*.test.js\" && node tools/check-ipc.js && node node_modules/typescript/bin/tsc -p src/renderer/tsconfig.json && vitest run --config src/renderer/vite.config.mts && node tools/run-py-tests.js voice && node tools/run-py-tests.js computer",
+    "test:all": "node --test \"tests/node/*.test.js\" && node tools/check-ipc.js && node node_modules/typescript/bin/tsc -p src/renderer/tsconfig.json && node node_modules/typescript/bin/tsc -p src/cockpit/tsconfig.json && vitest run --config src/renderer/vite.config.mts && node tools/run-py-tests.js voice && node tools/run-py-tests.js computer",
     "py:dev-setup": "node tools/dev-tools.js setup",
     "py:coverage": "node tools/dev-tools.js py-coverage",
     "py:lock": "node tools/py-lock.js",

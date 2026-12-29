@@ -433,6 +433,7 @@ test('check-package: a package without the cockpit page, its PC side or its prel
 
 test('the cockpit is built, type-checked and tested in CI; the installer is built on Windows and checked', () => {
   assert.match(pkg.scripts['ui:build'], /pnpm run cockpit:build$/, 'ui:build ends with the cockpit build');
+  assert.ok(pkg.scripts['test:all'].includes('tsc -p src/cockpit/tsconfig.json'), 'test:all type-checks the cockpit');
   assert.ok(fs.readdirSync(path.join(ROOT, 'tests', 'node')).some((n) => /^cockpit-.*\.test\.js$/.test(n)), 'cockpit tests are in the Node test folder CI runs');
   for (const job of ['node', 'arch']) {
     const all = steps(job).map(runOf).join('\n');
