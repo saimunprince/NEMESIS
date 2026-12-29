@@ -68,7 +68,7 @@ Still `partial`: the `memory:*` channels (checked inside the memory service), `c
 
 ## All channels
 
-### Account, licence, cloud (39)
+### Account, licence, cloud (40)
 
 | Channel | Kind | Handler | Purpose | Validation | Sensitivity |
 |---|---|---|---|---|---|
@@ -77,6 +77,7 @@ Still `partial`: the `memory:*` channels (checked inside the memory service), `c
 | `app-config:sync` | send | main.js:1067 | Sync send used by preload at load: page config + language rule | yes (no args) | UI only |
 | `auth-get-profile` | invoke | main.js:976 | Signed-in profile (email, name, avatar) or the Windows user | yes (no args) | user data (email) |
 | `cloud-account:google` | invoke | main.js:1035 | Google sign-in (PKCE, loopback callback, system browser) | yes (no args) | secrets (session written), network |
+| `cloud-account:google-cancel` | invoke | main.js (beside `cloud-account:google`) | Stop a Google sign-in that waits for the browser: closes the loopback callback server, the pending `cloud-account:google` answers `cancelled` | yes (no args) | none (ends a sign-in, starts nothing) |
 | `cloud-account:sign-in` | invoke | main.js:1024 | Email + password sign-in to Supabase; uploads local notes/to-dos | partial (checked in cloud-account.js) | secrets (password in transit, session written), network |
 | `cloud-account:sign-out` | invoke | main.js:1034 | Sign out, stop the phone server, release the device, reload page | yes (no args) | secrets (session removed) |
 | `cloud-account:sign-up` | invoke | main.js:1033 | Create a Supabase account | partial (checked in cloud-account.js) | secrets (password in transit), network |

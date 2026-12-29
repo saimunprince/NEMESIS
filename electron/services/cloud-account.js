@@ -49,6 +49,8 @@ function createCloudAccount({ configFile, sessionFile, keyStore, log = console }
   let refreshing = null;
   /** S02: the key store's code when this run's sign-in could not be written ('' when it was). */
   let sessionNotSaved = '';
+  /** D6: the Google sign-in that is waiting for the browser, if any: `{ cancel() }`. */
+  let googleWait = null;
 
   try {
     const saved = keyStore.readObject(sessionFile);
@@ -215,11 +217,18 @@ function createCloudAccount({ configFile, sessionFile, keyStore, log = console }
      */
     async signInWithGoogle({ openBrowser, resultPage, waitMs = 5 * 60 * 1000 } = {}) {
       if (!config) return { ok: false, code: 'not_configured', message: 'Accounts are not set up in this build.' };
+      const CANCELLED = { ok: false, code: 'cancelled', message: 'The Google sign-in was cancelled.' };
+      // One at a time: a new attempt ends the one still waiting.
+      if (googleWait) googleWait.cancel();
+      const wait = { cancelled: false, cancel() { this.cancelled = true; } };
+      googleWait = wait;
+      const release = () => { if (googleWait === wait) googleWait = null; };
       // Ask first whether Google is switched on, so the browser does not open on an error page.
       try {
         const probe = await fetch(`${config.url}/auth/v1/authorize?provider=google&redirect_to=${encodeURIComponent('http://127.0.0.1/callback')}`, { redirect: 'manual', signal: AbortSignal.timeout(TIMEOUT_MS) });
-        if (probe.status === 400) return { ok: false, code: 'google_off', message: 'Google sign-in is not switched on for this server yet. Use email for now.' };
-      } catch { return { ok: false, code: 'network', message: 'Could not reach the account server. Check the internet connection.' }; }
+        if (wait.cancelled) { release(); return CANCELLED; }
+        if (probe.status === 400) { release(); return { ok: false, code: 'google_off', message: 'Google sign-in is not switched on for this server yet. Use email for now.' }; }
+      } catch { release(); return wait.cancelled ? CANCELLED : { ok: false, code: 'network', message: 'Could not reach the account server. Check the internet connection.' }; }
       const verifier = crypto.randomBytes(48).toString('base64url');
       const challenge = crypto.createHash('sha256').update(verifier).digest('base64url');
       const page = (kind, extra = {}) => (resultPage ? resultPage({ kind, ...extra }) : `<!doctype html><meta charset="utf-8"><title>Jarvis</title><p style="font:16px system-ui;padding:40px">${kind === 'ok' ? 'You are signed in. You can close this tab.' : 'Sign-in did not work. You can close this tab.'}</p>`);
@@ -229,12 +238,15 @@ function createCloudAccount({ configFile, sessionFile, keyStore, log = console }
           let url;
           try { url = new URL(req.url, 'http://127.0.0.1'); } catch { res.writeHead(400); return res.end(); }
           if (url.pathname !== '/callback') { res.writeHead(404); return res.end(); }
+          // Cancelled or already answered: a late callback signs nobody in.
+          if (finished) { res.writeHead(410); return res.end(); }
           const code = url.searchParams.get('code');
           const problem = url.searchParams.get('error_description') || url.searchParams.get('error');
           let result;
           if (!code) result = { ok: false, ...(problem ? null : { code: 'google_no_code' }), message: problem || 'Google did not send a sign-in code.' };
           else {
             const exchanged = await call('token?grant_type=pkce', { auth_code: code, code_verifier: verifier });
+            if (finished) { res.writeHead(410); return res.end(); }
             result = exchanged.ok && adopt(exchanged.data, { persist: false }) ? await signedIn() : { ok: false, code: exchanged.code || 'google_unfinished', message: exchanged.message || 'The sign-in could not be finished.' };
           }
           res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
@@ -242,13 +254,17 @@ function createCloudAccount({ configFile, sessionFile, keyStore, log = console }
           done(result);
         });
         const timer = setTimeout(() => done({ ok: false, code: 'google_timeout', message: 'The sign-in window was left open too long. Try again.' }), waitMs);
-        function done(result) {
+        function done(result, closeNow = false) {
           if (finished) return;
           finished = true;
           clearTimeout(timer);
-          setTimeout(() => { try { server.close(); } catch { /* closed */ } }, 1500);
+          release();
+          const close = () => { try { server.close(); server.closeAllConnections?.(); } catch { /* closed */ } };
+          // The result page is still being sent after a real callback; a cancel has nothing to send.
+          if (closeNow) close(); else setTimeout(close, 1500);
           resolve(result);
         }
+        wait.cancel = () => { wait.cancelled = true; done(CANCELLED, true); };
         server.on('error', () => done({ ok: false, code: 'google_page_failed', message: 'Could not start the sign-in page on this PC.' }));
         server.listen(0, '127.0.0.1', () => {
           const redirect = `http://127.0.0.1:${server.address().port}/callback`;
@@ -256,6 +272,13 @@ function createCloudAccount({ configFile, sessionFile, keyStore, log = console }
           Promise.resolve(openBrowser(authorize)).catch(() => done({ ok: false, code: 'browser_failed', message: 'Could not open the browser.' }));
         });
       });
+    },
+
+    /** D6: stop waiting for the browser. The callback server closes and the pending sign-in answers `cancelled`. */
+    cancelGoogleSignIn() {
+      if (!googleWait) return { ok: true, cancelled: false };
+      googleWait.cancel();
+      return { ok: true, cancelled: true };
     },
 
     async signOut() {

@@ -1426,6 +1426,8 @@ function registerMainHandlers() {
     }
     return afterAccountChange(result);
   });
+  // D6: the Cancel button while the browser is open. Closes the callback server; the call above answers `cancelled`.
+  handle('cloud-account:google-cancel', () => services.account.cancelGoogleSignIn());
 
   // Owner rule, approval before data upload: local notes and to-dos go up only after the user's Yes (a real click), once per account.
   require('./main/ipc/upload-consent-handlers').registerUploadConsent({ ipcMain, getAccount: () => services.account, getLocalData: () => services.localData, gesture: approvalGesture, syntheticAge: () => (services.voiceBeta ? services.voiceBeta.syntheticInputAge() : null), isLocked: () => Boolean(services.faceLock?.isLocked?.()), log: console });

@@ -36,6 +36,8 @@ export function SignInScreen({ ipc, mode, onSignedIn, onLocalOnly }: SignInScree
   const emailRef = useRef<HTMLInputElement>(null);
   const passwordRef = useRef<HTMLInputElement>(null);
   const live = useRef(true);
+  /** Counts Google attempts: a cancel moves it on, so the cancelled attempt's late answer is not shown. */
+  const googleRun = useRef(0);
   useEffect(
     () => () => {
       live.current = false;
@@ -91,7 +93,20 @@ export function SignInScreen({ ipc, mode, onSignedIn, onLocalOnly }: SignInScree
     setField(null);
     setNote(null);
     setBusy('google');
-    answered(await ipc.invoke('cloud-account:google'), true);
+    const run = ++googleRun.current;
+    const result = await ipc.invoke('cloud-account:google');
+    // Cancelled meanwhile: the form is in use again, so only a sign-in that still went through is acted on.
+    if (run !== googleRun.current && (result as { ok?: unknown } | null)?.ok !== true) return;
+    answered(result, true);
+  };
+
+  /** D6: stop waiting for the browser. The form is usable at once; main closes its callback server. */
+  const cancelGoogle = () => {
+    if (busy !== 'google') return;
+    googleRun.current += 1;
+    setBusy(null);
+    setNote({ kind: 'info', text: sx('signin.googleCancelled') });
+    void ipc.invoke('cloud-account:google-cancel');
   };
 
   const pickLanguage = async (next: UiLanguage) => {
@@ -213,6 +228,11 @@ export function SignInScreen({ ipc, mode, onSignedIn, onLocalOnly }: SignInScree
               {busy ? (
                 <p className="nx-set-status nx-signin-busy" role="status">
                   <span className="nx-spinner" aria-hidden="true" /> {busyText}
+                  {busy === 'google' && (
+                    <button type="button" className="nx-btn nx-btn-ghost nx-btn-small nx-signin-cancel" onClick={cancelGoogle}>
+                      {sx('signin.googleCancel')}
+                    </button>
+                  )}
                 </p>
               ) : note ? (
                 <p className="nx-set-status" data-kind={note.kind === 'error' ? 'error' : 'saved'} role={note.kind === 'error' ? 'alert' : 'status'}>

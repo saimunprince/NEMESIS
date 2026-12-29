@@ -1626,6 +1626,8 @@ export interface InvokeMap extends GeoInvokeMap {
   'auth-get-profile': [undefined, { email?: string; name?: string; avatar?: string | null; avatarUrl?: string | null } | Failure];
   'cloud-account:sign-out': [undefined, Loose & Partial<AccountState>];
   'cloud-account:google': [undefined, Loose & Partial<AccountState>];
+  /** D6: stop a Google sign-in that waits for the browser; the pending `cloud-account:google` answers code `cancelled`. */
+  'cloud-account:google-cancel': [undefined, { ok: true; cancelled: boolean } | Failure];
   'cloud-account:upload-ask': [undefined, { ok: true; ask: false } | { ok: true; ask: true; id: string; notes: number; tasks: number } | { ok: false; code?: string }];
   'cloud-account:upload-answer': [{ id: string; yes: boolean }, { ok: true; answer: 'yes'; sent: Record<string, number> } | { ok: true; answer: 'no' } | { ok: false; code?: string; answer?: 'yes' }];
 
