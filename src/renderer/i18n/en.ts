@@ -3386,6 +3386,7 @@ export const en = {
   'why.mapRouting': "The route is being worked out.",
   'why.agreeFirst': "Tick the box to agree to the terms first.",
   'why.nothingToClear': "There is nothing to clear.",
+  'wake.listeningNow': "The wake word is listening now.",
 } as const;
 
 export type MessageKey = keyof typeof en;

@@ -108,6 +108,23 @@ export function VoiceSection({ ipc, voice, conversationLive, speakReplies, onSpe
     };
   }, [ipc]);
 
+  // Main started or stopped the listener without this switch (the offline speech pack finished
+  // downloading or was removed, Local-only was switched): the line under the switch follows at once.
+  useEffect(
+    () =>
+      ipc.on('wake-word:state', (s) => {
+        if (!s || typeof s !== 'object' || typeof s.enabled !== 'boolean') return;
+        setWake(s.enabled);
+        if (!s.enabled) return wakeSave.reset();
+        const paused = wakePausedText(s.paused);
+        if (paused) wakeSave.failed(paused);
+        else if (s.running === true) wakeSave.saved(t('wake.listeningNow'));
+      }),
+    // wakeSave's setters are stable (useSaveState).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [ipc],
+  );
+
   // The character's own name also wakes Jarvis: hand it to the listener, and show which name it is.
   const [wakeName, setWakeName] = useState<string | null>(null);
   useEffect(() => watchWakeName(ipc, setWakeName), [ipc]);

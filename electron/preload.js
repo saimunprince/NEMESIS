@@ -497,7 +497,7 @@ const EVENTS = new Set([
   "voice-beta:approve-closed", "voice-beta:brain-health", "voice-beta:live-state",
   "voice-beta:model-replaced", "voice-beta:screen", "voice-beta:soul",
   "voice-beta:state", "voice-beta:task", "voice-beta:visual",
-  "voice-beta:work", "voice-beta:world", "wake-word-detected",
+  "voice-beta:work", "voice-beta:world", "wake-word-detected", "wake-word:state",
   "workspaces:event", "world-feed:updated",
 ]);
 

@@ -412,6 +412,17 @@ function wakeReason(text) {
   if (/modulenotfound|no module named|importerror|dll load failed/i.test(t)) return 'runtime';
   return 'unknown';
 }
+/**
+ * The page's wake word line (Settings > Voice) follows a start or a stop it did not ask for: the
+ * offline speech pack was installed or removed, Local-only mode was switched. Without this the line
+ * stayed on "not listening yet" until Settings was opened again.
+ */
+function announceWake() {
+  try {
+    const s = wakeStatus();
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('wake-word:state', { enabled: Boolean(s.enabled), running: Boolean(s.running), paused: s.paused || null });
+  } catch { /* no window: Settings reads the state when it opens */ }
+}
 /** For the self-check: on, listening, restarting, or stopped after repeated failures (and why). */
 function wakeStatus() {
   const enabled = Boolean(wakeSettings().enabled);
@@ -1208,7 +1219,7 @@ function registerMainHandlers() {
   // the mode it may now use, so an online listener never keeps sending audio after the switch goes on.
   require('./services/local-only').onChange(() => {
     if (quitting || safeMode || !wakeSettings().enabled || wake.gaveUp) return;
-    if (wake.child || wake.timer || wake.localOnlyPaused) { wake.restarts = 0; startWakeWord(); }
+    if (wake.child || wake.timer || wake.localOnlyPaused) { wake.restarts = 0; startWakeWord(); announceWake(); }
   });
   handle('set-wake-word-name', checked((v) => {
     const name = checks.wakeName(v);
@@ -1913,7 +1924,8 @@ function buildServices() {
       onChange: (_id, state) => { try { mainWindow?.webContents.send('addons:changed', publicState(state)); } catch { /* window gone */ } },
       onInstalled: (id) => {
         try { services.voiceBeta?.addonsChanged?.(); } catch { /* next start picks it up */ }
-        if (id === 'offline-speech') { try { if (wakeSettings().enabled) startWakeWord(); } catch { /* the wake word starts with its switch */ } }
+        // Safe mode starts nothing on its own; the page's wake line is told either way (installed: listening; removed: why not).
+        if (id === 'offline-speech') { try { if (wakeSettings().enabled && !safeMode && !quitting) startWakeWord(); } catch { /* the wake word starts with its switch */ } announceWake(); }
       },
       onBeforeRemove: (id) => { if (id === 'offline-speech') { try { stopWakeWord(); } catch { /* not running */ } } },
     });

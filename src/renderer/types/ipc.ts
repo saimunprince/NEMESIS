@@ -2000,6 +2000,8 @@ export interface EventMap {
   'teach:event': { phase: 'state' | 'recording' | 'ready' | 'count' | 'stopped' | 'saved' | 'discarded'; steps?: number; reason?: string; draftId?: string | null; problem?: string; skill?: string; startedAt?: number };
   /** The wake word listener heard the name (main.js startWakeWord). */
   'wake-word-detected': { type?: string; text?: string; command?: string; mode?: string };
+  /** The listener started or stopped without the switch being touched (pack installed or removed, Local-only switched): main.js announceWake. */
+  'wake-word:state': { enabled: boolean; running: boolean; paused: 'no_pack' | 'local_only' | 'runtime' | null };
   'voice-beta:state': { state: EngineState; error: EngineError | null };
   /** A background task changed (voice-beta-manager `_onTask`). */
   'voice-beta:task': TaskSummary;

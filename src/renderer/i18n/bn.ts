@@ -3353,4 +3353,5 @@ export const bn: Record<keyof typeof en, string> = {
   'why.mapRouting': "পথটি বের করা হচ্ছে।",
   'why.agreeFirst': "আগে বাক্সে টিক দিয়ে শর্তগুলোতে সম্মতি দিন।",
   'why.nothingToClear': "মোছার মতো কিছু নেই।",
+  'wake.listeningNow': "ওয়েক ওয়ার্ড এখন শুনছে।",
 };

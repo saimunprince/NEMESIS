@@ -399,6 +399,7 @@ Sent with `webContents.send`; not allowlisted in the preload (see above). Found 
 | `identity:event` | `main.js` (People service `send`, main window only) | `{ type: 'state' \| 'changed', status }`: the same status `identity:status` gives. `changed` follows a change of people or switches; `state` a change of who is recognised or proven |
 | `presence:*` (`state`, `snapshot`, `frame`, `command`, `ghost`, `host-config`, `visible`, `wallpaper-*`), `gesture:to-hud` | `services/desktop-presence.js`, `services/gesture-control.js` | Overlay / HUD state |
 | `info-panel-updated`, `wake-word-detected` | `main.js` | Info panel content; wake word text |
+| `wake-word:state` | `main.js` (`announceWake`) | `{ enabled, running, paused }` after the wake listener started or stopped without its switch being touched (offline speech pack installed or removed, Local-only switched), so the Settings line follows |
 
 ### Roamies R14: install a skill from the web (19 Dec 2026, branch `roamies`)
 
