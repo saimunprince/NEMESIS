@@ -29,7 +29,7 @@ Windows 11 Pro dev PC. Counts are from runs made after the last merge.
 | Types, renderer | `npx tsc --noEmit -p src/renderer/tsconfig.json` | clean |
 | Types, cockpit | `node node_modules/typescript/bin/tsc -p src/cockpit/tsconfig.json` | clean |
 | IPC | `node tools/check-ipc.js` | allowlist 454 · handled 454 · owed 0 · unreachable 0 |
-| Node | `node --test` over `tests/node/*.test.js` in two halves, concurrency 3 | 4649 tests: 4636 pass, 0 fail, 13 skipped (416 files) |
+| Node | `node --test` over `tests/node/*.test.js` in two halves, concurrency 3 | 4649 tests: 4636 pass, 0 fail, 13 skipped (415 files) |
 | Renderer | `npx vitest run --config src/renderer/vite.config.mts --maxWorkers=3` | 226 files, 2411 tests, all pass |
 | Python, computer helpers | `node tools/run-py-tests.js computer` | 315 tests, OK |
 | Python, voice engine | `node tools/run-py-tests.js voice` | 6068 tests, OK, 61 skipped (run in one process, after the last change) |
