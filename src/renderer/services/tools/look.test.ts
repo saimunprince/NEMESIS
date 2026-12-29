@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { clearAccent } from '../theme';
 import { changeLook } from './look';
 import type { ToolContext } from './types';
@@ -49,5 +49,26 @@ describe('change_look', () => {
 
   it('an unknown action fails', async () => {
     expect((await run({ action: 'sparkle' })).ok).toBe(false);
+  });
+});
+
+describe('change_look effect', () => {
+  it('plays one effect and clears it after a moment', async () => {
+    vi.useFakeTimers();
+    try {
+      const res = await run({ action: 'effect', effect: 'glitch' });
+      expect(res.ok).toBe(true);
+      expect(root().dataset.fx).toBe('glitch');
+      vi.advanceTimersByTime(1000);
+      expect(root().dataset.fx).toBeUndefined();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('refuses an unknown effect', async () => {
+    const res = await run({ action: 'effect', effect: 'explode' });
+    expect(res.ok).toBe(false);
+    expect(root().dataset.fx).toBeUndefined();
   });
 });

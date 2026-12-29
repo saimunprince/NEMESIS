@@ -1277,7 +1277,7 @@ exports[`tool surface > matches the approved tool list 1`] = `
  },
  {
   "name": "change_look",
-  "description": "Change how Jarvis's own interface looks. action \\"accent\\": lay one colour over the whole interface (the orb, borders, labels), e.g. \\"red\\", \\"#ff2d2d\\", \\"teal\\". Do it when they ask (\\"make it red\\", \\"lal kore dao\\") or, rarely, when the colour means something: red because a check came back bad, deep blue late at night. It ends by itself after \`minutes\` (default 120); end it sooner with \\"reset\\" when the moment is over. action \\"theme\\": switch to one of the saved colour themes (default, hacker = green, cyberpunk = pink and cyan, danger = red); it stays until changed. action \\"reset\\": back to the theme without an accent. action \\"status\\": what is shown now. Do not redecorate for no reason, and do not announce a change at length: they can see the screen.",
+  "description": "Change how Jarvis's own interface looks. action \\"accent\\": lay one colour over the whole interface (the orb, borders, labels), e.g. \\"red\\", \\"#ff2d2d\\", \\"teal\\". Do it when they ask (\\"make it red\\", \\"lal kore dao\\") or, rarely, when the colour means something: red because a check came back bad, deep blue late at night. It ends by itself after \`minutes\` (default 120); end it sooner with \\"reset\\" when the moment is over. action \\"theme\\": switch to one of the saved colour themes (default, hacker = green, cyberpunk = pink and cyan, danger = red); it stays until changed. action \\"effect\\": one short screen effect (glitch, pulse, scan, shake, flash), under a second, for a moment that earns it (\\"glitch it\\", an alarm, a reveal); never twice in a row for no reason. action \\"reset\\": back to the theme without an accent. action \\"status\\": what is shown now. Do not redecorate for no reason, and do not announce a change at length: they can see the screen.",
   "parameters": {
    "type": "object",
    "properties": {
@@ -1286,6 +1286,7 @@ exports[`tool surface > matches the approved tool list 1`] = `
      "enum": [
       "accent",
       "theme",
+      "effect",
       "reset",
       "status"
      ],
@@ -1305,6 +1306,17 @@ exports[`tool surface > matches the approved tool list 1`] = `
       "danger"
      ],
      "description": "For \\"theme\\": which theme."
+    },
+    "effect": {
+     "type": "string",
+     "enum": [
+      "glitch",
+      "pulse",
+      "scan",
+      "shake",
+      "flash"
+     ],
+     "description": "For \\"effect\\": which one."
     },
     "minutes": {
      "type": "number",

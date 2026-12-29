@@ -20,6 +20,8 @@ if (typeof window !== 'undefined') {
 beforeEach(() => {
   localStorage.setItem('jarvis_onboarding_seen', 'true');
   localStorage.setItem('jarvis-next:boot', 'off');
+  // Settings opens in its short form; tests of single settings see the whole page.
+  localStorage.setItem('jarvis-next:settings-advanced', '1');
 });
 
 afterEach(() => {

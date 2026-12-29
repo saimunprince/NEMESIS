@@ -6,6 +6,7 @@ export const enScreens = {
   // Top bar, settings navigation
   'nav.status': 'Status',
   'settings.nav.label': 'Settings sections',
+  'settings.advanced': 'Show advanced settings',
   'settings.nav.keys': 'AI keys',
   'settings.nav.keysNote': 'Gemini, Claude, OpenRouter',
   'settings.nav.brain': 'AI brain',

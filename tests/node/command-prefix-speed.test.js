@@ -23,9 +23,10 @@ test('the command-position prefix has no two whitespace runs side by side', () =
 });
 
 test('a launcher with a quote and spaces before the command is still read as one', () => {
+  const system = process.platform === 'win32' ? 'C:\\Windows' : '/usr';
   for (const command of [
-    'powershell "  Remove-Item -Recurse -Force C:\\Windows"',
-    'powershell -noprofile   Remove-Item -Recurse C:\\Windows',
+    `powershell "  Remove-Item -Recurse -Force ${system}"`,
+    `powershell -noprofile   Remove-Item -Recurse ${system}`,
     "pwsh -c ' format c:'",
     'cmd /c "  format c:"',
   ]) assert.strictEqual(checkCommand(command).allowed, false, command);

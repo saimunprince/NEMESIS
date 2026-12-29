@@ -31,6 +31,7 @@ import { BoardsSection } from '../boards/BoardsSection';
 import { TeachSection } from '../teach/TeachSection';
 import { hx } from '../smarthome/strings';
 import { t } from '../../i18n';
+import { AdvancedContext, advancedShown, setAdvancedShown } from './ui';
 import '../../styles/polish-design-settings.css';
 
 export type SectionId = 'keys' | 'brain' | 'memory' | 'voice' | 'safety' | 'facelock' | 'people' | 'notify' | 'startup' | 'interface' | 'teach' | 'devices' | 'gesture' | 'profile' | 'account' | 'mail' | 'home' | 'map' | 'connectors' | 'billing' | 'phone' | 'about';
@@ -62,6 +63,9 @@ export const SECTIONS: readonly { id: SectionId; group: SectionGroup; icon: Icon
   { id: 'phone', group: 'links', icon: 'phone', label: () => t('settings.nav.phone'), note: () => t('settings.nav.phoneNote') },
   { id: 'about', group: 'app', icon: 'info', label: () => t('settings.nav.about'), note: () => t('settings.nav.aboutNote') },
 ];
+
+/** Always in the list (owner, 27 Dec 2026: fewer settings). The rest waits behind "Show advanced settings". */
+const BASIC: ReadonlySet<SectionId> = new Set<SectionId>(['keys', 'voice', 'safety', 'interface', 'profile', 'account', 'mail', 'phone', 'about']);
 
 const GROUP_LABEL: Record<SectionGroup, () => string> = {
   ai: () => t('settings.group.ai'),
@@ -109,6 +113,9 @@ function SettingsPage({ ipc, onClose, speakReplies, onSpeakReplies, onListenMode
   const [current, setCurrent] = useState<SectionId>(initialSection);
   // The sections opened before this one, newest last: Back goes to the one before (owner, 23 Dec 2026).
   const [trail, setTrail] = useState<SectionId[]>([]);
+  const [advanced, setAdvanced] = useState(advancedShown);
+  // The open section is always listed: links elsewhere in the app can open an advanced one.
+  const listed = SECTIONS.filter((s) => advanced || BASIC.has(s.id) || s.id === current);
   const currentRef = useRef(current);
   currentRef.current = current;
   const go = (id: SectionId) => {
@@ -165,7 +172,7 @@ function SettingsPage({ ipc, onClose, speakReplies, onSpeakReplies, onListenMode
     const delta = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0;
     if (!delta) return;
     e.preventDefault();
-    const next = SECTIONS[(index + delta + SECTIONS.length) % SECTIONS.length];
+    const next = listed[(index + delta + listed.length) % listed.length];
     go(next.id);
     page.current?.querySelector<HTMLElement>(`[data-section="${next.id}"]`)?.focus();
   };
@@ -193,9 +200,9 @@ function SettingsPage({ ipc, onClose, speakReplies, onSpeakReplies, onListenMode
       <div className="nx-settings-body">
         <nav className="nx-settings-nav" aria-label={t('settings.nav.label')}>
           <ul>
-            {SECTIONS.map((s, i) => (
+            {listed.map((s, i) => (
               <Fragment key={s.id}>
-                {(i === 0 || SECTIONS[i - 1].group !== s.group) && (
+                {advanced && (i === 0 || listed[i - 1].group !== s.group) && (
                   <li className="nx-settings-group" role="presentation">
                     {GROUP_LABEL[s.group]()}
                   </li>
@@ -220,8 +227,20 @@ function SettingsPage({ ipc, onClose, speakReplies, onSpeakReplies, onListenMode
               </Fragment>
             ))}
           </ul>
+          <button
+            type="button"
+            className="nx-btn nx-btn-ghost nx-settings-advanced"
+            aria-pressed={advanced}
+            onClick={() => {
+              setAdvancedShown(!advanced);
+              setAdvanced(!advanced);
+            }}
+          >
+            {t('settings.advanced')}
+          </button>
         </nav>
         <div className="nx-settings-content" ref={content}>
+          <AdvancedContext.Provider value={advanced}>
           {current === 'keys' && <KeysSection ipc={ipc} voice={voice} conversationLive={conversationLive} />}
           {current === 'brain' && <BrainSection ipc={ipc} voice={voice} conversationLive={conversationLive} />}
           {current === 'memory' && <NotesFolderSection ipc={ipc} />}
@@ -246,6 +265,7 @@ function SettingsPage({ ipc, onClose, speakReplies, onSpeakReplies, onListenMode
           {current === 'billing' && <BillingSection ipc={ipc} onAccount={() => go('account')} />}
           {current === 'phone' && <PhoneSection ipc={ipc} onAccount={() => go('account')} />}
           {current === 'about' && <AboutSection ipc={ipc} feedbackFetch={feedbackFetch} onTour={onTour} />}
+          </AdvancedContext.Provider>
         </div>
       </div>
     </div>

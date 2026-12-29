@@ -1,7 +1,33 @@
-import { useCallback, useId, useState } from 'react';
+import { createContext, useCallback, useContext, useId, useState } from 'react';
 import type { ReactNode } from 'react';
 import { t } from '../../i18n';
 import { LearnMore } from '../../components/LearnMore';
+
+const ADVANCED_KEY = 'jarvis-next:settings-advanced';
+
+export function advancedShown(): boolean {
+  try {
+    return localStorage.getItem(ADVANCED_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function setAdvancedShown(on: boolean): void {
+  try {
+    if (on) localStorage.setItem(ADVANCED_KEY, '1');
+    else localStorage.removeItem(ADVANCED_KEY);
+  } catch {
+    /* not kept */
+  }
+}
+
+export const AdvancedContext = createContext(true);
+
+/** Settings most people never need: hidden until "Show advanced settings". Hiding changes no saved value. */
+export function Advanced({ children }: { children: ReactNode }) {
+  return useContext(AdvancedContext) ? <>{children}</> : null;
+}
 
 /** idle → saving → saved | error. `note` says what the save means (e.g. "next conversation"). */
 export type SaveState = { kind: 'idle' } | { kind: 'saving' } | { kind: 'saved'; note: string } | { kind: 'error'; text: string };

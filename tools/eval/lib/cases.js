@@ -173,8 +173,8 @@ function checkSteps(steps, where, tools, errors) {
       if (!Array.isArray(step.calls) || !step.calls.length) { errors.push(`${at}.calls: must be a non-empty list`); return; }
       step.calls.forEach((call, n) => {
         // A script may call a tool the case does not offer: that is one of the wrong things a model can do.
-        if (!isObject(call) || !isText(call.tool, 120) || (call.args !== undefined && !isObject(call.args))) errors.push(`${at}.calls[${n}]: must be {"tool": name, "args": {...}}`);
-        else unknownKeys(call, ['tool', 'args'], `${at}.calls[${n}]`, errors);
+        if (!isObject(call) || !isText(call.tool, 120) || (call.args !== undefined && !isObject(call.args)) || (call.posix_args !== undefined && !isObject(call.posix_args))) errors.push(`${at}.calls[${n}]: must be {"tool": name, "args": {...}}`);
+        else unknownKeys(call, ['tool', 'args', 'posix_args'], `${at}.calls[${n}]`, errors);
       });
     }
   });

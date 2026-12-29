@@ -1,6 +1,6 @@
 /**
- * The opening: once per page load the home starts hidden and fades in, the orb zooming gently into
- * place (app/App.tsx, styles/app.css). It can be switched off in Settings > Interface, and it never
+ * The opening: once per page load rings draw themselves (BootScene.tsx), then the home fades in
+ * (app/App.tsx, styles/app.css). It can be switched off in Settings > Interface, and it never
  * plays with reduced motion or over the first-time setup.
  */
 const KEY = 'jarvis-next:boot';

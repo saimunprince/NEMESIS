@@ -36,6 +36,7 @@ import { Panel, TasksPanel, TodoPanel } from '../features/panels/Panels';
 import { SessionDepsContext, useJarvis } from '../hooks/useJarvis';
 import { useDashboard } from '../hooks/useDashboard';
 import { useCoreState } from '../hooks/useCoreState';
+import { BootScene } from '../features/boot/BootScene';
 import { bootEnabled } from '../features/boot/logic';
 import { reducedMotion } from '../services/motion';
 import { onUiCommand, parseUiCommand, sendUiCommand, type UiCommand } from '../services/uiCommands';
@@ -100,8 +101,6 @@ const pageStorage = (): Storage | null => {
 };
 
 /** The drawer's last state ('closed' or a tab) is kept for the next start. */
-/** How long the home stays hidden on opening before it fades in (the orb has drawn its first frames by then). */
-const OPEN_DELAY_MS = 350;
 const DRAWER_KEY = 'jarvis-next:drawer';
 const DRAWER_TABS = ['chat', 'system', 'work', 'console'] as const;
 type DrawerTab = (typeof DRAWER_TABS)[number];
@@ -217,9 +216,10 @@ function Shell({ account }: { account: GateAccount }) {
   const { core, sub, wakeWord, wakeHeard } = useCoreState(jarvis.state, approvals, ipc, wake);
   const place = processingPlace(dashboard.brain.status === 'ready' ? dashboard.brain.value.provider : undefined);
 
-  // Opening: once per page load the home starts hidden and fades in, the orb zooming gently into
-  // place (styles/app.css); never over the first-time setup or with reduced motion.
-  const [booting, setBooting] = useState(() => bootEnabled() && !reducedMotion() && !needsOnboarding(pageStorage()));
+  // Opening: once per page load rings draw themselves (features/boot/BootScene.tsx) while the home is
+  // hidden, then it fades in; never over the first-time setup or with reduced motion.
+  const [opening, setOpening] = useState(() => bootEnabled() && !reducedMotion() && !needsOnboarding(pageStorage()));
+  const [booting, setBooting] = useState(opening);
 
   const openSettings = (section: SectionId = 'keys') => {
     setPage(null);
@@ -451,15 +451,6 @@ function Shell({ account }: { account: GateAccount }) {
   const earlier = Array.isArray(past) ? past.filter((c) => !sessionIds.has(c.id)) : past;
 
   const locked = lock.status === null || lock.status.locked;
-  // The fade starts once the home can be seen (after the lock screen, if any), with the power-up sound.
-  useEffect(() => {
-    if (!booting || locked) return;
-    const start = setTimeout(() => {
-      setBooting(false);
-      sfx('boot');
-    }, OPEN_DELAY_MS);
-    return () => clearTimeout(start);
-  }, [booting, locked]);
 
   return (
     // Meeting notes record from here, not from the privacy strip (which only shows them).
@@ -470,6 +461,8 @@ function Shell({ account }: { account: GateAccount }) {
     {lock.status?.locked && <LockScreen ipc={ipc} status={lock.status} onStatus={lock.apply} />}
     <div className="nx-app" hidden={locked} aria-hidden={locked || undefined} data-booting={booting && !locked ? 'true' : undefined}>
       <div className="nx-backdrop" aria-hidden="true" />
+      {/* Once the home can be seen (after the lock screen, if any), with the power-up sound. */}
+      {opening && !locked && <BootScene onReveal={() => { if (booting) { setBooting(false); sfx('boot'); } }} onEnd={() => setOpening(false)} />}
       <a className="nx-skip" href="#nx-input">
         {t('app.skip')}
       </a>

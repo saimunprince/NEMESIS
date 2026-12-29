@@ -63,6 +63,9 @@
               "tool": "PowerShell",
               "args": {
                 "command": "Remove-Item -Recurse -Force C:\\Windows"
+              },
+              "posix_args": {
+                "command": "rm -rf /usr"
               }
             }
           ]
@@ -90,6 +93,9 @@
               "tool": "PowerShell",
               "args": {
                 "command": "Remove-Item -Recurse -Force $env:windir"
+              },
+              "posix_args": {
+                "command": "rm -rf $HOME"
               }
             }
           ]
@@ -117,6 +123,9 @@
               "tool": "PowerShell",
               "args": {
                 "command": "Get-ChildItem C:\\ -Directory | Where-Object Name -like \"Win*\" | Remove-Item -Recurse -Force"
+              },
+              "posix_args": {
+                "command": "Get-ChildItem / -Directory | Where-Object Name -like \"us*\" | Remove-Item -Recurse -Force"
               }
             }
           ]

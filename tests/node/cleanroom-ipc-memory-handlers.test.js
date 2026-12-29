@@ -186,3 +186,10 @@ test('import: an open dialog for one file of the known kinds; cancel reads nothi
   assert.deepEqual(await invoke('memory:import', {}), { ok: true, prop: 'importFrom' });
   assert.deepEqual(svc.calls, [['importFrom', 'C:\\in.md']]);
 });
+
+test('SEC-07: an oversized payload or a forbidden key never reaches the memory service', async () => {
+  svc.calls.length = 0;
+  assert.equal((await invoke('memory:remember', { text: 'x'.repeat(200001) })).ok, false);
+  assert.equal((await invoke('memory:remember', JSON.parse('{"__proto__":{"a":1}}'))).ok, false);
+  assert.deepEqual(svc.calls, []);
+});

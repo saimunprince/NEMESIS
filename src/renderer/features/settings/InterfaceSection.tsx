@@ -7,7 +7,7 @@ import { t } from '../../i18n';
 import { bootEnabled, setBootEnabled } from '../boot/logic';
 import { setSfxEnabled, sfxEnabled } from '../../services/sfx';
 import { quickCommandsOn, setQuickCommandsOn } from '../../services/quickCommands';
-import { Group, Section, Segmented, Toggle } from './ui';
+import { Advanced, Group, Section, Segmented, Toggle } from './ui';
 import { LanguageControl } from './LanguageControl';
 import { AssistantNameControl } from './AssistantNameControl';
 import { AskSettingsGroup } from '../area-select/AskSettingsGroup';
@@ -104,6 +104,7 @@ export function InterfaceSection({ ipc, onRerunSetup }: Props) {
           hint={t('iface.orbOwnHint')}
         />
       </Group>
+      <Advanced>
       <Group title={t('iface.quality')} hint={t('iface.qualityHint')}>
         <Segmented
           label={t('iface.qualityLabel')}
@@ -131,6 +132,7 @@ export function InterfaceSection({ ipc, onRerunSetup }: Props) {
           hint={t('iface.bootHint')}
         />
       </Group>
+      </Advanced>
       {floating !== null && (
         <Group title={t('iface.floating')}>
           <Toggle
@@ -147,6 +149,7 @@ export function InterfaceSection({ ipc, onRerunSetup }: Props) {
           />
         </Group>
       )}
+      <Advanced>
       <AnswerCardsGroup ipc={ipc} />
       <Group title={t('iface.quick')}>
         <Toggle
@@ -169,6 +172,7 @@ export function InterfaceSection({ ipc, onRerunSetup }: Props) {
       <TextLaneGroup ipc={ipc} />
       <LiveGroup ipc={ipc} />
       <CockpitGroup ipc={ipc} />
+      </Advanced>
       <Group title={t('iface.sounds')}>
         <Toggle
           label={t('iface.soundsOn')}

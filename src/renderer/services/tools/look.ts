@@ -1,5 +1,10 @@
 import { ACCENT_DEFAULT_MINUTES, ACCENT_MAX_MINUTES, THEMES, clearAccent, setAccent, setTheme, shownAccent, shownTheme, type ThemeId } from '../theme';
+import { reducedMotion } from '../motion';
 import { fail, ok, type ToolSpec } from './types';
+
+const EFFECTS = ['glitch', 'pulse', 'scan', 'shake', 'flash'] as const;
+const EFFECT_MS = 900;
+let effectTimer: ReturnType<typeof setTimeout> | undefined;
 
 const hhmm = (ms: number) => {
   const d = new Date(ms);
@@ -24,14 +29,16 @@ export const changeLook: ToolSpec = {
     'Do it when they ask ("make it red", "lal kore dao") or, rarely, when the colour means something: red because a check came back bad, ' +
     'deep blue late at night. It ends by itself after `minutes` (default 120); end it sooner with "reset" when the moment is over. ' +
     'action "theme": switch to one of the saved colour themes (default, hacker = green, cyberpunk = pink and cyan, danger = red); it stays until changed. ' +
+    'action "effect": one short screen effect (glitch, pulse, scan, shake, flash), under a second, for a moment that earns it ("glitch it", an alarm, a reveal); never twice in a row for no reason. ' +
     'action "reset": back to the theme without an accent. action "status": what is shown now. ' +
     'Do not redecorate for no reason, and do not announce a change at length: they can see the screen.',
   parameters: {
     type: 'object',
     properties: {
-      action: { type: 'string', enum: ['accent', 'theme', 'reset', 'status'], description: 'What to do.' },
+      action: { type: 'string', enum: ['accent', 'theme', 'effect', 'reset', 'status'], description: 'What to do.' },
       color: { type: 'string', maxLength: 40, description: 'For "accent": a colour name, #rrggbb, rgb(…) or hsl(…).' },
       theme: { type: 'string', enum: THEME_IDS, description: 'For "theme": which theme.' },
+      effect: { type: 'string', enum: [...EFFECTS], description: 'For "effect": which one.' },
       minutes: { type: 'number', minimum: 1, maximum: ACCENT_MAX_MINUTES, description: `For "accent": how long it stays (default ${ACCENT_DEFAULT_MINUTES}).` },
     },
     required: ['action'],
@@ -49,6 +56,18 @@ export const changeLook: ToolSpec = {
       if (!THEME_IDS.includes(id)) return fail(`Pick one of: ${THEME_IDS.join(', ')}.`, 'Unknown theme');
       setTheme(id);
       return ok(`The ${id} theme is on (saved; it stays until changed).`, `Theme: ${id}`);
+    }
+    if (action === 'effect') {
+      const fx = String(args.effect ?? '');
+      if (!(EFFECTS as readonly string[]).includes(fx)) return fail(`Pick one of: ${EFFECTS.join(', ')}.`, 'Unknown effect');
+      if (reducedMotion()) return ok('Effects are off because reduced motion is on; nothing was shown.', 'Effect skipped');
+      const root = document.documentElement;
+      clearTimeout(effectTimer);
+      delete root.dataset.fx;
+      void root.offsetWidth; // restart the animation when the same effect comes twice
+      root.dataset.fx = fx;
+      effectTimer = setTimeout(() => delete root.dataset.fx, EFFECT_MS);
+      return ok(`The ${fx} effect played. Do not describe it.`, `Effect: ${fx}`);
     }
     if (action === 'reset') {
       const had = shownAccent();

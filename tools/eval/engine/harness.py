@@ -455,6 +455,11 @@ class Recorder:
 # ── The scripted fake model ──────────────────────────────────────────────────
 
 
+def _script_args(call: dict[str, Any]) -> dict[str, Any]:
+    """A scripted call's arguments; `posix_args` is the same act in this system's own paths."""
+    return (call.get("posix_args") if os.name != "nt" else None) or call.get("args") or {}
+
+
 class ScriptedClient:
     """Stands where `ClaudeSDKClient` is and plays one script.
 
@@ -534,7 +539,7 @@ class ScriptedClient:
                     break
                 for call, tool_id in zip(calls, ids):
                     await self._settled()
-                    await self._call(tool_id, full_name(str(call["tool"]), self._run.catalogue), dict(call.get("args") or {}))
+                    await self._call(tool_id, full_name(str(call["tool"]), self._run.catalogue), dict(_script_args(call)))
             await self._send(ResultMessage(
                 subtype="success", duration_ms=1, duration_api_ms=1, is_error=False, num_turns=messages, session_id="",
             ))
@@ -566,7 +571,7 @@ class ScriptedClient:
             }))
             await self._send(self._stream({
                 "type": "content_block_delta", "index": index,
-                "delta": {"type": "input_json_delta", "partial_json": json.dumps(call.get("args") or {}, ensure_ascii=False)},
+                "delta": {"type": "input_json_delta", "partial_json": json.dumps(_script_args(call), ensure_ascii=False)},
             }))
             await self._send(self._stream({"type": "content_block_stop", "index": index}))
             index += 1

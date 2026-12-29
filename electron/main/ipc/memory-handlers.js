@@ -5,8 +5,18 @@
 // answer untouched. Export and import never take a path from the page: a native dialog picks it.
 
 const electron = require('electron');
+const { ValidationError, objectArg } = require('./validate');
 
 const IMPORTABLE = Object.freeze(['json', 'jsonl', 'ndjson', 'txt', 'md', 'markdown', 'csv', 'tsv']);
+
+// SEC-07: far above any real memory, question or conversation line the page sends.
+const MAX_PAYLOAD = 200000;
+
+function checkedArgs(raw) {
+  const args = raw !== null && typeof raw === 'object' && !Array.isArray(raw) ? objectArg(raw) : {};
+  if (JSON.stringify(args).length > MAX_PAYLOAD) throw new ValidationError('too_long', 'args');
+  return args;
+}
 
 const notReady = () => ({ ok: false, enabled: false, reason: 'not_initialised' });
 const cancelled = () => ({ ok: false, reason: 'cancelled' });
@@ -78,8 +88,8 @@ function registerMemoryHandlers({ getMemoryService } = {}) {
   const call = (fn) => async (event, raw) => {
     const m = typeof getMemoryService === 'function' ? getMemoryService() : null;
     if (!m) return notReady();
-    const a = raw !== null && typeof raw === 'object' ? raw : {};
     try {
+      const a = checkedArgs(raw);
       broadcastChanges(m);
       return await fn(m, a, event);
     } catch (err) {
