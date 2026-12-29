@@ -158,7 +158,7 @@ export function CustomModelId({ onUse }: { onUse: (id: string) => void }) {
           onChange={(e) => { setText(e.target.value); setError(''); }}
           onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); use(); } }}
         />
-        <button type="button" className="nx-btn nx-btn-small" onClick={use} disabled={!text.trim()}>
+        <button type="button" className="nx-btn nx-btn-small" onClick={use} disabled={!text.trim()} title={!text.trim() ? t('why.typeFirst') : undefined}>
           {t('rmx.custom.use')}
         </button>
       </div>

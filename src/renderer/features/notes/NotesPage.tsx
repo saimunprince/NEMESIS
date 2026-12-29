@@ -172,7 +172,7 @@ export function NoteEditor({ ipc, fetchImpl, note, onSaved, onDeleted, onCancel 
         <textarea id={`${ids}-body`} className="nx-input nx-textarea nx-note-body" rows={14} value={body} maxLength={20000} onChange={(e) => setBody(e.target.value)} />
       </div>
       <div className="nx-set-actions nx-skill-actions">
-        <button type="submit" className="nx-btn nx-btn-primary" disabled={save.busy || !dirty}>
+        <button type="submit" className="nx-btn nx-btn-primary" disabled={save.busy || !dirty} title={!dirty ? t('why.noChanges') : undefined}>
           {t('common.save')}
         </button>
         <button type="button" className="nx-btn nx-btn-ghost" onClick={onCancel}>

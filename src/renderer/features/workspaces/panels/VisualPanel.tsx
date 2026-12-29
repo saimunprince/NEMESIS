@@ -128,7 +128,7 @@ function SavedVisual({ panelId, state, save, ctx }: { panelId: string; state: Vi
           {t('visual.describe')}
         </label>
         <input id={`${ids}-prompt`} className="nx-input" value={prompt} maxLength={MAX_BRIEF_CHARS} onChange={(e) => setPrompt(e.target.value)} placeholder={t('visual.describePlaceholder')} />
-        <button type="submit" className="nx-btn nx-btn-primary nx-btn-small" disabled={!prompt.trim()}>
+        <button type="submit" className="nx-btn nx-btn-primary nx-btn-small" disabled={!prompt.trim()} title={!prompt.trim() ? t('why.typeFirst') : undefined}>
           <Icon name="spark" size={13} /> {t('visual.draw')}
         </button>
       </form>

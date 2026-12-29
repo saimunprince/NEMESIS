@@ -142,6 +142,14 @@ export const en = {
   'chat.suggest4': 'Write a short, friendly reply to a meeting invite',
 
   'common.close': "Close",
+  // Why a button cannot be pressed just now (its tooltip, also read by screen readers).
+  'why.chatEmpty': "This chat is already empty.",
+  'why.typeFirst': "Type something first.",
+  'why.noChanges': "Nothing has changed yet.",
+  'why.keyFirst': "Type or paste the key first.",
+  'why.typeWordFirst': "Type the word shown above first.",
+  'why.nothingHere': "There is nothing here yet.",
+  'why.memoryPaused': "Memory is paused. Switch the pause off to change memories.",
   'common.back': "Back",
   'common.learnMore': "Learn more",
   'common.showLess': "Show less",

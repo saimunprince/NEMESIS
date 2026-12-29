@@ -354,7 +354,7 @@ function ClaimCard({ ipc, status, method, onAccount, prepare, onBusy, onClaim, o
                 {t('common.cancel')}
               </button>
             )}
-            <button type="button" className="nx-btn nx-btn-primary nx-btn-small" disabled={!proof || sending} onClick={() => void send()}>
+            <button type="button" className="nx-btn nx-btn-primary nx-btn-small" disabled={!proof || sending} title={!proof ? bt('bill.err.bad_image') : undefined} onClick={() => void send()}>
               {sending ? (
                 <>
                   <span className="nx-spinner" aria-hidden="true" /> {bt('bill.sending')}

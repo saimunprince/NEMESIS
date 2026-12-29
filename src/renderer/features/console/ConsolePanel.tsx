@@ -63,7 +63,7 @@ export function ConsolePanel({ ipc, active, store = consoleLog() }: { ipc: IpcCl
             </button>
           ))}
         </div>
-        <button type="button" className="nx-btn nx-btn-small" onClick={() => store.clear()} disabled={!lines.length}>
+        <button type="button" className="nx-btn nx-btn-small" onClick={() => store.clear()} disabled={!lines.length} title={!lines.length ? t('why.nothingHere') : undefined}>
           {t('console.clear')}
         </button>
         <button type="button" className="nx-btn nx-btn-small" onClick={() => void copy()} disabled={!shown.length} title={t('console.copyHint')}>

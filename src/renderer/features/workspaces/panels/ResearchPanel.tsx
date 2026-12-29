@@ -139,7 +139,7 @@ function ResearchPanel({ state, save, ctx }: PanelProps<ResearchPanelState>) {
             {t('ws.research.addSource')}
           </label>
           <input id={`${ids}-s`} className="nx-input" value={source} maxLength={600} placeholder={t('ws.research.sourceHint')} onChange={(e) => setSource(e.target.value)} />
-          <button type="submit" className="nx-btn nx-btn-small nx-btn-ghost" disabled={!source.trim()}>
+          <button type="submit" className="nx-btn nx-btn-small nx-btn-ghost" disabled={!source.trim()} title={!source.trim() ? t('why.typeFirst') : undefined}>
             <Icon name="plus" size={12} /> {t('ws.research.addSource')}
           </button>
         </form>
