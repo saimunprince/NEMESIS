@@ -135,6 +135,10 @@ try {
 } catch (err) {
   console.warn('[Main] Could not pin userData directory:', err?.message || err);
 }
+// A smoke run keeps its "Documents" (the Jarvis Data folder, skills, usage log) inside its own
+// userData, never in the person's real Documents folder (main/bootstrap/jarvis-bootstrap.js).
+// Not a smoke run: nothing changes.
+try { require('./main/bootstrap/jarvis-bootstrap').isolateSmokeData(app, { smoke: SMOKE }); } catch (err) { console.warn('[Main] smoke data folder:', err?.message || err); }
 app.setAppUserModelId(APP_ID);
 // Before its first WebRTC connection Chromium asks the GPU process which video encoders the
 // graphics card has, and waits up to 3 s for each answer. On some cards no answer comes: the

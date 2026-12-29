@@ -34,7 +34,39 @@ function writeIfMissing(file, text) {
   }
 }
 
-const dataFolderFor = (app) => path.join(app.getPath('documents'), FOLDER_NAME);
+// Set by isolateSmokeData for a smoke run; null for every real start.
+let smokeDocuments = null;
+
+const dataFolderFor = (app) => path.join(smokeDocuments || app.getPath('documents'), FOLDER_NAME);
+
+/**
+ * A smoke run (unpackaged build with AXE_SMOKE=1, see SMOKE in electron/main.js) never writes to the
+ * person's real Documents folder: its "Documents" is a folder inside the run's own userData.
+ *
+ *   - Electron's `documents` path is pointed there, so every caller of app.getPath('documents')
+ *     (the data folder, custom skills, the usage log, saved documents) follows;
+ *   - JARVIS_DATA_DIR is set for the engines started by this run, unless the run gave one itself.
+ *
+ * Any other start (smoke false) changes nothing: a real user's data stays where it is.
+ * Returns the folder, or null when this is not a smoke run.
+ */
+function isolateSmokeData(app, { smoke = false, env = process.env } = {}) {
+  if (smoke !== true) return null;
+  const documents = path.join(app.getPath('userData'), 'Documents');
+  smokeDocuments = documents;
+  try {
+    fs.mkdirSync(documents, { recursive: true });     // setPath refuses a folder that is not there
+    app.setPath('documents', documents);
+  } catch (err) {
+    // The data folder itself still goes to userData (dataFolderFor above).
+    console.error(`[Bootstrap] Smoke run: could not move the documents path: ${err?.message || err}`);
+  }
+  if (!String(env.JARVIS_DATA_DIR || '').trim()) env.JARVIS_DATA_DIR = path.join(documents, FOLDER_NAME);
+  return documents;
+}
+
+/** Tests only: forget a smoke run's folder. */
+function resetSmokeDataForTests() { smokeDocuments = null; }
 
 function ensureJarvisDirectories(app) {
   try {
@@ -53,4 +85,4 @@ function ensureJarvisDirectories(app) {
   }
 }
 
-module.exports = { ensureJarvisDirectories, dataFolderFor };
+module.exports = { ensureJarvisDirectories, dataFolderFor, isolateSmokeData, resetSmokeDataForTests };
