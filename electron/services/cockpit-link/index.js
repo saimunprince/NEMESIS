@@ -130,7 +130,7 @@ function createCockpitLink({ userDataDir, calls, relay = () => null, presence = 
   };
 
   // ---- the home screen of the main window, as it is: for Jarvis's own cockpit only ----
-  let homeNow = null;
+  let homeNow = null; let spoken = '';
   const cut = (v, n) => String(v ?? '').slice(0, n);
   const owned = () => [...clients].some((c) => c.own);
   function home(raw) {
@@ -144,6 +144,10 @@ function createCockpitLink({ userDataDir, calls, relay = () => null, presence = 
         todos: list(raw.todos, 100).filter((t) => typeof t?.id === 'string' && t.id).map((t) => ({ id: cut(t.id, 80), title: cut(t.title, 200), at: Number.isFinite(t.at) ? t.at : null, allDay: t.allDay === true, focus: t.focus === true })),
       };
       tellHome();
+      // This interface changed its language: the cockpit follows. A language chosen in the cockpit alone stays until then.
+      const lang = getLanguage() === 'bn' ? 'bn' : 'en';
+      if (spoken && lang !== spoken) for (const c of clients) if (c.own) send(c, { event: 'look', data: { lang } });
+      spoken = lang;
     }
     return { ok: true, watch: owned() };
   }

@@ -68,7 +68,7 @@ export class JarvisOrb {
     if (!this.tex) return; const e = this.e, r = k.R, h = this.half; e.Layer();
     // Something for its light to stand against when the desktop behind is white. Over the cockpit's own dark glass it is not needed as much.
     e.Quad(Fx.Disc, k.X - r * 2.3, k.Y - r * 2.3, r * 4.6, r * 4.6, al(lerp4(Tone.Black, [.10, .004, .010, 1], k.deep).map((c, i) => i < 3 ? c * (k.hud ? .25 : 1) : c) as V4, (this.isSmall ? .85 : .80) * Mo.Sat(k.build * 2)), [r * 2.25, 1, 0, 0], [r * 4.6, 0, 0, 0]);
-    const fade = this.isSmall ? .86 : .70; e.Quad(Fx.Orb, k.X - h, k.Y - h, h * 2, h * 2, [1, 1, 1, 1], [fade, Theme.shown === 'blue' ? k.deep : 1, 0, 0], undefined, undefined, this.tex);
+    const fade = this.isSmall ? .86 : .70; e.Quad(Fx.Orb, k.X - h, k.Y - h, h * 2, h * 2, [1, 1, 1, 1], [fade, Theme.shown === 'blue' || Theme.shown === 'core' && Theme.coreRest ? k.deep : 1, 0, 0], undefined, undefined, this.tex);
     const g = e.Glowing; g.tex = this.tex; g.at[0] = k.X; g.at[1] = k.Y; g.at[2] = h; g.at[3] = fade;
   }
 }

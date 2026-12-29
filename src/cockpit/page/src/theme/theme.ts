@@ -96,7 +96,7 @@ export function setNext(on: boolean) { const v = on ? 1 : 0; if (typeof document
 /** The shaders' matrix (column-major), its inverse, and how far high contrast is on (0..1). Read by Engine every frame. */
 export const Theme = {
   get gl() { return glM; }, get glInv() { return glI; }, get contrast() { return contrast; }, /** 1: the look of 2077, 0: the first one. */ get next() { return next; },
-  get choice() { return choice; }, get shown() { return shown; }, get moving() { return t < 1; },
+  get choice() { return choice; }, /** The core wears its own first colour: its orb is drawn just as the core draws it. */ get coreRest() { return coreShift === null; }, get shown() { return shown; }, get moving() { return t < 1; },
   /** Applies a colour to an sRGB "#rrggbb", for the settings page. */
   hex(c: string): string {
     const n = parseInt(c.slice(1), 16), x = (n >> 16 & 255) / 255, y = (n >> 8 & 255) / 255, z = (n & 255) / 255;
