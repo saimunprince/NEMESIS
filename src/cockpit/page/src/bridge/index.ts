@@ -5,6 +5,9 @@
 //   look      one accent, language and motion for both interfaces, whichever changed it
 //   voice     how the owner talks to it: its modes, and hold to talk
 // Everything that arrives is cleaned here; nothing is ever drawn as anything but plain words.
+import { setCoreColour } from '../theme/theme';
+import { FirstAccent } from '../prefs';
+import { Inside } from '../inside';
 import type { CoreState } from '../orb/orbScene';
 import { ACCENTS, ACCENT_CHOICES, type AccentName } from '../theme/theme';
 import { settingsStore } from '../settings/store';
@@ -44,7 +47,7 @@ export class Bridge {
     settingsStore.subscribe(key => { if (this.taking || !host.online() || ![Keys.accent, Keys.lang, Keys.still].includes(key as any)) return; void host.send('look.changed', this.Look).catch(() => { /* a core may not care */ }); });
     addEventListener('blur', () => this.talk(false));
   }
-  get Look() { const a = settingsStore.get(Keys.accent, 'blue'), c = ACCENTS[a as AccentName]; return { accent: a, ...(c ? { colour: '#' + c.map(x => Math.round(Math.min(1, x) * 255).toString(16).padStart(2, '0')).join('') } : {}), lang: getLang(), still: lessMotion() }; }
+  get Look() { const a = settingsStore.get(Keys.accent, FirstAccent), c = ACCENTS[a as AccentName]; return { accent: a, ...(c ? { colour: '#' + c.map(x => Math.round(Math.min(1, x) * 255).toString(16).padStart(2, '0')).join('') } : {}), lang: getLang(), still: lessMotion() }; }
   private sorry(e: any) { this.host.toast(text(String(e?.message ?? e), 160), 'warn'); }
 
   hello(r: any) { this.chats = r?.chats === true; for (const k of ['pages', 'actions', 'flags', 'look', 'voice', 'orb']) if (r?.[k] != null) this.event(k, k === 'pages' || k === 'actions' || k === 'flags' ? { items: Array.isArray(r[k]) ? r[k] : r[k].items } : r[k]); }
@@ -61,7 +64,7 @@ export class Bridge {
       case 'orb': if (Number.isFinite(d?.jobs)) this.jobs = Math.min(8, Math.max(0, Math.trunc(d.jobs))); if (Number.isFinite(d?.memories)) this.memories = Math.min(400, Math.max(0, Math.trunc(d.memories))); if (d?.pulse === true) this.pulse = true; return true;
       case 'look': {
         this.taking = true; try {
-          const a = accentOf(d?.accent) ?? accentOf(d?.colour); if (a && a !== settingsStore.get(Keys.accent, 'blue')) settingsStore.set(Keys.accent, a);
+          const a = Inside ? null : accentOf(d?.accent) ?? accentOf(d?.colour); if (Inside && typeof d?.colour === 'string') setCoreColour(d.colour); if (a && a !== settingsStore.get(Keys.accent, FirstAccent)) settingsStore.set(Keys.accent, a);
           if ((d?.lang === 'en' || d?.lang === 'bn') && d.lang !== settingsStore.get(Keys.lang, 'en')) settingsStore.set(Keys.lang, d.lang);
           if (typeof d?.still === 'boolean' && d.still !== lessMotion()) settingsStore.set(Keys.still, String(d.still));
         } finally { this.taking = false; } if (isEffect(d?.effect)) effect(d.effect); return true;

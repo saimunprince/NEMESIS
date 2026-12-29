@@ -9,6 +9,7 @@ import { visualHubFor } from '../services/visual/hub';
 import { PastChatView } from '../features/history/PastChatView';
 import { loadPastChats, type PastChat } from '../features/history/pastChats';
 import { setCockpitTint } from '../services/theme';
+import { useCockpitHome } from '../features/cockpit/useCockpitHome';
 import { SECTIONS, SettingsView } from '../features/settings/SettingsView';
 import { ipc as sharedIpc } from '../services/ipc';
 import { DesktopMenu } from '../features/presence/DesktopMenu';
@@ -334,6 +335,7 @@ function Shell({ account }: { account: GateAccount }) {
   useEffect(() => installUiSounds(), []);
   // An urgent alert sounds the alarm, also when interface sounds are off.
   useEffect(() => ipc.on('notify:urgent', () => void sfx('alarm')), [ipc]);
+  useCockpitHome(ipc, lock.status === null || lock.status.locked, () => void dashboard.refreshTodos());
   // Standing in the cockpit (electron/services/cockpit-pages.js): one page, without the top strip. Closing it there gives its place back.
   const inCockpit = useRef('');
   useEffect(() => ipc.on('cockpit:page', ({ page: next, section, colour }) => {

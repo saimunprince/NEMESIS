@@ -13,22 +13,33 @@ export function comesOn(at: number, every: string | undefined, day: Date): boole
 const DAY = 86400_000;
 export const sameDay = (a: number, b: number) => new Date(a).toDateString() === new Date(b).toDateString();
 
+type FarAct = (what: 'add' | 'done' | 'drop', a: { id?: string; title?: string; at?: number | null }) => void;
 export class Tasks {
+  /** The core keeps the to-dos: the list is its list, and every change is made there. This computer's own are kept aside meanwhile. */
+  private there: FarAct | null = null; private mine: Task[] | null = null;
+  get Far() { return !!this.there; }
+  far(list: any[] | null, act?: FarAct) {
+    if (!list || !act) { if (!this.there) return; this.there = null; this.list = this.mine ?? []; this.mine = null; this.Changed?.(); return; }
+    if (!this.there) this.mine = this.list; this.there = act; const day = (t: number) => new Date(t).setHours(23, 59, 0, 0);
+    const next = list.filter(t => t && typeof t.id === 'string' && typeof t.title === 'string').map((t): Task => ({ id: t.id, title: t.title.slice(0, 200), at: Number.isFinite(t.at) ? t.allDay ? day(t.at) : t.at : null, until: null, done: false, rang: true, made: 0 }));
+    if (JSON.stringify(next) === JSON.stringify(this.list)) return; this.list = next; this.Changed?.();
+  }
   list: Task[] = []; /** What was ticked and when, also of those that came back or were cleared. */ closed: { id: string; at: number; title: string }[] = []; Changed: (() => void) | null = null;
   constructor() { try { const l = JSON.parse(localStorage.getItem(Key) ?? '[]'); if (Array.isArray(l)) this.list = l.filter(t => t && typeof t.id === 'string' && typeof t.title === 'string'); } catch { /* none */ }
     try { const l = JSON.parse(localStorage.getItem(Key + '.closed') ?? '[]'); if (Array.isArray(l)) this.closed = l.filter(t => t && Number.isFinite(t.at) && typeof t.title === 'string'); } catch { /* none */ } }
-  private save() { try { localStorage.setItem(Key, JSON.stringify(this.list)); localStorage.setItem(Key + '.closed', JSON.stringify(this.closed)); } catch (e) { console.warn('tasks', e); } this.Changed?.(); }
+  private save() { if (this.there) { this.Changed?.(); return; } try { localStorage.setItem(Key, JSON.stringify(this.list)); localStorage.setItem(Key + '.closed', JSON.stringify(this.closed)); } catch (e) { console.warn('tasks', e); } this.Changed?.(); }
   add(text: string, now = Date.now()): Task | null {
     const p = parseTask(text, now); if (!p.title || this.list.length >= 500) return null;
+    if (this.there) { this.there('add', { title: p.title, at: p.at }); return { id: '', ...p, done: false, rang: true, made: now }; }
     const t: Task = { id: now.toString(36) + Math.random().toString(36).slice(2, 6), ...p, done: false, rang: false, made: now }; this.list.push(t); this.save(); return t;
   }
   /** One with its title and time already known (the calendar's form). */
-  put(title: string, at: number, now = Date.now(), every?: string) { if (!title || this.list.length >= 500) return null; const t: Task = { id: now.toString(36) + Math.random().toString(36).slice(2, 6), title: title.slice(0, 200), at, until: null, done: false, rang: at <= now, made: now, ...(every ? { every } : {}) }; this.list.push(t); this.save(); return t; }
-  toggle(id: string) { const t = this.list.find(x => x.id === id); if (!t) return null; const now = Date.now(); if (t.done) { const i = this.closed.map(x => x.id).lastIndexOf(id); if (i >= 0) this.closed.splice(i, 1); } else this.closed = [...this.closed, { id, at: now, title: t.title }].slice(-1000);
+  put(title: string, at: number, now = Date.now(), every?: string) { if (!title || this.list.length >= 500) return null; if (this.there) { this.there('add', { title: title.slice(0, 200), at }); return { id: '', title, at, until: null, done: false, rang: true, made: now } as Task; } const t: Task = { id: now.toString(36) + Math.random().toString(36).slice(2, 6), title: title.slice(0, 200), at, until: null, done: false, rang: at <= now, made: now, ...(every ? { every } : {}) }; this.list.push(t); this.save(); return t; }
+  toggle(id: string) { const t = this.list.find(x => x.id === id); if (!t) return null; if (this.there) { this.there('done', { id }); t.done = true; this.Changed?.(); return t; } const now = Date.now(); if (t.done) { const i = this.closed.map(x => x.id).lastIndexOf(id); if (i >= 0) this.closed.splice(i, 1); } else this.closed = [...this.closed, { id, at: now, title: t.title }].slice(-1000);
     if (t.every && t.at != null && !t.done) { const next = nextTime(t.at, t.every, Math.max(now, t.at)), long = t.until == null ? null : t.until - t.at; t.at = next; t.until = long == null ? null : next + long; t.rang = false; } else t.done = !t.done; this.save(); return t; }
   /** Puts one back as it was before it was ticked. */
   untick(was: Task) { const i = this.list.findIndex(x => x.id === was.id); if (i < 0) return false; this.list[i] = was; const k = this.closed.map(x => x.id).lastIndexOf(was.id); if (k >= 0) this.closed.splice(k, 1); this.save(); return true; }
-  drop(id: string) { this.list = this.list.filter(t => t.id !== id); this.save(); }
+  drop(id: string) { if (this.there) this.there('drop', { id }); this.list = this.list.filter(t => t.id !== id); this.save(); }
   clearDone() { this.list = this.list.filter(t => !t.done); this.save(); }
   /** Not done first, by time (those without one after those with), then the done ones. */
   get sorted() { return [...this.list].sort((a, b) => Number(a.done) - Number(b.done) || (a.at ?? 9e15) - (b.at ?? 9e15) || a.made - b.made); }

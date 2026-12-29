@@ -11,7 +11,7 @@ import { al } from '../../engine/math';
 import { Panel } from '../panel';
 import { registerKind } from '../registry';
 import { S } from '../../strings';
-import { getLang } from '../../i18n';
+import { getLang, getName } from '../../i18n';
 import { textSize } from '../../prefs';
 import { IX } from '../../interact/strings';
 
@@ -42,7 +42,7 @@ export class Review extends Panel {
         { Group: words.show, B: [['show.today', words.today], ...(Inside ? [] : [['show.knowledge', words.knowledge], ['show.steps', words.task], ['show.research', words.research], ['show.system', words.system]] as [string, string][]), ['clear', this.on('homes') ? words.closeAll : words.showAll]], Cols: 4 }];
       case 'look': return [
         { Group: words.accent, B: ACCENTS.map(a => ['theme.' + a, words.accents[a]] as [string, string]), Cols: 4 },
-        { Group: words.typography, B: [['type.0', words.type0], ['type.1', words.type1], ['type.2', words.type2]], Cols: 3 },
+        { Group: words.typography, B: [...(Inside ? [['type.3', getName()] as [string, string]] : []), ['type.0', words.type0], ['type.1', words.type1], ['type.2', words.type2]], Cols: 3 },
         { Group: words.reach, B: [['size.next', words.size(textSize())], ['contrast', words.contrast], ['era', '2077'], ['dim', words.dim], ['still', words.still], ['lang.' + (getLang() === 'bn' ? 'en' : 'bn'), words.language]], Cols: 3 }];
       case 'sound': return [
         { Group: words.sounds, B: [['mute', words.mute], ...this.Sounds.map(s => ['sound.' + s, s === 'advanced' ? deep : s === 'shift' ? words.deepen : words.soundNames[s] ?? s.charAt(0).toUpperCase() + s.slice(1)] as [string, string])], Cols: 4 }];

@@ -5,9 +5,11 @@ import type { Engine } from './engine';
 import { drawIcon } from './icons';
 import { getLang, loadBanglaFont, banglaFontUrl, bnDigits, unmark } from '../i18n';
 import oxaniumUrl from '../fonts/Oxanium.ttf?url';
+import orbitronUrl from '../fonts/Orbitron.woff2?url';
+import { Inside } from '../inside';
 
 export enum Role { Display, Title, Body, Label, Numeral, Icon }
-export enum Type { Futuristic, Cinematic, Optical }
+export enum Type { Futuristic, Cinematic, Optical, /** The faces of the app the cockpit is part of. */ Core }
 export interface Block { /** made when it is first drawn, so a window's words are not all set in its first picture */ readonly tex: WebGLTexture; Made: WebGLTexture | null; W: number; H: number; TexW: number; TexH: number; Lines: number; /** the picture it was last drawn in */ Seen: number }
 
 export const Pad = 14, Super = 2;
@@ -15,17 +17,17 @@ export const Pad = 14, Super = 2;
 /** Breaks a word after a hyphen or dash that sits between letters, as DirectWrite's line breaker (UAX #14) does: "b-roll" may wrap after "b-", "10-12" may not. */
 const DASH = /(?<=\p{L}[-\u2010\u2013\u2014]+)(?=[^\s\d\-\u2010\u2013\u2014])/u;
 
-interface Spec { family: string; weight: number; stretch: string; track: number; line: number; caps: boolean }
+interface Spec { family: string; weight: number; stretch: string; track: number; line: number; caps: boolean; /** Its size beside the others': some faces are drawn larger or wider. */ k?: number }
 
 /** Loads the bundled faces. Call once before the first frame. */
 export async function loadFonts() {
-  const faces = [new FontFace('Oxanium', `url(${oxaniumUrl})`, { weight: '200 800' }), new FontFace('Anek', `url(${banglaFontUrl})`, { weight: '100 800', stretch: '75% 125%' })];
+  const faces = [new FontFace('Oxanium', `url(${oxaniumUrl})`, { weight: '200 800' }), ...(Inside ? [new FontFace('Orbitron', `url(${orbitronUrl})`, { weight: '500 700' })] : []), new FontFace('Anek', `url(${banglaFontUrl})`, { weight: '100 800', stretch: '75% 125%' })];
   await Promise.all(faces.map(async f => { try { document.fonts.add(await f.load()); } catch (e) { console.warn('font', e); } }));
   if (getLang() === 'bn') await loadBanglaFont();
 }
 
 export class Words {
-  Type: Type = Type.Futuristic;
+  Type: Type = Inside ? Type.Core : Type.Futuristic;
   private cache = new Map<string, Map<string, Block>>(); private blocks = 0; private room = 260; private pics = new Map<string, WebGLTexture | null>();
   private cv = document.createElement('canvas'); private dc: CanvasRenderingContext2D;
   private measure: CanvasRenderingContext2D;
@@ -67,6 +69,11 @@ export class Words {
         if (r === Role.Display) return S(ox, 200, 'normal', .035, 1.12); if (r === Role.Title) return S(ox, 400, 'normal', .012, 1.28);
         if (r === Role.Label) return S(ox, 700, 'normal', .05, 1.3); if (r === Role.Numeral) return S(ox, 200, 'normal', .03, 1.2);
         return S(ox, 400, 'normal', .004, 1.42);
+      case Type.Core: {
+        const text = 'Inter, "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif', mono = '"JetBrains Mono", "Cascadia Mono", Consolas, monospace', at = (s: Spec, k: number) => ({ ...s, k });
+        if (r === Role.Display) return at(S('Orbitron', 600, 'normal', .10, 1.2, true), .82); if (r === Role.Title) return at(S(text, 600, 'normal', 0, 1.3), .97);
+        if (r === Role.Label) return at(S(text, 500, 'normal', .005, 1.35), .96); if (r === Role.Numeral) return at(S(mono, 600, 'normal', -.01, 1.2), .92); return at(S(text, 400, 'normal', 0, 1.4), .95);
+      }
     }
     return S('Anek', 400, 'normal', .004, 1.38);
   }
@@ -89,13 +96,13 @@ export class Words {
 
   private font(s: Spec, sz: number) {
     // Hindi goes to Anek, whatever the direction: neither display face has Devanagari. Bangla goes to Anek Bangla.
-    const fam = s.family === 'Anek' ? '"Anek", "Anek Bangla"' : s.family === 'Anek Bangla' ? '"Anek Bangla", "Anek", "Nirmala UI"' : `"${s.family}", "Anek", "Anek Bangla"`;
+    const fam = s.family === 'Anek' ? '"Anek", "Anek Bangla"' : s.family === 'Anek Bangla' ? '"Anek Bangla", "Anek", "Nirmala UI"' : s.family.includes(',') ? `${s.family.replace(/, [a-z-]+(?:, [a-z-]+)?$/, '')}, "Anek", "Anek Bangla", ${/mono/i.test(s.family) ? 'monospace' : 'sans-serif'}` : `"${s.family}", "Anek", "Anek Bangla"`;
     return `${s.stretch === 'normal' ? '' : s.stretch + ' '}${s.weight} ${sz}px ${fam}`;
   }
 
   /** Lays text out the way DirectWrite does with uniform spacing; returns the lines, each with its width without and with trailing spaces. */
   private lay(text: string, role: Role, size: number, width: number, lines: number) {
-    const s = this.spec(role); if (s.caps) text = text.toUpperCase(); text = s.family === 'Anek Bangla' ? bnDigits(text) : unmark(text); const sz = size * this.sup, maxW = width * this.sup; const m = this.measure;
+    const s = this.spec(role); if (s.caps) text = text.toUpperCase(); text = s.family === 'Anek Bangla' ? bnDigits(text) : unmark(text); const sz = size * this.sup * (s.k ?? 1), maxW = width * this.sup; const m = this.measure;
     const icon = role === Role.Icon;
     if (!icon) { m.font = this.font(s, sz); (m as any).letterSpacing = `${s.track * sz}px`; m.fontKerning = 'normal'; } else { m.font = `${sz}px "${this.iconFace ?? 'monospace'}"`; (m as any).letterSpacing = '0px'; }
     const W = (t: string) => icon && !this.iconFace ? sz * [...t].length : m.measureText(t).width;

@@ -279,22 +279,22 @@ export class DrivesPanel extends Panel {
 /** The voice as it really is: the line moves only with sound that was actually heard or spoken. */
 export class VoicePanel extends Panel {
   get Id() { return 'voice'; } get Name() { return S.panel.voice; }
-  State_ = S.voice.ready; Note = ''; Open_ = false; Active = false; Busy = false; Online = false; Preview = false; Lit: (id: string) => boolean = () => false;
+  State_ = S.voice.ready; Note = ''; Open_ = false; Active = false; Busy = false; Online = false; Preview = false; /** The core takes typed jobs only: nothing listens. */ Desk = false; Lit: (id: string) => boolean = () => false;
   protected get Live() { return this.Active || this.Busy; }
   Build() { this.W = this.Col || 360; this.H = 180; }
   /** The microphone is a button. Beside it: what the assistant is doing, and either the live voice or one line of help. */
   protected Paint() {
     const W = this.W; this.Head(S.head.voice); const cx = 50, cy = 86, x0 = 94, q = this.Show(.1, .5), lv0 = this.Active ? this.E.Levels[0] : 0, hot = this.Hover && this.In(cx - 28, cy - 28, 56, 56), dn = hot && this.Pressed === 'talk';
-    this.Touches.push({ Id: 'talk', X: cx - 28, Y: cy - 28, W: 56, H: 56 }); this._heard?.push(S.dock.talk); const k = (this.Online ? 1 : .55) * q, c = this.Open_ ? Tone.Good : this.Accent;
+    this.Touches.push({ Id: 'talk', X: cx - 28, Y: cy - 28, W: 56, H: 56 }); this._heard?.push(S.dock.talk); const k = (this.Online && !this.Desk ? 1 : .55) * q, c = this.Open_ ? Tone.Good : this.Accent;
     this.Dot(cx, cy, 21, al(c, (hot ? .34 : this.Active ? .24 : .10) * q), 0, dn ? 0 : -1); this.Arc(cx, cy, 25 + lv0 * 4, 2, 0, Mo.Out(q), al(c, hot ? q : k), hot || this.Active ? .7 : .4, 0, 0, dn ? 0 : -3);
     if (this.Busy && !this.Still) this.Arc(cx, cy, 20, 3, (performance.now() / 1100) % 1, .28, al(this.Ink, q), .6); else this.Arc(cx, cy, 20, 4, 0, 1, al(this.Accent, .5 * k), 0, 0, 36);
-    this.Text('\uE720', Role.Icon, 19, cx - 20, cy - 10, 40, this.Open_ ? Tone.Good : this.Online || hot ? Tone.Ice : Tone.Mist, .1, 1, dn ? -2 : -6, { center: true, hot: 0 });
+    this.Text('\uE720', Role.Icon, 19, cx - 20, cy - 10, 40, this.Open_ ? Tone.Good : this.Online && !this.Desk || hot ? Tone.Ice : Tone.Mist, .1, 1, dn ? -2 : -6, { center: true, hot: 0 });
     const w = W - x0 - 22, st = this.Text(this.State_, Role.Title, 16.5, x0, 58, w, Tone.Ice, .15, 1, -4, { hot: 0 }); if (!this.Online && !this.Active && !this.Busy) this.Dot(Math.min(W - 26, x0 + st.W + 13), 67, 3.2, al(Tone.Amber, q), .35, -4);
     if (this.Active) {
       const n = 46, step = w / n; for (let i = 0; i < n; i++) { const lv = this.E.Levels[Math.min(95, Math.abs(i - n / 2) * 2)], h = 1.4 + lv * 15, x = x0 + (i + .5) * step; this.Line(x, 100 - h, x, 100 + h, 2, al(lerp4(this.Accent, this.Ink, lv), q * (.45 + .55 * Mo.Sat(lv * 3))), .3 * lv, 1, 0, 0, -4); }
       if (this.Preview) this.Text(S.voice.preview, Role.Label, 12, x0 + st.W + 10, 62, w - st.W - 10, Tone.Amber, .2, 1, 0, { right: true, hot: 0 });
     } else this.Text(this.Note, Role.Body, 13.5, x0, 81, w, Tone.Mist, .2, 2, -2, { hot: 0 });
-    const B: [string, string][] = [this.Online ? ['wake', S.kinds.review.wake] : ['open.live:link', S.connectNow], ['type', S.dock.type], ['show.chat', S.chatWord]], bw = (W - 44 - 16) / 3;
+    const B: [string, string][] = [this.Online ? this.Desk ? ['lane', S.toVoice] : ['wake', S.kinds.review.wake] : ['open.live:link', S.connectNow], ['type', S.dock.type], ['show.chat', S.chatWord]], bw = (W - 44 - 16) / 3;
     B.forEach(([id, label], i) => this.Button(id, label, 22 + i * (bw + 8), 129, bw, 31, .22 + i * .04, this.Lit(id), !this.Online && i === 0 ? al(this.Ink, 1) : null));
   }
 }

@@ -1,5 +1,6 @@
 // Looks and reach: the owner's choices of accent, language, text size, contrast and motion, kept in the settings store
 // (so the settings page, the Controls panel and the command ids all change the same thing) and applied from one place.
+import { Inside } from './inside';
 import { settingsStore } from './settings/store';
 import { setAccent, setContrast, setNext, setThemeStill, ACCENT_CHOICES } from './theme/theme';
 import { setLanguage, getLang } from './i18n';
@@ -7,6 +8,8 @@ import { setLanguage, getLang } from './i18n';
 export const Keys = { accent: 'ui.accent', lang: 'ui.language', size: 'ui.textSize', contrast: 'ui.contrast', still: 'motion.reduced', centre: 'ui.centre', era: 'ui.era' } as const;
 export const SIZES = [100, 115, 130];
 
+/** Inside a core the cockpit wears the core's colour until the owner picks another. */
+export const FirstAccent = Inside ? 'core' : 'blue';
 const osStill = () => { try { return matchMedia('(prefers-reduced-motion: reduce)').matches; } catch { return false; } };
 /** Text size in percent: 100, 115 or 130. */
 export function textSize(): number { const n = Number(settingsStore.get(Keys.size, '100')); return SIZES.includes(n) ? n : 100; }
@@ -20,7 +23,7 @@ export const highContrast = () => settingsStore.on(Keys.contrast);
 
 /** Applies every look-and-reach choice in the store. Safe to call on every change: each part does nothing when unchanged. */
 export function applyLook(): Promise<void> {
-  setThemeStill(lessMotion()); setAccent(settingsStore.get(Keys.accent, 'blue')); setContrast(highContrast()); setNext(era2077());
+  setThemeStill(lessMotion()); setAccent(settingsStore.get(Keys.accent, FirstAccent)); setContrast(highContrast()); setNext(era2077());
   return setLanguage(settingsStore.get(Keys.lang, 'en'));
 }
 
@@ -38,7 +41,7 @@ export function actLook(id: string): boolean {
 }
 /** Whether a look control is lit; null when `id` isn't one. */
 export function litLook(id: string): boolean | null {
-  if (id.startsWith('theme.')) return settingsStore.get(Keys.accent, 'blue') === id.slice(6);
+  if (id.startsWith('theme.')) return settingsStore.get(Keys.accent, FirstAccent) === id.slice(6);
   if (id === 'era') return era2077();
   if (id === 'contrast') return highContrast();
   if (id === 'holo') return holoCentre();

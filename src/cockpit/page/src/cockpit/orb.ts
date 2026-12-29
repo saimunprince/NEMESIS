@@ -1,5 +1,6 @@
 // Jarvis's orb in the cockpit's middle. The scene itself is Jarvis's (src/orb/orbScene.ts); here it is given the cockpit's
 // graphics context, the state and the voice it shows, the theme's colours, and its place in the picture. Nothing is drawn round it.
+import { coreHue } from '../theme/theme';
 import * as THREE from 'three';
 import { Fx, type Engine } from '../engine/engine';
 import { type V4, al, lerp4 } from '../engine/math';
@@ -18,7 +19,10 @@ const HOME = 8.75, FLOAT = 5.1;
 const FIT = 1.6, FIT_SMALL = 1.25, SMALL = 60;
 
 const light = (h: number): V4 => { const c = new THREE.Color(h); return [c.r, c.g, c.b, 1]; };
-const HUES = Object.fromEntries(Object.entries(PALETTES).map(([k, p]) => [k, p.map(h => themed(light(h)))])) as Record<CoreState, V4[]>;
+const RAW = Object.fromEntries(Object.entries(PALETTES).map(([k, p]) => [k, p.map(h => light(h))])) as Record<CoreState, V4[]>;
+const THEMED = Object.fromEntries(Object.entries(RAW).map(([k, p]) => [k, p.map(c => themed(c))])) as Record<CoreState, V4[]>;
+/** In the core's own colour the orb is the core's own orb. */
+const HUES = new Proxy(THEMED, { get: (t, k: CoreState) => Theme.choice === 'core' ? RAW[k].map(coreHue) : t[k] });
 /** Long reasoning keeps its red (Jarvis's own for "error"), or the original eye's gold, in every theme. */
 const RED = PALETTES.error.map(light), GOLD = PALETTES.approval.map(light);
 

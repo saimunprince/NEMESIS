@@ -1872,6 +1872,9 @@ export interface InvokeMap extends GeoInvokeMap {
   'cockpit-link:set': [{ on: boolean }, CockpitLinkStatus | Failure];
   'cockpit-link:renew': [undefined, CockpitLinkStatus | Failure];
   'cockpit-ui:page-closed': [undefined, { ok: true } | Failure];
+  /** The home screen as it is now, for the cockpit; null only asks whether one is open. */
+  'cockpit-ui:home': [import('../features/cockpit/protocol').CockpitHome | null, { ok: true; watch: boolean } | Failure];
+  'cockpit-ui:said': [{ text: string }, { ok: true } | Failure];
   'cockpit-ui:get': [undefined, CockpitUiStatus | Failure];
   'cockpit-ui:set': [{ on: boolean }, CockpitUiStatus | Failure];
   'cockpit-link:copy': [undefined, { ok: true; clearsInMs: number } | Failure];
@@ -2028,6 +2031,8 @@ export interface EventMap {
   'ask-relay:submit': import('../features/area-select/protocol').RelaySubmit;
   'ask-area:state': { open: boolean };
   /** This window stands in the cockpit and shows one page (electron/services/cockpit-pages.js); null: it has its own place again. */
+  'cockpit:watch': { on: boolean };
+  'cockpit:todo': import('../features/cockpit/protocol').CockpitTodoAct;
   'cockpit:page': { page: string | null; section?: string; colour?: string };
   'ask-overlay:update': import('../features/area-select/protocol').BubbleState;
   /** What the hand tracker sees (electron/services/gesture-control.js sanitizeTelemetry); null when it stops. Read by HandPanel.tsx readTelemetry. */

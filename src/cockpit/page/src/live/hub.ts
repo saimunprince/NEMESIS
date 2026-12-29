@@ -42,7 +42,7 @@ export async function live(topic: string): Promise<any> {
 }
 const pct = (v: number) => `${v < 9.95 ? v.toFixed(1) : Math.round(v)} %`;
 export const fileSize = (n: number): string => n < 1e6 ? Math.max(1, Math.round(n / 1e3)) + ' KB' : size(n);
-const size = (b: number) => b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : `${Math.round(b / 1e6)} MB`;
+const size = (b: number) => Inside ? b >= 2 ** 30 ? `${(b / 2 ** 30).toFixed(1)} GB` : `${Math.round(b / 2 ** 20)} MB` : b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : `${Math.round(b / 1e6)} MB`;
 const bits = (mbit: number) => mbit >= 1000 ? `${+(mbit / 1000).toFixed(1)} Gbit/s` : `${Math.round(mbit)} Mbit/s`;
 
 const letter = (s: string) => (/[\p{L}\p{N}]/u.exec(s)?.[0] ?? '?').toUpperCase();

@@ -42,7 +42,7 @@ const EN = {
   voiceNoteWake: 'Say “Jarvis”, or press Ctrl+Alt+V',
   voiceNoteKeys: (typeKey: string) => 'Ctrl+Alt+V to talk, ' + (typeKey === 'Type' ? 'or press Type' : typeKey + ' to type'),
   connectedOf: (on: number, all: number) => `${on} of ${all} connected`,
-  connectNow: 'Connect', chatWord: 'Chat', accountsOff: 'Connect Jarvis to see your accounts here.', voiceNoteOff: 'Connect Jarvis to talk. Chat already opens windows and adds tasks.', lastSaid: (t: string) => `Last: “${t}”`, lastKnown: 'Last known',
+  connectNow: 'Connect', chatWord: 'Chat', accountsOff: 'Connect Jarvis to see your accounts here.', deskNote: 'The work desk takes typed jobs only. Type the job, or switch to voice to talk.', toVoice: 'Use voice', voiceNoteOff: 'Connect Jarvis to talk. Chat already opens windows and adds tasks.', lastSaid: (t: string) => `Last: “${t}”`, lastKnown: 'Last known',
   coreNotReported: 'The core hasn\'t reported yet.', connected: 'Connected', notSetUp: 'Not set up',
   demoData: 'Demo data', preview: 'Preview', pointerName: 'Jarvis',
   /** The Accounts panel's names for the connectors it knows. */
@@ -82,7 +82,7 @@ const EN = {
       type0: 'A  Futuristic', type1: 'B  Cinematic', type2: 'C  Optical', deepen: 'Deepen',
       wake: 'Hear “Jarvis”', still: 'Less motion', dim: 'Dark visor', mute: 'Mute', exit: 'Quit Jarvis',
       accent: 'Accent colour', reach: 'Reading',
-      accents: { blue: 'Jarvis blue', cyan: 'Cyan', gold: 'Gold', emerald: 'Emerald', violet: 'Violet', pink: 'Pink', crimson: 'Crimson', time: 'Time of day' } as Record<string, string>,
+      accents: { core: 'Jarvis', blue: 'Jarvis blue', cyan: 'Cyan', gold: 'Gold', emerald: 'Emerald', violet: 'Violet', pink: 'Pink', crimson: 'Crimson', time: 'Time of day' } as Record<string, string>,
       /** The button that switches language is labelled in the language it switches to. */
       language: 'বাংলা', size: (n: number) => `Text ${n}%`, contrast: 'High contrast', holo: 'Hologram', settings: 'Settings',
       /** Sound names; anything not listed is shown capitalised. */
@@ -153,7 +153,7 @@ const BN: Strings = {
   voiceNoteWake: 'বলুন “Jarvis”, অথবা Ctrl+Alt+V চাপুন',
   voiceNoteKeys: (typeKey: string) => 'কথা বলতে Ctrl+Alt+V, ' + (typeKey === 'Type' ? 'লিখতে “লিখুন” চাপুন' : 'লিখতে ' + typeKey),
   connectedOf: (on: number, all: number) => `${all}টির মধ্যে ${on}টি যুক্ত`,
-  connectNow: 'যুক্ত করুন', chatWord: 'চ্যাট', accountsOff: 'অ্যাকাউন্ট দেখতে Jarvis যুক্ত করুন।', voiceNoteOff: 'কথা বলতে Jarvis যুক্ত করুন। চ্যাটে উইন্ডো খোলা ও কাজ যোগ এখনই চলে।', lastSaid: (t: string) => `শেষ কথা: “${t}”`, lastKnown: 'শেষ জানা অবস্থা',
+  connectNow: 'যুক্ত করুন', chatWord: 'চ্যাট', accountsOff: 'অ্যাকাউন্ট দেখতে Jarvis যুক্ত করুন।', deskNote: 'ওয়ার্ক ডেস্ক শুধু লেখা কাজ নেয়। কাজটা লিখুন, অথবা কথা বলতে ভয়েসে যান।', toVoice: 'ভয়েস চালু', voiceNoteOff: 'কথা বলতে Jarvis যুক্ত করুন। চ্যাটে উইন্ডো খোলা ও কাজ যোগ এখনই চলে।', lastSaid: (t: string) => `শেষ কথা: “${t}”`, lastKnown: 'শেষ জানা অবস্থা',
   coreNotReported: 'কোর এখনো কিছু জানায়নি।', connected: 'যুক্ত', notSetUp: 'সেট আপ হয়নি',
   demoData: 'নমুনা তথ্য', preview: 'প্রিভিউ', pointerName: 'Jarvis',
   links: { calendar: 'ক্যালেন্ডার', drive: 'ড্রাইভ', github: 'GitHub', gmail: 'Gmail', phone: 'ফোন', sheets: 'শিটস', youtube: 'YouTube' },
@@ -183,7 +183,7 @@ const BN: Strings = {
       type0: 'A  ভবিষ্যৎ', type1: 'B  সিনেমা', type2: 'C  আলোক', deepen: 'গভীরে',
       wake: '“Jarvis” শুনুক', still: 'কম নড়াচড়া', dim: 'গাঢ় ভাইজর', mute: 'নীরব', exit: 'Jarvis বন্ধ',
       accent: 'রং', reach: 'পড়া',
-      accents: { blue: 'Jarvis নীল', cyan: 'সায়ান', gold: 'সোনালি', emerald: 'পান্না', violet: 'বেগুনি', pink: 'গোলাপি', crimson: 'লাল', time: 'দিনের সময়' },
+      accents: { core: 'Jarvis', blue: 'Jarvis নীল', cyan: 'সায়ান', gold: 'সোনালি', emerald: 'পান্না', violet: 'বেগুনি', pink: 'গোলাপি', crimson: 'লাল', time: 'দিনের সময়' },
       language: 'English', size: (n: number) => `লেখা ${n}%`, contrast: 'উচ্চ কনট্রাস্ট', holo: 'হলোগ্রাম', settings: 'সেটিংস',
       soundNames: {
         activate: 'সক্রিয়', cursor: 'কার্সর', dismiss: 'সরানো', done: 'শেষ', lattice: 'জালি', listen: 'শোনা', panel: 'প্যানেল', relax: 'বিশ্রাম',

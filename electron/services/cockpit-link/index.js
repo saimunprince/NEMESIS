@@ -66,7 +66,7 @@ function pastChats(raw) {
   }).filter((c) => c.id && c.messages.length).sort((a, b) => b.at - a.at);
 }
 
-function createCockpitLink({ userDataDir, calls, relay = () => null, presence = () => null, mayAct = () => false, decline = async () => {}, stopAll = async () => {}, revealMain = () => {}, leaveCockpit = () => {}, pages = null, openLink = () => null, getLanguage = () => 'en', record = () => {}, log = console, ports = PORTS, now = () => Date.now() }) {
+function createCockpitLink({ userDataDir, calls, relay = () => null, presence = () => null, mayAct = () => false, decline = async () => {}, stopAll = async () => {}, revealMain = () => {}, leaveCockpit = () => {}, pages = null, toPage = () => {}, openLink = () => null, getLanguage = () => 'en', record = () => {}, log = console, ports = PORTS, now = () => Date.now() }) {
   const file = path.join(userDataDir, FILE_NAME);
   let settings = { on: false, code: '' };
   let server = null; let wss = null; let port = 0; let starting = null; let timer = null; let lastError = '';
@@ -128,6 +128,27 @@ function createCockpitLink({ userDataDir, calls, relay = () => null, presence = 
     },
     frame(levels) { if (clients.size && may()) tell('level', { v: mood === 'speaking' ? levels.ai : levels.mic }); },
   };
+
+  // ---- the home screen of the main window, as it is: for Jarvis's own cockpit only ----
+  let homeNow = null;
+  const cut = (v, n) => String(v ?? '').slice(0, n);
+  const owned = () => [...clients].some((c) => c.own);
+  function home(raw) {
+    if (raw) {
+      const list = (v, n) => (Array.isArray(v) ? v.slice(0, n) : []);
+      homeNow = {
+        state: cut(raw.state, 60), eye: cut(raw.eye, 60), note: cut(raw.note, 240), lane: raw.lane === 'classic' ? 'classic' : 'new',
+        colour: /^#[0-9a-f]{6}$/i.test(raw.colour) ? raw.colour : '',
+        gauges: list(raw.gauges, 10).map((g) => ({ label: cut(g?.label, 40), value: cut(g?.value, 40), none: g?.none === true })),
+        flags: list(raw.flags, 12).map((f) => ({ label: cut(f?.label, 40), note: cut(f?.note, 200), on: f?.on === true, tone: cut(f?.tone, 10) })),
+        todos: list(raw.todos, 100).filter((t) => typeof t?.id === 'string' && t.id).map((t) => ({ id: cut(t.id, 80), title: cut(t.title, 200), at: Number.isFinite(t.at) ? t.at : null, allDay: t.allDay === true, focus: t.focus === true })),
+      };
+      tellHome();
+    }
+    return { ok: true, watch: owned() };
+  }
+  function tellHome() { if (homeNow && may()) for (const c of clients) if (c.own) send(c, { event: 'home', data: homeNow }); }
+  const said = (text) => { for (const c of clients) if (c.own) send(c, { event: 'notice', data: { id: 'todo', title: say('failed'), text, tone: 'warn' } }); };
 
   // ---- approvals: shown here, "No" taken here, "Yes" only in Jarvis's own window ----
   const askPart = (a) => ({ scene: { mode: 'ask', parts: [{ type: 'ask', approvalId: a.id, text: a.summary, ...(a.detail ? { detail: a.detail } : {}), why: say('confirm'), seconds: Math.max(5, Math.round((a.until - now()) / 1000)) }] } });
@@ -198,6 +219,7 @@ function createCockpitLink({ userDataDir, calls, relay = () => null, presence = 
       tellMood(true);
       if (ok) for (const c of clients) openAsks(c);
       else { windows.forget(); for (const id of asks.keys()) tell('approval.close', { id }); }
+      if (ok) tellHome();
       for (const c of clients) for (const [id, m] of c.open) { m.at = 0; void show(c, id); }
     }
     // The relay's question was dropped for a newer one (the box beside the mouse): say so instead of waiting for ever.
@@ -237,7 +259,7 @@ function createCockpitLink({ userDataDir, calls, relay = () => null, presence = 
     async status() {
       if (!may()) return { connectors: [] };
       const [v, m] = await Promise.all([calls.call('voice-beta:status'), calls.call('mail-calendar:status')]);
-      return { connectors: [{ id: named('Jarvis'), state: String(v?.state || 'unknown') }, ...(m?.ok === true ? m.providers || [] : []).map((p) => ({ id: String(p.name || p.id || ''), state: p.connected ? 'connected' : 'off' }))] };
+      return { connectors: [{ id: named('Jarvis'), state: v?.state === 'ready' ? 'connected' : v?.state === 'stopped' ? 'standby' : String(v?.state || 'unknown') }, ...(m?.ok === true ? m.providers || [] : []).map((p) => ({ id: String(p.name || p.id || ''), state: p.connected ? 'connected' : 'off' }))] };
     },
     ask(_c, p) {
       if (!may()) throw locked();
@@ -280,6 +302,16 @@ function createCockpitLink({ userDataDir, calls, relay = () => null, presence = 
       const one = pastChats(await calls.call('load-chats')).find((x) => x.id === idOf(p.chat));
       if (!one) throw new Error(say('gone'));
       return { messages: one.messages.slice(-400) };
+    },
+    /** Jarvis's own to-dos and its lane, done by the main window as if pressed there. */
+    todo(c, p) {
+      if (!c.own) throw new Error('not available');
+      if (!may()) throw locked();
+      const what = ['add', 'done', 'drop', 'lane', 'refresh'].includes(p.what) ? p.what : '';
+      const title = cut(p.title, 200).trim(); const id = idOf(p.id);
+      if (!what || (what === 'add' && !title) || ((what === 'done' || what === 'drop') && !id)) throw new Error('empty');
+      toPage('cockpit:todo', what === 'add' ? { what, title, at: Number.isFinite(p.at) ? p.at : null, allDay: p.allDay === true } : id ? { what, id } : { what });
+      return {};
     },
     'chat.stop'(c, p) { if (chat && chat.client === c && chat.chat === idOf(p.id)) stopQuestion(); return {}; },
     listen() { if (!may()) throw locked(); presence()?.command({ type: 'toggle' }); return {}; },
@@ -343,6 +375,7 @@ function createCockpitLink({ userDataDir, calls, relay = () => null, presence = 
     send(c, { event: 'windows', data: { items: windows.offers() } });
     send(c, { event: 'mood', data: { mood: may() ? moodOf(snap.core) : 'idle' } });
     if (may()) openAsks(c);
+    if (c.own) { toPage('cockpit:watch', { on: true }); tellHome(); }
   }
   function connection(ws) {
     const c = { ws, open: new Map(), ok: false };
@@ -352,6 +385,7 @@ function createCockpitLink({ userDataDir, calls, relay = () => null, presence = 
     ws.on('close', () => {
       clearTimeout(late);
       if (!clients.delete(c)) return;
+      if (c.own && !owned()) { homeNow = null; toPage('cockpit:watch', { on: false }); }
       if (chat?.client === c) chat.client = null;   // the answer still lands in Jarvis's own conversation
       if (!clients.size) { clearInterval(timer); timer = null; mood = ''; windows.forget(); try { presence()?.linkChanged(); } catch { /* closing */ } }
     });
@@ -453,7 +487,7 @@ function createCockpitLink({ userDataDir, calls, relay = () => null, presence = 
   read();
   /** The page was closed from inside, with its own button: its place in the cockpit goes too. */
   const pageClosed = (id) => { for (const c of clients) if (c.own) send(c, { event: 'page.hide', data: { id } }); };
-  return { hold, release, pageClosed, begin: () => (settings.on ? start() : Promise.resolve(false)), stop, status, set, renew, address, tap, approval, notice, mayAct: may };
+  return { hold, release, pageClosed, home, said, begin: () => (settings.on ? start() : Promise.resolve(false)), stop, status, set, renew, address, tap, approval, notice, mayAct: may };
 }
 
 module.exports = { createCockpitLink, pastChats, originAllowed, hostAllowed, moodOf, PORTS, FILE_NAME };

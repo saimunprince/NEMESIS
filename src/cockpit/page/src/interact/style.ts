@@ -6,7 +6,7 @@ export function installStyle() {
   if (done) return; done = true;
   const css = `
 :root { --ix-k: 1; --ix-ice: rgb(245,251,255); --ix-mist: rgba(204,235,255,.88); --ix-faint: rgba(173,219,255,.78); --ix-cyan: rgb(36,148,255); --ix-ink: rgb(117,209,255); }
-.ix-glass { position: fixed; box-sizing: border-box; color: var(--ix-ice); font-family: Oxanium, 'Anek Bangla', 'Nirmala UI', sans-serif; font-weight: 500;
+.ix-glass { position: fixed; box-sizing: border-box; color: var(--ix-ice); font-family: var(--ix-font, Oxanium, 'Anek Bangla', 'Nirmala UI', sans-serif); font-weight: 500;
   background: linear-gradient(180deg, rgba(18,52,100,.95), rgba(5,17,40,.975));
   border: 1px solid rgba(150,205,255,.34); border-radius: calc(9px * var(--ix-k));
   box-shadow: inset 0 1px 0 rgba(220,240,255,.16), inset 0 0 calc(18px * var(--ix-k)) rgba(40,140,255,.10), 0 0 calc(22px * var(--ix-k)) rgba(20,110,255,.20); }
@@ -14,7 +14,7 @@ export function installStyle() {
   background: var(--ix-cyan); box-shadow: 0 0 calc(8px * var(--ix-k)) var(--ix-cyan), 0 0 calc(2px * var(--ix-k)) #fff; }
 
 [data-era='2077'] .ix-glass { border-radius: calc(16px * var(--ix-k)); border-color: rgba(150,205,255,.16); background: linear-gradient(180deg, rgba(12,38,78,.93), rgba(3,11,27,.965)); box-shadow: inset 0 1px 0 rgba(220,240,255,.38), inset 0 -1px 0 rgba(150,205,255,.14), inset 0 0 calc(22px * var(--ix-k)) rgba(40,140,255,.12), 0 calc(10px * var(--ix-k)) calc(34px * var(--ix-k)) rgba(0,0,0,.45), 0 0 calc(26px * var(--ix-k)) rgba(20,110,255,.20); } [data-era='2077'] .ix-glass.ix-edge::before { display: none; }
-.ix-edit { position: fixed; z-index: 24; box-sizing: border-box; padding: 0 calc(9px * var(--ix-k)); color: #f5fbff; caret-color: #fff; background: rgb(4,16,36); border: 1px solid rgb(117,209,255); border-radius: calc(6px * var(--ix-k)); outline: none; resize: none; font-family: Oxanium, 'Anek Bangla', 'Nirmala UI', sans-serif; font-weight: 500; color-scheme: dark; box-shadow: 0 0 calc(14px * var(--ix-k)) rgba(36,148,255,.35); }
+.ix-edit { position: fixed; z-index: 24; box-sizing: border-box; padding: 0 calc(9px * var(--ix-k)); color: #f5fbff; caret-color: #fff; background: rgb(4,16,36); border: 1px solid rgb(117,209,255); border-radius: calc(6px * var(--ix-k)); outline: none; resize: none; font-family: var(--ix-font, Oxanium, 'Anek Bangla', 'Nirmala UI', sans-serif); font-weight: 500; color-scheme: dark; box-shadow: 0 0 calc(14px * var(--ix-k)) rgba(36,148,255,.35); }
 textarea.ix-edit { padding-top: calc(6px * var(--ix-k)); line-height: 1.35; }
 .ix-tip { z-index: 25; pointer-events: none; white-space: nowrap; padding: calc(5px * var(--ix-k)) calc(12px * var(--ix-k)); font-size: calc(14px * var(--ix-k));
   letter-spacing: .02em; opacity: 0; visibility: hidden; transform: translate(-50%, calc(-100% + 6px * var(--ix-k))); transition: opacity .14s ease-out, transform .18s ease-out, visibility 0s linear .18s; }
@@ -48,7 +48,7 @@ textarea.ix-edit { padding-top: calc(6px * var(--ix-k)); line-height: 1.35; }
 .ix-first > .ix-item, .ix-first > .ix-group { animation: ix-row .32s cubic-bezier(.16,1,.3,1) backwards; }
 .ix-pal::after { content: ''; position: absolute; left: 12%; right: 12%; top: -1px; height: 1px; background: linear-gradient(90deg, transparent, #fff, transparent); animation: ix-line .5s .05s cubic-bezier(.16,1,.3,1) backwards; } @keyframes ix-line { from { transform: scaleX(0); } }
 .ix-pal { left: 50%; top: 15%; transform: translateX(-50%); width: min(calc(620px * var(--ix-k)), calc(100vw - 32px)); padding: calc(10px * var(--ix-k)); }
-.ix-pal input { width: 100%; box-sizing: border-box; border: 0; outline: 0; background: rgba(2,10,26,.55); color: var(--ix-ice); font: 500 calc(19px * var(--ix-k)) Oxanium, 'Anek Bangla', 'Nirmala UI', sans-serif;
+.ix-pal input { width: 100%; box-sizing: border-box; border: 0; outline: 0; background: rgba(2,10,26,.55); color: var(--ix-ice); font: 500 calc(19px * var(--ix-k)) var(--ix-font, Oxanium, 'Anek Bangla', 'Nirmala UI', sans-serif);
   padding: calc(11px * var(--ix-k)) calc(14px * var(--ix-k)); border-radius: calc(7px * var(--ix-k)); border-bottom: 1px solid rgba(117,209,255,.45); caret-color: var(--ix-ink); }
 .ix-pal input::placeholder { color: var(--ix-faint); opacity: .75; }
 .ix-list { position: relative; max-height: min(calc(440px * var(--ix-k)), 60vh); overflow-y: auto; margin-top: calc(8px * var(--ix-k)); scrollbar-width: thin; scrollbar-color: rgba(117,209,255,.4) transparent; }

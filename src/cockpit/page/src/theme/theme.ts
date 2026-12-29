@@ -4,17 +4,21 @@
 // onto the chosen colour; reds, amber and green (deep focus, warnings, "good") are never touched.
 // A change cross-fades: the matrix itself is blended, which is the same as blending every themed colour on screen.
 import type { V4 } from '../engine/math';
+import { Inside } from '../inside';
 
-export type AccentName = 'blue' | 'cyan' | 'gold' | 'emerald' | 'violet' | 'pink' | 'crimson';
+export type AccentName = 'core' | 'blue' | 'cyan' | 'gold' | 'emerald' | 'violet' | 'pink' | 'crimson';
 export type AccentChoice = AccentName | 'time';
 export const ACCENT_NAMES: AccentName[] = ['blue', 'cyan', 'gold', 'emerald', 'violet', 'pink', 'crimson'];
-export const ACCENT_CHOICES: AccentChoice[] = [...ACCENT_NAMES, 'time'];
+/** 'core' is the colour of the app the cockpit is part of (setCoreColour); it is offered only there. */
+export const ACCENT_CHOICES: AccentChoice[] = [...(Inside ? ['core' as const] : []), ...ACCENT_NAMES, 'time'];
 
 type V3 = [number, number, number];
 /** the cockpit's own accent (Tone.Cyan); every accent is where this colour goes. */
-const BASE: V3 = [.14, .58, 1];
+const BASE: V3 = [.14, .58, 1], Blue = BASE;
+/** The colour the core's orb is drawn in at rest: it is already the core's, so only what the core changed since is laid over it. */
+const CoreRest: V3 = [0, .851, 1]; let coreShift: Float32Array | null = null;
 export const ACCENTS: Record<AccentName, V3> = {
-  blue: BASE, cyan: [.04, .86, .95], gold: [1, .70, .20], emerald: [.12, .90, .56], violet: [.64, .40, 1], pink: [1, .36, .74], crimson: [1, .24, .32],
+  core: [0, .851, 1], blue: BASE, cyan: [.04, .86, .95], gold: [1, .70, .20], emerald: [.12, .90, .56], violet: [.64, .40, 1], pink: [1, .36, .74], crimson: [1, .24, .32],
 };
 /** "Follow the time of day": gold at dawn, cyan by day, violet at dusk, the cockpit blue at night. */
 export function accentForHour(h: number): AccentName { return h >= 5 && h < 8 ? 'gold' : h >= 8 && h < 16 ? 'cyan' : h >= 16 && h < 20 ? 'violet' : 'blue'; }
@@ -24,7 +28,7 @@ type M3 = Float32Array; // row-major: out[r] = sum m[r*3+c] * in[c]
 const ident = (): M3 => new Float32Array([1, 0, 0, 0, 1, 0, 0, 0, 1]);
 function hueOf(c: V3) { const [r, g, b] = c, mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn; if (d < 1e-6) return 0; let h = mx === r ? (g - b) / d % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4; return h * Math.PI / 3; }
 /** Carries BASE onto `to`, keeps white, and turns the rest of the hue circle with it (luminance-keeping hue rotation, then exact). */
-function matrixFor(to: V3): M3 {
+function matrixFor(to: V3, BASE: V3 = Blue): M3 {
   if (to === BASE) return ident();
   const a = hueOf(to) - hueOf(BASE), c = Math.cos(a), s = Math.sin(a);
   const R = new Float32Array([
@@ -117,10 +121,17 @@ export function setThemeStill(on: boolean) { still = on; }
 function fadeTo(m: M3, c: number) {
   from = new Float32Array(cur); cFrom = contrast; to = m; cTo = c; t = still ? 1 : 0; repaint(); for (const f of listeners) f();
 }
+/** The core's colour changed ("#rrggbb"): what follows it fades over. */
+export function setCoreColour(hex: string) {
+  const n = /^#[0-9a-f]{6}$/i.test(hex) ? parseInt(hex.slice(1), 16) : NaN; if (Number.isNaN(n)) return; const c: V3 = [(n >> 16) / 255, (n >> 8 & 255) / 255, (n & 255) / 255];
+  if (c.every((v, i) => Math.abs(v - ACCENTS.core[i]) < .004)) return; ACCENTS.core = c; coreShift = c.every((v, i) => Math.abs(v - CoreRest[i]) < .01) ? null : matrixFor(c, CoreRest); if (choice === 'core') fadeTo(matrixFor(c), cTo);
+}
+/** One of the orb's colours while the cockpit wears the core's: as the core shows it. */
+export function coreHue(raw: V4): V4 { const m = coreShift; return m ? [0, 1, 2].map(r => Math.max(0, m[r * 3] * raw[0] + m[r * 3 + 1] * raw[1] + m[r * 3 + 2] * raw[2])).concat(raw[3]) as V4 : raw; }
 function show(name: AccentName) { if (name === shown && t >= 1) return; shown = name; fadeTo(matrixFor(ACCENTS[name]), cTo); }
 let clock = 0;
 export function setAccent(c: string) {
-  const ch = (ACCENT_CHOICES as string[]).includes(c) ? c as AccentChoice : 'blue'; if (ch === choice && (ch !== 'time' || clock)) return; choice = ch;
+  const ch = (ACCENT_CHOICES as string[]).includes(c) ? c as AccentChoice : Inside ? 'core' : 'blue'; if (ch === choice && (ch !== 'time' || clock)) return; choice = ch;
   if (clock) { clearInterval(clock); clock = 0; }
   if (ch === 'time') { show(accentForHour(new Date().getHours())); clock = setInterval(() => show(accentForHour(new Date().getHours())), 60_000) as unknown as number; }
   else show(ch);

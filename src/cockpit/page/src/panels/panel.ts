@@ -3,7 +3,7 @@
 // of it, and only then do the contents arrive. Each kind arranges its own contents; there is no common template inside.
 // See PANELS.md for how to add a kind.
 import { Fx, type Engine } from '../engine/engine';
-import { type Words, type Block, Role, Pad } from '../engine/words';
+import { type Words, type Block, Role, Type, Pad } from '../engine/words';
 import { Cue, Mo, Spring, Tone } from '../engine/motion';
 import { type V2, type V4, al, lerp4, mul, rotX, rotY, rotZ, scale, scale1, translation, strip, IDENTITY } from '../engine/math';
 import { lineQuad } from '../engine/forge';
@@ -217,7 +217,7 @@ export abstract class Panel {
   }
   /** The title row every framed window shares: a heading, a short rule, and either "Demo data" or a note on the right. */
   protected Head(s: string, right: string | null = null) {
-    const W = this.W, R = this.Right, head = this.Text(s, Role.Title, 15, R ? 50 : 24, 14, W - 120, Tone.Ice, 0, 1, -14); const hq = this.Show(0, .5); const ha = R ? 18 : 22;
+    const W = this.W, R = this.Right, head = this.Text(s, this.T.Type === Type.Core ? Role.Display : Role.Title, 15, R ? 50 : 24, 14, W - 120, Tone.Ice, 0, 1, -14); const hq = this.Show(0, .5); const ha = R ? 18 : 22;
     if (this.Neo) { this.Line(ha + 2, 40, W - 60, 40, 1.2, al(this.Accent, .60 * hq), .10, hq, 0, 1); this.Dot(ha + 3, 40, 2.4, al(this.Ink, hq), .5, -2); } else { this.Line(ha, 40, W - 22, 40, 1, al(this.Accent, .30 * hq), 0, hq); this.Line(ha, 40, ha + 46, 40, 2, al(this.Ink, hq), .45, hq); }
     const room = this.Pinnable ? 26 : 0;   // for the pin
     if (this.Demo) this.Text(S.demoData, Role.Label, 13.5, (R ? W - 120 - 20 : W - 60 - 110) - room, 15, 110, al(Tone.Amber, .95), .1, 1, 0, { right: true });

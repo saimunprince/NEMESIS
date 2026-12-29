@@ -1,6 +1,8 @@
 // Ported from App.cs, Acts.cs, Typing.cs and the App part of Hud.cs: the main loop, where things live, what
 // happens when something is pressed, said or reported by the core, the type bar and the captions.
 // One requestAnimationFrame loop draws everything; nothing is redrawn while nothing moves, so the last picture simply stays.
+import { setCoreColour } from './theme/theme';
+import { Inside } from './inside';
 import { NX } from './features/strings';
 import { answer } from './interact/calc';
 import { effect, type Effect, wave } from './interact/effect';
@@ -131,7 +133,7 @@ export class App {
     this.e = engine; this.t = new Words(this.e);
     this.ctx = { E: this.e, T: this.t, lit: (id: string) => this.Lit(id), sounds: () => Sound.cueNames(), windows: () => this.Windows, narrow: () => this.L.mode !== 'normal' };
     this.still = lessMotion(); if (this.opt.mute) Sound.setMuted(true);
-    const ty = Number(settingsStore.get('ui.type', '0')); if (ty === 1 || ty === 2) this.t.Type = ty as Type;
+    const ty = Number(settingsStore.get('ui.type', Inside ? '3' : '0')); if (Inside ? ty >= 0 && ty <= 3 : ty === 1 || ty === 2) this.t.Type = ty as Type;
     this.eye = new Oculus(this.e); this.eye.Still = this.still; this.eye.Holo = holoCentre(); settingsStore.subscribe(() => { const on = holoCentre(); if (on !== this.eye.Holo) { this.eye.Holo = on; this.wake(); } }); this.eye.Reached = s => this.Reached(s); this.pit = new Cockpit(this.e, this.t); this.pit.Dim = settingsStore.get('ui.visor', 'true') !== 'false';
     this.ix = new Interact({
       panels: () => this.panels, k: () => this.k, act: (f, id) => { const r = this.Act(f, id); this.wake(); return r; }, openSettings: s => this.opt.openSettings?.(s), protocols: () => this.hub.future?.protocols ?? [], records: () => [...(this.hub.programs ?? []).map(p => ({ id: 'program:' + p.id, group: Hub.Name('programs'), title: p.name, words: `open ${p.words}`, run: () => void this.hub.launch(p.id) })), ...(this.hub.future?.records ?? []), ...this.tasks.list.filter(t => !t.done).map(t => ({ id: 'task:' + t.id, group: NX.f.w_tasks, title: t.title, words: '', run: () => { this.Act('palette', 'open.live:tasks'); this.wake(); } }))], sounds: () => Sound.cueNames(),
@@ -165,7 +167,7 @@ export class App {
     try { for (const id of JSON.parse(localStorage.getItem('cockpit.pins') ?? '[]')) if (CanPin.includes(id) || typeof id === 'string' && id.startsWith('live:') && Hub.Ids.includes(id.slice(5))) this.pins.add(id); const o = JSON.parse(localStorage.getItem('cockpit.orb') ?? 'null'); if (o && Number.isFinite(o.x) && Number.isFinite(o.y)) this.orbAt = o; } catch { /* the usual places */ }
     await this.measure(); this.watchPixels(); addEventListener('resize', () => void this.measure().then(() => { this.Fit(); this.Flow(); this.Arrange(); this.Home(); this.Regrow(); this.chat.stand(); }));
     this.Home(true); this.Load(); this.input(); this.typingInput();
-    this.backend.onStatus(on => { if (on) { void this.Hello(); return; } if (this.online) this.ix.toast(IX.toast.offline, 'warn'); this.online = false; this.bridge.gone(); this.eye.Core = null; { const g = this.Of('page') as PagePanel | null; if (g) { g.Say = BX.offline; g.Bad = false; this.pageTold = this.pageAt = ''; } for (const a of [...this.asks]) this.Settled(a.Key, 'gone'); this.offers = []; for (const p of this.panels) if (p instanceof LivePanel && p.Owner === 'core') p.Stale = true; this.mic = false; this.eye.Set(State.Ambient); this.held = false; this.eye.Relax(); this.Home(); } this.wake(); });
+    this.backend.onStatus(on => { if (on) { void this.Hello(); return; } if (this.online) this.ix.toast(IX.toast.offline, 'warn'); this.online = false; this.home = null; this.tasks.far(null); this.bridge.gone(); this.eye.Core = null; { const g = this.Of('page') as PagePanel | null; if (g) { g.Say = BX.offline; g.Bad = false; this.pageTold = this.pageAt = ''; } for (const a of [...this.asks]) this.Settled(a.Key, 'gone'); this.offers = []; for (const p of this.panels) if (p instanceof LivePanel && p.Owner === 'core') p.Stale = true; this.mic = false; this.eye.Set(State.Ambient); this.held = false; this.eye.Relax(); this.Home(); } this.wake(); });
     this.backend.on('*', ((n: string, d: any) => { this.Event(n, d ?? {}); this.wake(); }) as any);
     this.backend.connect();
     window.cockpit?.onHotkey(what => { this.Act('keys', what); this.wake(); });
@@ -378,7 +380,7 @@ export class App {
 
   private Picture() {
     const e = this.e, eye = this.eye; eye.Prepare(); e.Begin(); this.pit.Bare = eye.Holo; this.pit.Render(); const [gx, gy] = eye.Gaze; if (!eye.Holo) this.pit.Dial(eye.X.V, eye.Y.V, eye.R.V, gx, gy, eye.Turn);
-    for (const p of this.panels) p.Draw(); eye.Draw(); this.TimerRing(); this.Badge(); this.Captions(); this.Bar(); this.Pointer(); this.Guides();
+    for (const p of this.panels) p.Draw(); eye.Draw(); this.TimerRing(); this.Badge(); this.HomeLine(); this.Captions(); this.Bar(); this.Pointer(); this.Guides();
     if (this.preview && eye.State !== State.Ambient) {
       const b = this.t.Set(S.preview, Role.Label, 14, 200, 1); const r = eye.R.V, py = this.hud ? eye.Y.V + Cockpit.Size(r) * (eye.Holo ? 272 : 238) - 13 : eye.Y.V - r * (eye.Deep ? 1.42 : 1.75) - 22; e.Layer();
       e.Quad(Fx.Glass, eye.X.V - b.W / 2 - 12, py - 4, b.W + 24, b.H + 8, Tone.Ice, [1, 0, .88, 8], [b.W + 24, b.H + 8, 1, 0]); e.Quad(Fx.Text, eye.X.V - b.W / 2 - Pad, py - Pad, b.TexW, b.TexH, Tone.Amber, [1, .4, 0, 0], [b.TexW, b.TexH, 0, 0], undefined, b.tex, -1);
@@ -587,6 +589,17 @@ export class App {
   }
   private LineQ(x: number, y: number, len: number, th: number, angle: number, c: V4, a: V4, b: V4, z: number) { this.e.Put(Fx.Line, this.e.Shape('line', Forge.lineQuad), mul(scale(len, th, 1), rotZ(angle), translation(x, y, z)), c, a, b); }
 
+  /** The core's own home screen (src/bridge, `home`): its words are shown here as it says them. */
+  private home: { state: string; eye: string; note: string; lane: string; gauges: { label: string; value: string; none: boolean }[] } | null = null;
+  /** Under the orb, as on the core's own screen: the lane, what it is doing, and its figures. Gives way to what is being said or typed. */
+  private HomeLine() {
+    const h = this.home, eye = this.eye, e = this.e; if (!h || !this.hud || !this.online || eye.R.V < 58) return; const k = (1 - Mo.Sat(this.cap.V * 1.6)) * (1 - Mo.Sat(this.bar.V * 1.6)) * Mo.Sat((this.pit.Into.V - .6) / .4) * Mo.Sat((eye.R.V - 58) / 14); if (k < .02) return;
+    const s = Mo.Sat(.62 + (eye.R.V - 77) / 118), x = eye.X.V, w = 620; let y = eye.Y.V + Cockpit.Size(eye.R.V) * 214; e.Layer();
+    const Row = (t: string, role: Role, size: number, c: V4) => { if (!t) return; const b = this.t.Set(t, role, size, w, 1, true); e.Quad(Fx.Text, x - w / 2 - Pad, y - Pad, b.TexW, b.TexH, al(c, k), [1, .6, 0, 0], [b.TexW, b.TexH, 0, 0], undefined, b.tex, -2); y += b.H; };
+    Row(h.eye.toUpperCase(), Role.Numeral, 11.5 * s + 1, al(this.Accent, .9)); y += 2; Row(h.state, Role.Display, 40 * s, lerp4(this.Accent, Tone.Ice, .25)); y += 4;
+    this.LineQ(x - 130 * s, y, 130 * s, 14, 0, al(this.Accent, .5 * k), [1, .1, 0, 0], [130 * s, 14, 1.2, 0], -2); this.LineQ(x, y, 130 * s, 14, 0, al(this.Accent, .5 * k), [1, .1, 0, 1], [130 * s, 14, 1.2, 0], -2); y += 10;
+    Row(h.gauges.slice(-3).filter(g => !g.none).map(g => `${g.label} ${g.value}`).join('   ·   '), Role.Label, 13, Tone.Mist); y += 3; Row(h.note.length > 90 ? h.note.slice(0, 89) + '…' : h.note, Role.Body, 13.5, Tone.Faint);
+  }
   /** What is being said, either side of the eye: yours on the left, the cockpit's on the right, each on its own strip of glass. */
   private Captions() {
     const e = this.e, eye = this.eye; A11y.caption(this.cap.To > 0 ? this.heard : '', this.cap.To > 0 ? this.said || this.step : ''); if (this.cap.V < .01) return; const r = eye.R.V * 1.9; let y = eye.Y.V;
@@ -1036,7 +1049,7 @@ export class App {
     if (v) {
       v.Open_ = this.mic; v.Active = eye.State === State.Listening || eye.State === State.Speaking;
       v.State_ = eye.State === State.Listening ? S.voice.listening : eye.State === State.Thinking ? S.voice.thinking : eye.State === State.Speaking ? S.voice.speaking : this.online ? S.voice.ready : S.coreNotRunning;
-      v.Busy = eye.State === State.Thinking; v.Online = this.online; v.Preview = this.preview; v.Note = !this.online ? S.voiceNoteOff : this.heard ? S.lastSaid(this.heard.slice(0, 140)) : this.wakeOn ? S.voiceNoteWake : S.voiceNoteKeys(this.typeKey);
+      v.Busy = eye.State === State.Thinking; v.Online = this.online; v.Preview = this.preview; v.Desk = this.home?.lane === 'classic'; if (this.home?.state && !v.Active) v.State_ = this.home.state; v.Note = !this.online ? S.voiceNoteOff : v.Desk ? this.home!.note || S.deskNote : this.heard ? S.lastSaid(this.heard.slice(0, 140)) : this.wakeOn ? S.voiceNoteWake : S.voiceNoteKeys(this.typeKey);
     }
     const acc = this.Of('links') as LinksPanel | null; if (acc) acc.Online = this.online; const wd = this.Of('world') as WorldPanel | null; if (wd) wd.Page = this.online && this.bridge.pages.some(p => p.id === 'world');
     // The orb turns at rest too, so pictures keep coming and the cores need not ask for them.
@@ -1101,7 +1114,8 @@ export class App {
       case 'review': { const c = this.Of('review'); if (c && c.Leaving < 0) { c.Dismiss(); this.Rects(); } else this.OpenReview(); break; }
       case 'settings': this.opt.openSettings?.(); break;
       case 'boot': this.Boot(); break;
-      case 'talk': if (this.online) void this.Send('listen'); else { Sound.play('warning'); this.ix.toast(IX.toast.needsCore, 'warn', 4); return S.coreNotConnected; } break;
+      case 'lane': if (this.online) void this.Send('todo', { what: 'lane' }); break;
+      case 'talk': if (this.home?.lane === 'classic') { this.ix.toast(S.deskNote, 'warn', 6, [[S.toVoice, () => this.Act('voice', 'lane')]]); break; } if (this.online) void this.Send('listen'); else { Sound.play('warning'); this.ix.toast(IX.toast.needsCore, 'warn', 4); return S.coreNotConnected; } break;
       case 'type': this.TypeLine(); break;
       case 'stop': this.CloseAll(false); if (this.online) void this.Send('stop'); else Sound.play('warning'); break;
       case 'listen': this.Demonstrated(State.Listening, S.demoHeard, ''); if (eye.State === State.Listening) Sound.play('listen'); break;
@@ -1127,7 +1141,7 @@ export class App {
         if (from === 'guide' && gp && (id.startsWith('tab.') || id.startsWith('card.'))) {
           const n = parseInt(id.slice(id.indexOf('.') + 1)); const [ta, ca] = id[0] === 't' ? [n, -1] : [gp.Tab, n]; gp.Go(ta, ca); this.Rects(); Sound.play('tick', .6); if (this.online) void this.Send('guide', { tab: ta, card: Math.max(0, ca) });
         }
-        else if (id.startsWith('type.') && id.length === 6) { this.t.Type = Math.min(2, Math.max(0, Number(id[5]))) as Type; settingsStore.set('ui.type', id[5]); for (const x of [...this.panels]) x.Build(); this.Rects(); this.Flow(); }
+        else if (id.startsWith('type.') && id.length === 6) { this.t.Type = Math.min(Inside ? 3 : 2, Math.max(0, Number(id[5]))) as Type; settingsStore.set('ui.type', id[5]); for (const x of [...this.panels]) x.Build(); this.Rects(); this.Flow(); }
         else if (id.startsWith('task.done.')) { Sound.play('done', .6); this.tasks.toggle(id.slice(10)); }
         else if (id.startsWith('sound.')) Sound.play(id.slice(6));
         else if (id.startsWith('show.')) { if (!dismiss(this.Of(id.slice(5).replace(/^core:/, 'live:')))) this.Wanted(id.slice(5)); }
@@ -1265,6 +1279,11 @@ export class App {
       case 'window.patch': this.PatchLive(cleanId(d?.id), d, 'core'); break;
       case 'window.close': { const p = this.Of('live:' + cleanId(d?.id)); if (p instanceof LivePanel && p.Owner === 'core') { p.Dismiss(); this.Rects(); } break; }
       case 'windows': this.offers = (Array.isArray(d?.items) ? d.items.slice(0, 60) : []).map((x: any) => ({ id: cleanId(x?.id), title: String(x?.title ?? x?.id ?? '').slice(0, 60) })).filter((x: { id: string }) => x.id); break;
+      case 'home': {
+        const l = (v: unknown) => Array.isArray(v) ? v : [], t = (v: unknown, n: number) => typeof v === 'string' ? v.slice(0, n) : ''; this.home = { state: t(d?.state, 60), eye: t(d?.eye, 60), note: t(d?.note, 240), lane: t(d?.lane, 10), gauges: l(d?.gauges).slice(0, 10).map((g: any) => ({ label: t(g?.label, 40), value: t(g?.value, 40), none: g?.none === true })) };
+        if (typeof d?.colour === 'string') setCoreColour(d.colour); this.tasks.far(l(d?.todos), (what, a) => { this.backend.send('todo', { what, ...a }).catch(e => this.ix.toast(String(e?.message ?? e).slice(0, 160), 'warn', 5)); });
+        this.bridge.event('flags', { items: l(d?.flags).filter((f: any) => f?.on === true).map((f: any, i: number) => ({ id: 'f' + i, label: f.label, note: f.note, icon: '', tone: f.tone })) }); break;
+      }
       case 'page.show': { const id = str('id'); if (id) this.OpenPage(cleanId(id), (str('title') ?? '').slice(0, 60), (str('section') ?? '').slice(0, 60)); break; }
       case 'page.title': { const p = this.Of('page') as PagePanel | null; if (p && p.Page === str('id')) p.Title = (str('title') ?? p.Title).slice(0, 60); break; }
       case 'page.hide': { const p = this.Of('page') as PagePanel | null; if (p && p.Leaving < 0 && (!str('id') || p.Page === str('id'))) { this.pageTold = this.pageAt = ''; p.Dismiss(); this.Rects(); } break; }

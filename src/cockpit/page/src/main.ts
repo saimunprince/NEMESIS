@@ -47,6 +47,7 @@ addEventListener('keydown', ev => {
   open.h.close();
 }, true);
 
+if (Inside) document.documentElement.style.setProperty('--ix-font', `Inter, 'Segoe UI Variable Text', 'Segoe UI', 'Anek Bangla', system-ui, sans-serif`);   // the core's own face
 const q = new URLSearchParams(location.search);
 const canvas = document.getElementById('stage') as HTMLCanvasElement;
 const back = wasBack(); guardCanvas(canvas, () => app.InCockpit, () => { const d = document.createElement('div'); d.className = 'fatal'; d.textContent = S.graphicsLost; document.body.appendChild(d); });
