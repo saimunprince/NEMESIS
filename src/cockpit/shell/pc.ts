@@ -21,6 +21,8 @@ export interface Host {
 }
 /** Files that would run something: they are shown in their folder instead of opened. */
 const Runs = /\.(exe|com|bat|cmd|ps1|psm1|vbs|vbe|js|jse|wsf|wsh|msi|msp|scr|pif|cpl|hta|lnk|url|reg|jar|appref-ms|application|gadget|msc|inf|sh|run|appimage|desktop|py|pyw|deb|rpm|chm|scf|settingcontent-ms|iso|img|vhd|vhdx|xll|ade|adp|diagcab|appinstaller|msix|appx|library-ms|search-ms|website)$/i;
+/** The name as Windows will read it: it drops closing dots and spaces ("x.exe." is x.exe) and a stream name after a colon. */
+export const named = (p: string) => path.basename(p).replace(/:.*$/s, '').replace(/[. ]+$/, '');
 const run = (cmd: string, args: string[], wait = 4000) => new Promise<string | null>(res => execFile(cmd, args, { timeout: wait, maxBuffer: 8e6, windowsHide: true }, (e, out) => res(e ? null : String(out))));
 /** What `du` prints, by the name of each thing directly in `dir`. */
 export const sizes = (out: string, dir: string) => { const by: Record<string, number> = {}, top = dir.endsWith('/') ? dir : dir + '/'; for (const l of out.split('\0')) { const m = /^(\d+)\t(.+)$/s.exec(l); if (m && m[2].startsWith(top) && m[2].length > top.length) by[m[2].slice(top.length)] = Number(m[1]); } return by; };
@@ -78,7 +80,7 @@ export class Pc {
     }
     // Linux: what each thing in the folder takes, folders with all that is in them. Its own disk only, at the lowest priority; what may not be read is left out.
     if (what === 'sizes') { if (this.platform === 'win32') { const r = await look({ what: 'sizes', at: p, wait: 90_000 }); return r?.sizes ? { sizes: r.sizes } : null; } const out = await run('sh', ['-c', 'nice -n 19 du -x -0 -a -B1 --max-depth=1 -- "$1" 2>/dev/null; true', 'sh', p], 90_000); return out ? { sizes: sizes(out, p) } : null; }
-    if (what === 'open') { const s = await fs.promises.stat(p); if (s.isDirectory()) return { error: await this.h.open(p) }; if (Runs.test(p) || this.platform !== 'win32' && s.mode & 0o111) { this.h.reveal(p); return { shown: true }; } return { error: await this.h.open(p) }; }
+    if (what === 'open') { const s = await fs.promises.stat(p); if (s.isDirectory()) return { error: await this.h.open(p) }; if (Runs.test(named(p)) || this.platform !== 'win32' && s.mode & 0o111) { this.h.reveal(p); return { shown: true }; } return { error: await this.h.open(p) }; }
     if (what === 'show') { await fs.promises.stat(p); this.h.reveal(p); return { shown: true }; } return null;
   }
 

@@ -171,3 +171,12 @@ test('stop ends the reader helper also when only a live list was asked for, and 
   both.ui.stop();
   assert.deepEqual(both.seen.stops, ['reader']); both.end();
 });
+
+test('a file that would run is told by the name Windows reads: closing dots, spaces and a stream name do not hide it', () => {
+  const src = fs.readFileSync(path.join(__dirname, '../../src/cockpit/shell/pc.ts'), 'utf8');
+  const runs = new RegExp(/const Runs = \/(.+)\/i;/.exec(src)[1], 'i');
+  const named = new Function('path', `return ${/export const named = \(p: string\) => (.+);/.exec(src)[1].replace(/^/, '(p) => ')}`)(path.win32);
+  assert.match(src, /Runs\.test\(named\(p\)\)/, 'the opener asks by that name');
+  for (const p of ['C:\\a\\x.exe', 'C:\\a\\x.exe.', 'C:\\a\\x.exe ', 'C:\\a\\x.exe. .', 'C:\\a\\x.bat::$DATA', 'C:\\a\\x.LNK...']) assert.equal(runs.test(named(p)), true, p);
+  for (const p of ['C:\\a\\notes.txt', 'C:\\a\\photo.exe.png', 'C:\\a.exe\\notes.txt']) assert.equal(runs.test(named(p)), false, p);
+});
