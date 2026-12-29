@@ -34,6 +34,28 @@ function writeIfMissing(file, text) {
   }
 }
 
+const REAL_PROFILE = 'jarvis';
+const SMOKE_PROFILE = 'jarvis-smoke';
+
+/**
+ * The name of the profile folder (under appData) this start uses.
+ *   - an installed build: always the real profile; neither switch below works there;
+ *   - a development build: AXE_PROFILE names a second, independent profile (own userData, own
+ *     single-instance lock) for tests while the real app runs;
+ *   - a smoke run (development build with AXE_SMOKE=1) never uses the real profile: without a
+ *     name, or with the real one's name, it uses `jarvis-smoke`.
+ * Pure: reads only what it is given.
+ */
+function profileName({ isPackaged = false, env = process.env } = {}) {
+  if (isPackaged) return REAL_PROFILE;
+  let given = String(env.AXE_PROFILE || '').replace(/[^\w.-]/g, '');
+  if (/^\.*$/.test(given)) given = ''; // '', '.', '..': not a folder of its own
+  // Windows and macOS do not tell "Jarvis" from "jarvis": it is the real profile.
+  if (given.toLowerCase() === REAL_PROFILE) given = '';
+  if (env.AXE_SMOKE === '1') return given || SMOKE_PROFILE;
+  return given || REAL_PROFILE;
+}
+
 // Set by isolateSmokeData for a smoke run; null for every real start.
 let smokeDocuments = null;
 
@@ -85,4 +107,4 @@ function ensureJarvisDirectories(app) {
   }
 }
 
-module.exports = { ensureJarvisDirectories, dataFolderFor, isolateSmokeData, resetSmokeDataForTests };
+module.exports = { ensureJarvisDirectories, dataFolderFor, isolateSmokeData, resetSmokeDataForTests, profileName, REAL_PROFILE, SMOKE_PROFILE };

@@ -98,8 +98,11 @@ const APP_NAME = 'Jarvis';
 // Plan R9: the assistant's chosen name in this process's notices, dialogs and tray (not in folder names).
 const { named } = require('./services/assistant-name');
 const APP_ID = 'com.jarvis.desktop';
-/** `AXE_PROFILE=jarvis-smoke` gives a second, independent profile (own userData, own single-instance lock) for tests while the real app runs. */
-const USER_DATA_NAME = String((!app.isPackaged && process.env.AXE_PROFILE) || 'jarvis').replace(/[^\w.-]/g, '') || 'jarvis';
+/**
+ * `AXE_PROFILE=jarvis-smoke` gives a second, independent profile (own userData, own single-instance lock) for tests while the real app runs.
+ * A smoke run (AXE_SMOKE=1) without a profile name uses `jarvis-smoke`, never the real profile (main/bootstrap/jarvis-bootstrap.js).
+ */
+const USER_DATA_NAME = require('./main/bootstrap/jarvis-bootstrap').profileName({ isPackaged: app.isPackaged, env: process.env });
 // Neither switch works in an installed build: an environment variable must not open devtools or run test scripts there.
 const IS_DEV = !app.isPackaged && process.env.NODE_ENV === 'development';
 const SMOKE = !app.isPackaged && process.env.AXE_SMOKE === '1';
