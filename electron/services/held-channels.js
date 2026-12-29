@@ -21,7 +21,7 @@ const WHILE_HELD = Object.freeze(new Set([
   // the lock screen (LockScreen.tsx, FaceUnlock.tsx, useFaceLock.ts)
   'facelock:status', 'facelock:verify-pin', 'facelock:verify-face', 'facelock:lock-now',
   // the sign-in screen (AccountGate.tsx, SignInScreen.tsx)
-  'cloud-account:status', 'cloud-account:sign-in', 'cloud-account:sign-up', 'cloud-account:google',
+  'cloud-account:status', 'cloud-account:sign-in', 'cloud-account:sign-up', 'cloud-account:google', 'cloud-account:google-cancel',
   'auth-get-profile', 'language:get', 'language:set', 'legal:open',
   // what any page of the app needs before it can draw (preload.js, main.tsx)
   'app-config:sync', 'app-config:get', 'assistant-name:get', 'get-app-version', 'platform:capabilities',
