@@ -2536,13 +2536,170 @@ def _data_in_address(view: str) -> bool:
     return False
 
 
-def _sending(text: str, views: list[str]) -> bool:
+# SEC-18, second round. Three more ways for data to leave in an address:
+#   (a) cut into pieces that each stay under the limits, over several lookups or requests of one
+#       command (added up in chunks.py);
+#   (b) read-then-send: the command reads something (a file, the clipboard, the environment, the
+#       registry, a credential store) and also fetches or looks up an address that is, or ends in, a
+#       variable. `irm https://api/items/$id` and `curl "$BASE/health"` on their own stay unasked;
+#   (c) a lookup or fetch inside inline code (python -c, node -e, perl -e, ruby -e, php -r) whose
+#       address is built from data, and an encoded PowerShell command, which is decoded and read
+#       like any command (one that cannot be decoded is a send).
+# What stays unseen: pieces shorter than chunks.py's piece limits or shaped like words, pieces spread
+# over several commands or domains, a read in one command and the send in a later one, and code in a
+# script file or hidden deeper than one inline string (the taint gate SA-02 and the run-downloaded
+# rule cover part of that; this check does not).
+_SENSITIVE_READ = re.compile(
+    r"(?<![\w$.-])(?:get-content|gc|cat|type|more|less|head|tail|base64|certutil|xxd|od|strings|tac|nl"
+    r"|select-string|sls|findstr|grep|rg|awk|sed|import-csv|import-clixml|get-filehash|format-hex"
+    r"|get-clipboard|gcb|pbpaste|xclip|xsel|wl-paste|printenv|get-itemproperty|get-itempropertyvalue|gp|gpv"
+    r"|cmdkey|vaultcmd|get-storedcredential|get-secret|secret-tool|whoami|hostname)(?:\.exe)?(?![\w-])"
+    r"|\$env:|\benv:|\[(?:system\.)?environment\]::|\breg(?:\.exe)?\s+query\b|\bsecurity\s+find-[\w-]+"
+    r"|readall(?:text|bytes|lines)|openread|opentext|streamreader|\[(?:system\.)?windows\.(?:forms\.)?clipboard\]"
+    r"|\$\(\s*<|<\s*[\w.~\\/$-]"
+)
+_VALUE_FLAGS = frozenset({
+    "-o", "--output", "-outfile", "-out", "-h", "--header", "-headers", "-a", "--user-agent", "-useragent", "-u",
+    "--user", "-x", "--proxy", "-proxy", "-e", "--referer", "-b", "--cookie", "-c", "--cookie-jar", "-w",
+    "--write-out", "-m", "--max-time", "--connect-timeout", "-timeoutsec", "-credential", "-websession",
+    "-sessionvariable", "-sv", "-contenttype", "-erroraction", "-ea", "--retry", "-maximumredirection",
+    "-outvariable", "-ov", "-n", "-count", "-port", "-type", "-server", "-i", "-l", "-t",
+})
+_VARIABLE_WORD = re.compile(r"^[\"'(]*\$[\w{]")
+_PATH_FILLED = re.compile(r"\$[\w{]|\{\}|%\w+%")
+_BUILT_ADDRESS = re.compile(r"https?://[^\s'\"]*['\"]\s*\+\s*\S")
+
+
+def _variable_target(words: str, fetch: bool) -> bool:
+    """An address that is a variable, begins with one, or (a fetch) has one in its path."""
+    if fetch:
+        if _BUILT_ADDRESS.search(words):
+            return True
+        for match in _ADDRESS.finditer(words):
+            rest = match.group(0).split("://", 1)[1]
+            cut = rest.find("/")
+            if cut >= 0 and _PATH_FILLED.search(rest, cut):
+                return True
+    before = ""
+    for word in words.replace("(", " ( ").split():
+        if _VARIABLE_WORD.match(word) and before not in _VALUE_FLAGS and "=" not in word:
+            return True
+        before = word
+    return False
+
+
+def _read_then_send(view: str) -> bool:
+    if not _SENSITIVE_READ.search(view):
+        return False
+    for statement in _STATEMENT_END.split(view):
+        lookup = _LOOKUP_WORD.search(statement)
+        if lookup and _variable_target(statement[lookup.end():], False):
+            return True
+        fetch = _FETCH_WORD.search(statement)
+        if fetch and _variable_target(statement[fetch.end():], True):
+            return True
+    return False
+
+
+_HOST_TOKEN = re.compile(r"(?<![\w.@/\\-])[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+){2,}")
+
+
+def _pieces_in_addresses(text: str) -> bool:
+    """(a) Encoded pieces over several lookups, requests or query parameters of one command."""
+    low = text.lower()
+    lookup, fetch = _LOOKUP_WORD.search(low), _FETCH_WORD.search(low)
+    if not lookup and not fetch:
+        return False
+    from jarvis_voice import chunks
+
+    addresses = chunks.split_addresses(text)
+    hosts = [host for host, _rest in addresses]
+    if lookup:
+        hosts += _HOST_TOKEN.findall(text[:200_000])
+    return chunks.hosts_carry_chunks(hosts) or chunks.addresses_carry_chunks(addresses)
+
+
+_INLINE_CODE = re.compile(
+    r"(?<![\w.-])(?:python[\d.]*|pythonw|py|pypy3?|node|nodejs|deno|bun|perl|ruby|php)(?:\.exe)?(?![\w.-])"
+    r"[^\n;|]*?\s(?:-[a-z]*[cerp]|--eval|--print|eval)(?=[\s'\"])"
+)
+_INLINE_NET = re.compile(
+    r"\bsocket\b|gethostby|getaddrinfo|urllib|urlopen|\brequests\b|\bhttpx\b|http\.client|https?connection|aiohttp"
+    r"|\bfetch\s*\(|\bhttps?['\"]?\)?\.(?:get|request)\b|\bdns\b|\bnet['\"]?\)?\.(?:connect|socket|createconnection)"
+    r"|\blwp\b|http::tiny|io::socket|net::http|open-uri|\bresolv\b|curl_|file_get_contents|fsockopen"
+    r"|invoke-webrequest|invoke-restmethod|\biwr\b|\birm\b|xmlhttprequest|websocket|\baxios\b|\bgot\b|\bundici\b"
+)
+_INLINE_BUILT = re.compile(
+    r"['\"`]\s*[+.]\s*[\w($\[]|[\w)\]]\s*[+.]\s*['\"`]|['\"]\s*%\s*[\w(]|\bf['\"]|\.format\s*\(|\.join\s*\(|\.concat\s*\("
+    r"|\$\{|#\{|\$[a-z_]"
+    r"|(?:gethostby\w+|getaddrinfo|getaddress\w*|urlopen|fetch|resolve\w*|lookup|create_?connection|connect"
+    r"|https?connection|request|get)\s*\(\s*[a-z_][\w.\[\]]*\s*[,)]"
+)
+_INLINE_READ = re.compile(
+    r"\bopen\s*\(|read_text|read_bytes|readfile|createreadstream|\benviron\b|process\.env|getenv|\bargv\b|\bstdin\b"
+    r"|\binput\s*\(|clipboard|\$env:|\benv\[|file\.read|io\.read|file_get_contents|slurp|<\s*\w*\s*>"
+    r"|b64decode|frombase64|\batob\s*\(|fromhex|\bexec\s*\(|\beval\s*\("
+)
+
+
+def _inline_code_sends(view: str) -> bool:
+    """(c) Inline code that reaches the network with an address built from data, or after a read."""
+    for found in _INLINE_CODE.finditer(view):
+        code = view[found.end():]
+        if "'" not in code and '"' not in code:
+            continue  # the reading with the quotes taken off: a written-out name would look like a variable
+        if _INLINE_NET.search(code) and (_INLINE_BUILT.search(code) or _INLINE_READ.search(code)):
+            return True
+    return False
+
+
+_PS_HOST = re.compile(r"(?<![\w.-])(?:powershell|pwsh)(?:\.exe)?(?![\w.-])([^\n;|]*)", re.IGNORECASE)
+_ENCODED_TEXT = re.compile(r"^[A-Za-z0-9+/]{4,}={0,2}$")
+_ENCODED_DEPTH = 3
+
+
+def _encoded_commands(text: str) -> list[str | None]:
+    """The decoded text of every encoded PowerShell command; None for one that cannot be decoded."""
+    found: list[str | None] = []
+    for host in _PS_HOST.finditer(text):
+        words = host.group(1).split()
+        for index, word in enumerate(words):
+            flag = word.lower()
+            if flag[:1] not in "-/" or len(flag) < 2:
+                continue
+            name = flag[1:]
+            if not ("encodedcommand".startswith(name) or name == "ec"):
+                continue
+            value = words[index + 1].strip("'\"") if index + 1 < len(words) else ""
+            decoded = None
+            if _ENCODED_TEXT.match(value) and len(value) % 4 == 0:
+                try:
+                    import base64
+
+                    decoded = base64.b64decode(value, validate=True).decode("utf-16-le")
+                except (ValueError, UnicodeError):
+                    decoded = None
+                if decoded is not None and (not decoded.strip() or _COMMAND_CONTROL.search(decoded)):
+                    decoded = None
+            found.append(decoded)
+            break
+    return found
+
+
+def _sending(text: str, views: list[str], depth: int = 0) -> bool:
     if _CURL_SHORT.search(text):
+        return True
+    for inner in _encoded_commands(text):
+        if inner is None or depth >= _ENCODED_DEPTH:
+            return True
+        if _sending(inner, _views(inner, False).all, depth + 1):
+            return True
+    if _pieces_in_addresses(text):
         return True
     for view in views:
         if _SENDS.search(view) or _SENDS_AT.search(view):
             return True
-        if _data_in_address(view):
+        if _data_in_address(view) or _read_then_send(view) or _inline_code_sends(view):
             return True
         if _SPLAT_CALL.search(view) and _SPLAT_BODY.search(view):
             return True
