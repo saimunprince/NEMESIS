@@ -1144,7 +1144,9 @@ function registerMainHandlers() {
     wake.gaveUp = null;
     // Safe mode starts nothing on its own: the choice is saved and the listener starts with the next normal start.
     if (enabled && !safeMode) startWakeWord(); else if (!enabled) stopWakeWord();
-    return { success: true, enabled };
+    // Saved, but the listener could not start (no offline speech pack, Local-only without the offline model,
+    // runtime missing): the page says so beside the switch instead of a bare "Saved".
+    return { success: true, enabled, paused: enabled ? wake.paused || null : null };
   });
   // QA-INV-01: Local-only switched on or off: a running (or Local-only-paused) listener starts again in
   // the mode it may now use, so an online listener never keeps sending audio after the switch goes on.

@@ -1811,7 +1811,7 @@ export interface InvokeMap extends GeoInvokeMap {
   'boards:update': [{ id: string; name?: string; writable?: string[] }, import('../services/boards').BoardsStatus | Failure];
   'boards:forget': [{ id: string }, import('../services/boards').BoardsStatus | Failure];
   'boards:read-now': [{ id: string }, { ok: true; board: import('../services/boards').BoardView } | Failure];
-  'set-wake-word-enabled': [boolean, { success?: boolean; enabled?: boolean } | Failure];
+  'set-wake-word-enabled': [boolean, { success?: boolean; enabled?: boolean; paused?: string | null } | Failure];
   'voice-beta:reminders': [undefined, { ok: true; items: Reminder[] } | Failure];
   'reminders:kept': [undefined, { ok: true; items: Reminder[] } | Failure];
   'reminders:forget': [string, { ok: true } | Failure];

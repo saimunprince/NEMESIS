@@ -1135,6 +1135,7 @@ export const en = {
   'wake.label': "Wake word",
   'wake.hint': "Start Jarvis by voice while the app is open. The microphone listens on this PC for “Jarvis” or “Hey Jarvis”, or your character's own name.",
   'wake.unavailable': "The wake word setting could not be read.",
+  'wake.savedPaused': "Saved, but the wake word is not listening yet: {reason}.",
   'quiet.label': "Stay quiet",
   'quiet.hint': "Jarvis stays silent when you talk to someone else. Say its name to get its attention.",
   'audio.title': "Devices",
