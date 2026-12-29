@@ -7,7 +7,7 @@ const os = require('os');
 const path = require('path');
 
 require('./_ipc-electron-stub');
-const { createProblems, createEngineLineReader, MAX } = require('../../electron/services/problems');
+const { createProblems, createEngineLineReader, MAX, MAX_ASK } = require('../../electron/services/problems');
 const { registerProblems, PAGE_PER_MINUTE } = require('../../electron/main/ipc/problems-handlers');
 
 function fresh(t, clock = { t: Date.UTC(2026, 11, 21, 9) }) {
@@ -247,4 +247,34 @@ test('a cancelled map tile is known and harmless (23 Dec 2026)', () => {
   const { why } = explain('warning', '[Main][net] error net::ERR_ABORTED jarvis-tiles://maptiler/tiles/v3/2/1/1', '');
   assert.match(why, /tile it no longer needed/);
   assert.doesNotMatch(explain('warning', '[Main][net] error net::ERR_ABORTED https://example.com/x', '').why, /tile/);
+});
+
+test('SEC-15: what the user asked is kept to 120 characters, after keys and PINs are masked', (t) => {
+  const { p } = fresh(t);
+  assert.equal(MAX_ASK, 120);
+  const long = `please send the quarterly report to the whole team ${'and then also do the next thing on my list '.repeat(12)}`;
+  p.record({ kind: 'unmet', source: 'conversation', title: 'Jarvis said it could not do what was asked', ask: long });
+  const [first] = p.items();
+  assert.equal(first.asks[0].length, 120);
+  assert.equal(first.asks[0].endsWith('…'), true);
+  assert.equal(first.asks[0].startsWith('please send the quarterly report'), true);
+  // A key and a PIN late in the request: masked before the cut, so no part of them is kept.
+  const KEY = 'AIzaSyA0123456789abcdefghijklmnopqrstuv';
+  const tail = `${'x'.repeat(84)} use key=${KEY} and my bank PIN is 918273 ok`;
+  p.record({ kind: 'unmet', source: 'conversation', title: 'Jarvis could not do it: no way to do this', ask: tail });
+  const text = JSON.stringify(p.items()) + p.report();
+  assert.doesNotMatch(text, /AIzaSy|0123456789abcdef|918273/);
+  for (const item of p.items()) for (const ask of item.asks) assert.equal(ask.length <= 120, true);
+  for (const line of p.report().split('\n').filter((l) => l.startsWith('- Asked: '))) assert.equal(line.length <= 120 + '- Asked: ""'.length, true);
+});
+
+test('SEC-15: a list saved by an older build (400 characters of a request) is cut when it is read', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jv-problems-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const at = Date.UTC(2026, 11, 21, 9);
+  fs.writeFileSync(path.join(dir, 'problems.json'), JSON.stringify({ version: 1, items: [
+    { id: 1, key: 'unmet|conversation|x', kind: 'unmet', source: 'conversation', title: 'x', detail: '', where: '', asks: ['a long private request '.repeat(17)], count: 1, firstAt: at, lastAt: at },
+  ] }));
+  const p = createProblems({ dir, now: () => at });
+  assert.equal(p.items()[0].asks[0].length, 120);
 });

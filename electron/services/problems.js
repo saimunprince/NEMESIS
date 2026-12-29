@@ -25,7 +25,8 @@ const SOURCES = Object.freeze(['main', 'engine', 'page', 'tool', 'conversation',
 const MAX = 1000;
 const MAX_TITLE = 300;
 const MAX_DETAIL = 4000;
-const MAX_ASK = 400;
+// SEC-15: enough of the request to see what was wanted, not the whole of what the user typed.
+const MAX_ASK = 120;
 /** The same problem within this time is counted on the entry it already has. */
 const SAME_MS = 30 * 60 * 1000;
 const SAVE_DELAY_MS = 1500;
@@ -380,4 +381,4 @@ function current() {
   return shared;
 }
 
-module.exports = { createProblems, createEngineLineReader, setCurrent, current, KINDS, SOURCES, MAX, keyOf, explain, whereFrom };
+module.exports = { createProblems, createEngineLineReader, setCurrent, current, KINDS, SOURCES, MAX, MAX_ASK, keyOf, explain, whereFrom };
