@@ -134,7 +134,7 @@ function createCockpitUi({ userDataDir, electron, link, mayShow = () => false, p
     go(d, what === 'hud' && busy ? undefined : send);
   }
 
-  function openLink(url) { try { const u = new URL(String(url)); if (u.protocol === 'https:' || u.protocol === 'http:') void electron.shell.openExternal(u.href); } catch { /* not an address */ } }
+  function openLink(url) { try { const u = new URL(String(url)); if (u.protocol === 'https:' || u.protocol === 'mailto:') void electron.shell.openExternal(u.href); } catch { /* not an address */ } }
 
   /** Ours only while we hold them: one that another program (or another part of Jarvis) has stays theirs. */
   function keys() {
@@ -158,7 +158,7 @@ function createCockpitUi({ userDataDir, electron, link, mayShow = () => false, p
     });
     return pc;
   }
-  const own = (e, w) => win === w && !w.isDestroyed() && (!e.senderFrame || e.senderFrame === w.webContents.mainFrame);
+  const own = (e, w) => win === w && !w.isDestroyed() && (!e?.senderFrame || e.senderFrame === w.webContents.mainFrame);
   async function owners(what) {
     if (!may() || refused()) return false;
     const r = await press.takeHumanPress(syntheticAge);
@@ -198,19 +198,19 @@ function createCockpitUi({ userDataDir, electron, link, mayShow = () => false, p
     w.webContents.on('before-input-event', (_e, input) => press.noteKey(input));
     ipc.handle('cockpit:pc', (e, right, what, arg) => (own(e, w) ? act(String(right), String(what), arg) : null));
     ipc.handle('cockpit:allow', (e, right, yes) => (own(e, w) ? allow(String(right), yes === true) : false));
-    ipc.on('cockpit:link', (e) => { e.returnValue = { link: address, platform: platform.os === 'windows' ? 'win32' : platform.os === 'macos' ? 'darwin' : 'linux' }; });
-    ipc.handle('cockpit:readings', read);
-    ipc.handle('cockpit:vitals', () => { const r = read(); return { cpu: r.cpu, ram: r.ram, gpu: r.gpu, heat: r.heat }; });
-    ipc.handle('cockpit:live', (_e, topic) => { if (!TOPICS.has(topic)) return null; liveAsked = true; return load('live').live(topic); });
-    ipc.handle('cockpit:work-area', () => { const wb = w.getContentBounds(); const a = electron.screen.getDisplayMatching(wb).workArea; return { x: a.x - wb.x, y: a.y - wb.y, width: a.width, height: a.height }; });
-    ipc.handle('cockpit:reduced-motion', () => { try { return electron.systemPreferences.getAnimationSettings().prefersReducedMotion; } catch { return false; } });
-    ipc.handle('cockpit:type-key', () => typeKey || 'Type');
-    ipc.handle('cockpit:next-screen', () => { const all = electron.screen.getAllDisplays(); if (all.length > 1 && !moving) { following = false; go(all[(all.findIndex((d) => d.id === home().id) + 1) % all.length]); write(); } return all.length; });
-    ipc.handle('cockpit:follow', (_e, yes) => { if (typeof yes === 'boolean' && yes !== following) { following = yes; awaySince = 0; write(); } return screensNow('now'); });
-    ipc.on('cockpit:busy', (_e, yes) => { busy = yes === true; });
+    ipc.on('cockpit:link', (e) => { e.returnValue = !own(e, w) ? null : { link: address, platform: platform.os === 'windows' ? 'win32' : platform.os === 'macos' ? 'darwin' : 'linux' }; });
+    ipc.handle('cockpit:readings', (e) => (own(e, w) ? read() : null));
+    ipc.handle('cockpit:vitals', (e) => { if (!own(e, w)) return null; const r = read(); return { cpu: r.cpu, ram: r.ram, gpu: r.gpu, heat: r.heat }; });
+    ipc.handle('cockpit:live', (e, topic) => { if (!own(e, w) || !TOPICS.has(topic)) return null; liveAsked = true; return load('live').live(topic); });
+    ipc.handle('cockpit:work-area', (e) => { if (!own(e, w)) return null; const wb = w.getContentBounds(); const a = electron.screen.getDisplayMatching(wb).workArea; return { x: a.x - wb.x, y: a.y - wb.y, width: a.width, height: a.height }; });
+    ipc.handle('cockpit:reduced-motion', (e) => { if (!own(e, w)) return null; try { return electron.systemPreferences.getAnimationSettings().prefersReducedMotion; } catch { return false; } });
+    ipc.handle('cockpit:type-key', (e) => (own(e, w) ? typeKey || 'Type' : null));
+    ipc.handle('cockpit:next-screen', (e) => { if (!own(e, w)) return null; const all = electron.screen.getAllDisplays(); if (all.length > 1 && !moving) { following = false; go(all[(all.findIndex((d) => d.id === home().id) + 1) % all.length]); write(); } return all.length; });
+    ipc.handle('cockpit:follow', (e, yes) => { if (!own(e, w)) return null; if (typeof yes === 'boolean' && yes !== following) { following = yes; awaySince = 0; write(); } return screensNow('now'); });
+    ipc.on('cockpit:busy', (e, yes) => { if (own(e, w)) busy = yes === true; });
     // How bright the screen is behind each window, from a thumbnail kept in memory only (Windows and X11, which ask nothing for it).
-    ipc.handle('cockpit:backdrop', async (_e, rects) => {
-      if (!caps.backdrop) return null;
+    ipc.handle('cockpit:backdrop', async (e, rects) => {
+      if (!own(e, w) || !caps.backdrop) return null;
       if (seeing || !Array.isArray(rects) || !rects.length || rects.length > 16 || now() - seenAt < LOOK_MS) return null;
       seeing = true; seenAt = now();
       try {
@@ -222,11 +222,11 @@ function createCockpitUi({ userDataDir, electron, link, mayShow = () => false, p
         return load('backdrop').ringLuma(src.thumbnail.toBitmap(), tw, th, tw / db.width, th / db.height, rects.filter(isRect).map(([x, y, a, b]) => [x + wb.x - db.x, y + wb.y - db.y, a, b]), db.width, db.height);
       } catch { return null; } finally { seeing = false; }
     });
-    ipc.on('cockpit:touch', (_e, l) => { if (Array.isArray(l)) touch(l.slice(0, 200).filter(isRect)); });
-    ipc.on('cockpit:through', (_e, through) => { if (caps.through !== 'forward' || w.isDestroyed()) return; if (through) w.setIgnoreMouseEvents(true, { forward: true }); else w.setIgnoreMouseEvents(false); });
-    ipc.on('cockpit:focus', (_e, focus) => { if (w.isDestroyed()) return; if (focus) { w.setFocusable(true); w.setSkipTaskbar(true); w.focus(); } else w.blur(); });
-    ipc.on('cockpit:open-link', (_e, url) => openLink(url));
-    ipc.on('cockpit:close', () => void leave());
+    ipc.on('cockpit:touch', (e, l) => { if (own(e, w) && Array.isArray(l)) touch(l.slice(0, 200).filter(isRect)); });
+    ipc.on('cockpit:through', (e, through) => { if (!own(e, w) || caps.through !== 'forward' || w.isDestroyed()) return; if (through) w.setIgnoreMouseEvents(true, { forward: true }); else w.setIgnoreMouseEvents(false); });
+    ipc.on('cockpit:focus', (e, focus) => { if (!own(e, w) || w.isDestroyed()) return; if (focus) { w.setFocusable(true); w.setSkipTaskbar(true); w.focus(); } else w.blur(); });
+    ipc.on('cockpit:open-link', (e, url) => { if (own(e, w)) openLink(url); });
+    ipc.on('cockpit:close', (e) => { if (own(e, w)) void leave(); });
     if (caps.through === 'x11-shape') {
       w.on('show', () => { touch(); clearTimeout(again); again = setTimeout(() => touch(), 500); again.unref?.(); });
       w.on('closed', () => clearTimeout(again));
