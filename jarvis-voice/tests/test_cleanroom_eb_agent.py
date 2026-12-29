@@ -14,7 +14,7 @@ import unittest
 from unittest import mock
 
 try:
-    from claude_agent_sdk import ResultMessage
+    from claude_agent_sdk import ResultMessage, StreamEvent
 
     from jarvis_voice import agent, approval, brain_ladder
     from jarvis_voice.agent import AgentBrain, AgentConfig, base_env, key_env
@@ -96,6 +96,15 @@ def done(**fields):
     values = dict(subtype="success", duration_ms=1, duration_api_ms=1, is_error=False, num_turns=1, session_id="")
     values.update(fields)
     return ResultMessage(**values)
+
+
+def words(text: str) -> list:
+    """A reply's text as the CLI streams it: an answer has words in it (a turn with none is an empty reply)."""
+    return [
+        StreamEvent(uuid="u", session_id="", event={"type": "message_start", "message": {}}),
+        StreamEvent(uuid="u", session_id="", event={"type": "content_block_delta", "index": 0,
+                                                    "delta": {"type": "text_delta", "text": text}}),
+    ]
 
 
 @unittest.skipIf(agent is None, f"Claude Agent SDK missing: {AGENT_ERROR}")
@@ -251,7 +260,7 @@ class BrainTests(unittest.IsolatedAsyncioTestCase):
         await brain.say("  what is in this folder  ")
         self.assertTrue(brain.working)
         self.assertEqual(Client.made[-1].queries[-1].split("\n\n")[0], "what is in this folder")
-        await self.feed(done())
+        await self.feed(*words("Two files."), done())
         self.assertFalse(brain.working)
         ends = [data for event, data in self.events if event == "turn_end"]
         self.assertEqual(len(ends), 1)

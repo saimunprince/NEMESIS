@@ -179,6 +179,9 @@ class _Client:
         if _Client.mode == "talks":
             await self.queue.put(StreamEvent(uuid="u", session_id="s", event={"type": "message_start", "message": {}}))
             await asyncio.sleep(0.3)
+            # A model that talks says something: a turn with no words is an empty reply, a failure of its own.
+            await self.queue.put(StreamEvent(uuid="u", session_id="s", event={
+                "type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "Yes."}}))
             await self.queue.put(_result(False, "completed"))
 
     async def interrupt(self) -> None:

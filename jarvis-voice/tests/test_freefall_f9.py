@@ -30,7 +30,7 @@ import httpx  # noqa: E402
 from jarvis_voice import agent, capabilities, config, lean, model_traits, providers, sight  # noqa: E402
 from jarvis_voice import gemini_relay as relay  # noqa: E402
 from jarvis_voice.agent import REREAD_NOTE, AgentBrain, AgentConfig, base_env, key_env, ollama_env  # noqa: E402
-from claude_agent_sdk import ResultMessage  # noqa: E402
+from claude_agent_sdk import ResultMessage, StreamEvent  # noqa: E402
 
 URL = "http://192.168.10.249:11434"
 
@@ -215,6 +215,11 @@ class _Client:
     async def query(self, text: str) -> None:
         self.queries.append(text)
         kind = _Client.script.pop(0) if _Client.script else "ok"
+        if kind == "ok":
+            # An answer has words in it (a turn with none is an empty reply, a failure of its own).
+            for event in ({"type": "message_start", "message": {}},
+                          {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "Half past four."}}):
+                await self.queue.put(StreamEvent(uuid="u", session_id="s", event=event))
         await self.queue.put(_result(True, [XML_ERROR if kind == "xml" else "API Error: 400 bad request"]) if kind != "ok" else _result(False))
 
     async def interrupt(self) -> None:
