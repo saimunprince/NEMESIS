@@ -88,6 +88,31 @@ for (const [label, rel, save] of STORES) {
   });
 }
 
+// The stores that read "anything unreadable is the defaults": the damaged file is kept beside
+// itself before the save writes a new one (electron/services/set-aside.js). The window place, the
+// machine id and the assistant name are left out: they are worked out again or are one word.
+const KEPT = new Set(['chrome-control.json', 'browser_settings.json', 'chat notebook list', 'push-to-talk.json', 'desktop-presence.json', 'gesture-control.json', 'meeting-notes.json', 'web-safety.json']);
+const DAMAGED = '{"sites":["example.com","exam';
+
+for (const [label, rel, save] of STORES.filter(([name]) => KEPT.has(name))) {
+  test(`${label}: a damaged file is kept aside before a save writes a new one`, async () => {
+    const dir = newDir();
+    const file = path.join(dir, rel);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, DAMAGED);
+    const warn = console.warn;
+    console.warn = () => {};
+    try { await save(dir); } finally { console.warn = warn; }
+    const kept = fs.readdirSync(path.dirname(file)).filter((n) => n.startsWith(`${path.basename(file)}.damaged-`));
+    assert.equal(kept.length, 1, 'the damaged file is kept');
+    assert.equal(fs.readFileSync(path.join(path.dirname(file), kept[0]), 'utf8'), DAMAGED);
+    assert.equal(typeof JSON.parse(fs.readFileSync(file, 'utf8')), 'object', 'the new file is whole');
+    // A second save over the now good file keeps nothing more.
+    try { console.warn = () => {}; await save(dir); } finally { console.warn = warn; }
+    assert.equal(fs.readdirSync(path.dirname(file)).filter((n) => n.includes('.damaged-')).length, 1);
+  });
+}
+
 test('a save that goes through replaces the file and leaves no scratch file', () => {
   const dir = newDir();
   const file = path.join(dir, 'window-state.json');
@@ -106,5 +131,5 @@ test('the phone certificate and the language choice go through the same writer',
   const main = read('main.js');
   assert.doesNotMatch(main, /fs\.writeFileSync\(languageFile\(\)/);
   assert.match(main, /writeJson\(languageFile\(\), \{ mode \}\)/);
-  assert.match(main, /function writeJson\(file, data\) \{[\s\S]{0,200}atomic-write'\)\.writeAtomic\(/);
+  assert.match(main, /function writeJson\(file, data\) \{[\s\S]{0,500}atomic-write'\)\.writeAtomic\(/);
 });

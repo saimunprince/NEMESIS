@@ -91,6 +91,7 @@ class FilesPart {
   _writeNotebookIndex(index) {
     try {
       fs.mkdirSync(path.dirname(this._notebookIndexPath()), { recursive: true });
+      require('../set-aside').setAsideUnlessJson(this._notebookIndexPath(), { label: 'VoiceBeta' });
       writeAtomic(this._notebookIndexPath(), JSON.stringify(index));
       return true;
     } catch (err) {

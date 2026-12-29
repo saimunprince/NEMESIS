@@ -329,6 +329,7 @@ class PushToTalk {
     const body = { v: 2, mode: this._mode, shortcut: c ? { code: c.code, mods: c.mods.slice() } : null };
     try {
       fs.mkdirSync(path.dirname(this._prefsPath), { recursive: true });
+      require('./set-aside').setAsideUnlessJson(this._prefsPath, { label: 'PTT' });
       writeAtomic(this._prefsPath, JSON.stringify(body, null, 2));
     } catch (problem) {
       console.warn('[PTT] preference was not saved:', problem && problem.message);

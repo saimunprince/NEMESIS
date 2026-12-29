@@ -66,6 +66,11 @@ test('setAsideUnlessJson: keeps a file that is not JSON, leaves JSON and a missi
 
 test('main.js: the small JSON stores keep a damaged file before they save over it', () => {
   const main = fs.readFileSync(path.join(__dirname, '..', '..', 'electron', 'main.js'), 'utf8');
-  const pair = main.slice(main.indexOf('function jsonPair('), main.indexOf('function registerMainHandlers('));
-  assert.match(pair, /setAsideUnlessJson\(file\(\)[^)]*\);[\s\S]*writeJson\(file\(\)/, 'kept aside before the write');
+  const writer = main.slice(main.indexOf('function writeJson('), main.indexOf('const OK = '));
+  assert.match(writer, /setAsideUnlessJson\(file[^)]*\);[\s\S]*writeAtomic\(file/, 'kept aside before the write');
+  // Every small JSON file of main.js is written through it: the profile, the wake word, the language.
+  assert.match(main, /writeJson\(file\(\), /);
+  assert.match(main, /writeJson\(WAKE_FILE\(\), /);
+  assert.match(main, /writeJson\(languageFile\(\), /);
+  assert.doesNotMatch(main.replace(writer, ''), /fs\.writeFileSync\((?:file\(\)|WAKE_FILE\(\)|languageFile\(\))/);
 });

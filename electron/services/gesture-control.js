@@ -117,6 +117,7 @@ class GestureControl {
   _writePrefs() {
     try {
       fs.mkdirSync(path.dirname(this._prefsPath), { recursive: true });
+      require('./set-aside').setAsideUnlessJson(this._prefsPath, { label: 'Gesture' });
       writeAtomic(this._prefsPath, JSON.stringify(this._prefs, null, 2));
     } catch (problem) {
       console.warn('[Gesture] settings were not saved:', problem && problem.message);

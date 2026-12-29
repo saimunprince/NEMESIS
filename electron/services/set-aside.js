@@ -5,14 +5,15 @@
  * again with nothing, and the log says so. Used by the small JSON stores whose "fresh start"
  * would otherwise replace the damaged file on the next save.
  */
-const fs = require('fs');
+const nodeFs = require('fs');
 
 /**
  * @param {string} file
- * @param {{ log?: object, label?: string, now?: () => number }} [o]
+ * @param {{ log?: object, label?: string, now?: () => number, fs?: object }} [o] `fs` for callers
+ *   that take their file system as an argument
  * @returns {string} where the file was kept, '' when there was no file or it could not be kept
  */
-function setAsideDamaged(file, { log = console, label = 'Store', now = Date.now } = {}) {
+function setAsideDamaged(file, { log = console, label = 'Store', now = Date.now, fs = nodeFs } = {}) {
   let there = false;
   try { there = fs.statSync(file).isFile(); } catch { there = false; }
   if (!there) return '';
@@ -35,7 +36,7 @@ function setAsideDamaged(file, { log = console, label = 'Store', now = Date.now 
  * to write a new one over it) and a copy is kept as `<file>.damaged-<time>`.
  * @returns {string} where the copy is, '' when there was no file or it could not be copied
  */
-function copyAsideDamaged(file, { log = console, label = 'Store', now = Date.now } = {}) {
+function copyAsideDamaged(file, { log = console, label = 'Store', now = Date.now, fs = nodeFs } = {}) {
   let there = false;
   try { there = fs.statSync(file).isFile(); } catch { there = false; }
   if (!there) return '';
@@ -56,7 +57,7 @@ function copyAsideDamaged(file, { log = console, label = 'Store', now = Date.now
  */
 function setAsideUnlessJson(file, o = {}) {
   let text;
-  try { text = fs.readFileSync(file, 'utf8'); } catch (err) {
+  try { text = (o.fs || nodeFs).readFileSync(file, 'utf8'); } catch (err) {
     return err && err.code === 'ENOENT' ? '' : setAsideDamaged(file, o);
   }
   try { JSON.parse(text.replace(/^\uFEFF/, '')); return ''; } catch { return setAsideDamaged(file, o); }

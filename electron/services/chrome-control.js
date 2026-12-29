@@ -190,6 +190,7 @@ function createSettings({ userDataDir, keyStore, fsImpl = fs }) {
   const write = (next) => {
     if (file) {
       fsImpl.mkdirSync(path.dirname(file), { recursive: true });
+      require('./set-aside').setAsideUnlessJson(file, { fs: fsImpl, label: 'Chrome' });
       writeAtomic(file, JSON.stringify(next), { fs: fsImpl });
     }
     cache = next;

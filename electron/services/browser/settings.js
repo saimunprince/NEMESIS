@@ -73,6 +73,7 @@ function createBrowserSettings({ userDataDir, fsImpl = fs } = {}) {
     if (file) {
       try {
         fsImpl.mkdirSync(path.dirname(file), { recursive: true });
+        require('../set-aside').setAsideUnlessJson(file, { fs: fsImpl, label: 'Browser' });
         writeAtomic(file, JSON.stringify(next), { fs: fsImpl });
       } catch (err) {
         return { ok: false, code: 'not_saved', message: String(err?.message || 'not saved').slice(0, 200) };

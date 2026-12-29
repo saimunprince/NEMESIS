@@ -344,6 +344,8 @@ function readJson(file, fallback) {
 }
 function writeJson(file, data) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
+  // A file that is there but is not JSON read as the fallback (readJson): keep it, never save over it.
+  require('./services/set-aside').setAsideUnlessJson(file, { label: 'Settings' });
   require('./services/atomic-write').writeAtomic(file, JSON.stringify(data, null, 2));
   return true;
 }
@@ -1074,8 +1076,6 @@ function jsonPair(loadChannel, saveChannel, file, fallback, saved = OK) {
   handle(loadChannel, () => readJson(file(), fallback));
   handle(saveChannel, checked((data) => {
     const next = checks.checkJsonStore(saveChannel, data) ?? fallback;
-    // A file that is there but is not JSON read as the fallback above: keep it, never save over it.
-    require('./services/set-aside').setAsideUnlessJson(file(), { label: saveChannel });
     writeJson(file(), next);
     return saved;
   }));

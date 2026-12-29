@@ -291,6 +291,7 @@ class DesktopPresence {
   _savePrefs() {
     try {
       fs.mkdirSync(this.userDataDir, { recursive: true });
+      require('./set-aside').setAsideUnlessJson(path.join(this.userDataDir, PREFS_FILE), { label: 'Presence' });
       writeAtomic(path.join(this.userDataDir, PREFS_FILE), JSON.stringify(this.prefs, null, 2));
     } catch (err) {
       console.warn('[Presence] prefs were not saved:', err && err.message);

@@ -274,6 +274,7 @@ function createMeetingNotes({
     }
     try {
       fsImpl.mkdirSync(path.dirname(settingsPath), { recursive: true });
+      require('./set-aside').setAsideUnlessJson(settingsPath, { fs: fsImpl, label: 'Meeting' });
       writeAtomic(settingsPath, JSON.stringify(next), { fs: fsImpl });
     } catch {
       return { ok: false, code: 'save_failed' };
