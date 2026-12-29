@@ -81,11 +81,20 @@ class TestSaveMemory(unittest.TestCase):
         self.assertFalse(lean.save_memory("", "They like tea.")[0])
         self.assertFalse(lean.save_memory(folder, "   ")[0])
         self.assertFalse(lean.save_memory(folder, None)[0])
-        for secret in ("Their password is hunter2.", "Their OTP is 4411.", "Their card is 4111 1111 1111 1111."):
+        # A line that is only a secret, or that names one the mask does not find, is refused. A secret
+        # inside a line is masked and the rest kept, as the app does (tests/test_memory_secrets.py).
+        for secret in ("4111 1111 1111 1111", "They forgot their password.", "Their number is 1234 5678 9012 3456 7."):
             ok, text = lean.save_memory(folder, secret)
             self.assertFalse(ok, secret)
             self.assertIn("never go into memory", text)
         self.assertEqual(list(Path(folder).iterdir()), [])
+        for secret, value in (("Their password is hunter2.", "hunter2"), ("Their OTP is 4411.", "4411"),
+                              ("Their card is 4111 1111 1111 1111.", "4111")):
+            ok, text = lean.save_memory(folder, secret)
+            self.assertTrue(ok, secret)
+            self.assertNotIn(value, text)
+            self.assertIn("[redacted ", text)
+        self.assertNotIn("hunter2", "".join(p.read_text(encoding="utf-8") for p in Path(folder).iterdir()))
 
     def test_long_fact_is_cut_and_name_is_safe(self) -> None:
         folder = _folder(self)
