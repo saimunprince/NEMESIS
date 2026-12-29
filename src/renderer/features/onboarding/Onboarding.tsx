@@ -6,7 +6,7 @@ import { assistantName } from '../../i18n/name';
 import { Icon } from '../../components/Icon';
 import { keepTabInside, useFocusRescue } from '../../components/focusTrap';
 import { MicCheck } from './MicCheck';
-import { STEPS, brainState, canContinue, cleanName, finishOnboarding, flowReducer, initialState, skipOnboarding, MAX_NAME, type Answers, type LanguageMode, type Step } from './logic';
+import { STEPS, brainState, canContinue, cleanName, finishOnboarding, flowReducer, initialState, saveSetupOutcome, skipOnboarding, MAX_NAME, type Answers, type LanguageMode, type Step } from './logic';
 
 export interface OnboardingProps {
   ipc: IpcClient;
@@ -87,7 +87,10 @@ export function Onboarding({ ipc, rerun, onDone, onOpenSettings, settingsRound =
       // Another character is active (chosen on the Character page): keep it unless one is picked here.
       else if (cfg && cfg.ok === true && typeof cfg.characterId === 'string' && cfg.characterId) patch.keepCharacter = true;
       if (mem && mem.ok === true && 'enabled' in mem && mem.enabled === true) patch.memoryOn = !(mem as { paused?: boolean }).paused;
-      else setMemoryOff(true);
+      else {
+        setMemoryOff(true);
+        patch.memoryUnknown = true;
+      }
       dispatch({ type: 'set', patch });
       setConfig(cfg && cfg.ok === true ? cfg : { ok: false });
     })();
@@ -142,7 +145,17 @@ export function Onboarding({ ipc, rerun, onDone, onOpenSettings, settingsRound =
     setProblem('');
     const res = await finishOnboarding(ipc, answers, store, savedLanguage);
     setBusy(false);
-    if (res.reloading) return; // main reloads the window with the new language
+    if (res.reloading) {
+      // Main reloads the window with the new language: what failed, and the first-run tour, are for the page that comes next (App).
+      let session: Storage | null = null;
+      try {
+        session = window.sessionStorage;
+      } catch {
+        /* blocked */
+      }
+      saveSetupOutcome(session, { failed: res.failed, first: !rerun });
+      return;
+    }
     if (!res.ok) {
       setProblem(t('onb.partFailed', { parts: res.failed.map((p) => t(`onb.part.${p}` as MessageKey)).join(', ') }));
       return;

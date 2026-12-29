@@ -10,6 +10,8 @@ import { announceProfileChange } from '../profile/logic';
  */
 export const SEEN_KEY = 'jarvis_onboarding_seen';
 export const NAME_KEY = 'jarvis_onboarding_name';
+/** D7: what Finish ended with, kept in the window's session storage across the reload a new language causes. */
+export const AFTER_KEY = 'jarvis_onboarding_after';
 export const MAX_NAME = 40;
 
 export const STEPS = ['name', 'language', 'character', 'memory', 'brain', 'mic', 'done'] as const;
@@ -25,6 +27,8 @@ export interface Answers {
   /** Setup run again while another character (not one of the two offered here) is active, and none picked: leave it. */
   keepCharacter?: boolean;
   memoryOn: boolean;
+  /** `memory:status` could not be read (or memory is off for the whole app): the step showed no switch, so Finish sends nothing. */
+  memoryUnknown?: boolean;
 }
 
 export interface FlowState {
@@ -114,9 +118,12 @@ export async function finishOnboarding(ipc: IpcClient, answers: Answers, storage
     if (!character || character.ok !== true) failed.push('character');
   }
 
-  const memory = await ipc.invoke('memory:set-paused', { paused: !answers.memoryOn });
-  // Memory switched off for the whole app answers enabled:false; there is nothing to pause then.
-  if (!memory || (memory.ok !== true && (memory as { enabled?: boolean }).enabled !== false)) failed.push('memory');
+  // Unknown status: the user was shown no switch, and "not paused" here would un-pause a memory that was paused on purpose.
+  if (!answers.memoryUnknown) {
+    const memory = await ipc.invoke('memory:set-paused', { paused: !answers.memoryOn });
+    // Memory switched off for the whole app answers enabled:false; there is nothing to pause then.
+    if (!memory || (memory.ok !== true && (memory as { enabled?: boolean }).enabled !== false)) failed.push('memory');
+  }
 
   try {
     storage?.setItem(SEEN_KEY, 'true');
@@ -132,6 +139,38 @@ export async function finishOnboarding(ipc: IpcClient, answers: Answers, storage
     else reloading = lang.changed === true;
   }
   return { ok: failed.length === 0, failed, reloading };
+}
+
+export interface SetupOutcome {
+  failed: FinishResult['failed'];
+  /** The first run (not opened again from Settings): the tour starts once after it. */
+  first: boolean;
+}
+
+const PARTS: readonly string[] = ['profile', 'character', 'memory', 'language'];
+
+/** D7: the window is about to load again (new language): keep what Finish ended with for the page that comes next. */
+export function saveSetupOutcome(storage: Pick<Storage, 'setItem'> | null | undefined, outcome: SetupOutcome): void {
+  try {
+    storage?.setItem(AFTER_KEY, JSON.stringify({ failed: outcome.failed, first: outcome.first }));
+  } catch {
+    /* no session storage: the parts are not shown after the reload */
+  }
+}
+
+/** Read the kept outcome once (it is removed). Only known part names are let through. */
+export function takeSetupOutcome(storage: Pick<Storage, 'getItem' | 'removeItem'> | null | undefined): SetupOutcome | null {
+  try {
+    const raw = storage?.getItem(AFTER_KEY);
+    if (!raw) return null;
+    storage?.removeItem(AFTER_KEY);
+    const got = JSON.parse(raw) as { failed?: unknown; first?: unknown } | null;
+    if (!got || typeof got !== 'object') return null;
+    const failed = (Array.isArray(got.failed) ? got.failed : []).filter((p): p is SetupOutcome['failed'][number] => typeof p === 'string' && PARTS.includes(p));
+    return { failed, first: got.first === true };
+  } catch {
+    return null;
+  }
 }
 
 /** Skip: mark setup as seen without changing anything. */
