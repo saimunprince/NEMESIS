@@ -94,11 +94,59 @@ _NEEDED_TEXT = {
 # ── Module helpers ───────────────────────────────────────────────────────────
 
 
-def malformed_call(name: Any, args: Any) -> str:
+_NUMBER_TEXT = re.compile(r"^\s*-?\d+(?:\.\d+)?\s*$")
+
+
+def _fits(value: Any, kind: str) -> bool:
+    """Is the value of this basic JSON Schema type? A number or a yes/no written as text is taken, as
+    the app's handlers take it; a text field takes only a text (the checks read it as one)."""
+    if kind == "string":
+        return isinstance(value, str)
+    if kind == "boolean":
+        return isinstance(value, bool) or (isinstance(value, str) and value.strip().lower() in ("true", "false"))
+    if kind in ("number", "integer"):
+        if isinstance(value, bool):
+            return False
+        if isinstance(value, str):
+            return bool(_NUMBER_TEXT.match(value)) and (kind == "number" or float(value).is_integer())
+        if isinstance(value, float):
+            return value == value and abs(value) != float("inf") and (kind == "number" or value.is_integer())
+        return isinstance(value, int)
+    if kind == "array":
+        return isinstance(value, list)
+    if kind == "object":
+        return isinstance(value, dict)
+    if kind == "null":
+        return value is None
+    return True  # a type this check does not know is left to the tool
+
+
+def _schema_fault(schema: dict, given: dict) -> str:
+    """The first required field that is missing, or field of the wrong basic type, of an app tool call."""
+    properties = schema.get("properties")
+    properties = properties if isinstance(properties, dict) else {}
+    required = schema.get("required")
+    for field in required if isinstance(required, list) else ():
+        if isinstance(field, str) and given.get(field) is None:
+            return f'"{field[:40]}" is missing'
+    for field, rule in properties.items():
+        value = given.get(field)
+        if value is None or not isinstance(rule, dict):
+            continue
+        kinds = rule.get("type")
+        kinds = [kinds] if isinstance(kinds, str) else [k for k in kinds if isinstance(k, str)] if isinstance(kinds, list) else []
+        if kinds and not any(_fits(value, kind.lower()) for kind in kinds):
+            word = "text" if kinds == ["string"] else " or ".join(kinds)[:40]
+            return f'"{str(field)[:40]}" has to be a {word}'
+    return ""
+
+
+def malformed_call(name: Any, args: Any, schemas: Any = None) -> str:
     """Why a tool call cannot be judged as it stands, or "" when its shape is fine.
 
-    No tool name, arguments that are not an object, or a built-in tool without its main text field.
-    `None` arguments count as none given (a tool that takes nothing)."""
+    No tool name, arguments that are not an object, a built-in tool without its main text field, or
+    an app tool (`mcp__jarvis__*`, schemas by bare name in `schemas`) with a required field missing
+    or a field of the wrong basic type. `None` arguments count as none given (a tool that takes nothing)."""
     if not isinstance(name, str) or not name.strip():
         return "no tool was named"
     if args is not None and not isinstance(args, dict):
@@ -111,6 +159,10 @@ def malformed_call(name: Any, args: Any) -> str:
         wrong = next((key for key in needed if given.get(key) is not None and not isinstance(given.get(key), str)), "")
         if wrong:
             return f'"{wrong}" has to be a text'
+    if schemas and name.startswith(MCP_PREFIX):
+        schema = schemas.get(name[len(MCP_PREFIX):])
+        if isinstance(schema, dict):
+            return _schema_fault(schema, args or {})
     return ""
 
 
@@ -241,7 +293,7 @@ class ToolGateMixin:
         data = input_data if isinstance(input_data, dict) else {}
         name = data.get("tool_name")
         args = data.get("tool_input")
-        why = malformed_call(name, args)
+        why = malformed_call(name, args, self._app_schemas())
         name = name if isinstance(name, str) else ""
         args = args if isinstance(args, dict) else {}
         call = tool_use_id or data.get("tool_use_id") or None
@@ -273,7 +325,7 @@ class ToolGateMixin:
     async def _can_use_tool(self, name: str, args: Any, context: Any) -> Any:
         from jarvis_voice import agent_sdk
 
-        why = malformed_call(name, args)
+        why = malformed_call(name, args, self._app_schemas())
         if why:
             return agent_sdk.PermissionResultDeny(message=self._refuse_malformed(name if isinstance(name, str) else "", why))
         allowed, message = await self._safe_decide(name, args if isinstance(args, dict) else {},
@@ -281,6 +333,18 @@ class ToolGateMixin:
         if allowed:
             return agent_sdk.PermissionResultAllow()
         return agent_sdk.PermissionResultDeny(message=message)
+
+    def _app_schemas(self) -> dict[str, Any]:
+        """The app tools' schemas by bare name (the tools declared to the brain as mcp__jarvis__*)."""
+        found: dict[str, Any] = {}
+        try:  # read on every call: the list changes when the plan does
+            for spec in getattr(self._config, "app_tools", None) or ():
+                name, schema = getattr(spec, "name", None), getattr(spec, "schema", None)
+                if isinstance(name, str) and isinstance(schema, dict):
+                    found[name] = schema
+        except Exception as exc:  # no schemas: the shape check of the built-in tools still stands
+            logger.debug(f"brain: app tool schemas not read â€” {type(exc).__name__}")
+        return found
 
     def _refuse_malformed(self, name: str, why: str) -> str:
         """A call whose shape is wrong is refused before any check reads it. Its arguments are not logged."""
