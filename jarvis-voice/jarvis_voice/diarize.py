@@ -337,6 +337,9 @@ def _start() -> _Helper | None:
     except OSError as error:
         logger.warning(f"Meeting speakers: the helper did not start ({type(error).__name__})")
         return None
+    from jarvis_voice import children
+
+    children.track(proc)  # ended with the engine when the app is gone
     return _Helper(proc)
 
 
