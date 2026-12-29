@@ -73,7 +73,9 @@ function createCockpitPages({ main, origin = () => ({ x: 0, y: 0 }), area = () =
     kept = null; shown = '';
     if (!w || !k) return;
     try {
-      w.hide(); bare(w, []); tell(w, { page: null }); buttons(w, true);
+      w.hide(); bare(w, []); tell(w, { page: null });
+      // Its own buttons are a detail: a system that cannot give them back still gets the window back in its place.
+      try { buttons(w, true); } catch (err) { log.warn('[Cockpit] window buttons:', err?.message || err); }
       w.setAlwaysOnTop(false); w.webContents.setZoomFactor(1);
       w.setMinimumSize(k.minWidth, k.minHeight); w.setBounds(k.bounds);
       if (k.maximized) w.maximize();
