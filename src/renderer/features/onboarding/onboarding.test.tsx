@@ -65,6 +65,27 @@ describe('onboarding logic', () => {
     expect(localStorage.getItem('jarvis_onboarding_name')).toBe('Rahim');
   });
 
+  it('setup run again with another character active leaves that character alone', async () => {
+    const ipc = fakeBridge({ 'load-user-profile': { name: 'R' }, 'save-user-profile': { success: true }, 'voice-beta:save-config': CONFIG, 'memory:set-paused': { ok: true } });
+    const res = await finishOnboarding(createIpcClient(ipc.bridge), { name: 'R', language: 'en', character: 'male_jarvis', keepCharacter: true, memoryOn: true }, localStorage, 'en');
+    expect(res).toEqual({ ok: true, failed: [], reloading: false });
+    expect(ipc.invoke).not.toHaveBeenCalledWith('voice-beta:save-config', expect.anything());
+  });
+
+  it('the character step pre-selects nothing when another character is active, and says it stays', async () => {
+    const ipc = fakeBridge({
+      'language:get': { mode: 'en' }, 'load-user-profile': { name: 'Rahim' }, 'memory:status': { ok: true, enabled: true, paused: false },
+      'voice-beta:get-config': { ...CONFIG, characterId: 'male_mentor' },
+    });
+    render(<Onboarding ipc={createIpcClient(ipc.bridge)} rerun onDone={() => {}} onOpenSettings={() => {}} />);
+    await waitFor(() => expect((screen.getByLabelText('Your name') as HTMLInputElement).value).toBe('Rahim'));
+    await userEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    const radios = await screen.findAllByRole('radio');
+    expect(radios.some((r) => (r as HTMLInputElement).checked)).toBe(false);
+    expect(screen.getByText('You already use another character. It stays as it is unless you pick one here.')).toBeTruthy();
+  });
+
   it('finish reports failed parts, keeps the language when it did not change', async () => {
     const ipc = fakeBridge({ 'load-user-profile': null, 'save-user-profile': { success: false }, 'voice-beta:save-config': { ok: false }, 'memory:set-paused': { ok: true } });
     const res = await finishOnboarding(createIpcClient(ipc.bridge), { name: 'R', language: 'en', character: 'male_jarvis', memoryOn: true }, localStorage, 'en');
