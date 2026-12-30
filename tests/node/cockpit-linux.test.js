@@ -318,7 +318,7 @@ test('a page lent to the cockpit: the window goes back to its place even when it
   const home = { x: 50, y: 60, width: 1280, height: 820 }; const s = { bounds: { ...home }, top: false, min: [1100, 640], zoom: 1, shape: 0 };
   const w = Object.assign(new EventEmitter(), {
     isDestroyed: () => false, getMinimumSize: () => s.min, setMinimumSize: (a, b) => { s.min = [a, b]; }, getNormalBounds: () => ({ ...s.bounds }), getBounds: () => ({ ...s.bounds }), setBounds: (b) => { s.bounds = { ...b }; },
-    isMaximized: () => false, maximize() {}, unmaximize() {}, hide() {}, show() {}, showInactive() {}, minimize() {}, restore() {}, isMinimized: () => false, focus() {}, moveTop() {}, setShape: () => { s.shape += 1; }, setAlwaysOnTop: (v) => { s.top = v; },
+    isMaximized: () => false, maximize() {}, unmaximize() {}, hide() { s.shown = false; }, show() { s.shown = true; }, showInactive() { s.shown = true; }, isVisible: () => Boolean(s.shown), minimize() {}, restore() {}, isMinimized: () => false, focus() {}, moveTop() {}, setShape: () => { s.shape += 1; }, setAlwaysOnTop: (v) => { s.top = v; },
     webContents: { send() {}, setZoomFactor: (z) => { s.zoom = z; } },
   });
   const pages = createCockpitPages({ main: () => w, origin: () => ({ x: 0, y: 32 }), buttons: () => { throw new Error('setTitleBarOverlay is not a function'); }, later: (f) => f(), os: 'linux', log: quiet });
@@ -346,4 +346,20 @@ test('a Linux package carries the cockpit: both builds run for dist:linux and di
   for (const f of there.filter((n) => n.endsWith('.ts'))) for (const m of fs.readFileSync(path.join(shell, f), 'utf8').matchAll(/from '\.\/(\w+)'/g)) assert.ok(there.includes(`${m[1]}.ts`), `${f}: ./${m[1]}`);
   assert.equal(fs.existsSync(path.join(root, 'electron/cockpit-preload.js')), true);
   for (const f of ['AnekBangla.ttf', 'Orbitron.woff2', 'Oxanium.ttf']) assert.ok(fs.readdirSync(path.join(root, 'src/cockpit/page/src/fonts')).includes(f), f);
+});
+
+test('Linux: a minimised window is restored before it is hidden, and a page takes the focus when it first shows, so it is not stacked under the cockpit; moving the card does not take it again', () => {
+  const s = { bounds: { x: 0, y: 0, width: 1280, height: 820 }, shown: true, min: true, calls: [] };
+  const w = Object.assign(new EventEmitter(), {
+    isDestroyed: () => false, getMinimumSize: () => [1100, 640], setMinimumSize() {}, getNormalBounds: () => ({ ...s.bounds }), getBounds: () => ({ ...s.bounds }), setBounds: (b) => { s.bounds = { ...b }; },
+    isMaximized: () => false, maximize() {}, unmaximize() {}, minimize() {}, restore() { s.min = false; s.calls.push('restore'); }, isMinimized: () => s.min, focus() {}, moveTop() {}, setShape() {}, setAlwaysOnTop() {},
+    hide() { s.shown = false; s.calls.push('hide'); }, show() { s.shown = true; s.calls.push('show'); }, showInactive() { s.shown = true; s.calls.push('showInactive'); }, isVisible: () => s.shown,
+    webContents: { send() {}, setZoomFactor() {} },
+  });
+  const pages = createCockpitPages({ main: () => w, origin: () => ({ x: 0, y: 0 }), buttons: () => {}, later: (f) => f(), os: 'linux', log: quiet });
+  pages.open('notes');
+  pages.place('notes', { x: 400, y: 200, width: 896, height: 600 });
+  pages.place('notes', { x: 420, y: 210, width: 896, height: 600 });
+  // Minimised at start: restored while still mapped, then hidden; shown with the focus once.
+  assert.deepEqual(s.calls, ['restore', 'hide', 'show', 'showInactive']);
 });

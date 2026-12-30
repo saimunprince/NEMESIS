@@ -28,6 +28,7 @@ const { showWindowButtons } = require('../platform/window-chrome');
 function createCockpitPages({ main, origin = () => ({ x: 0, y: 0 }), area = () => null, buttons = showWindowButtons, later = setTimeout, os = current().os, log = console }) {
   let kept = null;      // the main window's own place while it is lent
   let shown = '';
+  let fresh = false;    // a page was just opened and has not been shown in its place yet
   let going = null;     // one page is often closed for the next: the window waits a moment before it goes back
   const win = () => { const w = main(); return w && !w.isDestroyed() ? w : null; };
   const tell = (w, data) => { try { w.webContents.send('cockpit:page', data); } catch { /* its page is loading */ } };
@@ -43,10 +44,14 @@ function createCockpitPages({ main, origin = () => ({ x: 0, y: 0 }), area = () =
     if (!kept) {
       const [minWidth, minHeight] = w.getMinimumSize();
       kept = { bounds: w.getNormalBounds(), maximized: w.isMaximized(), minWidth, minHeight };
+      // Linux: a window the cockpit minimised at start stays iconic through hide() and a later restore()
+      // (seen on GNOME under XWayland), so it is restored while it is still mapped.
+      if (os === 'linux' && w.isMinimized()) w.restore();
       w.hide();
       try { buttons(w, false); } catch (err) { log.warn('[Cockpit] window buttons:', err?.message || err); }
     }
     shown = id;
+    fresh = true;
     tell(w, { page: id, section, colour: /^#[0-9a-f]{6}$/i.test(colour) ? colour : '' });
   }
   /** `rect` in the cockpit window's pixels; null hides the page for as long as something of the cockpit's lies over it. */
@@ -63,7 +68,12 @@ function createCockpitPages({ main, origin = () => ({ x: 0, y: 0 }), area = () =
     bare(w, [{ x: 0, y: 0, width, height }]);
     w.webContents.setZoomFactor(Math.min(1, Math.max(LEAST, rect.width / LAID_OUT)));
     w.setAlwaysOnTop(true, 'screen-saver', 1);
-    w.showInactive();
+    // Linux (X11 and XWayland, seen on GNOME): the levels above are not kept, and a window shown without the
+    // focus is stacked under the focused one, which is the cockpit. So a page's first showing there takes the
+    // focus; later moves of the card do not.
+    if (os === 'linux' && fresh) w.show();
+    else w.showInactive();
+    fresh = false;
     w.moveTop();
   }
   /** The window has its own place, size and top strip again. `away`: put it down as well. */

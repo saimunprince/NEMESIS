@@ -12,7 +12,7 @@ function rig({ maximized = false, later = (f) => { f(); }, area = () => null } =
   const s = { bounds: { ...home }, max: maximized, min: [1100, 640], shown: true, minimized: true, top: false, zoom: 1, sent: [], buttons: true };
   const w = Object.assign(new EventEmitter(), {
     isDestroyed: () => false, getMinimumSize: () => s.min, setMinimumSize: (a, b) => { s.min = [a, b]; }, getNormalBounds: () => ({ ...s.bounds }), getBounds: () => ({ ...s.bounds }), setBounds: (b) => { s.bounds = { ...b }; }, isMaximized: () => s.max, maximize: () => { s.max = true; }, unmaximize: () => { s.max = false; },
-    hide: () => { s.shown = false; }, show: () => { s.shown = true; }, showInactive: () => { s.shown = true; }, minimize: () => { s.minimized = true; }, restore: () => { s.minimized = false; }, isMinimized: () => s.minimized, focus() {}, moveTop() {}, setShape: (l) => { s.shape = l; }, setAlwaysOnTop: (v) => { s.top = v; },
+    hide: () => { s.shown = false; }, show: () => { s.shown = true; }, showInactive: () => { s.shown = true; }, isVisible: () => Boolean(s.shown), minimize: () => { s.minimized = true; }, restore: () => { s.minimized = false; }, isMinimized: () => s.minimized, focus() {}, moveTop() {}, setShape: (l) => { s.shape = l; }, setAlwaysOnTop: (v) => { s.top = v; },
     webContents: { send: (c, d) => s.sent.push([c, d]), setZoomFactor: (z) => { s.zoom = z; } },
   });
   return { s, w, home, pages: createCockpitPages({ main: () => w, origin: () => ({ x: 1000, y: 0 }), buttons: (_w, on) => { s.buttons = on; }, later, area, os: 'windows' }) };
