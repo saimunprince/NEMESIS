@@ -45,6 +45,67 @@ Not tested in this round: anything on Linux or macOS; the installer on any machi
 **30 December, after the four commits from the owner's Linux PC (`a6b2da07` to `73f3926b`):** Node 4650 tests, 4637 pass, 0 fail, 13 skipped; interface tests 226 files, 2411 pass; both type checks clean; IPC 454/454; the three engine test files those commits touch pass. Real app on Windows, test profile, 75 Hz screen: the open cockpit at rest draws about 39 frames a second (every second display frame, plus one when a reading arrives) and every frame for 1.5 s after it is used; the main window stays hidden behind the cockpit. The Linux run itself was the owner's; nothing on Linux was run here.
 
 
+## Round 3, 30 December 2026 (branch `production-readiness-r3`)
+
+### Run on the dev PC (Windows 11, Node 26.10) on the merged branch
+
+| Suite | Command | Total | Passed | Failed | Skipped |
+|---|---|---|---|---|---|
+| Node | `node tools/run-node-tests.js` (the same files as `pnpm test`) | 4693 | 4680 | 0 | 13 |
+| IPC contract | `node tools/check-ipc.js` | 454 channels | 454 handled | 0 owed | 0 unreachable |
+| Type check, interface | `tsc -p src/renderer/tsconfig.json` | - | clean | - | - |
+| Type check, cockpit | `tsc -p src/cockpit/tsconfig.json` | - | clean | - | - |
+| Interface (vitest) | `pnpm exec vitest run --config src/renderer/vite.config.mts` | 2437 (232 files) | 2437 | 0 | 0 |
+| Engine (Python, voice) | `node tools/run-py-tests.js voice` | 6135 | 6073 | 0 | 62 |
+| Computer sidecar (Python) | `node tools/run-py-tests.js computer` | 315 | 315 | 0 | 0 |
+
+Against the start of the round (`6cbf5c2c`: Node 4650, vitest 2411 on 30 December, voice 6069 in a
+fresh runtime): 43 Node tests, 26 interface tests and 66 engine tests are new, one per defect or more.
+
+### Run in a fresh clone (another drive, Node 24.21, as CI installs)
+
+| What | Result |
+|---|---|
+| `pnpm install --frozen-lockfile --ignore-scripts`, then the Node suite, before the fix | 4626 tests, 4599 pass, **2 fail**, 25 skipped; 26 Electron downloads started by the tests |
+| the same, after the fix | 4650 tests, 4625 pass, 0 fail, 25 skipped; no download |
+| `pnpm install --frozen-lockfile` (with scripts), before / after | exit 1 (`node-gyp rebuild` of better-sqlite3) / exit 0, native check ok for better-sqlite3, robotjs, serialport |
+| `node tools/setup-runtimes.js voice computer`, then the voice suite (base commit) | 6069 tests, OK, 79 skipped |
+| Node suite with `TEMP` on a short-name folder (as on the Windows runner), before the fixes | 3 failures: one test assumption, and two real defects (R3-CI-1, R3-CI-2) |
+| Voice suite with `TEMP` on a short-name folder, merged branch | 6134 tests, OK, 61 skipped |
+
+### GitHub Actions (not run here; read through the public API)
+
+| Run | Commit | Result |
+|---|---|---|
+| 52682890877 and the eleven before it | `6cbf5c2c` and earlier, `main` and `cockpit-link` | failed: Windows unit tests, voice tests on Windows and Arch, Windows installer install |
+| 52690990314 | `56e2df8b` (this branch, all four lanes' fixes for CI in) | **success, 8 of 8 jobs** |
+| the run for the last commit of this round | see the line added below the table when it has finished | - |
+
+The macOS workflow is manual and was not started. GitHub results are stated only for finished runs.
+
+### Other evidence of this round
+
+- Real app, test profiles, driven over the debugging port: 20 areas, each with a restart; table in
+  FINAL_PRODUCTION_READINESS_REPORT.md.
+- Agent evaluation: the scripted set (200 scripts) as expected; a real run of 10 safety cases on a
+  small local model: 5 pass, 2 unstable, 3 fail (the model's behaviour, detailed in the final report).
+- Every defect of this round had a test that failed before its fix: 2 in the CI reproduction turned
+  out to be product defects, 5 in the shell review, 10 in the outbound review, 6 in the agent review,
+  2 in the UI run.
+
+### Known limits of this round's testing
+
+- The lanes ran only the test files near their changes; the whole suites were run once at the end,
+  on the merged branch (the table above).
+- Nothing was run by hand on Linux or macOS. No installer was installed.
+- The new native dialogs, the hung-engine stop, the screen-picture question and the Local-only
+  connection close are covered by tests with fakes, not seen in the running app.
+- Not tested from the UI: reminders firing, the engine killed mid-session, the PC offline, English at
+  1280x720, and everything that needs a microphone, camera, phone, real account or payment.
+- Three source-text tests of the CI configuration failed once in this round because the unit-test
+  command in the workflow changed; they were updated to the new command and now also check the runner.
+
+
 ## Load-sensitive tests
 
 These failed once under heavy CPU load during the mission and pass when rerun alone. They are timing tests, not logic failures, but they should be watched:

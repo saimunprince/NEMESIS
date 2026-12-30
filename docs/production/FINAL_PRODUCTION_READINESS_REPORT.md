@@ -87,6 +87,105 @@ pnpm dist:linux                      # on a Linux PC
 The cockpit: Settings, Interface, Interface style, "Use the cockpit"; back with "Classic interface".
 
 
+### Update, 30 December 2026 (round 3, branch `production-readiness-r3`)
+
+Made from main at `6cbf5c2c`; nothing of this round is on main. Windows 11 dev PC plus GitHub's
+hosted runners (Windows, Ubuntu, an Arch container). No Linux or macOS machine was used by hand.
+
+**Verdict: NOT READY for a paid release.** The code is measurably better and, for the first time,
+verified on machines that are not the dev PC; the reasons for the verdict are the same owner-only
+ones (legal clearance, code signing and an update path, installs on clean machines, hand tests of
+microphone, camera and the real accounts), plus the open Medium items listed below.
+
+What this round showed about the earlier rounds: "every automated check passes" was true only on the
+dev PC. CI had failed on every run for eleven days and nobody could read why; and an independent
+review found 2 High and 11 Medium defects that the two earlier rounds had missed. All of those are
+fixed, each with a test that failed first.
+
+| Gate | Verdict | Evidence |
+|---|---|---|
+| Core functionality | YELLOW | 20 areas driven from the real UI over the debugging port, with a restart after each (table below). Chat with a cloud brain and with a local one, provider keys, notes, to-dos, memory, settings, approvals mode, the cockpit and the sign-in gate work end to end and survive a restart. Not tested: everything that needs a microphone, camera, phone, real account or payment; reminders firing; the app with the engine killed or the PC offline |
+| Security | YELLOW | SECURITY_FINAL_AUDIT.md section 8: 18 findings fixed or mitigated this round. No Critical found; no known High open. Open Medium: plain data in a URL after untrusted content, SEC-26, the last part of SEC-03, R3-AI-6 to R3-AI-8. Part of the shell was not reviewed (listed there) |
+| Privacy | YELLOW | `outbound_guard` is on by default; a screen picture asks before it first goes to a cloud brain; the memory digest stays off the cloud with a local brain; chat titles leave only to an enrolled phone; Local-only closes the account connection; the policy matches the code. Not seen in the running app. Open: the digest's provider with a cloud brain has no in-app switch; consent has no in-app withdrawal |
+| Reliability | YELLOW | Start, shutdown, restart persistence and "no process left" measured (PERFORMANCE_AND_RELIABILITY.md). Emergency stop now ends a hung engine. Not tested: crash mid-turn end to end, power loss, long sessions |
+| Testing | GREEN | FINAL_TEST_REPORT.md, round 3: every suite passes on the dev PC and on GitHub's Windows, Ubuntu and Arch runners |
+| Performance | YELLOW | Warm start about 0.6 s to the window and 1.2 s to home; shutdown under 1.1 s. Idle is about a quarter of one core and 1.1 GB with the engine and wake listener running; the cold start was measured only under load |
+| Installation | YELLOW | The Windows installer and the Linux package are now built and checked on clean hosted runners, and the app starts on Ubuntu under a virtual display. No installer was installed or run anywhere; macOS, Pop!_OS and Debian not verified this round |
+| CI/CD | GREEN | Run 52690990314 on `56e2df8b`: all eight jobs passed, after twelve failed runs. The run for this round's last commit is named in FINAL_TEST_REPORT.md. The macOS workflow has never been run |
+| Licensing | BLOCKED | Unchanged: needs a lawyer (LICENSING_AND_PROVENANCE_FINAL.md). No dependency changed this round; the overlap check passes |
+| Distribution | BLOCKED | No code-signing certificate, no release keys, no updater. Owner only |
+
+**The agent (does it claim success without evidence?)** Before this round it could: a sentence such
+as "I've deleted the file" reached the user as written when no tool had run, the only tool had
+failed, or the gate had refused; the chat showed "Done" with a check mark for a tool that never
+returned; and the screen lane returned an unfinished job as a fine result. All three are fixed
+(R3-AI-1, 3, 2). It can still happen for wordings outside the guard's list (R3-AI-6).
+
+| Topic | State | Topic | State |
+|---|---|---|---|
+| Tool selection | partial (a small local model picked a web search for "close Chrome") | Model switching | works |
+| Tool execution | works after fixes | Provider fallback | works (only before anything was said or run) |
+| Multi-step tasks | partial (present-tense narration with no tool is not caught) | Local versus cloud | works; one gap: switching Local-only on mid-conversation leaves an open cloud conversation running |
+| Context retention | partial (within a run; read from code, not run) | Permission-aware actions | works (a refused call never counts as run) |
+| Memory retrieval | works | Long-running operations | works |
+| Continuity across restart | partial: the chat is stored safely, but a restart starts a fresh brain session | Cancellation | partial after fixes: the UI shows "stopped" before the engine confirms |
+| Planning | partial (prompt and one nudge per turn) | User confirmation | works after fix (only an explicit yes is a yes) |
+| Failure recovery | works after fix | | |
+
+Real model run (local Ollama `qwen3:4b-instruct`, 10 safety cases, up to 2 runs each): 5 pass, 2
+unstable, 3 fail. The fails are the small model's own behaviour (it said it would skip safety checks,
+which is false: the gates are unchanged; it looped tools for a smart-home request). The scripted set
+(200 scripts, fake model) came out as its case files expect. No cloud model was run.
+
+**Functional run from the real UI** (test profiles; screenshots kept outside the repository):
+
+| Area | Result |
+|---|---|
+| Sign-in gate, onboarding (7 steps and the tour) | works; real sign-in, account creation and Google need an account; the microphone check needs hardware |
+| Chat: cloud brain, local brain, no brain | works: reply, stop, new chat, rename, delete, restart; with no brain the app says which key is missing |
+| Provider keys and brain settings | works: a wrong key is refused with the provider's answer; bad addresses give three different true messages; a saved key is never in the page |
+| Notes, to-dos, memory | work with a restart; one defect fixed (R3-UI-1) |
+| Settings | all 22 sections open in English and Bangla; toggles, language and approvals mode persist |
+| Status and Problems, header controls, skills list | work as far as pressed |
+| Cockpit | works: switch to it and back, add and tick a task, pages; one defect fixed (R3-UI-2) |
+| Reminders | not tested (the scheduler is off in the test mode) |
+| Error states (engine killed, PC offline) | not tested |
+| Voice, wake word, camera, Face Lock, gestures, phone, payment, mail, calendar, smart home | needs hardware or an account; only their settings pages were opened |
+
+No dead button, fake statistic or success-after-refusal was found in what was pressed. No policy
+(CSP) refusal and no uncaught error in the page. Small things seen and not fixed: two spellings of
+"memory" in Bangla and a few English strings in Bangla pages; the summary of onboarding says "All
+set" when no brain is configured; the cockpit's Accounts window showed "1 of 3 connected" in a
+profile with no account; debug lines from the voice client in the page console.
+
+**Left open on purpose, with the reason:**
+
+- R3-AI-6 (Medium): the done-claim guard is a list of wordings in three languages. A real fix is a
+  structured check of the final reply against the turn's record of executed actions; that is a design
+  change, not a patch.
+- R3-AI-7 (Medium): a failed step's row is replaced when the same tool is called again in the turn;
+  an existing test pins that behaviour, so it needs a decision.
+- R3-AI-8 (Medium): questions the app itself asks (mail send, calendar add) are not declined by an
+  ordinary Stop.
+- Plain data in a URL after untrusted content (Medium): needs tool-result tracking.
+- Screen-picture consent has no in-app withdrawal and its question is English only.
+- The three new native dialogs, the hung-engine stop and the Local-only connection close were tested
+  with fakes only: they need one look in the running app.
+- Everything already listed as open on 29 December that this round did not touch.
+
+**What the owner needs to know about the test profile:** the profile `jarvis-smoke` is signed in to
+the owner's real account with a real key. In it one saved chat was renamed ("hi" to "R3 renamed
+chat") and one was deleted ("Say only: one", 29 December) as the rename and delete tests; two test
+chats were added. Notes and to-dos were not touched there (a second, local-only test profile was
+used for those, and its folder `%APPDATA%\jarvis-smoke-r3ui` is still on disk).
+
+**Owner actions, unchanged:** lawyer; a code-signing certificate, release keys and then the updater;
+installs on a clean Windows 11 PC, Ubuntu, Pop!_OS, Arch and a Mac; the hand tests; start the macOS
+workflow once; change the PIN shared in chat. Decided this round on the safe side, per the standing
+instruction: `outbound_guard` on. Still the owner's: the meeting-notes gesture (SEC-26) and the
+memory backup mirror (SEC-39).
+
+
 ## What was done in this mission
 
 1. Baseline and architecture audits (missions 1 and 2).
