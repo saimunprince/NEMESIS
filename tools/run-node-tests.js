@@ -36,7 +36,7 @@ if (require.main === module) {
   process.stderr.write(result.stderr || '');
   const status = result.status ?? 1;
   if (status !== 0 && process.env.GITHUB_ACTIONS === 'true') for (const line of failureAnnotations(result.stdout)) console.log(line);
-  process.exit(status);
+  process.exitCode = status;
 }
 
 module.exports = { failureAnnotations };

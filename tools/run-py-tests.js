@@ -58,4 +58,5 @@ process.stdout.write(result.stdout || '');
 process.stderr.write(result.stderr || '');
 if (result.error) console.log('::error title=' + name + ' tests could not run::' + annotationText(String(result.error.message)));
 if ((result.status ?? 1) !== 0) for (const line of failureAnnotations(String(result.stderr || '') + '\n' + String(result.stdout || ''), name)) console.log(line);
-process.exit(result.status ?? 1);
+// exitCode, not exit(): on Linux a pipe is written late, and exit() would drop the lines above.
+process.exitCode = result.status ?? 1;
