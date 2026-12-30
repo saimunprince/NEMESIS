@@ -756,4 +756,6 @@ async def run_tool(screen: Any, brain: Any, args: dict[str, Any], *, model: Mode
         logger.warning(f"TextLane: the lane failed ({type(error).__name__})")
         result = lane._result("failed", f"The local model could not be asked ({type(error).__name__}).")
     logger.info(f"TextLane: {result.status} after {result.steps} actions, {len(lane.refused)} lines refused")
-    return {"content": [{"type": "text", "text": result.report()}], "is_error": result.status in ("stopped", "failed")}
+    # Only a job the lane itself ended ("done"), or a question for them ("ask"), is a fine result. One that
+    # ran out of steps or model rounds did not finish: as an error it shows as failed and backs no "done".
+    return {"content": [{"type": "text", "text": result.report()}], "is_error": result.status not in ("done", "ask")}
