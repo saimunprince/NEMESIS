@@ -261,7 +261,9 @@ class Engine(unittest.TestCase):
         self.run_(brain._on_result(result()))
         said = self.said()
         self.assertNotIn("added milk", said)
-        self.assertIn("All set!", said)
+        # Round 4 (R3-AI-6): "All set!" after the only tool failed says the work is done, so it is held too.
+        # (Until round 4 it was said: only the listed wording "I've added…" was held.)
+        self.assertNotIn("All set!", said)
         self.assertIn("I couldn't add that to your to-dos just now", said)
 
     def test_plain_reply_is_untouched(self):

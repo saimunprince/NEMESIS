@@ -349,6 +349,7 @@ class ToolGateMixin:
     def _refuse_malformed(self, name: str, why: str) -> str:
         """A call whose shape is wrong is refused before any check reads it. Its arguments are not logged."""
         self._tool_tried = True
+        self._turned_back(name, {}, _MALFORMED)
         logger.warning(f"brain: malformed call to {name or 'an unnamed tool'} refused ({why})")
         try:
             self._audit_denied(name, {}, f"malformed tool call: {why}")
@@ -361,12 +362,37 @@ class ToolGateMixin:
 
         try:
             with approval.asking_as(id(self)):  # a stop of this turn answers its open questions with no
-                return await self._decide(name, args, call)
+                allowed, message = await self._decide(name, args, call)
         except asyncio.CancelledError:
             raise
         except Exception as exc:  # no decision is never an allow
             logger.error(f"brain: the gate failed on {name} — {type(exc).__name__}: {exc}")
-            return False, _DECIDE_FAILED
+            allowed, message = False, _DECIDE_FAILED
+        if not allowed:
+            self._turned_back(name, args, message)
+        return allowed, message
+
+    def _turned_back(self, name: str, args: Any, message: Any) -> None:
+        """The gate did not let a call run: the turn's record of actions keeps why (honesty.py, round 4).
+
+        "REFUSED…" is a refusal (they declined it: approval.DECLINED), "NOT RUN YET…" waits for their OK or
+        is to be made again. A quiet moment's "NOT RUN." is not kept: nothing is said in such a turn."""
+        from jarvis_voice import approval
+
+        try:
+            text = str(message or "").lstrip()
+            if text.startswith(approval.DECLINED[:40]):
+                outcome = honesty.DECLINED
+            elif text.startswith("REFUSED"):
+                outcome = honesty.REFUSED
+            elif text.startswith("NOT RUN YET"):
+                outcome = honesty.WAITING
+            else:
+                return
+            label = describe_tool(name, args if isinstance(args, dict) else {}, self._config.memory_dir)
+            self._claims.action_turned_back(name, label, outcome)
+        except Exception as exc:  # the refusal stands without its line on the record
+            logger.debug(f"brain: turned-back call not put on the record — {type(exc).__name__}: {exc}")
 
     async def _decide(self, name: str, args: dict, tool_id: Any = None) -> tuple[bool, str]:
         self._listed_web_skill()
@@ -452,6 +478,7 @@ class ToolGateMixin:
         self._tools[key] = label
         self._tool_started[key] = time.monotonic()
         self._note_call(key, name, args)
+        self._claims.action_began(key, name, label)   # the turn's record of actions (honesty.py)
         self._run_tool(key, name)
         ran = getattr(self, "_proc_ran", None)
         if callable(ran):
@@ -470,6 +497,7 @@ class ToolGateMixin:
                 self._claim_tools[tool_id] = frozen
                 self._claim_calls[tool_id] = (name, dict(args), frozen)
             else:
+                self._claims.action_ended(key, honesty.OK)   # no result will come for a call without an id
                 await self._claims_made_true(frozen)
         if not self._talk_tool(name, args):
             self._job_steps += 1

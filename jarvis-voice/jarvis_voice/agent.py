@@ -926,7 +926,7 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
             asks = bool(REMEMBER_ASK.search(line))
             forget = lean.asks_to_forget(line)
             self._claims = honesty.ClaimGuard(asked_to_remember=asks, asked_to_forget=forget,
-                                              answering=honesty.asks_about(line))
+                                              answering=honesty.asks_about(line), command=honesty.asks_action(line))
 
     async def _send_failed(self, exc: BaseException) -> None:
         text = f"{type(exc).__name__}: {exc}"
