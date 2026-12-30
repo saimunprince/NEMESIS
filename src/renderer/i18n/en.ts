@@ -53,6 +53,7 @@ export const en = {
   'chat.spoken': 'spoken',
   'chat.stopped': 'stopped',
   'chat.stopping': 'stopping…',
+  'chat.stopNotAborted': 'Stop could not end this answer on the AI side: this brain keeps writing until its answer is finished. The rest is not shown here.',
   'chat.toolWorking': 'Working',
   'chat.toolDone': 'done',
   'chat.toolFailed': 'did not finish',

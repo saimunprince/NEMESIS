@@ -15,8 +15,8 @@ import { fakeBridge, fakeRtc } from '../test/fakes';
  */
 type Fetched = { url: string; body: Record<string, unknown> };
 
-function make(interrupt: () => Promise<Response> | Response = () => new Response('{"ok":true,"stopped":true}')) {
-  const ipc = fakeBridge({ 'voice-beta:turn-stop': { ok: true, declined: 0 } });
+function make(interrupt: () => Promise<Response> | Response = () => new Response('{"ok":true,"stopped":true}'), agent = false) {
+  const ipc = fakeBridge({ 'voice-beta:turn-stop': { ok: true, declined: 0 }, 'voice-beta:start': { ok: true, url: 'http://127.0.0.1:7777', token: 'tok', agent, clip: false } });
   const rtc = fakeRtc();
   const actions: ChatAction[] = [];
   const fetched: Fetched[] = [];
@@ -214,5 +214,30 @@ describe('Stop is shown as stopped only when the engine has answered', () => {
     await vi.advanceTimersByTimeAsync(5000);
     await two;
     expect(second.fetched.filter((f) => f.url === 'interrupt')).toHaveLength(1);
+  });
+
+  it('a brain that cannot be stopped in the middle of an answer: the chat says so instead of calling it stopped work', async () => {
+    const said = 'Stop could not end this answer on the AI side: this brain keeps writing until its answer is finished. The rest is not shown here.';
+    const plain = make(() => new Response('{"ok":true,"stopped":false}'));
+    await plain.session.send('tell me a story');
+    plain.rtc.state.callbacks.onBotLlmStarted?.();
+    plain.actions.length = 0;
+    await plain.session.stop();
+    expect(plain.actions).toEqual([{ type: 'stop' }, expect.objectContaining({ type: 'notice', text: said }), { type: 'stop-settled' }]);
+
+    // Nothing was being written: nothing to say. And the agent brain is stopped by the engine: no such line.
+    const idle = make(() => new Response('{"ok":true,"stopped":false}'));
+    await idle.session.send('hello');
+    idle.rtc.state.callbacks.onBotLlmStarted?.();
+    idle.rtc.state.callbacks.onBotLlmStopped?.();
+    idle.actions.length = 0;
+    await idle.session.stop();
+    expect(idle.actions.map((a) => a.type)).toEqual(['stop', 'stop-settled']);
+    const agent = make(() => new Response('{"ok":true,"stopped":true}'), true);
+    await agent.session.send('tell me a story');
+    agent.rtc.state.callbacks.onBotLlmStarted?.();
+    agent.actions.length = 0;
+    await agent.session.stop();
+    expect(agent.actions.map((a) => a.type)).toEqual(['stop', 'stop-settled']);
   });
 });

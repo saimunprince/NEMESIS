@@ -49,6 +49,7 @@ export const bn: Record<keyof typeof en, string> = {
   'chat.spoken': "বলা",
   'chat.stopped': "থামানো",
   'chat.stopping': "থামানো হচ্ছে…",
+  'chat.stopNotAborted': "এই উত্তরটি AI-এর দিকে থামানো যায়নি: এই ব্রেইন উত্তর শেষ না হওয়া পর্যন্ত লিখতে থাকে। বাকি অংশ এখানে দেখানো হবে না।",
   'chat.toolWorking': "কাজ চলছে",
   'chat.toolDone': "হয়ে গেছে",
   'chat.toolFailed': "শেষ হয়নি",

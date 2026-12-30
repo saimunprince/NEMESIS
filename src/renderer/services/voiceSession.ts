@@ -150,6 +150,8 @@ export class VoiceSession {
   /** Bumped by stopVoice(), so a start still connecting does not open the microphone afterwards. */
   private voiceStops = 0;
   private stops = 0;
+  /** The conversation's brain is the agent brain: the one whose running work the engine can end on Stop. */
+  private agentBrain = false;
   /** Stop was pressed and no new turn has begun: a tool call that arrives now belongs to the stopped turn. */
   private turnStopped = false;
   /** A line was handed to the engine and nothing has come back for it yet (a Stop now may be too early for the engine). */
@@ -416,6 +418,8 @@ export class VoiceSession {
     this.stops += 1;
     const mine = this.stops;
     const unanswered = this.awaitingFirst;
+    // An answer was on its way or being written when Stop was pressed.
+    const answering = unanswered || this.replyId !== null;
     this.turnStopped = true;
     this.opts.dispatch({ type: 'stop' });
     const audio = this.opts.audioElement?.();
@@ -449,8 +453,17 @@ export class VoiceSession {
     }
     if (this.disposed) return;
     // null = the request never reached the engine: the work may still be running, so say so.
-    if (answer === null) this.opts.dispatch({ type: 'error', id: this.opts.newId(), text: t('error.stopFailed'), at: this.opts.now() });
-    else if (mine === this.stops) this.opts.dispatch({ type: 'stop-settled' });
+    if (answer === null) {
+      this.opts.dispatch({ type: 'error', id: this.opts.newId(), text: t('error.stopFailed'), at: this.opts.now() });
+      return;
+    }
+    if (mine !== this.stops) return;
+    // Only the agent brain's work is ended by the engine. Another brain's request cannot be cut off from
+    // here: it goes on to the end of its answer, and the chat says so rather than "stopped" alone.
+    if (!this.agentBrain && answering && answer.stopped !== true && this.turnStopped) {
+      this.opts.dispatch({ type: 'notice', id: this.opts.newId(), text: t('chat.stopNotAborted'), at: this.opts.now() });
+    }
+    this.opts.dispatch({ type: 'stop-settled' });
   }
 
   /**
@@ -623,7 +636,8 @@ export class VoiceSession {
       dispatch({ type: 'connect-failed', title: problem.title, detail: problem.detail });
       return false;
     }
-    dispatch({ type: 'connect-webrtc', agent: started.agent === true });
+    this.agentBrain = started.agent === true;
+    dispatch({ type: 'connect-webrtc', agent: this.agentBrain });
     // Plan F8: memory or awareness too long for one conversation was shortened; say so once.
     if (started.trimmed?.length) dispatch({ type: 'notice', id: this.opts.newId(), text: t('chat.trimmed'), at: this.opts.now() });
     const endpoint = { url: started.url, token: started.token };
