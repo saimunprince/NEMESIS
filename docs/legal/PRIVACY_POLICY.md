@@ -12,7 +12,7 @@ Words in square brackets, like [Company name], are details we have not filled in
 - The App does not sell your data. It does not show ads, and it has no advertising or analytics companies built in.
 - The App's AI features run on AI services that **you** choose and pay for, with **your own** API keys (for example Google Gemini, Anthropic, OpenRouter or Groq), or on a local model on your own network (Ollama). What you ask the assistant goes to that service, under that service's own privacy terms.
 - To use the App you sign in to an online account. That account keeps your email address, and it syncs your notes and to-dos so your phone can see them.
-- Only if you turn on **Settings > Account > Share anonymous usage statistics** (it is off unless you turn it on), the App sends us short usage records about how the assistant's tasks went (counts, tool names, times). They never include what you said or what the assistant answered. See section 5.
+- Only if you turn on **Settings > Account > Share usage statistics** (it is off unless you turn it on), the App sends us short usage records about how the assistant's tasks went (counts, tool names, times). They never include what you said or what the assistant answered. See section 5.
 - You can delete everything the App keeps on your computer with **Settings > Account > Delete all my data**. See section 9.
 
 ## 2. What the App keeps on your computer
@@ -88,7 +88,7 @@ The App has no automatic updater in this version, no advertising, and no third-p
 
 ## 5. Usage records sent to us
 
-**This is off unless you turn it on** under **Settings > Account > Share anonymous usage statistics**. While it is off, nothing described in this section is sent, and nothing is kept to be sent later. You can turn it off again at any time.
+**This is off unless you turn it on** under **Settings > Account > Share usage statistics**. While it is off, nothing described in this section is sent, and nothing is kept to be sent later. You can turn it off again at any time.
 
 With it on, to help us understand whether the assistant works, the App sends us a short record after each task the assistant runs: the kind of task, whether it finished or failed and the kind of error, how many steps and tool calls it took, the names of the tools it used, and how long it took. Each record also carries the App version, your operating system's name and the device ID described in 3.2, and is linked to your account when you are signed in.
 
@@ -99,7 +99,7 @@ They are sent in the background and dropped if your computer is offline. Local-o
 ## 6. Why we use your data (legal bases)
 
 - To provide the App and your account, and to sync your notes and to-dos: this is needed to perform our agreement with you.
-- Usage records (section 5): your consent, given by turning on "Share anonymous usage statistics"; you can withdraw it at any time by turning the switch off.
+- Usage records (section 5): your consent, given by turning on "Share usage statistics"; you can withdraw it at any time by turning the switch off.
 - Payments and licences: to perform our agreement with you and to meet legal obligations such as keeping payment records.
 - Optional features you turn on (People, Face Lock, Live mode, mail, connectors): your choice to use them. Where the law treats face or voice data as special data, it is processed only on your computer and only with your consent, which you can withdraw by turning the feature off and deleting the data.
 
