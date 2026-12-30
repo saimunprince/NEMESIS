@@ -36,6 +36,7 @@ const approvalGesture = require('./services/approval-gesture').shared;
 const { isAppUrl } = require('./services/url-guard');
 const { createSecurityLog } = require('./services/security-log');
 let securityLog = null; // security.log (B7), created once LOG_DIR is known
+let ownQuestion = null; // main's own yes / no question (services/own-question.js), made with the voice engine's manager
 const pageCalls = require('./services/cockpit-link/page-calls').createPageCalls();
 
 // ─── IPC sender gate ─────────────────────────────────────────────────────────
@@ -1936,6 +1937,16 @@ function buildServices() {
   // Plan R5: show_card only while answer cards are on.
   try { services.voiceBeta.setToolAvailability(() => require('./services/answer-cards').withCardTools(require('./services/tool-availability').unavailableTools({ mail: services.mailCalendar, home: services.home, boards: services.boards }), services.answerCards)); } catch (err) { console.warn('[VoiceBeta] tool availability:', err?.message); }
   ipcIndex.setVoiceBetaManager(services.voiceBeta);
+  // Main's own yes / no question (R3-SEC-2, R3-SEC-3): for the few things a page must not decide alone -
+  // loosening the approvals, starting a program as a connector. A yes typed by the engine's screen hands is no yes.
+  ownQuestion = require('./services/own-question').createOwnQuestion({
+    dialog,
+    getWindow: () => mainWindow,
+    syntheticAge: () => (services.voiceBeta ? services.voiceBeta.syntheticInputAge() : null),
+    record: (fields) => securityLog?.record('risky_action', fields),
+  });
+  ipcIndex.setOwnQuestion(ownQuestion);
+  ipcIndex.setLanguageReader(readLanguage);
   // Add-ons the installer does not carry for licence reasons (services/addons, LICENSE_AND_DISTRIBUTION_AUDIT.md):
   // the brain's Claude Code CLI and the offline speech packs, fetched only on the user's yes (Settings > Brain / Voice).
   try {
@@ -2284,6 +2295,8 @@ function buildServices() {
       keyStore,
       isLocked: heldOrLocked,
       getWindow: () => mainWindow,
+      ownQuestion,
+      getLanguage: readLanguage,
       log: console,
     });
     services.voiceBeta?.setConnectors?.(services.connectors);
@@ -2393,7 +2406,7 @@ function buildServices() {
   } catch (err) { console.warn('[Self] could not start:', err?.message || err); }
   // Settings > AI keys > Show / Copy saved key (owner, 9 Dec 2026): only on a confirmed request, never while locked or signed out.
   try {
-    services.keyReveal = require('./main/ipc/key-reveal-handlers').registerKeyReveal({ getVoiceBeta: () => services.voiceBeta, isLocked: heldOrLocked, getSecurityLog: () => securityLog, getWindow: () => mainWindow, getLanguage: readLanguage, log: console });
+    services.keyReveal = require('./main/ipc/key-reveal-handlers').registerKeyReveal({ syntheticAge: () => (services.voiceBeta ? services.voiceBeta.syntheticInputAge() : null), getVoiceBeta: () => services.voiceBeta, isLocked: heldOrLocked, getSecurityLog: () => securityLog, getWindow: () => mainWindow, getLanguage: readLanguage, log: console });
   } catch (err) { console.warn('[KeyReveal] could not start:', err?.message || err); }
   // Settings > AI keys: files saved without a keyring and session-only keys, names only (remediation S01).
   try { require('./main/ipc/key-store-status-handlers').registerKeyStoreStatus({ keyStore }); } catch (err) { console.warn('[KeyStore] status channel could not start:', err?.message || err); }
