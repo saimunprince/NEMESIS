@@ -752,10 +752,12 @@ class ToolGateMixin:
     def _fetch_goes_through_proxy(self) -> bool:
         """The brain's process is given a web proxy (its own settings, or this PC's)."""
         try:
-            given = {str(key).lower(): value for key, value in {**os.environ, **(self._config.env or {})}.items()}
+            given = {**os.environ, **(self._config.env or {})}
         except Exception:  # noqa: BLE001 - cannot tell: no proxy, the stricter side
             return False
-        return any(str(given.get(key) or "").strip() for key in _PROXY_NAMES)
+        # Any spelling counts (HTTPS_PROXY and https_proxy are two variables where names keep their case):
+        # an empty one must not hide a set one.
+        return any(str(key).lower() in _PROXY_NAMES and str(value or "").strip() for key, value in given.items())
 
     def _screen_table(self, name: str) -> bool:
         check = getattr(self._screen, "table_in_result", None) if self._screen is not None else None
