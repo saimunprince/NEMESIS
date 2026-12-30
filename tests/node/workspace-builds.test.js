@@ -60,7 +60,7 @@ test('CI unit-test steps after a script-less install never let Electron download
     if (!/--ignore-scripts/.test(text)) continue;
     const steps = text.split(/\n(?= {6}- )/);
     for (const step of steps) {
-      if (!/node --test/.test(step)) continue;
+      if (!/node --test|run-node-tests\.js/.test(step)) continue;
       checked += 1;
       assert.match(step, /ELECTRON_OVERRIDE_DIST_PATH:/, `job ${j.name}: the unit-test step sets ELECTRON_OVERRIDE_DIST_PATH`);
     }

@@ -58,7 +58,7 @@ jobs:
       - name: Unit tests
         env:
           ELECTRON_OVERRIDE_DIST_PATH: ${{ runner.temp }}/no-electron
-        run: node --test "tests/node/*.test.js"
+        run: node tools/run-node-tests.js
       - name: IPC contract
         run: node tools/check-ipc.js
       - name: New UI typecheck
@@ -128,7 +128,7 @@ jobs:
       - name: Unit tests
         env:
           ELECTRON_OVERRIDE_DIST_PATH: ${{ runner.temp }}/no-electron
-        run: node --test "tests/node/*.test.js"
+        run: node tools/run-node-tests.js
       - name: IPC contract
         run: node tools/check-ipc.js
       - name: Build the Python runtimes
@@ -167,7 +167,7 @@ jobs:
       - name: Unit tests
         env:
           ELECTRON_OVERRIDE_DIST_PATH: ${{ runner.temp }}/no-electron
-        run: runuser -u builder -- bash -euc 'cd "$0" && node --test "tests/node/*.test.js"' "$GITHUB_WORKSPACE"
+        run: runuser -u builder -- bash -euc 'cd "$0" && node tools/run-node-tests.js' "$GITHUB_WORKSPACE"
       - name: IPC contract
         run: runuser -u builder -- bash -euc 'cd "$0" && node tools/check-ipc.js' "$GITHUB_WORKSPACE"
       - name: New UI and cockpit typecheck, tests and build

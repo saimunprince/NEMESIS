@@ -39,8 +39,11 @@ jobs:
           uname -m
       - name: Install (no lifecycle scripts)
         run: pnpm install --frozen-lockfile --ignore-scripts
+      # No Electron binary after a script-less install: see the same step in ci.yml.
       - name: Unit tests
-        run: node --test "tests/node/*.test.js"
+        env:
+          ELECTRON_OVERRIDE_DIST_PATH: ${{ runner.temp }}/no-electron
+        run: node tools/run-node-tests.js
       - name: IPC contract
         run: node tools/check-ipc.js
       - name: New UI typecheck
