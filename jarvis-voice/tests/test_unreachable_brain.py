@@ -33,6 +33,23 @@ from jarvis_voice.agent import AgentBrain, AgentConfig, base_env, key_env, ollam
 from claude_agent_sdk import ResultMessage, StreamEvent, SystemMessage  # noqa: E402
 
 
+_HOME = None
+
+
+def setUpModule():
+    """These tests pin the exact line the brain is sent, so the engine's scratch folder is their own:
+    lessons left in the shared default folder (by a run of the engine or by another test) are not read."""
+    import os
+
+    global _HOME
+    _HOME = mock.patch.dict(os.environ, {"JARVIS_VOICE_AGENT_HOME": tempfile.mkdtemp(prefix="unreachable-home-")})
+    _HOME.start()
+
+
+def tearDownModule():
+    _HOME.stop()
+
+
 def _closed_port_url() -> str:
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))

@@ -33,6 +33,21 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from jarvis_voice import agent_runs, agent_service, connectors, host, lite, pipeline, sight  # noqa: E402
 
 
+_HOME = None
+
+
+def setUpModule():
+    """The engine's scratch folder is this module's own: a lesson written by a failing tool here must not
+    land in the shared default folder, where another test's brain would read it into its line."""
+    global _HOME
+    _HOME = mock.patch.dict(os.environ, {"JARVIS_VOICE_AGENT_HOME": tempfile.mkdtemp(prefix="r4-stop-home-")})
+    _HOME.start()
+
+
+def tearDownModule():
+    _HOME.stop()
+
+
 class _Engine(unittest.TestCase):
     """A real AgentBrain with no CLI behind it; its events are kept in `self.events`."""
 
