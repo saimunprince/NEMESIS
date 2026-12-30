@@ -87,6 +87,22 @@ class ParentWatch(unittest.TestCase):
             parent.wait(timeout=10)
         self.assertFalse(wake.parent_alive(handle))
 
+    def test_an_ended_process_nobody_collected_counts_as_gone(self):
+        """CI, Arch container, 30 Dec 2026: nothing there collects orphans, so an ended process stayed
+        as a dead entry that still answers a signal, and was read as alive."""
+        if os.name == "nt":
+            self.skipTest("Windows has no uncollected dead entries")
+        child = subprocess.Popen([sys.executable, "-c", self.SLEEPER])
+        try:
+            self.assertTrue(wake.parent_alive(child.pid))
+            child.kill()                                   # ended, and on purpose not waited for
+            deadline = time.monotonic() + 10
+            while wake.parent_alive(child.pid) and time.monotonic() < deadline:
+                time.sleep(0.05)
+            self.assertFalse(wake.parent_alive(child.pid))
+        finally:
+            child.wait(timeout=10)
+
     def test_listener_process_exits_and_stops_its_recorder_when_the_parent_dies(self):
         """End to end: a process watching a parent leaves by itself, and takes its recorder child with it."""
         parent = subprocess.Popen([sys.executable, "-c", self.SLEEPER])
