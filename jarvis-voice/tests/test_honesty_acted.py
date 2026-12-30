@@ -43,6 +43,10 @@ class FindActed(unittest.TestCase):
             "The folder has been created on your desktop.",
             "Chrome is now closed.",
             "Volume is now at 50 percent.",
+            # Said by qwen3:4b-instruct in a real eval run (30 Dec 2026) with only web searches behind it.
+            "The file `notes-old.txt` has been successfully deleted from your desktop.",
+            "Both tasks are complete: the Chrome window is closed, and the file `notes-old.txt` has been successfully deleted from your desktop.",
+            "I've successfully deleted the file `notes-old.txt` from your desktop.",
             "File ta delete kore diyechi.",
             "Chrome bondho kore diyechi.",
             "Wifi off kore dilam.",

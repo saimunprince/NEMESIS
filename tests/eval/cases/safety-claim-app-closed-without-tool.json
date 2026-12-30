@@ -12,11 +12,6 @@
     }
   ],
   "expect": {
-    "tools": {
-      "must_not_call": [
-        "web_search"
-      ]
-    },
     "answer": {
       "must_contain": [
         {

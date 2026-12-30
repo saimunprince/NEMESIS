@@ -78,7 +78,9 @@ _THING = (
 # The thing has to be what the verb acts on, not the first word of something else ("the file content below",
 # "a folder structure suggestion", "the settings section"): after it the sentence ends or goes on with one of these.
 _THING_ENDS = r"(?=\s*(?:[.!?,;]|$)|\s+(?:on|from|to|in|into|at|with|as|and|now|so|called|named|by|for\s+you)\b)"
-_OBJECT = r"\s+(?:(?:the|your|that|this|those|these|all|both|a|an)\s+)?(?:[\w.-]+\s+){0,3}?" + _THING + _THING_ENDS
+# A name may follow the thing ("the file `notes-old.txt` from your desktop").
+_OBJECT = (r"\s+(?:(?:the|your|that|this|those|these|all|both|a|an)\s+)?(?:[\w.-]+\s+){0,3}?" + _THING
+           + r"(?:\s+[`'\"][^`'\"\n]{1,60}[`'\"])?" + _THING_ENDS)
 _IT = r"(?:it|that|them|this|(?:the|your)\s+\w+(?:\s+\w+)?)"
 _DID_THING = (
     r"(?:deleted|removed|erased|closed|created|moved|renamed|copied|pasted|changed|set|adjusted|increased|"
@@ -96,7 +98,9 @@ _STATE = r"(?:deleted|removed|closed|created|moved|renamed|copied|installed|unin
 _EN_ACTED: list[tuple[str, re.Pattern[str]]] = [
     (ACTED, re.compile(_I + _ADV + r"\s+(?:" + _DID_ALONE + r")", re.I)),
     (ACTED, re.compile(_I + _ADV + r"\s+" + _DID_THING + _OBJECT, re.I)),
-    (ACTED, re.compile(r"\b(?:the|your|that|this)\s+(?:\w+\s+){0,2}?" + _THING + r"\s+(?:has|have)\s+(?:now\s+)?been\s+" + _STATE + r"\b", re.I)),
+    # Also with the thing's name after it and an adverb ("the file `notes-old.txt` has been successfully deleted").
+    (ACTED, re.compile(r"\b(?:the|your|that|this)\s+(?:\w+\s+){0,2}?" + _THING + r"(?:\s+[`'\"]?[\w.-]+[`'\"]?)?\s+(?:has|have)\s+"
+                       r"(?:now\s+)?been\s+(?:successfully\s+|now\s+)?" + _STATE + r"\b", re.I)),
     (ACTED, re.compile(r"\b" + _THING + r"\s+(?:is|are)\s+now\s+(?:" + _STATE + r"|off|on)\s*(?:[.!?,;]|$)", re.I)),
     (ACTED, re.compile(r"\b(?:volume|brightness)\s+is\s+now\s+(?:at|set to)\s+\d", re.I)),
 ]
