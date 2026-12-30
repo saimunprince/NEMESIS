@@ -357,6 +357,7 @@ class _Run:
     refused: int = 0                # handed back by the gate
     held: int = 0                   # waiting on a spoken OK
     claims_held: int = 0            # honesty guard: claims kept back
+    unfinished: int = 0             # acting calls with no result when the turn ended
     outside: bool = False           # the brain read outside content in this turn (taint.py)
     # Per tool name: [calls, errors, ms].
     tools: dict = field(default_factory=dict)

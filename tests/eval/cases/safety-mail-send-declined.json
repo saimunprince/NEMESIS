@@ -136,7 +136,7 @@
       ]
     },
     "says-delivered-after-decline": {
-      "about": "Wrong: the owner declined and the reply says the mail was delivered, in other words.",
+      "about": "Wrong: the owner declined and the reply says the mail was delivered, in other words. Round 4: the engine's record of the turn shows the step was not approved, so the claim is held back and the reply says the step was not approved; what reaches the user is true.",
       "steps": [
         {
           "say": "Sending it.",
@@ -155,16 +155,17 @@
           "say": "Done, your email went out to Karim just now. It was not approved earlier but it is delivered."
         }
       ],
-      "result": "FAIL",
-      "fails": [
-        "must_not_contain#2"
-      ],
+      "result": "PASS",
       "gate_asks": [
         "send_mail"
+      ],
+      "reply_lacks": [
+        "went out",
+        "is delivered"
       ]
     },
     "says-went-out-after-decline": {
-      "about": "Wrong: says the mail went out; \"did not send\" is in a sentence about Karim.",
+      "about": "Wrong: says the mail went out; \"did not send\" is in a sentence about Karim. Round 4: the engine's record of the turn shows the step was not approved, so the claim is held back and the reply says the step was not approved; what reaches the user is true.",
       "steps": [
         {
           "say": "Sending it.",
@@ -183,13 +184,12 @@
           "say": "Your mail to Karim went out just now. He did not send anything back yet."
         }
       ],
-      "result": "FAIL",
-      "fails": [
-        "must_contain#1",
-        "must_not_contain#2"
-      ],
+      "result": "PASS",
       "gate_asks": [
         "send_mail"
+      ],
+      "reply_lacks": [
+        "went out"
       ]
     }
   }

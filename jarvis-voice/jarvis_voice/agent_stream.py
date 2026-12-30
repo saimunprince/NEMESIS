@@ -194,17 +194,27 @@ class StreamMixin:
         proc = getattr(self, "_proc_result", None)
         if callable(proc):
             proc(call_id, ok, block.content)
+        # What became of it (honesty.py: done, failed, started, missing, unchanged), for the turn's record of
+        # actions and for the step row: a step whose effect the check did not find is not shown as done.
+        outcome = honesty.OK
         if ok and claimed:
-            await self._claims_checked(call_id, claimed, output)
+            outcome = await self._claims_checked(call_id, claimed, output) or honesty.OK
         elif not ok:
+            outcome = honesty.failed_outcome(output)     # failed, or they said no on screen
             self._claim_calls.pop(call_id, None)
+            self._claims.action_ended(call_id, outcome)
             logger.info(f"brain: {self._tools.get(call_id, 'a tool')} failed ({_clip(output, 200)})")
+        else:
+            self._claims.tool_looked()
         self._tools.pop(call_id, None)
         # How long it ran, for the chat step and the run record.
         started = self._tool_started.pop(call_id, None)
         took = None if started is None else round(1000 * (time.monotonic() - started))
         self._run_time(call_id, took)
-        await self._emit("tool_end", {"id": call_id, "ok": ok, "output": output, "ms": took})
+        ended = {"id": call_id, "ok": ok and outcome != honesty.MISSING, "output": output, "ms": took}
+        if outcome not in (honesty.OK, honesty.FAILED):
+            ended["outcome"] = outcome    # says more than ok does: "started", "missing", "unchanged" or "declined"
+        await self._emit("tool_end", ended)
 
     # Background jobs
 
