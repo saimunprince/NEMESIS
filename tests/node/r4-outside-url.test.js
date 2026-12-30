@@ -221,3 +221,27 @@ test('media: a video link is opened only on a known video site, however the addr
     assert.equal(isAllowedExternal(url), false, url);
   }
 });
+
+// ── The brain's own "open this page" in the built-in browsers ────────────────
+
+test('built-in browsers: an address the brain names is read by the same rules before the browser rules look at it', () => {
+  const agent = require('../../electron/services/web-agent');
+  const { validateBrowserAction } = require('../../electron/services/browser/automation');
+  // A plain address goes on as written; guards.js checkUrl parses it and loads what it parsed.
+  const good = agent.validateAction('open', { url: ' http://example.org/a?b=1 ' });
+  assert.equal(good.ok, true);
+  assert.equal(good.args.url, 'http://example.org/a?b=1');
+  assert.equal(validateBrowserAction('open', { url: 'https://example.org/a' }).args.url, 'https://example.org/a');
+  assert.equal(validateBrowserAction('new_tab', {}).args.url, '');
+  assert.equal(validateBrowserAction('new_tab', { url: 'https://example.org/a' }).args.url, 'https://example.org/a');
+  for (const url of [
+    'https://example.org\\@evil.example/', 'https://example.org@evil.example/', 'https://example.org%2eevil.example/',
+    'https://exam\u200bple.org/', 'https://example.org/\u202ex', 'http://0x7f.1/', 'http://2130706433/', 'http://0177.0.0.1/',
+    'javascript:alert(1)', 'file:///C:/x', 'data:text/html,x', 'chrome://settings', 'about:blank', '\\\\evil.example\\share',
+  ]) {
+    for (const r of [agent.validateAction('open', { url }), validateBrowserAction('open', { url }), validateBrowserAction('new_tab', { url })]) {
+      assert.equal(r.ok, false, url);
+      assert.equal(r.code, 'invalid_url', url);
+    }
+  }
+});
