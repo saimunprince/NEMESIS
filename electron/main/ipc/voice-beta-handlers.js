@@ -147,6 +147,8 @@ function registerVoiceBetaHandlers({ getVoiceBetaManager, getOwnQuestion, getLan
   ipcMain.handle('voice-beta:world-stop', route('voice-beta:world-stop', false, (m, a) => m.worldStop(a)));
   ipcMain.handle('voice-beta:soul-think', route('voice-beta:soul-think', true, (m, a) => m.soulThink(a)));
   ipcMain.handle('voice-beta:soul-stop', route('voice-beta:soul-stop', false, (m, a) => m.soulStop(a)));
+  // An ordinary Stop: the questions asked for the tools the page runs are answered no (never held, never gated).
+  ipcMain.handle('voice-beta:turn-stop', route('voice-beta:turn-stop', false, (m, a) => m.stopPageTurn({ phase: a.phase })));
   ipcMain.handle('voice-beta:approve-answer', route('voice-beta:approve-answer', false, answerApproval));
   ipcMain.handle('voice-beta:reminders', async () => {
     const found = await require('../../services/voice-reminders').readReminders();

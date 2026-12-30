@@ -111,7 +111,7 @@ const Row = memo(function Row({ message, tools, onRetry, retryBusy, memories }: 
         <li className="nx-msg nx-msg-bot" aria-busy={message.live ? 'true' : undefined}>
           <span className="nx-micro nx-msg-who">
             {message.by || t('chat.jarvis')}
-            {message.stopped && <span className="nx-msg-flag"> · {t('chat.stopped')}</span>}
+            {message.stopped && <span className="nx-msg-flag"> · {t(message.stopping ? 'chat.stopping' : 'chat.stopped')}</span>}
             <MsgTime at={message.at} />
           </span>
           {/* Markdown is built as React elements only (no HTML from the reply); links leave through the app. */}

@@ -129,6 +129,7 @@ Still `partial`: the `memory:*` channels (checked inside the memory service), `c
 | `voice-beta:work-idle` | invoke | main/ipc/voice-beta-handlers.js:63 | Let the engine cool down | yes (no args) | UI only |
 | `voice-beta:work-status` | invoke | main/ipc/voice-beta-handlers.js:66 | Status / report of a desk | partial (desk id) | reads user data (task output) |
 | `voice-beta:work-stop` | invoke | main/ipc/voice-beta-handlers.js:64 | Stop the current work on a desk | partial (desk id) | UI only |
+| `voice-beta:turn-stop` | invoke | main/ipc/voice-beta-handlers.js | An ordinary Stop: the open questions asked for the tools the page runs are answered no (`phase` stop), until the stopped calls came back (`phase` settled) | yes (phase is one of two words) | Can only turn a question into a no; never answers yes, never starts anything |
 | `voice-beta:work-task` | invoke | main/ipc/voice-beta-handlers.js:60 | Give the engine brain a PC task typed in the classic lane (work desk) | yes (channel-checks.js VOICE_BETA: strings capped; ids by regex and text clipped in the manager) | RUNS COMMANDS (brain with shell) |
 | `voice-beta:work-warm` | invoke | main/ipc/voice-beta-handlers.js:62 | Warm the engine for work | yes (no args) | starts a process |
 | `voice-beta:world-run` | invoke | main/ipc/voice-beta-handlers.js:80 | Run the "Your world" brief brain | yes (channel-checks.js VOICE_BETA: strings capped; prompts clipped, memory folder pinned by main) | uses secrets, network, reads memory |

@@ -5,6 +5,7 @@
 
 const crypto = require('crypto');
 const { answerBody, parseAsk } = require('../approval-requests');
+const turnStops = require('../turn-stops');
 const {
   BUSY_MAX_MS,
   MEMORY_ABOUT_MAX,
@@ -18,6 +19,13 @@ const {
 
 /** Intelligence plan I1: how long after a memory change the brain is told (several changes become one note). A first value. */
 const MEMORY_CARD_WAIT_MS = 1500;
+
+// Where the engine takes the result of each kind of call: a call of a stopped turn is answered there.
+const STOPPED_ROUTES = Object.freeze({
+  board: '/board/result', browser: '/browser/result', chrome: '/chrome/result', connector: '/connector/result',
+  memory: '/memory/result', notes: '/notes/result', workspace: '/workspace/result',
+});
+const { STOPPED_TEXT } = turnStops;
 
 class BridgesPart {
   // ── Browser (Wave E2): the engine asks, web-agent.js acts, the result goes back ──
@@ -492,6 +500,13 @@ class BridgesPart {
       return;
     }
     console.log('[VoiceBeta] approval asked');
+    // Whose question it is, so a stop of that turn can take it off the banner (the engine answers it no itself).
+    const turn = turnStops.turnOf(message.turn);
+    if (turn) {
+      if (!this._askTurns) this._askTurns = new Map();
+      this._askTurns.set(ask.id, turn);
+      while (this._askTurns.size > 64) this._askTurns.delete(this._askTurns.keys().next().value);
+    }
     // QA-SEC-08: an Approve from the page counts only after a real click or key press (approval-gesture.js).
     try { require('../approval-gesture').shared.noteShown(ask.id); } catch { /* the page's Approve is then refused: safe */ }
     win.webContents.send('voice-beta:approve', ask);
@@ -521,13 +536,22 @@ class BridgesPart {
     const ask = parseAsk({ id: crypto.randomBytes(16).toString('hex'), summary, detail, timeout: timeoutSecs });
     const win = this.mainWindow;
     if (!ask || !win || win.isDestroyed()) return Promise.resolve(false);
+    // Who asks: the turn of the engine call being answered here, or a page (a tool the page runs).
+    const owner = turnStops.currentOwner();
+    // The user stopped that turn: the question is not asked and its answer is no (R3-AI-8).
+    if (this._turns().ownerStopped(owner)) {
+      console.log('[VoiceBeta] app approval not asked: its turn was stopped');
+      return Promise.resolve(false);
+    }
     return new Promise((resolve) => {
       const settle = (approved) => {
         if (!this._localAsks.delete(ask.id)) return;
         clearTimeout(timer);
+        try { require('../approval-gesture').shared.forget(ask.id); } catch { /* nothing shown */ }
         this._sendApprovalClosed(ask.id);
         resolve(approved === true);
       };
+      settle.owner = owner;
       const timer = setTimeout(() => settle(false), ask.timeoutSecs * 1000 + 2000);
       timer.unref?.();
       this._localAsks.set(ask.id, settle);
@@ -537,6 +561,78 @@ class BridgesPart {
       this._tellApproval('open', ask);
       try { if (!win.isFocused()) win.flashFrame(true); } catch { /* cosmetic */ }
     });
+  }
+
+  // ── An ordinary Stop (R3-AI-8): the stopped turn's questions and calls, nobody else's ──
+
+  _turns() {
+    if (!this._turnStops) this._turnStops = turnStops.createTurnStops();
+    return this._turnStops;
+  }
+
+  /** Answers no to every open app question `owner` asked (a turn id, or the page). Returns how many. */
+  _declineAsksOf(owner) {
+    let declined = 0;
+    for (const settle of this._localAsks ? Array.from(this._localAsks.values()) : []) {
+      if (settle.owner !== owner) continue;
+      declined += 1;
+      try { settle(false); } catch { /* the others still get their answer */ }
+    }
+    return declined;
+  }
+
+  /**
+   * Engine event `{"event":"turn","state":"stopped","id"}` (agent.py `interrupt`): the user stopped that
+   * turn. Its open app questions are answered no, the engine's own questions of that turn (which the
+   * engine answered no itself) leave the banner, and its calls that arrive from now on are not started.
+   */
+  _onTurn(message) {
+    if (!message || message.state !== 'stopped') return;
+    const turn = turnStops.turnOf(message.id);
+    if (!turn || !this._turns().stop(turn)) return;
+    const declined = this._declineAsksOf(turn);
+    let closed = 0;
+    for (const [id, asker] of this._askTurns ? Array.from(this._askTurns) : []) {
+      if (asker !== turn) continue;
+      this._askTurns.delete(id);
+      if (!this._approvals.take(id)) continue;
+      closed += 1;
+      try { require('../approval-gesture').shared.forget(id); } catch { /* nothing shown */ }
+      this._sendApprovalClosed(id);
+    }
+    if (declined || closed) console.log(`[VoiceBeta] stop: ${declined} app question(s) answered no, ${closed} engine question(s) closed`);
+  }
+
+  /**
+   * The page's Stop, for the tools the page itself runs for the conversation (`voice-beta:turn-stop`).
+   * `stop`: the page's open app questions are answered no, and until `settled` (the stopped calls came
+   * back; at most turn-stops.js PAGE_STOP_MAX_MS) a question from a page is answered no without a
+   * banner. Questions asked through an engine call belong to their own turn and are left alone.
+   */
+  stopPageTurn({ phase } = {}) {
+    if (phase === 'settled') {
+      this._turns().pageSettled();
+      return { ok: true, declined: 0 };
+    }
+    this._turns().stopPage();
+    return { ok: true, declined: this._declineAsksOf(turnStops.PAGE) };
+  }
+
+  /**
+   * An engine event that asks the app to do something, run as part of the turn that sent it, so a
+   * question asked on the way knows its turn. A call of a turn the user stopped is not started: the
+   * engine gets "stopped" as its result (the routes that take one).
+   */
+  _bridgeEvent(kind, method, message) {
+    const turn = turnStops.turnOf(message && message.turn);
+    const route = STOPPED_ROUTES[kind];
+    if (turn && route && this._turns().isStopped(turn)) {
+      const id = String(message.id || '');
+      if (!/^[A-Za-z0-9_-]{1,64}$/.test(id)) return undefined;
+      console.log(`[VoiceBeta] ${kind} call not started: its turn was stopped`);
+      return this._request('POST', route, { id, result: { ok: false, code: 'stopped', message: STOPPED_TEXT, text: STOPPED_TEXT } }).catch(() => {});
+    }
+    return turnStops.inTurn(turn, () => this[method](message), this._turns());
   }
 
   /**

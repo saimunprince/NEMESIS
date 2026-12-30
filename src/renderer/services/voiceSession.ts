@@ -124,6 +124,13 @@ export interface VoiceDiagnostics {
   since: number;
 }
 
+/** What the engine is told for a tool call of a turn the user stopped before the call started. */
+const STOPPED_TOOL_TEXT = 'Stopped by the user before this ran. Nothing was done.';
+/** A Stop that arrived before the engine began the turn is sent again after these waits. */
+const STOP_AGAIN_MS = [300, 1000];
+/** How long a new turn's tool waits for a stopped turn's tools to come back (main: turn-stops.js PAGE_STOP_MAX_MS). */
+const STOPPED_TOOLS_WAIT_MS = 20_000;
+
 const MIC_SOUND = 0.04;
 const BOT_SOUND = 0.03;
 
@@ -143,6 +150,17 @@ export class VoiceSession {
   /** Bumped by stopVoice(), so a start still connecting does not open the microphone afterwards. */
   private voiceStops = 0;
   private stops = 0;
+  /** The conversation's brain is the agent brain: the one whose running work the engine can end on Stop. */
+  private agentBrain = false;
+  /** Stop was pressed and no new turn has begun: a tool call that arrives now belongs to the stopped turn. */
+  private turnStopped = false;
+  /** A line was handed to the engine and nothing has come back for it yet (a Stop now may be too early for the engine). */
+  private awaitingFirst = false;
+  /** The app tools this page is running for the conversation, and those of a turn the user stopped. */
+  private readonly runningTools = new Set<Promise<unknown>>();
+  private readonly stoppedTools = new Set<Promise<unknown>>();
+  /** Over when the stopped tools came back and main was told (or the wait ran out). A new turn's tool waits for it. */
+  private settling: Promise<void> | null = null;
   /** Stop's short mute of the bot's voice, ended by a timer. */
   private unmuteTimer: ReturnType<typeof setTimeout> | null = null;
   private disposed = false;
@@ -267,6 +285,7 @@ export class VoiceSession {
     if (!clean) return;
     const history = this.opts.history();
     this.opts.dispatch({ type: 'user-typed', id: this.opts.newId(), text: clean, at: this.opts.now() });
+    this.turnStopped = false;
     this.replyId = null;
     const stopsBefore = this.stops;
     if (!(await this.ensureConnected({ history, greet: false }))) return;
@@ -289,7 +308,10 @@ export class VoiceSession {
     const answer = await this.engine?.cue(clean);
     const delivered = Boolean(answer && answer.ok === true && answer.delivered === true);
     // A new turn: the reply is shown, even after a Stop that a plain brain never closes with turn-idle.
-    if (delivered && stopsBefore === this.stops) this.opts.dispatch({ type: 'cue' });
+    if (delivered && stopsBefore === this.stops) {
+      this.turnStopped = false;
+      this.opts.dispatch({ type: 'cue' });
+    }
     return delivered;
   }
 
@@ -385,9 +407,20 @@ export class VoiceSession {
     await this.engine.turn(holding ? 'start' : 'end');
   }
 
-  /** Stop: drop the rest of this reply, stop the brain's work, silence the voice. */
+  /**
+   * Stop: drop the rest of this reply, stop the brain's work, silence the voice.
+   *
+   * The chat says "stopping" at once and "stopped" (`stop-settled`) only when the engine has answered.
+   * The questions the app asks for the tools this page runs are answered no in main (`stopPageTools`),
+   * and a tool call of the stopped turn that has not started does not start (`runTool`).
+   */
   async stop(): Promise<void> {
     this.stops += 1;
+    const mine = this.stops;
+    const unanswered = this.awaitingFirst;
+    // An answer was on its way or being written when Stop was pressed.
+    const answering = unanswered || this.replyId !== null;
+    this.turnStopped = true;
     this.opts.dispatch({ type: 'stop' });
     const audio = this.opts.audioElement?.();
     if (audio) {
@@ -399,12 +432,70 @@ export class VoiceSession {
         audio.muted = audio.dataset.quiet === '1';
       }, 1200);
     }
+    this.stopPageTools();
     const engine = this.engine;
-    if (!engine) return;
-    // null = the request never reached the engine: the work may still be running, so say so.
-    if ((await engine.interrupt()) === null && !this.disposed) {
-      this.opts.dispatch({ type: 'error', id: this.opts.newId(), text: t('error.stopFailed'), at: this.opts.now() });
+    if (!engine) {
+      this.opts.dispatch({ type: 'stop-settled' });
+      return;
     }
+    const current = () => mine === this.stops && this.turnStopped && !this.disposed && this.engine === engine;
+    let answer = await engine.interrupt();
+    // The line was handed over and the engine had shown nothing of it yet: the stop can arrive before the
+    // engine has begun the turn, and it then stops nothing. It is sent again a few times, until the engine
+    // says it stopped the work, as long as no new turn began and Stop was not pressed again.
+    if (unanswered) {
+      for (const wait of STOP_AGAIN_MS) {
+        if (answer === null || answer.stopped === true || !current()) break;
+        await new Promise((resolve) => setTimeout(resolve, wait));
+        if (!current()) break;
+        answer = await engine.interrupt();
+      }
+    }
+    if (this.disposed) return;
+    // null = the request never reached the engine: the work may still be running, so say so.
+    if (answer === null) {
+      this.opts.dispatch({ type: 'error', id: this.opts.newId(), text: t('error.stopFailed'), at: this.opts.now() });
+      return;
+    }
+    if (mine !== this.stops) return;
+    // Only the agent brain's work is ended by the engine. Another brain's request cannot be cut off from
+    // here: it goes on to the end of its answer, and the chat says so rather than "stopped" alone.
+    if (!this.agentBrain && answering && answer.stopped !== true && this.turnStopped) {
+      this.opts.dispatch({ type: 'notice', id: this.opts.newId(), text: t('chat.stopNotAborted'), at: this.opts.now() });
+    }
+    this.opts.dispatch({ type: 'stop-settled' });
+  }
+
+  /**
+   * The app tools this page was running when Stop was pressed belong to the stopped turn. Main answers
+   * the questions it asked for them with no and asks no new one for a page (`voice-beta:turn-stop` stop),
+   * until they came back (settled). They are never cut off in the middle: a write under way finishes.
+   */
+  private stopPageTools(): void {
+    for (const job of this.runningTools) this.stoppedTools.add(job);
+    if (!this.stoppedTools.size) return;
+    const { ipc } = this.opts;
+    void ipc.invoke('voice-beta:turn-stop', { phase: 'stop' });
+    if (this.settling) return;
+    const back = (async () => {
+      while (this.stoppedTools.size) await Promise.allSettled([...this.stoppedTools]);
+    })();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, STOPPED_TOOLS_WAIT_MS);
+    });
+    const mine: Promise<void> = Promise.race([back, late])
+      .then(async () => {
+        if (timer) clearTimeout(timer);
+        // A tool that is still out after the wait is no longer held against the next turn (main's own limit is the same).
+        this.stoppedTools.clear();
+        await ipc.invoke('voice-beta:turn-stop', { phase: 'settled' });
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (this.settling === mine) this.settling = null;
+      });
+    this.settling = mine;
   }
 
   /** End the conversation (the engine keeps running for a while, warm). */
@@ -492,6 +583,8 @@ export class VoiceSession {
     this.online = false;
     this.voiceOn = false;
     this.replyId = null;
+    this.turnStopped = false;
+    this.awaitingFirst = false;
     const client = this.client;
     this.client = null;
     this.engine = null;
@@ -508,6 +601,7 @@ export class VoiceSession {
     if (!this.client) return;
     try {
       await this.client.sendText(text, { run_immediately: true, audio_response: this.voiceOn || this.opts.speakReplies() });
+      this.awaitingFirst = true;
     } catch (err) {
       this.opts.dispatch({ type: 'error', id: this.opts.newId(), text: t('error.sendFailed'), detail: err instanceof Error ? err.message : String(err), at: this.opts.now() });
     }
@@ -542,7 +636,8 @@ export class VoiceSession {
       dispatch({ type: 'connect-failed', title: problem.title, detail: problem.detail });
       return false;
     }
-    dispatch({ type: 'connect-webrtc', agent: started.agent === true });
+    this.agentBrain = started.agent === true;
+    dispatch({ type: 'connect-webrtc', agent: this.agentBrain });
     // Plan F8: memory or awareness too long for one conversation was shortened; say so once.
     if (started.trimmed?.length) dispatch({ type: 'notice', id: this.opts.newId(), text: t('chat.trimmed'), at: this.opts.now() });
     const endpoint = { url: started.url, token: started.token };
@@ -587,6 +682,7 @@ export class VoiceSession {
       },
       onBotLlmStarted: () => {
         if (!live()) return;
+        this.awaitingFirst = false;
         this.replyId = id();
         this.diag.replies += 1;
         dispatch({ type: 'reply-start', id: this.replyId, at: now(), by: speakingAs() ?? speakerName() });
@@ -619,6 +715,11 @@ export class VoiceSession {
           this.diag.heard += 1;
           this.diag.lastHeard = text.slice(0, 120);
           this.diag.lastHeardAt = now();
+          // A spoken line starts a new turn (not while interpreting: the line goes to the translator).
+          if (!this.interpreterOn) {
+            this.turnStopped = false;
+            this.awaitingFirst = true;
+          }
           dispatch({ type: 'user-transcript', id: id(), text, at: now() });
         } else {
           this.diag.interimAt = now();
@@ -672,7 +773,23 @@ export class VoiceSession {
     const generation = this.generation;
     if (typeof callId !== 'string' || !callId) return;
     const toolName = typeof name === 'string' ? name : '';
-    const result = await this.tools.run(toolName, args);
+    // A new turn's tool waits until the stopped turn's tools came back, so main can tell this turn's
+    // question from theirs (a Stop must never answer the new turn's question).
+    while (!this.turnStopped && this.settling) await this.settling;
+    // The user stopped this turn: a call that has not started does not start.
+    if (this.turnStopped) {
+      if (engine) await engine.toolResult(callId, false, STOPPED_TOOL_TEXT);
+      return;
+    }
+    const job = this.tools.run(toolName, args);
+    this.runningTools.add(job);
+    let result: Awaited<typeof job>;
+    try {
+      result = await job;
+    } finally {
+      this.runningTools.delete(job);
+      this.stoppedTools.delete(job);
+    }
     // The call may have ended meanwhile; the engine then no longer waits for this answer.
     if (engine) await engine.toolResult(callId, result.ok, result.text, result.image, result.checked);
     if (generation !== this.generation || this.disposed) return;
@@ -697,6 +814,9 @@ export class VoiceSession {
   private onEngineMessage(message: EngineMessage): void {
     const { dispatch } = this.opts;
     const now = this.opts.now();
+    // The engine has shown something of the turn; its "idle" says the turn (a stopped one too) is over.
+    this.awaitingFirst = false;
+    if (message.type === 'jarvis-activity' && message.state === 'idle') this.turnStopped = false;
     switch (message.type) {
       case 'jarvis-activity':
         // A picture request is on its way to Google while make_image / edit_image runs (the privacy strip's flag).

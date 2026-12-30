@@ -148,6 +148,12 @@ export function Composer({ state, onSend, onStop, ipc, onTyping }: Props) {
             {voiceNote}
           </p>
         )}
+        {/* Stop was pressed and the engine has not answered yet: said as it is, not as "stopped". */}
+        {state.stopping && (
+          <p className="nx-voice-note nx-stopping-note" role="status">
+            {t('composer.stopping')}
+          </p>
+        )}
       </div>
       {/* Only the new voice has the camera tool; the classic work desk does not. */}
       {lane !== 'classic' && <CameraAskButton onAsk={askWithCamera} disabled={attaching} />}

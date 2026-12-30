@@ -14,7 +14,7 @@
 import { t } from '../i18n';
 import type { EngineState } from '../types/ipc';
 import { containsReply, displayText, sameReply } from './displayText';
-import { closeSteps, endStep, startStep, type TurnStep } from './turnSteps';
+import { closeSteps, endStep, retiredId, startStep, type TurnStep } from './turnSteps';
 import type { MadeFile } from '../services/docFiles';
 
 export type Role = 'user' | 'assistant' | 'tool' | 'notice' | 'error';
@@ -29,10 +29,14 @@ export interface Message {
   live?: boolean;
   /** tool: finished without success. */
   failed?: boolean;
+  /** tool: how long this run took, in ms (it started at `at`). */
+  ms?: number;
   /** Why a tool failed, as the tool told the brain (for Status → Problems; not shown in the chat). */
   reason?: string;
   /** assistant: the user stopped it. */
   stopped?: boolean;
+  /** assistant: Stop was pressed and the engine has not answered the stop yet (shown as "stopping"). */
+  stopping?: boolean;
   /** assistant: the character who said it (its name then). Every character sees who said what. */
   by?: string;
   /** notice / error: a longer technical line under the message · tool: the result in one line. */
@@ -89,6 +93,8 @@ export interface ChatState {
   streamingId: string | null;
   /** Replies of a turn the user stopped are dropped until the next turn starts. */
   muted: boolean;
+  /** Stop was pressed and the engine has not answered it yet: the chat says "stopping", not "stopped". */
+  stopping: boolean;
   /** Banner-level problem (connection or engine). */
   problem: { title: string; detail?: string } | null;
   /** Live interpreter mode is on: what is heard is translated, not answered. */
@@ -114,6 +120,7 @@ export const initialChatState: ChatState = {
   queue: [],
   streamingId: null,
   muted: false,
+  stopping: false,
   problem: null,
   interpreter: false,
 };
@@ -149,6 +156,8 @@ export type ChatAction =
   | { type: 'voice'; state: Voice }
   | { type: 'holding'; on: boolean }
   | { type: 'stop' }
+  /** The engine answered the stop (or there was no engine to ask): "stopping" becomes "stopped". */
+  | { type: 'stop-settled' }
   /** The engine took an awareness cue: Jarvis speaks first, and that reply is shown even after a Stop. */
   | { type: 'cue' }
   | { type: 'notice'; id: string; text: string; detail?: string; at: number }
@@ -214,7 +223,29 @@ function endTurn(state: ChatState, stopped = false): ChatState {
   return { ...state, turn: 'idle', streamingId: null, thought: '', steps: closeSteps(state.steps), messages: settle(state.messages, stopped, true) };
 }
 
+/** "Stopping" is over: the state and its messages no longer say so. */
+function unstop(state: ChatState): ChatState {
+  if (!state.stopping && !state.messages.some((m) => m.stopping)) return state;
+  return { ...state, stopping: false, messages: state.messages.map(withoutStopping) };
+}
+
+function withoutStopping(m: Message): Message {
+  if (!m.stopping) return m;
+  const next = { ...m };
+  delete next.stopping;
+  return next;
+}
+
+/** What ends "stopping" besides the engine's answer: the turn's end, a new turn, a failure, a lost line. */
+const ENDS_STOPPING: ReadonlySet<ChatAction['type']> = new Set(['turn-idle', 'user-typed', 'user-transcript', 'error', 'disconnected', 'connect-failed', 'cue', 'clear', 'load']);
+
 export function chatReducer(state: ChatState, action: ChatAction): ChatState {
+  const next = reduce(state, action);
+  if (next === state || !next.stopping) return next;
+  return ENDS_STOPPING.has(action.type) || (action.type === 'engine' && next.connection !== state.connection) ? unstop(next) : next;
+}
+
+function reduce(state: ChatState, action: ChatAction): ChatState {
   switch (action.type) {
     case 'engine': {
       const next = { ...state, engine: action.state, engineError: action.state === 'error' ? action.error || null : null };
@@ -335,27 +366,29 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
 
     case 'tool-start': {
       if (state.muted) return state;
-      const message: Message = { id: action.id, role: 'tool', text: action.label, live: true, at: action.at, ...(action.tool ? { tool: action.tool } : null) };
-      const exists = state.messages.some((m) => m.id === action.id);
-      const steps = action.tool ? startStep(state.steps, { id: action.id, tool: action.tool, label: action.label, target: action.target || '', ...(action.screen ? { screen: true } : null) }) : state.steps;
-      if (!exists && action.tool) {
-        // The engine can hand a tool call back once ("say something first") and run it right after:
-        // one row per tool and turn while it has no result yet, so the retry reuses that row.
-        const from = turnStart(state.messages);
-        for (let i = state.messages.length - 1; i >= from; i -= 1) {
-          const m = state.messages[i];
-          if (m.role === 'tool' && m.tool === action.tool && !m.detail) {
-            const messages = state.messages.slice();
-            messages[i] = { ...m, id: action.id, text: action.label, live: true, failed: undefined };
-            return { ...state, steps, turn: state.turn === 'idle' ? 'waiting' : state.turn, messages };
-          }
-        }
+      const turn = state.turn === 'idle' ? 'waiting' : state.turn;
+      const step = action.tool ? { id: action.id, tool: action.tool, label: action.label, target: action.target || '', at: action.at, ...(action.screen ? { screen: true } : null) } : null;
+      const index = state.messages.findIndex((m) => m.id === action.id);
+      const known = state.steps.find((s) => s.id === action.id);
+      // The same call announced again while it runs: still one row.
+      if (index >= 0 && (known ? known.live : state.messages[index].live)) {
+        return { ...state, steps: step ? startStep(state.steps, step) : state.steps, turn, messages: patchMessage(state.messages, action.id, { text: action.label, live: true }) };
       }
-      return { ...state, steps, turn: state.turn === 'idle' ? 'waiting' : state.turn, messages: exists ? patchMessage(state.messages, action.id, { text: action.label, live: true }) : [...state.messages, message] };
+      // Every run is a row of its own (R3-AI-7): a run that failed is never taken over by the next run of
+      // the same tool. The engine reports only calls that passed its gate, so a call it handed back first
+      // ("say something first") and then ran arrives here once. An id that comes again after its run
+      // finished is a new run: the finished row keeps its result under an id of its own.
+      const message: Message = { id: action.id, role: 'tool', text: action.label, live: true, at: action.at, ...(action.tool ? { tool: action.tool } : null) };
+      const before = index >= 0 ? state.messages.map((m, i) => (i === index ? { ...m, id: retiredId(state.messages.map((x) => x.id), action.id) } : m)) : state.messages;
+      return { ...state, steps: step ? startStep(state.steps, step) : state.steps, turn, messages: [...before, message] };
     }
 
     case 'tool-done':
-      return { ...state, steps: endStep(state.steps, action.id, action.ok, action.ms), messages: patchMessage(state.messages, action.id, { live: false, failed: !action.ok }) };
+      return {
+        ...state,
+        steps: endStep(state.steps, action.id, action.ok, action.ms),
+        messages: patchMessage(state.messages, action.id, { live: false, failed: !action.ok, ...(typeof action.ms === 'number' && action.ms >= 0 ? { ms: action.ms } : null) }),
+      };
 
     case 'tool-summary': {
       if (state.muted) return state;
@@ -417,9 +450,17 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
     case 'holding':
       return { ...state, holding: action.on };
 
-    case 'stop':
+    case 'stop': {
       if (state.turn === 'idle' && !state.botSpeaking) return state;
-      return { ...endTurn(state, true), muted: true, botSpeaking: false };
+      // Shown as "stopping" until the engine has answered the stop (`stop-settled`): the work may still
+      // be running until then, and when the stop never reaches the engine an error line says so.
+      const ended = endTurn(state, true);
+      const cut = new Set(state.messages.filter((m) => m.live && m.role === 'assistant').map((m) => m.id));
+      return { ...ended, muted: true, botSpeaking: false, stopping: true, messages: cut.size ? ended.messages.map((m) => (cut.has(m.id) ? { ...m, stopping: true } : m)) : ended.messages };
+    }
+
+    case 'stop-settled':
+      return unstop(state);
 
     case 'cue':
       return state.muted ? { ...state, muted: false } : state;
@@ -457,7 +498,7 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
       return { ...state, problem: null, connection: state.connection === 'error' ? 'offline' : state.connection };
 
     case 'load':
-      return { ...state, messages: action.messages.map((m) => ({ ...m, live: false })), turn: 'idle', streamingId: null, muted: false, thought: '', steps: [], queue: [], hearing: '' };
+      return { ...state, stopping: false, messages: action.messages.map((m) => ({ ...withoutStopping(m), live: false })), turn: 'idle', streamingId: null, muted: false, thought: '', steps: [], queue: [], hearing: '' };
 
     case 'interpreter':
       return state.interpreter === action.on ? state : { ...state, interpreter: action.on };

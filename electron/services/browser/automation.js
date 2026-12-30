@@ -19,6 +19,7 @@ const guards = require('./guards');
 const { checkOutsideUrl } = require('../outside-url');
 const { validateAction } = require('../web-agent');
 const { tabInfo } = require('./tabs');
+const turnStops = require('../turn-stops');
 
 const ACTIONS = ['open', 'read', 'click', 'type', 'press', 'scroll', 'back', 'forward', 'screenshot', 'tabs', 'new_tab', 'switch_tab', 'close_tab'];
 const ACTION_TIMEOUT_MS = 20000;
@@ -84,7 +85,8 @@ function createBrowserAutomation({ controller, askUser, getSettings, onSecurity 
   function run(action, args) {
     const gen = generation;
     pending += 1;
-    const job = queue.then(() => (gen !== generation ? refuse('stopped', 'Stopped by the user.') : runOne(action, args)))
+    // Not started: the emergency stop came (generation), or the user stopped its turn while it waited here (turn-stops.js).
+    const job = queue.then(() => (gen !== generation ? refuse('stopped', 'Stopped by the user.') : turnStops.currentStopped() ? refuse('stopped', turnStops.STOPPED_TEXT) : runOne(action, args)))
       .finally(() => { pending -= 1; });
     queue = job.catch(() => {});
     return job;
