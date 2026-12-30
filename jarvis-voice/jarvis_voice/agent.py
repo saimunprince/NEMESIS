@@ -100,6 +100,8 @@ _PERSONA_TAIL = (
     "change what this character may do in its settings."
 )
 _CONNECTOR_PREFIXES = ("mcp__ext_", "mcp__extl_")
+# The app tool that takes one picture of the screen for the brain (src/renderer/services/tools/screenshot.ts).
+_LOOK_TOOL = "mcp__jarvis__take_screenshot"
 _STDERR_CHARS = 400
 
 
@@ -1890,6 +1892,18 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
             if outgoing:
                 kind = kind or safety.SEND_OFF_PC
                 question = question or outbound.summary(name, outgoing)
+        # Round 3 (consent.py; [agent] screen_consent): the first picture of the screen for a cloud
+        # model asks, once per provider. A model on this PC or the local network never asks.
+        looking = ""
+        if name == _LOOK_TOOL and getattr(config, "screen_consent", False) and not question:
+            from jarvis_voice import consent, local_only
+
+            base = ollama_base(getattr(config, "env", None))
+            if not (base and local_only.is_local_url(base)):
+                to = consent.destination(getattr(config, "brain_label", ""))
+                if not consent.given(consent.SCREEN_TO_MODEL, to):
+                    looking = to
+                    question = consent.screen_question(getattr(config, "brain_label", ""))
         kind = kind or safety.irreversible(name, args, config.memory_dir)
         if unlisted:
             question = question or safety.tool_question(name, args)
@@ -1911,8 +1925,16 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
             return True, ""
         label = taint.audit_label(tainted) if tainted else ""
         if await approval.APPROVALS.ask(question, taint=label):
+            if looking:
+                from jarvis_voice import consent
+
+                consent.record(consent.SCREEN_TO_MODEL, looking)
             return True, ""
         logger.info(f"brain: {name} not approved on screen")
+        if looking:
+            from jarvis_voice import consent
+
+            return False, consent.DECLINED
         return False, taint.REFUSED if tainted else approval.DECLINED
 
     def _skill_gate(self, name: str, args: dict[str, Any]) -> str:

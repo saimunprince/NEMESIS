@@ -245,6 +245,7 @@ class AgentLimits:
     workflows: Flag = False
     recall_retry: Flag = False
     outbound_guard: Flag = True
+    screen_consent: Flag = True
     research_check: Flag = False
     retry_effort_raise: Flag = False
     retry_effort_measure: Flag = False

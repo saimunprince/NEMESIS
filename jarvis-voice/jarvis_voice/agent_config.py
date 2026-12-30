@@ -93,6 +93,7 @@ class AgentConfig:
     memory_card: bool = False              # the talk began from the app's memory card
     app_memory: bool = False               # the work desk's own memory tools
     recall_retry: bool = False             # plan I14
+    screen_consent: bool = False           # consent.py: the first screen picture for a cloud model asks (pipeline / work pass the setting)
     outbound_guard: bool = True            # outbound.py: ask before a key, encoded block or local file leaves the PC
 
     # Voice and character
