@@ -6,9 +6,6 @@
 > the eight proposed decisions is checked against the code. The decisions are recorded in
 > [DECISIONS.md](DECISIONS.md), entries 0006 to 0013.
 >
-> The plan file is outside the repository (it is untracked in the main checkout), so the link above
-> may not resolve in every checkout.
->
 > Line numbers were correct on the date above. Expect them to drift.
 
 ## Summary
@@ -478,3 +475,84 @@ the TTL / wait values are first values.
 | Status > Logs uses the shared mask (`<user>`, `<email>`, `<openai-key>` …; long key-like runs `<redacted>`) | `services/logs.ts`, `services/mask.ts: maskStrict`, `mask-rules.json` (`opaque`) |
 | The platform app catalog on Windows (Start menu shortcuts) and macOS (.app bundles) | `platform/apps.js: findOtherApp` |
 
+## 17. Phase I on Linux (30 December 2026)
+
+Run on the Linux machine (Ubuntu, GNOME on Wayland, Node 22, Electron 45.6.0) against `cfe4e20b`
+plus the fixes listed below. The app was driven in the test profile (`AXE_PROFILE=jarvis-smoke`)
+through the Chrome DevTools protocol, with real mouse and key events.
+
+### Checks
+
+| Check | Result |
+|---|---|
+| `node --test "tests/node/*.test.js"` | 4,618 pass, 0 fail, 33 skipped (after the fixes) |
+| `vitest run` (renderer) | 227 files, 2,414 tests pass. The command exits 1 on this machine only because an empty `/home/laralink/package.json` outside the repository cannot be parsed |
+| `tools/run-py-tests.js voice` | 6,069 pass, 209 skipped |
+| `tools/run-py-tests.js computer` | 315 pass, 131 skipped |
+| `tsc` renderer and cockpit | no errors |
+| `tools/check-ipc.js` | allowlist 454, handled 454, owed 0 |
+| `tools/sbom.js --check` | SBOMs match the lock files |
+| `tools/dev-tools.js audit` | `pnpm audit --prod` clean. `pnpm audit` (development packages): 1 low, 1 moderate. `pip-audit`: Pillow 13.0.0 has CVE-2026-137940 with no fixed version yet (voice and computer runtimes) |
+| `dist:linux` steps run one by one | `Jarvis-1.0.0-linux-amd64.deb` and `Jarvis-1.0.0-linux-x64.tar.gz` built. This build was made before the fixes below |
+| `tools/check-package.js` | no development tools and no licence problems; notes LIC-06 (PyAV's GPL x264/x265 libraries, no Linux stand-in yet) |
+
+The local `computer-runtime` venv was older than its lock (it still held pyautogui, mouseinfo and
+pymsgbox), which failed `licence-packaging.test.js`. `node tools/setup-runtimes.js computer` synced
+it. Nothing in the repository changed for that.
+
+### Hand test
+
+| Area | What was done | Result |
+|---|---|---|
+| Workspaces | templates, 25 workspaces made quickly, rename with HTML, emoji and 175 characters | works; the name is escaped and cut at 120 characters; workspaces came back after a restart and after a killed run |
+| Jarvis Browser | `file:`, `javascript:`, `data:`, `chrome:`, `view-source:`, 127.0.0.1, `localhost`, `[::1]`, `0x7f000001`, `127.1`, `2130706433`, 192.168.10.1, 169.254.169.254 and a public name resolving to 127.0.0.1 | every one refused with the right message; example.com and wikipedia.org open |
+| Jarvis Browser | 40 tabs across workspaces | the 41st is refused ("Too many tabs are open.") |
+| Map | panel without a provider key | "Map not set up" with the way to Settings |
+| Cockpit | first run on Linux: GNOME on Wayland, the app as an X11 client | draws and answers; pages open inside it after fix 5 |
+
+Redirects to private addresses could not be tried by hand: the public redirect services refuse them
+themselves. The unit tests of `browser/guards.js` cover them.
+
+### Fixed
+
+1. **Top bar jumped at the default window size.** At 1280 px fit level 2 overflowed by about 5 px, so
+   the bar moved between levels 2 and 3 whenever a flag or label changed width. The brand appeared
+   and went, and the page buttons moved about 240 px under the pointer. Level 2 now closes its gaps
+   to 10 px, which leaves about 9 px spare (`styles/app.css`).
+2. **The active workspace tab was out of view.** A new workspace opens at the end of the strip, and
+   the strip did not scroll to it (`workspaces/TabStrip.tsx`).
+3. **Jarvis Browser: the new-tab button scrolled away.** With many tabs, "+" was the last item in the
+   scrolling list. It now sits outside the list, and the active tab is scrolled into view
+   (`browser/BrowserPanel.tsx`).
+4. **Jarvis Browser: a page without a title kept the last page's name** (JSON, plain text). A new
+   document now clears the title, and Chromium's own title is used when the page sets none
+   (`services/browser/tabs.js`). The panel's text is also 13 px like the other panels: at 14 px its
+   toolbar took three rows in a narrow panel and left the page almost no height (`browser.css`).
+5. **Cockpit on Linux: pages stayed hidden.** On GNOME under XWayland the window levels are not kept.
+   A window shown without the focus is stacked under the focused cockpit. A window the cockpit
+   minimised at start also stayed iconic through `hide()` and `restore()`. The page now gets
+   restored while it is still mapped, and takes the focus the first time it shows
+   (`services/cockpit-pages.js`, test in `cockpit-linux.test.js`).
+6. **Smoke runs could not reach the workspaces, browser or map.** `heldOrLocked` refused them while
+   signed out even when a smoke run skips the sign-in screen, though `windowMayAct` let the same run
+   chat. Both now follow `smokeSkipsSignIn`, which is never true in a packaged app (`main.js`).
+7. **Five Node test files ended as "cancelled" on Node 22** (`cfe4e20b`). The code's unref'd timers
+   left the event loop empty while a test still waited.
+
+### Found, not fixed
+
+- **Cockpit disk space on Linux counts the space reserved for root.** It shows 83.4 GB free and 64 %
+  where `df` shows 72 GiB available and 68 %. `src/cockpit/shell/readings.ts` uses `size - used`
+  from `fsSize()`; `size - available` is what can be written. `src/cockpit` is imported and not
+  edited here, so this belongs to the cockpit's own source.
+- **A killed app leaves its `gdbus monitor` children** (`linux-session-lock.js`), and they keep any
+  socket the app had open. A normal quit, SIGTERM included, ends them. A crash or SIGKILL does not.
+- **Jarvis Browser: a refused address stays in the address bar**, except for `file:`, which goes
+  back to the page's address. This is harmless but inconsistent.
+- **The template menu gives every workspace its template's name**, so many workspaces read
+  "General", "General", ….
+
+### Not run
+
+Windows and macOS builds; a build of the packages after the fixes; speech; any chat turn (no model
+was called); the cockpit on X11 proper and on other Wayland desktops.

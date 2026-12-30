@@ -1,6 +1,22 @@
 # Jarvis Operating Environment — plan
 
-> Status: **plan only, nothing built yet** (written 21 December 2026).
+> Status (30 December 2026): **Phases A to H are built; Phase I was run on Linux on 30 December**
+> (tests, build, package and a hand test of the app; see section 17 of the audit). Written 21 December
+> 2026 as a plan. What was actually built, and where it differs from this plan, is in
+> [JARVIS_WORKSPACE_AUDIT.md](JARVIS_WORKSPACE_AUDIT.md): sections 11 to 16 per phase, section 17 for
+> Phase I. The phase descriptions below are the original plan and are kept as written.
+>
+> | Phase | State | Where it is described as built |
+> |---|---|---|
+> | A — Audit | done | audit sections 1 to 10; DECISIONS.md 0006 to 0013 |
+> | B — Workspace Controller | built | audit section 11 |
+> | C — Visual Hub | built | audit section 12 |
+> | D — Jarvis Browser | built | audit sections 10 and 16 (no section of its own) |
+> | E — Map | built | audit sections 10 and 16 (no section of its own); a provider key is needed |
+> | F — AI tools | built | audit section 13 |
+> | G — Task coordination | built | audit section 15; DECISIONS.md 0014 |
+> | H — Recovery, security, limits | built | audit section 14 |
+> | I — Regression and build | run on Linux; Windows and macOS builds not run | audit section 17 |
 > Scope: workspaces, a multi-panel Visual Hub, Jarvis's own browser, a geographic map, AI tools
 > for all three, multi-agent coordination, persistence and recovery.
 > This is an upgrade of the existing app. Nothing here replaces the brain, the Visual Hub, the
