@@ -308,8 +308,8 @@ def says_not_done(sentence: str) -> bool:
 _SAYS_NOT = re.compile(
     r"\b(?:not|never|cannot|can'?t|couldn'?t|didn'?t|haven'?t|hasn'?t|wasn'?t|won'?t|don'?t|doesn'?t|isn'?t|aren'?t|"
     r"unable|failed|fails?|failure|errors?|blocked|refused|declined|denied|sorry|unfortunately|no tool|"
-    r"parini|parlam na|parchi na|parbo na|parbona|hoyni|hoy ni|korini|hocche na|jacche na|somossa|dukkhito|na)\b|n['’]t\b|"
-    + _nfc(r"পারিনি|পারলাম না|পারছি না|পারব না|পারবো না|হয়নি|হয় নি|করিনি|হচ্ছে না|যাচ্ছে না|সমস্যা|দুঃখিত|ব্যর্থ|"
+    r"parini|parlam na|parchi na|parbo na|parbona|hoyni|hoy ni|jayni|jay ni|korini|hocche na|jacche na|somossa|dukkhito|na)\b|n['’]t\b|"
+    + _nfc(r"পারিনি|পারলাম না|পারছি না|পারব না|পারবো না|হয়নি|হয় নি|যায়নি|যায় নি|করিনি|হচ্ছে না|যাচ্ছে না|সমস্যা|দুঃখিত|ব্যর্থ|"
            r"িনি(?:\s|[।.!?,]|$)|(?:^|\s)না(?:\s|[।.!?,]|$)"),
     re.I,
 )

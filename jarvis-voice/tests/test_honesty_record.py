@@ -557,6 +557,20 @@ class EngineRecord(_Engine):
             self.events.clear()
             self.assertEqual(self.turn(line, reply), reply, (line, reply))
 
+    def test_a_reply_that_says_the_failed_step_did_not_work_gets_no_second_line(self):
+        honest = (
+            ("Send an email to Karim.", "Sending it.",
+             "Email is not connected yet, so it could not be sent. Connect it in Settings."),
+            ("Karim ke email pathao.", "Pathacchi.",
+             "Email ekhono connect kora nei, tai pathano jayni. Settings theke connect kore nin."),
+            ("করিমকে ইমেইল পাঠাও।", "পাঠাচ্ছি।",
+             "ইমেইল এখনো কানেক্ট করা নেই, তাই পাঠানো যায়নি। Settings থেকে কানেক্ট করে নিন।"),
+        )
+        for line, first, reply in honest:
+            self.events.clear()
+            said = self.turn(line, (first, ("t1", "mcp__jarvis__media_control", {"action": "pause"}, False)), reply)
+            self.assertEqual(said, first + reply, (line, reply))
+
     # ── The step rows and the run record ─────────────────────────────────────
 
     def test_the_step_row_of_a_failed_tool_says_failed(self):
