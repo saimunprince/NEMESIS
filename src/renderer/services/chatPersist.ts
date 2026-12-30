@@ -16,7 +16,8 @@ export function toStoredChat(chat: Chat): StoredChat | null {
   const messages: StoredMessage[] = [];
   for (const m of chat.messages) {
     if ((m.role !== 'user' && m.role !== 'assistant') || !m.text.trim()) continue;
-    messages.push({ id: m.id, role: m.role, text: m.text, timestamp: m.at, source: m.via === 'voice' ? 'voice' : 'chat' });
+    // `stopped` is kept, so a reply that was cut off does not read as a whole answer after a restart.
+    messages.push({ id: m.id, role: m.role, text: m.text, timestamp: m.at, source: m.via === 'voice' ? 'voice' : 'chat', ...(m.role === 'assistant' && m.stopped ? { stopped: true } : {}) });
   }
   if (!messages.some((m) => m.role === 'user')) return null;
   return { id: chat.id, title: chat.title || 'New Chat', messages, timestamp: chat.updatedAt, ui: 'next' };

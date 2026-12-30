@@ -119,6 +119,7 @@ export function PastChatView({ ipc, chat, onClose, onDeleted }: { ipc: IpcClient
               <span className="nx-micro">
                 {m.role === 'user' ? t('chat.you') : t('chat.jarvis')}
                 {m.voice ? ` · ${t('chat.spoken')}` : ''}
+                {m.stopped ? ` · ${t('chat.stopped')}` : ''}
                 {m.at ? ` · ${fmt.format(new Date(m.at))}` : ''}
               </span>
               <p>{m.text}</p>
