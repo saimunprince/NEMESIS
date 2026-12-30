@@ -12,6 +12,7 @@ import { routeMessage, wireDeviceEvents } from '../../services/remote/deviceGate
 import { makeSignedSend } from '../../services/remote/signedSend';
 import { addTodo, deleteNote, saveNote, setTodoDone } from '../../services/personalData';
 import type { DeviceDataChange } from '../../types/ipc';
+import { LOCAL_ONLY_EVENT } from '../../services/localOnlyEvent';
 
 /**
  * Jarvis Remote on this PC: while signed in, this window sits on the account's private channel so
@@ -62,6 +63,15 @@ export function phaseOf(core: CoreState): Phase {
   if (core === 'speaking') return 'speaking';
   if (core === 'tool' || core === 'memory' || core === 'approval') return 'working';
   return 'idle';
+}
+
+/**
+ * Local-only mode: nothing leaves this PC, so the account channel stays shut, and one that is open
+ * is closed. An answer that cannot be read is treated as "on" (no outside connection on a guess).
+ */
+export function localOnlyShuts(answer: unknown): boolean {
+  const read = answer && typeof answer === 'object' ? (answer as { ok?: unknown; on?: unknown }) : null;
+  return !(read && read.ok === true && read.on === false);
 }
 
 /** A phone is enrolled on this PC and not revoked. A list that could not be read is not a yes. */
@@ -161,6 +171,8 @@ export function useRemoteLink(ipc: IpcClient, jarvis: Jarvis, core: CoreState, a
       if (gone) return;
       const signedIn = Boolean(state && 'signedIn' in state && state.signedIn);
       if (!signedIn) return close();
+      if (localOnlyShuts(await ipc.invoke('local-only:get').catch(() => null))) return close();
+      if (gone) return;
       const config = (await ipc.invoke('jarvis-cloud-supabase-config')) as { url?: string | null; anonKey?: string | null };
       const token = await ipc.invoke('jarvis-cloud-token');
       if (gone) return;
@@ -261,11 +273,14 @@ export function useRemoteLink(ipc: IpcClient, jarvis: Jarvis, core: CoreState, a
       changed: () => !gone && setInCall(Boolean(link.current?.inCall)),
     });
     // A phone was enrolled or revoked: what this PC says about itself follows at once.
+    const onLocalOnly = () => void check();
+    window.addEventListener(LOCAL_ONLY_EVENT, onLocalOnly);
     const offPaired = [ipc.on('devices:enrolled', () => void readPaired()), ipc.on('devices:revoked', () => void readPaired())];
     return () => {
       gone = true;
       offDevices();
       for (const off of offPaired) off();
+      window.removeEventListener(LOCAL_ONLY_EVENT, onLocalOnly);
       if (timer) clearInterval(timer);
       close();
     };

@@ -38,3 +38,24 @@ describe('what this PC tells the account channel', () => {
     expect(hasEnrolledPhone(undefined)).toBe(false);
   });
 });
+
+describe('Local-only mode and the phone link', () => {
+  it('keeps the account channel shut while Local-only mode is on, or when its switch cannot be read', async () => {
+    const { localOnlyShuts } = await import('./useRemoteLink');
+    expect(localOnlyShuts({ ok: true, on: true })).toBe(true);
+    expect(localOnlyShuts({ ok: true, on: false })).toBe(false);
+    // No answer about the switch is not a yes to an outside connection.
+    expect(localOnlyShuts({ success: false, error: 'x' })).toBe(true);
+    expect(localOnlyShuts(undefined)).toBe(true);
+  });
+
+  it('the hook asks about the switch before it opens the channel and hears the switch change', async () => {
+    const { readFileSync } = await import('node:fs');
+    const { fileURLToPath } = await import('node:url');
+    const here = fileURLToPath(import.meta.url).replace(/\\/g, '/');
+    const source = readFileSync(`${here.slice(0, here.lastIndexOf('/'))}/useRemoteLink.ts`, 'utf8');
+    const check = source.slice(source.indexOf('const check = async'), source.indexOf('new RemoteChannel('));
+    expect(check).toContain("if (localOnlyShuts(await ipc.invoke('local-only:get').catch(() => null))) return close();");
+    expect(source).toContain('window.addEventListener(LOCAL_ONLY_EVENT');
+  });
+});
