@@ -44,6 +44,7 @@ const fs = require('fs');
 const path = require('path');
 const { writeAtomic } = require('./atomic-write');
 const webSafety = require('./web-safety');
+const turnStops = require('./turn-stops');
 const { classifyField } = require('./browser/guards');
 const { recordRisk: defaultRecordRisk } = require('./security-log');
 
@@ -608,7 +609,8 @@ function createChromeControl({
 
   /** Runs one action. Never throws; one at a time. */
   function run(action, args) {
-    const job = runQueue.then(() => runOne(action, args));
+    // A job of a turn the user stopped while it waited here does not start (turn-stops.js).
+    const job = runQueue.then(() => (turnStops.currentStopped() ? refuse('stopped', turnStops.STOPPED_TEXT) : runOne(action, args)));
     runQueue = job.catch(() => {});
     return job;
   }

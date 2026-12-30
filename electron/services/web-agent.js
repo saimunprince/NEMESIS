@@ -38,6 +38,7 @@
  */
 const dns = require('dns');
 const guards = require('./browser/guards');
+const turnStops = require('./turn-stops');
 const {
   precheckUrl, checkUrl, isBlockedHostname, isInlineScheme, classifyField, pageScript, pageSnapshot, pageTarget, pageInspect,
   safeHost, withTimeout, GuardError, ASK_SECS, MAX_TEXT_CHARS, MAX_SCREENSHOT_B64, MAX_URL_CHARS,
@@ -158,7 +159,8 @@ class WebAgent {
    * @returns {Promise<object>} { ok:true, ... } or { ok:false, code, message }
    */
   run(action, args) {
-    const job = this._queue.then(() => this._run(action, args));
+    // A job of a turn the user stopped while it waited here does not start (turn-stops.js).
+    const job = this._queue.then(() => (turnStops.currentStopped() ? refuse('stopped', turnStops.STOPPED_TEXT) : this._run(action, args)));
     this._queue = job.catch(() => {});
     return job;
   }

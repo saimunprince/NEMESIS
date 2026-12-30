@@ -51,7 +51,7 @@ const CLOUD_CODE_BY_STATUS = { 401: 'cloud_signin', 402: 'cloud_no_plan', 403: '
 // stdout events handed as they are to a part method named _on<Event>.
 const TO_PART = new Set([
   'approve', 'board', 'browser', 'chrome', 'connector', 'guide', 'live', 'memory', 'notebook', 'notes', 'phone',
-  'pointer', 'run', 'screen', 'self', 'soul', 'task', 'visual', 'work', 'world',
+  'pointer', 'run', 'screen', 'self', 'soul', 'task', 'turn', 'visual', 'work', 'world',
 ]);
 
 const partMethod = (event) => `_on${event.charAt(0).toUpperCase()}${event.slice(1)}`;
@@ -649,7 +649,7 @@ class VoiceBetaManager {
           return;
         }
         if (message.event === 'workspace') {
-          safeCall('workspace', () => this._onWorkspace(message));
+          safeCall('workspace', () => this._bridgeEvent('workspace', '_onWorkspace', message));
           return;
         }
         this._engineLine(message, child);
@@ -693,7 +693,7 @@ class VoiceBetaManager {
   _engineLine(message, child) {
     const kind = message.event;
     if (TO_PART.has(kind)) {
-      safeCall(kind, () => this[partMethod(kind)](message));
+      safeCall(kind, () => this._bridgeEvent(kind, partMethod(kind), message));
       return;
     }
     if (kind === 'identity_ask') {

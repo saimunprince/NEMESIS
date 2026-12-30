@@ -159,6 +159,7 @@ const CALLABLE = new Set([
   'geo:map-save',
   'identity:memory-delete',
   'voice-beta:work-stop',
+  'voice-beta:turn-stop',
   'home:set-allow',
   'workspaces:list',
   'home:state',
