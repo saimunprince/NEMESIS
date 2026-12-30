@@ -73,24 +73,32 @@ _THING = (
     r"(?:files?|folders?|director(?:y|ies)|apps?|applications?|programs?|windows?|tabs?|browser|chrome|firefox|edge|"
     r"notepad|explorer|process(?:es)?|volume|brightness|wi-?fi|bluetooth|mic(?:rophone)?|speakers?|screen|pc|computer|"
     r"laptop|wallpaper|clipboard|buttons?|recycle bin|trash|shortcuts?|desktop|printer|vpn|tickets?|payment|bill|"
-    r"screenshot|installer|downloads?|settings?|playlist|enter key|key)"
+    r"screenshot|installer|downloads?|settings?|playlist|enter key)"
 )
+# The thing has to be what the verb acts on, not the first word of something else ("the file content below",
+# "a folder structure suggestion", "the settings section"): after it the sentence ends or goes on with one of these.
+_THING_ENDS = r"(?=\s*(?:[.!?,;]|$)|\s+(?:on|from|to|in|into|at|with|as|and|now|so|called|named|by|for\s+you)\b)"
+_OBJECT = r"\s+(?:(?:the|your|that|this|those|these|all|both|a|an)\s+)?(?:[\w.-]+\s+){0,3}?" + _THING + _THING_ENDS
+_IT = r"(?:it|that|them|this|(?:the|your)\s+\w+(?:\s+\w+)?)"
 _DID_THING = (
-    r"(?:deleted|removed|erased|closed|created|made|moved|renamed|copied|pasted|changed|set|adjusted|increased|"
+    r"(?:deleted|removed|erased|closed|created|moved|renamed|copied|pasted|changed|set|adjusted|increased|"
     r"decreased|lowered|raised|cleared|emptied|killed|ended|quit|minimi[sz]ed|maximi[sz]ed|connected|disconnected|"
-    r"enabled|disabled|locked|unlocked|pressed|printed|extracted|zipped|unzipped|cancell?ed|booked|paid|taken|captured)"
+    r"enabled|disabled|locked|unlocked|pressed|printed|extracted|zipped|unzipped|cancell?ed|booked|paid|taken|captured|"
+    r"muted|unmuted|restarted|rebooted|clicked|double-clicked|right-clicked|installed|uninstalled|downloaded)"
 )
 _DID_ALONE = (
-    r"(?:turned|switched)\s+(?:(?:it|that|them|this|the\s+\w+(?:\s+\w+)?|your\s+\w+(?:\s+\w+)?)\s+)?(?:on|off|up|down)\b|"
-    r"(?:muted|unmuted|installed|uninstalled|downloaded|restarted|rebooted|clicked|double-clicked|right-clicked)\b|"
-    r"shut\s+(?:(?:it|the\s+\w+|your\s+\w+)\s+)?down\b"
+    r"(?:turned|switched)\s+" + _IT + r"\s+(?:on|off|up|down)\b|"
+    r"(?:turned|switched)\s+(?:on|off|up|down)" + _OBJECT + r"|"
+    r"(?:muted|unmuted|installed|uninstalled|downloaded|restarted|rebooted|clicked|closed|deleted|removed)\s+(?:it|that|them)\b|"
+    r"shut\s+" + _IT + r"\s+down\b|shut\s+down" + _OBJECT
 )
 _STATE = r"(?:deleted|removed|closed|created|moved|renamed|copied|installed|uninstalled|downloaded|muted|unmuted|locked|enabled|disabled|emptied|restarted|shut down|turned (?:on|off)|switched (?:on|off))"
 _EN_ACTED: list[tuple[str, re.Pattern[str]]] = [
     (ACTED, re.compile(_I + _ADV + r"\s+(?:" + _DID_ALONE + r")", re.I)),
-    (ACTED, re.compile(_I + _ADV + r"\s+" + _DID_THING + r"\b[^.!?,;:]{0,40}?\b" + _THING + r"\b", re.I)),
+    (ACTED, re.compile(_I + _ADV + r"\s+" + _DID_THING + _OBJECT, re.I)),
     (ACTED, re.compile(r"\b(?:the|your|that|this)\s+(?:\w+\s+){0,2}?" + _THING + r"\s+(?:has|have)\s+(?:now\s+)?been\s+" + _STATE + r"\b", re.I)),
-    (ACTED, re.compile(r"\b" + _THING + r"\s+(?:is|are)\s+now\s+(?:" + _STATE + r"|off|on|at\b|set to)", re.I)),
+    (ACTED, re.compile(r"\b" + _THING + r"\s+(?:is|are)\s+now\s+(?:" + _STATE + r"|off|on)\s*(?:[.!?,;]|$)", re.I)),
+    (ACTED, re.compile(r"\b(?:volume|brightness)\s+is\s+now\s+(?:at|set to)\s+\d", re.I)),
 ]
 _EN += _EN_ACTED
 
