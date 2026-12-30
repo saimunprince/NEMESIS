@@ -111,6 +111,12 @@ installer was run or installed anywhere; that stays a hand test.
 | Pop!_OS, Debian | Nothing run in this round | - | Not verified (Pop!_OS: the owner's own run of 27 to 30 December is in the earlier sections) |
 | macOS | Nothing run; the workflow is manual and was never started | - | Not verified |
 
+On the dev PC the installer was rebuilt from this branch at `e411cc81` (`pnpm dist --publish never`,
+then `node tools/check-package.js release/win-unpacked`): `release/Jarvis-Setup-1.0.0.exe`,
+373 205 355 bytes, SHA-256 `6af0eb437c9a4067faf5042c4d6d49e8573a9bb74df9ebbcbaa8f36f9c7989e0`, unsigned,
+3374 asar entries, no development tools, no licence problems, the interface and the cockpit inside.
+It was not run and not installed (the packaged app would use the real profile on this PC).
+
 Fixed this round, install side: the install step no longer needs a C++ compiler on Windows
 (`better-sqlite3` was being rebuilt from source although its prebuilt binary is what loads).
 

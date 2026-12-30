@@ -111,7 +111,7 @@ fixed, each with a test that failed first.
 | Testing | GREEN | FINAL_TEST_REPORT.md, round 3: every suite passes on the dev PC and on GitHub's Windows, Ubuntu and Arch runners |
 | Performance | YELLOW | Warm start about 0.6 s to the window and 1.2 s to home; shutdown under 1.1 s. Idle is about a quarter of one core and 1.1 GB with the engine and wake listener running; the cold start was measured only under load |
 | Installation | YELLOW | The Windows installer and the Linux package are now built and checked on clean hosted runners, and the app starts on Ubuntu under a virtual display. No installer was installed or run anywhere; macOS, Pop!_OS and Debian not verified this round |
-| CI/CD | GREEN | Run 52690990314 on `56e2df8b`: all eight jobs passed, after twelve failed runs. The run for this round's last commit is named in FINAL_TEST_REPORT.md. The macOS workflow has never been run |
+| CI/CD | GREEN | Run 52690990314 on `56e2df8b`: all eight jobs passed, after twelve failed runs; again on `e411cc81` with every lane merged (run 52695715371, 8 of 8). The macOS workflow has never been run |
 | Licensing | BLOCKED | Unchanged: needs a lawyer (LICENSING_AND_PROVENANCE_FINAL.md). No dependency changed this round; the overlap check passes |
 | Distribution | BLOCKED | No code-signing certificate, no release keys, no updater. Owner only |
 

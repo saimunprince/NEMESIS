@@ -79,7 +79,8 @@ fresh runtime): 43 Node tests, 26 interface tests and 66 engine tests are new, o
 |---|---|---|
 | 52682890877 and the eleven before it | `6cbf5c2c` and earlier, `main` and `cockpit-link` | failed: Windows unit tests, voice tests on Windows and Arch, Windows installer install |
 | 52690990314 | `56e2df8b` (this branch, all four lanes' fixes for CI in) | **success, 8 of 8 jobs** |
-| the run for the last commit of this round | see the line added below the table when it has finished | - |
+| 52695715371 | `e411cc81` (all lanes merged, the last commit that changes code) | **success, 8 of 8 jobs** |
+| later runs | commits after `e411cc81` change only reports | not waited for |
 
 The macOS workflow is manual and was not started. GitHub results are stated only for finished runs.
 
