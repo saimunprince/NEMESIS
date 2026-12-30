@@ -177,6 +177,15 @@ class EngineActed(_Engine):
         self.run_(brain._on_result(result()))
         self.assertEqual(self.said(), "Yes, I deleted the file.")
 
+    def test_a_report_on_a_finished_background_job_is_untouched(self):
+        # The turn the engine starts when a background job ends: the work was done by the job, in an earlier turn.
+        brain = self.brain()
+        brain._notice_due = True
+        text = "The download finished and I've moved the files to the Documents folder."
+        self.message(brain, text)
+        self.run_(brain._on_result(result()))
+        self.assertEqual(self.said(), text)
+
     def test_a_request_shaped_as_a_question_is_still_watched(self):
         brain = self.brain()
         self.user_turn(brain, "Can you close Chrome?")
