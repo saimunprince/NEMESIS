@@ -17,7 +17,7 @@ import { PipecatClient, type PipecatClientOptions, type RTVIEventCallbacks } fro
 import { SmallWebRTCTransport } from '@pipecat-ai/small-webrtc-transport';
 import type { ChatAction } from '../state/chatMachine';
 import type { AgentPayload, HistoryTurn } from '../types/ipc';
-import { asEngineMessage, type EngineMessage } from '../types/engine';
+import { asEngineMessage, type ActivityStopped, type EngineMessage } from '../types/engine';
 import type { IpcClient } from './ipc';
 import { createEngineClient, type EngineClient, type FetchLike } from './engine';
 import { MicManager } from './micManager';
@@ -156,9 +156,13 @@ export class VoiceSession {
   private turnStopped = false;
   /** A line was handed to the engine and nothing has come back for it yet (a Stop now may be too early for the engine). */
   private awaitingFirst = false;
+  /** The typed line that was handed over last, while nothing has come back for it: a Stop names it to the engine. */
+  private pendingLine: string | null = null;
   /** The app tools this page is running for the conversation, and those of a turn the user stopped. */
   private readonly runningTools = new Set<Promise<unknown>>();
   private readonly stoppedTools = new Set<Promise<unknown>>();
+  /** Every tool that was running when a Stop was pressed: its real result is shown when it comes, however late. */
+  private readonly cutTools = new WeakSet<Promise<unknown>>();
   /** Over when the stopped tools came back and main was told (or the wait ran out). A new turn's tool waits for it. */
   private settling: Promise<void> | null = null;
   /** Stop's short mute of the bot's voice, ended by a timer. */
@@ -418,6 +422,9 @@ export class VoiceSession {
     this.stops += 1;
     const mine = this.stops;
     const unanswered = this.awaitingFirst;
+    // The typed line nothing has come back for: the engine keeps exactly that line from starting, whether it
+    // waits there, is being handed to the brain, or has not arrived yet (engine agent_service `stop_lines`).
+    const pending = unanswered ? this.pendingLine ?? undefined : undefined;
     // An answer was on its way or being written when Stop was pressed.
     const answering = unanswered || this.replyId !== null;
     this.turnStopped = true;
@@ -439,16 +446,18 @@ export class VoiceSession {
       return;
     }
     const current = () => mine === this.stops && this.turnStopped && !this.disposed && this.engine === engine;
-    let answer = await engine.interrupt();
+    let answer = await engine.interrupt(pending);
     // The line was handed over and the engine had shown nothing of it yet: the stop can arrive before the
-    // engine has begun the turn, and it then stops nothing. It is sent again a few times, until the engine
-    // says it stopped the work, as long as no new turn began and Stop was not pressed again.
+    // engine has begun the turn. A typed line is named to the engine, which then refuses it whenever it
+    // arrives, and answers "stopped" at once. For a line the engine cannot match (a spoken one, or a brain
+    // that is not the agent brain) the stop is sent again a few times, until the engine says it stopped the
+    // work, as long as no new turn began and Stop was not pressed again.
     if (unanswered) {
       for (const wait of STOP_AGAIN_MS) {
         if (answer === null || answer.stopped === true || !current()) break;
         await new Promise((resolve) => setTimeout(resolve, wait));
         if (!current()) break;
-        answer = await engine.interrupt();
+        answer = await engine.interrupt(pending);
       }
     }
     if (this.disposed) return;
@@ -472,7 +481,10 @@ export class VoiceSession {
    * until they came back (settled). They are never cut off in the middle: a write under way finishes.
    */
   private stopPageTools(): void {
-    for (const job of this.runningTools) this.stoppedTools.add(job);
+    for (const job of this.runningTools) {
+      this.stoppedTools.add(job);
+      this.cutTools.add(job);
+    }
     if (!this.stoppedTools.size) return;
     const { ipc } = this.opts;
     void ipc.invoke('voice-beta:turn-stop', { phase: 'stop' });
@@ -585,6 +597,7 @@ export class VoiceSession {
     this.replyId = null;
     this.turnStopped = false;
     this.awaitingFirst = false;
+    this.pendingLine = null;
     const client = this.client;
     this.client = null;
     this.engine = null;
@@ -602,6 +615,7 @@ export class VoiceSession {
     try {
       await this.client.sendText(text, { run_immediately: true, audio_response: this.voiceOn || this.opts.speakReplies() });
       this.awaitingFirst = true;
+      this.pendingLine = text;
     } catch (err) {
       this.opts.dispatch({ type: 'error', id: this.opts.newId(), text: t('error.sendFailed'), detail: err instanceof Error ? err.message : String(err), at: this.opts.now() });
     }
@@ -683,6 +697,7 @@ export class VoiceSession {
       onBotLlmStarted: () => {
         if (!live()) return;
         this.awaitingFirst = false;
+        this.pendingLine = null;
         this.replyId = id();
         this.diag.replies += 1;
         dispatch({ type: 'reply-start', id: this.replyId, at: now(), by: speakingAs() ?? speakerName() });
@@ -719,6 +734,7 @@ export class VoiceSession {
           if (!this.interpreterOn) {
             this.turnStopped = false;
             this.awaitingFirst = true;
+            this.pendingLine = null; // a spoken line: the engine heard it itself, there is nothing to name
           }
           dispatch({ type: 'user-transcript', id: id(), text, at: now() });
         } else {
@@ -776,9 +792,11 @@ export class VoiceSession {
     // A new turn's tool waits until the stopped turn's tools came back, so main can tell this turn's
     // question from theirs (a Stop must never answer the new turn's question).
     while (!this.turnStopped && this.settling) await this.settling;
-    // The user stopped this turn: a call that has not started does not start.
+    // The user stopped this turn: a call that has not started does not start, and its line in the chat says so.
     if (this.turnStopped) {
       if (engine) await engine.toolResult(callId, false, STOPPED_TOOL_TEXT);
+      if (generation !== this.generation || this.disposed || toolName === 'quick_command') return;
+      this.opts.dispatch({ type: 'tool-summary', id: `app-tool-${callId}`, tool: toolName, label: toolLabel(toolName), ok: false, summary: t('chat.toolNotStartedDetail'), at: this.opts.now(), stopped: 'not-started' });
       return;
     }
     const job = this.tools.run(toolName, args);
@@ -790,6 +808,9 @@ export class VoiceSession {
       this.runningTools.delete(job);
       this.stoppedTools.delete(job);
     }
+    // Stop was pressed while it ran. It was not cut in half: it ran to its end, and the chat shows what it
+    // really did, also though the turn was stopped.
+    const afterStop = this.cutTools.has(job);
     // The call may have ended meanwhile; the engine then no longer waits for this answer.
     if (engine) await engine.toolResult(callId, result.ok, result.text, result.image, result.checked);
     if (generation !== this.generation || this.disposed) return;
@@ -808,7 +829,25 @@ export class VoiceSession {
       ...(result.ok && result.memories?.length ? { memories: result.memories } : null),
       ...(!result.ok && result.text ? { reason: result.text.slice(0, 1500) } : null),
       ...(sent ? { args: sent } : null),
+      ...(afterStop ? { stopped: 'after' as const } : null),
     });
+  }
+
+  /**
+   * The engine's report of a Stop (agent.py `stop_turn`): which runs were going on and what the stop does to
+   * each, which background jobs go on, and whether the stop was confirmed. What goes on is said, never hidden.
+   */
+  private onStopReport(message: ActivityStopped): void {
+    const { dispatch } = this.opts;
+    const running: { id: string; cut: 'ended' | 'handed' }[] = [];
+    for (const row of Array.isArray(message.running) ? message.running.slice(0, 80) : []) {
+      const item = row as { id?: unknown; cut?: unknown } | null;
+      if (item && typeof item.id === 'string' && (item.cut === 'ended' || item.cut === 'handed')) running.push({ id: `tool-${item.id}`, cut: item.cut });
+    }
+    if (running.length) dispatch({ type: 'stop-report', running });
+    const jobs = (Array.isArray(message.jobs) ? message.jobs : []).filter((job): job is string => typeof job === 'string' && Boolean(job.trim())).map((job) => shorten(job, 80));
+    if (jobs.length) dispatch({ type: 'notice', id: this.opts.newId(), text: t('chat.stopJobsRunning', { jobs: jobs.slice(0, 5).join('; ') }), at: this.opts.now() });
+    if (message.confirmed === false) dispatch({ type: 'error', id: this.opts.newId(), text: t('chat.stopUnconfirmed'), at: this.opts.now() });
   }
 
   private onEngineMessage(message: EngineMessage): void {
@@ -816,6 +855,7 @@ export class VoiceSession {
     const now = this.opts.now();
     // The engine has shown something of the turn; its "idle" says the turn (a stopped one too) is over.
     this.awaitingFirst = false;
+    this.pendingLine = null;
     if (message.type === 'jarvis-activity' && message.state === 'idle') this.turnStopped = false;
     switch (message.type) {
       case 'jarvis-activity':
@@ -824,7 +864,8 @@ export class VoiceSession {
         else if (message.state === 'step_done') imageEnded(String(message.id));
         else if (message.state === 'idle') imagesIdle();
         if (message.state === 'working') dispatch({ type: 'tool-start', id: `tool-${message.id}`, label: message.label || message.tool || t('chat.toolWorking'), tool: shortToolName(message.tool) || undefined, target: stepTarget(shortToolName(message.tool), message.args), args: argsLine(shortToolName(message.tool), message.args) || undefined, at: now, ...(isScreenTool(message.tool) ? { screen: true } : null) });
-        else if (message.state === 'step_done') dispatch({ type: 'tool-done', id: `tool-${message.id}`, ok: message.ok !== false, ms: typeof message.ms === 'number' ? message.ms : undefined, ...(message.output ? { result: shorten(message.output, 160) } : null) });
+        else if (message.state === 'step_done') dispatch({ type: 'tool-done', id: `tool-${message.id}`, ok: message.ok !== false, ms: typeof message.ms === 'number' ? message.ms : undefined, ...(message.output ? { result: shorten(message.output, 160) } : null), ...(message.cut === 'ended' || message.cut === 'handed' ? { cut: message.cut } : null) });
+        else if (message.state === 'stopped') this.onStopReport(message);
         else if (message.state === 'idle') dispatch({ type: 'turn-idle' });
         else if (message.state === 'background') dispatch({ type: 'background', count: Number(message.count) || 0, label: String(message.label || '') });
         break;

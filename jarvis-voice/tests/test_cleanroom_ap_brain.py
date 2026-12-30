@@ -202,7 +202,10 @@ class ToolSteps(BrainCase):
         await self.feed(done())
         run = self.of("run")[-1]
         self.assertEqual(set(run) - {"self"}, {"mode", "trigger", "status", "error_kind", "steps", "tool_calls",
-                                                "tool_errors", "held", "refused", "duration_ms", "tools"})
+                                                "tool_errors", "held", "refused", "duration_ms", "tools", "attempts"})
+        # Round 4 (R3-AI-7): the one call is one attempt row, with its tool, its time and how it ended.
+        self.assertEqual([(row["n"], row["tool"], row["status"]) for row in run["attempts"]], [(1, "Read", "ok")])
+        self.assertGreaterEqual(run["attempts"][0]["ms"], 0)
         self.assertEqual((run["mode"], run["trigger"], run["status"], run["error_kind"]), ("classic", "user", "completed", ""))
         self.assertEqual((run["tool_calls"], run["tool_errors"], run["held"], run["refused"]), (1, 0, 0, 0))
         self.assertEqual([{k: v for k, v in tool.items() if k != "ms"} for tool in run["tools"]], [{"name": "Read", "calls": 1, "errors": 0}])
@@ -218,6 +221,8 @@ class ToolSteps(BrainCase):
         self.assertEqual(self.of("tool_end"), [])
         run = self.of("run")[-1]
         self.assertEqual((run["tool_calls"], run["refused"]), (0, 1))
+        # Round 4 (R3-AI-7): the refused call is a row too, named by the tool the brain asked for.
+        self.assertEqual([(row["tool"], row["status"]) for row in run["attempts"]], [(hostos.SHELL_TOOL, "refused")])
 
     async def test_a_turn_with_only_talk_sends_no_run(self) -> None:
         await self.working()

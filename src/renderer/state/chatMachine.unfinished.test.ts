@@ -31,9 +31,12 @@ describe('a tool step with no result is never shown as done', () => {
     expect(toolRow(s)).toMatchObject({ live: false, failed: true });
   });
 
-  it('when the user stops it (as before)', () => {
+  // Round 4 (Stop limits): a step that was running at Stop is not called failed before its end is known.
+  // It is "stop asked" until the engine says what the stop did to it, and never shown as done.
+  it('when the user stops it: not done, and not called failed before its end is known', () => {
     const s = run([...working, { type: 'stop' }], online);
-    expect(toolRow(s)).toMatchObject({ live: false, failed: true });
+    expect(toolRow(s)).toMatchObject({ live: false, cut: 'asked' });
+    expect(toolRow(s)?.failed).toBeUndefined();
   });
 
   it('a step that got its result keeps it', () => {

@@ -305,6 +305,7 @@ class ToolGateMixin:
         name = name if isinstance(name, str) else ""
         args = args if isinstance(args, dict) else {}
         call = tool_use_id or data.get("tool_use_id") or None
+        self._run_asked(call, name)     # the run record names a call the gate hands back by this
         if why:
             allowed, message = False, self._refuse_malformed(name, why)
         else:

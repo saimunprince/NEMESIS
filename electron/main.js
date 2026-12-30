@@ -1935,6 +1935,8 @@ function buildServices() {
       services.record?.('agent_run', keep);
       // Per tool, per day: calls, failures and time, for Status → AI brain (tool-stats.js).
       services.toolStats?.record?.(run?.tools);
+      // ...and the last runs' execution attempts, each on its own (R3-AI-7). Kept on this PC only.
+      services.toolStats?.recordRun?.(run);
       // Plan D4: a finished task with several tool calls may be looked back on (off unless the user turned it on).
       try { services.memory?.noteRun?.(run); } catch { /* memory is optional */ }
       // A turn that read a web page, mail, a file or the screen: its conversation is marked in memory (store.js `external`).
@@ -2554,7 +2556,7 @@ function buildNotifyServices(userDataDir) {
     }
   });
   // Per-tool success rate and time over the last days (tool-stats.js).
-  handle('tool-stats:summary', (args) => services.toolStats ? services.toolStats.summary({ days: args?.days }) : { ok: false, error: 'not_running' });
+  handle('tool-stats:summary', (args) => services.toolStats ? { ...services.toolStats.summary({ days: args?.days }), runs: services.toolStats.recentRuns({ limit: 10 }) } : { ok: false, error: 'not_running' });
   // "Did Jarvis understand?": how often the user had to say the same thing again (Status → AI brain).
   handle('heard:summary', async () => {
     try {

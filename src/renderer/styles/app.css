@@ -2280,6 +2280,15 @@ html[data-motion='reduced'] .nx-pres-dot[data-mic='on']::before {
   color: var(--nx-bad);
 }
 
+/* Stop touched this run: ended by it (stopped), or its end is not known here (open). Neither is a success. */
+.nx-tool[data-state='stopped'] .nx-tool-mark {
+  color: var(--nx-faint);
+}
+
+.nx-tool[data-state='open'] .nx-tool-mark {
+  color: var(--nx-warn, var(--nx-bad));
+}
+
 .nx-tool-text {
   display: flex;
   flex-direction: column;
