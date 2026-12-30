@@ -139,13 +139,17 @@ try {
 const BASH_SECRET_ENV = rx('i', /\$\{?/, SECRET_ENV_ANY, /\b/);
 
 // Download to an executable file, then run it in the same command.
-const DOWNLOAD_TO_EXEC = rx('ig', DOWNLOAD, String.raw`[^\n;|]*?(?:-outfile|-o|--output|-destination|,)\s*['"]?([^\s'";|,)]+\.`, EXEC_EXT, String.raw`)['"]?(?=$|[\s;|,)])`);
+// The file may be quoted and then hold spaces (C:\Users\John Smith\...): read a quoted path whole.
+const DOWNLOAD_TO_EXEC = rx('ig', DOWNLOAD, String.raw`[^\n;|]*?(?:-outfile|-o|--output|-destination|,)\s*(?:"[^"\n]+\.`, EXEC_EXT, String.raw`"|'[^'\n]+\.`, EXEC_EXT, String.raw`'|['"]?[^\s'";|,)]+\.`, EXEC_EXT, String.raw`['"]?)(?=$|[\s;|,)])`);
 const RUN_FILE = rx('igm',
-  /(?:^|[;&|({\n])\s*[&.]\s*['"]?[^\s'"]+\./, EXEC_EXT, /\b/,
+  /(?:^|[;&|({\n])\s*[&.]\s*"[^"\n]+\./, EXEC_EXT, /"/,
+  /|(?:^|[;&|({\n])\s*[&.]\s*'[^'\n]+\./, EXEC_EXT, /'/,
+  /|(?:^|[;&|({\n])\s*"[^"\n]+\./, EXEC_EXT, /"/,
+  /|(?:^|[;&|({\n])\s*[&.]\s*['"]?[^\s'"]+\./, EXEC_EXT, /\b/,
   /|\b(?:start-process|saps|start|invoke-item|ii|msiexec|rundll32|regsvr32|cscript|wscript|mshta|cmd)\b/,
   '|', PS_HOST, /[^\n]*\s-f(?:ile)?\b/,
   /|(?:^|[;&|\n])\s*\.?\\?[\w.-]+\./, EXEC_EXT, /(?=$|[\s;|&])/,
-  /|\b(?:python[\d.]*|py|node|bash|sh)(?:\.exe)?\s+['"]?[^\s'"]+\.(?:py|js|sh)\b/);
+  /|\b(?:python[\d.]*|py|node|bash|sh)(?:\.exe)?\s+(?:"[^"\n]+\.(?:py|js|sh)"|'[^'\n]+\.(?:py|js|sh)'|['"]?[^\s'"]+\.(?:py|js|sh)\b)/);
 
 function downloadsAndRuns(text) {
   DOWNLOAD_TO_EXEC.lastIndex = 0;

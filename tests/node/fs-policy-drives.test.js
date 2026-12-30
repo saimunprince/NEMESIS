@@ -132,8 +132,9 @@ test('real Windows system folders and $-folders are refused with the real enviro
   ]) {
     refused(() => policy.check(p, 'read'), null);
   }
-  // Default rule: any AppData segment is refused (the temp fixture lives under AppData).
-  refused(() => policy.check(path.join(outside, 'photo.png'), 'read'), 'system_refused');
+  // Default rule: any AppData segment is refused. The fixture has one of its own, so this holds
+  // wherever the temp folder is (it is under AppData by default, but TEMP can be anywhere).
+  refused(() => policy.check(path.join(outside, 'Other', 'AppData', 'Local', 'app.db'), 'read'), 'system_refused');
 });
 
 test('AppData segment rule applies anywhere below a drive root', winOnly, () => {

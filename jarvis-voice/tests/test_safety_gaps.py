@@ -312,6 +312,30 @@ class GroupEDataFolderFileTools(unittest.TestCase):
         self.denied("Glob", pattern=os.path.join(self.appdata, "Jar*", "*.json"))
         self.denied("Glob", pattern=os.path.join(self.profile, "**", "*"))
 
+    def test_a_wildcard_under_a_short_8_3_name_is_refused_too(self):
+        # CI, 30 Dec 2026: on a PC whose temp or profile path has an 8.3 short name (RUNNER~1), a Glob
+        # pattern written with that short name was compared with the long name and allowed.
+        if os.name != "nt":
+            self.skipTest("8.3 short names are a Windows thing")
+        import ctypes
+        long_base = os.path.join(self.base, "A Rather Long Folder Name")
+        profile = os.path.join(long_base, "Roaming", "Jarvis")
+        os.makedirs(os.path.join(profile, "Memory", "u-1"))
+        buf = ctypes.create_unicode_buffer(1024)
+        ctypes.windll.kernel32.GetShortPathNameW(long_base, buf, 1024)
+        short_base = buf.value
+        if not short_base or "~" not in short_base:
+            self.skipTest("this drive makes no 8.3 short names")
+        with mock.patch.dict(os.environ, {"APPDATA": os.path.join(long_base, "Roaming")}):
+            for appdata in (os.path.join(short_base, "Roaming"), os.path.join(long_base, "Roaming")):
+                with self.subTest(appdata=appdata):
+                    for pattern in (os.path.join(appdata, "Jar*", "*.json"), os.path.join(appdata, "Jarvis", "**", "*")):
+                        verdict = safety.review_tool("Glob", {"pattern": pattern}, memory_dir=os.path.join(profile, "Memory", "u-1"))
+                        self.assertEqual((verdict.action, verdict.reason), ("deny", DATA), pattern)
+                    verdict = safety.review_tool("Grep", {"pattern": "token", "path": short_base, "glob": "Roaming/Jarvis/*.json"},
+                                                 memory_dir=os.path.join(profile, "Memory", "u-1"))
+                    self.assertEqual((verdict.action, verdict.reason), ("deny", DATA))
+
     def test_writing_the_apps_settings_is_refused(self):
         for tool in ("Write", "Edit", "MultiEdit"):
             self.denied(tool, file_path=self.in_profile("settings.json"))

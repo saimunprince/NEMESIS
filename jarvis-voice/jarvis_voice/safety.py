@@ -1178,18 +1178,20 @@ def _reads_engine(view: str) -> bool:
 _EXEC_EXT = r"(?:exe|com|bat|cmd|ps1|psm1|psd1|vbs|vbe|js|jse|wsf|hta|msi|dll|scr|cpl|lnk|py|sh|jar)"
 _FETCHES_EXEC = re.compile(
     r"\b(?:invoke-webrequest|iwr|invoke-restmethod|irm|curl|wget|start-bitstransfer|certutil|bitsadmin|aria2c)\b"
-    r"[^\n;|]*?(?:\s(?:-outfile|-o|--output|-destination|-out)(?::|\s+)['\"]?[^\s'\"]+\." + _EXEC_EXT + r"\b"
+    r"[^\n;|]*?(?:\s(?:-outfile|-o|--output|-destination|-out)(?::|\s+)(?:\"[^\"\n]+\." + _EXEC_EXT + r"\"|'[^'\n]+\." + _EXEC_EXT + r"'|['\"]?[^\s'\"]+\." + _EXEC_EXT + r"\b)"
     r"|https?://[^\s/'\"]+/[^\s'\"]*\." + _EXEC_EXT + r"(?![\w.]))"
     r"|\.downloadfile\s*\([^)]*\." + _EXEC_EXT + r"\b",
     re.IGNORECASE,
 )
 _RUNS_FILE = re.compile(
-    r"&\s*['\"]?[^\s'\"]+\." + _EXEC_EXT + r"\b"
+    r"&\s*\"[^\"\n]+\." + _EXEC_EXT + r"\""
+    r"|&\s*'[^'\n]+\." + _EXEC_EXT + r"'"
+    r"|&\s*['\"]?[^\s'\"]+\." + _EXEC_EXT + r"\b"
     r"|\b(?:start-process|saps|start|msiexec|rundll32|regsvr32|mshta|cscript|wscript|invoke-item|ii)\b"
     r"|\b(?:powershell|pwsh)(?:\.exe)?\b[^\n;|]*\s-f(?:ile)?\b"
     r"|(?:^|[;&|\n(][ \t]*)\.{0,2}[\\/]?[\w.\\/:~-]*\.(?:exe|com|bat|cmd)\b"
     r"|(?:^|[;&|\n(][ \t]*)\.{1,2}[\\/][\w.-]+"
-    r"|\b(?:python3?|py|node|bash|sh|zsh|java\s+-jar)\s+['\"]?[^\s;|&'\"]+\.(?:py|js|sh|jar)\b",
+    r"|\b(?:python3?|py|node|bash|sh|zsh|java\s+-jar)\s+(?:\"[^\"\n]+\.(?:py|js|sh|jar)\"|'[^'\n]+\.(?:py|js|sh|jar)'|['\"]?[^\s;|&'\"]+\.(?:py|js|sh|jar)\b)",
     re.IGNORECASE | re.MULTILINE,
 )
 
@@ -1905,6 +1907,22 @@ def _system_file_why() -> str:
     return _MAC_FILE_WHY if _IS_MAC else _LINUX_FILE_WHY
 
 
+def _pattern_long(pattern: str) -> str:
+    """A wildcard pattern whose leading folders (those without a wildcard) are spelled the way a
+    path is: prefixes dropped, names expanded, 8.3 short names written out. Without this a pattern
+    under C:\\Users\\RUNNER~1\\... was compared with the long name of the same folder and let through."""
+    parts = re.split(r"([\\/])", str(pattern or ""))
+    cut = next((i for i, part in enumerate(parts) if any(ch in part for ch in "*?[{")), len(parts))
+    head, tail = "".join(parts[:cut]), "".join(parts[cut:])
+    if not head.strip("\\/"):
+        return pattern
+    try:
+        head = _long_path(_expand_path_names(_strip_prefixes(head)))
+    except (OSError, ValueError):
+        return pattern
+    return head + tail
+
+
 def review_file(tool_name: str, tool_input: dict, memory_dir: str = "", cwd: str = "") -> Verdict:
     """Read / Glob / Grep / Write / Edit / MultiEdit / NotebookEdit."""
     tool_input = tool_input if isinstance(tool_input, dict) else {}
@@ -1925,7 +1943,7 @@ def review_file(tool_name: str, tool_input: dict, memory_dir: str = "", cwd: str
     if name_filter:
         bases = paths[:1] or [""]
         for base in bases:
-            joined = _norm(ntpath.join(base, name_filter) if base and not os.path.isabs(name_filter) else name_filter)
+            joined = _norm(_pattern_long(ntpath.join(base, name_filter) if base and not os.path.isabs(name_filter) else name_filter))
             last = joined.rsplit("\\", 1)[-1]
             if _FACE_PRINTS.search(joined + "\\"):
                 return _deny(FACE_PRINTS_WHY)

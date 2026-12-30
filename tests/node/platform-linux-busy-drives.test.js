@@ -188,7 +188,10 @@ test('drives: the resolver gives no mount source on Windows (letters), one on Li
 });
 
 test('fs-policy: reads inside a mounted drive are allowed; deny roots, secrets and system folders of the drive stay refused', () => {
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-mounts-'));
+  // The real name of the temp folder: the read filter takes real paths (it does no disk access), and on
+  // a Windows PC whose temp path has an 8.3 short name (RUNNER~1 on the CI runner) the short and the
+  // long spelling of the same folder are not one inside the other.
+  const tmp = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-mounts-')));
   try {
     const home = path.join(tmp, 'home');
     const usb = path.join(tmp, 'media', 'USB');
