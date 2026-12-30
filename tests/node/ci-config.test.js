@@ -54,8 +54,8 @@ test('Arch job: archlinux container, builds and runs the unit suites as a normal
   assert.match(String(job.container), /^archlinux(:|$)/);
   const all = steps('arch').map(runOf).join('\n');
   assert.match(all, /pacman -Syu/);
-  for (const part of ['node --test', 'check-ipc.js', 'pnpm ui:test', 'pnpm ui:build', 'setup-runtimes.js', 'run-py-tests.js voice']) assert.ok(all.includes(part), part);
-  for (const s of steps('arch').filter((x) => /node --test|run-py-tests|ui:test/.test(runOf(x)))) assert.match(runOf(s), /runuser -u builder/, s.name);
+  for (const part of ['run-node-tests.js', 'check-ipc.js', 'pnpm ui:test', 'pnpm ui:build', 'setup-runtimes.js', 'run-py-tests.js voice']) assert.ok(all.includes(part), part);
+  for (const s of steps('arch').filter((x) => /node --test|run-node-tests|run-py-tests|ui:test/.test(runOf(x)))) assert.match(runOf(s), /runuser -u builder/, s.name);
 });
 
 test('macOS workflow: started by hand only, Apple Silicon runner, build and unit tests; only the unproven HUD runtime may be non-blocking', () => {
@@ -68,7 +68,7 @@ test('macOS workflow: started by hand only, Apple Silicon runner, build and unit
   const job = mac.jobs.macos;
   assert.strictEqual(String(job['runs-on']), 'macos-14');
   const all = job.steps.map(runOf).join('\n');
-  for (const part of ['pnpm install --frozen-lockfile', 'node --test', 'check-ipc.js', 'tsc -p src/renderer/tsconfig.json', 'pnpm ui:test', 'pnpm ui:build', 'mac-resolve-check.js', 'setup-runtimes.js voice', 'run-py-tests.js voice']) assert.ok(all.includes(part), part);
+  for (const part of ['pnpm install --frozen-lockfile', 'run-node-tests.js', 'check-ipc.js', 'tsc -p src/renderer/tsconfig.json', 'pnpm ui:test', 'pnpm ui:build', 'mac-resolve-check.js', 'setup-runtimes.js voice', 'run-py-tests.js voice']) assert.ok(all.includes(part), part);
   for (const s of job.steps) {
     if (s['continue-on-error'] === true) assert.match(runOf(s), /computer/, `only the computer runtime steps may be continue-on-error (${s.name})`);
   }
@@ -439,7 +439,7 @@ test('the cockpit is built, type-checked and tested in CI; the installer is buil
     const all = steps(job).map(runOf).join('\n');
     assert.match(all, /pnpm run cockpit:check/, `${job}: cockpit typecheck`);
     assert.match(all, /pnpm ui:build/, `${job}: cockpit build (in ui:build)`);
-    assert.match(all, /node --test "tests\/node\/\*\.test\.js"/, `${job}: cockpit tests (in the Node tests)`);
+    assert.match(all, /node tools\/run-node-tests\.js/, `${job}: cockpit tests (in the Node tests)`);
   }
   assert.match(yaml.load(read('.github/workflows/macos.yml')).jobs.macos.steps.map(runOf).join('\n'), /pnpm run cockpit:check/);
   const inst = ci.jobs.installer;
@@ -509,4 +509,20 @@ test('ci-smoke: CI only, throwaway profile, judged by the harness lines', () => 
   assert.strictEqual(judge('[Main] Renderer loaded: x\n', 0).ok, false, 'no closing screenshot');
   assert.strictEqual(judge('[Main] Renderer loaded: x\n[Smoke] screenshot failed: capturePage timed out\n', 0).ok, false, 'failed screenshot');
   assert.strictEqual(judge(`${good}[Main] Renderer gone: crashed\n`, 0).ok, false, 'crashed page');
+});
+
+// The CI unit-test steps go through tools/run-node-tests.js (it names failing tests in the job's
+// annotations): it has to run the same whole suite as `pnpm test`.
+test('tools/run-node-tests.js runs every tests/node/*.test.js file, as pnpm test does', () => {
+  const fs2 = require('fs');
+  const path2 = require('path');
+  const rootDir = path2.join(__dirname, '..', '..');
+  const src = fs2.readFileSync(path2.join(rootDir, 'tools', 'run-node-tests.js'), 'utf8');
+  assert.match(src, /\['--test', 'tests\/node\/\*\.test\.js'\]/);
+  const pkg = JSON.parse(fs2.readFileSync(path2.join(rootDir, 'package.json'), 'utf8'));
+  assert.match(pkg.scripts.test, /node --test "tests\/node\/\*\.test\.js"/);
+  const { failureAnnotations } = require('../../tools/run-node-tests.js');
+  const lines = failureAnnotations('✔ fine (1ms)\n\n✖ failing tests:\n\ntest at tests\\node\\x.test.js:5:1\n✖ adds up (2.5ms)\n  AssertionError: 1 !== 2\n      at here\n');
+  assert.equal(lines.length, 1);
+  assert.match(lines[0], /^::error title=adds up \(tests\\node\\x\.test\.js:5:1\)::\s*AssertionError: 1 !== 2%0A/);
 });
