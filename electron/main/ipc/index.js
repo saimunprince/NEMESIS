@@ -15,6 +15,10 @@ const slots = {
   visualMemory: null,
   identity: null,
   memoryScope: null,
+  // Main's own yes / no question (services/own-question.js) and the interface language, for a change that
+  // must not happen on the page's word alone (voice-beta-handlers.js, R3-SEC-2).
+  ownQuestion: null,
+  language: null,
 };
 
 // With People's per-person memory on, the memory and file-memory channels talk to the
@@ -35,7 +39,11 @@ function registerDomainHandlers() {
   require('./awareness-handlers').registerAwarenessHandlers({ getAwarenessManager: () => slots.awareness });
   require('./memory-handlers').registerMemoryHandlers({ getMemoryService: memoryForRequest });
   require('./facelock-handlers').registerFaceLockHandlers({ getFaceLockManager: () => slots.faceLock });
-  require('./voice-beta-handlers').registerVoiceBetaHandlers({ getVoiceBetaManager: () => slots.voiceBeta });
+  require('./voice-beta-handlers').registerVoiceBetaHandlers({
+    getVoiceBetaManager: () => slots.voiceBeta,
+    getOwnQuestion: () => slots.ownQuestion,
+    getLanguage: () => (typeof slots.language === 'function' ? slots.language() : 'en'),
+  });
   require('./file-memory-handlers').registerFileMemoryHandlers({ getFileMemoryService: fileMemoryForRequest });
   require('./visual-memory-handlers').registerVisualMemoryHandlers({
     getVisualMemoryService: () => slots.visualMemory,
@@ -69,4 +77,6 @@ module.exports = {
   setIdentityService: (s) => { slots.identity = s; },
   getIdentityService: () => slots.identity,
   setMemoryScope: (scope) => { slots.memoryScope = scope || null; },
+  setOwnQuestion: (ask) => { slots.ownQuestion = typeof ask === 'function' ? ask : null; },
+  setLanguageReader: (read) => { slots.language = typeof read === 'function' ? read : null; },
 };

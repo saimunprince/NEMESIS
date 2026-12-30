@@ -160,7 +160,14 @@ class ScreenPart {
           error = clean(err?.code || 'engine_unreachable', 40);
         }
       }
-      return { ok: false, error, attempts };
+      // R3-SEC-4: an engine that is hung cannot stop itself, and its screen hands and the commands it
+      // started would go on. A stop it did not confirm ends its whole process tree (the manager's stop()).
+      // Still ok: false - the engine never said what it had stopped - with `killed` for the record.
+      const pid = this.child && this.child.pid;
+      if (!Number.isInteger(pid) || pid <= 0) return { ok: false, error, attempts };
+      let killed = false;
+      try { this.stop(); killed = true; } catch (err) { console.warn('[VoiceBeta] emergency stop: the engine could not be ended:', err?.message || err); }
+      return { ok: false, error, attempts, killed };
     } finally {
       this._endScreen('stopped');
     }
