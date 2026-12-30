@@ -22,11 +22,14 @@ export function withKeys(text: string): string | null {
 export function cosmicKeys(dir: string, press: (what: string) => void) {
   const run = process.env.XDG_RUNTIME_DIR; if (!run || !/COSMIC/i.test(process.env.XDG_CURRENT_DESKTOP ?? '')) return;
   try {
-    const file = path.join(run, 'cockpit.key'); fs.writeFileSync(file, '', { mode: 0o600 });
-    fs.watch(file, () => { try { const w = fs.readFileSync(file, 'utf8').trim(); if (!w) return; fs.writeFileSync(file, ''); if (COSMIC_KEYS.some(k => k[1] === w)) press(w); } catch { /* the next press */ } });
-    const done = path.join(dir, 'cosmic-keys'); if (fs.existsSync(done)) return;
+    const listen = (name: string) => { const file = path.join(run, name); fs.writeFileSync(file, '', { mode: 0o600 });
+      fs.watch(file, () => { try { const w = fs.readFileSync(file, 'utf8').trim(); if (!w) return; fs.writeFileSync(file, ''); if (COSMIC_KEYS.some(k => k[1] === w)) press(w); } catch { /* the next press */ } }); };
+    listen('cockpit.key');
     const own = path.join(process.env.XDG_CONFIG_HOME ?? path.join(os.homedir(), '.config'), 'cosmic/com.system76.CosmicSettings.Shortcuts/v1/custom');
-    const old = fs.existsSync(own) ? fs.readFileSync(own, 'utf8') : '', next = withKeys(old);
+    const old = fs.existsSync(own) ? fs.readFileSync(own, 'utf8') : '';
+    // An earlier program may have left these very keys there, writing the same words to a file of its own: they stay as they are, and work here too.
+    for (const name of new Set([...old.matchAll(/echo ([\w.]+) > \\"\$XDG_RUNTIME_DIR\/([\w-]+\.key)\\"/g)].filter(m => COSMIC_KEYS.some(k => k[1] === m[1])).map(m => m[2]))) if (name !== 'cockpit.key') listen(name);
+    const done = path.join(dir, 'cosmic-keys'); if (fs.existsSync(done)) return; const next = withKeys(old);
     if (next) { fs.mkdirSync(path.dirname(own), { recursive: true }); if (old) fs.writeFileSync(own + '.before-cockpit', old); fs.writeFileSync(own + '.cockpit', next); fs.renameSync(own + '.cockpit', own); }
     fs.writeFileSync(done, '');
   } catch (e) { console.warn('cosmic keys', e); }

@@ -272,6 +272,21 @@ test('the imported COSMIC helper: no key says yes, and the key file and the text
   assert.match(fs.readFileSync(path.join(__dirname, '../../tools/import-cockpit.js'), 'utf8'), /'landed', 'cosmic'\]/);
 });
 
+test('COSMIC: keys an earlier program left in the list, with the same words in a file of its own, open the cockpit too', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cosmic-keys-')); const list = path.join(dir, 'cosmic/com.system76.CosmicSettings.Shortcuts/v1/custom'); fs.mkdirSync(path.dirname(list), { recursive: true });
+  const old = '{\n    (\n        modifiers: [\n            Ctrl,\n            Alt,\n        ],\n        key: "h",\n    ): Spawn("echo hud > \\"$XDG_RUNTIME_DIR/older.key\\""),\n    (modifiers: [Super], key: "b"): Spawn("echo reboot > \\"$XDG_RUNTIME_DIR/other.key\\""),\n}'; fs.writeFileSync(list, old); fs.writeFileSync(path.join(dir, 'cosmic-keys'), '');
+  const mod = path.join(dir, 'cosmic.mjs'); fs.writeFileSync(mod, require('node:module').stripTypeScriptTypes(fs.readFileSync(path.join(__dirname, '../../src/cockpit/shell/cosmic.ts'), 'utf8')));
+  const { cosmicKeys } = await import(require('node:url').pathToFileURL(mod).href); const env = { ...process.env };
+  const watch = fs.watch; const open = []; fs.watch = (...a) => { const w = watch(...a); open.push(w); return w; };
+  t.after(() => { for (const w of open) w.close(); fs.watch = watch; process.env = env; fs.rmSync(dir, { recursive: true, force: true }); });
+  Object.assign(process.env, { XDG_RUNTIME_DIR: dir, XDG_CONFIG_HOME: dir, XDG_CURRENT_DESKTOP: 'COSMIC' }); const got = [];
+  cosmicKeys(dir, (w) => got.push(w)); await later(50);
+  assert.equal(fs.existsSync(path.join(dir, 'other.key')), false, 'a file with other words is nobody\'s business here');
+  fs.writeFileSync(path.join(dir, 'older.key'), 'hud\n'); for (let i = 0; i < 40 && !got.length; i++) await later(25); assert.deepEqual([...new Set(got)], ['hud']);
+  fs.writeFileSync(path.join(dir, 'older.key'), 'approve\n'); await later(150); assert.deepEqual([...new Set(got)], ['hud'], 'no key says yes');
+  assert.equal(fs.readFileSync(list, 'utf8'), old, 'the owner\'s list is not changed');
+});
+
 test('X11: over the monitor without the desktop\'s own bars, so the window manager does not take it for a full-screen window', async () => {
   const r = rig(); await r.ui.set(true); const o = r.wins[0].o;
   assert.deepEqual([o.x, o.y, o.width, o.height], [0, 32, 1920, 1048]);
