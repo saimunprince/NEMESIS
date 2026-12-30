@@ -81,8 +81,10 @@ _STOPPED = (
 _DECIDE_FAILED = (
     "REFUSED: the safety check for this call could not be finished, so it was not run. Tell them briefly."
 )
-# How long the look-up of a fetched name may take before the call goes on unjudged. A first value, not measured.
+# How long the look-up of a fetched name may take. A name not looked up in that time is refused
+# (R4-URL-10): the look-up goes on in its thread, so the same call made again finds the answer.
 URL_LOOKUP_SECS = 3.0
+_PROXY_NAMES = ("https_proxy", "http_proxy", "all_proxy")
 _MALFORMED = (
     "REFUSED: this tool call was malformed ({why}), so nothing was run. Make the call again through the "
     "tool interface with proper arguments, or tell them briefly that it could not be done."
@@ -694,8 +696,11 @@ class ToolGateMixin:
         return url_gate.refusal(name, args, self._known_urls())
 
     async def _url_points_local(self, name: str, args: Any) -> str:
-        """A public-looking name that points at this PC or the local network (looked up here; the
-        tool that fetches looks it up again, so a name that changes between the two is not caught)."""
+        """A public-looking name that points at this PC or the local network, looked up here as the
+        last step before the call runs. A name that gives no answer, or none in URL_LOOKUP_SECS, is
+        refused too (R4-URL-10): it was passed unjudged before. What is left: the tool that fetches
+        (the CLI's WebFetch) looks the name up again itself, so a name whose answer changes between
+        this look-up and its own is not caught here."""
         from jarvis_voice import url_gate
 
         if name not in url_gate.FETCHED_HERE:
@@ -706,12 +711,22 @@ class ToolGateMixin:
             if not verdict.ok or verdict.ip is not None or known.user_host(verdict.host):
                 continue
             try:
-                found = await asyncio.wait_for(asyncio.to_thread(url_gate.resolves_local, verdict, url_gate.lookup), URL_LOOKUP_SECS)
+                found = await asyncio.wait_for(asyncio.to_thread(url_gate.points_local, verdict, url_gate.lookup), URL_LOOKUP_SECS)
             except (asyncio.TimeoutError, OSError):
-                found = ""
+                found = url_gate.NOT_LOOKED_UP
+            if found == url_gate.NOT_LOOKED_UP and self._fetch_goes_through_proxy():
+                continue  # the proxy looks the name up, not this PC: this PC's answer says nothing
             if found:
                 return url_gate.REFUSED.format(reason=found)
         return ""
+
+    def _fetch_goes_through_proxy(self) -> bool:
+        """The brain's process is given a web proxy (its own settings, or this PC's)."""
+        try:
+            given = {str(key).lower(): value for key, value in {**os.environ, **(self._config.env or {})}.items()}
+        except Exception:  # noqa: BLE001 - cannot tell: no proxy, the stricter side
+            return False
+        return any(str(given.get(key) or "").strip() for key in _PROXY_NAMES)
 
     def _screen_table(self, name: str) -> bool:
         check = getattr(self._screen, "table_in_result", None) if self._screen is not None else None
