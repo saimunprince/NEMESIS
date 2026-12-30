@@ -2,6 +2,11 @@
 // Clean-room black-box tests for electron/services/computer-overlay.js (docs/cleanroom/services-b.md, section 10).
 // The HUD process is a stand-in: stdout/stderr are PassThrough streams, stdin records the JSON lines sent.
 const test = require('node:test');
+// The code under test unrefs its timers (they must not hold the app open). With nothing else keeping
+// the event loop alive, node:test ends a test that waits on one as "still pending"; this interval
+// holds the loop open for this file's tests only.
+const keepAlive = setInterval(() => {}, 1000);
+test.after(() => clearInterval(keepAlive));
 const assert = require('node:assert/strict');
 const path = require('path');
 const { PassThrough } = require('stream');
