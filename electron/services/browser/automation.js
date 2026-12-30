@@ -16,6 +16,7 @@
  * Actions run one at a time. Never throws.
  */
 const guards = require('./guards');
+const { checkOutsideUrl } = require('../outside-url');
 const { validateAction } = require('../web-agent');
 const { tabInfo } = require('./tabs');
 
@@ -45,6 +46,8 @@ function validateBrowserAction(action, args) {
     case 'forward': case 'tabs': return { ok: true, action: name, args: { tabId, ...ws } };
     case 'new_tab': {
       const url = a.url === undefined || a.url === null ? '' : String(a.url).trim().slice(0, guards.MAX_URL_CHARS + 1);
+      // The same reading as "open" (web-agent.js validateAction): a plain http(s) address or none.
+      if (url && !checkOutsideUrl(url, { http: true }).ok) return refuse('invalid_url', 'Only a plain http or https address can be opened.');
       return { ok: true, action: name, args: { url, ...ws } };
     }
     case 'switch_tab': case 'close_tab':

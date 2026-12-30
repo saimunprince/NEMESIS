@@ -38,6 +38,7 @@
  */
 const dns = require('dns');
 const guards = require('./browser/guards');
+const { checkOutsideUrl } = require('./outside-url');
 const {
   precheckUrl, checkUrl, isBlockedHostname, isInlineScheme, classifyField, pageScript, pageSnapshot, pageTarget, pageInspect,
   safeHost, withTimeout, GuardError, ASK_SECS, MAX_TEXT_CHARS, MAX_SCREENSHOT_B64, MAX_URL_CHARS,
@@ -74,6 +75,10 @@ function validateAction(action, args) {
     case 'open': {
       const url = String(a.url ?? '').trim();
       if (!url) return { ok: false, code: 'bad_request', message: 'url is required.' };
+      // Round 4: the address the brain wrote must be a plain one (outside-url.js: no credentials,
+      // backslash, hidden characters or disguised host). The browser rules (guards.js checkUrl) then
+      // parse it, look the name up, and load the address as they parsed it.
+      if (!checkOutsideUrl(url, { http: true }).ok) return { ok: false, code: 'invalid_url', message: 'Only a plain http or https address can be opened.' };
       return { ok: true, action: name, args: { url: url.slice(0, MAX_URL_CHARS + 1) } };
     }
     case 'click': {

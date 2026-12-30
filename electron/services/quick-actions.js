@@ -192,4 +192,10 @@ function createQuickActions({ os, loadRobot, openExternal, run = execFile, isLoc
   return { run: runAction };
 }
 
-module.exports = { createQuickActions, KEYS, SITES, APPS, LINUX_LOOKUP, STEPS, LOCK };
+/** Every address this file hands to the system, letter for letter (main.js opens nothing else for it). */
+const FIXED_ADDRESSES = Object.freeze([
+  ...Object.values(SITES),
+  ...Object.values(APPS).flatMap((apps) => Object.values(apps).map((entry) => entry.uri).filter(Boolean)),
+]);
+
+module.exports = { createQuickActions, KEYS, SITES, APPS, LINUX_LOOKUP, STEPS, LOCK, FIXED_ADDRESSES };

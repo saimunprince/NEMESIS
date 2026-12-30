@@ -9,6 +9,7 @@ const path = require('path');
 const electron = require('electron');
 const { createWorldFeed } = require('../../services/world-feed');
 const V = require('./validate');
+const { openOutsideUrlOrThrow } = require('../../services/outside-url');
 
 const REFUSED_LINK = 'Link is not in the current feed';
 const TILE = Object.freeze({ w: 260, h: 180, jpegQuality: 72 });
@@ -117,7 +118,7 @@ function registerWorldFeedHandlers() {
     }
     if (!listed) return { ok: false, error: REFUSED_LINK };
     try {
-      await electron.shell.openExternal(link);
+      await openOutsideUrlOrThrow(electron.shell, link);
     } catch (err) {
       console.warn('[WorldFeed] could not open the story:', shortReason(err));
       return { ok: false, error: shortReason(err) };

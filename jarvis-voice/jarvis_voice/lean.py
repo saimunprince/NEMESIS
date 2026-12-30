@@ -958,6 +958,15 @@ def find_desktop_app(name: str, dirs: list[str] | None = None) -> tuple[str, str
     return (found.target, found.name) if found else ("", "")
 
 
+def _not_a_web_address(text: str) -> str:
+    """'' for a plain http(s) address (url_gate.py: no user name or password, no hidden or direction
+    characters, no numeric host in an unusual form), else the sentence for the model."""
+    from jarvis_voice import url_gate
+
+    verdict = url_gate.check(text)
+    return "" if verdict.ok else f"Not opened: {verdict.reason}. Nothing ran."
+
+
 def _refused(why: str) -> tuple[bool, str]:
     return False, f"Not opened: {why}. Nothing ran."
 
@@ -1020,6 +1029,8 @@ def _open_posix(text: str, dirs: list[str] | None, runner: Any) -> tuple[bool, s
     # macOS: `open` is run to its end and its exit code read (PY-20); elsewhere the app is started detached.
     run = runner or (_run_mac_open if on_mac else _start_detached)
     if _URL.fullmatch(text):
+        if why := _not_a_web_address(text):
+            return False, why
         opener = "open" if on_mac else "xdg-open"
         if runner is None and not shutil.which(opener):
             return False, f"This PC has no `{opener}` command; nothing ran."
@@ -1071,6 +1082,8 @@ def open_target(
         return _open_posix(text, dirs, runner)
     url = _URL.fullmatch(text)
     if url:
+        if why := _not_a_web_address(text):
+            return False, why
         start(text)
         return True, f"Opened {text} in their browser."
     if "://" in text or ":" in text or "\\" in text or "/" in text:

@@ -724,6 +724,7 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
         line = str(text or "").strip()
         if not line:
             return
+        self._note_user_urls(line)
         await self._ready.wait()
         if self._client is None and self._lost and not self._closed:
             await self._revive(line, mid_job=mid_job)
@@ -1795,6 +1796,10 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
         if verdict.action not in ("allow", "ask"):
             self._audit_denied(name, args, verdict.reason)
             return False, _refused(verdict.reason)
+        refusal = self._url_refusal(name, args)
+        if refusal:
+            self._audit_denied(name, {}, "web address refused (not a plain web address, or on this PC / the local network)")
+            return False, refusal
         handed = self._speak_first(name, args)
         if handed:
             if not self._hold_said:
@@ -1807,6 +1812,10 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
         allowed, message = await self._approval(name, args, unlisted=verdict.action == "ask")
         if not allowed:
             return False, message
+        refusal = await self._url_points_local(name, args)
+        if refusal:
+            self._audit_denied(name, {}, "web address refused (the name points at this PC or the local network)")
+            return False, refusal
         if name in safety.SHELL_TOOLS and safety.shell_moves(name, args):
             self._moved = True
         self._note_typed(name, args)
@@ -1918,6 +1927,7 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
         if unlisted:
             question = question or safety.tool_question(name, args)
         tainted = list(self._taint)
+        strange: list[str] = []
         if tainted:
             # After untrusted content the question says why it is asked. A send is asked about even
             # where the gated list lets the call through (typing on a screen that was only read).
@@ -1929,6 +1939,14 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
             if not action and unlisted:
                 asked = safety.tool_question(name, args)
                 action = asked[:1].lower() + asked[1:]
+            # Round 4 (url_gate.py): an address to fetch or open that neither the user nor a tool
+            # result gave. The content that was read may be naming the place and what to carry there.
+            from jarvis_voice import url_gate
+
+            strange = url_gate.unknown(name, args, self._known_urls())
+            if not action and strange:
+                kind = kind or url_gate.KIND
+                action = url_gate.question_action(strange)
             if action:
                 question = taint.summary(tainted, action, kind)
         if not question:
@@ -1939,6 +1957,8 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
                 from jarvis_voice import consent
 
                 consent.record(consent.SCREEN_TO_MODEL, looking)
+            for url in strange:
+                self._known_urls().add(url)  # their yes makes it an address they gave
             return True, ""
         logger.info(f"brain: {name} not approved on screen")
         if looking:
