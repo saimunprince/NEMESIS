@@ -126,3 +126,38 @@ with these changes**, so each line is "written and parsed", not "green".
 - Voice Python suite with the dev PC runtime: 5906, 1 failure (flaky, see above).
 - GitHub API (public, unauthenticated): run list, job list, annotations. Job logs need auth and were
   not read.
+
+### Update, 30 December 2026 (round 3, branch `production-readiness-r3`)
+
+**CI is green, seen on GitHub: run 52690990314 on commit `56e2df8b`, all eight jobs passed** (Windows
+unit tests and audit, Windows Python tests, Ubuntu, Arch container, Linux package build, Windows
+installer build, Linux smoke run, secret scan). Read through the public Actions API. The macOS
+workflow is started by hand only and was not run. Later commits of this round are reports and the
+UI lane; the run for the last commit is named in FINAL_PRODUCTION_READINESS_REPORT.md.
+
+Before this round every run since 29 December had failed (twelve in a row on `cockpit-link` and
+`main`, checked through the API). The job logs need a sign-in, so each failure was reproduced on the
+dev PC in a fresh clone on another drive with Node 24, or made to name itself (see the last row).
+
+| Failing job and step | Cause | Fix | Proof |
+|---|---|---|---|
+| Windows and Arch, "Unit tests" (intermittent; Ubuntu usually passed) | The jobs install with `--ignore-scripts`, so the Electron binary is absent. Each test file that loads a module with `require('electron')` then made Electron download itself: 26 downloads at once into one folder, and whichever lost the race failed its file | `ELECTRON_OVERRIDE_DIST_PATH` on the unit-test steps (ci.yml and macos.yml): the require answers a path and nothing is fetched. No unit test starts Electron | Fresh clone, same install: before 4626 tests, 2 fail (`chrome-control-handlers`, `cockpit-linux`), 26 downloads; after 4650 tests, 4625 pass, 0 fail, 25 skipped, 0 downloads |
+| Windows installer, "Install" | `better-sqlite3` was on the build list, so pnpm ran the implicit `node-gyp rebuild` for its `binding.gyp`: a compile that needs Visual Studio. The package ships N-API prebuilds and that is what loads | Off the build list in `pnpm-workspace.yaml` and `package.json` | Fresh clone: `pnpm install --frozen-lockfile` exit 1 before, exit 0 after, native check ok for all three modules. On GitHub the job now builds the installer and passes the package check |
+| Windows, "Unit tests" (second cause) | The runner's temp folder is `C:\Users\RUNNER~1\…` (an 8.3 short name). One test compared it with the long name | The test uses the folder's real name | Reproduced with a short-name temp folder here: 1 fail before, 0 after |
+| Windows, "Voice engine tests" | A real defect, not a test problem: a wildcard pattern under a short folder name passed the data-folder guard (R3-CI-2 in the security audit) | `safety.py` | New test failed first on the dev PC |
+| Arch, "Voice engine tests" | A real defect: an ended, uncollected process was read as alive by the wake listener (R3-CI-3). Nothing collects orphans in the container | `wake_word_bg.py` | New test; the Arch job passes |
+| (how the last three were found) | Logs need a sign-in; annotations do not | `tools/run-node-tests.js` and `tools/run-py-tests.js` print each failing test with the end of its error as a `::error` annotation when run on GitHub. `tests/node/ci-config.test.js` checks the runner | The next run named the tests |
+
+Running the whole Node suite with a short-name temp folder also found R3-CI-1 (download-and-run
+allowed when the path has a space), a High security defect that no runner had shown because the
+runner's user name has no space.
+
+Still open: item 4 (the Arch job is unpinned by design; the voice runtime installs exact pins
+without `--require-hashes`), item 6 (macOS workflow never run: it needs the owner to start it), and
+signing (no certificate; the installer job builds unsigned and publishes nothing).
+
+What was run here for this update: `pnpm install --frozen-lockfile --ignore-scripts` and `pnpm
+install --frozen-lockfile` in a fresh clone under Node 24.21; `node --test "tests/node/*.test.js"`
+there (numbers above); `node tools/setup-runtimes.js voice computer` and `node tools/run-py-tests.js
+voice` there (6069 tests, OK, 79 skipped, before the lanes were merged); the Node and voice suites
+again with `TEMP` set to a short-name folder.
