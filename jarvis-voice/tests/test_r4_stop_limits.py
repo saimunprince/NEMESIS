@@ -462,6 +462,8 @@ class _Service:
         self._typed = deque(maxlen=agent_service.TYPED_LINES_KEPT)
         self._arrived = deque(maxlen=agent_service.TYPED_LINES_KEPT)
         self._stopped_lines = {}
+        self._handing = None
+        self._handing_stopped = False
         self._ctx = None
         self._read_upto = 0
 
@@ -521,6 +523,39 @@ class StopBeforeTheTurnBegan(unittest.TestCase):
         self.assertFalse(self.service.stop_lines("open my notes"))
         self._arrive("open my notes")
         self.assertEqual(list(self.service._pending_lines), ["open my notes"])
+
+    def test_a_line_being_prepared_for_the_brain_is_not_handed_over(self):
+        owner = _service_class()
+        said = []
+
+        class Brain:
+            working = False
+            on_screen = False
+
+            def user_speaking(self, _on):
+                pass
+
+            async def say(self, line, **_kwargs):
+                said.append(line)
+
+        service = self.service
+        service._brain, service._they_talk, service._room, service._last_line, service._retried = Brain(), False, None, "earlier", 0
+
+        async def quick(line, origin, stretches):
+            # The quick matcher is asked first; their Stop arrives while it is out.
+            self.assertTrue(service.stop_lines("delete the old reports"))
+            return False
+
+        service._quick = quick
+        service._give_line = owner._give_line.__get__(service)
+        service._is_typed = owner._is_typed.__get__(service)
+        self.assertTrue(asyncio.run(owner._give(service, "delete the old reports")))
+        self.assertEqual(said, [], "the brain never got the line")
+        self.assertIsNone(service._handing)
+        # The next line of theirs is handed over as always.
+        service._quick = lambda *_a: asyncio.sleep(0, False)
+        self.assertTrue(asyncio.run(owner._give(service, "what is the weather")))
+        self.assertEqual(said, ["what is the weather"])
 
     def test_no_line_named_means_nothing_is_dropped(self):
         self._arrive("hello")

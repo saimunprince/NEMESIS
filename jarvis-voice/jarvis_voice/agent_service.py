@@ -249,6 +249,9 @@ class ClaudeAgentLLMService(LLMService):
         # lines that got here lately (cleaned text, when), and typed lines stopped before they got here (until when)
         self._arrived: deque = deque(maxlen=TYPED_LINES_KEPT)
         self._stopped_lines: dict[str, float] = {}
+        # the line being prepared for the brain right now (`_give`), and whether their Stop named it meanwhile
+        self._handing: Optional[str] = None
+        self._handing_stopped = False
         # whose turn it is
         self._they_talk = False
         self._turn_over = asyncio.Event()
@@ -425,8 +428,9 @@ class ClaudeAgentLLMService(LLMService):
     def stop_lines(self, pending_line: Any = None) -> bool:
         """Their Stop names the typed line the page has seen nothing of yet (pipeline.interrupt_work).
 
-        Still waiting in the inbox: it is taken out and never handed to the brain. Not here yet: it is
-        refused when it arrives (for STOP_LINE_SECS at most). Already handed over: nothing is done here,
+        Still waiting in the inbox: it is taken out and never handed to the brain. Being prepared for the
+        brain right now (`_give`: the room's signals, the quick matcher): it is not handed over. Not here yet:
+        it is refused when it arrives (for STOP_LINE_SECS at most). Already handed over: nothing is done here,
         the brain's own stop ends it. Other waiting lines are left alone: what they say while they press
         Stop is a new line of theirs. True = the named line will not start."""
         line = _clean(pending_line)
@@ -442,6 +446,9 @@ class ClaudeAgentLLMService(LLMService):
             if line in self._typed:
                 self._typed.remove(line)
             logger.info("agent service: a waiting line was stopped before it started")
+            return True
+        if self._handing == line:
+            self._handing_stopped = True      # being prepared right now (`_give`): it is not handed to the brain
             return True
         if any(text == line and now - at < STOP_LINE_SECS for text, at in self._arrived):
             return False      # it got here and was handed over: stopped with the brain's work, if it still runs
@@ -535,6 +542,13 @@ class ClaudeAgentLLMService(LLMService):
 
     async def _give(self, line: str, patient: bool = True) -> bool:
         """Hand one line to the brain (or to the quick matcher). False when it was put back."""
+        self._handing, self._handing_stopped = _clean(line), False
+        try:
+            return await self._give_line(line, patient)
+        finally:
+            self._handing = None
+
+    async def _give_line(self, line: str, patient: bool) -> bool:
         brain = self._brain
         if not self._they_talk:
             brain.user_speaking(False)
@@ -586,6 +600,11 @@ class ClaudeAgentLLMService(LLMService):
             notes.append(JOBS_RUNNING.format(jobs="; ".join(jobs)))
 
         note = "\n\n".join(part for part in (moment, *notes) if part)
+        if self._handing_stopped:
+            # Their Stop named this line while it was being prepared here: it is not handed to the brain.
+            logger.info("agent service: a line stopped while it was being handed over was not started")
+            self._last_line = None
+            return True
         tell_identity = getattr(brain, "identity_line", None)
         if callable(tell_identity):
             tell_identity(origin, stretches)
