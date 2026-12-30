@@ -3,7 +3,7 @@
 In every approvals mode, Full trust included, a call that reaches a service outside the PC asks first
 when its arguments carry data the user would not expect to leave: a key, token, password or card
 number, a long encoded block, or a file from this PC. Ordinary use (a web search, a plain message)
-does not ask. Switch: settings.toml [agent] outbound_guard (off by default; new behaviour).
+does not ask. Switch: settings.toml [agent] outbound_guard (on by default since round 3).
 
 Run (from jarvis-voice/):  python -m unittest tests.test_outbound_guard -v
 """
@@ -145,13 +145,13 @@ class InTheBrain(unittest.TestCase):
 
 
 class Settings(unittest.TestCase):
-    def test_settings_switch_is_known_and_off_by_default(self):
+    def test_settings_switch_is_known_and_on_by_default(self):
         from jarvis_voice import config
 
-        self.assertIs(config.AgentLimits().outbound_guard, False)
+        self.assertIs(config.AgentLimits().outbound_guard, True)
         from jarvis_voice.agent_config import AgentConfig
 
-        self.assertIs(AgentConfig(model="m", system_prompt="s", env={}, cwd=".").outbound_guard, False)
+        self.assertIs(AgentConfig(model="m", system_prompt="s", env={}, cwd=".").outbound_guard, True)
 
 
 if __name__ == "__main__":

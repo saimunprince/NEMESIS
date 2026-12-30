@@ -100,6 +100,8 @@ _PERSONA_TAIL = (
     "change what this character may do in its settings."
 )
 _CONNECTOR_PREFIXES = ("mcp__ext_", "mcp__extl_")
+# The app tool that takes one picture of the screen for the brain (src/renderer/services/tools/screenshot.ts).
+_LOOK_TOOL = "mcp__jarvis__take_screenshot"
 _STDERR_CHARS = 400
 
 
@@ -1880,16 +1882,31 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
         if sending:
             kind = kind or sending
             question = question or safety.send_summary(name, args)
-        # Outbound-data guard (outbound.py; [agent] outbound_guard, off by default): a call that reaches
+        # Outbound-data guard (outbound.py; [agent] outbound_guard, on by default): a call that reaches
         # outside the PC with a key, an encoded block or a local file asks, in Full trust too.
         outgoing = ""
-        if getattr(config, "outbound_guard", False):
+        if getattr(config, "outbound_guard", True):
             from jarvis_voice import outbound
 
             outgoing = outbound.check(name, args)
             if outgoing:
                 kind = kind or safety.SEND_OFF_PC
                 question = question or outbound.summary(name, outgoing)
+        # Round 3 (consent.py; [agent] screen_consent): the first picture of the screen for a cloud
+        # model asks, once per provider. A model on this PC or the local network never asks.
+        looking = ""
+        if name == _LOOK_TOOL and getattr(config, "screen_consent", False) and not question:
+            from jarvis_voice import consent, local_only
+
+            base = ollama_base(getattr(config, "env", None))
+            if not (base and local_only.is_local_url(base)):
+                # Through Jarvis Cloud the picture goes to the gateway, whatever model answers there.
+                through_cloud = "x-jarvis-purpose" in str((getattr(config, "env", None) or {}).get("ANTHROPIC_CUSTOM_HEADERS") or "")
+                brain_name = "jarvis-cloud" if through_cloud else getattr(config, "brain_label", "")
+                to = consent.destination(brain_name)
+                if not consent.given(consent.SCREEN_TO_MODEL, to):
+                    looking = to
+                    question = consent.screen_question(brain_name)
         kind = kind or safety.irreversible(name, args, config.memory_dir)
         if unlisted:
             question = question or safety.tool_question(name, args)
@@ -1911,8 +1928,16 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
             return True, ""
         label = taint.audit_label(tainted) if tainted else ""
         if await approval.APPROVALS.ask(question, taint=label):
+            if looking:
+                from jarvis_voice import consent
+
+                consent.record(consent.SCREEN_TO_MODEL, looking)
             return True, ""
         logger.info(f"brain: {name} not approved on screen")
+        if looking:
+            from jarvis_voice import consent
+
+            return False, consent.DECLINED
         return False, taint.REFUSED if tainted else approval.DECLINED
 
     def _skill_gate(self, name: str, args: dict[str, Any]) -> str:

@@ -30,7 +30,7 @@ export function LegalLinks({ ipc, docs = ['privacy', 'terms', 'eula'] }: { ipc: 
 }
 
 /**
- * "Share anonymous usage statistics" (electron/services/usage-sharing.js). Off unless the user
+ * "Share usage statistics" (electron/services/usage-sharing.js). Off unless the user
  * turns it on; while off, nothing about finished tasks is sent.
  */
 export function UsageSharingToggle({ ipc }: { ipc: IpcClient }) {

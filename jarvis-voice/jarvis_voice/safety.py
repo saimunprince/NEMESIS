@@ -2601,6 +2601,73 @@ def _read_then_send(view: str) -> bool:
     return False
 
 
+# SEC-18, third round. Two more ways for data to leave in an address:
+#   (d) the address is handed to the browser instead of being fetched: start, Start-Process,
+#       xdg-open, open, explorer, a browser's own program, python -m webbrowser, rundll32 url.dll,
+#       [Diagnostics.Process]::Start. An opened address filled in by a command's output or a variable
+#       (host or query), or glued together in a command that also reads something, is a send. Opening
+#       a written-out page, a file, a folder or an app is not touched;
+#   (e) an address that is itself the data: a key or an encoded block written out in it (the checks
+#       the outbound guard uses on a tool's addresses). That asks whatever program gets the address,
+#       because the address alone shows it. Addresses on this PC or the local network are left out.
+_OPEN_WORD = re.compile(
+    r"(?:^|[;|&({]|\bcmd(?:\.exe)?\s+/c\s)\s*(?:start|open|xdg-open|gio\s+open|explorer|sensible-browser|x-www-browser)(?:\.exe)?\s"
+    r"|(?<![\w$.-])(?:start-process|saps|invoke-item|ii|msedge|chrome|chromium|chromium-browser|google-chrome|firefox"
+    r"|brave|brave-browser|opera|vivaldi|iexplore|safari)(?:\.exe)?(?![\w-])"
+    r"|\bprocess\]::start\s*\(|\s-m\s+webbrowser\b|\burl\.dll\b",
+    re.MULTILINE,
+)
+_ANY_ADDRESS = re.compile(r"\b(?:https?|wss?|ftp)://[^\s'\"`<>]+", re.IGNORECASE)
+
+
+def _address_built(words: str) -> bool:
+    """An address glued together from parts, or with a variable in its path."""
+    if _BUILT_ADDRESS.search(words):
+        return True
+    for match in _ADDRESS.finditer(words):
+        rest = match.group(0).split("://", 1)[1]
+        cut = rest.find("/")
+        if cut >= 0 and _PATH_FILLED.search(rest, cut):
+            return True
+    return False
+
+
+def _opened_address_carries_data(view: str) -> bool:
+    """(d) An address given to the browser (or any opener) that is filled in with data."""
+    if "://" not in view:
+        return False
+    reads = bool(_SENSITIVE_READ.search(view))
+    for statement in _STATEMENT_END.split(view):
+        opened = _OPEN_WORD.search(statement)
+        if not opened:
+            continue
+        words = statement[opened.start():]
+        if any(_address_carries_data(match.group(0)) for match in _ADDRESS.finditer(words)):
+            return True
+        if reads and _address_built(words):
+            return True
+    return False
+
+
+def _address_is_data(text: str) -> bool:
+    """(e) A written-out address that carries a key or an encoded block, to a host outside this PC."""
+    if "://" not in text:
+        return False
+    from jarvis_voice import local_only, outbound
+
+    for match in _ANY_ADDRESS.finditer(text[:200_000]):
+        address = match.group(0)
+        if not outbound.address_carries(address):
+            continue
+        try:
+            if local_only.is_local_url(address):
+                continue
+        except Exception:  # an address that cannot be read is not known to be local
+            pass
+        return True
+    return False
+
+
 _HOST_TOKEN = re.compile(r"(?<![\w.@/\\-])[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+){2,}")
 
 
@@ -2608,7 +2675,7 @@ def _pieces_in_addresses(text: str) -> bool:
     """(a) Encoded pieces over several lookups, requests or query parameters of one command."""
     low = text.lower()
     lookup, fetch = _LOOKUP_WORD.search(low), _FETCH_WORD.search(low)
-    if not lookup and not fetch:
+    if not lookup and not fetch and not ("://" in low and _OPEN_WORD.search(low)):
         return False
     from jarvis_voice import chunks
 
@@ -2694,12 +2761,12 @@ def _sending(text: str, views: list[str], depth: int = 0) -> bool:
             return True
         if _sending(inner, _views(inner, False).all, depth + 1):
             return True
-    if _pieces_in_addresses(text):
+    if _pieces_in_addresses(text) or _address_is_data(text):
         return True
     for view in views:
         if _SENDS.search(view) or _SENDS_AT.search(view):
             return True
-        if _data_in_address(view) or _read_then_send(view) or _inline_code_sends(view):
+        if _data_in_address(view) or _read_then_send(view) or _inline_code_sends(view) or _opened_address_carries_data(view):
             return True
         if _SPLAT_CALL.search(view) and _SPLAT_BODY.search(view):
             return True

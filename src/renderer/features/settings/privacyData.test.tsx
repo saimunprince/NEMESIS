@@ -32,7 +32,7 @@ describe('Settings > Account: your data', () => {
   it('usage statistics: shows the saved state (off), turns on through usage-sharing:set', async () => {
     const { ipc, invoke } = fakeIpc({ 'usage-sharing:get': { ok: true, on: false, chosen: false }, 'usage-sharing:set': { ok: true, on: true, chosen: true } });
     render(<UsageSharingToggle ipc={ipc} />);
-    const box = (await screen.findByRole('checkbox', { name: /Share anonymous usage statistics/ })) as HTMLInputElement;
+    const box = (await screen.findByRole('checkbox', { name: /Share usage statistics/ })) as HTMLInputElement;
     expect(box.checked).toBe(false);
     fireEvent.click(box);
     await waitFor(() => expect(invoke).toHaveBeenCalledWith('usage-sharing:set', { on: true }));

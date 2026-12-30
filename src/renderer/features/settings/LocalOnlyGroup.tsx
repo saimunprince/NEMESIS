@@ -1,3 +1,4 @@
+import { announceLocalOnly } from '../../services/localOnlyEvent';
 import { useCallback, useEffect, useState } from 'react';
 import type { IpcClient } from '../../services/ipc';
 import { errorText, savedNote } from './logic';
@@ -27,6 +28,7 @@ export function LocalOnlyGroup({ ipc, conversationLive }: { ipc: IpcClient; conv
     const result = await ipc.invoke('local-only:set', { on: next });
     if (result && result.ok === true) {
       setOn(result.on);
+      announceLocalOnly(result.on);
       save.saved(savedNote(conversationLive));
     } else save.failed(errorText(result));
   };

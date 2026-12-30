@@ -12,6 +12,7 @@ import { routeMessage, wireDeviceEvents } from '../../services/remote/deviceGate
 import { makeSignedSend } from '../../services/remote/signedSend';
 import { addTodo, deleteNote, saveNote, setTodoDone } from '../../services/personalData';
 import type { DeviceDataChange } from '../../types/ipc';
+import { LOCAL_ONLY_EVENT } from '../../services/localOnlyEvent';
 
 /**
  * Jarvis Remote on this PC: while signed in, this window sits on the account's private channel so
@@ -64,8 +65,27 @@ export function phaseOf(core: CoreState): Phase {
   return 'idle';
 }
 
-/** Who this PC is, as the phone page reads it. */
-export function presenceOf(id: string, label: string, chats: readonly Chat[], activeChatId: string): Record<string, unknown> {
+/**
+ * Local-only mode: nothing leaves this PC, so the account channel stays shut, and one that is open
+ * is closed. An answer that cannot be read is treated as "on" (no outside connection on a guess).
+ */
+export function localOnlyShuts(answer: unknown): boolean {
+  const read = answer && typeof answer === 'object' ? (answer as { ok?: unknown; on?: unknown }) : null;
+  return !(read && read.ok === true && read.on === false);
+}
+
+/** A phone is enrolled on this PC and not revoked. A list that could not be read is not a yes. */
+export function hasEnrolledPhone(list: unknown): boolean {
+  const devices = list && typeof list === 'object' && (list as { ok?: unknown }).ok === true ? (list as { devices?: unknown }).devices : null;
+  return Array.isArray(devices) && devices.some((d) => Boolean(d) && typeof d === 'object' && (d as { revoked?: unknown }).revoked === false);
+}
+
+/**
+ * Who this PC is, as the phone page reads it. The account's channel is kept by an outside service,
+ * so the conversations (their titles are the first words the user wrote) are said only once a phone
+ * is enrolled on this PC (`paired`), never just because the user signed in.
+ */
+export function presenceOf(id: string, label: string, chats: readonly Chat[], activeChatId: string, paired: boolean): Record<string, unknown> {
   const active = activeCharacter();
   return {
     role: 'desktop',
@@ -78,10 +98,9 @@ export function presenceOf(id: string, label: string, chats: readonly Chat[], ac
       active: { id: active.id, name: shownName(active, touchFor(active.id)) },
       characters: listCharacters().slice(0, 40).map((c) => ({ id: c.id, name: shownName(c, touchFor(c.id)) })),
     },
-    sessions: {
-      activeId: activeChatId,
-      list: chats.slice(0, 20).map((c) => ({ id: c.id, title: (c.title || 'Conversation').slice(0, 80) })),
-    },
+    sessions: paired
+      ? { activeId: activeChatId, list: chats.slice(0, 20).map((c) => ({ id: c.id, title: (c.title || 'Conversation').slice(0, 80) })) }
+      : { activeId: '', list: [] },
   };
 }
 
@@ -112,6 +131,9 @@ export function useRemoteLink(ipc: IpcClient, jarvis: Jarvis, core: CoreState, a
   const sender = useRef<((event: string, payload: unknown) => boolean) | null>(null);
   const id = useRef(deviceId());
   const label = useRef(deviceLabel(''));
+  // A phone is enrolled on this PC: only then are the conversations said on the channel.
+  const paired = useRef(false);
+  const [pairedNow, setPairedNow] = useState(false);
 
   // The channel: opened for the signed-in account, closed when it changes or the window goes.
   useEffect(() => {
@@ -135,11 +157,22 @@ export function useRemoteLink(ipc: IpcClient, jarvis: Jarvis, core: CoreState, a
       setInCall(false);
     };
 
+    const readPaired = async () => {
+      const list = await ipc.invoke('devices:list').catch(() => null);
+      if (gone) return;
+      paired.current = hasEnrolledPhone(list);
+      setPairedNow(paired.current);
+    };
+
     const check = async () => {
       const state = await ipc.invoke('cloud-account:status');
       if (gone) return;
+      await readPaired();
+      if (gone) return;
       const signedIn = Boolean(state && 'signedIn' in state && state.signedIn);
       if (!signedIn) return close();
+      if (localOnlyShuts(await ipc.invoke('local-only:get').catch(() => null))) return close();
+      if (gone) return;
       const config = (await ipc.invoke('jarvis-cloud-supabase-config')) as { url?: string | null; anonKey?: string | null };
       const token = await ipc.invoke('jarvis-cloud-token');
       if (gone) return;
@@ -224,7 +257,7 @@ export function useRemoteLink(ipc: IpcClient, jarvis: Jarvis, core: CoreState, a
           return { ok: true };
         },
       });
-      made.track(presenceOf(id.current, label.current, live.current.jarvis.chats, live.current.jarvis.activeChatId));
+      made.track(presenceOf(id.current, label.current, live.current.jarvis.chats, live.current.jarvis.activeChatId, paired.current));
       await made.open();
     };
 
@@ -239,9 +272,15 @@ export function useRemoteLink(ipc: IpcClient, jarvis: Jarvis, core: CoreState, a
       permissionsChanged: (deviceId, permissions) => link.current?.permissionsChanged(deviceId, permissions),
       changed: () => !gone && setInCall(Boolean(link.current?.inCall)),
     });
+    // A phone was enrolled or revoked: what this PC says about itself follows at once.
+    const onLocalOnly = () => void check();
+    window.addEventListener(LOCAL_ONLY_EVENT, onLocalOnly);
+    const offPaired = [ipc.on('devices:enrolled', () => void readPaired()), ipc.on('devices:revoked', () => void readPaired())];
     return () => {
       gone = true;
       offDevices();
+      for (const off of offPaired) off();
+      window.removeEventListener(LOCAL_ONLY_EVENT, onLocalOnly);
       if (timer) clearInterval(timer);
       close();
     };
@@ -250,11 +289,11 @@ export function useRemoteLink(ipc: IpcClient, jarvis: Jarvis, core: CoreState, a
   // Who this PC is changes with the character and the conversations.
   const chatKey = jarvis.chats.slice(0, 20).map((c) => `${c.id}:${c.title}`).join('|');
   useEffect(() => {
-    const again = () => channel.current?.track(presenceOf(id.current, label.current, live.current.jarvis.chats, live.current.jarvis.activeChatId));
+    const again = () => channel.current?.track(presenceOf(id.current, label.current, live.current.jarvis.chats, live.current.jarvis.activeChatId, paired.current));
     again();
     window.addEventListener(CHARACTER_EVENT, again);
     return () => window.removeEventListener(CHARACTER_EVENT, again);
-  }, [chatKey, jarvis.activeChatId, status]);
+  }, [chatKey, jarvis.activeChatId, status, pairedNow]);
 
   // During a call: the phone hears what Jarvis is doing, and gets Jarvis's voice when it arrives.
   useEffect(() => {

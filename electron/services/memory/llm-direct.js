@@ -6,7 +6,10 @@
 //   - the digest's system text and the user text it built go to ONE provider per attempt, in this
 //     order: Gemini (main key), Gemini (spare key, if different), OpenRouter, Claude;
 //   - each provider sees only its own key, sent in a request header (never in the address);
-//   - with no key saved, nothing is sent at all.
+//   - with no key saved, nothing is sent at all;
+//   - when the user's brain is a model on their own PC or network (`localBrain`), nothing is sent
+//     either: they chose to keep their conversations there, and a key saved for speech or pictures
+//     is not a yes to sending them to the cloud. A brain setting that cannot be read counts as local.
 // The cheap models are the ones web search uses (web-search.js). Whether a call may happen at all
 // (memory paused, daily limits) is decided by memory/service.js; this module never calls on its own.
 // Nothing here logs a key or any text; the usage listener gets numbers and a model id only.
@@ -113,7 +116,13 @@ function anthropicAnswer(data) {
   return { text, usage };
 }
 
-function createDirectLlm({ keys = {}, fetchImpl = fetch, timeoutMs = 60000, onUsage = null } = {}) {
+function createDirectLlm({ keys = {}, fetchImpl = fetch, timeoutMs = 60000, onUsage = null, localBrain = null } = {}) {
+  /** The brain is a local model (or cannot be told): no conversation text goes to a cloud model. */
+  function staysLocal() {
+    if (typeof localBrain !== 'function') return false;
+    try { return localBrain() !== false; } catch { return true; }
+  }
+
   /** One POST. Resolves { status, data }; never rejects. */
   async function post(url, headers, body, signal) {
     const timer = new AbortController();
@@ -233,6 +242,8 @@ function createDirectLlm({ keys = {}, fetchImpl = fetch, timeoutMs = 60000, onUs
       signal,
     };
     if (!req.user.trim()) throw fail('error');
+    // Waited out by the digest service like "no_key" (it matches by the start of the code).
+    if (staysLocal()) throw fail('no_key_local');
 
     const mainGemini = readKey(keys.gemini);
     const spareGemini = readKey(keys.geminiBackup);

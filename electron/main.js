@@ -1480,7 +1480,7 @@ function registerMainHandlers() {
   // Owner rule, approval before data upload: local notes and to-dos go up only after the user's Yes (a real click), once per account.
   require('./main/ipc/upload-consent-handlers').registerUploadConsent({ ipcMain, getAccount: () => services.account, getLocalData: () => services.localData, gesture: approvalGesture, syntheticAge: () => (services.voiceBeta ? services.voiceBeta.syntheticInputAge() : null), isLocked: () => Boolean(services.faceLock?.isLocked?.()), log: console });
 
-  // "Share anonymous usage statistics" (services/usage-sharing.js): off unless the user turns it on.
+  // "Share usage statistics" (services/usage-sharing.js): off unless the user turns it on.
   registerUsageSharingHandlers({ handle, sharing: { status: () => services.usageSharing?.status() || { ok: true, on: false, chosen: false }, set: (on) => { if (!services.usageSharing) throw new Error('not ready'); return services.usageSharing.set(on); } }, isLocked: () => Boolean(services.faceLock?.isLocked?.()) });
   // REL-PRIVACY: the bundled privacy policy / terms / EULA, and "Delete all my data" (main/ipc/privacy-handlers.js).
   require('./main/ipc/privacy-handlers').registerPrivacyHandlers({
@@ -1610,7 +1610,7 @@ function buildServices() {
   services.account = createCloudAccount({ configFile: path.join(__dirname, 'cloud.json'), sessionFile: path.join(userDataDir, 'account.json'), keyStore, log: console });
   services.appConfig = createAppConfig({ cacheFile: path.join(userDataDir, 'app-config.json'), getProject: () => services.account.publicConfig(), log: console, isPackaged: app.isPackaged });
   services.appConfig.refresh().catch(() => {});
-  // Usage records go out only after the user turned on "Share anonymous usage statistics" (off by default).
+  // Usage records go out only after the user turned on "Share usage statistics" (off by default).
   services.usageSharing = createUsageSharing({ userDataDir });
   services.record = createEvents({ getProject: () => services.account.publicConfig(), getToken: () => services.account.token(), appVersion: app.getVersion(), deviceId: () => machineId, allowed: () => services.usageSharing.enabled(), log: console });
   services.billing = createBilling({ account: services.account, appConfig: services.appConfig, base: accessEnvelope, // The licence-device row carries a label that does not identify the PC ("Windows PC · 3f9a"), never its
@@ -1746,6 +1746,9 @@ function buildServices() {
   // The Claude key lives with the voice engine's settings (voice-beta-manager.js), not with the other keys.
   services.memory.setLlm(createDirectLlm({
     keys: { ...keys, anthropic: () => { try { return services.voiceBeta?.savedKey?.('anthropic') || ''; } catch { return ''; } } },
+    // Round 3: with a brain on this PC or network (Ollama), conversation text never goes to a cloud
+    // model for the digest, whatever keys are saved. Unreadable settings count as local.
+    localBrain: () => services.voiceBeta.brainIsLocal(),
     // Plan I4: the digest's calls are in the usage log too (numbers and the model id only), so the
     // Status page's totals count them. Written next to the engine's own lines (services/usage-log.js).
     onUsage: (use) => { require('./services/usage-log').record({ documentsDir: app.getPath('documents'), kind: 'memory_digest', ...use }); },
