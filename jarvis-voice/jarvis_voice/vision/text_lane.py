@@ -678,7 +678,9 @@ async def _settle(brain: Any, key: str, ok: bool, text: str, started: float) -> 
     if ok and kinds:
         await brain._claims_checked(key, kinds, text)
     elif not ok:
-        brain._claims.action_ended(key, "failed")   # honesty.FAILED, on the turn's record of actions
+        record = getattr(brain, "_claims", None)   # the turn's record of actions (honesty.py)
+        if record is not None:
+            record.action_ended(key, "failed")
     brain._tools.pop(key, None)
     brain._tool_started.pop(key, None)
     await brain._emit("tool_end", {"id": key, "ok": ok, "output": text[:400], "ms": round((time.monotonic() - started) * 1000)})

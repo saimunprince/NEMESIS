@@ -147,8 +147,10 @@ class RunsMixin:
         event["error_kind"] = reason if failed else ""
         event["steps"] = _whole_steps(steps)
         event["duration_ms"] = max(int(elapsed), 0)
-        for counter in ("tool_calls", "tool_errors", "refused", "held", "unfinished"):
+        for counter in ("tool_calls", "tool_errors", "refused", "held"):
             event[counter] = getattr(run, counter)
+        if run.unfinished:
+            event["unfinished"] = run.unfinished     # acting calls with no result when the turn ended
         event["tools"] = _tool_rows(run.tools)
         # A yes only, when the turn read outside content: the app's memory then keeps nothing inferred from it.
         if run.outside or getattr(self, "_taint", None):

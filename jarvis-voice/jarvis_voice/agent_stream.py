@@ -200,9 +200,9 @@ class StreamMixin:
         if ok and claimed:
             outcome = await self._claims_checked(call_id, claimed, output) or honesty.OK
         elif not ok:
-            outcome = honesty.FAILED
+            outcome = honesty.failed_outcome(output)     # failed, or they said no on screen
             self._claim_calls.pop(call_id, None)
-            self._claims.action_ended(call_id, honesty.FAILED)
+            self._claims.action_ended(call_id, outcome)
             logger.info(f"brain: {self._tools.get(call_id, 'a tool')} failed ({_clip(output, 200)})")
         else:
             self._claims.tool_looked()
@@ -211,8 +211,10 @@ class StreamMixin:
         started = self._tool_started.pop(call_id, None)
         took = None if started is None else round(1000 * (time.monotonic() - started))
         self._run_time(call_id, took)
-        shown_ok = ok and outcome != honesty.MISSING
-        await self._emit("tool_end", {"id": call_id, "ok": shown_ok, "output": output, "ms": took, "outcome": outcome})
+        ended = {"id": call_id, "ok": ok and outcome != honesty.MISSING, "output": output, "ms": took}
+        if outcome not in (honesty.OK, honesty.FAILED):
+            ended["outcome"] = outcome    # says more than ok does: "started", "missing", "unchanged" or "declined"
+        await self._emit("tool_end", ended)
 
     # Background jobs
 

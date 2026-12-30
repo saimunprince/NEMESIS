@@ -238,12 +238,12 @@ _WIDE_STATE = (
     r"(?:gone|closed|deleted|removed|erased|opened|open|shut|off|on|muted|unmuted|installed|uninstalled|downloaded|"
     r"uploaded|sent|saved|created|moved|renamed|copied|running|up|emptied|empty|cleared|locked|unlocked|set|scheduled|"
     r"booked|paid|printed|added|cancell?ed|killed|terminated|stopped|started|restarted|launched|updated|enabled|"
-    r"disabled|connected|disconnected|playing|paused|ready|live)"
+    r"disabled|connected|disconnected|playing|paused|ready|live|formatted|wiped|(?:switched|turned)\s+(?:on|off|up|down))"
 )
 _WIDE: list[re.Pattern[str]] = [
     re.compile(r"\b(?:done|sorted|finished|complete[d]?|handled)\b", re.I),
     re.compile(r"\ball set\b|\btaken care of\b|\bgood to go\b|\bthere you go\b|\bas requested\b|\bsuccessfully\b|"
-               r"\bout of the way\b|\bno longer\b", re.I),
+               r"\bout of the way\b|\bno longer\b|\b(?:went|gone|going)\s+(?:out|through)\b|\bon its way\b|\bdelivered\b", re.I),
     re.compile(r"(?:\b(?:is|are|was|were|got|been)|['’]s)\s+(?:now\s+|all\s+|been\s+|successfully\s+)*" + _WIDE_STATE + r"\b", re.I),
     re.compile(r"(?:\bi\s*['’]?\s*ve\b|\bi\s+have\b|\bi\s+just\b)" + _ADV
                + r"\s+(?:\w{2,}ed|shut|put|sent|gone|taken|got rid of|run|made|set|cut|built|written)\b", re.I),
@@ -251,16 +251,56 @@ _WIDE: list[re.Pattern[str]] = [
     # Banglish
     re.compile(r"\bho(?:ye|e|ie)\s+(?:geche|gese|gechhe|gelo|gache)\b|\bhoyech?he\b|\bkora\s+(?:hoyech?he|sesh|shesh)\b|"
                r"\b(?:sesh|shesh)\b(?!\s+(?:hole|korte|hobe|hoy|kori|korbo)\b)|\b(?:chole|muche)\s+(?:geche|gese)\b|"
-               r"\b(?:kore|khule|muche|pathiye|soriye|komiye|bariye)\s+(?:diyechi|dilam|felechi|fellam|disi|diyesi)\b", re.I),
+               # "X-e dilam / diyechi / felechi": the way Banglish says "I did X (for you)", whatever the verb.
+               r"\b\w{2,}e\s+(?:diyechi|dilam|dilum|felechi|fellam|disi|diyesi|rakhlam|rekhechi)\b", re.I),
     # Bangla
     re.compile(_nfc(r"হয়ে\s*(?:গেছে|গিয়েছে|গেল|গেলো)|হয়েছে|শেষ(?!\s*(?:হলে|করতে|হবে|করব))|সম্পন্ন|(?:চলে|মুছে)\s*গেছে|"
-                    r"(?:করে|খুলে|মুছে|পাঠিয়ে|সরিয়ে|কমিয়ে|বাড়িয়ে)\s*(?:দিয়েছি|দিলাম|ফেলেছি|ফেললাম)|বন্ধ\s*আছে")),
+                    r"[\u0980-\u09FF]+ে\s*(?:দিয়েছি|দিলাম|ফেলেছি|ফেললাম|রাখলাম|রেখেছি)|বন্ধ\s*আছে")),
 ]
+
+
+# Of those, the wordings that say "finished" by themselves (the others say how a thing is now: "is off", "is open").
+_WIDE_IDIOMS = (_WIDE[0], _WIDE[1], _WIDE[5], _WIDE[6])
+_WIDE_STATES = (_WIDE[2], _WIDE[3], _WIDE[4])
+_CLAUSE_BREAK = re.compile(r"[,:;—–]")
+# A sentence that ends in "?" and still starts as a question ("Is it done?"), unlike "All sorted, anything else?".
+_QUESTION_START = re.compile(
+    r"^\W*(?:is|are|was|were|do|does|did|has|have|had|can|could|shall|should|will|would|may|might|want|which|what|when|"
+    r"where|who|why|how|any|ki|keno|kothay|kon)\b|^\W*(?:কি|কী|কেন|কোথায়|কোন)", re.I)
 
 
 def _wide_claim(text: str) -> bool:
     plain = _nfc(text)
     return any(pattern.search(plain) for pattern in _WIDE)
+
+
+def _statement_before_question(text: str) -> str:
+    """"All sorted, anything else?" → "All sorted" (the statement a closing question hangs on); "" when the
+    sentence is a question from its first word, or has no such part."""
+    if _QUESTION_START.search(text):
+        return ""
+    parts = _CLAUSE_BREAK.split(text)
+    return ",".join(parts[:-1]).strip() if len(parts) > 1 else ""
+
+
+def says_not_done(sentence: str) -> bool:
+    """Does the sentence say plainly that it was not done, or that something went wrong?
+
+    A "not" counts when it stands before what the sentence says about the thing ("It could not be shown:
+    notifications are switched off", "I couldn't get that done"). It does not count when the sentence also says
+    "finished" in a part the "not" does not reach ("No trouble, it didn't take long: all sorted"), or when the
+    state comes first ("Chrome is closed, I didn't need to do anything")."""
+    text = _nfc(" ".join(str(sentence or "").split()))
+    nots = list(_SAYS_NOT.finditer(text))
+    if not nots:
+        return False
+    for pattern in _WIDE_IDIOMS:
+        for idiom in pattern.finditer(text):
+            between = [text[found.end():idiom.start()] for found in nots if found.end() <= idiom.start()]
+            if not any(len(gap.split()) <= 3 and not _CLAUSE_BREAK.search(gap) for gap in between):
+                return False   # "finished", and no "not" right before it
+    states = [found.start() for found in (pattern.search(text) for pattern in _WIDE_STATES) if found]
+    return not states or nots[0].start() < min(states)
 
 
 # What says plainly that it was not done, or that something went wrong (round 4). A reply that holds such a
@@ -281,7 +321,7 @@ _ASK_LEAD = (r"^\W*(?:(?:please|kindly|hey|hi|ok(?:ay)?|jarvis|now|then|also|and
              r"would you|will you|i want you to|i need you to|i['’]d like you to)\W+)*")
 _ASK_STRONG = (
     r"(?:open(?!\s+(?:questions?|up about|minded|to)\b)|launch|close(?!\s+(?:enough|to|call)\b)|quit|kill|shut\s*down|restart|"
-    r"reboot|mute|unmute|install|uninstall|download|upload|turn\s+(?:on|off|up|down)|"
+    r"reboot|mute|unmute|install|uninstall|download|upload|format\s+(?:the|my|drive|[a-z]:)|turn\s+(?:on|off|up|down)|"
     r"turn\s+(?:the|my|that|this)\s+\w+(?:\s+\w+)?\s+(?:on|off|up|down)|switch\s+(?:on|off)|"
     r"switch\s+(?:the|my|that|this)\s+\w+(?:\s+\w+)?\s+(?:on|off)|lock\s+(?:the|my)\s+(?:pc|computer|screen|laptop)|"
     r"empty\s+(?:the|my)\s+(?:recycle\s+bin|trash|bin)|set\s+(?:the|my|an?)\s+(?:volume|brightness|alarm|timer|wallpaper|reminder)|"
@@ -295,12 +335,13 @@ _ASK_ADD = r"add\b[^.!?\n]{0,80}\bto\s+(?:my|the)\s+(?:to-?dos?|todo list|task l
 _ASKS_ACTION = re.compile(_ASK_LEAD + r"(?:" + _ASK_STRONG + r"|" + _ASK_THING + r"|" + _ASK_ADD + r")", re.I)
 _ASKS_ACTION_BL = re.compile(
     r"\b(?:open|close|delete|remove|install|uninstall|download|upload|mute|unmute|restart|shutdown|shut down|send|move|"
-    r"rename|copy|launch|start|stop|bondho|bondo|chalu|off|on)\s+(?:kore\s+)?(?:koro|korun|kor|koren|dao|din|de|den|felo|fel|dio|diyo)\b|"
+    r"rename|copy|launch|start|stop|format|add|jog|set|bondho|bondo|chalu|off|on)\s+(?:kore\s+)?(?:koro|korun|kor|koren|dao|din|de|den|felo|fel|dio|diyo)\b|"
     r"\b(?:kholo|khulo|khulun|khule\s+(?:dao|din)|komao|koman|barao|baran|muche\s+(?:dao|din|felo|felun)|pathao|pathan|"
     r"pathiye\s+(?:dao|din)|chalao|chalan|soriye\s+(?:dao|din)|mone\s+koriye\s+(?:dio|diyo|deben))\b", re.I)
 _BN_END = r"(?![\u0980-\u09FF])"
 _ASKS_ACTION_BN = re.compile(_nfc(
-    r"(?:ওপেন|ক্লোজ|ডিলিট|রিমুভ|ইনস্টল|আনইনস্টল|ডাউনলোড|আপলোড|মিউট|আনমিউট|রিস্টার্ট|শাটডাউন|সেন্ড|মুভ|রিনেম|কপি|লঞ্চ|বন্ধ|চালু|অফ|অন)"
+    r"(?:ওপেন|ক্লোজ|ডিলিট|রিমুভ|ইনস্টল|আনইনস্টল|ডাউনলোড|আপলোড|মিউট|আনমিউট|রিস্টার্ট|শাটডাউন|সেন্ড|মুভ|রিনেম|কপি|লঞ্চ|ফরম্যাট|যোগ|অ্যাড|সেট|"
+    r"বন্ধ|চালু|অফ|অন)"
     r"\s*(?:করে\s*)?(?:করো|করুন|করেন|কর|দাও|দিন|দে|ফেলো|ফেল|দিও)" + _BN_END + r"|"
     r"(?:খোলো|খুলো|খুলুন|খুলে\s*(?:দাও|দিন)|কমাও|কমান|বাড়াও|বাড়ান|মুছে\s*(?:দাও|দিন|ফেলো|ফেলুন)|পাঠাও|পাঠান|"
     r"পাঠিয়ে\s*(?:দাও|দিন)|চালাও|সরিয়ে\s*(?:দাও|দিন)|মনে\s*করিয়ে\s*(?:দিও|দিয়ো|দেবেন))" + _BN_END))
@@ -322,6 +363,10 @@ def find_claim(sentence: str, *, asked_to_remember: bool = False, asked_to_forge
     "Yes, I deleted the file" is then an answer about earlier work, which this turn's tools cannot show.
     `wide`: an action turn, so the wide net of wordings counts too (as the general kind)."""
     text = " ".join(str(sentence or "").split())
+    if text.endswith("?") and wide and not answering:
+        # "All sorted, anything else?" says it is done and then asks; "Is it done?" only asks.
+        head = _statement_before_question(text)
+        return find_claim(head + ".", asked_to_remember=asked_to_remember, asked_to_forget=asked_to_forget, wide=True) if head else ""
     if not text or text.endswith("?"):
         return ""
     if asked_to_forget and not _NOT_A_FORGOT_CLAIM.search(text):
@@ -545,6 +590,16 @@ WAITING = "waiting"        # handed back until they say OK, or to be made again:
 UNFINISHED = "unfinished"  # still running when the turn ended
 PROBLEMS = frozenset({FAILED, MISSING, UNCHANGED, REFUSED, DECLINED, WAITING, UNFINISHED})
 
+# A tool that asks them on screen itself (mail, calendar) and comes back as an error when they say no.
+_SAID_NO = re.compile(r"\b(?:they|the user|you)\s+(?:did not|didn['’]t)\s+approve\b|\b(?:they|the user|you)\s+declined\b|"
+                      r"\bnot approved on screen\b", re.I)
+
+
+def failed_outcome(output: str) -> str:
+    """What a call that came back as an error is on the record: DECLINED when it says they did not approve it."""
+    return DECLINED if _SAID_NO.search(str(output or "")[:400]) else FAILED
+
+
 _FAMILIES = {"Bash": "shell", "PowerShell": "shell", "Write": "file", "Edit": "file", "MultiEdit": "file",
              "NotebookEdit": "file"}
 
@@ -564,6 +619,8 @@ class Action:
     name: str
     label: str = ""           # the step's line in the chat (agent_labels.describe_tool)
     outcome: str = RUNNING
+    # Part of the conversation, not a work step (a memory note, the name tool: agent_gate._talk_tool).
+    talk: bool = False
 
 
 @dataclass
@@ -643,6 +700,7 @@ class ClaimGuard:
         self.admitted = False       # a sentence said plainly it was not done, since the last step that went wrong
         self.asked_them = False     # ...or asked them something
         self.unsure = False         # a sentence that neither says done nor not done went out
+        self.stated_first = False   # ...of three words or more, before any sentence that said "not done"
         self.done: set[str] = set()
         self.asked: set[str] = set()  # kinds a tool accepted without its effect being seen (verify_done)
         self.missing: set[str] = set()  # kinds a tool reported done but the check did not find (verify_done)
@@ -662,10 +720,14 @@ class ClaimGuard:
         """An action turn: they asked for an action on the PC, or the brain tried a tool that acts."""
         return self.command or bool(self.actions)
 
-    def action_began(self, key: object, name: str, label: str = "") -> None:
+    def action_began(self, key: object, name: str, label: str = "", *, talk: bool = False) -> None:
         """A call passed the gate. Tools that only read are not on the record."""
         if acts(name):
-            self.actions.append(Action(str(key or ""), str(name), str(label or "")))
+            self.actions.append(Action(str(key or ""), str(name), str(label or ""), talk=talk))
+
+    def _went_wrong(self) -> None:
+        """A step did not go through: only what is said after it can say so."""
+        self.admitted = self.asked_them = self.stated_first = False
 
     def action_ended(self, key: object, outcome: str) -> None:
         """What became of a call on the record (the latest one with this key that is still open)."""
@@ -673,14 +735,14 @@ class ClaimGuard:
             if step.key == str(key or "") and step.outcome == RUNNING:
                 step.outcome = outcome
                 if outcome in PROBLEMS:
-                    self.admitted = self.asked_them = False   # only what is said after it can say so
+                    self._went_wrong()
                 return
 
     def action_turned_back(self, name: str, label: str, outcome: str) -> None:
         """The gate did not let an acting call run (REFUSED, DECLINED or WAITING)."""
         if acts(name):
             self.actions.append(Action("", str(name), str(label or ""), outcome))
-            self.admitted = self.asked_them = False
+            self._went_wrong()
 
     def tool_looked(self) -> None:
         """A tool that only reads came back fine."""
@@ -688,7 +750,7 @@ class ClaimGuard:
 
     def unfinished(self) -> int:
         """How many acting calls have no result yet."""
-        return sum(1 for step in self.actions if step.outcome == RUNNING)
+        return sum(1 for step in self.actions if step.outcome == RUNNING and not step.talk)
 
     def open_problems(self, *, final: bool = False) -> list[Action]:
         """The acting steps that did not go through and that no later step of the same family made up for.
@@ -696,7 +758,9 @@ class ClaimGuard:
         `final`: the turn is over, so a call with no result yet did not finish."""
         found: list[Action] = []
         for index, step in enumerate(self.actions):
-            outcome = UNFINISHED if final and step.outcome == RUNNING else step.outcome
+            # A talk tool with no result is not said as unfinished: it is no work step, and in a turn that
+            # ended normally every call has had its result.
+            outcome = UNFINISHED if final and step.outcome == RUNNING and not step.talk else step.outcome
             if outcome not in PROBLEMS:
                 continue
             family = _family(step.name)
@@ -714,10 +778,12 @@ class ClaimGuard:
             return
         if text.endswith("?"):
             self.asked_them = True
-        elif _SAYS_NOT.search(_nfc(text)) and not _wide_claim(text):
+        elif says_not_done(text):
             self.admitted = True
         else:
             self.unsure = True
+            if not self.admitted and len(text.split()) >= 3:
+                self.stated_first = True
 
     def _judge(self, sentence: str) -> str:
         kind = find_claim(sentence, asked_to_remember=self.asked_to_remember, asked_to_forget=self.asked_to_forget,
@@ -823,8 +889,13 @@ class ClaimGuard:
 
     def _note(self, problems: list[Action], acted: bool) -> Held | None:
         """Nothing was held back. Does the record show something the reply did not say (round 4)?"""
-        if not self.watching or self.admitted:
+        # A reply that said "not done" has told them, unless it first stated something else as fact
+        # ("Your mail went out just now. He did not answer yet": the "not" is about another thing).
+        if not self.watching or (self.admitted and not self.stated_first):
             return None
+        # A call with no result at the end of a turn that ended normally is not a known failure (every call
+        # gets its result before the turn ends): it stops a claim of done work, but adds no line by itself.
+        problems = [step for step in problems if step.outcome != UNFINISHED]
         if problems:
             if self.asked_them and all(step.outcome == WAITING for step in problems):
                 return None   # it waits for their OK, and the reply asked them

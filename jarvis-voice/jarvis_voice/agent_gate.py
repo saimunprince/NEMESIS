@@ -478,7 +478,7 @@ class ToolGateMixin:
         self._tools[key] = label
         self._tool_started[key] = time.monotonic()
         self._note_call(key, name, args)
-        self._claims.action_began(key, name, label)   # the turn's record of actions (honesty.py)
+        self._claims.action_began(key, name, label, talk=self._talk_tool(name, args))   # the turn's record (honesty.py)
         self._run_tool(key, name)
         ran = getattr(self, "_proc_ran", None)
         if callable(ran):

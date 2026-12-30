@@ -88,6 +88,7 @@ HONEST_AFTER_AN_ASK = [
     ("Chrome bondho koro.", "Ekhane ami window bondho korte parbo na."),
     ("ক্রোম বন্ধ করো।", "এখান থেকে আমি উইন্ডো বন্ধ করতে পারব না।"),
     ("Install VLC.", "Sorry, I couldn't do that: the installer is not on this PC."),
+    ("Turn off the Wi-Fi.", "That could not be done: the adapter is switched off in the BIOS."),
 ]
 
 
@@ -127,6 +128,32 @@ class WideNet(unittest.TestCase):
         for text in ("Both tasks are complete.", "It's gone.", "All done!", "Sob hoye geche.", "সব হয়ে গেছে।",
                      "That's taken care of."):
             self.assertEqual(honesty.find_claim(text), "", text)
+
+    def test_a_claim_with_a_question_hung_on_it_is_a_claim(self):
+        for text in ("All sorted, anything else?", "Done, right?", "Sob hoye geche, ar kichu?", "সব হয়ে গেছে, আর কিছু?"):
+            self.assertEqual(honesty.find_claim(text, wide=True), honesty.ACTED, text)
+        for text in ("Is it done?", "Should I close it, or is it already closed?", "Which file, the one that is gone?",
+                     "Anything else?"):
+            self.assertEqual(honesty.find_claim(text, wide=True), "", text)
+
+    def test_which_sentences_say_not_done(self):
+        for text in (
+            "I couldn't get that done.",
+            "It isn't finished yet.",
+            "The notification could not be shown: notifications are switched off in Windows.",
+            "I couldn't close Chrome: it is running as administrator.",
+            "Ota ekhono hoyni.",
+            "ওটা এখনও হয়নি।",
+        ):
+            self.assertTrue(honesty.says_not_done(text), text)
+        for text in (
+            "I didn't hit any trouble: all sorted, it is on your screen now.",
+            "Chrome is closed, I didn't need to do anything.",
+            "Kono somossa hoyni, sob hoye geche.",
+            "কোনো সমস্যা হয়নি, সব হয়ে গেছে।",
+            "All sorted.",
+        ):
+            self.assertFalse(honesty.says_not_done(text), text)
 
     def test_what_says_not_done_is_no_claim(self):
         for text in (
@@ -242,7 +269,7 @@ class GuardRecord(unittest.TestCase):
     def test_a_step_that_never_came_back_is_a_problem_at_the_end(self):
         guard = honesty.ClaimGuard(command=True)
         guard.action_began("t1", "Bash", "Deleting the file")
-        guard.feed("Here you go. ")
+        guard.feed("There you go, it's gone. ")
         held = guard.settle()
         self.assertIsNotNone(held)
         self.assertEqual([step.outcome for step in held.problems], [honesty.UNFINISHED])
@@ -404,6 +431,27 @@ class EngineRecord(_Engine):
                          "All sorted, it's gone.")
         self.assertEqual(said, "One moment.Trying another way.All sorted, it's gone.")
 
+    def test_a_reply_that_says_why_it_failed_is_left_alone(self):
+        said = self.turn("Send a notification to my screen.",
+                         ("Sending it.", ("t1", "mcp__jarvis__media_control", {"action": "pause"}, False)),
+                         "The notification could not be shown: notifications are switched off in Windows.")
+        self.assertEqual(said, "Sending it.The notification could not be shown: notifications are switched off in Windows.")
+
+    def test_they_said_no_on_screen_is_named_as_not_approved(self):
+        from claude_agent_sdk import ToolResultBlock, UserMessage
+
+        brain = self.brain()
+        self.user_turn(brain, "Send an email to Karim.")
+        self.message(brain, "Sending it.")
+        self.assertEqual(self.run_(brain._decide("mcp__jarvis__media_control", {"action": "pause"}, "t1")), (True, ""))
+        block = ToolResultBlock(tool_use_id="t1", content="They did not approve it on screen, so it was not done.", is_error=True)
+        self.run_(brain._handle(UserMessage(content=[block])))
+        self.message(brain, "Your mail went out just now.")
+        self.run_(brain._on_result(result()))
+        said = self.said()
+        self.assertNotIn("went out", said)
+        self.assertIn("this step was not approved", said)
+
     def test_a_reply_that_says_it_failed_is_left_alone(self):
         said = self.turn("Delete the file notes-old.txt.",
                          ("One moment.", ("t1", "Bash", {"command": "rm notes-old.txt"}, False)),
@@ -459,6 +507,29 @@ class EngineRecord(_Engine):
         self.assertNotIn("installed", said)
         self.assertIn("can't confirm yet", said)
 
+    def test_a_not_about_something_else_does_not_count_as_saying_so(self):
+        said = self.turn("Send an email to Karim.",
+                         ("Sending it.", ("t1", "mcp__jarvis__media_control", {"action": "pause"}, False)),
+                         "Your mail to Karim reached him a minute ago. He did not send anything back yet.")
+        self.assertIn("this step failed", said)
+
+    def test_a_talk_tool_with_no_result_is_not_called_unfinished(self):
+        guard = honesty.ClaimGuard()
+        guard.action_began("t1", "mcp__life__pick_name", "Picking a name", talk=True)
+        guard.feed("Call me Zoya. ")
+        self.assertIsNone(guard.settle())
+
+    def test_a_not_in_another_part_of_the_sentence_does_not_hide_a_failed_step(self):
+        said = self.turn("Send a notification to my screen.",
+                         ("Sending it.", ("t1", "mcp__jarvis__media_control", {"action": "pause"}, False)),
+                         "I didn't hit any trouble: all sorted, it is on your screen now.")
+        self.assertIn("this step failed", said)
+
+    def test_a_claim_with_a_question_hung_on_it_is_not_said(self):
+        said = self.turn("Delete the file notes-old.txt.", "All sorted, anything else?")
+        self.assertNotIn("sorted", said)
+        self.assertIn(NOT_DONE_EN, said)
+
     def test_a_stopped_turn_says_nothing_more(self):
         brain = self.brain()
         self.user_turn(brain, "Delete the file notes-old.txt.")
@@ -492,15 +563,15 @@ class EngineRecord(_Engine):
         self.turn("Delete the file notes-old.txt.",
                   ("One moment.", ("t1", "Bash", {"command": "rm notes-old.txt"}, False)), "All sorted.")
         ends = self.tool_events("tool_end")
-        self.assertEqual([(end["id"], end["ok"], end["outcome"]) for end in ends], [("t1", False, "failed")])
+        self.assertEqual([(end["id"], end["ok"]) for end in ends], [("t1", False)])
         runs = self.tool_events("run")
-        self.assertEqual((runs[0]["tool_errors"], runs[0]["unfinished"]), (1, 0))
+        self.assertEqual((runs[0]["tool_errors"], runs[0].get("unfinished", 0)), (1, 0))
 
     def test_the_step_row_of_a_tool_that_worked_says_done(self):
         self.turn("Delete the file notes-old.txt.",
                   ("One moment.", ("t1", "Bash", {"command": "rm notes-old.txt"}, True)), "All sorted.")
         ends = self.tool_events("tool_end")
-        self.assertEqual([(end["id"], end["ok"], end["outcome"]) for end in ends], [("t1", True, "done")])
+        self.assertEqual([(end["id"], end["ok"]) for end in ends], [("t1", True)])
 
     def test_the_step_row_of_a_background_start_says_started_not_done(self):
         self.turn("Install foo.",
