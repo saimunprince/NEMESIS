@@ -274,3 +274,26 @@ What may and may not happen with the product today, on the record above:
 - Binary files (images, models, WASM) were compared by hash only in earlier audits. Nothing new was hashed against upstream here.
 - Licences are as packages state them. Individual source-file headers were not scanned. pyobjc (macOS) metadata was not read.
 - GitHub visibility, GigaSpeech terms, DIHARD III terms and the pyannote publisher's LICENSE file were not read (no network was used).
+
+---
+
+## Round 3 update, 30 December 2026
+
+Engineering only; nothing here is legal clearance, and the BLOCKED items above are unchanged.
+
+- **No dependency was added, removed or moved** in this round: `pnpm-lock.yaml`, the Python
+  requirement files and locks, and `docs/sbom/` are unchanged from `6cbf5c2c`. `better-sqlite3` is no
+  longer compiled at install (its own prebuilt binary is used); that changes how it is installed, not
+  what is shipped or under which licence.
+- **New source files are original work of this round**, with no reference counterpart:
+  `electron/services/own-question.js`, `jarvis-voice/jarvis_voice/consent.py`,
+  `src/renderer/services/localOnlyEvent.ts`, `tools/run-node-tests.js`, and the new test files.
+- **The overlap check still passes** for every shipped file (`tests/node/provenance-overlap.test.js`,
+  part of the Node suite; it now also runs on GitHub, where the full history is fetched).
+- **Privacy policy corrected** (`docs/legal/PRIVACY_POLICY.md`, `site/legal/privacy.html`): the memory
+  digest, Awareness, the phone link, screen pictures and usage records are now described as the code
+  behaves. A lawyer should still read the whole policy, the terms and the EULA before a sale.
+- **Still for a lawyer or the owner, unchanged:** the "Jarvis" name and logo, the Claude CLI download
+  terms, the research-only speech models (Lessac, GigaSpeech), GPL encoders in the Linux and macOS
+  PyAV wheels, the residual CSS and boilerplate overlap, and the git history that still holds the
+  removed code (history was not rewritten, by rule).

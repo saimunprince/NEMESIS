@@ -94,3 +94,27 @@ CI runs the same check on a Linux unpacked build each push (`package` job, green
 - The NSIS uninstall step (tasks and Run value removal) on a real uninstall.
 - Add-on downloads from the real publishers in a packaged build on a clean profile.
 - A build of this branch: the installer is to be built by the coordinator.
+
+---
+
+## Round 3 update, 30 December 2026
+
+What is new is evidence from clean machines that are not the dev PC: GitHub's hosted runners. No
+installer was run or installed anywhere; that stays a hand test.
+
+| Platform | What actually happened | Evidence | Status |
+|---|---|---|---|
+| Windows (hosted runner, clean) | `pnpm install --frozen-lockfile`, the four Python runtimes built, `pnpm dist --publish never` built the NSIS installer, `tools/check-package.js release/win-unpacked` passed | CI run 52690990314, job "Windows installer build check" | Builds on a clean machine. Unsigned. Not installed, not started |
+| Windows 11 (dev PC) | Fresh clone on another drive: install with and without scripts, native-module check under Electron, full Node suite, new Python runtimes, voice suite | CI_CD_FINAL_REPORT.md, round 3 | Dev build verified from a clean checkout |
+| Ubuntu (hosted runner) | Unpacked package built and checked; the app started once under a virtual display (smoke run, screenshot kept); all suites | same run, jobs "Package build check", "Electron smoke run", "Linux" | Starts and builds. No `.deb`/AppImage installed; no real desktop session |
+| Arch (container) | Build and all suites as an ordinary user | same run, job "Arch Linux" | Builds and tests. Not installed, not started |
+| Pop!_OS, Debian | Nothing run in this round | - | Not verified (Pop!_OS: the owner's own run of 27 to 30 December is in the earlier sections) |
+| macOS | Nothing run; the workflow is manual and was never started | - | Not verified |
+
+Fixed this round, install side: the install step no longer needs a C++ compiler on Windows
+(`better-sqlite3` was being rebuilt from source although its prebuilt binary is what loads).
+
+Unchanged and still open: code signing (no certificate), the update mechanism (no updater; unsigned
+updates are refused), clean-machine install, upgrade over an older version, uninstall with and
+without keeping user data, and first start on a PC that never had the Python runtimes. None of these
+can be closed without a certificate or a second machine.
