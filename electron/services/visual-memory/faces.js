@@ -102,6 +102,16 @@ function bestMatch(people, unit) {
 
 // ---- the store ----------------------------------------------------------------------------
 
+/**
+ * What tells one state of the file from the next: its time AND its size. The time alone is not
+ * enough: two writes inside one tick of the file system clock have the same time, and the store
+ * would go on answering from what it read before the second one.
+ */
+function fileVersion(file) {
+  const st = fs.statSync(file);
+  return `${st.mtimeMs}:${st.size}`;
+}
+
 class FaceStore {
   constructor(options = {}) {
     const { vault = vaults.createFaceVault(), log, now = Date.now, ownerProvider, rootDir } = options;
@@ -152,7 +162,7 @@ class FaceStore {
     if (!file) return [];
     let version;
     try {
-      version = fs.statSync(file).mtimeMs;
+      version = fileVersion(file);
     } catch {
       this._cache = null;
       return [];
@@ -215,7 +225,7 @@ class FaceStore {
     const envelope = await this.vault.seal(JSON.stringify({ version: 1, about: ABOUT, people }));
     fs.mkdirSync(this.rootDir, { recursive: true });
     notes.writeAtomic(file, `${envelope}\n`);
-    this._cache = { people, mtimeMs: fs.statSync(file).mtimeMs, file };
+    this._cache = { people, mtimeMs: fileVersion(file), file };
   }
 
   _writeFailed(fault) {
