@@ -1655,6 +1655,11 @@ function buildServices() {
   services.phone = createPhoneServer({
     phoneDir: path.join(__dirname, '..', 'phone'),
     certFile: path.join(userDataDir, 'phone-cert.json'),
+    // R4-DATA-1: the certificate's private key lives in the OS secure store (key-store.js), not beside the certificate.
+    keyVault: {
+      read: () => keyStore.readObject(path.join(userDataDir, 'phone-key.json'))?.key || '',
+      write: (key) => keyStore.writeObjectDurable(path.join(userDataDir, 'phone-key.json'), { key }).then(() => keyStore.encryptionAvailable(), () => false),
+    },
     // hostedUrl: the same page on the web, where the browser allows notifications (see phone/app.js `setupPush`).
     getConfig: () => { const c = services.account.publicConfig(); const hosted = services.account.status?.().phoneUrl || ''; return c ? { supabaseUrl: c.url, publishableKey: c.key, ...(/^https:\/\//i.test(hosted) ? { hostedUrl: hosted } : null) } : {}; },
     log: console,

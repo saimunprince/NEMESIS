@@ -1003,7 +1003,7 @@ _ENV_FILE = re.compile(r"\.env(?:\.(?!(?:example|sample|template|dist|defaults?)
 _SSH_OPEN = re.compile(r"known_hosts(?:\.old)?|config|authorized_keys2?|[^\\]*\.pub")
 _PLACED_SECRET = re.compile(
     r"(?:^|\\)(?:\.docker\\config\.json|gh\\hosts\.yml|\.aws\\credentials|\.kube\\config"
-    r"|jarvis(?: ai)?\\(?:auth|account|google_oauth|phone-cert)\.json|system32\\config\\(?:sam|system|security))$"
+    r"|jarvis(?: ai)?\\(?:auth|account|google_oauth|phone-cert|phone-key)\.json|system32\\config\\(?:sam|system|security))$"
 )
 _LINUX_SECRET = re.compile(r"\\\.local\\share\\keyrings(?:\\|$)|kwalletd|\\\.pki\\nssdb(?:\\|$)|(?:^|\\)(?:shadow|gshadow|sudoers)$")
 _MAC_SECRET = re.compile(r"\\library\\keychains\\|\.keychain(?:-db)?$")
@@ -1220,7 +1220,7 @@ _ALWAYS_SECRET_TEXT = re.compile(
     r"|\.git-credentials|[._]netrc|voice_beta\.json|(?:secret|groq|openai|openrouter|gemini|undo)_key\.json"
     r"|\.credentials\.json|[^\s\\'\"]*\.kdbx)" + _END
     + r"|\\\.docker\\config\.json|\bgh\\hosts\.yml|\\\.aws\\credentials" + _END
-    + r"|\bjarvis(?: ai)?\\(?:auth|account|google_oauth|phone-cert)\.json|\\system32\\config\\(?:sam|system|security)\b"
+    + r"|\bjarvis(?: ai)?\\(?:auth|account|google_oauth|phone-cert|phone-key)\.json|\\system32\\config\\(?:sam|system|security)\b"
     r"|\\\.ssh\\(?!(?:known_hosts(?:\.old)?|config|authorized_keys2?)" + _END + r")(?![^\s\\'\"]*\.pub" + _END + r")[^\s\\'\"*?]+"
 )
 _BROWSER_WORDS = re.compile(

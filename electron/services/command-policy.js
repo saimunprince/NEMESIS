@@ -656,7 +656,7 @@ const SECRET_ANYWHERE = [
   /\.docker\\config\.json/, /gh\\hosts\.yml/, /\.credentials\.json/, /\.aws\\credentials/, /voice_beta\.json/,
   // the app's own key files under %APPDATA%
   /(?:secret|groq|openai|openrouter|gemini|elevenlabs|deepgram|anthropic)_key\.json/,
-  /jarvis(?: ai)?\\(?:auth|account|google_oauth|phone-cert)\.json/,
+  /jarvis(?: ai)?\\(?:auth|account|google_oauth|phone-cert|phone-key)\.json/,
   /system32\\config\\(?:sam|system|security)/, /[^\\\s'"`,;|()]*\.kdbx/,
 ];
 // Generic names: secret only when something reads / copies them.
