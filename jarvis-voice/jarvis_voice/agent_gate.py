@@ -74,6 +74,10 @@ _BOARD_KIND = "Board control"
 _SKILL_NAME = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 _MAX_LISTED_SKILLS = 200
 _LINE_BREAK = re.compile(r"[\r\n]")
+_STOPPED = (
+    "REFUSED: they pressed Stop, so this was not run. Do not try it again or another way; "
+    "wait for what they say next."
+)
 _DECIDE_FAILED = (
     "REFUSED: the safety check for this call could not be finished, so it was not run. Tell them briefly."
 )
@@ -358,9 +362,15 @@ class ToolGateMixin:
 
     async def _safe_decide(self, name: str, args: dict, call: Any) -> tuple[bool, str]:
         from jarvis_voice import approval
+        from jarvis_voice import host
 
+        # The user stopped this turn and it has not ended yet: a call that has not started does not start.
+        # Bounded like the dropped output of a stopped turn (DROP_FAILSAFE_SECS), so it can never stay shut.
+        if self._interrupted and self._dropping():
+            return False, _STOPPED
         try:
-            with approval.asking_as(id(self)):  # a stop of this turn answers its open questions with no
+            # a stop of this turn answers its open questions with no; the app is told whose question it is
+            with approval.asking_as(id(self)), host.turn_scope(self._turn_now()):
                 return await self._decide(name, args, call)
         except asyncio.CancelledError:
             raise

@@ -163,6 +163,20 @@ test('a call of the stopped turn that was already running asks after the stop: a
   mgr.declineOpenAsks();
 });
 
+test('a question asked through an engine call that names no turn is nobody\'s: neither stop answers it', async (t) => {
+  const { mgr, opened } = rig(t);
+  const ran = [];
+  askingChrome(mgr, ran);
+  mgr._engineLine({ event: 'chrome', id: 'c1', action: 'open' });
+  await tick();
+  assert.deepEqual(mgr.stopPageTurn({ phase: 'stop' }), { ok: true, declined: 0 });
+  mgr._engineLine({ event: 'turn', state: 'stopped', id: 'v-aaa111' });
+  assert.equal(mgr._localAsks.size, 1);
+  await mgr.answerApproval({ id: opened()[0].id, approved: true });
+  await tick();
+  assert.deepEqual(ran, ['open']);
+});
+
 test('a write that was already running when the stop arrived finishes and its result is sent back', async (t) => {
   const { mgr, posted } = rig(t);
   const saved = [];

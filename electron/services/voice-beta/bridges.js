@@ -537,7 +537,7 @@ class BridgesPart {
     const win = this.mainWindow;
     if (!ask || !win || win.isDestroyed()) return Promise.resolve(false);
     // Who asks: the turn of the engine call being answered here, or a page (a tool the page runs).
-    const owner = turnStops.currentTurn() || turnStops.PAGE;
+    const owner = turnStops.currentOwner();
     // The user stopped that turn: the question is not asked and its answer is no (R3-AI-8).
     if (this._turns().ownerStopped(owner)) {
       console.log('[VoiceBeta] app approval not asked: its turn was stopped');

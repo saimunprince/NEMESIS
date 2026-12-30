@@ -19,6 +19,7 @@ always read from this module when they are used, never bound at import.
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import json
 import os
 import sys
@@ -208,6 +209,7 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
     _awaiting = False
     _held_attach = False
     _interrupted = False
+    _turn_token = ""   # what the app knows this brain's work by until its next stop (`_turn_now`)
     _giving_up = False
     _give_up = ""
     _memory_notes: Any = ()
@@ -577,7 +579,31 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
         logger.debug(f"brain cli: {str(line)[:_STDERR_CHARS]}")
 
     def _server(self, name: str, tools: list[Any]) -> Any:
-        return _this.create_sdk_mcp_server(name=name, version="1.0.0", tools=tools)
+        return _this.create_sdk_mcp_server(name=name, version="1.0.0", tools=[self._in_turn(tool) for tool in tools])
+
+    def _turn_now(self) -> str:
+        """The id the app knows this brain's work by, until its next stop (`interrupt` ends it)."""
+        token = self._turn_token
+        if not token:
+            token = self._turn_token = "t-" + uuid.uuid4().hex[:12]
+        return token
+
+    def _in_turn(self, tool: Any) -> Any:
+        """The tool, run as part of this brain's work: what it asks the app carries the id that was
+        current when the call started (host.turn_scope), so a stop can name exactly those calls."""
+        handler = getattr(tool, "handler", None)
+        if not callable(handler) or isinstance(tool, type) or not dataclasses.is_dataclass(tool):
+            return tool
+
+        async def in_turn(args: Any) -> Any:
+            with host.turn_scope(self._turn_now()):
+                return await handler(args)
+
+        try:
+            return dataclasses.replace(tool, handler=in_turn)
+        except Exception as exc:  # the tool then runs as before, as nobody's
+            logger.debug(f"brain: tool not tied to its turn — {type(exc).__name__}")
+            return tool
 
     def _servers(self) -> dict[str, Any]:
         """The engine's in-process MCP servers this brain gets, each only when it applies."""
@@ -1080,6 +1106,14 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
             hands_on_screen.stop()
         self._interrupted = True
         self._drop_until = _this.DROP_FAILSAFE_SECS + time.monotonic()
+        # The app is told which work was stopped: its own open questions for it are answered no, and a
+        # call of it that reaches the app from now on is not started. Work after the stop gets a new id.
+        stopped, self._turn_token = self._turn_token, ""
+        if stopped:
+            try:
+                host.emit("turn", state="stopped", id=stopped)
+            except Exception as exc:
+                logger.warning(f"brain: the app was not told of the stop ({type(exc).__name__})")
         try:  # a question the stopped turn asked is answered no: an Approve after the stop counts for nothing
             declined = approval.APPROVALS.decline_for(id(self))
             if declined:

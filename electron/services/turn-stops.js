@@ -8,7 +8,7 @@
  *
  *   - the turn an engine call belongs to. The engine marks its bridge events with `turn` (host.py
  *     `turn_scope`); the handler runs inside `inTurn(turn, ...)`, and a question asked anywhere under it
- *     reads `currentTurn()`. A question asked outside any engine call came from a page (`PAGE`).
+ *     reads `currentOwner()`. A question asked outside any engine call came from a page (`PAGE`).
  *   - the turns that were stopped: the engine's `{"event":"turn","state":"stopped","id"}`, and the
  *     page's own stop for the tools the page runs (`stopPage` until `pageSettled`, at most
  *     PAGE_STOP_MAX_MS: a page that goes away must not keep later questions from being asked).
@@ -20,6 +20,7 @@ const { AsyncLocalStorage } = require('node:async_hooks');
 
 const TURN = /^[A-Za-z0-9_.-]{1,40}$/;   // the engine's turn id (logcid.py: word characters, dot, dash; 40 at most)
 const PAGE = 'page';
+const ENGINE = 'engine';
 const MAX_STOPPED = 64;
 const PAGE_STOP_MAX_MS = 20 * 1000;
 const STOPPED_TEXT = 'Stopped by the user before this ran. Nothing was done.';
@@ -44,6 +45,16 @@ function inTurn(turn, fn, stops = null) {
 function currentTurn() {
   const store = scope.getStore();
   return store && store.turn ? store.turn : '';
+}
+
+/**
+ * Who a question asked right now belongs to: the turn of the engine call it is asked under, ENGINE
+ * for an engine call that names no turn (nobody's stop answers those), or PAGE outside any engine call.
+ */
+function currentOwner() {
+  const store = scope.getStore();
+  if (!store) return PAGE;
+  return store.turn || ENGINE;
 }
 
 /**
@@ -84,4 +95,4 @@ function createTurnStops({ now = () => Date.now() } = {}) {
   };
 }
 
-module.exports = { PAGE, MAX_STOPPED, PAGE_STOP_MAX_MS, STOPPED_TEXT, turnOf, inTurn, currentTurn, currentStopped, createTurnStops };
+module.exports = { PAGE, ENGINE, currentOwner, MAX_STOPPED, PAGE_STOP_MAX_MS, STOPPED_TEXT, turnOf, inTurn, currentTurn, currentStopped, createTurnStops };
