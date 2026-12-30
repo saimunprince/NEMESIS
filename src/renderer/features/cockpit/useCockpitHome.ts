@@ -3,6 +3,7 @@ import { ALL_TOOLS } from '../../services/tools/registry';
 import { useEffect, useRef } from 'react';
 import type { IpcClient } from '../../services/ipc';
 import { readLane, saveLane } from '../../services/lane';
+import { currentQuality } from '../../services/quality';
 import { addTodo, deleteTodo, listTodoItems, setTodoDone, type TodoItem } from '../../services/personalData';
 import type { CockpitHome, CockpitTodoAct } from './protocol';
 
@@ -34,6 +35,7 @@ export function readHome(doc: Document = document): Omit<CockpitHome, 'todos'> {
     })).filter((f) => f.label),
     // While a page of this window stands in the cockpit it wears the cockpit's colour, not its own.
     colour: doc.documentElement.dataset.cockpit ? '' : getComputedStyle(doc.documentElement).getPropertyValue('--nx-accent').trim(),
+    quality: currentQuality(),
   };
 }
 
@@ -87,7 +89,7 @@ export function useCockpitHome(ipc: IpcClient, locked: boolean, onTodos: () => v
       if (slow) clearInterval(slow);
       slow = null;
       if (!on) return;
-      observer.observe(document.documentElement, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['data-on', 'data-theme', 'data-accent', 'data-cockpit', 'title'] });
+      observer.observe(document.documentElement, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['data-on', 'data-theme', 'data-accent', 'data-quality', 'data-cockpit', 'title'] });
       slow = setInterval(() => void refresh(), SLOW_MS);
       void refresh();
     };

@@ -6,7 +6,7 @@ import { Fx, type Engine } from '../engine/engine';
 import { type V4, al, lerp4 } from '../engine/math';
 import { Mo, Spring, Tone } from '../engine/motion';
 import { Theme, themed } from '../theme/theme';
-import { createOrb, PALETTES, orbExtent, type CoreState, type Orb } from '../orb/orbScene';
+import { createOrb, PALETTES, orbExtent, type CoreState, type Orb, type Quality } from '../orb/orbScene';
 
 export interface OrbLook {
   X: number; Y: number; R: number; /** where R is going, so the picture is made once at its final size */ To: number;
@@ -34,10 +34,13 @@ export class JarvisOrb {
   /** Pictures drawn so far (for the checks). */
   Frames = 0; /** one ring now, whatever the voice does */ Pulse = false;
   constructor(private e: Engine) {}
+  private quality: Quality = 'cinematic';
+  /** How much of it there is. The big one is made again for it; the small one has nothing to leave out. */
+  set Quality(q: Quality) { if (q === this.quality) return; this.quality = q; this.big?.dispose(); this.big = null; this.tex = null; }
   private readonly colour = (s: CoreState, i: number) => this.deep > .001 ? lerp4(HUES[s][i], (this.e.Original ? GOLD : RED)[i], this.deep) : HUES[s][i];
   private make(compact: boolean, px: number): Orb {
     if (!this.gl) { this.gl = new THREE.WebGLRenderer({ canvas: this.e.canvas, context: this.e.gl }); this.gl.toneMapping = THREE.ACESFilmicToneMapping; this.gl.toneMappingExposure = .85; this.gl.sortObjects = false; this.gl.autoClear = true; this.gl.setClearColor(0, 1); }
-    return createOrb(this.gl, px, { quality: 'cinematic', compact, distance: compact ? FLOAT : HOME, level: () => this.level, reducedMotion: () => this.still, colour: this.colour });
+    return createOrb(this.gl, px, { quality: this.quality, compact, distance: compact ? FLOAT : HOME, level: () => this.level, reducedMotion: () => this.still, colour: this.colour });
   }
   /** The work decides the size and the turning: a slow breath at rest, nearer to listen, with the voice while it speaks, in and
    *  out while it thinks or a task runs, nearest and fastest in long reasoning. Changes ease; nothing jumps. */

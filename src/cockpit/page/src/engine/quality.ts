@@ -2,6 +2,15 @@
 // same size; only the sharpness drops), and when there is room again it goes back up. At full quality nothing changes at all.
 // It decides from the GPU's own time when the computer reports it, otherwise from how often frames miss the display's refresh.
 
+import type { Quality as Level } from '../orb/orbScene';
+
+/** What each level of the "Visual quality" setting costs: the strength of the glow, and the least time between two pictures, seconds,
+ *  at rest and in use (0: every display frame). Never over .05: a longer step is cut there and the clock would run slow. */
+export const Levels: Record<Level, { bloom: number; rest: number; busy: number }> = {
+  cinematic: { bloom: .85, rest: 0, busy: 0 }, balanced: { bloom: .5, rest: .025, busy: 0 }, lightweight: { bloom: 0, rest: .045, busy: .025 },
+};
+export const levelOf = (v: string): Level => Object.hasOwn(Levels, v) ? v as Level : 'cinematic';
+
 /** Render scales, in order. 1 is full quality. */
 export const Steps = [1, .85, .7, .55];
 

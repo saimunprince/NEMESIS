@@ -52,7 +52,7 @@ import type { Screens } from './backend/types';
 import { S } from './strings';
 import * as Sound from './sound';
 import { PerfMeter } from './engine/perf';
-import { Quality } from './engine/quality';
+import { Levels, Quality, levelOf } from './engine/quality';
 import { Orb } from './interact/orb';
 import { Timer, TimerPanel } from './panels/kinds/timer';
 import { Pal, stepTheme } from './theme/theme';
@@ -113,11 +113,13 @@ export class App {
   private quality = new Quality(); private cw = 1920; private ch = 1080;
   /** The loop only asks for frames while something moves; asleep it waits on a timer, hidden it waits for nothing. */
   private raf = 0; private timer = 0; private paused = false; private lastTs = -1;
-  /** Every display frame is drawn while it is in use. At rest (nobody works, speaks or touches it), the open cockpit too, about thirty a second
-   *  are: all of them kept a small PC's processor nearly half busy for nothing. ?fullrate turns the saving off. */
+  /** How much it draws and how often, in use and at rest (nobody works, speaks or touches it): the "Visual quality" setting. Drawing every
+   *  display frame at rest kept a small PC's processor nearly half busy for nothing. ?fullrate turns the saving off. */
+  private level = Levels.cinematic;
+  private Level() { const q = levelOf(settingsStore.get('n.iface.quality')); this.level = Levels[q]; this.e.Bloom = this.level.bloom; this.eye.Orb.Quality = q; }
   /** On battery, or nobody has touched it for two minutes: the living lines rest and the rate halves. */
   private get Saving() { return !this.fullRate && (this.read.Battery >= 0 && !this.read.Charging || performance.now() - this.inputAt > 120_000); }
-  private calm = false; private quiet = false; private skip = false; private halved = false; private fullRate = false; private inputAt = 0;
+  private calm = false; private quiet = false; private least = 0; private halved = false; private fullRate = false; private inputAt = 0;
   // ---- how it feels to use (src/interact): palette, tooltips, keyboard focus, snapping, toasts, and the layout for this screen ----
   private ix!: Interact; private L: Layout = layoutFor(1920, 1080); private dragRaw: V2 = { x: 0, y: 0 }; private guide: Guide | null = null;
 
@@ -137,7 +139,7 @@ export class App {
     this.ctx = { E: this.e, T: this.t, lit: (id: string) => this.Lit(id), sounds: () => Sound.cueNames(), windows: () => this.Windows, narrow: () => this.L.mode !== 'normal' };
     this.still = lessMotion(); if (this.opt.mute) Sound.setMuted(true);
     const ty = Number(settingsStore.get('ui.type', Inside ? '3' : '0')); if (Inside ? ty >= 0 && ty <= 3 : ty === 1 || ty === 2) this.t.Type = ty as Type;
-    this.eye = new Oculus(this.e); this.eye.Still = this.still; this.eye.Holo = holoCentre(); settingsStore.subscribe(() => { const on = holoCentre(); if (on !== this.eye.Holo) { this.eye.Holo = on; this.wake(); } }); this.eye.Reached = s => this.Reached(s); this.pit = new Cockpit(this.e, this.t); this.pit.Dim = settingsStore.get('ui.visor', 'true') !== 'false';
+    this.eye = new Oculus(this.e); this.eye.Still = this.still; this.eye.Holo = holoCentre(); this.Level(); settingsStore.subscribe(k => { if (k === 'n.iface.quality') { this.Level(); this.wake(); } }); settingsStore.subscribe(() => { const on = holoCentre(); if (on !== this.eye.Holo) { this.eye.Holo = on; this.wake(); } }); this.eye.Reached = s => this.Reached(s); this.pit = new Cockpit(this.e, this.t); this.pit.Dim = settingsStore.get('ui.visor', 'true') !== 'false';
     this.ix = new Interact({
       panels: () => this.panels, k: () => this.k, act: (f, id) => { const r = this.Act(f, id); this.wake(); return r; }, openSettings: s => this.opt.openSettings?.(s), protocols: () => this.hub.future?.protocols ?? [], records: () => [...(this.hub.programs ?? []).map(p => ({ id: 'program:' + p.id, group: Hub.Name('programs'), title: p.name, words: `open ${p.words}`, run: () => void this.hub.launch(p.id) })), ...(this.hub.future?.records ?? []), ...this.tasks.list.filter(t => !t.done).map(t => ({ id: 'task:' + t.id, group: NX.f.w_tasks, title: t.title, words: '', run: () => { this.Act('palette', 'open.live:tasks'); this.wake(); } }))], sounds: () => Sound.cueNames(),
       windows: () => this.Windows, lit: id => this.Lit(id),
@@ -305,7 +307,7 @@ export class App {
   }
 
   // ---- the loop ----
-  private wake() { this.nextWake = 0; this.skip = false; this.kick(); }
+  private wake() { this.nextWake = 0; this.least = Math.min(this.least, this.level.busy); this.kick(); }
   /** Asks for a frame now, unless one is already coming or the window is hidden. */
   private kick() { if (this.raf === 0 && !this.paused && this.e) { if (this.timer) { clearTimeout(this.timer); this.timer = 0; } this.raf = requestAnimationFrame(this.frame); } }
   /** After a frame: the next one at once while things move, otherwise a timer until the next planned look. */
@@ -339,10 +341,9 @@ export class App {
     this.raf = 0; const t = ts / 1000;
     if (ts === this.lastTs) { this.schedule(t); return; } this.lastTs = ts;   // never two pictures for one display frame
     if (this.slept && t < this.nextWake) { this.schedule(t); return; }
-    // Half rate while only the slow living turn moves: display frames are let go until a thirtieth of a second has gone by (one at 60 Hz,
-    // two at 100 Hz), and the next one is drawn with the time of all.
-    if (this.skip && t - this.last < .025) { this.halved = true; this.raf = requestAnimationFrame(this.frame); return; }
-    this.skip = false; this.perf.begin(); const joined = !this.slept, halved = this.halved; this.halved = false;
+    // Display frames are let go until the least time has gone by (.025: one at 60 Hz, two at 100 Hz), and the next one is drawn with the time of all.
+    if (t - this.last < this.least) { this.halved = true; this.raf = requestAnimationFrame(this.frame); return; }
+    this.perf.begin(); const joined = !this.slept, halved = this.halved; this.halved = false;
     const gap = Math.max(0, t - this.last); this.last = t; if (!this.slept && this.frames.length < 60000) this.frames.push(gap * 1000);
     const dt = this.slept ? .010 : Math.min(gap, .05); this._now += this.slept ? gap : dt;
     const moving = this.Step(dt);
@@ -351,8 +352,9 @@ export class App {
     if (!moving) { this.slept = true; this.nextWake = t + (this.askBy > 0 || this.panels.some(p => p.Until < Number.MAX_VALUE) || this.capTill > 0 ? .25 : this.timerOf.Running ? Math.min(1, this.timerOf.Left % 1000 / 1000 + .02) : this.hud ? 1 : 5); } else this.slept = false;
     this.perf.end(gap * 1000, joined, this.e.Draws, halved); if (this.e.Timing) this.perf.gpu(this.e.GpuScene, this.e.GpuPost);
     if (this.quality.frame(gap * 1000, joined && !halved, this.e.Timing ? this.e.GpuScene + this.e.GpuPost : 0, ts)) { this.pixels(); this.perf.changes++; }
-    this.skip = moving && this.quiet && !this.fullRate && performance.now() - this.inputAt > 1500;
-    this.perf.mode = this.slept ? 'asleep' : this.skip || halved ? 'half' : 'full';
+    const rest = this.quiet && performance.now() - this.inputAt > 1500, l = this.level;
+    this.least = !moving || this.fullRate ? 0 : !rest ? l.busy : this.Saving ? Math.max(l.rest, .025) : l.rest;
+    this.perf.mode = this.slept ? 'asleep' : this.least > 0 || halved ? 'half' : 'full';
     this.schedule(t);
   };
 
@@ -1308,7 +1310,7 @@ export class App {
       case 'windows': this.offers = (Array.isArray(d?.items) ? d.items.slice(0, 60) : []).map((x: any) => ({ id: cleanId(x?.id), title: String(x?.title ?? x?.id ?? '').slice(0, 60) })).filter((x: { id: string }) => x.id); break;
       case 'home': {
         const l = (v: unknown) => Array.isArray(v) ? v : [], t = (v: unknown, n: number) => typeof v === 'string' ? v.slice(0, n) : ''; this.home = { state: t(d?.state, 60), eye: t(d?.eye, 60), note: t(d?.note, 240), lane: t(d?.lane, 10), gauges: l(d?.gauges).slice(0, 10).map((g: any) => ({ label: t(g?.label, 40), value: t(g?.value, 40), none: g?.none === true })) };
-        if (typeof d?.colour === 'string') setCoreColour(d.colour); this.tasks.far(l(d?.todos), (what, a) => { this.backend.send('todo', { what, ...a }).catch(e => this.ix.toast(String(e?.message ?? e).slice(0, 160), 'warn', 5)); });
+        if (d?.quality) settingsStore.set('n.iface.quality', levelOf(d.quality)); if (typeof d?.colour === 'string') setCoreColour(d.colour); this.tasks.far(l(d?.todos), (what, a) => { this.backend.send('todo', { what, ...a }).catch(e => this.ix.toast(String(e?.message ?? e).slice(0, 160), 'warn', 5)); });
         this.bridge.event('flags', { items: l(d?.flags).filter((f: any) => f?.on === true).map((f: any, i: number) => ({ id: 'f' + i, label: f.label, note: f.note, icon: '', tone: f.tone })) }); break;
       }
       case 'page.show': { const id = str('id'); if (id) this.OpenPage(cleanId(id), (str('title') ?? '').slice(0, 60), (str('section') ?? '').slice(0, 60)); break; }

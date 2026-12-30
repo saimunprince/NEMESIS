@@ -4,6 +4,7 @@ import { act, cleanup, render, renderHook, screen, waitFor } from '@testing-libr
 import { createIpcClient } from '../../services/ipc';
 import { fakeBridge } from '../../test/fakes';
 import { PrivacyStrip } from '../command/PrivacyStrip';
+import { applyQuality, setQualityChoice } from '../../services/quality';
 import { readHome, useCockpitHome } from './useCockpitHome';
 
 afterEach(() => { cleanup(); document.body.innerHTML = ''; });
@@ -24,6 +25,18 @@ describe('the home screen, for the cockpit', () => {
     const flags = readHome().flags;
     expect(flags.length).toBeGreaterThanOrEqual(3);
     expect(flags.filter((f) => f.on).map((f) => f.label)).toEqual([screen.getByText(/cloud/i).textContent]);
+  });
+
+  it('tells a new visual quality at once', async () => {
+    applyQuality();
+    const { bridge, invoke } = fakeBridge({ 'cockpit-ui:home': () => ({ ok: true, watch: true }) });
+    renderHook(() => useCockpitHome(createIpcClient(bridge), false, () => undefined));
+    const last = () => (invoke.mock.calls.filter((c: unknown[]) => c[0] === 'cockpit-ui:home' && c[1]).at(-1)?.[1] as { quality?: string } | undefined)?.quality;
+    for (const q of ['cinematic', 'lightweight'] as const) {
+      act(() => setQualityChoice(q));
+      await waitFor(() => expect(last()).toBe(q));
+    }
+    act(() => setQualityChoice('auto'));
   });
 
   it('says nothing while no cockpit is open, and then each change once', async () => {

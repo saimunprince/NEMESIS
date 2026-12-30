@@ -158,6 +158,8 @@ export interface Orb {
   setView(zoom: number, roll: number): void;
   /** Draws the next picture and returns it. */
   frame(now: number): THREE.Texture;
+  /** Gives back the graphics memory. */
+  dispose(): void;
 }
 
 export interface OrbOptions {
@@ -247,30 +249,29 @@ export function createOrb(renderer: THREE.WebGLRenderer, size: number, options: 
   camera.position.set(0, CAMERA_Y, options.distance);
   camera.lookAt(0, 0, 0);
 
-  let composer: EffectComposer | null = null;
   let bloom: UnrealBloomPass | null = null;
+  const composer = new EffectComposer(renderer);
+  composer.renderToScreen = false;
+  composer.setPixelRatio(1);
+  composer.setSize(w, w);
+  composer.addPass(new RenderPass(scene, camera));
   if (q.bloom) {
-    composer = new EffectComposer(renderer);
-    composer.renderToScreen = false;
-    composer.setPixelRatio(1);
-    composer.setSize(w, w);
-    composer.addPass(new RenderPass(scene, camera));
     bloom = compact ? new UnrealBloomPass(new THREE.Vector2(w, h), SMALL.glow, 0, SMALL.glowFrom) : new UnrealBloomPass(new THREE.Vector2(w, h), 1.5, 0.45, 0.18);
     // Blurred light needs no alpha: half the bytes give the same picture. Not the first one: the glow is put together there, and its alpha is its strength.
     for (const t of [bloom.renderTargetBright, ...bloom.renderTargetsHorizontal.slice(1), ...bloom.renderTargetsVertical]) Object.assign(t.texture, { format: THREE.RGBFormat, internalFormat: 'R11F_G11F_B10F' });
     // The small orb keeps its glow close to its lines (see SMALL.glowReach).
     if (compact) SMALL.glowReach.forEach((x, i) => bloom?.bloomTintColors[i].setScalar(x));
     composer.addPass(bloom);
-    // A slight colour fringe towards the edges and a cool grade.
-    composer.addPass(
-      new ShaderPass({
-        uniforms: { tDiffuse: { value: null }, uAb: { value: 0.0025 } },
-        vertexShader: 'varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}',
-        fragmentShader:
-          'uniform sampler2D tDiffuse;uniform float uAb;varying vec2 vUv;void main(){vec2 d=vUv-.5;float o=uAb*length(d);vec4 r=texture2D(tDiffuse,vUv+d*o);vec4 g=texture2D(tDiffuse,vUv);vec4 b=texture2D(tDiffuse,vUv-d*o*.5);vec3 c=vec3(r.r*.9,g.g,b.b*1.08);c=mix(c,c*vec3(.75,1.0,1.12),.25);gl_FragColor=vec4(c,1.0);}',
-      }),
-    );
   }
+  // A slight colour fringe towards the edges and a cool grade.
+  composer.addPass(
+    new ShaderPass({
+      uniforms: { tDiffuse: { value: null }, uAb: { value: 0.0025 } },
+      vertexShader: 'varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}',
+      fragmentShader:
+        'uniform sampler2D tDiffuse;uniform float uAb;varying vec2 vUv;void main(){vec2 d=vUv-.5;float o=uAb*length(d);vec4 r=texture2D(tDiffuse,vUv+d*o);vec4 g=texture2D(tDiffuse,vUv);vec4 b=texture2D(tDiffuse,vUv-d*o*.5);vec3 c=vec3(r.r*.9,g.g,b.b*1.08);c=mix(c,c*vec3(.75,1.0,1.12),.25);gl_FragColor=vec4(c,1.0);}',
+    }),
+  );
 
   // Lines further from the eye are dimmer in the small orb, so it reads as a globe and not as flat rings.
   if (compact) scene.fog = new THREE.Fog(0x000000, SMALL.fogNear, SMALL.fogFar);
@@ -919,8 +920,8 @@ export function createOrb(renderer: THREE.WebGLRenderer, size: number, options: 
     }
     // (The small orb's glow breathes with its core and rises with the level.)
     if (bloom) bloom.strength = compact ? SMALL.glow + SMALL.glowBreath * 0.5 * Math.sin(breath) + energy * SMALL.glowLevel : 1.1 + Math.sin(t * 0.8) * 0.15 + energy * 0.35 + ignite * ignite * 0.18;
-    composer!.render();
-    return composer!.readBuffer.texture;
+    composer.render();
+    return composer.readBuffer.texture;
   };
 
   return {
@@ -929,7 +930,7 @@ export function createOrb(renderer: THREE.WebGLRenderer, size: number, options: 
       if (px === h) return;
       dustMat.size *= px / h;
       h = px;
-      composer?.setSize(px, px);
+      composer.setSize(px, px);
       swarmMat.uniforms.uPx.value = px;
     },
     // It rolls like a wheel facing you: the cross stays a cross and the shell a circle (owner's rule: the bands never open into ellipses).
@@ -957,6 +958,19 @@ export function createOrb(renderer: THREE.WebGLRenderer, size: number, options: 
         asm = asmTarget;
         asmVel = 0;
       }
+    },
+    dispose() {
+      scene.traverse((x) => {
+        const { geometry, material } = x as THREE.Mesh;
+        geometry?.dispose();
+        for (const m of [material ?? []].flat()) {
+          (m as THREE.MeshBasicMaterial).map?.dispose();
+          m.dispose();
+        }
+        if (x instanceof THREE.InstancedMesh) x.dispose();
+      });
+      for (const p of composer.passes) p.dispose();
+      composer.dispose();
     },
   };
 }
