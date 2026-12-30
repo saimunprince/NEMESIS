@@ -13,12 +13,23 @@ const el = (t: string, cls = '') => { const e = document.createElement(t); if (c
 export type Link = (url: string, text: string) => void;
 /** What a link shows when pointed at: its real host (an international name as xn--…), then its address. */
 export const linkTitle = (url: string) => { try { const u = new URL(url); return `${u.hostname}\n${u.href.slice(0, 300)}`; } catch { return url.slice(0, 300); } };
+/**
+ * A link the reply wrote. Its address is not in the page: no `href`, and not an anchor. Chromium warms up the connection of an anchor
+ * that is pressed or pointed at (a DNS look-up, then a socket) before a click handler runs, and a host name can carry data. It is still
+ * a link to a keyboard and a screen reader: role, a tab stop, Enter and Space, and the real host as its title.
+ */
+function written(url: string, text: string, link: Link): HTMLElement {
+  const a = el('span', 'cx-link'); a.setAttribute('role', 'link'); a.tabIndex = 0; a.title = linkTitle(url); a.textContent = text;
+  a.addEventListener('click', () => link(url, text));
+  a.addEventListener('keydown', ev => { if ((ev.key !== 'Enter' && ev.key !== ' ') || ev.ctrlKey || ev.metaKey || ev.altKey || ev.shiftKey || ev.repeat) return; ev.preventDefault(); link(url, text); });
+  return a;
+}
 function inline(to: HTMLElement, s: string, link: Link, depth = 0) {
   const re = /`([^`\n]+)`|\*\*([^*\n]+(?:\*[^*\n]+)*)\*\*|(?<![\w*])\*([^*\s][^*\n]*)\*(?!\w)|!?\[([^\]\n]*)\]\((https?:\/\/[^\s)]+)\)|(https?:\/\/[^\s<>"')\]]+[^\s<>"')\].,;:!?])/g; let at = 0;
   for (const m of s.matchAll(re)) {
     if (m.index > at) to.append(s.slice(at, m.index)); at = m.index + m[0].length;
     if (m[1] != null) { const c = el('code'); c.textContent = m[1]; to.append(c); } else if (m[2] != null || m[3] != null) { const b = el(m[2] != null ? 'b' : 'em'); if (depth < 3) inline(b, m[2] ?? m[3], link, depth + 1); else b.textContent = m[2] ?? m[3]; to.append(b); }
-    else { const url = m[5] ?? m[6], a = el('a') as HTMLAnchorElement; a.href = url; a.title = linkTitle(url); a.rel = 'noopener noreferrer'; a.textContent = m[4] || url; a.addEventListener('click', ev => { ev.preventDefault(); link(url, m[4] || url); }); to.append(a); }
+    else { const url = m[5] ?? m[6]; to.append(written(url, m[4] || url, link)); }
   }
   if (at < s.length) to.append(s.slice(at));
 }
