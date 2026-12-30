@@ -387,8 +387,9 @@ class ToolGateMixin:
             if name == SKILL_TOOL:
                 self._skill_opened(args)
             self._handed_back = []
+            clean = not getattr(self, "_taint", None)  # before this call's own content counts
             self._note_taint(name, args)
-            self._note_written_urls(args)
+            self._note_written_urls(args, clean)
             await self._snapshot(name, args, tool_id)
             await self._tool_running(tool_id, name, args)
         return allowed, message
@@ -646,9 +647,16 @@ class ToolGateMixin:
         except Exception as exc:  # an address not noted is asked about later: the safe side
             logger.debug(f"brain: user addresses not noted — {type(exc).__name__}")
 
-    def _note_written_urls(self, args: Any) -> None:
+    def _note_written_urls(self, args: Any, clean: bool = False) -> None:
+        """The addresses the brain wrote into a call that ran. `clean`: nothing from outside had been
+        read yet, so nothing could have steered them: they are known from here on (the page it
+        fetched on its own, a schedule it made for the user). After outside content they are
+        remembered as its own writing, so a result that repeats one does not make it known."""
         try:
-            self._known_urls().note_written(args)
+            if clean:
+                self._known_urls().add_result(args)
+            else:
+                self._known_urls().note_written(args)
         except Exception as exc:
             logger.debug(f"brain: written addresses not noted — {type(exc).__name__}")
 
