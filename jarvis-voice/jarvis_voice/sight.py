@@ -129,7 +129,7 @@ def no_pictures(tool: Any) -> Any:
     return dataclasses.replace(tool, handler=plain)
 
 
-def servers(found: dict[str, Any]) -> dict[str, Any]:
+def servers(found: dict[str, Any], in_turn: Any = None) -> dict[str, Any]:
     """The MCP servers a brain that cannot see keeps (agent.py `_options`, through lite.finish_options):
     no screen hands (each of their answers carries a screenshot) and the app's browser without its
     screenshot. The rest is unchanged: their answers are words."""
@@ -141,6 +141,8 @@ def servers(found: dict[str, Any]) -> dict[str, Any]:
         from jarvis_voice.agent_sdk import create_sdk_mcp_server
 
         tools = [no_pictures(tool) for tool in browser.sdk_tools() if tool.name not in BROWSER_PICTURE_TOOLS]
+        if callable(in_turn):     # agent.py `_in_turn`: the rebuilt tools belong to the brain's turn like the others
+            tools = [in_turn(tool) for tool in tools]
         kept[browser.SERVER] = create_sdk_mcp_server(name=browser.SERVER, version="1.0.0", tools=tools)
     if len(kept) != len(found):
         logger.info("Sight: this model cannot see pictures, so the screen hands are left out")

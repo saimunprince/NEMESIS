@@ -141,11 +141,15 @@ def finish_options(agent: Any, config: Any, kwargs: dict[str, Any], found: dict[
     from jarvis_voice.agent_sdk import create_sdk_mcp_server
     from jarvis_voice.agent_words import MCP_SERVER
 
+    # Every tool built here is tied to the brain's turn like the ones agent.py builds (`_server`): what it
+    # asks the app carries the turn, so a Stop answers its open question no and refuses a call not yet started.
+    tie = getattr(agent, "_in_turn", None)
+    in_turn = tie if callable(tie) else (lambda one: one)
     blind = _blind_now(config)
     if blind:
         sight.apply(config, _Blind())
         # No screen hands (every answer of theirs is a screenshot) and no browser screenshot.
-        found = sight.servers(found)
+        found = sight.servers(found, in_turn)
     if getattr(config, "lite", False):
         apply(config)
         kwargs["tools"] = builtin_tools(list(kwargs.get("tools") or []))
@@ -156,7 +160,7 @@ def finish_options(agent: Any, config: Any, kwargs: dict[str, Any], found: dict[
             # The lean memory tools stay (remember / recall / forget on the notes folder); its `open` does not.
             found[lean.LEAN_SERVER] = create_sdk_mcp_server(
                 name=lean.LEAN_SERVER, version="1.0.0",
-                tools=[agent._remember_tool(), agent._recall_tool(), agent._forget_tool()],
+                tools=[in_turn(one) for one in (agent._remember_tool(), agent._recall_tool(), agent._forget_tool())],
             )
     prompt = kwargs.get("system_prompt")
     if isinstance(prompt, dict):
@@ -165,7 +169,8 @@ def finish_options(agent: Any, config: Any, kwargs: dict[str, Any], found: dict[
     if config.app_tools and getattr(agent, "_call_app", None) is not None:
         tools = [agent._bridge_tool(spec) for spec in config.app_tools]
         found[MCP_SERVER] = create_sdk_mcp_server(
-            name=MCP_SERVER, version="1.0.0", tools=[sight.no_pictures(tool) for tool in tools] if blind else tools,
+            name=MCP_SERVER, version="1.0.0",
+            tools=[in_turn(sight.no_pictures(tool) if blind else tool) for tool in tools],
         )
     return found
 

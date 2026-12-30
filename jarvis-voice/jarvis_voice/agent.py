@@ -671,7 +671,7 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
                 from jarvis_voice import connectors
 
                 if config.connectors:
-                    found.update(connectors.sdk_servers(config.connectors, fit=self._fit_result))
+                    found.update(connectors.sdk_servers(config.connectors, fit=self._fit_result, in_turn=self._in_turn))
             except Exception as exc:
                 logger.debug(f"brain: connectors left out — {exc}")
             if config.voice:
@@ -1090,7 +1090,13 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
         logger.info("brain: stop held until the running compact is over")
         return True
 
-    async def interrupt(self, *, cut_in: bool = False) -> None:
+    async def stop_turn(self) -> None:
+        """Their own Stop (the button, the lock, sign-out, the emergency stop; pipeline.interrupt_work): the
+        running turn, and the background jobs that turn itself started. The page is told what was running
+        and what goes on (event `stop`). A cut-in or a spoken "stop" uses `interrupt` and leaves the jobs."""
+        await self.interrupt(end_jobs=True)
+
+    async def interrupt(self, *, cut_in: bool = False, end_jobs: bool = False) -> None:
         """Stop the running turn: their own stop, the emergency stop, or a cut-in."""
         cli = self._client
         if cli is None or not self._working or self._hold_stop_for_compact():
@@ -1122,10 +1128,18 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
         except Exception as exc:
             logger.warning(f"brain: open questions were not answered at the stop ({type(exc).__name__})")
         await self._close_reply()
+        # The page is told what was running, and for each call whether the stop ends it or it had been
+        # handed on and finishes (agent_runs.py `stop_reach`); each call's own end follows as its tool_end.
+        running = self._note_stop()
+        confirmed = True
         try:
             await asyncio.wait_for(cli.interrupt(), timeout=_this.INTERRUPT_WAIT_SECS)
         except Exception as exc:  # if the CLI never answers, the watchdog deals with it
+            confirmed = False
             logger.warning(f"brain: stop not confirmed by the CLI ({type(exc).__name__}: {exc})")
+        if end_jobs:
+            ended_jobs, jobs = await self._stop_turn_jobs(cli)
+            await self._emit("stop", {"running": running, "jobs": jobs, "jobs_ended": ended_jobs, "confirmed": confirmed})
 
     # ── Timers ───────────────────────────────────────────────────────────────
 

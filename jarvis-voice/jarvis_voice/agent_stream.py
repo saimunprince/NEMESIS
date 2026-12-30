@@ -204,7 +204,12 @@ class StreamMixin:
         started = self._tool_started.pop(call_id, None)
         took = None if started is None else round(1000 * (time.monotonic() - started))
         self._run_time(call_id, took)
-        await self._emit("tool_end", {"id": call_id, "ok": ok, "output": output, "ms": took})
+        ended = {"id": call_id, "ok": ok, "output": output, "ms": took}
+        # Cut off by their Stop: the page is told whether the stop ended it or it had been handed on (agent_runs.py).
+        cut = self._stop_cut(call_id, ok)
+        if cut:
+            ended["cut"] = cut
+        await self._emit("tool_end", ended)
 
     # Background jobs
 
@@ -216,6 +221,7 @@ class StreamMixin:
         job = message.task_id
         name = _clip(getattr(message, "description", "") or _JOB_LABEL, 80)
         self._jobs[job] = name
+        self._run_job(job)      # this turn's job: their Stop of this turn ends it too
         await self._emit("job_start", {"id": job, "label": name, "running": len(self._jobs)})
 
     async def _on_job_update(self, message):

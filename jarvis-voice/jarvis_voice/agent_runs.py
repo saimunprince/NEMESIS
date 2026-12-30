@@ -29,7 +29,10 @@ it first") count as refused, like every other refusal (owner finding 7 of the sp
 
 from __future__ import annotations
 
+import asyncio
 import time
+
+from loguru import logger
 
 from jarvis_voice import bg_gate, logcid, self_state
 from jarvis_voice.agent_labels import (
@@ -67,6 +70,24 @@ def _tool_rows(tools):
     for short, numbers in busiest[:RUN_MAX_TOOLS]:
         rows.append({"name": short, "calls": numbers[_CALLS], "errors": numbers[_ERRORS], "ms": numbers[_MS]})
     return rows
+
+
+# What their Stop does to a call that is running, as measured with the real CLI (docs/reports, round 4):
+#   "ended"   the call and what it was doing end with the stop: a shell command's process is ended by the
+#             CLI, a built-in tool is aborted, the screen hands are stopped by the engine itself.
+#   "handed"  the engine stops waiting, but the work had been handed on (to the app, or to a worker thread
+#             of the engine): what had begun there runs to its end and is never cut in half.
+STOP_ENDED, STOP_HANDED = "ended", "handed"
+_SCREEN_PREFIX = "mcp__computer__"
+STOP_JOB_SECS = 5.0     # how long the CLI gets to end one background job of the stopped turn
+
+
+def stop_reach(name):
+    """ "ended" or "handed" for a running call of this tool (its full name) at their Stop."""
+    name = str(name or "")
+    if name.startswith("mcp__") and not name.startswith(_SCREEN_PREFIX):
+        return STOP_HANDED
+    return STOP_ENDED
 
 
 def _failure_class(content):
@@ -201,6 +222,69 @@ class RunsMixin:
                 row["kind"] = _failure_class(content)
             self._learn(short, content)
             self_state.note_failure(run, short, content)
+
+    # ── Their Stop: what was running, and what the stop reached ───────────────
+
+    _stop_calls = None      # call id -> "ended" / "handed", for the calls that were running at the last Stop
+    _jobs_ending = None     # background jobs a Stop is ending right now
+
+    def _note_stop(self):
+        """Their Stop arrived: remember which calls are running now and what the stop does to each.
+        Returns the rows for the page: [{"id", "tool", "cut"}] (short tool names, no arguments)."""
+        receipts = getattr(self, "_receipts", None)
+        receipts = receipts if isinstance(receipts, dict) else {}
+        calls, rows = {}, []
+        for key in list(getattr(self, "_tools", None) or {}):
+            name = (receipts.get(key) or {}).get("name") or ""
+            calls[key] = stop_reach(name)
+            rows.append({"id": key, "tool": run_tool_name(name), "cut": calls[key]})
+        self._stop_calls = calls
+        return rows
+
+    def _stop_cut(self, key, ok):
+        """For a result that comes back: "ended" / "handed" when this call was cut off by their Stop, else None.
+        A call that still gave a good result after the stop simply finished."""
+        calls = self._stop_calls
+        cut = calls.pop(key, None) if isinstance(calls, dict) else None
+        return None if ok else cut
+
+    def _run_job(self, job):
+        """A background job began in this turn."""
+        run = self._run
+        if run is not None and job is not None and len(run.jobs) < RUN_MAX_ATTEMPTS:
+            run.jobs.append(job)
+
+    async def _stop_turn_jobs(self, client):
+        """End the background jobs the stopped turn itself started (a long command is put in the background
+        by the gate, so for the user it is this turn's work). Jobs of earlier turns are left alone.
+        Returns (labels ended, labels still running: older jobs and any that could not be ended)."""
+        jobs = getattr(self, "_jobs", None)
+        if not isinstance(jobs, dict) or not jobs:
+            return [], []
+        run = self._run
+        mine = [job for job in (run.jobs if run is not None else ()) if job in jobs]
+        stop_task = getattr(client, "stop_task", None)
+        ended = []
+        ending = self._jobs_ending = self._jobs_ending if isinstance(self._jobs_ending, set) else set()
+        for job in mine:
+            if not callable(stop_task):
+                break
+            if job in ending:
+                continue        # another press of Stop is ending it right now
+            ending.add(job)
+            try:
+                await asyncio.wait_for(stop_task(job), timeout=STOP_JOB_SECS)
+            except Exception as exc:  # noqa: BLE001 - it is then reported as still running
+                logger.warning(f"brain: a background job of the stopped turn was not ended ({type(exc).__name__})")
+                continue
+            finally:
+                ending.discard(job)
+            label = jobs.pop(job, None)
+            if label is None:
+                continue        # its end arrived meanwhile and was told already
+            ended.append(label)
+            await self._emit("job_end", {"id": job, "label": label, "status": "stopped", "running": len(jobs)})
+        return ended, [label for job, label in jobs.items() if job not in ending]
 
     def _run_check(self, status):
         run = self._run

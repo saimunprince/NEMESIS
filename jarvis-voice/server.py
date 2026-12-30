@@ -110,6 +110,7 @@ MAX_BODY_BYTES = 2 * 1024 * 1024
 TOOL_RESULT_BODY_BYTES = 8 * 1024 * 1024  # room for one screenshot
 RELAY_BODY_BYTES = 64 * 1024 * 1024
 MAX_CUE_CHARS = 4000
+MAX_PENDING_LINE_CHARS = 20_000   # the typed line a Stop names; a longer one is simply not matched
 SPEAKER_SAMPLE_MAX_B64 = 1_400_000
 _MAX_TURN_AUDIO_B64 = pipeline.MAX_BUFFERED_AUDIO_BYTES * 4 // 3 + 16
 _TURN_RATES = (16000, 24000, 48000)
@@ -683,7 +684,13 @@ async def answer_memory_note(req: Request):
 
 
 @app.post("/beta/interrupt")
-async def answer_interrupt() -> dict:
+async def answer_interrupt(req: Request) -> dict:
+    """Stop. `pending`: the typed line the page has seen nothing of yet, so a Stop pressed before the
+    engine began that turn still stops it (agent_service `stop_lines`). The body is never a reason to refuse."""
+    body = await _json_body(req)
+    pending = body.get("pending") if isinstance(body, dict) else None
+    if isinstance(pending, str) and pending.strip():
+        return _ok(stopped=await pipeline.interrupt_work(pending_line=pending[:MAX_PENDING_LINE_CHARS]))
     return _ok(stopped=await pipeline.interrupt_work())
 
 

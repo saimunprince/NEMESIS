@@ -375,4 +375,6 @@ class _Run:
     attempt_no: int = 0             # the number the last attempt got
     # Tool call id to its running attempt, and to the name the brain asked for (a refused call has no other).
     open_attempts: dict = field(default_factory=dict)
+    # Background jobs this turn started: their Stop ends these with the turn (agent_runs.py `_stop_turn_jobs`).
+    jobs: list = field(default_factory=list)
     asked: dict = field(default_factory=dict)
