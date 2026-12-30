@@ -285,6 +285,7 @@ class Desk:
             connectors=list(getattr(cfg, "connectors", []) or []) if full_mode else [],
             approvals_mode=getattr(cfg, "approvals_mode", "full-trust"),
             approve_irreversible=getattr(cfg, "approve_irreversible", False),
+            outbound_guard=getattr(lim, "outbound_guard", True) is not False,
         )
         lite.prepare(agent_cfg, brain_cfg)
         hands = full_mode and not (agent_cfg.lite or agent_cfg.blind)

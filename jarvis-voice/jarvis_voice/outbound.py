@@ -19,7 +19,16 @@ Ordinary use (a search, a page, a plain message) does not ask. The guard only ad
 it never lets through a call another gate refused, and it never echoes the data in the question.
 A fault inside the check is a finding too (UNCHECKED): the call asks rather than passes unlooked-at.
 
-Switch: settings.toml [agent] outbound_guard (off by default while it is new; config.AgentLimits).
+Round 3: on by default. What makes that safe and quiet:
+  - a card number needs a card network's prefix and length as well as the checksum (a phone number
+    with its country code, or a time stamp in milliseconds, passes the checksum one time in ten);
+  - "Bearer" / "Basic" count only in front of something token-shaped, not in front of a plain word;
+  - what the check did not read (too large, too deep, too many items) asks: it is never passed over;
+  - numbers and field names are read as well as text;
+  - a tool that only shows things on this PC but fetches the addresses it is given (the info
+    panel's pictures) has those addresses looked at, and nothing else of it.
+
+Switch: settings.toml [agent] outbound_guard (on by default; `outbound_guard = false` turns it off).
 """
 
 from __future__ import annotations
@@ -38,8 +47,9 @@ FILE = "a file from this PC"
 UNCHECKED = "data that could not be checked"
 
 # Limits on how much of the arguments is looked at (a huge payload is itself checked by its size).
-_MAX_DEPTH = 6
-_MAX_CHARS = 200_000
+_MAX_DEPTH = 8
+_MAX_CHARS = 2_000_000
+_MAX_ITEMS = 5_000
 _ENCODED_MIN = 120
 
 _PEM = re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----")
@@ -48,8 +58,15 @@ _CARD = re.compile(r"(?<!\d)(?:\d[ -]?){12,18}\d(?!\d)")
 _B64 = re.compile(r"[A-Za-z0-9+/_-]{%d,}={0,2}" % _ENCODED_MIN)
 _HEX = re.compile(r"\b[0-9a-fA-F]{%d,}\b" % _ENCODED_MIN)
 # audit.py's token shapes; its catch-all "name = value" rule (a callable replacement) is left out,
-# because ordinary text such as "monkey: banana" matches it.
-_TOKENS = tuple(pattern for pattern, to in getattr(audit, "_RULES", []) if isinstance(to, str))
+# because ordinary text such as "monkey: banana" matches it. Its Bearer / Basic rule (the one whose
+# replacement keeps the word) is judged by _AUTH below: "Basic information" is not a credential.
+_TOKENS = tuple(pattern for pattern, to in getattr(audit, "_RULES", []) if isinstance(to, str) and not to.startswith("\\1"))
+_AUTH = re.compile(r"\b(?:Bearer|Basic)\s+([\w.~+/=-]{8,})", re.IGNORECASE)
+
+# Tools that show something on this PC and fetch the addresses they are given: the info panel's
+# picture lines are fetched by the app (electron/services/panel-media.js). Only their addresses leave.
+ADDRESS_ONLY_APP_TOOLS = frozenset({"open_info_panel"})
+_ADDRESS = re.compile(r"\b(?:https?|wss?|ftp)://[^\s)<>\"'\\]+", re.IGNORECASE)
 
 # SEC-18: data in a host name. A DNS label holds 63 characters at most, so an encoded block is cut
 # into labels; an ordinary host has short, few labels in front of its domain.
@@ -74,7 +91,7 @@ def reaches_outside(name: str) -> bool:
     if server.startswith(local_only.CONNECTOR_PREFIXES):
         return True
     if server == "jarvis":
-        return inner in local_only.NETWORK_APP_TOOLS
+        return inner in local_only.NETWORK_APP_TOOLS or inner in ADDRESS_ONLY_APP_TOOLS
     return server in local_only.NETWORK_SERVERS
 
 
@@ -90,15 +107,45 @@ def _luhn(digits: str) -> bool:
     return total % 10 == 0
 
 
+def _card_network(digits: str) -> bool:
+    """The number starts and is as long as a payment card's (Visa, Mastercard, Amex, Discover, JCB,
+    Diners, UnionPay, Maestro). The checksum alone is passed by one number in ten."""
+    size = len(digits)
+    two, three, four = int(digits[:2]), int(digits[:3]), int(digits[:4])
+    if digits[0] == "4":
+        return size in (16, 19)
+    if 51 <= two <= 55 or 2221 <= four <= 2720:
+        return size == 16
+    if two in (34, 37):
+        return size == 15
+    if four == 6011 or two == 65 or 644 <= three <= 649 or two == 62 or 3528 <= four <= 3589:
+        return 16 <= size <= 19
+    if 300 <= three <= 305 or two in (36, 38, 39):
+        return 14 <= size <= 19
+    if four in (5018, 5020, 5038, 5893, 6304, 6759, 6761, 6762, 6763):
+        return 16 <= size <= 19
+    return False
+
+
+def _token_shaped(word: str) -> bool:
+    """Not a plain word: it has a digit, or capitals inside it next to small letters."""
+    return bool(re.search(r"\d", word)) or bool(re.search(r"[a-z]", word) and re.search(r"[A-Z]", word[1:]))
+
+
 def _has_secret(text: str) -> bool:
     if _PEM.search(text) or _JWT.search(text):
         return True
     for pattern in _TOKENS:
         if pattern.search(text):
             return True
+    for match in _AUTH.finditer(text):
+        if _token_shaped(match.group(1)):
+            return True
     for match in _CARD.finditer(text):
+        if text[max(0, match.start() - 1):match.start()] == "+":
+            continue  # a phone number written with its country code
         digits = re.sub(r"\D", "", match.group(0))
-        if 13 <= len(digits) <= 19 and _luhn(digits):
+        if 14 <= len(digits) <= 19 and _card_network(digits) and _luhn(digits):
             return True
     return False
 
@@ -158,25 +205,7 @@ def _local_file(value: str, sure: bool) -> bool:
     return False
 
 
-def _walk(value: Any, key: str, depth: int, budget: list[int], found: list[str]) -> None:
-    if depth > _MAX_DEPTH or budget[0] <= 0 or found:
-        return
-    if isinstance(value, dict):
-        for k, v in list(value.items())[:200]:
-            _walk(v, str(k).lower(), depth + 1, budget, found)
-            if found:
-                return
-        return
-    if isinstance(value, (list, tuple)):
-        for item in list(value)[:200]:
-            _walk(item, key, depth + 1, budget, found)
-            if found:
-                return
-        return
-    if not isinstance(value, str):
-        return
-    text = value[: budget[0]]
-    budget[0] -= len(text)
+def _judge(text: str, key: str, found: list[str]) -> None:
     if _has_secret(text):
         found.append(SECRET)
     elif (key in _FILE_KEYS or key in _MAYBE_FILE_KEYS) and _local_file(text, key in _FILE_KEYS):
@@ -189,6 +218,63 @@ def _walk(value: Any, key: str, depth: int, budget: list[int], found: list[str])
             found.append(SECRET)
         elif plain and _has_block(plain):
             found.append(ENCODED)
+
+
+def _walk(value: Any, key: str, depth: int, budget: list[int], found: list[str], cut: list[bool]) -> None:
+    """Looks at every text, number and field name. `cut` is set when something was left unread."""
+    if found:
+        return
+    if isinstance(value, bool) or value is None:
+        return
+    if depth > _MAX_DEPTH:
+        cut[0] = True
+        return
+    if isinstance(value, dict):
+        items = list(value.items())
+        if len(items) > _MAX_ITEMS:
+            cut[0] = True
+        for k, v in items[:_MAX_ITEMS]:
+            name = str(k)
+            if len(name) >= 8:
+                _walk(name, "", depth + 1, budget, found, cut)
+            _walk(v, name.lower(), depth + 1, budget, found, cut)
+            if found:
+                return
+        return
+    if isinstance(value, (list, tuple, set, frozenset)):
+        items = list(value)
+        if len(items) > _MAX_ITEMS:
+            cut[0] = True
+        for item in items[:_MAX_ITEMS]:
+            _walk(item, key, depth + 1, budget, found, cut)
+            if found:
+                return
+        return
+    if isinstance(value, (bytes, bytearray)):
+        value = bytes(value).decode("latin-1")
+    elif isinstance(value, (int, float)):
+        value = str(value)
+    if not isinstance(value, str):
+        cut[0] = True  # a kind of value this check does not know how to read
+        return
+    if len(value) > budget[0]:
+        cut[0] = True
+    text = value[: max(budget[0], 0)]
+    budget[0] -= len(text)
+    if text:
+        _judge(text, key, found)
+
+
+def _addresses_only(args: Any) -> dict[str, list[str]]:
+    """For a tool that only fetches the addresses it is given: those addresses, nothing else."""
+    texts: list[str] = []
+    _strings(args, 0, [_MAX_CHARS], texts)
+    return {"addresses": [match.group(0) for text in texts for match in _ADDRESS.finditer(text)][:_MAX_ITEMS]}
+
+
+def _address_only_tool(name: str) -> bool:
+    parts = str(name or "").split("__")
+    return len(parts) >= 3 and parts[0] == "mcp" and parts[1] == "jarvis" and "__".join(parts[2:]) in ADDRESS_ONLY_APP_TOOLS
 
 
 def _strings(value: Any, depth: int, budget: list[int], out: list[str]) -> None:
@@ -222,10 +308,15 @@ def check(name: str, args: Any) -> str:
     try:
         if not reaches_outside(name) or not isinstance(args, dict):
             return ""
+        if _address_only_tool(name):
+            args = _addresses_only(args)
         found: list[str] = []
-        _walk(args, "", 0, [_MAX_CHARS], found)
+        cut = [False]
+        _walk(args, "", 0, [_MAX_CHARS], found, cut)
         if not found and _pieces(args):
             found.append(ENCODED)
+        if not found and cut[0]:
+            return UNCHECKED  # part of the call was not read: it asks, it is not passed over
         return found[0] if found else ""
     except Exception as error:  # noqa: BLE001 - a broken check is a finding of its own (fail closed)
         # Only the kind of fault and the tool's name are logged: never the arguments.

@@ -1880,10 +1880,10 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
         if sending:
             kind = kind or sending
             question = question or safety.send_summary(name, args)
-        # Outbound-data guard (outbound.py; [agent] outbound_guard, off by default): a call that reaches
+        # Outbound-data guard (outbound.py; [agent] outbound_guard, on by default): a call that reaches
         # outside the PC with a key, an encoded block or a local file asks, in Full trust too.
         outgoing = ""
-        if getattr(config, "outbound_guard", False):
+        if getattr(config, "outbound_guard", True):
             from jarvis_voice import outbound
 
             outgoing = outbound.check(name, args)
