@@ -46,7 +46,6 @@
     "onlyBuiltDependencies": [
       "electron",
       "@jitsi/robotjs",
-      "better-sqlite3",
       "electron-winstaller"
     ],
     "overrides": {
