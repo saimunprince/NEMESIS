@@ -176,3 +176,47 @@ Before a schema upgrade the memory database is copied (`copyBeforeUpgrade`), and
 `node --test "tests/node/*.test.js"`: 4,328 tests, 0 failed. `npx vitest run --config src/renderer/vite.config.mts`:
 211 files, 2,274 tests passed (snapshot file restored afterwards). `npx tsc -p src/renderer/tsconfig.json`: clean.
 `node tools/check-ipc.js`: 439 handled, 0 owed.
+
+---
+
+## Round 3 update, 30 December 2026
+
+Measured on the Windows 11 dev PC (16 logical processors) in the development build, test profiles
+only, while three other work lanes were using the PC. The app was started with a script that polls
+the log and the debugging port every 25 ms; processes were summed over the app's whole tree.
+
+| Measure | Result | How |
+|---|---|---|
+| Start, warm (two runs) | window shown at 0.59 s and 0.60 s; home ready at 1.20 s and 1.22 s | time since process start |
+| Start, fresh profile | window 0.49 s; home ready 1.73 s | same |
+| Start, fresh profile with the cockpit | window 0.69 s; home ready 1.58 s | same |
+| Start, cold, right after a rebuild, PC under load | window 6.8 s; home ready 8.4 s | one run; not a quiet-PC figure |
+| Idle after 60 s (30 s window) | 15 processes; 28.8 % of one core (1.8 % of the PC): GPU process 12.7 %, page 12.6 %, Python 3 %; 1150 MB working set | CPU-time deltas per process |
+| Shutdown | 0.2 to 1.1 s (3 to 15 processes); services closed in 485 ms by the app's own log line | window close until every process of the tree is gone |
+| Processes left after quit | none, in every run | process list by tree |
+
+Reading these honestly:
+
+- Warm start and shutdown are good. The cold figure was taken under load and should be repeated on a
+  quiet PC before it is quoted.
+- Idle is not free: about a quarter of one core and about 1.1 GB, mostly the moving orb (the owner's
+  rule: the orb never pauses) and the wake-word listener and engine that this profile keeps running.
+  The 26 December figure (511 MB, four processes) was a profile without the engine and listener.
+  This is a known cost, not a regression measured like for like.
+- Not measured this round: a long session (hours), memory growth over time, a turn's latency against
+  a cloud brain, database size effects, recovery after a power cut.
+
+Reliability changes of this round (each with a test that failed first):
+
+- Emergency stop ends a hung engine's process tree instead of giving up (R3-SEC-4).
+- A tool step that never got a result closes as failed, and an engine that dies mid-reply leaves the
+  reply marked stopped with a problem card, instead of a half reply that looks complete (R3-AI-3).
+- An ordinary Stop declines the stopped turn's pending question (R3-AI-4); a stop that never reached
+  the engine is said in the conversation (R3-AI-5).
+- A cut-off reply stays marked after a restart (R3-AI-9).
+- The wake listener no longer waits on a dead, uncollected parent (R3-CI-3).
+- A new memory no longer shows the history of an erased one that had the same number (R3-UI-1).
+
+Persistence across a real restart was checked from the UI this round: chats (new, renamed, deleted),
+notes, to-dos, memory, 22 settings sections' toggles, language, approvals mode, brain choice and the
+interface choice all came back as left.
