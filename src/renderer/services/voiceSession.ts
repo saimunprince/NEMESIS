@@ -142,6 +142,8 @@ export class VoiceSession {
   private starting: Promise<void> | null = null;
   /** Bumped by stopVoice(), so a start still connecting does not open the microphone afterwards. */
   private voiceStops = 0;
+  /** voiceStops when the start under way began: another number now means that start was called off. */
+  private startStops = 0;
   private stops = 0;
   /** Stop's short mute of the bot's voice, ended by a timer. */
   private unmuteTimer: ReturnType<typeof setTimeout> | null = null;
@@ -307,7 +309,14 @@ export class VoiceSession {
     // A phone call while the voice is on (or opening): the phone's microphone takes over from this PC's.
     if (source && this.voiceStarting) await this.starting;
     if (source && this.voiceOn && this.mic) return this.mic.adopt(source);
-    if (this.voiceOn || this.voiceStarting) return;
+    // On again while a start that was called off is still winding down: wait for it, then start.
+    if (this.voiceStarting && this.startStops !== this.voiceStops) {
+      const stops = this.voiceStops;
+      this.opts.dispatch({ type: 'voice', state: 'starting' });
+      await this.starting;
+      if (stops !== this.voiceStops) return;
+    }
+    if (this.voiceOn || this.voiceStarting || this.disposed) return;
     const run = this.openVoice(source, greet);
     this.starting = run;
     try {
@@ -322,7 +331,7 @@ export class VoiceSession {
     const { dispatch } = this.opts;
     dispatch({ type: 'voice', state: 'starting' });
     const fresh = !this.online;
-    const stopsBefore = this.voiceStops;
+    const stopsBefore = this.startStops = this.voiceStops;
     // Voice off was asked for while this start was under way: the microphone stays shut.
     const stopped = () => stopsBefore !== this.voiceStops;
     if (!(await this.ensureConnected({ history: this.opts.history(), greet: greet && fresh && this.opts.history().length === 0 })) || stopped()) {

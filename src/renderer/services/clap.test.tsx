@@ -23,12 +23,12 @@ afterEach(() => window.localStorage.clear());
 
 describe('double clap detector', () => {
   it('fires on two short sharp sounds a moment apart', () => {
-    expect(play([quiet(300), ...clap, quiet(250), ...clap, quiet(300)]).length).toBe(1);
+    expect(play([quiet(300), ...clap, quiet(250), ...clap, quiet(800)]).length).toBe(1);
   });
 
   it('does not fire on one clap, on claps too far apart, or too close together', () => {
     expect(play([quiet(300), ...clap, quiet(1500)])).toEqual([]);
-    expect(play([quiet(300), ...clap, quiet(900), ...clap, quiet(300)])).toEqual([]);
+    expect(play([quiet(300), ...clap, quiet(900), ...clap, quiet(900)])).toEqual([]);
     expect(play([quiet(300), ...clap, quiet(40), ...clap, quiet(900)])).toEqual([]);
   });
 
@@ -38,8 +38,15 @@ describe('double clap detector', () => {
   });
 
   it('rests after firing, so one double clap starts one conversation', () => {
-    const fired = play([quiet(300), ...clap, quiet(250), ...clap, quiet(200), ...clap, quiet(250), ...clap, quiet(300)]);
+    const fired = play([quiet(300), ...clap, quiet(250), ...clap, quiet(800), ...clap, quiet(250), ...clap, quiet(800)]);
     expect(fired.length).toBe(1);
+  });
+
+  it('does not fire on typing: more than two sharp sounds in a row, nor on the last two keys after them', () => {
+    const key: [number, number][] = [[0.6, 2], [0.05, 1]];
+    const keys = (n: number, gap: number) => Array.from({ length: n }, () => [...key, quiet(gap)]).flat();
+    expect(play([quiet(300), ...keys(12, 180), quiet(900), ...keys(2, 300), quiet(2000)])).toEqual([]);
+    expect(play([quiet(300), ...keys(3, 400), quiet(1500)])).toEqual([]);
   });
 });
 

@@ -227,6 +227,23 @@ describe('voice on / off', () => {
     expect(actions.filter((a) => a.type === 'voice').at(-1)).toEqual({ type: 'voice', state: 'off' });
   });
 
+  it('on, off, on while the engine is still starting: the last press counts', async () => {
+    const started = later<unknown>();
+    const { actions, session } = make({ 'voice-beta:start': () => started.promise });
+    const acquire = vi.spyOn(MicManager.prototype, 'acquire').mockResolvedValue(undefined);
+    const first = session.startVoice();
+    await vi.waitFor(() => expect(actions).toContainEqual({ type: 'connect-start' }));
+    session.stopVoice();
+    const second = session.startVoice();
+    session.stopVoice();
+    const third = session.startVoice();
+    started.resolve({ ok: true, url: 'http://127.0.0.1:7777', token: 'tok', agent: false });
+    await Promise.all([first, second, third]);
+    expect(acquire).toHaveBeenCalledTimes(1);
+    expect(session.isVoiceOn).toBe(true);
+    expect(actions.filter((a) => a.type === 'voice').at(-1)).toEqual({ type: 'voice', state: 'on' });
+  });
+
   it('voice off while the microphone is opening: it is let go, not put on the call', async () => {
     const opened = later();
     const { rtc, session } = make();
