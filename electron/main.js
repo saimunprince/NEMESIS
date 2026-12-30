@@ -1597,7 +1597,9 @@ function buildServices() {
   const signedOut = () => {
     try { return require('./services/signin-gate').heldWhileSignedOut(services.account?.status?.()); } catch { return false; }
   };
-  const heldOrLocked = () => isLocked() || signedOut();
+  // A smoke run of a dev build that skips the sign-in screen (never a packaged app) is not held, as in windowMayAct below.
+  const smokeSkipsSignIn = require('./services/signin-gate').smokeSkipsSignIn({ smoke: SMOKE, env: process.env });
+  const heldOrLocked = () => isLocked() || (signedOut() && !smokeSkipsSignIn);
   // What the window may start or change (a chat turn, a work-desk task, a skill, the never-run list, a
   // clipboard action): not behind Face Lock, nor while signed out. Smoke runs of a dev build that skip the
   // sign-in screen are let through (signin-gate.js).
