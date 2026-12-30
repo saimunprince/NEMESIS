@@ -82,8 +82,8 @@ _WIN_PATH = re.compile(r"^(?:[A-Za-z]:[\\/]|\\\\[^\\]+\\|~[\\/])")
 def reaches_outside(name: str) -> bool:
     """Does this tool reach a service outside the PC (same lists as Local-only mode)?"""
     tool = str(name or "")
-    if tool in local_only.NETWORK_BUILTINS:
-        return True
+    if tool in local_only.NETWORK_BUILTINS or tool == local_only.OPEN_TOOL:
+        return True  # OPEN_TOOL: the lean brain's "open", which hands a web address to the browser
     parts = tool.split("__")
     if len(parts) < 3 or parts[0] != "mcp":
         return False
@@ -174,6 +174,19 @@ def _has_host_data(text: str) -> bool:
             if max((len(part) for part in re.split(r"[-_]", joined)), default=0) >= 24:
                 return True
     return False
+
+
+def address_carries(address: str) -> bool:
+    """SEC-18 (safety.py): a written-out address that carries a key or an encoded block, in the open,
+    in its host name or behind percent-encoding. Never raises."""
+    try:
+        text = str(address or "")[:8192]
+        if _has_secret(text) or _has_block(text) or _has_host_data(text):
+            return True
+        plain = _unhidden(text)
+        return bool(plain) and (_has_secret(plain) or _has_block(plain))
+    except Exception:  # noqa: BLE001 - an address that cannot be read is asked about
+        return True
 
 
 def _unhidden(text: str) -> str:
