@@ -126,6 +126,15 @@ class InTheBrain(unittest.TestCase):
         self.assertFalse(asyncio.run(other._approval(TOOL, {}))[0])
         self.assertIn("Google", self.channel.sent[0]["summary"])
 
+    def test_through_jarvis_cloud_the_question_names_jarvis_cloud(self):
+        from jarvis_voice import agent_config
+
+        env = agent_config.cloud_env("https://gateway.example", "ticket-x", "brain")
+        brain = self.brain(env=env, label="anthropic:claude-x")
+        self.assertFalse(asyncio.run(brain._approval(TOOL, {}))[0])
+        self.assertIn("Jarvis Cloud", self.channel.sent[0]["summary"])
+        self.assertNotIn("Anthropic", self.channel.sent[0]["summary"])
+
     def test_a_model_on_this_pc_or_network_never_asks(self):
         for base in ("http://127.0.0.1:11434", "http://192.168.10.41:11434"):
             with self.subTest(base=base):

@@ -1900,10 +1900,13 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
 
             base = ollama_base(getattr(config, "env", None))
             if not (base and local_only.is_local_url(base)):
-                to = consent.destination(getattr(config, "brain_label", ""))
+                # Through Jarvis Cloud the picture goes to the gateway, whatever model answers there.
+                through_cloud = "x-jarvis-purpose" in str((getattr(config, "env", None) or {}).get("ANTHROPIC_CUSTOM_HEADERS") or "")
+                brain_name = "jarvis-cloud" if through_cloud else getattr(config, "brain_label", "")
+                to = consent.destination(brain_name)
                 if not consent.given(consent.SCREEN_TO_MODEL, to):
                     looking = to
-                    question = consent.screen_question(getattr(config, "brain_label", ""))
+                    question = consent.screen_question(brain_name)
         kind = kind or safety.irreversible(name, args, config.memory_dir)
         if unlisted:
             question = question or safety.tool_question(name, args)
