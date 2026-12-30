@@ -89,6 +89,12 @@ def _pattern_ok(pattern: Any) -> bool:
 
 
 def public_url(url: Any) -> bool:
+    from jarvis_voice import url_gate
+
+    # The engine's one reading of a web address (url_gate.py): no user name or password, no hidden
+    # characters, no backslash, no numeric host in an unusual form.
+    if not url_gate.check(url).ok:
+        return False
     try:
         parts = urlsplit(str(url or "").strip())
     except ValueError:

@@ -77,6 +77,8 @@ _LINE_BREAK = re.compile(r"[\r\n]")
 _DECIDE_FAILED = (
     "REFUSED: the safety check for this call could not be finished, so it was not run. Tell them briefly."
 )
+# How long the look-up of a fetched name may take before the call goes on unjudged. A first value, not measured.
+URL_LOOKUP_SECS = 3.0
 _MALFORMED = (
     "REFUSED: this tool call was malformed ({why}), so nothing was run. Make the call again through the "
     "tool interface with proper arguments, or tell them briefly that it could not be done."
@@ -386,6 +388,7 @@ class ToolGateMixin:
                 self._skill_opened(args)
             self._handed_back = []
             self._note_taint(name, args)
+            self._note_written_urls(args)
             await self._snapshot(name, args, tool_id)
             await self._tool_running(tool_id, name, args)
         return allowed, message
@@ -414,6 +417,8 @@ class ToolGateMixin:
             flagged = isinstance(response, dict) and (response.get("is_error") is True or response.get("isError") is True)
             text = str(data.get("error") or "") if failure_event else verify_done._text_of(response)
             self._settle_call(key, not (failure_event or flagged), text)
+            if not failure_event:
+                self._note_result_urls(data)
             extra = self._failure_context(data)
             if extra:
                 return extra
@@ -618,6 +623,77 @@ class ToolGateMixin:
         if found == taint.SCREEN and self._screen_table(name):
             found = taint.SCREEN_TEXT
         self._add_taint(found)
+
+    # ── Web addresses (round 4, url_gate.py) ─────────────────────────────────
+    # Which addresses this conversation got from the user or from outside content it read. After
+    # outside content, an address the brain wants to fetch or open that is not one of them is asked about.
+
+    def _known_urls(self) -> Any:
+        from jarvis_voice import url_gate
+
+        known = getattr(self, "_urls", None)
+        if not isinstance(known, url_gate.Known):
+            known = self._urls = url_gate.Known()
+        return known
+
+    def _note_user_urls(self, line: Any) -> None:
+        """A line the user spoke or typed: the addresses in it are theirs. A scheduled prompt is not their line."""
+        upcoming = getattr(self, "_ident_next", None)
+        if isinstance(upcoming, tuple) and upcoming and upcoming[0] == "scheduled":
+            return
+        try:
+            self._known_urls().add_user_text(line)
+        except Exception as exc:  # an address not noted is asked about later: the safe side
+            logger.debug(f"brain: user addresses not noted — {type(exc).__name__}")
+
+    def _note_written_urls(self, args: Any) -> None:
+        try:
+            self._known_urls().note_written(args)
+        except Exception as exc:
+            logger.debug(f"brain: written addresses not noted — {type(exc).__name__}")
+
+    def _note_result_urls(self, data: Any) -> None:
+        """What a tool that reads outside content showed (a search, a page, mail, a connector, a
+        downloaded file). Results of other tools are not taken: the brain could write an address
+        into a file or a memory line and read it back."""
+        try:
+            from jarvis_voice import notes
+
+            name = str(data.get("tool_name") or "")
+            args = data.get("tool_input") if isinstance(data.get("tool_input"), dict) else {}
+            fetched = list(getattr(self, "_fetched_dirs", None) or [])
+            if not (taint.source(name, args, fetched) or notes.taint_source(name, args, self._config.cwd)):
+                return
+            self._known_urls().add_result(data.get("tool_response"))
+        except Exception as exc:
+            logger.debug(f"brain: result addresses not noted — {type(exc).__name__}")
+
+    def _url_refusal(self, name: str, args: Any) -> str:
+        """An address that is not a plain web address, or a fetch from this PC or the local network
+        that the user did not name: refused in every mode, with or without outside content."""
+        from jarvis_voice import url_gate
+
+        return url_gate.refusal(name, args, self._known_urls())
+
+    async def _url_points_local(self, name: str, args: Any) -> str:
+        """A public-looking name that points at this PC or the local network (looked up here; the
+        tool that fetches looks it up again, so a name that changes between the two is not caught)."""
+        from jarvis_voice import url_gate
+
+        if name not in url_gate.FETCHED_HERE:
+            return ""
+        known = self._known_urls()
+        for url in url_gate.targets(name, args):
+            verdict = url_gate.check(url)
+            if not verdict.ok or verdict.ip is not None or known.user_host(verdict.host):
+                continue
+            try:
+                found = await asyncio.wait_for(asyncio.to_thread(url_gate.resolves_local, verdict, url_gate.lookup), URL_LOOKUP_SECS)
+            except (asyncio.TimeoutError, OSError):
+                found = ""
+            if found:
+                return url_gate.REFUSED.format(reason=found)
+        return ""
 
     def _screen_table(self, name: str) -> bool:
         check = getattr(self._screen, "table_in_result", None) if self._screen is not None else None
