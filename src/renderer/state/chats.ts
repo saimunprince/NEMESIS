@@ -24,7 +24,12 @@ export function titleOf(messages: Message[]): string {
 
 /** Put the current chat's messages into the list (newest first). Empty chats are not listed. */
 export function upsertChat(chats: Chat[], id: string, messages: Message[], now: number): Chat[] {
-  const kept = messages.filter((m) => m.role !== 'notice').map((m) => ({ ...m, live: false }));
+  // `stopping` is a state of the running page, never of a kept chat: it reads back as stopped.
+  const kept = messages.filter((m) => m.role !== 'notice').map((m) => {
+    const rest: Message = { ...m, live: false };
+    delete rest.stopping;
+    return rest;
+  });
   const rest = chats.filter((c) => c.id !== id);
   if (!kept.some((m) => m.role === 'user')) return rest;
   return [{ id, title: titleOf(kept), messages: kept, updatedAt: now }, ...rest].slice(0, MAX_CHATS);

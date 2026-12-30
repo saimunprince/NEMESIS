@@ -52,6 +52,7 @@ export const en = {
   'chat.jarvis': 'Jarvis',
   'chat.spoken': 'spoken',
   'chat.stopped': 'stopped',
+  'chat.stopping': 'stopping…',
   'chat.toolWorking': 'Working',
   'chat.toolDone': 'done',
   'chat.toolFailed': 'did not finish',
@@ -68,6 +69,7 @@ export const en = {
   'composer.send': 'Send',
   'composer.stop': 'Stop',
   'composer.stopHint': 'Stop the reply',
+  'composer.stopping': 'Stopping…',
 
   'voice.start': 'Start voice',
   'voice.stop': 'End voice',

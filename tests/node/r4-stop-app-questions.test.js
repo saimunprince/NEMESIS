@@ -289,3 +289,20 @@ test('the Jarvis Browser\'s and Chrome control\'s queues check the stop the same
     assert.match(source, /turnStops\.currentStopped\(\)/, file);
   }
 });
+
+test('main\'s own stop of the conversation (the lock, sign-out) answers the page\'s open questions with no; a desk\'s stays', async (t) => {
+  const { mgr, opened } = rig(t);
+  const ran = [];
+  askingChrome(mgr, ran);
+  const page = mgr.askUser({ summary: 'Send the email to Rahim?' });
+  mgr._engineLine({ event: 'chrome', id: 'c1', action: 'open', turn: 'w-desk1' });
+  await tick();
+  assert.deepEqual(await mgr.interruptWork(), { ok: true, stopped: false });
+  assert.equal(mgr._localAsks.size, 1);      // answered now, not when its time ran out
+  assert.equal(await page, false);
+  // Unlike the page's own Stop, nothing is held shut afterwards: the next question from a page is asked.
+  const next = mgr.askUser({ summary: 'Add the event?' });
+  assert.equal(opened().length, 3);
+  mgr.declineOpenAsks();
+  assert.equal(await next, false);
+});

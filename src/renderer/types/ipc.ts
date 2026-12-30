@@ -1770,6 +1770,8 @@ export interface InvokeMap extends GeoInvokeMap {
 
   // Approvals, clipboard quick actions (features/approval, features/clipboard)
   'voice-beta:approve-answer': [{ id: string; approved: boolean }, { ok: boolean; delivered?: boolean; code?: string }];
+  /** An ordinary Stop: the open questions asked for the tools this page runs are answered no (`stop`), until the stopped tools came back (`settled`). */
+  'voice-beta:turn-stop': [{ phase: 'stop' | 'settled' }, { ok: boolean; declined?: number; code?: string }];
   'clipboard-actions:run': [{ action: string; text: string }, { ok: boolean; text?: string; direction?: string; message?: string; code?: string }];
   'clipboard-actions:copy': [{ text: string }, Loose];
 

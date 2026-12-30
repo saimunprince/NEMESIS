@@ -35,6 +35,8 @@ export interface Message {
   reason?: string;
   /** assistant: the user stopped it. */
   stopped?: boolean;
+  /** assistant: Stop was pressed and the engine has not answered the stop yet (shown as "stopping"). */
+  stopping?: boolean;
   /** assistant: the character who said it (its name then). Every character sees who said what. */
   by?: string;
   /** notice / error: a longer technical line under the message · tool: the result in one line. */
@@ -91,6 +93,8 @@ export interface ChatState {
   streamingId: string | null;
   /** Replies of a turn the user stopped are dropped until the next turn starts. */
   muted: boolean;
+  /** Stop was pressed and the engine has not answered it yet: the chat says "stopping", not "stopped". */
+  stopping: boolean;
   /** Banner-level problem (connection or engine). */
   problem: { title: string; detail?: string } | null;
   /** Live interpreter mode is on: what is heard is translated, not answered. */
@@ -116,6 +120,7 @@ export const initialChatState: ChatState = {
   queue: [],
   streamingId: null,
   muted: false,
+  stopping: false,
   problem: null,
   interpreter: false,
 };
@@ -151,6 +156,8 @@ export type ChatAction =
   | { type: 'voice'; state: Voice }
   | { type: 'holding'; on: boolean }
   | { type: 'stop' }
+  /** The engine answered the stop (or there was no engine to ask): "stopping" becomes "stopped". */
+  | { type: 'stop-settled' }
   /** The engine took an awareness cue: Jarvis speaks first, and that reply is shown even after a Stop. */
   | { type: 'cue' }
   | { type: 'notice'; id: string; text: string; detail?: string; at: number }
@@ -216,7 +223,29 @@ function endTurn(state: ChatState, stopped = false): ChatState {
   return { ...state, turn: 'idle', streamingId: null, thought: '', steps: closeSteps(state.steps), messages: settle(state.messages, stopped, true) };
 }
 
+/** "Stopping" is over: the state and its messages no longer say so. */
+function unstop(state: ChatState): ChatState {
+  if (!state.stopping && !state.messages.some((m) => m.stopping)) return state;
+  return { ...state, stopping: false, messages: state.messages.map(withoutStopping) };
+}
+
+function withoutStopping(m: Message): Message {
+  if (!m.stopping) return m;
+  const next = { ...m };
+  delete next.stopping;
+  return next;
+}
+
+/** What ends "stopping" besides the engine's answer: the turn's end, a new turn, a failure, a lost line. */
+const ENDS_STOPPING: ReadonlySet<ChatAction['type']> = new Set(['turn-idle', 'user-typed', 'user-transcript', 'error', 'disconnected', 'connect-failed', 'cue', 'clear', 'load']);
+
 export function chatReducer(state: ChatState, action: ChatAction): ChatState {
+  const next = reduce(state, action);
+  if (next === state || !next.stopping) return next;
+  return ENDS_STOPPING.has(action.type) || (action.type === 'engine' && next.connection !== state.connection) ? unstop(next) : next;
+}
+
+function reduce(state: ChatState, action: ChatAction): ChatState {
   switch (action.type) {
     case 'engine': {
       const next = { ...state, engine: action.state, engineError: action.state === 'error' ? action.error || null : null };
@@ -421,9 +450,17 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
     case 'holding':
       return { ...state, holding: action.on };
 
-    case 'stop':
+    case 'stop': {
       if (state.turn === 'idle' && !state.botSpeaking) return state;
-      return { ...endTurn(state, true), muted: true, botSpeaking: false };
+      // Shown as "stopping" until the engine has answered the stop (`stop-settled`): the work may still
+      // be running until then, and when the stop never reaches the engine an error line says so.
+      const ended = endTurn(state, true);
+      const cut = new Set(state.messages.filter((m) => m.live && m.role === 'assistant').map((m) => m.id));
+      return { ...ended, muted: true, botSpeaking: false, stopping: true, messages: cut.size ? ended.messages.map((m) => (cut.has(m.id) ? { ...m, stopping: true } : m)) : ended.messages };
+    }
+
+    case 'stop-settled':
+      return unstop(state);
 
     case 'cue':
       return state.muted ? { ...state, muted: false } : state;
@@ -461,7 +498,7 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
       return { ...state, problem: null, connection: state.connection === 'error' ? 'offline' : state.connection };
 
     case 'load':
-      return { ...state, messages: action.messages.map((m) => ({ ...m, live: false })), turn: 'idle', streamingId: null, muted: false, thought: '', steps: [], queue: [], hearing: '' };
+      return { ...state, stopping: false, messages: action.messages.map((m) => ({ ...withoutStopping(m), live: false })), turn: 'idle', streamingId: null, muted: false, thought: '', steps: [], queue: [], hearing: '' };
 
     case 'interpreter':
       return state.interpreter === action.on ? state : { ...state, interpreter: action.on };

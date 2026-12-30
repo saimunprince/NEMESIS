@@ -5,7 +5,7 @@ import type { ChatAction } from '../state/chatMachine';
 import { fakeBridge, fakeRtc } from '../test/fakes';
 
 /**
- * Stop is shown at once ("stopped"), before the engine has answered. When the stop request never
+ * Stop is shown at once (as "stopping"; "stopped" when the engine has answered). When the stop request never
  * reached the engine, the work may still be running: the conversation has to say so. It used to say
  * nothing and leave the turn looking stopped.
  */
@@ -31,6 +31,7 @@ describe('Stop that does not reach the engine', () => {
   it('says nothing more when the engine took the stop', async () => {
     const { made, actions } = await session(async () => new Response('{"ok":true,"delivered":true,"stopped":true}'));
     await made.stop();
-    expect(actions).toEqual([{ type: 'stop' }]);
+    // Round 4 (R3-AI-8): the chat is told "stopped" only now, when the engine has answered the stop.
+    expect(actions).toEqual([{ type: 'stop' }, { type: 'stop-settled' }]);
   });
 });

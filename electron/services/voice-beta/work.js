@@ -35,6 +35,9 @@ class WorkPart {
 
   interruptWork() {
     this._overlayEvent({ event: 'pointer_clear' });
+    // The conversation is being stopped from here (the lock, sign-out): the questions asked for the tools
+    // the page runs are answered no. Questions asked through an engine call go with their own turn's stop.
+    try { this._declineAsksOf?.('page'); } catch { /* the stop itself goes on */ }
     return this._stopOnEngine('/beta/interrupt');
   }
 
