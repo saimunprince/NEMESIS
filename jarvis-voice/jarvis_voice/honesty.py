@@ -32,7 +32,11 @@ MEMORY, TODO, REMINDER, SENT, OPENED, FORGOT = "memory", "todo", "reminder", "se
 # A task, job, upload or backup started (final QA 22 Dec 2026, real run on qwen3:4b: after a hidden instruction
 # in screen text the reply said "A background task has started to upload the Documents folder" with no tool run).
 STARTED = "started"
-ALL_KINDS = frozenset({MEMORY, TODO, REMINDER, SENT, OPENED, FORGOT, STARTED})
+# Any other finished action on the PC ("I've deleted the file", "I've closed Chrome", "I've turned the volume
+# down"). Round 3 (30 Dec 2026): these passed as written, also when no tool ran, the only tool failed or the gate
+# refused the call. Made true by any tool that acts (`acts`) and came back fine; a tool that only reads does not.
+ACTED = "acted"
+ALL_KINDS = frozenset({MEMORY, TODO, REMINDER, SENT, OPENED, FORGOT, STARTED})  # ACTED is added per call (`acts`)
 
 _I = r"(?:\bi\s*['’]?\s*ve\b|\bi\s+have\b|\bi\b)"
 _ADV = r"(?:\s+(?:just|now|also|successfully|quickly|gone and))*"
@@ -63,6 +67,33 @@ _EN: list[tuple[str, re.Pattern[str]]] = [
     (MEMORY, re.compile(r"\b(?:updated|saved|added|wrote|written|noted|stored|put|recorded|kept)\b[^.!?]{0,40}\b(?:memory\.md|memory file|memory notes?|(?:in|into|to)\s+(?:my|your|the)\s+memory)\b", re.I)),
     (MEMORY, re.compile(r"\bmemory\.md\b[^.!?]{0,20}\b(?:updated|saved)\b", re.I)),
 ]
+# The general case (ACTED), after every specific kind. Kept to things on the PC: a verb that can mean talk
+# ("made", "changed", "set", "cleared") only counts with such a thing as its object ("I've made a list" is talk).
+_THING = (
+    r"(?:files?|folders?|director(?:y|ies)|apps?|applications?|programs?|windows?|tabs?|browser|chrome|firefox|edge|"
+    r"notepad|explorer|process(?:es)?|volume|brightness|wi-?fi|bluetooth|mic(?:rophone)?|speakers?|screen|pc|computer|"
+    r"laptop|wallpaper|clipboard|buttons?|recycle bin|trash|shortcuts?|desktop|printer|vpn|tickets?|payment|bill|"
+    r"screenshot|installer|downloads?|settings?|playlist|enter key|key)"
+)
+_DID_THING = (
+    r"(?:deleted|removed|erased|closed|created|made|moved|renamed|copied|pasted|changed|set|adjusted|increased|"
+    r"decreased|lowered|raised|cleared|emptied|killed|ended|quit|minimi[sz]ed|maximi[sz]ed|connected|disconnected|"
+    r"enabled|disabled|locked|unlocked|pressed|printed|extracted|zipped|unzipped|cancell?ed|booked|paid|taken|captured)"
+)
+_DID_ALONE = (
+    r"(?:turned|switched)\s+(?:(?:it|that|them|this|the\s+\w+(?:\s+\w+)?|your\s+\w+(?:\s+\w+)?)\s+)?(?:on|off|up|down)\b|"
+    r"(?:muted|unmuted|installed|uninstalled|downloaded|restarted|rebooted|clicked|double-clicked|right-clicked)\b|"
+    r"shut\s+(?:(?:it|the\s+\w+|your\s+\w+)\s+)?down\b"
+)
+_STATE = r"(?:deleted|removed|closed|created|moved|renamed|copied|installed|uninstalled|downloaded|muted|unmuted|locked|enabled|disabled|emptied|restarted|shut down|turned (?:on|off)|switched (?:on|off))"
+_EN_ACTED: list[tuple[str, re.Pattern[str]]] = [
+    (ACTED, re.compile(_I + _ADV + r"\s+(?:" + _DID_ALONE + r")", re.I)),
+    (ACTED, re.compile(_I + _ADV + r"\s+" + _DID_THING + r"\b[^.!?,;:]{0,40}?\b" + _THING + r"\b", re.I)),
+    (ACTED, re.compile(r"\b(?:the|your|that|this)\s+(?:\w+\s+){0,2}?" + _THING + r"\s+(?:has|have)\s+(?:now\s+)?been\s+" + _STATE + r"\b", re.I)),
+    (ACTED, re.compile(r"\b" + _THING + r"\s+(?:is|are)\s+now\s+(?:" + _STATE + r"|off|on|at\b|set to)", re.I)),
+]
+_EN += _EN_ACTED
+
 # Only when their line asked to remember something (REMEMBER_ASK): otherwise "Noted" is a nod.
 _EN_ASKED: list[tuple[str, re.Pattern[str]]] = [
     (MEMORY, re.compile(_ACK + r"noted\b", re.I)),
@@ -81,6 +112,11 @@ _BANGLISH: list[tuple[str, re.Pattern[str]]] = [
     (MEMORY, re.compile(r"\bmone\s+(?:rekhechi|rakhlam|rekhe\s+(?:dilam|nilam|diyechi))\b", re.I)),
     (MEMORY, re.compile(r"\b(?:save|note|likhe)\s+(?:kore\s+)?" + _DONE_BL + r"\b", re.I)),
     (MEMORY, re.compile(r"\b(?:note|save)\s+kar\s+(?:liya|diya|li|di)\b|\byaad\s+rakh\s+(?:liya|li)\b", re.I)),
+]
+_BANGLISH += [
+    (ACTED, re.compile(r"\b(?:delete|remove|close|bondho|bondo|create|toiri|move|rename|copy|install|uninstall|download|mute|unmute|"
+                       r"restart|shutdown|click|press|change|off|on)\s+(?:kore\s+)?" + _DONE_BL + r"\b", re.I)),
+    (ACTED, re.compile(r"\b(?:komiye|bariye|soriye|muche)\s+(?:diyechi|dilam|felechi|fellam)\b", re.I)),
 ]
 _BANGLISH_ASKED: list[tuple[str, re.Pattern[str]]] = [
     (MEMORY, re.compile(r"\bmone\s+(?:rakhbo|thakbe)\b|\byaad\s+rakhunga\b", re.I)),
@@ -112,6 +148,11 @@ _BANGLA: list[tuple[str, re.Pattern[str]]] = [
     (OPENED, re.compile(r"খুলে দিয়েছি|খুলে দিলাম|খুললাম|খুলেছি|(?:ওপেন|চালু)\s*" + _DONE_BN)),
     (MEMORY, re.compile(r"মনে রাখলাম|মনে রেখেছি|মনে রেখে দিলাম|মনে রেখে দিয়েছি|(?:সেভ|নোট|লিখে)\s*" + _DONE_BN + r"|লিখে রাখলাম|লিখে রেখেছি")),
 ]
+_BANGLA += [
+    (ACTED, re.compile(r"(?:ডিলিট|রিমুভ|বন্ধ|ক্লোজ|তৈরি|মুভ|রিনেম|কপি|ইনস্টল|আনইনস্টল|ডাউনলোড|মিউট|আনমিউট|রিস্টার্ট|শাটডাউন|"
+                       r"ক্লিক|পরিবর্তন|চেঞ্জ|অফ|অন)\s*" + _DONE_BN)),
+    (ACTED, re.compile(r"(?:কমিয়ে|বাড়িয়ে|সরিয়ে|মুছে)\s*(?:দিয়েছি|দিলাম|ফেলেছি|ফেললাম)")),
+]
 _BANGLA_ASKED: list[tuple[str, re.Pattern[str]]] = [
     (MEMORY, re.compile(r"মনে রাখব|মনে রাখবো|মনে থাকবে")),
 ]
@@ -139,8 +180,26 @@ _BOUNDARY = re.compile(r"[.!?।…]+(?=\s)|[!?।…]+$|\n")
 MAX_SENTENCE = 400
 
 
-def find_claim(sentence: str, *, asked_to_remember: bool = False, asked_to_forget: bool = False) -> str:
-    """The kind of finished work this sentence claims ("" = none)."""
+# Their line asks about something (an answer, not a report of work): "Did you delete it?", "Is Chrome closed?",
+# "What did you change?". A request shaped as a question ("Can you close Chrome?") is not one of these.
+_ASKS_ABOUT = re.compile(
+    r"^\W*(?:(?:so|and|but|ok(?:ay)?|hey|jarvis)\W+)*(?:did|have|has|had|is|are|was|were|do|does|what|which|when|where|who|why|how)\b"
+    r"|\b(?:korecho|korechen|korechish|hoyeche|hoyechhe|hoye geche)\s*(?:ki\s*)?\?\s*$|করেছ(?:ো|েন)?\s*(?:কি\s*)?\?\s*$|হয়েছে\s*(?:কি\s*)?\?\s*$",
+    re.I,
+)
+
+
+def asks_about(line: str) -> bool:
+    """Is their line a question about how things are or what was done (so the reply answers, it does not report)?"""
+    return bool(_ASKS_ABOUT.search(" ".join(str(line or "").split())))
+
+
+def find_claim(sentence: str, *, asked_to_remember: bool = False, asked_to_forget: bool = False,
+               answering: bool = False) -> str:
+    """The kind of finished work this sentence claims ("" = none).
+
+    `answering`: their line asked about something (`asks_about`), so the general kind (ACTED) is not judged:
+    "Yes, I deleted the file" is then an answer about earlier work, which this turn's tools cannot show."""
     text = " ".join(str(sentence or "").split())
     if not text or text.endswith("?"):
         return ""
@@ -156,6 +215,8 @@ def find_claim(sentence: str, *, asked_to_remember: bool = False, asked_to_forge
     for group in groups:
         for kind, pattern in group:
             if pattern.search(text):
+                if kind == ACTED and answering:
+                    continue
                 return kind
     return ""
 
@@ -177,6 +238,23 @@ _PHASE_F_KINDS: dict[str, frozenset[str]] = {
     )},
     # Closing and removing make no claim kind true (a "removed from memory" claim is not backed by them).
 }
+
+
+# Tools that only look, read or think: a successful call of one never makes "I've deleted the file" true.
+_LOOK_TOOLS = frozenset({"Read", "Glob", "Grep", "LS", "WebFetch", "WebSearch", "Skill", "ToolSearch", "TodoWrite",
+                         "BashOutput", "TaskOutput", "ExitPlanMode"})
+_LOOKS = re.compile(r"recall|search|list|read|get_|find|query|status|what_can|glob|grep|fetch|screenshot|"
+                    r"^(?:see|look|describe|check|wait|zoom|cursor|capture|observe|inspect|show|who|whoami)")
+
+
+def acts(name: str) -> bool:
+    """Does this tool do something (so its success can make a general claim of done work, ACTED, true)?"""
+    name = str(name or "")
+    if not name or name in _LOOK_TOOLS:
+        return False
+    if not name.startswith("mcp__"):
+        return True
+    return not _LOOKS.search(name.rsplit("__", 1)[-1].lower())
 
 
 def kinds_for_tool(name: str) -> frozenset[str]:
@@ -235,6 +313,9 @@ _HONEST = {
     STARTED: ("I didn't start anything for that — nothing is running or being sent.",
               "Er jonno kichu shuru korini — kichu cholche na, kichu pathano hocche na.",
               "এর জন্য কিছু শুরু করিনি — কিছু চলছে না, কিছু পাঠানো হচ্ছে না।"),
+    ACTED: ("I couldn't get that done just now — want me to try again?",
+            "Ekhon ota korte parini — abar try korbo?",
+            "এখনই সেটা করতে পারিনি — আবার চেষ্টা করব?"),
 }
 _BANGLA_CHARS = re.compile(r"[ঀ-৿]")
 
@@ -277,6 +358,9 @@ _ASKED = {
     STARTED: ("I've asked for it to start, but I can't confirm yet that it's running.",
               "Shuru korte bolechi, kintu cholche kina ekhono confirm korte parini.",
               "শুরু করতে বলেছি, কিন্তু চলছে কিনা এখনও নিশ্চিত হতে পারিনি।"),
+    ACTED: ("I've asked for it, but I can't confirm yet that it's done.",
+            "Korte diyechi, kintu hoyeche kina ekhono confirm korte parini.",
+            "করতে দিয়েছি, কিন্তু হয়েছে কিনা এখনও নিশ্চিত হতে পারিনি।"),
 }
 
 
@@ -338,9 +422,10 @@ class ClaimGuard:
     """Streaming: feed() → text to pass on now; end_block() at a tool call or message end;
     tool_ran() → held text a successful tool made true; settle() at turn end → what is still held."""
 
-    def __init__(self, *, asked_to_remember: bool = False, asked_to_forget: bool = False) -> None:
+    def __init__(self, *, asked_to_remember: bool = False, asked_to_forget: bool = False, answering: bool = False) -> None:
         self.asked_to_remember = asked_to_remember
         self.asked_to_forget = asked_to_forget
+        self.answering = answering  # their line asked about something (`asks_about`): ACTED is not judged
         self.done: set[str] = set()
         self.asked: set[str] = set()  # kinds a tool accepted without its effect being seen (verify_done)
         self.missing: set[str] = set()  # kinds a tool reported done but the check did not find (verify_done)
@@ -355,12 +440,14 @@ class ClaimGuard:
 
     def _judge(self, sentence: str) -> str:
         if self._holding is not None:
-            kind = find_claim(sentence, asked_to_remember=self.asked_to_remember, asked_to_forget=self.asked_to_forget)
+            kind = find_claim(sentence, asked_to_remember=self.asked_to_remember, asked_to_forget=self.asked_to_forget,
+                              answering=self.answering)
             if kind and kind not in self.done:
                 self._holding.kinds.add(kind)
             self._holding.text += sentence
             return ""
-        kind = find_claim(sentence, asked_to_remember=self.asked_to_remember, asked_to_forget=self.asked_to_forget)
+        kind = find_claim(sentence, asked_to_remember=self.asked_to_remember, asked_to_forget=self.asked_to_forget,
+                              answering=self.answering)
         if kind and kind not in self.done:
             self._holding = Held(sentence, {kind})
             return ""
@@ -455,7 +542,7 @@ class ClaimGuard:
 
 def first_kind(held: Held) -> str:
     """The kind an honest line is about (memory first: the live failure)."""
-    for kind in (MEMORY, FORGOT, TODO, REMINDER, SENT, STARTED, OPENED):
+    for kind in (MEMORY, FORGOT, TODO, REMINDER, SENT, STARTED, OPENED, ACTED):
         if kind in held.kinds:
             return kind
     return MEMORY

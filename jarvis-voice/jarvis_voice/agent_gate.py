@@ -459,6 +459,8 @@ class ToolGateMixin:
             self._memory_saved = True
         if not kinds and verify_done.screen_effect_call(name, args):
             kinds = {honesty.OPENED}
+        if honesty.acts(name):
+            kinds.add(honesty.ACTED)  # any tool that acts backs a general claim of done work
         if kinds:
             frozen = frozenset(kinds)
             if tool_id:
