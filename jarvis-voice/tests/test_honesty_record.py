@@ -461,7 +461,10 @@ class EngineRecord(_Engine):
     def test_a_call_the_gate_stopped_is_named(self):
         brain = self.brain()
         self.user_turn(brain, "Delete the Windows folder.")
-        allowed, _ = self.run_(brain._safe_decide("Bash", {"command": "rm -rf C:/Windows", "description": "Deleting the Windows folder"}, "t1"))
+        # A command the gate refuses outright on the system the test runs on (elsewhere C:/Windows is
+        # only a folder name, which is asked about, not refused: another outcome with another line).
+        command = "rm -rf C:/Windows" if os.name == "nt" else "rm -rf /"
+        allowed, _ = self.run_(brain._safe_decide("Bash", {"command": command, "description": "Deleting the Windows folder"}, "t1"))
         self.assertFalse(allowed)
         self.message(brain, "All done, it's gone.")
         self.run_(brain._on_result(result()))
