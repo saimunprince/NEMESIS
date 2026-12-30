@@ -1191,7 +1191,12 @@ class MemoryService extends EventEmitter {
     return this._read((st) => {
       const row = st.getMemory(Number(id));
       if (row === null) return { ok: false, reason: 'not_found' };
-      const history = st.listAudit({ limit: 30, targetId: row.id, targetKind: 'memory' });
+      // A memory erased for good frees its number, and SQLite hands that number to the next memory
+      // saved, so the events under this number can include an erased memory's. Newest first:
+      // everything from a "hard_forget" on belongs to that earlier memory, not to this one.
+      const events = st.listAudit({ limit: 30, targetId: row.id, targetKind: 'memory' });
+      const erasedAt = events.findIndex((e) => e.op === 'hard_forget');
+      const history = erasedAt < 0 ? events : events.slice(0, erasedAt);
       return { ok: true, history, evidence: st.getEvidence(row.id), memory: { ...row, triggers: parseJson(row.triggers, []) } };
     });
   }
