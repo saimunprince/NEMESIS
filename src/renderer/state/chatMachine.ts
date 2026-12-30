@@ -181,12 +181,16 @@ function patchMessage(messages: Message[], id: string, patch: Partial<Message>):
   return found ? next : messages;
 }
 
-/** Close whatever is still streaming or running (turn over, stopped, or the line dropped). */
-function settle(messages: Message[], stopped = false): Message[] {
+/**
+ * Close whatever is still streaming or running (turn over, stopped, or the line dropped).
+ * `over`: the turn itself has ended, so a tool step still waiting for its result never got one. It closes
+ * as failed, never as done (a new reply starting mid-turn passes false: the step's result may still come).
+ */
+function settle(messages: Message[], stopped = false, over = false): Message[] {
   return messages.map((m) => {
     if (!m.live) return m;
     if (m.role === 'assistant') return { ...m, live: false, ...(stopped ? { stopped: true } : null) };
-    if (m.role === 'tool') return { ...m, live: false, ...(stopped ? { failed: true } : null) };
+    if (m.role === 'tool') return { ...m, live: false, ...(stopped || over ? { failed: true } : null) };
     return { ...m, live: false };
   });
 }
@@ -207,7 +211,7 @@ function saidThisTurn(messages: Message[], text: string, exceptId?: string): boo
 }
 
 function endTurn(state: ChatState, stopped = false): ChatState {
-  return { ...state, turn: 'idle', streamingId: null, thought: '', steps: closeSteps(state.steps), messages: settle(state.messages, stopped) };
+  return { ...state, turn: 'idle', streamingId: null, thought: '', steps: closeSteps(state.steps), messages: settle(state.messages, stopped, true) };
 }
 
 export function chatReducer(state: ChatState, action: ChatAction): ChatState {
@@ -216,7 +220,9 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
       const next = { ...state, engine: action.state, engineError: action.state === 'error' ? action.error || null : null };
       // The engine process went away under a live conversation: the line is gone too.
       if ((action.state === 'stopped' || action.state === 'error') && (state.connection === 'online' || state.connection === 'connecting')) {
-        return { ...endTurn(next), connection: action.state === 'error' ? 'error' : 'offline', voice: 'off', botSpeaking: false, userSpeaking: false, holding: false };
+        // A reply or step cut off by it is marked so (never left looking complete), and an error says what happened.
+        const failed = action.state === 'error';
+        return { ...endTurn(next, true), connection: failed ? 'error' : 'offline', voice: 'off', botSpeaking: false, userSpeaking: false, holding: false, ...(failed ? { problem: { title: t('error.engine'), detail: action.error || undefined } } : null) };
       }
       // Seen with no conversation under way too: say what went wrong, with a way to dismiss it.
       if (action.state === 'error' && state.engine !== 'error') return { ...next, problem: { title: t('error.engine'), detail: action.error || undefined } };
@@ -439,7 +445,7 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
 
     case 'error': {
       const message: Message = { id: action.id, role: 'error', text: action.text, detail: action.detail, at: action.at };
-      const settled = settle(state.messages);
+      const settled = settle(state.messages, false, true);
       const last = settled[settled.length - 1];
       // The same problem twice in a row (one per spoken sentence, say) is one line with the latest detail.
       const messages = last && last.role === 'error' && last.text === action.text ? [...settled.slice(0, -1), { ...last, detail: action.detail ?? last.detail }] : [...settled, message];

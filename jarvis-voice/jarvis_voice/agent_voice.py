@@ -125,8 +125,13 @@ class VoiceMixin:
                 await self._pass_on(released)
         if found is None or found.makes_true:
             await self._claims_made_true(kinds, screen=screen)
+        elif found.status == verify_done.NONE and honesty.ACTED in kinds:
+            # A key press ending in Enter backs no claim of its own kinds, but it is something done.
+            await self._claims_made_true(frozenset({honesty.ACTED}), screen=screen)
         elif found.status == verify_done.ASKED:
-            self._claims.tool_asked(found.kinds)
+            # The general kind follows the call: only asked, unless the same call makes it true (also_true).
+            general = frozenset({honesty.ACTED}) & frozenset(kinds) - found.also_true
+            self._claims.tool_asked(found.kinds | general)
             if found.also_true:
                 await self._claims_made_true(found.also_true)
         elif found.status == verify_done.MISSING:

@@ -357,8 +357,11 @@ class ToolGateMixin:
         return _MALFORMED.format(why=why)
 
     async def _safe_decide(self, name: str, args: dict, call: Any) -> tuple[bool, str]:
+        from jarvis_voice import approval
+
         try:
-            return await self._decide(name, args, call)
+            with approval.asking_as(id(self)):  # a stop of this turn answers its open questions with no
+                return await self._decide(name, args, call)
         except asyncio.CancelledError:
             raise
         except Exception as exc:  # no decision is never an allow
@@ -459,6 +462,8 @@ class ToolGateMixin:
             self._memory_saved = True
         if not kinds and verify_done.screen_effect_call(name, args):
             kinds = {honesty.OPENED}
+        if honesty.acts(name):
+            kinds.add(honesty.ACTED)  # any tool that acts backs a general claim of done work
         if kinds:
             frozen = frozenset(kinds)
             if tool_id:

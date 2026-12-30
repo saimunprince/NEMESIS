@@ -82,6 +82,7 @@ export const en = {
   'error.engine': 'The voice engine reported a problem.',
   'error.runtimeMissing': 'The voice engine’s files are missing on this PC, so voice cannot start. Reinstalling the app puts them back.',
   'error.sendFailed': 'The message could not be sent.',
+  'error.stopFailed': 'Stop did not reach Jarvis. The work may still be running.',
   'error.notInApp': 'This page needs the Jarvis app.',
   'error.notInAppDetail': 'Open it from Jarvis to talk to the engine.',
   'error.noAccess': 'This Jarvis is not unlocked on this PC.',

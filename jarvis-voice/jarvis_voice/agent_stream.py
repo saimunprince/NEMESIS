@@ -363,7 +363,9 @@ class StreamMixin:
                 self._run_begin("notice")
             self._identity_self_started(told)
             self._job_steps, self._spoke = 0, True
-            self._claims = honesty.ClaimGuard()     # a fresh honesty guard for this turn
+            # A fresh honesty guard for this turn. It reports work a job or a reminder did earlier, so the
+            # general kind (honesty.ACTED) is not judged here: this turn's tools cannot show that work.
+            self._claims = honesty.ClaimGuard(answering=True)
         elif self._run is None:
             self._run_begin("user")
         self._message_seq += 1

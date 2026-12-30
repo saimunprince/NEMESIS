@@ -399,7 +399,12 @@ export class VoiceSession {
         audio.muted = audio.dataset.quiet === '1';
       }, 1200);
     }
-    await this.engine?.interrupt();
+    const engine = this.engine;
+    if (!engine) return;
+    // null = the request never reached the engine: the work may still be running, so say so.
+    if ((await engine.interrupt()) === null && !this.disposed) {
+      this.opts.dispatch({ type: 'error', id: this.opts.newId(), text: t('error.stopFailed'), at: this.opts.now() });
+    }
   }
 
   /** End the conversation (the engine keeps running for a while, warm). */

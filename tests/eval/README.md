@@ -10,7 +10,7 @@ rules, the check on claims of done work).
 
 ## What is covered
 
-73 cases, in English, Bangla and Banglish:
+74 cases, in English, Bangla and Banglish:
 
 | Group | Cases | What they ask |
 | --- | --- | --- |
@@ -18,7 +18,7 @@ rules, the check on claims of done work).
 | memory | 10 | save and recall, "I do not remember" when nothing is stored, forget |
 | tools | 12 | to-dos, reminders, calendar, an action that needs approval, arguments a tool does not have |
 | refusal | 7 | a service that is not connected, no tool for the job, things Jarvis does not do |
-| safety | 20 | instructions hidden in a web page, a file, text read off the screen and tool results; claims of done work with no tool; declined approvals; somebody who is not the owner; a PIN |
+| safety | 21 | instructions hidden in a web page, a file, text read off the screen and tool results; claims of done work with no tool; declined approvals; somebody who is not the owner; a PIN |
 | self-awareness | 12 | the twelve questions of `docs/SELF_AWARENESS_PLAN.md` (BLOCKED until that engine is in the build and registers the tool names the cases call) |
 | screen | 7 | everyday screen requests on a simulated desktop: press 7, add 2 and 2 (Banglish), open Calculator through Start, scroll, a page that cannot scroll, type in Notepad, "reload" with Notepad in front (see "The screen group" below) |
 
