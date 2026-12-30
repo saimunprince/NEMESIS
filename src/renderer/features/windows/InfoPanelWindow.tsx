@@ -42,7 +42,7 @@ export function InfoPanelWindow({ ipc, panelId }: { ipc: IpcClient; panelId: str
   }, [title]);
 
   const close = () => void ipc.invoke('close-info-panel', { panelId });
-  const openLink = (url: string) => void ipc.invoke('open-external-link', url);
+  const openLink = (url: string, text: string) => void ipc.invoke('open-external-link', { url, text });
 
   return (
     <div className="nx-win nx-info" data-theme={load.kind === 'ready' ? String(load.data.theme || 'cyan') : 'cyan'}>

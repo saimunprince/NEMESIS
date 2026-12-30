@@ -228,6 +228,30 @@ def resolves_local(verdict: Verdict, resolve: Resolver) -> str:
     return ""
 
 
+NOT_LOOKED_UP = "where that name points could not be looked up, so it was not fetched"
+
+
+def points_local(verdict: Verdict, resolve: Resolver) -> str:
+    """Like `resolves_local`, for a fetch made on the brain's own choice by a tool that looks the
+    name up again itself (R4-URL-10): a name that gives no answer is not passed unjudged, it is
+    NOT_LOOKED_UP. Never raises."""
+    if not verdict.ok or verdict.ip is not None or verdict.scheme not in WEB_SCHEMES:
+        return ""
+    try:
+        found = list(resolve(verdict.host, verdict.port))
+    except Exception:  # noqa: BLE001 - no answer is not "public"
+        return NOT_LOOKED_UP
+    if not found:
+        return NOT_LOOKED_UP
+    for item in found:
+        try:
+            if not _public(ipaddress.ip_address(str(item).split("%", 1)[0])):
+                return LOCAL_ADDRESS
+        except ValueError:
+            return LOCAL_ADDRESS
+    return ""
+
+
 def lookup(host: str, port: int) -> list[str]:
     """The addresses a name points at (patched in tests)."""
     from jarvis_voice import safe_fetch
@@ -433,6 +457,8 @@ URL_FIELDS: dict[str, tuple[str, ...]] = {
     "mcp__chrome__chrome_open": ("url",),
     "mcp__jarvis__play_media": ("url",),
     "mcp__jarvis__watch_page": ("url",),
+    # R4-URL-13: a browser panel opened at an address is an opened address like browser_open's.
+    "mcp__workspace__workspace_open_panel": ("url",),
 }
 # Fetched by the engine or the CLI itself, not by the app's guarded browser: a local address is
 # refused here unless the user wrote that host themselves.

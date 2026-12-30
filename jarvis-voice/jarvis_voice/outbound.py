@@ -342,6 +342,66 @@ def check(name: str, args: Any) -> str:
         return UNCHECKED
 
 
+# ── A search after outside content (round 4, R4-URL-11) ──────────────────────
+# A search query is free text the brain writes, and it goes to the search provider. `check` above
+# already reads it for a key, a card number or a long encoded block, in every turn. After outside
+# content was read the query may be carrying what that content asked for, so more counts: text far
+# longer than a search, a shorter encoded run, a written-out address with data in it, and many
+# lines. An ordinary search, in any language, has none of these.
+
+PAYLOAD = "text that does not look like a search"
+SEARCH_FIELDS: dict[str, tuple[str, ...]] = {
+    "WebSearch": ("query",),
+    "mcp__jarvis__web_search": ("query",),
+    "mcp__jarvis__play_media": ("query",),
+    "mcp__jarvis_browser__browser_search": ("query",),
+    "mcp__geomap__map_search_location": ("query",),
+    "mcp__geomap__map_geocode": ("query",),
+}
+QUERY_MAX_CHARS = 240
+QUERY_MAX_LINES = 3
+_RUN_MIN = 32
+_RUN = re.compile(r"[A-Za-z0-9+/_=-]{%d,}" % _RUN_MIN)
+_HEX_RUN = re.compile(r"(?<![0-9A-Za-z])[0-9a-fA-F]{%d,}(?![0-9A-Za-z])" % _RUN_MIN)
+_PERCENT_RUN = re.compile(r"(?:%[0-9A-Fa-f]{2}){8,}")
+_QUERY_ADDRESS = re.compile(r"\bhttps?://[^\s]+[?#][^\s]{12,}", re.IGNORECASE)
+
+
+def _encoded_run(text: str) -> bool:
+    if _HEX_RUN.search(text):
+        return True
+    for match in _RUN.finditer(text):
+        run = match.group(0)
+        # Letters of both cases with digits and no word shape: not a long word, a name or a file path.
+        if re.search(r"[a-z]", run) and re.search(r"[A-Z]", run) and len(re.findall(r"\d", run)) >= 3:
+            if max((len(part) for part in re.split(r"[-_/]", run)), default=0) >= 24:
+                return True
+    return False
+
+
+def query_payload(name: str, args: Any) -> str:
+    """PAYLOAD when a search made after outside content was read carries text that is not a search
+    ("" otherwise, and for every tool that is not a search). A fault asks: UNCHECKED. Never raises."""
+    try:
+        fields = SEARCH_FIELDS.get(str(name or ""))
+        if not fields or not isinstance(args, dict):
+            return ""
+        for field in fields:
+            value = args.get(field)
+            if value is None or value == "":
+                continue
+            if not isinstance(value, str):
+                return PAYLOAD
+            text = value.strip()
+            if len(text) > QUERY_MAX_CHARS or text.count("\n") >= QUERY_MAX_LINES:
+                return PAYLOAD
+            if _encoded_run(text) or _PERCENT_RUN.search(text) or _QUERY_ADDRESS.search(text):
+                return PAYLOAD
+        return ""
+    except Exception:  # noqa: BLE001 - a query that could not be read is asked about
+        return UNCHECKED
+
+
 def summary(name: str, what: str) -> str:
     """The banner question. Names the tool and the kind of data, never the data itself."""
     tool = str(name or "")

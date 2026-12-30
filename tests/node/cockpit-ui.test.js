@@ -180,3 +180,15 @@ test('a file that would run is told by the name Windows reads: closing dots, spa
   for (const p of ['C:\\a\\x.exe', 'C:\\a\\x.exe.', 'C:\\a\\x.exe ', 'C:\\a\\x.exe. .', 'C:\\a\\x.bat::$DATA', 'C:\\a\\x.LNK...']) assert.equal(runs.test(named(p)), true, p);
   for (const p of ['C:\\a\\notes.txt', 'C:\\a\\photo.exe.png', 'C:\\a.exe\\notes.txt']) assert.equal(runs.test(named(p)), false, p);
 });
+
+// Round 4, R4-URL-12: a link from the cockpit chat comes with its visible text (outside-url.js linkNotice).
+test('a chat link with its text: an ordinary one opens, one whose text names another site is not opened without a yes', async () => {
+  const r = rig(); await r.ui.set(true); const w = r.wins[0]; const wait = () => new Promise((done) => setTimeout(done, 10));
+  w.webContents.ons.emit('cockpit:open-link', {}, 'https://example.com/docs', 'the docs'); await wait();
+  assert.deepEqual(r.seen.opened, ['https://example.com/docs']);
+  // This rig has no dialog to ask with: no answer is a no.
+  w.webContents.ons.emit('cockpit:open-link', {}, 'https://evil.example/login', 'good.example'); await wait();
+  w.webContents.ons.emit('cockpit:open-link', {}, `https://collect.evil.example/c?d=${'x'.repeat(260)}`, 'here'); await wait();
+  assert.deepEqual(r.seen.opened, ['https://example.com/docs']);
+  r.end();
+});

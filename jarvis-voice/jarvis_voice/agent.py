@@ -411,6 +411,32 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
             found = [taint.EARLIER_TALK]
         for source in found:
             self._add_taint(source)
+        if found and any(found):
+            await self._restore_known(home, session)
+
+    async def _restore_known(self, home: str, session: str) -> None:
+        """R4-URL-14: a resumed chat that read outside content gets back the addresses its tool
+        results showed, so a link from an earlier search does not ask again. By the live rules
+        (agent_gate.py): an address the brain wrote before anything was read, and what a tool that
+        reads outside content returned. The user's own earlier lines are not in the notebook as
+        theirs alone, so an address they typed before the resume asks once."""
+        def read() -> None:
+            known = self._known_urls()
+            read_outside = False
+            for name, args, result in agent_compact.notebook_tool_results(home, session):
+                if read_outside:
+                    known.note_written(args)
+                else:
+                    known.add_result(args)
+                if taint.source(name, args):
+                    read_outside = True
+                    if result is not None:
+                        known.add_result(result)
+
+        try:
+            await asyncio.to_thread(read)
+        except Exception as exc:  # not restored: those addresses ask, the safe side
+            logger.debug(f"brain: the notebook's addresses were not read — {type(exc).__name__}")
 
     def _resume_lost(self, text: str) -> bool:
         return bool(self.resuming and not self._settled and RESUME_MISSING in str(text or ""))
@@ -1848,7 +1874,7 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
             return False, message
         refusal = await self._url_points_local(name, args)
         if refusal:
-            self._audit_denied(name, {}, "web address refused (the name points at this PC or the local network)")
+            self._audit_denied(name, {}, "web address refused (the name points at this PC or the local network, or could not be looked up)")
             return False, refusal
         if name in safety.SHELL_TOOLS and safety.shell_moves(name, args):
             self._moved = True
@@ -1968,6 +1994,13 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
             action = taint.gated_action(name, args, self._safe_dirs(), tainted, self._prompt_files(), config.memory_card)
             if not action and sending:
                 action = f"send: {_clip(command, 200)}"
+            if not outgoing and getattr(config, "outbound_guard", True):
+                # R4-URL-11: a search made after outside content that carries more than a search.
+                from jarvis_voice import outbound
+
+                outgoing = outbound.query_payload(name, args)
+                if outgoing:
+                    kind = kind or safety.SEND_OFF_PC
             if not action and outgoing:
                 action = f"send {outgoing} off this PC ({_clip(name, 60)})"
             if not action and unlisted:

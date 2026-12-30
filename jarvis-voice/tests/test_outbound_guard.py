@@ -96,6 +96,15 @@ class InTheBrain(unittest.TestCase):
         self.agent, self.approval = agent, approval
         self.saved = (approval.APPROVALS._send, approval.APPROVALS._timeout)
         approval.APPROVALS._timeout = 0.05
+        # Round 4 (R4-URL-10): a name that cannot be looked up is refused, so these tests give the
+        # look-up an answer of their own instead of asking the network about a made-up name.
+        from unittest import mock
+
+        from jarvis_voice import url_gate
+
+        patch = mock.patch.object(url_gate, "lookup", lambda _host, _port: ["93.184.216.34"])
+        patch.start()
+        self.addCleanup(patch.stop)
 
     def tearDown(self):
         if hasattr(self, "saved"):

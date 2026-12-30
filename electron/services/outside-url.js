@@ -137,4 +137,111 @@ async function openOutsideUrlOrThrow(shell, raw, options) {
   await shell.openExternal(checked.href);
 }
 
-module.exports = { checkOutsideUrl, openOutsideUrl, openOutsideUrlOrThrow, openFixedAddress, MAX_URL_CHARS };
+// ── A link somebody else wrote (round 4, R4-URL-12) ──────────────────────────
+// A link in a chat answer, an info panel or the cockpit chat was written by a model, which may
+// have been told what to write by a page, a mail or a file it read. Its visible text is whatever
+// the model chose, and the address can carry data in what follows "?" or "#". The page shows the
+// real host on every such link (linkTitle in the page's own code); here, before the system is
+// handed the address, main asks in its own dialog (own-question.js) in three cases only:
+//   other_host    the text names a site and the link goes to another one
+//   look_alike    the host is an international name (shown as xn--…): it can be drawn like another
+//   carries_data  more than LINK_DATA_CHARS characters after "?" and "#"
+// Every other link opens on the click as before.
+
+const LINK_DATA_CHARS = 200;
+// "report.pdf" and "index.html" in a link's text are files, not sites.
+const FILE_ENDINGS = new Set(['pdf', 'html', 'htm', 'txt', 'md', 'js', 'ts', 'py', 'json', 'csv', 'zip', 'exe', 'png', 'jpg', 'jpeg', 'gif', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'mp3', 'mp4', 'log', 'xml', 'yml', 'yaml', 'toml', 'css', 'tsx', 'jsx', 'sh', 'bat', 'ps1', 'so', 'rs', 'go', 'cs', 'java', 'mov']);
+const NAMED = /(https?:\/\/)?((?:[\p{L}\p{N}](?:[\p{L}\p{N}-]{0,61}[\p{L}\p{N}])?\.)+)(\p{L}{2,24})(?![\p{L}\p{N}-])/giu;
+
+/** The sites a text names ("github.com", "https://example.org/x", "www.example.org"), as ASCII hosts. */
+function namedHosts(text) {
+  const out = [];
+  if (typeof text !== 'string') return out;
+  const flat = text.slice(0, 2000);
+  for (const m of flat.matchAll(NAMED)) {
+    const before = m.index > 0 ? flat[m.index - 1] : '';
+    if (/[\p{L}\p{N}@._-]/u.test(before)) continue; // the middle of a word, a mail address
+    const sure = Boolean(m[1]) || /^www\./i.test(m[2]);
+    // "Mr.Smith", "done.Next", "Node.js": a site's last label is written small and is not a file ending.
+    if (!sure && (m[3] !== m[3].toLowerCase() || FILE_ENDINGS.has(m[3]))) continue;
+    try {
+      const host = new URL('https://' + m[2] + m[3]).hostname;
+      if (host && !out.includes(host)) out.push(host);
+    } catch { /* not a host */ }
+    if (out.length >= 8) break;
+  }
+  return out;
+}
+
+const bare = (host) => host.replace(/^www\./, '');
+/** The same site: the same host, or one inside the other ("docs.example.org" and "example.org"). */
+function sameSite(a, b) {
+  const x = bare(a); const y = bare(b);
+  return x === y || x.endsWith('.' + y) || y.endsWith('.' + x);
+}
+
+/**
+ * What a person should be asked before a link somebody else wrote is opened.
+ * @param {unknown} raw        the link's address
+ * @param {unknown} shownText  the link's visible text ('' when it has none of its own)
+ * @returns {{ ok: true, href: string, host: string, protocol: string, ask: '' | 'other_host' | 'look_alike' | 'carries_data', named: string, carried: number } | { ok: false, code: string }}
+ */
+function linkNotice(raw, shownText, options) {
+  const checked = checkOutsideUrl(raw, options);
+  if (!checked.ok) return checked;
+  const none = { ...checked, ask: '', named: '', carried: 0 };
+  if (checked.protocol === 'mailto:') return none;
+  let u;
+  try { u = new URL(checked.href); } catch { return no('invalid'); }
+  const carried = Math.max(0, u.search.length - 1) + Math.max(0, u.hash.length - 1);
+  const named = namedHosts(shownText);
+  if (named.length && !named.some((name) => sameSite(name, checked.host))) return { ...none, ask: 'other_host', named: named[0], carried };
+  if (checked.host.split('.').some((label) => label.startsWith('xn--'))) return { ...none, ask: 'look_alike', carried };
+  if (carried > LINK_DATA_CHARS) return { ...none, ask: 'carries_data', carried };
+  return { ...none, carried };
+}
+
+const LINK_WORDS = {
+  en: {
+    other_host: (n) => ({ message: 'This link does not go where its text says.', detail: 'Its text names: ' + n.named + '\nIt opens: ' + n.host + '\n\nJarvis wrote this link. Open it only if ' + n.host + ' is where you mean to go.' }),
+    look_alike: (n) => ({ message: 'This link goes to a site whose name can be drawn to look like another site.', detail: 'It opens: ' + n.host + '\n\nThis is how the name is really written. Open it only if you know this site.' }),
+    carries_data: (n) => ({ message: 'This link carries extra data to the site it opens.', detail: 'It opens: ' + n.host + '\nData in the address: ' + n.carried + ' characters\n\nJarvis wrote this link. If it read a web page, a mail or a file in this chat, that content may have told it what to put in the address. Opening the link sends that data to ' + n.host + '.' }),
+    yes: 'Open', cancel: "Don't open",
+  },
+  bn: {
+    other_host: (n) => ({ message: 'এই লিংকটি তার লেখায় যে সাইটের নাম আছে সেখানে যায় না।', detail: 'লেখায় নাম: ' + n.named + '\nখুলবে: ' + n.host + '\n\nলিংকটি Jarvis লিখেছে। ' + n.host + ' এ যেতে চাইলে তবেই খুলুন।' }),
+    look_alike: (n) => ({ message: 'এই লিংকের সাইটের নাম অন্য সাইটের মতো দেখানো যায়।', detail: 'খুলবে: ' + n.host + '\n\nনামটি আসলে এভাবে লেখা। সাইটটি চিনলে তবেই খুলুন।' }),
+    carries_data: (n) => ({ message: 'এই লিংকটি যে সাইট খোলে সেখানে বাড়তি ডেটা পাঠায়।', detail: 'খুলবে: ' + n.host + '\nঠিকানায় ডেটা: ' + n.carried + ' অক্ষর\n\nলিংকটি Jarvis লিখেছে। এই চ্যাটে সে কোনো ওয়েব পেজ, মেইল বা ফাইল পড়ে থাকলে, ঠিকানায় কী বসাতে হবে তা সেখান থেকে বলা হয়ে থাকতে পারে। খুললে ওই ডেটা ' + n.host + ' এ যাবে।' }),
+    yes: 'খুলুন', cancel: 'খুলবেন না',
+  },
+};
+
+/** The question for a notice that asks: what own-question.js takes. */
+function linkQuestion(notice, language = 'en') {
+  const words = LINK_WORDS[language === 'bn' ? 'bn' : 'en'];
+  return { what: 'written_link_' + notice.ask, ...words[notice.ask](notice), yes: words.yes, cancel: words.cancel };
+}
+
+/**
+ * Opens a link somebody else wrote: read, asked about when it needs it, then handed to the system.
+ * No question to ask with, a fault in it, or anything but a yes: not opened. Never throws.
+ * @param {{ shell: { openExternal: (url: string) => Promise<void> }, ask?: (q: object) => Promise<boolean>, language?: string }} o
+ * @returns {Promise<{ ok: true, asked: string } | { ok: false, code: string }>}
+ */
+async function openWrittenLink({ shell, ask, language = 'en' } = {}, raw, shownText, options) {
+  const notice = linkNotice(raw, shownText, options);
+  if (!notice.ok) return no(notice.code);
+  if (notice.ask) {
+    let yes = false;
+    try { yes = typeof ask === 'function' && (await ask(linkQuestion(notice, language))) === true; } catch { yes = false; }
+    if (!yes) return no('declined');
+  }
+  try {
+    await shell.openExternal(notice.href);
+    return { ok: true, asked: notice.ask };
+  } catch {
+    return no('failed');
+  }
+}
+
+module.exports = { checkOutsideUrl, openOutsideUrl, openOutsideUrlOrThrow, openFixedAddress, linkNotice, linkQuestion, openWrittenLink, namedHosts, MAX_URL_CHARS, LINK_DATA_CHARS };

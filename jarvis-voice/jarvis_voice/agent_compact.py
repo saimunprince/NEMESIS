@@ -250,6 +250,40 @@ def notebook_tool_calls(home, session_id):
     return calls
 
 
+RESULTS_KEPT = 4000
+
+
+def notebook_tool_results(home, session_id):
+    """Every tool call in the session's notebooks with what it returned, in order, as
+    (name, arguments, result): result is None when the notebook holds none for that call.
+    For a resumed chat's known web addresses (url_gate.Known, R4-URL-14)."""
+    rows = []
+    at = {}
+    for path in _notebooks(home, session_id):
+        with open(path, "rb") as handle:
+            for raw in handle:
+                if b'"tool_use"' not in raw and b'"tool_result"' not in raw:
+                    continue
+                try:
+                    entry = json.loads(raw.decode("utf-8", errors="replace"))
+                except ValueError:
+                    continue
+                inner = entry.get("message") if isinstance(entry, dict) else None
+                parts = inner.get("content") if isinstance(inner, dict) else None
+                kind = entry.get("type") if isinstance(entry, dict) else None
+                for part in parts if isinstance(parts, list) else ():
+                    if not isinstance(part, dict):
+                        continue
+                    if kind == "assistant" and part.get("type") == "tool_use" and part.get("name"):
+                        args = part.get("input")
+                        if part.get("id"):
+                            at[str(part["id"])] = len(rows)
+                        rows.append([str(part["name"]), args if isinstance(args, dict) else {}, None])
+                    elif kind == "user" and part.get("type") == "tool_result" and str(part.get("tool_use_id") or "") in at:
+                        rows[at[str(part["tool_use_id"])]][2] = part.get("content")
+    return [tuple(row) for row in rows[-RESULTS_KEPT:]]
+
+
 def _spoken_text(reply):
     parts = reply.get("content") if reply is not None else None
     if not isinstance(parts, list):

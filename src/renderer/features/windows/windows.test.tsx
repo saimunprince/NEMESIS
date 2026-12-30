@@ -93,7 +93,7 @@ describe('info panel window', () => {
     expect(screen.getByRole('heading', { name: 'Steps' })).toBeTruthy();
     expect(document.querySelector('script')).toBeNull();
     await user.click(screen.getByRole('link', { name: 'More' }));
-    expect(ipc.invoke).toHaveBeenCalledWith('open-external-link', 'https://example.com');
+    expect(ipc.invoke).toHaveBeenCalledWith('open-external-link', { url: 'https://example.com', text: 'More' });
     act(() => ipc.emit('info-panel-updated', { panelId: 'other', title: 'Nope', content: 'x' }));
     act(() => ipc.emit('info-panel-updated', { panelId: 'recipe', title: 'Dal v2', content: 'New' }));
     expect(screen.getByRole('heading', { name: 'Dal v2' })).toBeTruthy();

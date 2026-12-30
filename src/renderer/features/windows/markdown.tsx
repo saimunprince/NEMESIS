@@ -3,7 +3,10 @@ import type { ReactNode } from 'react';
 /**
  * A small Markdown reader for the info panel: headings, paragraphs, lists, quotes, code blocks,
  * tables, **bold**, *italic*, `code` and [links](https://…). It builds React elements only — no
- * HTML from the text is ever inserted — and links are handed to `onLink` (never followed in-page).
+ * HTML from the text is ever inserted — and links are handed to `onLink` (never followed in-page),
+ * with their visible text: a model wrote both, so main reads them together before anything opens
+ * (R4-URL-12, electron/services/outside-url.js linkNotice). Every link shows where it really goes
+ * when pointed at (`linkTitle`): the host as the system will read it, then the address.
  *
  * In the info panel only (`media` given), two more kinds of line (idea from adewaskar/jarvis, MIT,
  * (c) 2026 Aditya Dewaskar, bridge/panels.mjs: the assistant's panels carry pictures and video):
@@ -140,7 +143,19 @@ export function parseBlocks(source: string, breaks = false, rich = false): Block
 // `_` and `__` only mark emphasis at word edges, so my_file_name.txt keeps its underscores.
 const INLINE = /(`[^`]+`)|(\*\*[^*]+\*\*|(?<![\p{L}\p{M}\p{N}_])__[^_]+__(?![\p{L}\p{M}\p{N}_]))|(\*[^*\s][^*]*\*|(?<![\p{L}\p{M}\p{N}_])_[^_\s][^_]*_(?![\p{L}\p{M}\p{N}_]))|(\[[^\]]+\]\([^)\s]+\))/u;
 
-export function inline(text: string, onLink: (url: string) => void, key = 'i'): ReactNode[] {
+/** What a link shows when pointed at: its real host (an international name as xn--…), then its address. */
+export function linkTitle(url: string): string {
+  try {
+    const u = new URL(url);
+    return `${u.hostname}\n${u.href.slice(0, 300)}`;
+  } catch {
+    return url.slice(0, 300);
+  }
+}
+
+export type OnLink = (url: string, text: string) => void;
+
+export function inline(text: string, onLink: OnLink, key = 'i'): ReactNode[] {
   const out: ReactNode[] = [];
   let rest = text;
   let n = 0;
@@ -164,9 +179,10 @@ export function inline(text: string, onLink: (url: string) => void, key = 'i'): 
           <a
             key={k}
             href={url}
+            title={linkTitle(url)}
             onClick={(e) => {
               e.preventDefault();
-              onLink(url);
+              onLink(url, link[1]);
             }}
           >
             {link[1]}
@@ -180,7 +196,7 @@ export function inline(text: string, onLink: (url: string) => void, key = 'i'): 
 }
 
 /** `codeAction` draws something beside each code block (the chat puts a Copy button there). */
-export function Markdown({ source, onLink, breaks = false, codeAction, media }: { source: string; onLink: (url: string) => void; breaks?: boolean; codeAction?: (code: string) => ReactNode; media?: Record<string, string> }) {
+export function Markdown({ source, onLink, breaks = false, codeAction, media }: { source: string; onLink: OnLink; breaks?: boolean; codeAction?: (code: string) => ReactNode; media?: Record<string, string> }) {
   const blocks = parseBlocks(source, breaks, media !== undefined);
   return (
     <div className="nx-md">
