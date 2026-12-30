@@ -57,7 +57,9 @@ describe('reply actions', () => {
   it('opens a link through the app, not in the page', async () => {
     const { bridge, user } = setup([user1, reply('See [the docs](https://example.com/docs) and [bad](javascript:alert(1)).')]);
     await user.click(screen.getByRole('link', { name: 'the docs' }));
-    expect(bridge.invoke).toHaveBeenCalledWith('open-external-link', 'https://example.com/docs');
+    // R4-URL-12: with the link's visible text, and its real host shown when pointed at.
+    expect(bridge.invoke).toHaveBeenCalledWith('open-external-link', { url: 'https://example.com/docs', text: 'the docs' });
+    expect(screen.getByRole('link', { name: 'the docs' }).getAttribute('title')).toBe('example.com\nhttps://example.com/docs');
     expect(screen.queryByRole('link', { name: 'bad' })).toBeNull();
   });
 
@@ -66,7 +68,7 @@ describe('reply actions', () => {
     const links = screen.getAllByRole('link');
     expect(links).toHaveLength(1);
     await user.click(links[0]);
-    expect(bridge.invoke).toHaveBeenCalledWith('open-external-link', 'https://example.com/a_b');
+    expect(bridge.invoke).toHaveBeenCalledWith('open-external-link', { url: 'https://example.com/a_b', text: 'https://example.com/a_b' });
     expect(screen.getByRole('log').querySelector('pre code')?.textContent).toBe('https://example.com/in-code');
     expect(screen.getByRole('log').textContent).not.toContain('warm');
   });

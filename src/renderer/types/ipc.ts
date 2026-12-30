@@ -1706,7 +1706,8 @@ export interface InvokeMap extends GeoInvokeMap {
   'world-feed:open': [string, Loose];
   'voice-beta:world-run': [{ run: string; system: string; prompt: string }, { ok: true; run: string; route?: string; memory?: boolean } | Failure];
   'voice-beta:world-stop': [{ run: string }, { ok: true; stopped: boolean } | Failure];
-  'open-external-link': [string, Loose];
+  /** A plain address for the app's own links; `{ url, text }` for a link a model wrote (main may ask first). */
+  'open-external-link': [string | { url: string; text: string }, Loose];
 
   // First run (features/onboarding)
   'language:get': [undefined, { mode?: string }];

@@ -34,9 +34,10 @@ const checks = require('./main/ipc/channel-checks');
 const approvalGesture = require('./services/approval-gesture').shared;
 
 const { isAppUrl } = require('./services/url-guard');
-const { checkOutsideUrl, openOutsideUrl, openOutsideUrlOrThrow, openFixedAddress } = require('./services/outside-url');
+const { checkOutsideUrl, openOutsideUrl, openOutsideUrlOrThrow, openFixedAddress, openWrittenLink } = require('./services/outside-url');
 const { createSecurityLog } = require('./services/security-log');
 let securityLog = null; // security.log (B7), created once LOG_DIR is known
+let writtenLinkOpen = false; // one question about a written link at a time (R4-URL-12)
 let ownQuestion = null; // main's own yes / no question (services/own-question.js), made with the voice engine's manager
 const pageCalls = require('./services/cockpit-link/page-calls').createPageCalls();
 
@@ -1140,12 +1141,28 @@ function jsonPair(loadChannel, saveChannel, file, fallback, saved = OK) {
 function registerMainHandlers() {
   // app / window / navigation
   handle('get-app-version', () => app.getVersion());
-  handle('open-external-link', (arg) => {
+  handle('open-external-link', async (arg, event) => {
     const url = typeof arg === 'string' ? arg : arg?.url;
     // outside-url.js is the one reading of the address; what it read is what is opened.
     const checked = checkOutsideUrl(url, { mailto: true });
     if (!checked.ok) return { success: false, error: checked.code === 'scheme' ? 'protocol_not_allowed' : 'invalid_url' };
     try { if (isPlaceholderTarget(new URL(checked.href))) return { success: false, error: 'unavailable' }; } catch { return { success: false, error: 'invalid_url' }; }
+    // R4-URL-12: a link a model wrote (a chat answer, an info panel) comes with its visible text. Main asks
+    // in its own dialog, on the window the click came from, when the text names another site, the host is a
+    // look-alike name, or the address carries a lot of data. The app's own links come as plain text and open.
+    if (arg && typeof arg === 'object' && typeof arg.text === 'string') {
+      const from = BrowserWindow.fromWebContents(event.sender);
+      const ask = require('./services/own-question').createOwnQuestion({
+        dialog,
+        getWindow: () => (from && !from.isDestroyed() ? from : mainWindow),
+        syntheticAge: () => (services.voiceBeta ? services.voiceBeta.syntheticInputAge() : null),
+        record: (fields) => securityLog?.record('risky_action', fields),
+      });
+      const one = (q) => { if (writtenLinkOpen) return Promise.resolve(false); writtenLinkOpen = true; return ask(q).finally(() => { writtenLinkOpen = false; }); };
+      const opened = await openWrittenLink({ shell, ask: one, language: readLanguage() }, checked.href, arg.text.slice(0, 2000), { mailto: true });
+      if (!opened.ok && opened.code === 'declined') { try { securityLog?.record('risky_action', { what: 'written_link_not_opened' }); } catch { /* the log is best effort */ } }
+      return opened.ok ? OK : { success: false, error: opened.code === 'declined' ? 'declined' : 'invalid_url' };
+    }
     void openOutsideUrl(shell, checked.href, { mailto: true });
     return OK;
   });
@@ -2068,7 +2085,7 @@ function buildServices() {
     const { screen, desktopCapturer, systemPreferences, globalShortcut, clipboard, nativeImage } = require('electron');
     services.cockpitPages = require('./services/cockpit-pages').createCockpitPages({ main: () => mainWindow, origin: () => services.cockpitUi.origin(), area: () => services.cockpitUi.area(), log: console });
     services.cockpitUi = require('./services/cockpit-ui').createCockpitUi({ pages: services.cockpitPages,
-      userDataDir, electron: { app, BrowserWindow, clipboard, globalShortcut, nativeImage, screen, shell, desktopCapturer, systemPreferences },
+      userDataDir, electron: { app, BrowserWindow, clipboard, globalShortcut, nativeImage, screen, shell, desktopCapturer, systemPreferences, dialog }, getLanguage: readLanguage,
       folder: (n) => app.getPath(n), record: (kind, fields) => securityLog?.record(kind, fields), refused: () => { try { return require('./services/identity/channel-rules').check('cockpit-ui:set', () => require('./main/ipc/index').getIdentityService()); } catch { return null; } },
       syntheticAge: () => (services.voiceBeta ? services.voiceBeta.syntheticInputAge() : null),
       link: services.cockpitLink,

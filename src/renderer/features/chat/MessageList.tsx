@@ -49,7 +49,7 @@ export function CopyButton({ ipc, text, label, className = 'nx-msg-act' }: { ipc
 /** What the row needs besides its message. All of it keeps its identity between redraws, so `memo` holds. */
 interface RowTools {
   ipc: IpcClient;
-  openLink: (url: string) => void;
+  openLink: (url: string, text: string) => void;
   codeCopy: (code: string) => React.ReactNode;
 }
 
@@ -217,7 +217,8 @@ export function MessageList({ messages, children, retryId, onRetry, retryBusy }:
     tools.current = {
       ipc,
       // Only https links reach here (windows/markdown.tsx); they open in the user's browser.
-      openLink: (url) => void ipc.invoke('open-external-link', url),
+      // With its visible text: main asks first when the text names another site or the address carries data.
+      openLink: (url, text) => void ipc.invoke('open-external-link', { url, text }),
       codeCopy: (code) => <CopyButton ipc={ipc} text={code} label={s('chat.copyCode')} className="nx-msg-act nx-md-code-copy" />,
     };
   }

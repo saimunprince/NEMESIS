@@ -10,13 +10,15 @@ export function split(src: string): string[] {
   flush(); return out;
 }
 const el = (t: string, cls = '') => { const e = document.createElement(t); if (cls) e.className = cls; return e; };
-export type Link = (url: string) => void;
+export type Link = (url: string, text: string) => void;
+/** What a link shows when pointed at: its real host (an international name as xn--…), then its address. */
+export const linkTitle = (url: string) => { try { const u = new URL(url); return `${u.hostname}\n${u.href.slice(0, 300)}`; } catch { return url.slice(0, 300); } };
 function inline(to: HTMLElement, s: string, link: Link, depth = 0) {
   const re = /`([^`\n]+)`|\*\*([^*\n]+(?:\*[^*\n]+)*)\*\*|(?<![\w*])\*([^*\s][^*\n]*)\*(?!\w)|!?\[([^\]\n]*)\]\((https?:\/\/[^\s)]+)\)|(https?:\/\/[^\s<>"')\]]+[^\s<>"')\].,;:!?])/g; let at = 0;
   for (const m of s.matchAll(re)) {
     if (m.index > at) to.append(s.slice(at, m.index)); at = m.index + m[0].length;
     if (m[1] != null) { const c = el('code'); c.textContent = m[1]; to.append(c); } else if (m[2] != null || m[3] != null) { const b = el(m[2] != null ? 'b' : 'em'); if (depth < 3) inline(b, m[2] ?? m[3], link, depth + 1); else b.textContent = m[2] ?? m[3]; to.append(b); }
-    else { const url = m[5] ?? m[6], a = el('a') as HTMLAnchorElement; a.href = url; a.title = url; a.rel = 'noopener noreferrer'; a.textContent = m[4] || url; a.addEventListener('click', ev => { ev.preventDefault(); link(url); }); to.append(a); }
+    else { const url = m[5] ?? m[6], a = el('a') as HTMLAnchorElement; a.href = url; a.title = linkTitle(url); a.rel = 'noopener noreferrer'; a.textContent = m[4] || url; a.addEventListener('click', ev => { ev.preventDefault(); link(url, m[4] || url); }); to.append(a); }
   }
   if (at < s.length) to.append(s.slice(at));
 }

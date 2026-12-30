@@ -123,6 +123,10 @@ test('invalid input, unknown actions, approval and lock are refused', async () =
   assert.equal((await run('workspace.switch', { workspace_id: 'nope' })).ok, false);
   assert.equal((await run('workspace.open_panel', { type: 'shell' })).code, 'invalid_input');
   assert.equal((await run('workspace.open_panel', { type: 'browser', url: 'file:///etc/passwd' })).code, 'invalid_input');
+  // R4-URL-13: the same reading as browser_open: a host hidden behind '@', a backslash, an invisible character, a number that hides its address.
+  for (const url of ['https://good.example@evil.example/', 'https://good.example\\@evil.example/', 'https://exam\u200bple.org/', 'http://0x7f.1/', 'http://2130706433/']) {
+    assert.equal((await run('workspace.open_panel', { type: 'browser', url })).code, 'invalid_input', url);
+  }
   assert.equal((await run('browser.click', { index: -1 })).code, 'invalid_input');
   assert.equal((await run('browser.press', { key: 'F5' })).code, 'invalid_input');
   assert.equal((await run('browser.read_page', { tab_id: '../x' })).code, 'invalid_input');

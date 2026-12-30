@@ -100,7 +100,7 @@ export class ChatWindow {
   }
   private paint(key: string) {
     const r = this.rows.get(key); if (!r) return; const m = r.m, on = m.state === 'waiting' || m.state === 'streaming'; if (m.role === 'owner') r.text.textContent = m.text;
-    else { const next = split(m.text); let i = 0; while (i < next.length && r.src[i] === next[i]) i++; while (r.text.children.length > i) r.text.lastElementChild!.remove(); for (; i < next.length; i++) r.text.append(block(next[i], u => this.link(u), () => CX.copy, () => CX.copied)); r.src = next; }
+    else { const next = split(m.text); let i = 0; while (i < next.length && r.src[i] === next[i]) i++; while (r.text.children.length > i) r.text.lastElementChild!.remove(); for (; i < next.length; i++) r.text.append(block(next[i], (u, t) => this.link(u, t), () => CX.copy, () => CX.copied)); r.src = next; }
     this.cards(r.el, r.foot, m); r.el.classList.toggle('cx-live', m.state === 'streaming'); r.foot.replaceChildren(); const bad = m.state === 'failed' ? (m.step || CX.failed) : m.state === 'stopped' ? CX.stopped : m.state === 'unsent' ? CX.unsent : ''; if (on && (m.step || m.state === 'waiting')) r.foot.append(el('span', 'cx-step', m.step || CX.thinking)); if (bad) r.foot.append(el('span', m.state === 'stopped' ? '' : 'cx-warn', bad));
     if ((m.state === 'unsent' || m.state === 'failed') && this.chat.messages.at(-1) === m) { const b = el('button', '', CX.retry); b.addEventListener('click', () => this.again()); r.foot.append(b); }
     if (!on && m.text) { const b = el('button', 'cx-copy', CX.copy); b.addEventListener('click', () => void navigator.clipboard.writeText(m.text).then(() => { b.textContent = CX.copied; setTimeout(() => b.textContent = CX.copy, 1400); }, () => {})); r.foot.append(b); }
@@ -124,7 +124,8 @@ export class ChatWindow {
   private grow() { const b = this.box; b.style.height = 'auto'; b.style.height = `${b.scrollHeight}px`; this.down(); }
   private get mine() { return [...this.running.values()].find(r => r.chat === this.chat) ?? null; }
   private button() { if (!this.root) return; const r = this.mine; this.go.replaceChildren(r ? icon('stop', CX.stop, () => this.stop()) : icon('send', CX.send, () => void this.send(), 'cx-send')); }
-  private link(url: string) { if (window.cockpit?.openLink) window.cockpit.openLink(url); else window.open(url, '_blank', 'noopener,noreferrer'); }
+  /** With its visible text: main asks first when the text names another site or the address carries data. */
+  private link(url: string, text: string) { if (window.cockpit?.openLink) window.cockpit.openLink(url, text); else window.open(url, '_blank', 'noopener,noreferrer'); }
 
   // ---- files ----
   /** Whether a drag is over the window; the App shows the same over the eye. */
