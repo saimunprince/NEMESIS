@@ -1745,6 +1745,9 @@ function buildServices() {
   // The Claude key lives with the voice engine's settings (voice-beta-manager.js), not with the other keys.
   services.memory.setLlm(createDirectLlm({
     keys: { ...keys, anthropic: () => { try { return services.voiceBeta?.savedKey?.('anthropic') || ''; } catch { return ''; } } },
+    // Round 3: with a brain on this PC or network (Ollama), conversation text never goes to a cloud
+    // model for the digest, whatever keys are saved. Unreadable settings count as local.
+    localBrain: () => services.voiceBeta.brainIsLocal(),
     // Plan I4: the digest's calls are in the usage log too (numbers and the model id only), so the
     // Status page's totals count them. Written next to the engine's own lines (services/usage-log.js).
     onUsage: (use) => { require('./services/usage-log').record({ documentsDir: app.getPath('documents'), kind: 'memory_digest', ...use }); },

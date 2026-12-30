@@ -282,6 +282,21 @@ class ConfigPart {
     return config.keys[name] || '';
   }
 
+  /**
+   * The brain is a model on this PC or the local network (Ollama), not a cloud provider or Jarvis
+   * Cloud. Settings that cannot be read count as local: the callers use this to decide whether
+   * conversation text may go to a cloud model in the background. Never throws.
+   */
+  brainIsLocal() {
+    try {
+      const config = this._read();
+      if (this._mode(config) === 'cloud') return false;
+      return this._provider(config) === 'ollama';
+    } catch {
+      return true;
+    }
+  }
+
   /** Token totals for the home screen; never throws. */
   tokenUse() {
     let config;
