@@ -72,7 +72,8 @@ describe('Stop and the tools this page runs', () => {
     await flush();
     expect(runs).toHaveLength(0);
     expect(results()).toEqual([['late', false]]);
-    expect(actions.some((a) => a.type === 'tool-summary')).toBe(false);
+    // Round 4 (Stop limits): the chat says that this call was not started, instead of showing nothing of it.
+    expect(actions.filter((a) => a.type === 'tool-summary')).toEqual([expect.objectContaining({ tool: 'send_mail', ok: false, stopped: 'not-started', summary: 'Stopped before it started. Nothing was done.' })]);
   });
 
   it('the next message starts a new turn: its tools run again', async () => {
@@ -217,7 +218,9 @@ describe('Stop is shown as stopped only when the engine has answered', () => {
   });
 
   it('a brain that cannot be stopped in the middle of an answer: the chat says so instead of calling it stopped work', async () => {
-    const said = 'Stop could not end this answer on the AI side: this brain keeps writing until its answer is finished. The rest is not shown here.';
+    // Round 4 (Stop limits): the engine now cuts such an answer itself and says so (`stopped: true`); this line
+    // is left for a stop the engine did not confirm, and is worded as that.
+    const said = 'Jarvis did not confirm that this answer was ended on the AI side: the AI may keep writing until its answer is finished. The rest is not shown here.';
     const plain = make(() => new Response('{"ok":true,"stopped":false}'));
     await plain.session.send('tell me a story');
     plain.rtc.state.callbacks.onBotLlmStarted?.();

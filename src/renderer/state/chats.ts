@@ -28,6 +28,8 @@ export function upsertChat(chats: Chat[], id: string, messages: Message[], now: 
   const kept = messages.filter((m) => m.role !== 'notice').map((m) => {
     const rest: Message = { ...m, live: false };
     delete rest.stopping;
+    // A tool whose end was still awaited when the chat was kept: no answer for it is known.
+    if (rest.cut === 'asked') rest.cut = 'unknown';
     return rest;
   });
   const rest = chats.filter((c) => c.id !== id);
