@@ -9,6 +9,7 @@
 const { execFile, spawn } = require('child_process');
 const path = require('path');
 const finder = require('./media-finder');
+const { openOutsideUrlOrThrow } = require('./outside-url');
 const { osName } = require('../platform');
 
 const ACTIONS = ['pause', 'resume', 'next', 'previous', 'quiet'];
@@ -293,7 +294,7 @@ const DONE_TEXT = {
 function createMediaBrowser(opts = {}) {
   const search = finder.createMediaFinder({ fetchImpl: opts.fetchImpl });
   const control_ = opts.mediaControl || runMediaControl;
-  const openUrl = opts.openExternal || ((url) => require('electron').shell.openExternal(url));
+  const openUrl = opts.openExternal || ((url) => openOutsideUrlOrThrow(require('electron').shell, url));
   const logger = opts.log || console;
   const warn = (msg) => { if (logger && typeof logger.warn === 'function') logger.warn(msg); };
   const locked = () => typeof opts.isFaceLocked === 'function' && Boolean(opts.isFaceLocked());

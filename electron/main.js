@@ -34,6 +34,7 @@ const checks = require('./main/ipc/channel-checks');
 const approvalGesture = require('./services/approval-gesture').shared;
 
 const { isAppUrl } = require('./services/url-guard');
+const { checkOutsideUrl, openOutsideUrl, openOutsideUrlOrThrow, openFixedAddress } = require('./services/outside-url');
 const { createSecurityLog } = require('./services/security-log');
 let securityLog = null; // security.log (B7), created once LOG_DIR is known
 let ownQuestion = null; // main's own yes / no question (services/own-question.js), made with the voice engine's manager
@@ -552,8 +553,9 @@ function openOutside(url) {
   try {
     const u = new URL(String(url));
     if (isPlaceholderTarget(u)) return; // no site behind the placeholder domain
-    if (u.protocol === 'https:' || u.protocol === 'mailto:') shell.openExternal(u.toString()).catch(() => {});
-  } catch { /* ignore */ }
+  } catch { return; }
+  // outside-url.js: https and mailto only, no credentials, hidden characters or disguised hosts.
+  void openOutsideUrl(shell, String(url), { mailto: true });
 }
 /** The services (presence, gesture) load their own pages through this. */
 function loadPage(win, query, label) {
@@ -1140,13 +1142,12 @@ function registerMainHandlers() {
   handle('get-app-version', () => app.getVersion());
   handle('open-external-link', (arg) => {
     const url = typeof arg === 'string' ? arg : arg?.url;
-    try {
-      const u = new URL(String(url));
-      if (u.protocol !== 'https:' && u.protocol !== 'mailto:') return { success: false, error: 'protocol_not_allowed' };
-      if (isPlaceholderTarget(u)) return { success: false, error: 'unavailable' };
-      shell.openExternal(u.toString());
-      return OK;
-    } catch { return { success: false, error: 'invalid_url' }; }
+    // outside-url.js is the one reading of the address; what it read is what is opened.
+    const checked = checkOutsideUrl(url, { mailto: true });
+    if (!checked.ok) return { success: false, error: checked.code === 'scheme' ? 'protocol_not_allowed' : 'invalid_url' };
+    try { if (isPlaceholderTarget(new URL(checked.href))) return { success: false, error: 'unavailable' }; } catch { return { success: false, error: 'invalid_url' }; }
+    void openOutsideUrl(shell, checked.href, { mailto: true });
+    return OK;
   });
   handle('close-window', (_a, event) => { BrowserWindow.fromWebContents(event.sender)?.close(); return OK; });
   handle('minimize-window', (_a, event) => { BrowserWindow.fromWebContents(event.sender)?.minimize(); return OK; });
@@ -1467,7 +1468,7 @@ function registerMainHandlers() {
   handle('cloud-account:sign-out', async () => { await services.billing.releaseDevice().catch(() => {}); try { services.phone?.stop(); } catch { /* closed */ } try { services.phoneTasks?.clear(); } catch { /* ignore */ } try { services.devices?.signedOut(); } catch { /* */ } try { void services.voiceBeta?.interruptWork?.(); } catch { /* */ } try { void services.keyReveal?.clearNow(); } catch { /* */ } try { services.chromeControl?.onLocked(); } catch { /* */ } securityLog?.record('sign_out', {}); const signedOutNow = await services.account.signOut(); try { services.answerCards?.closeAll(); } catch { /* */ } try { services.ask?.areaSelect?.handleLock(); services.ask?.bubble?.handleLock(); } catch { /* */ } return afterAccountChange(signedOutNow); });
   handle('cloud-account:google', async () => {
     const { loginResultPage } = require('./services/login-result-page');
-    const result = await services.account.signInWithGoogle({ openBrowser: (url) => shell.openExternal(url), resultPage: (o) => loginResultPage(o) });
+    const result = await services.account.signInWithGoogle({ openBrowser: (url) => openOutsideUrlOrThrow(shell, url, { http: true }), resultPage: (o) => loginResultPage(o) });
     if (result?.ok) {
       try { if (mainWindow && !mainWindow.isDestroyed()) { if (mainWindow.isMinimized()) mainWindow.restore(); mainWindow.focus(); } } catch { /* gone */ }
       if (services.localData) await services.account.uploadLocal({ notes: services.localData.rows('notes'), tasks: services.localData.rows('tasks') });
@@ -1584,7 +1585,8 @@ function buildServices() {
   services.quickActions = require('./services/quick-actions').createQuickActions({
     os: () => require('./platform').current().os,
     loadRobot: () => require('./services/wayland-robot').loadRobot(),
-    openExternal: (url) => shell.openExternal(url),
+    // Only the addresses written in quick-actions.js itself (the sites, the system's settings page).
+    openExternal: (url) => openFixedAddress(shell, url, require('./services/quick-actions').FIXED_ADDRESSES),
     isLocked,
     // The desktop's own text editor, terminal, settings ... from the installed apps: the platform
     // layer's one app catalog (electron/platform/apps.js), the same one linux-desktop.js reads.
@@ -2052,7 +2054,7 @@ function buildServices() {
       leaveCockpit: () => { void services.cockpitUi?.leave(); },
       toPage: (channel, data) => { try { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, data); } catch { /* its page is loading */ } },
       pages: { list: require('./services/cockpit-pages').PLACES, open: (...a) => services.cockpitPages.open(...a), place: (...a) => services.cockpitPages.place(...a), close: (...a) => services.cockpitPages.close(...a) },
-      openLink: (url) => { const ok = /^https:\/\//i.test(String(url || '')); if (ok) void shell.openExternal(url); return { ok }; },
+      openLink: (url) => { const ok = checkOutsideUrl(url).ok; if (ok) void openOutsideUrl(shell, url); return { ok }; },
       unavailable: () => services.voiceBeta.blockedTools(),
       getLanguage: readLanguage,
       record: (kind, fields) => securityLog?.record(kind, fields),
@@ -2194,7 +2196,7 @@ function buildServices() {
     services.mailCalendar = require('./main/ipc/mail-calendar-handlers').registerMailCalendar({
       userDataDir,
       keyStore,
-      openBrowser: (url) => shell.openExternal(url),
+      openBrowser: (url) => openOutsideUrlOrThrow(shell, url, { http: true }),
       isLocked: heldOrLocked,
       askUser: (q) => (services.voiceBeta?.askUser ? services.voiceBeta.askUser(q) : Promise.resolve(false)),
       getWindow: () => mainWindow,

@@ -21,6 +21,7 @@ const { current } = require('../platform');
 const { cockpitWindowing, isXWindow, switchGiven, FILE_NAME } = require('../platform/cockpit-window');
 const { appWebPreferences } = require('./app-window-prefs');
 const { createApprovalGesture } = require('./approval-gesture');
+const { openOutsideUrl } = require('./outside-url');
 
 const ROOT = path.join(__dirname, '../../dist/cockpit');
 const TOPICS = new Set(['apps', 'network', 'device', 'cores', 'talk', 'listening', 'health']);
@@ -135,7 +136,7 @@ function createCockpitUi({ userDataDir, electron, link, mayShow = () => false, p
     go(d, what === 'hud' && busy ? undefined : send);
   }
 
-  function openLink(url) { try { const u = new URL(String(url)); if (u.protocol === 'https:' || u.protocol === 'mailto:') void electron.shell.openExternal(u.href); } catch { /* not an address */ } }
+  function openLink(url) { void openOutsideUrl(electron.shell, url, { mailto: true }); }
 
   /** Ours only while we hold them: one that another program (or another part of Jarvis) has stays theirs. */
   function keys() {
