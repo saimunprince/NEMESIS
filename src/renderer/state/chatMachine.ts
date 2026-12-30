@@ -14,7 +14,7 @@
 import { t } from '../i18n';
 import type { EngineState } from '../types/ipc';
 import { containsReply, displayText, sameReply } from './displayText';
-import { closeSteps, endStep, startStep, type TurnStep } from './turnSteps';
+import { closeSteps, endStep, retiredId, startStep, type TurnStep } from './turnSteps';
 import type { MadeFile } from '../services/docFiles';
 
 export type Role = 'user' | 'assistant' | 'tool' | 'notice' | 'error';
@@ -29,6 +29,8 @@ export interface Message {
   live?: boolean;
   /** tool: finished without success. */
   failed?: boolean;
+  /** tool: how long this run took, in ms (it started at `at`). */
+  ms?: number;
   /** Why a tool failed, as the tool told the brain (for Status → Problems; not shown in the chat). */
   reason?: string;
   /** assistant: the user stopped it. */
@@ -335,27 +337,29 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
 
     case 'tool-start': {
       if (state.muted) return state;
-      const message: Message = { id: action.id, role: 'tool', text: action.label, live: true, at: action.at, ...(action.tool ? { tool: action.tool } : null) };
-      const exists = state.messages.some((m) => m.id === action.id);
-      const steps = action.tool ? startStep(state.steps, { id: action.id, tool: action.tool, label: action.label, target: action.target || '', ...(action.screen ? { screen: true } : null) }) : state.steps;
-      if (!exists && action.tool) {
-        // The engine can hand a tool call back once ("say something first") and run it right after:
-        // one row per tool and turn while it has no result yet, so the retry reuses that row.
-        const from = turnStart(state.messages);
-        for (let i = state.messages.length - 1; i >= from; i -= 1) {
-          const m = state.messages[i];
-          if (m.role === 'tool' && m.tool === action.tool && !m.detail) {
-            const messages = state.messages.slice();
-            messages[i] = { ...m, id: action.id, text: action.label, live: true, failed: undefined };
-            return { ...state, steps, turn: state.turn === 'idle' ? 'waiting' : state.turn, messages };
-          }
-        }
+      const turn = state.turn === 'idle' ? 'waiting' : state.turn;
+      const step = action.tool ? { id: action.id, tool: action.tool, label: action.label, target: action.target || '', at: action.at, ...(action.screen ? { screen: true } : null) } : null;
+      const index = state.messages.findIndex((m) => m.id === action.id);
+      const known = state.steps.find((s) => s.id === action.id);
+      // The same call announced again while it runs: still one row.
+      if (index >= 0 && (known ? known.live : state.messages[index].live)) {
+        return { ...state, steps: step ? startStep(state.steps, step) : state.steps, turn, messages: patchMessage(state.messages, action.id, { text: action.label, live: true }) };
       }
-      return { ...state, steps, turn: state.turn === 'idle' ? 'waiting' : state.turn, messages: exists ? patchMessage(state.messages, action.id, { text: action.label, live: true }) : [...state.messages, message] };
+      // Every run is a row of its own (R3-AI-7): a run that failed is never taken over by the next run of
+      // the same tool. The engine reports only calls that passed its gate, so a call it handed back first
+      // ("say something first") and then ran arrives here once. An id that comes again after its run
+      // finished is a new run: the finished row keeps its result under an id of its own.
+      const message: Message = { id: action.id, role: 'tool', text: action.label, live: true, at: action.at, ...(action.tool ? { tool: action.tool } : null) };
+      const before = index >= 0 ? state.messages.map((m, i) => (i === index ? { ...m, id: retiredId(state.messages.map((x) => x.id), action.id) } : m)) : state.messages;
+      return { ...state, steps: step ? startStep(state.steps, step) : state.steps, turn, messages: [...before, message] };
     }
 
     case 'tool-done':
-      return { ...state, steps: endStep(state.steps, action.id, action.ok, action.ms), messages: patchMessage(state.messages, action.id, { live: false, failed: !action.ok }) };
+      return {
+        ...state,
+        steps: endStep(state.steps, action.id, action.ok, action.ms),
+        messages: patchMessage(state.messages, action.id, { live: false, failed: !action.ok, ...(typeof action.ms === 'number' && action.ms >= 0 ? { ms: action.ms } : null) }),
+      };
 
     case 'tool-summary': {
       if (state.muted) return state;

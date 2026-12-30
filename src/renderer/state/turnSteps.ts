@@ -1,6 +1,6 @@
 /**
  * The steps of the running turn, as the engine reported them (`jarvis-activity` working /
- * step_done). The chat keeps one line per tool; this keeps every call, so the stage can show
+ * step_done). Every call is a step of its own here and a line of its own in the chat, so the stage can show
  * what the screen hands and the browser are doing, step by step.
  */
 export interface TurnStep {
@@ -11,6 +11,8 @@ export interface TurnStep {
   /** Where the step acts, read from the call's arguments. Empty when the call names no place. */
   target: string;
   live: boolean;
+  /** When this run started (the engine's `working` event reached the page). */
+  at?: number;
   ok?: boolean;
   ms?: number;
   /** The step works the screen through the computer tools (the engine's `mcp__computer__*`, its "screen work"). */
@@ -74,11 +76,19 @@ export function stepTarget(tool: string, args: unknown): string {
   return hostOf(a.url) || place(a.target ?? a.selector ?? a.element);
 }
 
+/** An id for a finished run whose id the engine used again: `<id>~1`, `<id>~2`… (never one already taken). */
+export function retiredId(taken: readonly string[], id: string): string {
+  for (let n = 1; ; n += 1) if (!taken.includes(`${id}~${n}`)) return `${id}~${n}`;
+}
+
 export function startStep(steps: readonly TurnStep[], step: Omit<TurnStep, 'live'>): TurnStep[] {
   const next: TurnStep = { ...step, live: true };
   const at = steps.findIndex((s) => s.id === step.id);
-  if (at >= 0) return steps.map((s, i) => (i === at ? { ...s, ...next, target: next.target || s.target } : s));
-  return [...steps, next].slice(-MAX_STEPS);
+  // The same call announced again while it runs: one step, with the time it first started.
+  if (at >= 0 && steps[at].live) return steps.map((s, i) => (i === at ? { ...s, ...next, target: next.target || s.target, ...(s.at !== undefined ? { at: s.at } : null) } : s));
+  // An id that comes again after its run finished is a new run: the finished one is kept as it ended.
+  const kept = at >= 0 ? steps.map((s, i) => (i === at ? { ...s, id: retiredId(steps.map((x) => x.id), step.id) } : s)) : steps;
+  return [...kept, next].slice(-MAX_STEPS);
 }
 
 export function endStep(steps: readonly TurnStep[], id: string, ok: boolean, ms?: number): TurnStep[] {
