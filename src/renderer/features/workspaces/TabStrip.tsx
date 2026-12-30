@@ -98,9 +98,16 @@ export function TabStrip(p: TabStripProps) {
     return () => document.removeEventListener('mousedown', onDown);
   }, [menuFor]);
 
+  // The active workspace's tab is brought into view when it changes (a new one opens at the end).
+  const tabsRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = tabsRef.current?.querySelector<HTMLElement>('.nx-ws-tab[data-active="true"]');
+    el?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+  }, [p.activeId, p.workspaces.length]);
+
   return (
     <div className="nx-ws-strip">
-      <div className="nx-ws-tabs" role="tablist" aria-label={t('ws.tabs')}>
+      <div className="nx-ws-tabs" role="tablist" aria-label={t('ws.tabs')} ref={tabsRef}>
         {p.workspaces.map((w, i) => {
           const active = w.id === p.activeId;
           return (

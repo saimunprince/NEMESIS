@@ -1,6 +1,7 @@
 /* Jarvis Browser panel (features/browser). The page itself is a native view placed over .browser-stage. */
-.browser-panel { gap: 4px; color: var(--nx-text); font-family: var(--nx-font); }
-.browser-panel button { background: transparent; color: inherit; border: 1px solid transparent; border-radius: var(--nx-radius, 6px); padding: 2px 8px; font: inherit; cursor: pointer; }
+/* 13px like the other hub panels (workspaces.css): at 14px the toolbar took three rows in a narrow panel and left the page no room. */
+.browser-panel { gap: 4px; color: var(--nx-text); font-family: var(--nx-font); font-size: 13px; }
+.browser-panel button { background: transparent; color: inherit; border: 1px solid transparent; border-radius: var(--nx-radius, 6px); font: inherit; cursor: pointer; padding: 2px 6px; }
 .browser-panel button:hover:not(:disabled) { border-color: var(--nx-line); }
 .browser-panel button:focus-visible, .browser-panel input:focus-visible { outline: 2px solid var(--nx-accent); outline-offset: 1px; }
 .browser-panel button:disabled { opacity: 0.4; cursor: default; }
