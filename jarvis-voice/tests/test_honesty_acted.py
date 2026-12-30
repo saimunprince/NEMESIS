@@ -195,5 +195,14 @@ class EngineActed(_Engine):
         self.assertEqual(runs[0]["tool_errors"], 1)
 
 
+def load_tests(loader, tests, pattern):
+    """Only this file's own tests: the engine harness's inherited tests run in tests/test_honesty.py."""
+    suite = unittest.TestSuite()
+    for case in (value for value in globals().values() if isinstance(value, type) and issubclass(value, unittest.TestCase)
+                 and value.__module__ == __name__):
+        suite.addTests(case(name) for name in loader.getTestCaseNames(case) if name in vars(case))
+    return suite
+
+
 if __name__ == "__main__":
     unittest.main()

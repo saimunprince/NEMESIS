@@ -1078,6 +1078,12 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
             hands_on_screen.stop()
         self._interrupted = True
         self._drop_until = _this.DROP_FAILSAFE_SECS + time.monotonic()
+        try:  # a question the stopped turn asked is answered no: an Approve after the stop counts for nothing
+            declined = approval.APPROVALS.decline_for(id(self))
+            if declined:
+                logger.info(f"brain: {declined} open question(s) of the stopped turn answered no")
+        except Exception as exc:
+            logger.warning(f"brain: open questions were not answered at the stop ({type(exc).__name__})")
         await self._close_reply()
         try:
             await asyncio.wait_for(cli.interrupt(), timeout=_this.INTERRUPT_WAIT_SECS)

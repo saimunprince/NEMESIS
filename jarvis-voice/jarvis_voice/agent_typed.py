@@ -74,7 +74,9 @@ class TypedMemoryMixin:
 
         action = taint.gated_action(taint.LEAN_REMEMBER_TOOL, {"fact": fact}, sources=sources)
         label = taint.audit_label(sources)
-        if await approval.APPROVALS.ask(taint.summary(sources, action), taint=label):
+        with approval.asking_as(id(self)):
+            approved = await approval.APPROVALS.ask(taint.summary(sources, action), taint=label)
+        if approved:
             return True
         logger.info(f"Agent: remember typed as text — not saved, not approved (turn tainted: {label})")
         return False
