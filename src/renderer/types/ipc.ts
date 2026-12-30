@@ -329,6 +329,21 @@ export interface ToolStatsSummary {
   calls: number;
   errors: number;
   tools: { name: string; calls: number; errors: number; okRate: number; avgMs: number | null }[];
+  /** The last turns that used a tool, newest first, with every execution attempt on its own (R3-AI-7). */
+  runs?: ToolRunRecord[];
+}
+
+/** How one execution attempt ended (engine agent_runs.py). */
+export type ToolAttemptStatus = 'ok' | 'failed' | 'refused' | 'held' | 'cancelled' | 'interrupted' | 'unfinished';
+
+/** One turn's execution attempts: names, times and how each ended. Never arguments or results. */
+export interface ToolRunRecord {
+  at: number;
+  mode: string;
+  status: string;
+  /** Attempts past the cap: counted, not listed. */
+  dropped: number;
+  attempts: { n: number; tool: string; at: number; ms: number | null; status: ToolAttemptStatus; kind: string }[];
 }
 
 /** How often the user had to say something again (electron/services/heard.js). */

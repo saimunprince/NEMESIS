@@ -302,6 +302,8 @@ _ERROR_HINTS = {
 # ── Run bookkeeping ──────────────────────────────────────────────────────────
 
 RUN_MAX_TOOLS = 20
+# One row per execution attempt in a turn's run record (R3-AI-7); the ones past this are only counted.
+RUN_MAX_ATTEMPTS = 60
 # Error kinds are lower-cased first, so the ASCII word class is the same as a-z, digits and "_".
 _RUN_KIND = re.compile(r"\W+", re.ASCII)
 # Tool names keep word characters, dots and dashes.
@@ -366,3 +368,11 @@ class _Run:
     checks: dict = field(default_factory=dict)
     # (tool, kind) pairs of failures.
     fail_kinds: list = field(default_factory=list)
+    # Every execution attempt on its own, in the order they began (agent_runs.py `_attempt`): the tool's
+    # short name, when it began, how long it took and how it ended. Never arguments or output.
+    attempts: list = field(default_factory=list)
+    attempts_dropped: int = 0       # attempts past RUN_MAX_ATTEMPTS: counted, not listed
+    attempt_no: int = 0             # the number the last attempt got
+    # Tool call id to its running attempt, and to the name the brain asked for (a refused call has no other).
+    open_attempts: dict = field(default_factory=dict)
+    asked: dict = field(default_factory=dict)
