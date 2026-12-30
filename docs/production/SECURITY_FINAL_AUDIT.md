@@ -275,3 +275,87 @@ Owner decisions unchanged from section 5. One addition: decide whether `JARVIS_H
 
 To check by hand in the running app: the native key confirmation with the Settings page lent to the cockpit; lock and unlock Windows with the app open (nothing empty afterwards, an answer that finished while locked is in the chat); the cockpit connects after a restart (the encrypted code); map tiles, Face Lock scan, meeting notes and a LAN model under the narrower policy; a PIN answer does not show in Memory or Problems.
 
+
+---
+
+## 8. Round 3, 30 December 2026 (branch `production-readiness-r3`)
+
+Three independent reviews (outbound data, the desktop shell, the agent loop) plus what the CI
+reproduction turned up. Every "fixed" row had a test that failed before the fix. Nothing in this
+section was seen in the running app unless the row says so; the hand checks are listed at the end.
+
+### 8.1 Outbound data and privacy
+
+**Owner decision 1 is taken on the safe side: `outbound_guard` is ON by default.** `[agent]
+outbound_guard = false` in `settings.toml` turns it off. Before it could be on, it had to stop being
+noisy and stop being bypassable (R3-OUT-1, R3-OUT-2).
+
+| Id | Severity | Finding | Evidence | Impact | Fix | Test | Status |
+|---|---|---|---|---|---|---|---|
+| R3-OUT-6 | High | Memory digest sent conversation text to a cloud model for users of a local brain | `electron/services/memory/llm-direct.js:237-246`: any saved key, Gemini first, on a timer, on by default | An Ollama user with a Gemini key saved for speech had conversations sent to Google | `localBrain` option, `brainIsLocal()` in `voice-beta/config.js`, wired in `main.js`; unreadable settings count as local | `tests/node/memory-digest-local-brain.test.js` (4 of 6 failed before) | Fixed for local brains. With a cloud brain the digest still uses Gemini first, which may not be the chosen provider: now stated in the privacy policy; no in-app switch beyond pause and the cap |
+| R3-OUT-1 | Medium | The work desk never received the guard switch | `jarvis_voice/work.py:265` built its own config | With the guard on, the work desk still sent keys, blocks and files unasked | `work.py`; defaults on in `config.py`, `agent_config.py`, `pipeline.py`, `settings.toml` | `tests/test_outbound_r3.py` | Fixed |
+| R3-OUT-2 | Medium | The guard was noisy and could be bypassed | Probe: 205 of 2000 phone numbers and 193 of 2000 time stamps read as cards; "Bearer of good news" asked; a key after 200 000 characters, nested deeper than 6, past item 200, as a number or as a field name was not read | Unwanted questions, and unread data leaving | Card needs a network prefix and length as well as the checksum; Bearer/Basic only before something token-shaped; limits raised and whatever is left unread asks | `test_outbound_r3.py` (22 tests, 84 sub-failures before) | Fixed. Narrower card detection: 13-digit Visa numbers and unknown prefixes no longer count |
+| R3-OUT-3 | Medium | Info panel pictures were an unasked channel | `electron/services/panel-media.js:25-36` fetches up to 8 addresses the brain names | Data in an address leaves with no question | The guard checks that tool's addresses | `test_outbound_r3.py` `InfoPanelPictures` | Mitigated (short plain text in an address is not detectable) |
+| R3-OUT-4 | Medium | Chat titles went to the account service from sign-in, with no phone linked | `src/renderer/features/remote/useRemoteLink.ts:69-88` | Conversation titles stored off the PC for nothing | Titles and chat ids only once a non-revoked phone is enrolled | `features/remote/presence.test.ts` | Fixed. Character names are still sent before enrolment (stated in the policy) |
+| R3-OUT-5 | Medium | Local-only left the open account socket running | main cancels only new requests (`electron/main.js:857`) | Local-only was not fully local until restart | The hook reads the switch before opening and every 30 s, and closes at once on the switch | `presence.test.ts` | Fixed in code, not seen live |
+| R3-OUT-7 | Medium | Screen pictures: a false statement and no consent | `take_screenshot` stays when Screen control is off (`config.py:1616`); the text said Jarvis "does not see or use your screen" | A picture of all screens went to the cloud brain on the brain's own decision | Wording (en, bn); new `jarvis_voice/consent.py`: the first screenshot for a cloud model asks, naming the provider; kept per provider; a local model never asks; switch `[agent] screen_consent` | `tests/test_screen_consent.py` (10), `screen-control.test.tsx` | Fixed, with limits: no in-app way to withdraw; a mid-session switch to a spare brain is not re-asked; the banner is English only |
+| R3-OUT-8 | Medium | SEC-18: addresses handed to the browser left unasked | `Start-Process`, `start`, `xdg-open`, `open`, `explorer`, browser programs, `python -m webbrowser`, `rundll32 url.dll`, `Process::Start`, `WebClient.DownloadString` were silent with a key, an encoded block or `$(cat file)` in the address | Exfiltration through an opened URL | `safety.py` reads openers like fetches; `mcp__lean__open` goes through the guard | `tests/test_sec18_openers.py` (23 failures before; 21 ordinary commands stay silent) | Narrowed. Still unseen: short plain text, pieces over several commands, script files |
+| R3-OUT-9 | Low | Usage records were called anonymous but carry the account token | `electron/services/events.js:31` | A false privacy statement | Wording in en, bn, the cockpit and the policy | `i18n/usageWording.test.ts` | Fixed |
+| R3-OUT-10 | Low | The privacy policy was wrong on the digest, Awareness and the phone link | `docs/legal/PRIVACY_POLICY.md` | A false statement to the customer | Policy and `site/legal/privacy.html` rebuilt | `tests/node/privacy-policy-r3.test.js` | Fixed |
+
+Open, not fixed (each with the reason):
+
+- Plain data in a URL after untrusted content: the taint gate does not cover `WebFetch`. It needs
+  tool-result tracking (an address must have appeared in a tool result). Medium.
+- The push private key is stored with the account service (design of the phone push). Low to Medium.
+- Memory embeddings go to a remote Ollama address without a separate yes (the document index asks). Low.
+- Local-only in main does not block browsing by hand, `shell.openExternal` or stdio connectors (the
+  engine does refuse its own tools). Low.
+- `password: value` in plain text is not detected by the guard. Low.
+- The main page's `connect-src` is wide (SEC-03, already recorded).
+
+The full outbound inventory (27 paths: data, destination, consent, Local-only behaviour) is in the
+lane's commit messages and summarised in FINAL_PRODUCTION_READINESS_REPORT.md, round 3.
+
+### 8.2 Desktop shell (Electron, IPC, local ports)
+
+Reviewed and holding: window settings (context isolation, sandbox, no node integration, no webview),
+navigation and window-open guards, the cockpit window (deny-all permissions, `default-src 'none';
+script-src 'self'`), renderer HTML sinks (no script sink found), the sender gate, the held-channels
+gate, the preload allowlists, the cockpit page-calls allowlist, the cockpit link WebSocket, erase-all,
+diagnostics export, staged file names. Not reviewed (time): secrets in child-process environments and
+command lines, memory import/export paths, OAuth loopback servers, `jarvis-computer`, the Android side.
+
+| Id | Severity | Finding | Evidence | Impact | Fix | Test | Status |
+|---|---|---|---|---|---|---|---|
+| R3-SEC-2 | Medium | Page script could switch approvals to Full Trust, or switch off "ask before irreversible actions", with no confirmation (the unfixed half of SA-05) | `electron/main/ipc/voice-beta-handlers.js:81` passed the page's patch straight to `voice-beta/config.js:246-252` | One call removes every approval question from then on | Loosening needs a yes in a native dialog shown by main (en, bn); tightening asks nothing; a refusal is `not_confirmed` and goes to the security log | `tests/node/r3-own-question.test.js` | Fixed |
+| R3-SEC-3 | Medium | Page script could add a local program as a connector and have it started at once | `connectors-handlers.js:86-90` to `mcp/connectors.js:482,490`; the only confirmation was a line the page echoes | Code execution as the user, within the command policy (`npx <package>` is not refused) | Main's own dialog shows the exact command line, the resolved program and the names of environment variables; over 2000 characters is refused | `r3-own-question.test.js` | Fixed |
+| R3-SEC-4 | Medium | Emergency stop had no last resort when the engine is hung | `voice-beta/screen.js:163` returned `ok:false` after three unanswered tries and left the engine tree running | Screen hands and commands carry on after the user pressed stop | An unconfirmed stop ends the engine's process tree (`killed: true`), about 7.4 s after the press at worst | `tests/node/r3-emergency-stop-hung.test.js` (3 of 4 failed before) | Fixed |
+| R3-SEC-5 | Low to Medium | Page script could let a connector's tools run without asking | `connectors-handlers.js:65`, `:92-97` | Model calls to that server run unasked | A looser choice needs main's dialog | `r3-own-question.test.js` | Fixed |
+| R3-SEC-1 | Low | The Show / Copy key dialog could be answered by the engine's own screen hands | `key-reveal-handlers.js:67-75`: no synthetic-input check | A saved key shown or copied without a human yes | Shared check in `electron/services/own-question.js` | `r3-own-question.test.js` | Fixed |
+
+Observations, not fixed (Low or Info): default-session permission handlers decide by the window's
+URL, not the requesting frame (blocked in practice by Permissions Policy); the bridge token is
+attached to any default-session request to `/__api/`, including from the sandboxed Visual Hub frame
+(reach: feedback rows); `powershell.exe` is started by bare name in a few places.
+
+### 8.3 Found by reproducing the CI failures
+
+| Id | Severity | Finding | Evidence | Impact | Fix | Test | Status |
+|---|---|---|---|---|---|---|---|
+| R3-CI-1 | High | "Download a script, then run it" was allowed when the file path has a space | `electron/services/command-policy.js` `DOWNLOAD_TO_EXEC` / `RUN_FILE` and `jarvis_voice/safety.py` `_FETCHES_EXEC` / `_RUNS_FILE` read a path only up to the first space. `irm http://… -OutFile "C:\My Files\a.ps1"; & "C:\My Files\a.ps1"` passed in both; in the app's rules also every `$env:TEMP` / `%TEMP%` / `$env:USERPROFILE` form on a PC whose user name has a space | The never-run rule that stops downloaded code did not apply on such PCs, or for any quoted path with a space | A quoted path is read whole, in both rule sets | `tests/node/command-policy.test.js`, `jarvis-voice/tests/test_download_run_spaces.py` (both failed first) | Fixed |
+| R3-CI-2 | Medium | A Glob or Grep name pattern under an 8.3 short folder name passed the data-folder guard | `safety.py review_file`: a path was spelled out, a pattern was not, so `C:\Users\RUNNER~1\…\Roaming\Jar*\*.json` was compared with the long name | The file tools could list and search Jarvis's own data folder (chats, saved keys, settings) on PCs with short names in the profile path | The part of a pattern before its first wildcard is spelled like a path (`_pattern_long`) | `tests/test_safety_gaps.py` (failed first, on the dev PC too) | Fixed |
+| R3-CI-3 | Low | The wake listener read an ended, uncollected process as alive | `wake_word_bg.py parent_alive`: `os.kill(pid, 0)` answers for a dead entry | The microphone could stay held after the app died under a parent that does not collect it | The state is read from `/proc` where there is one; the listener collects its recorder before leaving | `tests/test_wake_kws.py` | Fixed. The same check in `jarvis-computer/portal_shortcut.py:160` and `x11_shortcut.py:197` is not changed (Low, open) |
+
+### 8.4 Count and open list after round 3
+
+Round 3: 18 new findings fixed or mitigated (2 High, 11 Medium, 5 Low). No Critical was found. No
+known High is open. Open Medium: plain data in a URL after untrusted content (8.1), SEC-26 (meeting
+notes gesture, needs a hand test), SEC-03's last part (`script-src 'unsafe-inline'`, built behind
+`JARVIS_HUB_ORIGIN=1`), and the agent-quality items R3-AI-6 to R3-AI-8 in
+FINAL_PRODUCTION_READINESS_REPORT.md. Owner only: SEC-40 (signing and updates).
+
+To check by hand in the running app: the three new native dialogs (approvals loosened, connector
+added, connector policy loosened), also while the cockpit is in front; a real emergency stop on a hung
+engine; the first-screenshot question on a cloud brain; Local-only closing the account connection;
+the phone list after enrol and revoke.

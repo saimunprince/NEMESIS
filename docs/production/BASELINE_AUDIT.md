@@ -284,3 +284,39 @@ stand-in driver; no automated accessibility scan; voice suite not re-run at HEAD
 
 Verdict for this baseline: **NOT READY** (RB-1 to RB-7 need the owner; RB-8 to RB-10 are engineering fixes for the
 next missions).
+
+---
+
+## Round 3 baseline, 30 December 2026
+
+Taken before any change of this round, on the Windows 11 dev PC.
+
+| Item | Value |
+|---|---|
+| Branch at start | `cockpit-link`, clean working tree |
+| HEAD | `6cbf5c2c` ("Cockpit: a page stands in its frame as soon as the frame has seated ...") |
+| `main`, `origin/main`, `origin/cockpit-link` | all the same commit, `6cbf5c2c`: the cockpit (second interface, off by default) is on main |
+| Remote | `origin` = github.com/saimunprince/NEMESIS (public: the Actions API answers without sign-in) |
+| Work branch of this round | `production-readiness-r3`, made from `6cbf5c2c`; main is not touched |
+| Node / pnpm here | Node 26.10 (CI uses Node 24; the reproductions below used Node 24.21), pnpm 10.33.2 |
+
+### Claims of the earlier reports, checked against what runs
+
+| Claim (29 and 30 December reports) | Checked | Result |
+|---|---|---|
+| Node suite 4650 tests, 4637 pass, 0 fail, 13 skipped | `node --test "tests/node/*.test.js"` on `6cbf5c2c` | True here: 4650 / 4637 / 0 / 13 |
+| "CI: UNKNOWN ... the run on GitHub has not been read" | GitHub Actions API, runs for `6cbf5c2c` and the eleven before it | **Every run since 29 December failed.** Four jobs: Windows unit tests, voice-engine tests on Windows and on Arch, and the Windows installer job (in `pnpm install`). Ubuntu, the Linux package build, the Linux smoke run and the secret scan passed |
+| "Every automated check passes" | same | True on the dev PC only. It did not hold on a clean machine: see CI_CD_FINAL_REPORT.md, round 3 |
+| `outbound_guard` built, off by default | `settings.toml`, `config.py` | True at the start of this round (now on, see SECURITY_FINAL_AUDIT.md section 8) |
+| No known code-level finding of Medium or higher left open without a fix | independent review this round | Not true: this round found one High and eleven Medium defects that the earlier rounds had missed (sections 8 and 9 of the security audit, and FINAL_TEST_REPORT.md) |
+
+### What the baseline showed that the reports did not
+
+1. The dev PC hid three kinds of failure: an Electron binary that is already installed, a temp folder
+   without an 8.3 short name, and a user name without a space. A clean Windows runner has none of the
+   three, and two of the resulting failures were real safety bugs, not test problems.
+2. The job logs on GitHub need a sign-in, and no earlier round could read them, so "CI red" stayed
+   undiagnosed for eleven days. The test runners now put the failing test names into the job's
+   annotations, which are public.
+3. Two "fixed" security findings of the first audit were only half fixed (SA-05: approvals could still
+   be switched off from the page; connectors: the confirmation was a line the page itself echoed).
