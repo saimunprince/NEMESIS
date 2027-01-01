@@ -24,11 +24,13 @@ const LEAST = 0.6;
 const { current } = require('../platform');
 const { showWindowButtons } = require('../platform/window-chrome');
 
-/** @param {object} o  main() → the main window or null; origin() → where the cockpit's window stands on the screen; area() → the free part of that monitor */
-function createCockpitPages({ main, origin = () => ({ x: 0, y: 0 }), area = () => null, buttons = showWindowButtons, later = setTimeout, os = current().os, log = console }) {
+/** @param {object} o  main() → the main window or null; origin() → where the cockpit's window stands on the screen; area() → the free part of that monitor;
+ *  over(w, seat) and gone(w, home) → COSMIC only, in cockpit-ui.js: over the cockpit (answers where it then stands), and away again (true: COSMIC) */
+function createCockpitPages({ main, origin = () => ({ x: 0, y: 0 }), area = () => null, buttons = showWindowButtons, later = setTimeout, over = () => {}, gone = () => {}, os = current().os, log = console }) {
   let kept = null;      // the main window's own place while it is lent
   let shown = '';
   let fresh = false;    // a page was just opened and has not been shown in its place yet
+  let extra = [0, 0]; let seated = false; let want = '';   // COSMIC: how much larger a window already shown comes out than it was asked for
   let going = null;     // one page is often closed for the next: the window waits a moment before it goes back
   const win = () => { const w = main(); return w && !w.isDestroyed() ? w : null; };
   const tell = (w, data) => { try { w.webContents.send('cockpit:page', data); } catch { /* its page is loading */ } };
@@ -58,13 +60,15 @@ function createCockpitPages({ main, origin = () => ({ x: 0, y: 0 }), area = () =
   function place(id, rect) {
     const w = win();
     if (!w || !kept || id !== shown) return;
-    if (!rect) { w.hide(); return; }
-    const o = origin();
+    if (!rect) { if (w.isVisible()) gone(w, false); w.hide(); return; }
+    const o = origin(); const was = w.isVisible();
     if (w.isMinimized()) w.restore();
     if (w.isMaximized()) w.unmaximize();
     w.setMinimumSize(320, 240);
     const width = Math.round(rect.width); const height = Math.round(rect.height);
-    w.setBounds({ x: Math.round(o.x + rect.x), y: Math.round(o.y + rect.y), width, height });
+    if (!was) extra = [0, 0];
+    const fit = () => w.setBounds({ x: Math.round(o.x + rect.x), y: Math.round(o.y + rect.y), width: width - extra[0], height: height - extra[1] });
+    fit();
     bare(w, [{ x: 0, y: 0, width, height }]);
     w.webContents.setZoomFactor(Math.min(1, Math.max(LEAST, rect.width / LAID_OUT)));
     w.setAlwaysOnTop(true, 'screen-saver', 1);
@@ -75,6 +79,13 @@ function createCockpitPages({ main, origin = () => ({ x: 0, y: 0 }), area = () =
     else w.showInactive();
     fresh = false;
     w.moveTop();
+    const check = (left) => later(() => {
+      if (w.isDestroyed() || !kept || id !== shown || !w.isVisible() || want !== `${width}x${height}`) return;
+      const b = w.getBounds(); if (b.width === width && b.height === height) return;
+      extra = [extra[0] + b.width - width, extra[1] + b.height - height]; fit(); if (left) check(left - 1);
+    }, 250);
+    want = `${width}x${height}`;
+    if (!was) void Promise.resolve(over(w, true)).then((b) => { seated = Boolean(b); if (seated) check(2); }); else if (seated) check(2);
   }
   /** The window has its own place, size and top strip again. `away`: put it down as well. */
   function release(away = true) {
@@ -83,13 +94,13 @@ function createCockpitPages({ main, origin = () => ({ x: 0, y: 0 }), area = () =
     kept = null; shown = '';
     if (!w || !k) return;
     try {
-      w.hide(); bare(w, []); tell(w, { page: null });
+      const cosmic = gone(w, away); w.hide(); bare(w, []); tell(w, { page: null });
       // Its own buttons are a detail: a system that cannot give them back still gets the window back in its place.
       try { buttons(w, true); } catch (err) { log.warn('[Cockpit] window buttons:', err?.message || err); }
       w.setAlwaysOnTop(false); w.webContents.setZoomFactor(1);
       w.setMinimumSize(k.minWidth, k.minHeight); w.setBounds(k.bounds);
       if (k.maximized) w.maximize();
-      if (away) w.minimize();
+      if (away && !cosmic) w.minimize();   // COSMIC opens a hidden window that is minimised: hidden it is as good as away
     } catch (err) { log.warn('[Cockpit] the window could not go back:', err?.message || err); }
   }
   /** The question is asked on the monitor the owner is looking at, not on another one. */
@@ -109,12 +120,12 @@ function createCockpitPages({ main, origin = () => ({ x: 0, y: 0 }), area = () =
     if (!w) return;
     if (w.isMinimized()) w.restore();
     beside(w);
-    w.setAlwaysOnTop(true, 'screen-saver', 1); w.show(); w.focus();
-    w.once('blur', () => { if (!w.isDestroyed() && !kept) w.setAlwaysOnTop(false); });
+    w.setAlwaysOnTop(true, 'screen-saver', 1); w.show(); w.focus(); over(w, false);
+    w.once('blur', () => { if (!w.isDestroyed() && !kept) { w.setAlwaysOnTop(false); gone(w, true); } });
   }
   function close(id) {
     if (id && id !== shown) return;
-    const w = win(); if (w && kept) w.hide();
+    const w = win(); if (w && kept) { gone(w, false); w.hide(); }
     clearTimeout(going); going = later(() => release(), 160);
   }
   return { open, place, close, release, front, lent: () => Boolean(kept), shown: () => shown };

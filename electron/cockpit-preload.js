@@ -4,8 +4,8 @@
 // only for what the owner allowed and, for an act, only right after the owner's own press (services/cockpit-ui.js).
 const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
-let link = null; let platform = '';
-try { ({ link, platform } = ipcRenderer.sendSync('cockpit:link')); } catch { /* the page then says that nobody answers */ }
+let link = null; let platform = ''; let seats = false;
+try { ({ link, platform, seats } = ipcRenderer.sendSync('cockpit:link')); } catch { /* the page then says that nobody answers */ }
 
 contextBridge.exposeInMainWorld('cockpit', {
   platform,
@@ -18,6 +18,8 @@ contextBridge.exposeInMainWorld('cockpit', {
   setClickThrough: (on) => ipcRenderer.send('cockpit:through', !!on),
   ...(platform === 'linux' ? { touch: (boxes) => ipcRenderer.send('cockpit:touch', boxes) } : {}),
   focus: (on) => ipcRenderer.send('cockpit:focus', !!on),
+  front: (on) => ipcRenderer.send('cockpit:front', !!on),
+  ...(seats ? { onSeat: (fn) => { ipcRenderer.on('cockpit:seat', (_e, at) => fn(at)); } } : {}),
   aside: () => {},
   onHotkey: (fn) => { ipcRenderer.on('cockpit:hotkey', (_e, what) => fn(what)); },
   pc: (right, what, arg) => ipcRenderer.invoke('cockpit:pc', String(right), String(what), arg),

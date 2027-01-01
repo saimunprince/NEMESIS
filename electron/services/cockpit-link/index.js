@@ -188,10 +188,10 @@ function createCockpitLink({ userDataDir, calls, relay = () => null, presence = 
         self: raw.self === true,
         tools: list(raw.tools, 200).filter((x) => typeof x === 'string' && /^[a-z][a-z0-9_]{1,48}$/.test(x)),
         actions: list(raw.actions, 60).filter((a) => typeof a?.id === 'string' && /^[\w-]{1,60}$/.test(a.id) && a.label).map((a) => ({ id: a.id, title: cut(a.label, 60), group: cut(a.group, 30) })),
-        state: cut(raw.state, 60), eye: cut(raw.eye, 60), note: cut(raw.note, 240), lane: raw.lane === 'classic' ? 'classic' : 'new',
+        state: cut(raw.state, 60), eye: cut(raw.eye, 60), note: cut(raw.note, 240), you: cut(raw.you, 300), say: cut(raw.say, 600), working: list(raw.working, 6).map((x) => cut(x, 60)), lane: raw.lane === 'classic' ? 'classic' : 'new',
         colour: /^#[0-9a-f]{6}$/i.test(raw.colour) ? raw.colour : '',
         quality: ['cinematic', 'balanced', 'lightweight'].includes(raw.quality) ? raw.quality : '',
-        gauges: list(raw.gauges, 10).map((g) => ({ label: cut(g?.label, 40), value: cut(g?.value, 40), none: g?.none === true })),
+        gauges: list(raw.gauges, 10).map((g) => ({ label: cut(g?.label, 40), value: cut(g?.value, 40), none: g?.none === true, fill: Math.min(1, Math.max(0, Number(g?.fill) || 0)), left: g?.left === true })),
         flags: list(raw.flags, 12).map((f) => ({ label: cut(f?.label, 40), note: cut(f?.note, 200), on: f?.on === true, tone: cut(f?.tone, 10) })),
         todos: list(raw.todos, 100).filter((t) => typeof t?.id === 'string' && t.id).map((t) => ({ id: cut(t.id, 80), title: cut(t.title, 200), at: Number.isFinite(t.at) ? t.at : null, allDay: t.allDay === true, focus: t.focus === true })),
       };

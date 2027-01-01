@@ -4,7 +4,7 @@ import { coreHue } from '../theme/theme';
 import * as THREE from 'three';
 import { Fx, type Engine } from '../engine/engine';
 import { type V4, al, lerp4 } from '../engine/math';
-import { Mo, Spring, Tone } from '../engine/motion';
+import { Mo, Tone } from '../engine/motion';
 import { Theme, themed } from '../theme/theme';
 import { createOrb, PALETTES, orbExtent, type CoreState, type Orb, type Quality } from '../orb/orbScene';
 
@@ -17,6 +17,10 @@ export interface OrbLook {
 const HOME = 8.75, FLOAT = 5.1;
 /** The shell's radius in parts of the cockpit's own R, and under which R the floating window's orb stands in. */
 const FIT = 1.6, FIT_SMALL = 1.25, SMALL = 60;
+/** The picture reaches this much further than the orb's frame, for the dust around it. */
+const WIDE = 1.5;
+/** The ring of readings round the orb, in parts of R: Jarvis's Hud.tsx stands it at 1.16 of the shell. */
+export const RING = FIT * 1.16;
 
 const light = (h: number): V4 => { const c = new THREE.Color(h); return [c.r, c.g, c.b, 1]; };
 const RAW = Object.fromEntries(Object.entries(PALETTES).map(([k, p]) => [k, p.map(h => light(h))])) as Record<CoreState, V4[]>;
@@ -29,8 +33,6 @@ const RED = PALETTES.error.map(light), GOLD = PALETTES.approval.map(light);
 export class JarvisOrb {
   private gl: THREE.WebGLRenderer | null = null; private big: Orb | null = null; private small: Orb | null = null;
   private side = 0; private level = 0; private deep = 0; private still = false; private rang = 0; private booted = false; private tex: WebGLTexture | null = null; private half = 0; private isSmall = false;
-  /** It comes nearer and goes back, and turns, by what is really going on. */
-  readonly Zoom = new Spring(1, 3.2, .9); Roll = 0; private pace = .08; private at = 0; private beat = 0;
   /** Pictures drawn so far (for the checks). */
   Frames = 0; /** one ring now, whatever the voice does */ Pulse = false;
   constructor(private e: Engine) {}
@@ -40,33 +42,27 @@ export class JarvisOrb {
   private readonly colour = (s: CoreState, i: number) => this.deep > .001 ? lerp4(HUES[s][i], (this.e.Original ? GOLD : RED)[i], this.deep) : HUES[s][i];
   private make(compact: boolean, px: number): Orb {
     if (!this.gl) { this.gl = new THREE.WebGLRenderer({ canvas: this.e.canvas, context: this.e.gl }); this.gl.toneMapping = THREE.ACESFilmicToneMapping; this.gl.toneMappingExposure = .85; this.gl.sortObjects = false; this.gl.autoClear = true; this.gl.setClearColor(0, 1); }
-    return createOrb(this.gl, px, { quality: this.quality, compact, distance: compact ? FLOAT : HOME, level: () => this.level, reducedMotion: () => this.still, colour: this.colour });
-  }
-  /** The work decides the size and the turning: a slow breath at rest, nearer to listen, with the voice while it speaks, in and
-   *  out while it thinks or a task runs, nearest and fastest in long reasoning. Changes ease; nothing jumps. */
-  private Move(k: OrbLook) {
-    const now = performance.now(), dt = Math.min(.05, Math.max(0, (now - this.at) / 1000)); this.at = now; const gentle = k.still ? .3 : 1; const busy = k.jobs > 0;
-    const [mid, swing, rate, turn] = k.deep > .5 ? [1.16, .08, 1.7, 1.5] : k.state === 'thinking' ? busy ? [1.08, .13, 1.5, 1.05] : [1.04, .10, 1.25, .75] : k.state === 'speaking' ? [1.04, .02, 1, .32] : k.state === 'listening' || k.state === 'transcribing' ? [1.10, .03, 1.1, .20] : k.state === 'memory' || k.state === 'vision' || k.state === 'tool' ? [1.06, .12, 1.4, .95] : k.state === 'approval' ? [1.08, .05, 1.6, .12] : k.state === 'error' ? [.98, .02, .5, .04] : k.state === 'offline' ? [.88, .02, .35, .05] : k.state === 'completed' ? [1.10, .02, 1, .5] : [.94, .035, .55, .08];
-    this.beat += dt * rate * gentle; this.pace += (turn * gentle - this.pace) * Math.min(1, dt * 1.6); this.Roll = (this.Roll + this.pace * dt) % (Math.PI * 2);
-    this.Zoom.To = k.booting ? 1 : mid + Math.sin(this.beat) * swing * gentle + (k.state === 'speaking' || k.state === 'listening' ? Math.min(.16, k.level * .22) * gentle : 0); this.Zoom.Step(dt);
+    return createOrb(this.gl, px, { quality: this.quality, compact, distance: compact ? FLOAT : HOME, wide: compact ? 1 : WIDE, level: () => this.level, reducedMotion: () => this.still, colour: this.colour });
   }
   /** Makes this frame's picture of the orb. Called before the cockpit begins its own, with the same graphics context. */
   Render(k: OrbLook) {
     if (k.R < 2 || k.build < .003) { this.tex = null; return; }
-    this.level = k.level; this.deep = k.deep; this.still = k.still; this.Move(k); const small = this.isSmall = k.R < SMALL, px = this.e.Px;
+    this.level = k.level; this.deep = k.deep; this.still = k.still; const small = this.isSmall = k.R < SMALL, px = this.e.Px;
     if (this.gl) this.gl.resetState();
     let o: Orb;
-    if (small) { this.half = k.R * FIT_SMALL / orbExtent(FLOAT) * this.Zoom.V; o = this.small ??= this.make(true, 168); }
+    if (small) { this.half = k.R * FIT_SMALL / orbExtent(FLOAT); o = this.small ??= this.make(true, 168); }
     else {
-      this.half = k.R * FIT / orbExtent(HOME); const want = Math.min(1500, Math.max(200, Math.round(Math.max(k.To, SMALL) * FIT / orbExtent(HOME) * 2 * px)));
+      this.half = k.R * FIT / orbExtent(HOME) * WIDE; const want = Math.min(1500, Math.max(200, Math.round(Math.max(k.To, SMALL) * FIT / orbExtent(HOME) * WIDE * 2 * px)));
       if (!this.big) { this.big = this.make(false, want); this.side = want; } else if (Math.abs(want - this.side) > this.side * .02) { this.side = want; this.big.setSize(want); }
       o = this.big; if (k.booting) { if (!this.booted) { this.booted = true; o.setAssemble(0, true); } o.setAssemble(k.build); } else if (this.booted) { this.booted = false; o.setAssemble(1); }
       o.setAgents(k.jobs); o.setMemories(k.memories);
     }
     // Rings leave it while it speaks, spaced by the voice's real level, as on Jarvis's home screen. No sound, no ring.
     const now = performance.now(); if (this.Pulse || k.state === 'speaking' && k.level > .04 && now - this.rang > 480) { this.Pulse = false; this.rang = now; o.emitPulse(); }
-    o.setView(small ? 1 : this.Zoom.V, this.Roll); o.setState(k.state); const t = o.frame(performance.now()); this.tex = (this.gl!.properties.get(t) as { __webglTexture: WebGLTexture }).__webglTexture; this.gl!.resetState(); this.Frames++;
+    o.setState(k.state); const t = o.frame(performance.now()); this.tex = (this.gl!.properties.get(t) as { __webglTexture: WebGLTexture }).__webglTexture; this.gl!.resetState(); this.Frames++;
   }
+  /** The running tools' satellites, in the cockpit's own places. */
+  Agents(k: { X: number; Y: number }) { return this.isSmall || !this.big ? [] : this.big.agentPoints().map(p => ({ x: k.X + p.x * this.half, y: k.Y + p.y * this.half, on: p.on })); }
   Draw(k: OrbLook) {
     if (!this.tex) return; const e = this.e, r = k.R, h = this.half; e.Layer();
     // Something for its light to stand against when the desktop behind is white. Over the cockpit's own dark glass it is not needed as much.

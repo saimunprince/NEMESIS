@@ -25,8 +25,11 @@ export function readHome(doc: Document = document): Omit<CockpitHome, 'todos'> {
     state: one('.nx-stage-state'),
     eye: one('.nx-eye'),
     note: one('.nx-stage-activity-text'),
+    you: one('.nx-you') && `${(doc.querySelector('.nx-you')?.getAttribute('data-you') ?? '').toUpperCase()} › ${one('.nx-you')}`,
+    say: one('.nx-say'),
+    working: (doc.querySelector('.nx-hud')?.getAttribute('data-tools') ?? '').split('\n').filter(Boolean),
     lane: readLane(),
-    gauges: keys.map((k, i) => ({ label: words(k), value: words(values[i]), none: values[i]?.getAttribute('data-none') === 'true' })).filter((g) => g.label),
+    gauges: keys.map((k, i) => ({ label: words(k), value: words(values[i]), none: values[i]?.getAttribute('data-none') === 'true', fill: Number(values[i]?.getAttribute('data-fill')) || 0, left: values[i]?.getAttribute('text-anchor') === 'end' })).filter((g) => g.label),
     flags: [...doc.querySelectorAll('.nx-privacy .nx-flag')].map((f) => ({
       label: words(f.querySelector('.nx-flag-text')),
       note: (f.getAttribute('title') ?? '').replace(/^[^:]*: /, ''),
@@ -89,7 +92,7 @@ export function useCockpitHome(ipc: IpcClient, locked: boolean, onTodos: () => v
       if (slow) clearInterval(slow);
       slow = null;
       if (!on) return;
-      observer.observe(document.documentElement, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['data-on', 'data-theme', 'data-accent', 'data-quality', 'data-cockpit', 'title'] });
+      observer.observe(document.documentElement, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['data-on', 'data-theme', 'data-accent', 'data-quality', 'data-cockpit', 'data-fill', 'data-tools', 'title'] });
       slow = setInterval(() => void refresh(), SLOW_MS);
       void refresh();
     };

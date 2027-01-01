@@ -1,6 +1,6 @@
 // Ported from Engine.cs: one transparent full-screen surface holding real 3D geometry; whatever isn't drawn is
 // simply the desktop. WebGL2 stands in for Direct3D 11: 2x MSAA half-float target, depth, five bloom mips and a final write.
-import { type Mat4, type V4, type V2, IDENTITY, mulInto, framePool } from './math';
+import { type Mat4, type V4, type V2, IDENTITY, mulInto, framePool, seenAt } from './math';
 import { Mo } from './motion';
 import { BATCH, VS, VS_POINTS, FX_SOURCES, fragment, VS_FULL, PS_BRIGHT, PS_DOWN, PS_UP, PS_FINAL } from './shaders';
 import { unitQuad, type Verts } from './forge';
@@ -149,6 +149,9 @@ export class Engine {
 
   /** Where a point in space lands on the screen. */
   Project(x: number, y: number, z: number): V2 { const k = EYE / (EYE + z); return { x: this.W * .5 + (x - this.W * .5) * k, y: this.H * .5 + (y - this.H * .5) * k }; }
+
+  /** Which point of a sheet drawn with `m` is seen at (x, y). */
+  Seen(m: ArrayLike<number>, x: number, y: number): V2 { return seenAt(m, x, y, this.W * .5, this.H * .5, EYE); }
 
   Begin() {
     const gl = this.gl; const cx = this.W * .5, cy = this.H * .5, z0 = 1300, sc = 6.2e-4;

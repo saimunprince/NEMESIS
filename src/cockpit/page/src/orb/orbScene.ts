@@ -154,8 +154,8 @@ export interface Orb {
   setAssemble(value: number, now?: boolean): void;
   /** The side of its square picture, in device pixels. */
   setSize(px: number): void;
-  /** How near the camera comes (1 = as on Jarvis's home screen), and how far the orb has rolled about the line of sight, radians. */
-  setView(zoom: number, roll: number): void;
+  /** Where the satellites of the running tools are: -1 to 1 across the picture from its middle, and how far each is there. */
+  agentPoints(): { x: number; y: number; on: number }[];
   /** Draws the next picture and returns it. */
   frame(now: number): THREE.Texture;
   /** Gives back the graphics memory. */
@@ -171,6 +171,8 @@ export interface OrbOptions {
   assemble?: number;
   /** How far the camera stands. */
   distance: number;
+  /** How much more than the orb's own frame is seen around it (1 = none): the dust drifts out there. */
+  wide?: number;
   /** The colour of a tier in a state, as light (linear); read every frame. */
   colour: (state: CoreState, tier: number) => ArrayLike<number>;
   /** The staging for a small round box (Jarvis's floating window), see SMALL. */
@@ -245,7 +247,8 @@ export function createOrb(renderer: THREE.WebGLRenderer, size: number, options: 
   const w = size;
   let h = size;
   const scene = new THREE.Scene();
-  const camera = new THREE.PerspectiveCamera(FOV, 1, 0.1, 500);
+  const wide = options.wide ?? 1;
+  const camera = new THREE.PerspectiveCamera((Math.atan(Math.tan((FOV * Math.PI) / 360) * wide) * 360) / Math.PI, 1, 0.1, 500);
   camera.position.set(0, CAMERA_Y, options.distance);
   camera.lookAt(0, 0, 0);
 
@@ -545,7 +548,7 @@ export function createOrb(renderer: THREE.WebGLRenderer, size: number, options: 
   }
   const dustGeo = new THREE.BufferGeometry();
   dustGeo.setAttribute('position', new THREE.Float32BufferAttribute(dp, 3));
-  const dustMat = new THREE.PointsMaterial({ map: new THREE.CanvasTexture(dotC), size: 0.04 * (h / renderer.getSize(new THREE.Vector2()).y), transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false, color: start[0] });
+  const dustMat = new THREE.PointsMaterial({ map: new THREE.CanvasTexture(dotC), size: 0.04 * (h / wide / renderer.getSize(new THREE.Vector2()).y), transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false, color: start[0] });
   tiers[0].push(dustMat);
   const dust = new THREE.Points(dustGeo, dustMat);
   root.add(dust);
@@ -614,6 +617,7 @@ export function createOrb(renderer: THREE.WebGLRenderer, size: number, options: 
   // Satellites: one per tool call in flight, joined to the nucleus by a beam.
   const agentGroup = new THREE.Group();
   root.add(agentGroup);
+  const wp = new THREE.Vector3();
   const agents = Array.from({ length: AGENT_SLOTS }, (_, i) => {
     const satMat = mat(4, 0);
     const sat = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.OctahedronGeometry(0.09, 0)), satMat);
@@ -666,7 +670,7 @@ export function createOrb(renderer: THREE.WebGLRenderer, size: number, options: 
   swarmGeo.setAttribute('aStart', new THREE.Float32BufferAttribute(swStart, 3));
   swarmGeo.setAttribute('aDelay', new THREE.Float32BufferAttribute(swDelay, 1));
   const swarmMat = new THREE.ShaderMaterial({
-    uniforms: { uT: { value: 1 }, uOpacity: { value: 0 }, uColor: { value: new THREE.Color(start[0]) }, uPx: { value: h }, uTime: { value: 0 } },
+    uniforms: { uT: { value: 1 }, uOpacity: { value: 0 }, uColor: { value: new THREE.Color(start[0]) }, uPx: { value: h / wide }, uTime: { value: 0 } },
     vertexShader:
       'attribute vec3 aStart;attribute float aDelay;uniform float uT;uniform float uPx;uniform float uTime;varying float vK;varying float vD;' +
       // Each point leaves in its own moment and eases in and out of its flight (no sudden start or stop).
@@ -931,13 +935,13 @@ export function createOrb(renderer: THREE.WebGLRenderer, size: number, options: 
       dustMat.size *= px / h;
       h = px;
       composer.setSize(px, px);
-      swarmMat.uniforms.uPx.value = px;
+      swarmMat.uniforms.uPx.value = px / wide;
     },
-    // It rolls like a wheel facing you: the cross stays a cross and the shell a circle (owner's rule: the bands never open into ellipses).
-    setView(zoom, roll) {
-      camera.position.set(0, CAMERA_Y, options.distance).multiplyScalar(1 / zoom);
-      camera.up.set(-Math.sin(roll), Math.cos(roll), 0);
-      camera.lookAt(0, 0, 0);
+    agentPoints() {
+      return agents.map((a) => {
+        a.sat.getWorldPosition(wp).project(camera);
+        return { x: wp.x, y: -wp.y, on: a.on };
+      });
     },
     setState(next) {
       state = next;

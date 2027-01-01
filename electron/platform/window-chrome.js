@@ -20,7 +20,11 @@ const MAC_LIGHTS_RESERVE_PX = 78;
 function windowChrome(desc = current()) {
   if (desc.os === 'windows' || desc.os === 'linux') {
     return {
-      windowOptions: { titleBarStyle: 'hidden', titleBarOverlay: { color: '#00000000', symbolColor: '#8c8c8c', height: 32 } },
+      windowOptions: {
+        titleBarStyle: 'hidden', titleBarOverlay: { color: '#00000000', symbolColor: '#8c8c8c', height: 32 },
+        // COSMIC: the shadow Electron draws counts as part of the window there, so its size was 32 x 42 px off after every time it was hidden.
+        ...(desc.os === 'linux' && /COSMIC/i.test(desc.desktop || '') ? { hasShadow: false } : {}),
+      },
       controls: 'right',
     };
   }

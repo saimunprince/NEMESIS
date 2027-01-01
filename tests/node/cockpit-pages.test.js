@@ -60,3 +60,12 @@ test('a Yes is asked for on the monitor the cockpit is on', () => {
   const { s, pages } = rig({ area: () => ({ x: -1920, y: 0, width: 1920, height: 1040 }) }); pages.open('notes'); pages.front();
   assert.ok(s.bounds.x >= -1920 && s.bounds.x + s.bounds.width <= 0, JSON.stringify(s.bounds)); assert.equal(s.shown, true);
 });
+
+test('COSMIC: put over the cockpit when it is shown, its size put right, and hidden (not minimised) when it goes', async () => {
+  const s = { bounds: { x: 0, y: 0, width: 1280, height: 682 }, shown: false, calls: [] }; let wide = 0;
+  const w = Object.assign(new EventEmitter(), { isDestroyed: () => false, getMinimumSize: () => [1100, 640], setMinimumSize() {}, getNormalBounds: () => ({ ...s.bounds }), getBounds: () => ({ ...s.bounds, width: s.bounds.width + wide, height: s.bounds.height + wide }), setBounds: (b) => { s.bounds = { ...b }; }, isMaximized: () => false, isMinimized: () => false, isVisible: () => s.shown, hide: () => { s.shown = false; }, show: () => { s.shown = true; }, showInactive: () => { s.shown = true; }, minimize: () => s.calls.push('minimize'), moveTop() {}, setAlwaysOnTop() {}, webContents: { send() {}, setZoomFactor() {} } });
+  const pages = createCockpitPages({ main: () => w, buttons: () => {}, later: (f) => setTimeout(f, 1), os: 'linux', over: async () => { s.calls.push('over'); return w.getBounds(); }, gone: (_w, home) => { s.calls.push(home ? 'home' : 'gone'); return true; } });
+  const wait = () => new Promise((r) => setTimeout(r, 20)); pages.open('notes'); pages.place('notes', { x: 10, y: 10, width: 900, height: 600 }); await wait(); assert.deepEqual([s.calls, s.bounds.width], [['over'], 900]);
+  wide = 20; pages.place('notes', { x: 10, y: 10, width: 900, height: 610 }); await wait(); assert.deepEqual([s.calls.length, w.getBounds().width, w.getBounds().height], [1, 900, 610], 'shown already: only its size');
+  pages.place('notes', null); pages.place('notes', { x: 10, y: 10, width: 900, height: 610 }); assert.deepEqual(s.calls, ['over', 'gone', 'over']); pages.close('notes'); await wait(); assert.deepEqual([s.calls.slice(3), s.shown], [['gone', 'home'], false]);
+});
