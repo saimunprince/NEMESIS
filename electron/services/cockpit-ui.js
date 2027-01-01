@@ -203,7 +203,8 @@ function createCockpitUi({ userDataDir, electron, link, mayShow = () => false, p
     return r.ok;
   }
   async function act(right, what, arg) {
-    if (!RIGHTS.has(right) || !may() || refused()) return null;
+    if (!RIGHTS.has(right) || !may()) return null;
+    if (refused()) return { error: 'refused', refused: true };   // People: whoever is here may not
     if (LOOKS.has(what)) return thePc().do(right, what, arg);
     if (!thePc().allowed(right)) return { off: true };
     if (!(await owners(`${right}.${what}`))) return null;

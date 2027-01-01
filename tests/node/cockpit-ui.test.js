@@ -108,7 +108,7 @@ test('PC actions: a press made by Jarvis\'s own screen hands never counts, nor w
 
 test('PC actions: not while locked, nor for someone People keeps out', async () => {
   let no = null; const r = rig({ refused: () => no }); await r.ui.set(true); const w = r.wins[0]; const pc = (...a) => w.webContents.handlers.get('cockpit:pc')({}, ...a);
-  click(w); await w.webContents.handlers.get('cockpit:allow')({}, 'files', true); assert.deepEqual(await pc('files', 'list'), { ok: true }); no = { ok: false }; assert.equal(await pc('files', 'list'), null); no = null; r.state.may = false; assert.equal(await pc('files', 'list'), null); r.end();
+  click(w); await w.webContents.handlers.get('cockpit:allow')({}, 'files', true); assert.deepEqual(await pc('files', 'list'), { ok: true }); no = { ok: false }; for (const what of ['list', 'open']) assert.deepEqual(await pc('files', what), { error: 'refused', refused: true }); no = null; r.state.may = false; assert.equal(await pc('files', 'list'), null); r.end();
 });
 
 test('nothing in the imported cockpit carries another product\'s name', () => {

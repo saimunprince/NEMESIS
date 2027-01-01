@@ -55,7 +55,7 @@ export async function serve(m: Machine, h: Hands): Promise<{ text: string; ok: b
   if ('find' in m) { h.open('files', m.find); return yes(m.find === '*' ? LX.biggest : LX.lookFor(m.find)); }
   if ('port' in m) { const x = await h.live('listening'); if (!x) return no(); const d = x.doors.find((d: any) => d.port === m.port); return yes(d ? LX.portBy(m.port, d.name || Served[m.port] || LX.system) + (d.wide ? `. ${LX.wide}` : '') : LX.portFree(m.port)); }
   if ('media' in m || 'out' in m) {
-    const now = await h.pc('now').catch(() => null); if (now?.off) { h.open('media'); return no(F.allowFirst); } if (now?.missing) return no(LX.needs(now.missing)); if (!now || now.error) return no(LX.cannot);
+    const now = await h.pc('now').catch(() => null); if (now?.off) { h.open('media'); return no(F.allowFirst); } if (now?.refused) return no(LX.notYou); if (now?.missing) return no(LX.needs(now.missing)); if (!now || now.error) return no(LX.cannot);
     if ('out' in m) { const q = m.out.replace(/s$/, ''), to = now.outs?.find((x: any) => x.name.toLowerCase().includes(q)); if (!to) { h.open('media'); return no(LX.notFound(m.out)); } const r = await h.pc('out', to.id); return r?.ok ? yes(LX.soundTo(to.name)) : no(LX.failed); }
     if (m.media === 'volume' || m.media === 'by') { const n = m.media === 'volume' ? m.n : Math.min(100, Math.max(0, Math.round(now.volume * 100) + m.n)), r = await h.pc('volume', n); return r?.ok === false || !r ? no(LX.failed) : yes(`${LX.volume}: ${n} %`); }
     if (m.media === 'play' || m.media === 'pause') { if ((now.state === 'Playing') === (m.media === 'play')) return yes(F.already); if (!now.state) return no(LX.nothingPlays); }
