@@ -54,4 +54,23 @@ function createClipboard(electron) {
   };
 }
 
-module.exports = { createClipboard };
+// How password managers mark what they copy, on Windows and Linux.
+const SECRET = ['ExcludeClipboardContentFromMonitorProcessing', 'Clipboard Viewer Ignore', 'x-kde-passwordManagerHint'];
+/** Electron 45 names a program's own formats `electron application/osclipboard;format="…"`, and has() says no to the bare name. */
+const isSecret = async (clipboard) => (await clipboard.read()).some((i) => i.types.some((t) => SECRET.some((s) => t.includes(s))));
+
+/** For a watcher that asks without waiting: the text found the time before, '' for a password manager's. */
+function lastText(clipboard) {
+  let seen = ''; let text = '';
+  return () => {
+    clipboard.readText().then(async (t) => {
+      const now = String(t || '');
+      if (now === seen) return;
+      const secret = now !== '' && await isSecret(clipboard);
+      seen = now; text = secret ? '' : now;
+    }).catch(() => {});
+    return text;
+  };
+}
+
+module.exports = { createClipboard, isSecret, lastText };

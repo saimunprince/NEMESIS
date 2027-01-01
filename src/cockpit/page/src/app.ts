@@ -317,8 +317,9 @@ export class App {
   /** After a frame: the next one at once while things move, otherwise a timer until the next planned look. */
   private schedule(t: number) {
     if (this.paused || this.raf !== 0) return;
-    const ms = this.slept ? (this.nextWake - t) * 1000 : 0;
-    if (ms < 24) this.raf = requestAnimationFrame(this.frame); else this.timer = window.setTimeout(() => { this.timer = 0; this.kick(); }, ms - 12);
+    // Between two pictures at rest it sleeps too: asked for and let go, every display frame (100 a second on some screens) costs the whole browser work.
+    const ms = (this.slept ? this.nextWake - t : this.least - (t - this.last)) * 1000; if (!this.slept && ms >= 24) this.halved = true;
+    if (ms < 24) this.raf = requestAnimationFrame(this.frame); else this.timer = window.setTimeout(() => { this.timer = 0; this.kick(); }, ms - (this.slept ? 12 : 4));
   }
   /** A hidden window draws nothing and asks for nothing; back in view it carries on from where it was. */
   private visibility() {
@@ -357,7 +358,7 @@ export class App {
     this.perf.end(gap * 1000, joined, this.e.Draws, halved); if (this.e.Timing) this.perf.gpu(this.e.GpuScene, this.e.GpuPost);
     if (this.quality.frame(gap * 1000, joined && !halved, this.e.Timing ? this.e.GpuScene + this.e.GpuPost : 0, ts)) { this.pixels(); this.perf.changes++; }
     const rest = this.quiet && performance.now() - this.inputAt > 1500, l = this.level;
-    this.least = !moving || this.fullRate ? 0 : !rest ? l.busy : this.Saving ? Math.max(l.rest, .025) : l.rest;
+    this.least = !moving || this.fullRate ? 0 : !rest ? l.busy : this.Saving ? l.saving : l.rest;
     this.perf.mode = this.slept ? 'asleep' : this.least > 0 || halved ? 'half' : 'full';
     this.schedule(t);
   };

@@ -1075,9 +1075,8 @@ function registerClipboardActions() {
   const windowVisible = () => Boolean(mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible() && !mainWindow.isMinimized());
   // Electron 45's clipboard.readText() is async; the watcher polls synchronously, so it reads the
   // value fetched on the previous poll (its two-poll debounce absorbs the one-poll delay).
-  let clipText = '';
   const watcher = clipActions.createWatcher({
-    readText: () => { clipboard.readText().then((t) => { clipText = String(t || ''); }).catch(() => {}); return clipText; },
+    readText: require('./services/clipboard-compat').lastText(clipboard),
     isActive: () => windowVisible() && !services.faceLock?.isLocked?.(),
     onText: (text) => { try { if (windowVisible()) mainWindow.webContents.send('clipboard-actions:offer', { text }); } catch { /* window gone */ } },
   });

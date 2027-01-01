@@ -39,3 +39,12 @@ test('a failing clipboard never throws to the caller', async () => {
   assert.equal(await clip.readHTML(), '');
   assert.equal((await clip.readImage()).isEmpty(), true);
 });
+
+test('a password manager\'s text is not handed to a watcher; what comes after it is', async () => {
+  const { lastText } = require('../../electron/services/clipboard-compat'); let text = 'hello'; let types = ['text/plain'];
+  const read = lastText({ readText: async () => text, read: async () => [{ types }] }); const next = async () => { read(); await new Promise((r) => setImmediate(r)); return read(); };
+  assert.equal(await next(), 'hello');
+  text = 'my-password'; types = ['text/plain', 'electron application/osclipboard;format="x-kde-passwordManagerHint"']; assert.equal(await next(), '');
+  text = 'after'; types = ['text/plain']; assert.equal(await next(), 'after');
+  const broken = lastText({ readText: async () => 'secret?', read: async () => { throw new Error('busy'); } }); broken(); await new Promise((r) => setImmediate(r)); assert.equal(broken(), '', 'not known: not handed on');
+});

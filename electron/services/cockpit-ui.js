@@ -21,6 +21,7 @@ const { current } = require('../platform');
 const { cockpitWindowing, isXWindow, switchGiven, FILE_NAME } = require('../platform/cockpit-window');
 const { appWebPreferences } = require('./app-window-prefs');
 const { createApprovalGesture } = require('./approval-gesture');
+const { isSecret } = require('./clipboard-compat');
 
 const ROOT = path.join(__dirname, '../../dist/cockpit');
 const TOPICS = new Set(['apps', 'network', 'device', 'cores', 'talk', 'listening', 'health']);
@@ -190,8 +191,7 @@ function createCockpitUi({ userDataDir, electron, link, mayShow = () => false, p
       small: (f) => nativeImage.createFromPath(f).resize({ width: 64 }).toDataURL(), target: (l) => { try { return shell.readShortcutLink(l).target; } catch { return ''; } },
       icon: async (f) => { const i = await app.getFileIcon(f, { size: 'normal' }); return i.isEmpty() ? '' : i.toDataURL(); },
       told: (n) => { if (alive()) win.webContents.send('cockpit:told', n); }, desk: () => desk,
-      // Electron 45 names a program's own formats `electron application/osclipboard;format="…"`, and has() says no to the bare name.
-      clip: { text: () => clipboard.readText(), set: (t) => clipboard.writeText(t), secret: async () => (await clipboard.read()).some((i) => i.types.some((t) => ['ExcludeClipboardContentFromMonitorProcessing', 'Clipboard Viewer Ignore', 'x-kde-passwordManagerHint'].some((f) => t.includes(f)))) },
+      clip: { text: () => clipboard.readText(), set: (t) => clipboard.writeText(t), secret: () => isSecret(clipboard) },
     });
     return pc;
   }

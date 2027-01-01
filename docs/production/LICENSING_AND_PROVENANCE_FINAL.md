@@ -132,7 +132,7 @@ Sources read on disk on 26 Dec: `node_modules/*/package.json` (567 packages in `
 | @jitsi/robotjs | 0.6.24 | MIT | app.asar |
 | better-sqlite3 | 13.2.0 | MIT (SQLite inside: public domain) | app.asar |
 | dotenv | 17.4.2 | BSD-2-Clause | app.asar |
-| js-yaml | 4.3.2 | MIT | app.asar |
+| js-yaml | 4.3.3 | MIT | app.asar |
 | mammoth | 1.13.0 | BSD-2-Clause (brings `jszip`, MIT OR GPL-3.0-or-later: used under MIT) | app.asar |
 | mime-types | 3.0.2 | MIT | app.asar |
 | pdf-parse | 2.4.5 | Apache-2.0 (brings `pdfjs-dist` 5.4.296 Apache-2.0, `@napi-rs/canvas` 0.1.80 MIT) | app.asar |
@@ -142,7 +142,7 @@ Sources read on disk on 26 Dec: `node_modules/*/package.json` (567 packages in `
 | serialport | 13.0.0 | MIT | app.asar |
 | systeminformation | 5.33.31 | MIT | app.asar |
 | web-push | 3.6.7 | **MPL-2.0** (file-level copyleft; used unmodified, so only the notice is owed) | app.asar |
-| ws | 8.23.1 | MIT | app.asar |
+| ws | 8.23.4 | MIT | app.asar |
 | electron | 45.6.0 | MIT; Chromium (BSD-3-Clause and others, `LICENSES.chromium.html`); `ffmpeg.dll` **LGPL-2.1-or-later** | runtime |
 | react, react-dom | 18.3.1 | MIT | interface bundle |
 | three | 0.170.0 | MIT | interface bundle |

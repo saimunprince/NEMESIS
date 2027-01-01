@@ -84,7 +84,7 @@ Source: `pnpm licenses list --prod --json` on the installed tree. These are the 
 | inherits | 2.0.4 | ISC | https://github.com/isaacs/inherits#readme |
 | is-fullwidth-code-point | 3.0.0 | MIT | https://github.com/sindresorhus/is-fullwidth-code-point#readme |
 | isarray | 1.0.0 | MIT | https://github.com/juliangruber/isarray |
-| js-yaml | 4.3.2 | MIT | https://github.com/nodeca/js-yaml#readme |
+| js-yaml | 4.3.3 | MIT | https://github.com/nodeca/js-yaml#readme |
 | jszip | 3.10.2 | (MIT OR GPL-3.0-or-later) | https://github.com/Stuk/jszip#readme |
 | jwa | 2.0.1 | MIT | https://github.com/brianloveswords/node-jwa#readme |
 | jws | 4.0.1 | MIT | https://github.com/brianloveswords/node-jws#readme |
@@ -139,7 +139,7 @@ Source: `pnpm licenses list --prod --json` on the installed tree. These are the 
 | web-push | 3.6.7 | MPL-2.0 | https://github.com/web-push-libs/web-push#readme |
 | which-module | 2.0.1 | ISC | https://github.com/nexdrew/which-module#readme |
 | wrap-ansi | 6.2.0 | MIT | https://github.com/chalk/wrap-ansi#readme |
-| ws | 8.23.1 | MIT | https://github.com/websockets/ws |
+| ws | 8.23.4 | MIT | https://github.com/websockets/ws |
 | xmlbuilder | 10.1.1 | MIT | http://github.com/oozcitak/xmlbuilder-js |
 | y18n | 4.0.3 | ISC | https://github.com/yargs/y18n |
 | yargs | 15.4.1 | MIT | https://yargs.js.org/ |
