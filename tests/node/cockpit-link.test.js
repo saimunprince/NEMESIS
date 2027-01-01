@@ -33,7 +33,7 @@ async function rig(over = {}) {
   const link = createCockpitLink({
     userDataDir: dir, calls, relay: () => relay, mayAct: () => state.may, ports: [0], log: quiet,
     presence: () => ({ command: (c) => seen.commands.push(c.type), linkChanged() {} }),
-    decline: async (id) => { seen.declined.push(id); }, stopAll: async () => { seen.stopped += 1; }, revealMain: () => { seen.revealed += 1; },
+    decline: async (id) => { seen.declined.push(id); }, stopAll: async () => { seen.stopped += 1; }, revealMain: () => { seen.revealed += 1; }, answered: () => { seen.answered = (seen.answered ?? 0) + 1; },
     record: (kind, f) => seen.logged.push([kind, f]), ...over.opts,
   });
   const cockpit = async (token, opts) => {
@@ -136,7 +136,8 @@ test('an approval can be declined here, and never approved', async () => {
   assert.deepEqual(r.seen.declined, []);
   await c.ask('decline', { id, by: 'screen' });
   assert.deepEqual(r.seen.declined, [id]);
-  r.link.approval('close', { id }); await until(() => c.of('approval.close')[0]);
+  r.link.approval('open', { id: 'c'.repeat(32), summary: 'And this' }); r.link.approval('close', { id }); await until(() => c.of('approval.close')[0]); assert.equal(r.seen.answered, undefined, 'another one waits');
+  r.link.approval('close', { id: 'c'.repeat(32) }); assert.equal(r.seen.answered, 1);
   r.end();
 });
 

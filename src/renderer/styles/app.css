@@ -2758,6 +2758,16 @@ html[data-motion='reduced'] .nx-pres-dot[data-mic='on']::before {
   min-height: 0;
 }
 
+/* A long section (People): a refusal stays in sight while its own place is further down. */
+.nx-set-section > .nx-set-status[data-kind='error'] {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgb(var(--nx-panel-rgb));
+}
+
 .nx-set-loading {
   display: flex;
   align-items: center;

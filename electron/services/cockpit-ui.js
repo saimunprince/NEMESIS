@@ -111,7 +111,10 @@ function createCockpitUi({ userDataDir, electron, link, mayShow = () => false, p
   async function stay(w) {
     const mine = () => win === w && !w.isDestroyed() && w.isVisible();
     try {
-      await wait(150); if (!mine()) return;
+      await wait(150);
+      // COSMIC makes it smaller beside its panels, on a busy PC only after a while; without a panel it stays as it is.
+      for (let i = 0; i < 8 && mine() && w.getBounds().height >= home().bounds.height - 1; i++) await wait(100);
+      if (!mine()) return;
       const a = w.getBounds();   // COSMIC makes it as big as the screen when it is put above the rest: it gets its place back afterwards
       for (let i = 0; i < 6 && mine(); i++) { if (await load('cosmic').above(COSMIC_TITLE)) { await wait(250); if (mine()) fit(w, a); return; } await wait(400); }
     } catch (err) { log.warn('[Cockpit] above the others:', err?.message || err); }
@@ -186,8 +189,9 @@ function createCockpitUi({ userDataDir, electron, link, mayShow = () => false, p
       dir: path.join(userDataDir, 'cockpit'), folder, open: (p) => shell.openPath(p), reveal: (p) => shell.showItemInFolder(p), ask: help.ask, stop: help.stopHelper,
       small: (f) => nativeImage.createFromPath(f).resize({ width: 64 }).toDataURL(), target: (l) => { try { return shell.readShortcutLink(l).target; } catch { return ''; } },
       icon: async (f) => { const i = await app.getFileIcon(f, { size: 'normal' }); return i.isEmpty() ? '' : i.toDataURL(); },
-      told: (n) => { if (alive()) win.webContents.send('cockpit:told', n); },
-      clip: { text: () => clipboard.readText(), set: (t) => clipboard.writeText(t), secret: () => ['ExcludeClipboardContentFromMonitorProcessing', 'Clipboard Viewer Ignore', 'x-kde-passwordManagerHint'].some((f) => clipboard.has(f)) },
+      told: (n) => { if (alive()) win.webContents.send('cockpit:told', n); }, desk: () => desk,
+      // Electron 45 names a program's own formats `electron application/osclipboard;format="…"`, and has() says no to the bare name.
+      clip: { text: () => clipboard.readText(), set: (t) => clipboard.writeText(t), secret: async () => (await clipboard.read()).some((i) => i.types.some((t) => ['ExcludeClipboardContentFromMonitorProcessing', 'Clipboard Viewer Ignore', 'x-kde-passwordManagerHint'].some((f) => t.includes(f)))) },
     });
     return pc;
   }

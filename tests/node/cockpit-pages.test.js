@@ -38,6 +38,12 @@ test('a question for this window: in front of the cockpit at its own size, until
   const { s, w, home, pages } = rig(); pages.open('notes'); pages.place('notes', { x: 0, y: 0, width: 900, height: 600 }); pages.front(); assert.deepEqual([s.bounds, s.top, s.shown], [home, true, true]); w.emit('blur'); assert.equal(s.top, false);
 });
 
+test('a question answered: a window that came only for it goes again; one that was there, or that the owner left, stays', () => {
+  const { s, w, pages } = rig(); pages.answered(); assert.equal(s.shown, true, 'nobody asked'); pages.front(); assert.equal(s.minimized, false); pages.answered(); assert.deepEqual([s.minimized, s.top], [true, false]);
+  s.minimized = false; pages.front(); pages.answered(); assert.equal(s.minimized, false, 'it was open before');
+  s.minimized = true; pages.front(); w.emit('blur'); pages.answered(); assert.equal(s.minimized, false);
+});
+
 test('the page list is the same in the main window', () => {
   const app = fs.readFileSync(path.join(__dirname, '../../src/renderer/app/App.tsx'), 'utf8'); const list = [.../COCKPIT_PAGES = \[([^\]]+)\]/.exec(app)[1].matchAll(/'(\w+)'/g)].map((m) => m[1]);
   for (const p of list) assert.ok(PAGES.includes(p), p); const parts = [.../COCKPIT_PARTS = \[([^\]]+)\]/.exec(app)[1].matchAll(/'([\w.]+)'/g)].map((m) => m[1]); const desk = ['chat', 'system', 'work', 'console'];
@@ -63,9 +69,12 @@ test('a Yes is asked for on the monitor the cockpit is on', () => {
 
 test('COSMIC: put over the cockpit when it is shown, its size put right, and hidden (not minimised) when it goes', async () => {
   const s = { bounds: { x: 0, y: 0, width: 1280, height: 682 }, shown: false, calls: [] }; let wide = 0;
-  const w = Object.assign(new EventEmitter(), { isDestroyed: () => false, getMinimumSize: () => [1100, 640], setMinimumSize() {}, getNormalBounds: () => ({ ...s.bounds }), getBounds: () => ({ ...s.bounds, width: s.bounds.width + wide, height: s.bounds.height + wide }), setBounds: (b) => { s.bounds = { ...b }; }, isMaximized: () => false, isMinimized: () => false, isVisible: () => s.shown, hide: () => { s.shown = false; }, show: () => { s.shown = true; }, showInactive: () => { s.shown = true; }, minimize: () => s.calls.push('minimize'), moveTop() {}, setAlwaysOnTop() {}, webContents: { send() {}, setZoomFactor() {} } });
+  const w = Object.assign(new EventEmitter(), { isDestroyed: () => false, getMinimumSize: () => [1100, 640], setMinimumSize() {}, getNormalBounds: () => ({ ...s.bounds }), getBounds: () => ({ ...s.bounds, width: s.bounds.width + wide, height: s.bounds.height + wide }), setBounds: (b) => { s.bounds = { ...b }; }, isMaximized: () => false, isMinimized: () => s.small === true, restore: () => { s.small = false; s.shown = true; }, isVisible: () => s.shown, hide: () => { s.shown = false; }, show: () => { s.shown = true; }, showInactive: () => { s.shown = true; }, minimize: () => s.calls.push('minimize'), moveTop() {}, setAlwaysOnTop() {}, webContents: { send() {}, setZoomFactor() {} } });
   const pages = createCockpitPages({ main: () => w, buttons: () => {}, later: (f) => setTimeout(f, 1), os: 'linux', over: async () => { s.calls.push('over'); return w.getBounds(); }, gone: (_w, home) => { s.calls.push(home ? 'home' : 'gone'); return true; } });
   const wait = () => new Promise((r) => setTimeout(r, 20)); pages.open('notes'); pages.place('notes', { x: 10, y: 10, width: 900, height: 600 }); await wait(); assert.deepEqual([s.calls, s.bounds.width], [['over'], 900]);
   wide = 20; pages.place('notes', { x: 10, y: 10, width: 900, height: 610 }); await wait(); assert.deepEqual([s.calls.length, w.getBounds().width, w.getBounds().height], [1, 900, 610], 'shown already: only its size');
   pages.place('notes', null); pages.place('notes', { x: 10, y: 10, width: 900, height: 610 }); assert.deepEqual(s.calls, ['over', 'gone', 'over']); pages.close('notes'); await wait(); assert.deepEqual([s.calls.slice(3), s.shown], [['gone', 'home'], false]);
+  // Minimised: it comes back first, and only then is it hidden and put in its place.
+  s.calls.length = 0; s.small = true; pages.open('notes'); assert.equal(s.shown, true); pages.place('notes', { x: 10, y: 10, width: 900, height: 600 }); assert.deepEqual(s.calls, []); await wait(); assert.deepEqual([s.calls, s.shown], [['over'], true]);
+  pages.close('notes'); await wait(); s.small = true; pages.open('notes'); pages.release(); await wait(); assert.equal(s.shown, false, 'closed meanwhile: it does not come up');
 });

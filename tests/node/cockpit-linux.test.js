@@ -236,12 +236,18 @@ test('COSMIC, after the restart: kept above the others through COSMIC, its place
   await r.ui.set(true); await later(20); assert.deepEqual([r.wins.length, r.seen.cosmicKeys.length], [2, 1]); r.end();
 });
 
+test('COSMIC makes room for its panel only after a while (a busy PC): the cockpit keeps that size, not the whole screen', async () => {
+  const r = rig({ platform: COSMIC, ozone: 'x11', above: async () => { r.wins[0].setBounds({ y: 0, height: 1080 }); return true; } });
+  await r.ui.set(true); const w = r.wins[0]; w.setBounds({ y: 0, height: 1080 }); setTimeout(() => w.setBounds({ height: 1024 }), 350);
+  await later(1100); assert.deepEqual([r.seen.above.length, w.o.height], [1, 1024]); r.end();
+});
+
 test('COSMIC: when the work area changes the window is hidden, fitted and shown anew, and put above the others again', async () => {
   const r = rig({ platform: COSMIC, ozone: 'x11', two: true }); await r.ui.set(true); await later(600); const w = r.wins[0];
   assert.deepEqual([r.seen.above.length, r.seen.hidden], [1, 0]);
   assert.equal(await w.webContents.handlers.get('cockpit:next-screen')(), 2); await later(250);
   assert.deepEqual([r.seen.hidden, w.o.x, w.o.width, w.visible], [1, -1280, 1280, true]);
-  await later(600); assert.equal(r.seen.above.length, 2); r.end();
+  await later(1300); assert.equal(r.seen.above.length, 2); r.end();
   // COSMIC does not know the window yet: asked a few times, then left as it is.
   const slow = rig({ platform: COSMIC, ozone: 'x11', above: async () => false }); await slow.ui.set(true); await later(1300);
   assert.ok(slow.seen.above.length >= 2 && slow.seen.above.length <= 6); assert.equal(slow.ui.status().showing, true); slow.end();
@@ -289,7 +295,9 @@ test('COSMIC\'s own words: who is in front, the keyboard taken and given back, o
   try {
     Object.assign(process.env, { XDG_RUNTIME_DIR: dir, WAYLAND_DISPLAY: 'wl' }); const f = fronts('Cockpit overlay', () => { told += 1; }); await later(60);
     assert.equal(told, 0, 'what was in front before is no news'); f.take(); await later(30); f.take('Jarvis'); await later(30); assert.deepEqual([asked, told], [['Cockpit overlay', 'Jarvis'], 0], 'its own windows are no other program');
-    front(0); await later(30); assert.equal(told, 1, 'the owner pressed the editor'); f.take(); await later(30); f.back(); await later(30); assert.deepEqual([asked.at(-1), told], ['Editor', 1], 'handed back: not the owner\'s press'); f.end();
+    front(0); await later(30); assert.equal(told, 1, 'the owner pressed the editor'); f.take(); await later(30); f.back(); await later(30); assert.deepEqual([asked.at(-1), told], ['Editor', 1], 'handed back: not the owner\'s press');
+    const all = f.all(); assert.deepEqual(all.map((x) => [x.app, x.title, x.front]), [['code', 'Editor', true], ['jarvis', 'Jarvis', false]], 'Open windows: all but the cockpit itself');
+    assert.equal(f.show(Number(all[1].id)), true); await later(30); assert.equal(asked.at(-1), 'Jarvis'); assert.equal(f.show(999), false); f.end(); await later(20); assert.equal(f.all(), null);
   } finally { process.env.XDG_RUNTIME_DIR = env.XDG_RUNTIME_DIR; process.env.WAYLAND_DISPLAY = env.WAYLAND_DISPLAY; if (env.XDG_RUNTIME_DIR === undefined) delete process.env.XDG_RUNTIME_DIR; if (env.WAYLAND_DISPLAY === undefined) delete process.env.WAYLAND_DISPLAY; server.close(); to?.destroy(); fs.rmSync(dir, { recursive: true, force: true }); }
 });
 

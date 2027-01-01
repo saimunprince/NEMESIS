@@ -29,6 +29,8 @@ const { showWindowButtons } = require('../platform/window-chrome');
 function createCockpitPages({ main, origin = () => ({ x: 0, y: 0 }), area = () => null, buttons = showWindowButtons, later = setTimeout, over = () => {}, gone = () => {}, os = current().os, log = console }) {
   let kept = null;      // the main window's own place while it is lent
   let shown = '';
+  let asked = false;    // brought over the cockpit for a question, and not there before
+  let rising = null;    // Linux: it was minimised and is coming back; the place asked for meanwhile
   let fresh = false;    // a page was just opened and has not been shown in its place yet
   let extra = [0, 0]; let seated = false; let want = '';   // COSMIC: how much larger a window already shown comes out than it was asked for
   let going = null;     // one page is often closed for the next: the window waits a moment before it goes back
@@ -48,8 +50,11 @@ function createCockpitPages({ main, origin = () => ({ x: 0, y: 0 }), area = () =
       kept = { bounds: w.getNormalBounds(), maximized: w.isMaximized(), minWidth, minHeight };
       // Linux: a window the cockpit minimised at start stays iconic through hide() and a later restore()
       // (seen on GNOME under XWayland), so it is restored while it is still mapped.
-      if (os === 'linux' && w.isMinimized()) w.restore();
-      w.hide();
+      // COSMIC leaves it under the cockpit, seen and out of reach, when it is hidden before it is quite back.
+      if (os === 'linux' && w.isMinimized()) {
+        w.restore(); const mine = rising = {};
+        later(() => { if (rising === mine && !w.isDestroyed()) w.hide(); later(() => { if (rising !== mine) return; rising = null; if (mine.at) place(...mine.at); }, 150); }, 300);
+      } else w.hide();
       try { buttons(w, false); } catch (err) { log.warn('[Cockpit] window buttons:', err?.message || err); }
     }
     shown = id;
@@ -59,6 +64,7 @@ function createCockpitPages({ main, origin = () => ({ x: 0, y: 0 }), area = () =
   /** `rect` in the cockpit window's pixels; null hides the page for as long as something of the cockpit's lies over it. */
   function place(id, rect) {
     const w = win();
+    if (rising) { rising.at = [id, rect]; return; }
     if (!w || !kept || id !== shown) return;
     if (!rect) { if (w.isVisible()) gone(w, false); w.hide(); return; }
     const o = origin(); const was = w.isVisible();
@@ -91,7 +97,7 @@ function createCockpitPages({ main, origin = () => ({ x: 0, y: 0 }), area = () =
   function release(away = true) {
     clearTimeout(going); going = null;
     const w = win(); const k = kept;
-    kept = null; shown = '';
+    kept = null; shown = ''; rising = null;
     if (!w || !k) return;
     try {
       const cosmic = gone(w, away); w.hide(); bare(w, []); tell(w, { page: null });
@@ -118,17 +124,24 @@ function createCockpitPages({ main, origin = () => ({ x: 0, y: 0 }), area = () =
     release(false);
     const w = win();
     if (!w) return;
+    asked = asked || !w.isVisible() || w.isMinimized();
     if (w.isMinimized()) w.restore();
     beside(w);
     w.setAlwaysOnTop(true, 'screen-saver', 1); w.show(); w.focus(); over(w, false);
-    w.once('blur', () => { if (!w.isDestroyed() && !kept) { w.setAlwaysOnTop(false); gone(w, true); } });
+    w.once('blur', () => { asked = false; if (!w.isDestroyed() && !kept) { w.setAlwaysOnTop(false); gone(w, true); } });
+  }
+  /** The last question is answered: a window that came only for it goes again. */
+  function answered() {
+    const w = win(); if (!asked || !w || kept) return;
+    asked = false; w.setAlwaysOnTop(false);
+    if (gone(w, true)) w.hide(); else w.minimize();
   }
   function close(id) {
     if (id && id !== shown) return;
     const w = win(); if (w && kept) { gone(w, false); w.hide(); }
     clearTimeout(going); going = later(() => release(), 160);
   }
-  return { open, place, close, release, front, lent: () => Boolean(kept), shown: () => shown };
+  return { open, place, close, release, front, answered, lent: () => Boolean(kept), shown: () => shown };
 }
 
 module.exports = { createCockpitPages, PAGES, PLACES, LAID_OUT };

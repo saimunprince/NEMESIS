@@ -2037,6 +2037,7 @@ function buildServices() {
       decline: (id) => { try { approvalGesture.forget(id); } catch { /* nothing shown */ } return services.voiceBeta.answerApproval({ id, approved: false }); },
       stopAll: () => services.emergencyStop.stopAll('floating'),
       revealMain: () => { if (services.cockpitUi?.status().showing) services.cockpitPages.front(); else revealMain(); },
+      answered: () => services.cockpitPages?.answered(),
       leaveCockpit: () => { void services.cockpitUi?.leave(); },
       toPage: (channel, data) => { try { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, data); } catch { /* its page is loading */ } },
       pages: { list: require('./services/cockpit-pages').PLACES, open: (...a) => services.cockpitPages.open(...a), place: (...a) => services.cockpitPages.place(...a), close: (...a) => services.cockpitPages.close(...a) },
@@ -2059,7 +2060,7 @@ function buildServices() {
       syntheticAge: () => (services.voiceBeta ? services.voiceBeta.syntheticInputAge() : null),
       link: services.cockpitLink,
       mayShow: () => !safeMode && services.windowMayAct(), showMain: revealMain,
-      awayMain: () => { try { if (mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible()) mainWindow.minimize(); } catch { /* closing */ } }, log: console,
+      awayMain: () => { try { if (mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible()) { if (services.cockpitUi.status().cosmic) mainWindow.hide(); else mainWindow.minimize(); } } catch { /* closing */ } }, log: console,
     });
     require('./main/ipc/cockpit-link-handlers').registerCockpitUi({ ui: services.cockpitUi,
       // "Restart now" after the cockpit was chosen in a Wayland client: the app starts again as an X11 client. Never in a smoke run.

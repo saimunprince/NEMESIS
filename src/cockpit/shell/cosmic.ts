@@ -73,8 +73,8 @@ export function above(title: string, on = true): Promise<boolean> {
   });
 }
 
-/** What `fronts` can be asked: bring the cockpit, or another window of this program, to the front (the keyboard with it), hand the front back to the window that had it, or stop. */
-export interface Fronts { take(name?: string): void; back(): void; end(): void }
+/** What `fronts` can be asked: bring the cockpit, or another window of this program, to the front (the keyboard with it), hand the front back to the window that had it, list the other windows (null: COSMIC no longer answers), show one of them, or stop. */
+export interface Fronts { take(name?: string): void; back(): void; all(): { id: string; title: string; app: string; small: boolean; front: boolean }[] | null; show(id: number): boolean; end(): void }
 /**
  * Who is in front on COSMIC. An X program is told nothing about the desktop's own (Wayland) windows, and COSMIC ignores it when it asks for
  * the keyboard by itself: what is typed then goes on to the program behind it. Both go through COSMIC here. `tell` is called when a window
@@ -83,7 +83,7 @@ export interface Fronts { take(name?: string): void; back(): void; end(): void }
 export function fronts(title: string, tell: () => void): Fronts {
   const s = net.connect(path.resolve(process.env.XDG_RUNTIME_DIR ?? '', process.env.WAYLAND_DISPLAY || 'wayland-0'));
   let got: Buffer = Buffer.alloc(0), next = 4, list = 0, info = 0, mgr = 0, seat = 0, front = 0, last = 0, before = 0, given = 0, wanted = ''; const has = new Map<string, [number, number]>();
-  const wins = new Map<number, { app: string; title: string }>(), handle = new Map<number, number>();   // by COSMIC's handle, and that handle by the window's
+  const wins = new Map<number, { app: string; title: string; small: boolean }>(), handle = new Map<number, number>();   // by COSMIC's handle, and that handle by the window's
   const bind = (name: string, v: number) => { const g = has.get(name); if (!g || g[1] < v) return 0; s.write(wire(2, 0, g[0], name, v, next)); return next++; };
   const own = (name = title) => [...wins].find(([, w]) => w.title === name), ours = (h: number) => wins.get(h)?.app === own()?.[1].app;
   const show = (h: number) => { if (mgr && seat && !s.destroyed) s.write(wire(mgr, 2, h, seat)); };
@@ -100,18 +100,20 @@ export function fronts(title: string, tell: () => void): Fronts {
       if (obj === 1 && op === 0) { s.destroy(); return; }   // it refused something
       if (obj === 2 && op === 0) has.set(words(m, 4), [m.readUInt32LE(0), m.readUInt32LE(m.length - 4)]);
       else if (obj === 3) { seat = bind('wl_seat', 1); mgr = bind('zcosmic_toplevel_manager_v1', 1); info = bind('zcosmic_toplevel_info_v1', 2); list = info && bind('ext_foreign_toplevel_list_v1', 1); if (!list) { s.destroy(); return; } }
-      else if (list && obj === list && op === 0) { const w = m.readUInt32LE(0); s.write(wire(info, 1, next, w)); handle.set(w, next); wins.set(next++, { app: '', title: '' }); }
+      else if (list && obj === list && op === 0) { const w = m.readUInt32LE(0); s.write(wire(info, 1, next, w)); handle.set(w, next); wins.set(next++, { app: '', title: '', small: false }); }
       else if (handle.has(obj)) {
         const h = handle.get(obj)!, w = wins.get(h)!;
         if (op === 2) w.title = words(m, 0); else if (op === 3) w.app = words(m, 0);
         else if (op === 0) { s.write(Buffer.concat([wire(h, 0), wire(obj, 0)])); wins.delete(h); handle.delete(obj); if (front === h) front = 0; if (before === h) before = 0; }
       }
-      else if (wins.has(obj) && op === 8) {   // what state it is in; 2: in front
-        let on = false; for (let i = 4; i + 4 <= m.length; i += 4) if (m.readUInt32LE(i) === 2) on = true;
+      else if (wins.has(obj) && op === 8) {   // what state it is in; 1: minimised, 2: in front
+        let on = false, small = false; for (let i = 4; i + 4 <= m.length; i += 4) { const is = m.readUInt32LE(i); if (is === 2) on = true; else if (is === 1) small = true; } wins.get(obj)!.small = small;
         if (on) front = obj; else if (front === obj) front = 0;
       }
       else if (obj === info && op === 2) settle();   // COSMIC has said all of it
     }
   });
-  return { take, back: () => { if (before && ours(last)) { given = Date.now(); show(before); } }, end: () => s.destroy() };
+  return { take, back: () => { if (before && ours(last)) { given = Date.now(); show(before); } },
+    all: () => s.destroyed ? null : [...wins].filter(([, w]) => w.title && w.title !== title).map(([h, w]) => ({ id: String(h), title: w.title, app: w.app, small: w.small, front: h === front })),
+    show: h => { const is = wins.has(h) && !s.destroyed; if (is) show(h); return is; }, end: () => s.destroy() };
 }

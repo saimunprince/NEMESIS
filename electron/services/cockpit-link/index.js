@@ -66,7 +66,7 @@ const hostAllowed = (host) => /^(127\.0\.0\.1|localhost)(:\d{1,5})?$/.test(Strin
 /**
  * @param {object} o
  *   userDataDir, calls (page-calls.js), relay() → AskRelay | null, presence() → DesktopPresence | null,
- *   mayAct() (not locked, signed in), decline(id), stopAll(), revealMain(), openLink(url), getLanguage(),
+ *   mayAct() (not locked, signed in), decline(id), stopAll(), revealMain(), answered(), openLink(url), getLanguage(),
  *   record(kind, fields) (security log), log; keyStore (key-store.js), ports, now for tests
  */
 /** The chat file as the cockpit shows it: newest first, words only. */
@@ -79,7 +79,7 @@ function pastChats(raw) {
   }).filter((c) => c.id && c.messages.length).sort((a, b) => b.at - a.at);
 }
 
-function createCockpitLink({ userDataDir, calls, relay = () => null, presence = () => null, mayAct = () => false, keyStore = require('../key-store'), decline = async () => {}, stopAll = async () => {}, revealMain = () => {}, leaveCockpit = () => {}, unavailable = () => new Set(), pages = null, toPage = () => {}, openLink = () => null, getLanguage = () => 'en', record = () => {}, log = console, ports = PORTS, now = () => Date.now() }) {
+function createCockpitLink({ userDataDir, calls, relay = () => null, presence = () => null, mayAct = () => false, keyStore = require('../key-store'), decline = async () => {}, stopAll = async () => {}, revealMain = () => {}, answered = () => {}, leaveCockpit = () => {}, unavailable = () => new Set(), pages = null, toPage = () => {}, openLink = () => null, getLanguage = () => 'en', record = () => {}, log = console, ports = PORTS, now = () => Date.now() }) {
   const file = path.join(userDataDir, FILE_NAME);
   let settings = { on: false, code: '' };
   let server = null; let wss = null; let port = 0; let starting = null; let timer = null; let lastError = '';
@@ -224,6 +224,7 @@ function createCockpitLink({ userDataDir, calls, relay = () => null, presence = 
     } else if (kind === 'close') {
       const gone = ask?.id ? [ask.id] : [...asks.keys()];
       for (const id of gone) { asks.delete(id); tell('approval.close', { id }); }
+      if (!asks.size) answered();
     }
   }
   function openAsks(c) { for (const [id, a] of asks) { if (a.until <= now()) asks.delete(id); else send(c, { event: 'scene', data: askPart(a) }); } }
