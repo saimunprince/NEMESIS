@@ -51,7 +51,8 @@ export interface Jarvis {
   send: (text: string) => void;
   stop: () => void;
   /** `greet: false` when a line follows at once (a wake word with a command). */
-  startVoice: (options?: { greet?: boolean }) => void;
+  /** `by`: what opened the microphone, for the app log. */
+  startVoice: (options?: { greet?: boolean; by?: string }) => void;
   /** A line answered here without the AI (a quick command): shown in the chat as a turn. */
   localTurn: (text: string, reply: string) => void;
   /** Jarvis Remote: talk with a microphone that is not this PC's (the phone's). True when the voice is on. */
@@ -177,7 +178,7 @@ export function useJarvis(): Jarvis {
           // The old character's call is over: from here the replies are the new one's.
           releaseSpeaker();
           if (!current()) return;
-          if (voice) await session.startVoice(undefined, false);
+          if (voice) await session.startVoice(undefined, false, 'character change');
           if (!current()) return;
           await session.cue(greetCue(detail.toName));
         })();
@@ -277,8 +278,8 @@ export function useJarvis(): Jarvis {
 
   const send = useCallback((text: string) => void (readLane() === 'classic' ? deskChat.send(text) : session.send(text)), [session, deskChat]);
   const stop = useCallback(() => void session.stop(), [session]);
-  const startVoice = useCallback((options?: { greet?: boolean }) => {
-    if (readLane() !== 'classic') return void session.startVoice(undefined, options?.greet !== false);
+  const startVoice = useCallback((options?: { greet?: boolean; by?: string }) => {
+    if (readLane() !== 'classic') return void session.startVoice(undefined, options?.greet !== false, options?.by);
     // Wake word, clap or shortcut in the classic lane: say why no microphone opens (once, not per try).
     const last = stateRef.current.messages[stateRef.current.messages.length - 1];
     const text = lx('lane.micOff');

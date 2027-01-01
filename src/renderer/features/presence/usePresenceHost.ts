@@ -72,7 +72,7 @@ export function usePresenceHost(ipc: IpcClient, jarvis: Jarvis, core: CoreState,
       const voiceOn = j.state.voice === 'on';
       if (command.type === 'toggle') {
         // Also while it is starting (a cold engine takes seconds): the second press calls it off.
-        if (j.state.voice === 'off') j.startVoice();
+        if (j.state.voice === 'off') j.startVoice({ by: 'Talk' });
         else j.stopVoice();
       } else if (command.type === 'stop-work') {
         j.stop();

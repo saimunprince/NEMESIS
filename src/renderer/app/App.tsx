@@ -224,7 +224,7 @@ function Shell({ account }: { account: GateAccount }) {
     // Plan S5 (a switch, off by default): words said after the name are the first line.
     const command = wakeCommandEnabled() ? wakeCommandOf(message) : '';
     // With a command Jarvis answers it, without a greeting first.
-    if (jarvis.state.voice === 'off') jarvis.startVoice({ greet: !command });
+    if (jarvis.state.voice === 'off') jarvis.startVoice({ greet: !command, by: 'wake word' });
     if (command) jarvis.send(command);
   }, [jarvis, isLocked]);
   // Locking ends a conversation that is under way.
@@ -437,7 +437,7 @@ function Shell({ account }: { account: GateAccount }) {
   }, []);
   const voiceOn = jarvis.state.voice === 'on';
   const clap = useDoubleClap(!isLocked && jarvis.state.voice === 'off', () => {
-    if (!isLocked && jarvis.state.voice === 'off') jarvis.startVoice();
+    if (!isLocked && jarvis.state.voice === 'off') jarvis.startVoice({ by: 'double clap' });
   });
   // The wake word also answers to the chosen character's name.
   useEffect(() => watchWakeName(ipc), [ipc]);

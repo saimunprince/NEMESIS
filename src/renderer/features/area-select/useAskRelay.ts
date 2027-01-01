@@ -16,7 +16,7 @@ export const DESK_WAIT_MS = 300_000;
 export interface RelayJarvis {
   state: { messages: Message[]; turn: Turn; voice: Voice };
   send: (text: string) => void;
-  startVoice: (options?: { greet?: boolean }) => void;
+  startVoice: (options?: { greet?: boolean; by?: string }) => void;
   newChat?: () => void;
 }
 
@@ -116,7 +116,7 @@ export function useAskRelay(ipc: IpcClient, jarvis: RelayJarvis, locked: boolean
       answer(q.id, '', false);
       const at = now();
       pending.current = { desk, id: q.id, text: words, since: at, started: at, userId: null, last: '' };
-      if (q.voice === true && j.state.voice === 'off') j.startVoice({ greet: false });
+      if (q.voice === true && j.state.voice === 'off') j.startVoice({ greet: false, by: 'ask box' });
       live.current.jarvis.send(words);
     };
     const off = ipc.on('ask-relay:submit', (q: RelaySubmit) => void take(q));

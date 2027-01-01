@@ -57,6 +57,7 @@ export const en = {
   'chat.toolFailed': 'did not finish',
   'chat.toolRunning': 'running',
   'chat.idleClosed': 'The line closed after a long silence. Send a message or switch on voice to reconnect.',
+  'chat.micQuiet': 'Nobody spoke for 5 minutes, so the microphone is off. Switch on voice to talk again.',
   'chat.unheard': 'I did not catch that. Please say it again.',
   'chat.trimmed': 'Your saved memory or the screen notes were too long for one conversation, so Jarvis got only the first part this time.',
   'chat.voiceFallback': 'The expressive voice is unavailable, so I switched to the standard voice.',

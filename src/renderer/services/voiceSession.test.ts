@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { VoiceSession } from './voiceSession';
+import { MIC_QUIET_MS, VoiceSession } from './voiceSession';
 import { createIpcClient } from './ipc';
 import { fakeBridge, fakeRtc } from '../test/fakes';
 import { MicManager } from './micManager';
@@ -225,6 +225,43 @@ describe('voice on / off', () => {
     expect(rtc.state.micEnabled).not.toContain(true);
     expect(session.isVoiceOn).toBe(false);
     expect(actions.filter((a) => a.type === 'voice').at(-1)).toEqual({ type: 'voice', state: 'off' });
+  });
+
+  it('closes the microphone after 5 minutes without words; noise does not keep it open, words do', async () => {
+    const log = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { rtc, actions, session } = make();
+    vi.spyOn(MicManager.prototype, 'acquire').mockResolvedValue(undefined);
+    const release = vi.spyOn(MicManager.prototype, 'release');
+    vi.useFakeTimers();
+    await session.startVoice(undefined, true, 'double clap');
+    const say = (text: string) => rtc.state.callbacks.onUserInput?.({ text, final: true, input_type: 'transcription' } as never);
+    vi.advanceTimersByTime(MIC_QUIET_MS - 1000);
+    say('hello');
+    vi.advanceTimersByTime(MIC_QUIET_MS - 1000);
+    expect(session.isVoiceOn).toBe(true);
+    rtc.state.callbacks.onUserStartedSpeaking?.();
+    say(' ');
+    release.mockClear();
+    vi.advanceTimersByTime(1000);
+    expect(session.isVoiceOn).toBe(false);
+    expect(release).toHaveBeenCalled();
+    expect(session.isOnline).toBe(true);
+    expect(actions.slice(-2)).toMatchObject([{ type: 'voice', state: 'off' }, { type: 'notice' }]);
+    expect(log.mock.calls.flat()).toEqual(['[Voice] microphone on (double clap)', '[Voice] microphone off (5 minutes without words)']);
+  });
+
+  it('switched off by hand: no late closing of the next conversation, and the phone keeps its own time', async () => {
+    const { actions, session } = make();
+    vi.spyOn(MicManager.prototype, 'acquire').mockResolvedValue(undefined);
+    vi.spyOn(MicManager.prototype, 'adopt').mockResolvedValue(undefined);
+    vi.useFakeTimers();
+    await session.startVoice();
+    session.stopVoice();
+    vi.advanceTimersByTime(MIC_QUIET_MS * 2);
+    expect(actions.some((a) => a.type === 'notice')).toBe(false);
+    await session.startVoice({} as MediaStream);
+    vi.advanceTimersByTime(MIC_QUIET_MS * 2);
+    expect(session.isVoiceOn).toBe(true);
   });
 
   it('on, off, on while the engine is still starting: the last press counts', async () => {

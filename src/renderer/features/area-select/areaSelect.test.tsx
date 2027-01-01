@@ -286,7 +286,7 @@ describe('the main window relay', () => {
     expect(f.calls('ask-relay:answer')[0]).toEqual({ id: 'q-1', text: '', done: true, error: 'locked' });
     rerender({ locked: false });
     f.emit('ask-relay:submit', { id: 'q-2', kind: 'area', text: '', areaId: 'area-1234-abcd', voice: true });
-    expect(j.startVoice).toHaveBeenCalledWith({ greet: false });
+    expect(j.startVoice).toHaveBeenCalledWith({ greet: false, by: 'ask box' });
     expect(j.send).toHaveBeenCalledTimes(1);
   });
 });
