@@ -131,6 +131,9 @@ jobs:
         run: node tools/run-node-tests.js
       - name: IPC contract
         run: node tools/check-ipc.js
+      # The interface and the cockpit are type-checked, tested and built on Linux too.
+      - name: New UI and cockpit typecheck, tests and build
+        run: node node_modules/typescript/bin/tsc -p src/renderer/tsconfig.json && pnpm run cockpit:check && pnpm ui:test && pnpm ui:build
       - name: Build the Python runtimes
         run: node tools/setup-runtimes.js
       - name: Voice engine tests
@@ -138,47 +141,6 @@ jobs:
       - name: Computer sidecar tests (under a virtual display)
         # A failing Linux computer test fails the job (remediation plan P2, tests and CI).
         run: xvfb-run -a node tools/run-py-tests.js computer
-
-  arch:
-    name: Arch Linux (container; build and unit tests)
-    runs-on: ubuntu-latest
-    container: archlinux:latest
-    timeout-minutes: 50
-    steps:
-      # Arch's own Node, pnpm and uv (what an Arch user builds with), not the setup actions.
-      # pnpm fetches the version package.json `packageManager` names by itself.
-      - name: System packages
-        run: |
-          pacman -Syu --noconfirm --needed git which base-devel nodejs pnpm uv xorg-server-xvfb xorg-xauth gtk3 nss alsa-lib libxss libxtst libsecret at-spi2-core
-          useradd -m builder
-          git config --system --add safe.directory '*'
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      # The tests run as an ordinary user: as root, the file-permission tests would pass or fail
-      # for the wrong reason.
-      - name: Hand the checkout to the build user
-        run: chown -R builder:builder "$GITHUB_WORKSPACE"
-      - name: Install (no lifecycle scripts)
-        run: runuser -u builder -- bash -euc 'cd "$0" && pnpm install --frozen-lockfile --ignore-scripts' "$GITHUB_WORKSPACE"
-      # The install above runs no lifecycle scripts, so the Electron binary is not there. Without this,
-      # every test file that loads a module with require('electron') made Electron download itself
-      # (26 downloads at once into one folder on 30 Dec 2026; whichever lost the race failed its file).
-      # No unit test starts Electron: with the override, require('electron') answers a path and nothing
-      # is fetched.
-      - name: Unit tests
-        env:
-          ELECTRON_OVERRIDE_DIST_PATH: ${{ runner.temp }}/no-electron
-        run: runuser -u builder -- bash -euc 'cd "$0" && node tools/run-node-tests.js' "$GITHUB_WORKSPACE"
-      - name: IPC contract
-        run: runuser -u builder -- bash -euc 'cd "$0" && node tools/check-ipc.js' "$GITHUB_WORKSPACE"
-      - name: New UI and cockpit typecheck, tests and build
-        run: runuser -u builder -- bash -euc 'cd "$0" && node node_modules/typescript/bin/tsc -p src/renderer/tsconfig.json && pnpm run cockpit:check && pnpm ui:test && pnpm ui:build' "$GITHUB_WORKSPACE"
-      - name: Build the Python runtimes (voice, computer)
-        run: runuser -u builder -- bash -euc 'cd "$0" && node tools/setup-runtimes.js voice computer' "$GITHUB_WORKSPACE"
-      - name: Voice engine tests
-        run: runuser -u builder -- bash -euc 'cd "$0" && node tools/run-py-tests.js voice' "$GITHUB_WORKSPACE"
-      - name: Computer sidecar tests (under a virtual display)
-        # A failing Linux computer test fails the job.
-        run: runuser -u builder -- bash -euc 'cd "$0" && xvfb-run -a node tools/run-py-tests.js computer' "$GITHUB_WORKSPACE"
 
   package:
     name: Package build check (Linux, unpacked)

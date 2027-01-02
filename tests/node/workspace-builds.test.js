@@ -65,5 +65,6 @@ test('CI unit-test steps after a script-less install never let Electron download
       assert.match(step, /ELECTRON_OVERRIDE_DIST_PATH:/, `job ${j.name}: the unit-test step sets ELECTRON_OVERRIDE_DIST_PATH`);
     }
   }
-  assert.ok(checked >= 3, `found ${checked} unit-test steps`);
+  // Two jobs install without scripts and then run the unit tests: Windows and Ubuntu.
+  assert.ok(checked >= 2, `found ${checked} unit-test steps`);
 });

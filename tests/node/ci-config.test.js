@@ -40,22 +40,13 @@ test('CI keeps the Windows, Linux and secret-scan jobs', () => {
   assert.ok(steps('node').some((s) => /pnpm ui:test/.test(runOf(s))), 'interface tests in CI');
 });
 
-test('a failing Linux computer test fails the job (Ubuntu and Arch), under a virtual display', () => {
-  for (const job of ['linux', 'arch']) {
+test('a failing Linux computer test fails the job (Ubuntu), under a virtual display', () => {
+  for (const job of ['linux']) {
     const s = steps(job).filter((x) => /run-py-tests\.js computer/.test(runOf(x)));
     assert.strictEqual(s.length, 1, `${job}: one computer test step`);
     assert.notStrictEqual(s[0]['continue-on-error'], true, `${job}: computer tests must not be continue-on-error`);
     assert.match(runOf(s[0]), /xvfb-run -a/, `${job}: under xvfb`);
   }
-});
-
-test('Arch job: archlinux container, builds and runs the unit suites as a normal user', () => {
-  const job = ci.jobs.arch;
-  assert.match(String(job.container), /^archlinux(:|$)/);
-  const all = steps('arch').map(runOf).join('\n');
-  assert.match(all, /pacman -Syu/);
-  for (const part of ['run-node-tests.js', 'check-ipc.js', 'pnpm ui:test', 'pnpm ui:build', 'setup-runtimes.js', 'run-py-tests.js voice']) assert.ok(all.includes(part), part);
-  for (const s of steps('arch').filter((x) => /node --test|run-node-tests|run-py-tests|ui:test/.test(runOf(x)))) assert.match(runOf(s), /runuser -u builder/, s.name);
 });
 
 test('package build check: an unpacked Linux build, then the development-tools check', () => {
@@ -419,7 +410,7 @@ test('the cockpit is built, type-checked and tested in CI; the installer is buil
   assert.match(pkg.scripts['ui:build'], /pnpm run cockpit:build$/, 'ui:build ends with the cockpit build');
   assert.ok(pkg.scripts['test:all'].includes('tsc -p src/cockpit/tsconfig.json'), 'test:all type-checks the cockpit');
   assert.ok(fs.readdirSync(path.join(ROOT, 'tests', 'node')).some((n) => /^cockpit-.*\.test\.js$/.test(n)), 'cockpit tests are in the Node test folder CI runs');
-  for (const job of ['node', 'arch']) {
+  for (const job of ['node', 'linux']) {
     const all = steps(job).map(runOf).join('\n');
     assert.match(all, /pnpm run cockpit:check/, `${job}: cockpit typecheck`);
     assert.match(all, /pnpm ui:build/, `${job}: cockpit build (in ui:build)`);

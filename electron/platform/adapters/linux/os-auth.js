@@ -28,7 +28,7 @@ const CHECK_KILL_MS = 10_000;
 const PROMPT_KILL_MS = 60_000;
 const MAX_OUTPUT = 8_192;
 
-const NOT_INSTALLED = 'The fingerprint tools (fprintd-list, fprintd-verify) are not installed. Install fprintd (package fprintd on Ubuntu and Arch) and enrol a finger in the system settings.';
+const NOT_INSTALLED = 'The fingerprint tools (fprintd-list, fprintd-verify) are not installed. Install fprintd (package fprintd on Ubuntu) and enrol a finger in the system settings.';
 
 /** True inside the running app. Plain Node (the test runner, a script) is not the app. */
 const insideApp = () => Boolean(process.versions && process.versions.electron);

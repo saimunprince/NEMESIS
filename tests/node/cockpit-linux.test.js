@@ -397,10 +397,10 @@ test('a page lent to the cockpit: the window goes back to its place even when it
   assert.equal(s.shape, 0, 'the window is given a shape on Windows only');
 });
 
-test('a Linux package carries the cockpit: both builds run for dist:linux and dist:arch, and every part its window loads is built', () => {
+test('a Linux package carries the cockpit: both builds run for dist:linux, and every part its window loads is built', () => {
   const root = path.join(__dirname, '../..'); const read = (f) => fs.readFileSync(path.join(root, f), 'utf8');
   const pkg = JSON.parse(read('package.json'));
-  for (const s of ['dist:linux', 'dist:arch']) assert.match(pkg.scripts[s], /^pnpm run ui:build && /, s);
+  for (const s of ['dist:linux']) assert.match(pkg.scripts[s], /^pnpm run ui:build && /, s);
   assert.match(pkg.scripts['ui:build'], /pnpm run cockpit:build/);
   assert.match(pkg.scripts['cockpit:build'], /src\/cockpit\/vite\.config\.mts.*src\/cockpit\/vite\.shell\.config\.mts/);
   assert.ok(pkg.dependencies.systeminformation, 'the readings need it at run time: it is left out of the bundle');

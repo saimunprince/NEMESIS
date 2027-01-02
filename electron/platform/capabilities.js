@@ -67,7 +67,7 @@ const RULES = {
   'session.lock'({ desc, which }) {
     if (desc.os === 'windows') return entry(IMPLEMENTED, 'Electron powerMonitor lock and unlock events.');
     if (desc.os !== 'linux') return entry(PENDING, 'No lock watch for this system.');
-    if (!which('gdbus')) return entry(DEPENDENCY, 'The screen-lock watch uses gdbus, which is not on PATH.', 'Install gdbus (package libglib2.0-bin on Ubuntu, glib2 on Arch).');
+    if (!which('gdbus')) return entry(DEPENDENCY, 'The screen-lock watch uses gdbus, which is not on PATH.', 'Install gdbus (package libglib2.0-bin on Ubuntu).');
     // COSMIC owns org.freedesktop.ScreenSaver for Inhibit only and never sends ActiveChanged:
     // its locker runs from `loginctl lock-session`, so no lock reaches the watch there.
     if (/(^|:)cosmic(:|$)/i.test(desc.desktop || '')) return entry(PARTIAL, 'COSMIC does not announce its screen lock on the ScreenSaver signal that linux-session-lock.js watches, so locks are not seen; features that react to a lock behave as if the screen stays unlocked.');
@@ -157,7 +157,7 @@ const RULES = {
     if (desc.environment === 'linux-wayland-portal') return entry(IMPLEMENTED, 'The RemoteDesktop + ScreenCast portal: live frames over PipeWire, input, and controls by name through AT-SPI (linux_hands.py); the desktop asks once before the first action.');
     if (desc.environment === 'linux-wayland-wlroots') return entry(PENDING, 'wlroots desktops have no RemoteDesktop portal; the screen hands have no input route there yet (ydotool needs write access to /dev/uinput, which a normal user does not have).');
     if (desc.environment === 'linux-x11') {
-      if (typeof which === 'function' && !which('xdotool')) return entry(DEPENDENCY, 'On X11 the screen hands send input with xdotool, which is not on PATH.', 'Install xdotool (package xdotool on Ubuntu and Arch).');
+      if (typeof which === 'function' && !which('xdotool')) return entry(DEPENDENCY, 'On X11 the screen hands send input with xdotool, which is not on PATH.', 'Install xdotool (package xdotool on Ubuntu).');
       return entry(IMPLEMENTED, 'xdotool on the X display, pictures of the X display, and controls by name through AT-SPI (linux_x11_desk.py); the pointer is read back, so moving the mouse stops the hands.');
     }
     return entry(PENDING, 'No screen hands on this system.');
@@ -168,8 +168,8 @@ const RULES = {
   // never "Implemented" here: it needs Tk, and on Wayland the compositor decides where it goes.
   'computer.hud'({ desc }) {
     if (desc.os === 'windows') return entry(IMPLEMENTED, 'A Windows layered window (overlay_hud.py).');
-    if (desc.environment === 'linux-x11') return entry(DEPENDENCY, 'Small always-on-top Tk windows on the system Python (linux_hud.py); Esc-to-stop reads the X server\'s raw keys with the xinput tool and ignores the hands\' own keys, but does not keep Esc from the app in front. The HUD shows in screen pictures: Linux cannot keep a window out of them.', 'Install python3-tk and xinput (Ubuntu) or tk and xorg-xinput (Arch).');
-    if (desc.os === 'linux' && desc.sessionType === 'wayland') return entry(PARTIAL, 'Tk windows through XWayland (linux_hud.py, needs python3-tk): the compositor decides whether they stay on top and where they go. No Esc-to-stop on Wayland (no program may read the keyboard outside its own window): stop with Ctrl+Alt+Esc, from the app\'s window or by voice.', 'Install python3-tk (Ubuntu) or tk (Arch).');
+    if (desc.environment === 'linux-x11') return entry(DEPENDENCY, 'Small always-on-top Tk windows on the system Python (linux_hud.py); Esc-to-stop reads the X server\'s raw keys with the xinput tool and ignores the hands\' own keys, but does not keep Esc from the app in front. The HUD shows in screen pictures: Linux cannot keep a window out of them.', 'Install python3-tk and xinput (Ubuntu).');
+    if (desc.os === 'linux' && desc.sessionType === 'wayland') return entry(PARTIAL, 'Tk windows through XWayland (linux_hud.py, needs python3-tk): the compositor decides whether they stay on top and where they go. No Esc-to-stop on Wayland (no program may read the keyboard outside its own window): stop with Ctrl+Alt+Esc, from the app\'s window or by voice.', 'Install python3-tk (Ubuntu).');
     return entry(PENDING, 'The on-screen HUD for computer use has no code for this system; tasks run without it and are stopped from the app\'s window or the stop shortcut.');
   },
 
@@ -204,7 +204,7 @@ const RULES = {
   'session.busy'({ desc, which = () => '' }) {
     if (desc.os === 'windows') return entry(IMPLEMENTED, 'The microphone users and the screen kept awake, read by the focus watcher (awareness-focus-watch.js).');
     if (desc.os === 'linux') {
-      if (!which('pactl') && !which('pw-dump')) return entry(DEPENDENCY, 'Apps using the microphone are read with pactl or pw-dump; neither is on PATH.', 'Install pulseaudio-utils (Ubuntu) or libpulse (Arch), or pipewire-bin, which has pw-dump.');
+      if (!which('pactl') && !which('pw-dump')) return entry(DEPENDENCY, 'Apps using the microphone are read with pactl or pw-dump; neither is on PATH.', 'Install pulseaudio-utils (Ubuntu), or pipewire-bin, which has pw-dump.');
       return entry(PARTIAL, 'Apps using the microphone are read from the sound server (pactl or pw-dump, busy-signals.js); "the screen is kept awake" is read only where GNOME\'s session manager answers on the session bus, and stays off elsewhere.');
     }
     return entry(PENDING, 'No call or busy signals for this system.');

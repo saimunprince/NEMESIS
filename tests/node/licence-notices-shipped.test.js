@@ -28,7 +28,7 @@ test('LIC-FREEFALL: the installer copies the licenses folder on every target', (
   assert.equal(entry.to, 'licenses');
   assert.equal(entry.filter, undefined, 'the whole folder ships, nothing filtered out');
   // Not overridden per platform: no target-level extraResources replaces the shared list.
-  for (const key of ['win', 'linux', 'mac', 'nsis', 'deb', 'pacman']) assert.equal((builder[key] || {}).extraResources, undefined, key);
+  for (const key of ['win', 'linux', 'nsis', 'deb']) assert.equal((builder[key] || {}).extraResources, undefined, key);
   assert.ok(fs.existsSync(path.join(ROOT, NOTICE)), `${NOTICE} is missing`);
 });
 

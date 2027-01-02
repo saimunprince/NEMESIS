@@ -1,6 +1,6 @@
 """A global hold-to-talk shortcut on an X11 session, through an X key grab.
 
-Runs on the system Python with python-xlib (python3-xlib on Ubuntu, python-xlib on Arch):
+Runs on the system Python with python-xlib (python3-xlib on Ubuntu):
 
     /usr/bin/python3 -I x11_shortcut.py --trigger "CTRL+space" [--parent-pid N]
 
@@ -147,7 +147,7 @@ def main(argv: list) -> int:
         from Xlib import X, XK, display, error
     except Exception as err:  # noqa: BLE001
         say({"ev": "ready", "ok": 0, "error": ERROR_REGISTER, "fallback": 1,
-             "why": f"python-xlib is not installed for the system Python (python3-xlib on Ubuntu, python-xlib on Arch): {err}"})
+             "why": f"python-xlib is not installed for the system Python (python3-xlib on Ubuntu): {err}"})
         return 1
     try:
         disp = display.Display()

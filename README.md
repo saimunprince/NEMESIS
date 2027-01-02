@@ -55,7 +55,6 @@ pnpm engines:setup      # the Python runtimes the installer bundles (python, voi
 pnpm test:all           # every suite; see "Test"
 pnpm dist               # Windows: release/Jarvis-Setup-<version>.exe (NSIS, x64)
 pnpm dist:linux         # Linux, built on Linux: release/Jarvis-<version>-linux-x64.tar.gz and release/Jarvis-<version>-linux-amd64.deb
-pnpm dist:arch          # Arch Linux package (pacman target), built on Arch; not yet built on Arch
 pnpm package:check      # checks the unpacked build under release/ (or the folder you name)
 ```
 
