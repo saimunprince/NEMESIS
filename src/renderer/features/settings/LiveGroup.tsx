@@ -83,13 +83,13 @@ export function LiveGroup({ ipc }: { ipc: IpcClient }) {
   return (
     <Group title={live('title')} hint={note || undefined}>
       <Toggle label={live('label')} checked={on} disabled={busy} onChange={switchTo} hint={live('hint', fill)} />
-      <p className="nx-micro">{live('cost', fill)}{estimate.asOf ? '' : ` ${live('costUnchecked')}`}</p>
+      <p className="nx-set-hint">{live('cost', fill)}{estimate.asOf ? '' : ` ${live('costUnchecked')}`}</p>
       {on && (
         <div>
           <button type="button" className={running ? 'nx-btn nx-btn-small nx-btn-danger' : 'nx-btn nx-btn-small nx-btn-primary'} disabled={busy} onClick={() => void startStop()}>
             {running ? live('stop') : live('start')}
           </button>
-          <p role="status" className="nx-micro">{running ? live('on') : live('off')}</p>
+          <p role="status" className="nx-set-hint">{running ? live('on') : live('off')}</p>
         </div>
       )}
       {asking && (

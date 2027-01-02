@@ -43,10 +43,10 @@ export function InterfaceStyleGroup({ ipc }: { ipc: IpcClient }) {
   return (
     <Group title={cockpit('style')} hint={said || undefined}>
       <Toggle label={cockpit('use')} checked={state.on} disabled={busy || !state.available} hint={cockpit('useHint')} onChange={(on) => void choose(on)} />
-      {state.cosmic && state.available && <p className="nx-micro">{cockpit('cosmicKeys')}</p>}
+      {state.cosmic && state.available && <p className="nx-set-hint">{cockpit('cosmicKeys')}</p>}
       {state.needsRestart && (
         <div>
-          <p role="status" className="nx-micro">{cockpit('restartNeeded')}</p>
+          <p role="status" className="nx-set-hint">{cockpit('restartNeeded')}</p>
           <button type="button" className="nx-btn nx-btn-small nx-btn-primary" disabled={busy} onClick={() => void restart()}>
             {cockpit('restartNow')}
           </button>
@@ -105,7 +105,7 @@ export function CockpitGroup({ ipc }: { ipc: IpcClient }) {
       />
       {state.on && (
         <div>
-          <p role="status" className="nx-micro">
+          <p role="status" className="nx-set-hint">
             {!state.running ? cockpit('notRunning') : state.connected ? cockpit('connected') : cockpit('waiting')}
           </p>
           <button type="button" className="nx-btn nx-btn-small nx-btn-primary" disabled={busy || !state.running} onClick={() => void run(async () => { const r = await ipc.invoke('cockpit-link:copy'); return r && r.ok === true ? cockpit('copied') : refused(r); })}>
