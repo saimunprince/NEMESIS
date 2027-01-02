@@ -268,7 +268,7 @@ class PlainBrainReply(unittest.IsolatedAsyncioTestCase):
         worker.queue_frame.side_effect = RuntimeError("closing")
         self.assertFalse(await pipeline.interrupt_work())
 
-    async def test_the_agent_brain_is_stopped_its_own_way_and_never_through_the_pipeline(self):
+    async def test_the_agent_brain_is_stopped_its_own_way_and_the_pipeline_only_cuts_its_voice(self):
         class Brain:
             working = True
             stops = 0
@@ -283,7 +283,11 @@ class PlainBrainReply(unittest.IsolatedAsyncioTestCase):
         pipeline._sessions[1] = SimpleNamespace(interpreter=None, llm=SimpleNamespace(brain=Brain()), worker=worker, writing=True, speaking=True)
         self.assertTrue(await pipeline.interrupt_work())
         self.assertEqual(Brain.stops, 1)
-        worker.queue_frame.assert_not_awaited()
+        # The turn is ended by the brain's own stop_turn (never by the pipeline's cut-in path, which would
+        # leave its background jobs). The pipeline is told once as well, so that what the brain had already
+        # written is not spoken after the stop (live check of round 4; tests/test_r4_stop_voice.py).
+        worker.queue_frame.assert_awaited_once()
+        self.assertIsInstance(worker.queue_frame.await_args.args[0], pipeline.InterruptionWorkerFrame)
 
     async def test_the_watch_follows_the_reply(self):
         state = pipeline.SessionState(id=1, settings=None)

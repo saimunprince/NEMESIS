@@ -1115,8 +1115,11 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
                 # What they talked over never reached them; their next line says so.
                 self._cut = self._unheard = True
             await self._close_reply()
-            if self._working and not self._used_tools:
-                await self.interrupt()  # plain talk is simply stopped; real work goes on
+            if self._working and not self._used_tools and not self._interrupted:
+                # Plain talk is simply stopped; real work goes on. A turn their own Stop has just ended is
+                # not stopped a second time: that Stop also cuts the voice through the pipeline
+                # (pipeline.py `_cut_voice`), and the cut arrives here looking like a cut-in.
+                await self.interrupt()
             return
         await self._close_reply()  # a summary is being made: only the voice stops
 
