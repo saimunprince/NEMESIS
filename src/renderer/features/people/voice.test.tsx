@@ -400,7 +400,7 @@ describe('a person’s voice recordings', () => {
     // Skipping a sentence records nothing.
     expect(s.mic.log.opened).toBe(0);
     expect(sent(s)).toEqual([]);
-  });
+  }, 15_000); // 2.6 s alone; in a whole-suite run on a loaded PC it has passed the default 5 s twice
 
   it('a recording moves on to the next sentence; a refused one keeps the sentence', async () => {
     let n = 0;
