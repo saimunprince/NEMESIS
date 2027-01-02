@@ -165,6 +165,11 @@ test('address bar: addresses and searches', () => {
   assert.equal(toUrl('localhost:3000'), 'https://localhost:3000');
   assert.equal(guards.precheckUrl(toUrl('localhost:3000')).ok, false, 'still refused by the guards');
   assert.equal(toUrl('  '), '');
+  assert.equal(toUrl('site:example.com news'), 'https://duckduckgo.com/?q=site%3Aexample.com%20news');
+  assert.equal(toUrl('python: sort a list'), 'https://duckduckgo.com/?q=python%3A%20sort%20a%20list');
+  for (const kept of ['javascript:alert(1) //x y', 'file:///home/me/my notes.txt', 'file:my notes.txt', 'C:\\Users\\me\\my notes.txt', 'https://example.com/a b', 'data:text/html,<b> x']) {
+    assert.equal(toUrl(kept), kept, 'never sent to the search engine');
+  }
 });
 
 // ── the app-wide navigation guard (audit finding) ───────────────────────────

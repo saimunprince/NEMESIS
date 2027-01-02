@@ -1,11 +1,14 @@
 import { brief, fail, ok, type ToolSpec } from './types';
 import { ID_PATTERN, openDataStore } from './dataStore';
+import { dueFromForm, dueToForm } from '../personalData';
 
 const SHOW = 30;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 function todoLine(row: Record<string, unknown>): string {
-  const due = typeof row.due_at === 'string' && row.due_at ? ` (due ${row.all_day === true ? row.due_at.slice(0, 10) : row.due_at})` : '';
+  // The store keeps UTC; the brain is told the user's own day and time.
+  const at = dueToForm(typeof row.due_at === 'string' ? row.due_at : null, row.all_day === true);
+  const due = at.date ? ` (due ${`${at.date} ${at.time}`.trim()})` : '';
   return `- [${String(row.id)}] ${String(row.title || '')}${due}${row.status === 'done' ? ' — done' : ''}`;
 }
 
@@ -13,8 +16,8 @@ function todoLine(row: Record<string, unknown>): string {
 export function parseDue(raw: string): { dueAt: string; allDay: boolean } | null {
   const text = raw.trim();
   if (DATE.test(text)) {
-    const at = new Date(`${text}T00:00:00`);
-    return Number.isNaN(at.getTime()) ? null : { dueAt: at.toISOString(), allDay: true };
+    const day = dueFromForm(text, '');
+    return day.ok && day.dueAt ? { dueAt: day.dueAt, allDay: true } : null;
   }
   const at = new Date(text);
   return Number.isNaN(at.getTime()) ? null : { dueAt: at.toISOString(), allDay: false };

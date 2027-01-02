@@ -49,6 +49,8 @@ const MAX_ASKS_PER_TAB = 3;
 const ASK_ID = /^q_[0-9a-f]{12}$/;
 const WS_ID = /^w_[0-9a-f]{16}$/;
 
+const NOT_A_SEARCH = /^(javascript|vbscript|data|file|blob|about|view-source|chrome|devtools|mailto|tel):/i;
+
 const refuse = (code, message) => ({ ok: false, code, message });
 
 /**
@@ -58,7 +60,10 @@ const refuse = (code, message) => ({ ok: false, code, message });
 function toUrl(input, engine = 'duckduckgo') {
   const text = String(input ?? '').trim();
   if (!text) return '';
-  if (/^[a-z][a-z0-9+.-]*:/i.test(text) && !/^[^\s/]+:\d+(\/|$)/.test(text)) return text; // has a scheme (not host:port)
+  // "site:example.com news" or "python: sort a list" is a search. An address with a space in it is
+  // not: a file path or a script must never be sent to the search engine.
+  const wordsWithColon = /\s/.test(text) && !/^[^:]*:[/\\]/.test(text) && !NOT_A_SEARCH.test(text);
+  if (/^[a-z][a-z0-9+.-]*:/i.test(text) && !wordsWithColon && !/^[^\s/]+:\d+(\/|$)/.test(text)) return text; // has a scheme (not host:port)
   const looksLikeHost = !/\s/.test(text) && /^[^\s/?#]+\.[^\s/?#]{2,}([/?#].*)?$/.test(text);
   if (looksLikeHost || /^[^\s/]+:\d+(\/|$)/.test(text)) return `https://${text}`;
   const base = SEARCH_ENGINES[engine] || SEARCH_ENGINES.duckduckgo;

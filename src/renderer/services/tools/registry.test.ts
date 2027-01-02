@@ -173,6 +173,26 @@ describe('tool registry', () => {
     expect(JSON.parse(String(init.body))).toMatchObject({ status: 'done', completed_at: expect.any(String) });
   });
 
+  it('manage_tasks list: due dates are the user\'s own day and time, not UTC', async () => {
+    vi.stubEnv('TZ', 'Asia/Dhaka');
+    try {
+      const day = parseDue('2027-01-05');
+      expect(day).toEqual({ dueAt: '2027-01-04T18:00:00.000Z', allDay: true });
+      const rows = [
+        { id: 'task-0001', title: 'Pay rent', due_at: day?.dueAt, all_day: true, status: 'open' },
+        { id: 'task-0002', title: 'Call mum', due_at: '2027-01-05T12:30:00.000Z', all_day: false, status: 'open' },
+        { id: 'task-0003', title: 'Read', due_at: null, all_day: false, status: 'open' },
+      ];
+      const { registry } = make(STORE, vi.fn(async () => new Response(JSON.stringify(rows))) as never);
+      const { text } = await registry.run('manage_tasks', { action: 'list' });
+      expect(text).toContain('Pay rent (due 2027-01-05)');
+      expect(text).toContain('Call mum (due 2027-01-05 18:30)');
+      expect(text).toMatch(/Read$/);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('manage_tasks: a store error is reported', async () => {
     const fetchImpl = vi.fn(async () => new Response(JSON.stringify({ message: 'boom' }), { status: 500 }));
     const { registry } = make(STORE, fetchImpl as never);
@@ -202,5 +222,6 @@ describe('tool registry', () => {
     expect(tokenSubject('garbage')).toBeNull();
     expect(parseDue('2026-12-24')).toMatchObject({ allDay: true });
     expect(parseDue('not a date')).toBeNull();
+    expect(parseDue('2026-02-31')).toBeNull();
   });
 });
