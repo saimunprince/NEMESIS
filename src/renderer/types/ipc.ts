@@ -878,7 +878,7 @@ export interface PhoneDevice {
   lastSeenAt?: number | string;
 }
 
-// ── Trusted devices (S03 / S04, docs/DEVICE_PROTOCOL.md; electron/services/devices) ──
+// ── Trusted devices (S03 / S04, the device protocol; electron/services/devices) ──
 export type DevicePermission = 'talk' | 'progress' | 'send_photo' | 'approve' | 'settings' | 'computer';
 
 /** One enrolled phone (devices:list). */
@@ -1308,7 +1308,7 @@ export interface SystemMetrics {
   activeApp: string | null;
 }
 
-/** Jarvis Browser (electron/services/browser/controller.js, docs/JARVIS_WORKSPACE_PLAN.md Phase D). */
+/** Jarvis Browser (electron/services/browser/controller.js, the workspace plan Phase D). */
 export interface BrowserTab {
   id: string;
   workspaceId: string | null;
@@ -1395,7 +1395,7 @@ export interface BrowserSitePermission {
   at: number;
 }
 
-/** Workspaces (electron/services/workspaces/controller.js, docs/JARVIS_WORKSPACE_PLAN.md Phase B). */
+/** Workspaces (electron/services/workspaces/controller.js, the workspace plan Phase B). */
 export type WorkspaceTemplate = 'general' | 'research' | 'coding' | 'map' | 'monitoring';
 export interface WorkspacePanel {
   id: string;
@@ -1557,7 +1557,7 @@ export interface InvokeMap extends GeoInvokeMap {
   'lessons:list': [undefined, import('../services/lessons').LessonsState | Failure];
   'lessons:set': [{ enabled: boolean }, import('../services/lessons').LessonsState | Failure];
   'lessons:clear': [undefined, import('../services/lessons').LessonsState | Failure];
-  // Self-awareness (electron/main/ipc/self-handlers.js, docs/SELF_AWARENESS_PLAN.md): off by default. Owner and Admins only while People is on.
+  // Self-awareness (electron/main/ipc/self-handlers.js, the self-awareness plan): off by default. Owner and Admins only while People is on.
   'self:get-state': [undefined, import('../services/selfAwareness').SelfState | Failure];
   'self:set-enabled': [{ enabled: boolean }, import('../services/selfAwareness').SelfState | Failure];
   'self:read': [{ part: import('../services/selfAwareness').SelfPart }, import('../services/selfAwareness').SelfRead | Failure];

@@ -1,6 +1,6 @@
 'use strict';
 /**
- * The main process's hard-deny list for shell command text (docs/SECURITY_REVIEW_ELECTRON.md E-08).
+ * The main process's hard-deny list for shell command text (the security review of the app E-08).
  *
  * Written for the `system-exec-command` IPC channel (the classic page's Gemini Live brain sent
  * PowerShell / cmd text to main). That channel and the classic page were removed on 14 Dec 2026.

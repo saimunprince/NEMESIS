@@ -1,10 +1,10 @@
 'use strict';
-// The capability service (docs/PLATFORM_ARCHITECTURE.md section 6): for each capability, what this
+// The capability service (the platform layer design section 6): for each capability, what this
 // machine can do with the code in the repository today, why, and what would fix it.
 // Pure over injected facts, so every environment is testable anywhere.
 //
 // Rules: a status is one of CAPABILITY_STATUSES. "Verified" is never produced here: that needs a
-// recorded real run (PLATFORM_COMPATIBILITY_MATRIX.md). Each answer below names the code it rests on.
+// recorded real run (HAND_TEST.md). Each answer below names the code it rests on.
 
 const { CAPABILITIES, CAPABILITY_STATUSES } = require('./contract');
 

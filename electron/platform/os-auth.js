@@ -1,5 +1,5 @@
 'use strict';
-// The system's own "is it you" prompt (capability auth.osPrompt; docs/MULTI_USER_IDENTITY_PLAN.md
+// The system's own "is it you" prompt (capability auth.osPrompt; the People plan
 // 5.8): Windows Hello on Windows, a fingerprint on Linux. One adapter per system; the resolver's
 // description picks it, so a caller never asks which OS this is.
 //

@@ -18,7 +18,7 @@ import { LOCAL_ONLY_EVENT } from '../../services/localOnlyEvent';
  * Jarvis Remote on this PC: while signed in, this window sits on the account's private channel so
  * the phone page can find this PC, call it and talk to Jarvis (services/remote). Signed out, or on
  * the local store, nothing is opened. Only an enrolled phone is listened to: every message passes
- * the trusted-device gate first (services/remote/deviceGate.ts, docs/DEVICE_PROTOCOL.md).
+ * the trusted-device gate first (services/remote/deviceGate.ts, the device protocol).
  */
 
 const DEVICE_KEY = 'jarvis-next:device-id';

@@ -1,6 +1,6 @@
 'use strict';
 /**
- * Sealing of face and voice templates and PIN records (docs/MULTI_USER_IDENTITY_PLAN.md 5.2).
+ * Sealing of face and voice templates and PIN records (the People plan 5.2).
  *
  * Every profile has its own random 256-bit key. The keys live in one file written through the
  * app's key store, so the operating system's secret store protects them (DPAPI on Windows, the

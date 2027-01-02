@@ -1,5 +1,5 @@
 'use strict';
-// Proof by the system's own prompt (docs/MULTI_USER_IDENTITY_PLAN.md 5.8): the Windows and Linux
+// Proof by the system's own prompt (the People plan 5.8): the Windows and Linux
 // adapters, the platform API in front of them, the identity half (os-proof.js) and the channels.
 //
 // Everything here runs on fakes: a fake script runner, a fake spawn.

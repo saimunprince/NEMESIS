@@ -1,5 +1,5 @@
 'use strict';
-// The computer-control HUD's launch, one adapter per environment (docs/PLATFORM_ARCHITECTURE.md
+// The computer-control HUD's launch, one adapter per environment (the platform layer design
 // section 3). computer-overlay.js asks this module which HUD process to start and never reads the OS:
 //
 //   windows-layered  jarvis-computer/overlay_hud.py on the computer runtime: a Win32 layered window,

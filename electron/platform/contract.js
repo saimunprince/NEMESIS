@@ -1,5 +1,5 @@
 'use strict';
-// The Platform API's result shape (docs/PLATFORM_ARCHITECTURE.md section 4.1): every call answers
+// The Platform API's result shape (the platform layer design section 4.1): every call answers
 // with one object and never throws across the API boundary. Builders, a checker, and act(), which
 // runs an action and its effect check so that no adapter can report a success it did not see.
 

@@ -378,7 +378,7 @@ Known difference (open for the owner): for an unrecognised person `quick:run` ma
 
 ### Add-ons the installer does not carry (4, 23 Dec 2026)
 
-The brain's program (Claude Code CLI) and the offline speech packs are fetched from their publisher on first use (`services/addons`, `docs/qa/LICENSE_AND_DISTRIBUTION_AUDIT.md`). Event `addons:changed` carries one add-on's state and install progress.
+The brain's program (Claude Code CLI) and the offline speech packs are fetched from their publisher on first use (`services/addons`; licensing in `docs/LICENSING_AND_ATTRIBUTION.md`). Event `addons:changed` carries one add-on's state and install progress.
 
 | Channel | Kind | Handler | Purpose | Validation | Sensitivity |
 |---|---|---|---|---|---|
@@ -465,7 +465,7 @@ Written from each area's report and `src/renderer/types/ipc.ts`. R3's handlers a
 
 ### Self-awareness (20 Dec 2026, branch `self-awareness`)
 
-Handlers in `main/ipc/self-handlers.js`; the service is `services/self/index.js` (`docs/SELF_AWARENESS_PLAN.md`). The master switch is off by default and lives in `<userData>/self-awareness.json`. `node tools/check-ipc.js` on this branch: allowlist 360, handled 360, owed 0, unreachable 0 (20 Dec 2026, with the three record channels below).
+Handlers in `main/ipc/self-handlers.js`; the service is `services/self/index.js`. The master switch is off by default and lives in `<userData>/self-awareness.json`. `node tools/check-ipc.js` on this branch: allowlist 360, handled 360, owed 0, unreachable 0 (20 Dec 2026, with the three record channels below).
 
 | Channel | Kind | Args | Validation | Sensitivity |
 | --- | --- | --- | --- | --- |
@@ -495,7 +495,7 @@ No new channel. Two existing ones carry more:
 
 The memory digest's own model calls (main process, `services/memory/llm-direct.js`) are appended to the same usage log by `services/usage-log.js` `record` (kind `memory_digest`): numbers and the model id only.
 
-### Workspaces (21 Dec 2026, docs/JARVIS_WORKSPACE_PLAN.md Phase B)
+### Workspaces
 
 The handlers are in `main/ipc/workspaces-handlers.js`. Every channel goes to the Workspace
 Controller (`services/workspaces/controller.js`), which is the only writer of

@@ -1,5 +1,5 @@
 /**
- * App overlays over the Jarvis Browser (docs/JARVIS_WORKSPACE_PLAN.md section 5, first risk).
+ * App overlays over the Jarvis Browser (the workspace plan section 5, first risk).
  *
  * The browser page is a native WebContentsView that the main process draws ABOVE the window's
  * DOM, so a menu, a dialog or the approval banner opened by the app would end up under the page.

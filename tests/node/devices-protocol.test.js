@@ -1,5 +1,5 @@
 'use strict';
-// Trusted-device protocol v1 (docs/DEVICE_PROTOCOL.md): canonical JSON, the enrolment code,
+// Trusted-device protocol v1 (the device protocol): canonical JSON, the enrolment code,
 // message shapes and the signature check, with fixed vectors other clients (Android) reproduce.
 // Run: node --test tests/node/devices-protocol.test.js
 const test = require('node:test');

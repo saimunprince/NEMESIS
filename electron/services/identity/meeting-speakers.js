@@ -1,6 +1,6 @@
 'use strict';
 /**
- * Who said what in meeting notes (docs/MULTI_USER_IDENTITY_PLAN.md 5.5).
+ * Who said what in meeting notes (the People plan 5.5).
  *
  * For a piece written down on this PC, the engine splits the sound into speaker turns and sends
  * the lines with a speaker number, plus one voice print per speaker of that piece

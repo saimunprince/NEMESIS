@@ -1,4 +1,4 @@
-"""The twelve self-awareness questions (docs/SELF_AWARENESS_PLAN.md section 5), on the engine's side of
+"""The twelve self-awareness questions (the self-awareness plan section 5), on the engine's side of
 the tool path: for each question the brain's tool asks the app for the right part, the facts of the
 app's record reach the brain unchanged, and what the app could not read reaches it as "not read"
 (a null, or a reason), never as a zero or a guess.

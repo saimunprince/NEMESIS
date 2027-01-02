@@ -1,4 +1,4 @@
-"""Engine hardening from docs/SECURITY_REVIEW_ENGINE.md (E-03, E-06, E-10, E-11, E-16, E-17, E-18, E-20, E-21).
+"""Engine hardening from the security review of the engine (E-03, E-06, E-10, E-11, E-16, E-17, E-18, E-20, E-21).
 
 Run from the repo root:
     voice-runtime\\venv\\Scripts\\python.exe -m unittest discover -s jarvis-voice/tests -t jarvis-voice

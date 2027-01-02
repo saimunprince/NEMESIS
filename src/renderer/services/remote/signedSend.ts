@@ -1,5 +1,5 @@
 /**
- * What this PC tells a phone goes out signed (docs/DEVICE_PROTOCOL.md section 9).
+ * What this PC tells a phone goes out signed (the device protocol section 9).
  *
  * The main process holds this PC's key (devices:sign) and adds `pcSig` to the message; a phone
  * that holds the PC's public key acts only on signed messages. Messages leave one at a time, in

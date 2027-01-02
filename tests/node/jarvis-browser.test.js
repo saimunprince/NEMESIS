@@ -1,5 +1,5 @@
 'use strict';
-// Jarvis Browser (docs/JARVIS_WORKSPACE_PLAN.md Phase D): shared guards, the app-wide navigation
+// Jarvis Browser (the workspace plan Phase D): shared guards, the app-wide navigation
 // guard's exemption (audit finding: it cancelled every link click in the web agent), tab
 // lifecycle with a fake WebContentsView, pop-ups, DNS rebinding closing one tab, downloads that
 // always ask, automation with sensitive-field refusal and user takeover, emergency stop, IPC

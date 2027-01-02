@@ -1,6 +1,6 @@
 'use strict';
 /**
- * Self-awareness SW-06 (docs/SELF_AWARENESS_PLAN.md): decision records.
+ * Self-awareness SW-06 (the self-awareness plan): decision records.
  *
  * A record is written for an important decision only, and only from an event the engine or the
  * app really sent. Nothing here asks a model, and nothing here makes up a reason: every field is

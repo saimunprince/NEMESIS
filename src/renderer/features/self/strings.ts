@@ -2,7 +2,7 @@ import { language } from '../../i18n';
 import { withName } from '../../i18n/name';
 
 /**
- * Settings → AI brain → Self-awareness (docs/SELF_AWARENESS_PLAN.md; electron/services/self).
+ * Settings → AI brain → Self-awareness (the self-awareness plan; electron/services/self).
  * One switch, off by default. Its words live here, English and Bangla, like the Local-only
  * group's. They name the assistant only as "the assistant": no name is written in.
  */

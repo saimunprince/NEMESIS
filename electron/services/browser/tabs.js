@@ -1,6 +1,6 @@
 'use strict';
 /**
- * Jarvis Browser tabs: one WebContentsView per tab (docs/DECISIONS.md 0006), owned by the main
+ * Jarvis Browser tabs: one WebContentsView per tab (the decisions record 0006), owned by the main
  * process. A tab can exist without its view (restored from the workspace, or suspended to keep
  * the number of live pages down); the view is made when the tab is shown or driven.
  *
@@ -18,7 +18,7 @@ const PARTITION = 'jarvis-browser';
 const PERSIST_PARTITION = 'persist:jarvis-browser';
 const MAX_TABS = 40;
 // Live pages (WebContentsView + renderer process) at once, across every workspace; past it the least
-// recently used page is suspended (docs/JARVIS_WORKSPACE_PLAN.md Phase H limits). First value.
+// recently used page is suspended (the workspace plan Phase H limits). First value.
 const MAX_LIVE = 6;
 const TAKEOVER_MOUSE = new Set(['mouseDown', 'mouseWheel']);
 

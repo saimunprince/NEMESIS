@@ -1,5 +1,5 @@
 'use strict';
-// Agent evaluation (docs/AGENT_EVAL_PLAN.md): the case format and its checker, the scorer, the
+// Agent evaluation (the agent evaluation plan): the case format and its checker, the scorer, the
 // report writer, the runner's labels (PASS, FAIL, BLOCKED, UNSTABLE), and E4: a small mocked run
 // of the real runner with the scripted fake model. No model is called and no key is read.
 const test = require('node:test');
@@ -797,7 +797,7 @@ test('mocked run: the self-awareness case files work once the feature is there',
   assert.equal(done.rows.filter((row) => row.result === 'FAIL').length, 12);
 });
 
-// ── The "screen" group (docs/FREEFALL_AUDIT.md F18): a simulated desktop under the engine's own screen tools ──
+// ── The "screen" group (the Freefall audit F18): a simulated desktop under the engine's own screen tools ──
 
 const SCREEN = (name) => `mcp__computer__${name}`;
 const screenCase = () => readCase('screen-calculator-press-7');

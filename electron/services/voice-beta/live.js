@@ -1,5 +1,5 @@
 'use strict';
-// Freefall audit F16 (docs/FREEFALL_AUDIT.md, wave F3): the optional "Live" mode, the app side.
+// Freefall audit F16 (the Freefall audit, wave F3): the optional "Live" mode, the app side.
 // Part of VoiceBetaManager (../voice-beta-manager.js): these methods are copied onto its prototype there,
 // as if written in the class; `this` is the manager.
 //

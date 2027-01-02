@@ -1,6 +1,6 @@
 'use strict';
 /**
- * Geo service (docs/JARVIS_WORKSPACE_PLAN.md Phase E, docs/DECISIONS.md 0010), main process only.
+ * Geo service (the workspace plan Phase E, the decisions record 0010), main process only.
  *
  *   - The provider and its key are the user's: chosen and typed in Settings → Map provider, kept
  *     in the OS-encrypted key store (`geo.json`, key-store.js). There is no bundled key, and no

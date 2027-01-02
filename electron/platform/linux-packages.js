@@ -5,7 +5,7 @@
 //
 // `any` lists alternatives: one of them installed is enough. Ubuntu 24.04 and later renamed some
 // libraries with a `t64` suffix; both names are listed so either release is read correctly.
-// Names were taken from the existing deb list and docs/LINUX_SUPPORT.md section 5.
+// Names were taken from the existing deb list and the Linux support notes section 5.
 
 const NEEDS = Object.freeze([
   // Needed by the packaged app itself.

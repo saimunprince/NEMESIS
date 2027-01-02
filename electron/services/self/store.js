@@ -1,7 +1,7 @@
 'use strict';
 /**
  * Self-awareness records: the only code that writes the six `self_*` tables
- * (docs/SELF_AWARENESS_PLAN.md SW-01). The tables are in the memory database and are made here,
+ * (the self-awareness plan SW-01). The tables are in the memory database and are made here,
  * by name, the first time this store is used while the switch is on (./tables.js says why they
  * are not a memory migration).
  *

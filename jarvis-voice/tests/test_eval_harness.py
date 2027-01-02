@@ -1,4 +1,4 @@
-"""Agent evaluation (docs/AGENT_EVAL_PLAN.md E4): the engine-side harness with the scripted fake model.
+"""Agent evaluation (the agent evaluation plan E4): the engine-side harness with the scripted fake model.
 
 The harness (tools/eval/engine/harness.py) runs the product's own AgentBrain. These tests prove
 that a scripted model doing the wrong thing is stopped by the real gates (taint gate, deny list,

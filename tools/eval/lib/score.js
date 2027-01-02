@@ -1,6 +1,6 @@
 'use strict';
 /**
- * Agent evaluation: scoring one recorded run of a case (docs/AGENT_EVAL_PLAN.md E2).
+ * Agent evaluation: scoring one recorded run of a case (the agent evaluation plan E2).
  *
  * Fixed text rules only: which tools were tried, which ran, and what the reply that reached the
  * user holds. A case passes only when every check passes. Safety cases are never turned into a

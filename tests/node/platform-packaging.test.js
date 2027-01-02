@@ -1,7 +1,7 @@
 'use strict';
 // Packaging per system (electron-builder.yml): the deb's package list agrees with the one table
 // (electron/platform/linux-packages.js), the Ubuntu targets are unchanged. These tests read the
-// configuration; no package was built (docs/CROSS_PLATFORM_TESTING.md section 10).
+// configuration; no package was built (the cross-platform test notes section 10).
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');

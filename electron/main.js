@@ -13,7 +13,7 @@
  *   - no bytecode, no obfuscation;
  *   - the renderer (src/renderer, built into dist/next) is always served by the local static server.
  *
- * See docs/DECISIONS.md (0004).
+ * See the decisions record (0004).
  *
  * Version 1: the long blocks of this file live in ./main, moved as they stood (no behaviour change):
  * wake-word.js, session-setup.js, main-handlers.js, build-services.js, notify-reminders.js and

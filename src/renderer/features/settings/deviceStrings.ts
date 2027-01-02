@@ -2,7 +2,7 @@ import { fillVars, language } from '../../i18n';
 import { withName } from '../../i18n/name';
 
 /**
- * The words of Settings > Jarvis Remote > Linked devices (S03 / S04, docs/DEVICE_PROTOCOL.md),
+ * The words of Settings > Jarvis Remote > Linked devices (S03 / S04, the device protocol),
  * English and Bangla. Kept here until the app's own tables (i18n/*.ts) carry them.
  */
 export const DEVICES_EN = {

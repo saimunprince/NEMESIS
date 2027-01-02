@@ -1,6 +1,6 @@
 'use strict';
 /**
- * Enrolment of a phone (docs/DEVICE_PROTOCOL.md section 3).
+ * Enrolment of a phone (the device protocol section 3).
  *
  * Only on a PC that is signed in, not locked and has protected storage. One enrolment waits at a
  * time; it is confirmed by the user on this PC after comparing the 6-digit code with the phone,

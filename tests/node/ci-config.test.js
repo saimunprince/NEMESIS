@@ -1,6 +1,6 @@
 'use strict';
 // Pins the test, CI, lock and SBOM set-up of the remediation plan's P2 "tests and CI" and
-// "dependencies and packaging" items (docs/REMEDIATION_PLAN.md; record in docs/history/PRODUCTION_READINESS.md,
+// "dependencies and packaging" items (the remediation plan; record in the production readiness record,
 // "Remediation wave, 19 Dec 2026"). Reads files only: no network, no build, no app start.
 const test = require('node:test');
 const assert = require('node:assert');
@@ -77,11 +77,11 @@ test('the SBOM freshness check runs in CI', () => {
 });
 
 test('every Python file in the test folders is a discovered test, a helper, or a listed real-device script', () => {
-  const doc = read('docs/TESTING_STRATEGY.md');
+  const doc = read('docs/TESTING.md');
   for (const dir of ['jarvis-voice/tests', 'jarvis-computer/tests']) {
     for (const f of fs.readdirSync(path.join(ROOT, dir)).filter((n) => n.endsWith('.py'))) {
       if (/^test.*\.py$/.test(f) || f.startsWith('_')) continue; // unittest's pattern; helpers and __init__
-      assert.ok(doc.includes(`${dir.split('/')[0]}/tests/${f}`), `${dir}/${f} is not run by unittest: list it as real-device in docs/TESTING_STRATEGY.md or rename it test_*.py`);
+      assert.ok(doc.includes(`${dir.split('/')[0]}/tests/${f}`), `${dir}/${f} is not run by unittest: list it as real-device in docs/TESTING.md or rename it test_*.py`);
     }
   }
 });

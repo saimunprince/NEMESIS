@@ -1,4 +1,4 @@
-"""Agent evaluation, "screen" group (docs/FREEFALL_AUDIT.md F18): a simulated Windows desktop.
+"""Agent evaluation, "screen" group (the Freefall audit F18): a simulated Windows desktop.
 
 Parts adapted from freefall (https://github.com/walidboulanouar/freefall, commit 67d3757), MIT License, Copyright (c) 2026 Freefall contributors
 

@@ -1,6 +1,6 @@
 'use strict';
 /**
- * Geo cache (docs/JARVIS_WORKSPACE_PLAN.md Phase E): an in-memory LRU with a time limit per entry
+ * Geo cache (the workspace plan Phase E): an in-memory LRU with a time limit per entry
  * and a byte cap for the whole cache, so map tiles and answers are not fetched twice and the cache
  * never grows past its cap (Phase H names the tile cache size as a limit).
  *

@@ -1,4 +1,4 @@
-"""Timing marks of the screen path (docs/FREEFALL_AUDIT.md F18): end of speech -> first feedback ->
+"""Timing marks of the screen path (the Freefall audit F18): end of speech -> first feedback ->
 pointer -> action -> done, for each turn that did screen work.
 
 `[screen] timing_marks` (settings.toml, off by default) turns it on. One line per such turn goes to

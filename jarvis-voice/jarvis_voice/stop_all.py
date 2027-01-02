@@ -1,4 +1,4 @@
-"""The engine's side of the one emergency stop (docs/DESKTOP_AGENT_PLAN.md, section 3 decision 6).
+"""The engine's side of the one emergency stop (the desktop agent plan, section 3 decision 6).
 
 The app's emergency stop (electron/services/emergency-stop.js) reaches here through POST /beta/stop-all
 (server.py). One call does all of this, the hands first because they are the part that acts:

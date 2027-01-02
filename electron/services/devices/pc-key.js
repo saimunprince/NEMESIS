@@ -1,6 +1,6 @@
 'use strict';
 /**
- * This PC's own signing key for what it sends a phone (docs/DEVICE_PROTOCOL.md section 9).
+ * This PC's own signing key for what it sends a phone (the device protocol section 9).
  *
  * An ECDSA P-256 pair, made the first time it is needed and kept in its own encrypted file,
  * written through the key store and only when the key store has protected storage (as the device

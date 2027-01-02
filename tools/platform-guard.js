@@ -1,6 +1,6 @@
 'use strict';
 // Where the code reads which OS it runs on, outside the platform layer
-// (docs/PLATFORM_ARCHITECTURE.md section 8.2). Used by tests/node/platform-guard.test.js;
+// (the platform layer design section 8.2). Used by tests/node/platform-guard.test.js;
 // `node tools/platform-guard.js` prints today's counts in the allowlist's format.
 
 const fs = require('fs');

@@ -1,4 +1,4 @@
-"""Jarvis Browser tools for the brain (docs/JARVIS_WORKSPACE_PLAN.md Phase F): the VISIBLE browser in
+"""Jarvis Browser tools for the brain (the workspace plan Phase F): the VISIBLE browser in
 the Visual Hub's workspaces, beside the hidden web agent's `browse_*` tools (browser.py), which stay
 as they are.
 

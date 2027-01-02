@@ -155,7 +155,7 @@ test('regression (audit S02 reproduction, durable API): a failed background encr
 test('audit S02 reproduction on the old sync API: writeKeys still answers before the disk (known limit); flush(file) tells the truth', async () => {
   // writeKeys / writeObject keep their sync shape for the callers not moved yet: in async mode
   // `true` means "accepted". A caller that tells the user "saved" must use writeKeysDurable or
-  // await flush(file), which reports this failure. Remaining callers: docs/SECURITY_AUDIT.md, S02 limits.
+  // await flush(file), which reports this failure. Remaining callers: the security audit, S02 limits.
   const { file, fake } = await asyncStore();
   fake.encrypt = async () => { throw new Error('encryption failed'); };
   assert.equal(store.writeKeys(file, { geminiKey: 'AIzaLOST' }), true, 'the gap the durable API closes');

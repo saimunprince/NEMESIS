@@ -1,7 +1,7 @@
 'use strict';
 /**
  * What the installer leaves out of the bundled runtimes for licence reasons, in one list
- * (docs/qa/LICENSE_AND_DISTRIBUTION_AUDIT.md). electron-builder.yml carries the same entries as
+ * (the licence and distribution audit). electron-builder.yml carries the same entries as
  * extraResources filters (`glob`); tools/gen-notices.js skips what they match, tools/check-package.js
  * fails a package that still holds one, and tests/node/licence-packaging.test.js keeps the YAML and
  * this list equal.

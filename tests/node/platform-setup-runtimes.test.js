@@ -1,7 +1,7 @@
 'use strict';
 // tools/setup-runtimes.js per system (PY-04, PY-05, PY-17, CI-06) and the one-source rule for the
 // runtimes' package lists. Pure: nothing is installed. A real install on Linux is still
-// owed (docs/CROSS_PLATFORM_TESTING.md section 10).
+// owed (the cross-platform test notes section 10).
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');

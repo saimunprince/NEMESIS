@@ -1,4 +1,4 @@
-"""Who is speaking: a speaker print per stretch of speech (docs/MULTI_USER_IDENTITY_PLAN.md 5.4).
+"""Who is speaking: a speaker print per stretch of speech (the People plan 5.4).
 
 This module only turns sound into numbers. It does not know any person, holds no enrolled print
 and decides nothing: the numbers go to the app's main process (electron/services/identity), which

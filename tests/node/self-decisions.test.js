@@ -1,6 +1,6 @@
 'use strict';
 
-// Self-awareness SW-06 (docs/SELF_AWARENESS_PLAN.md): decision records written from real engine
+// Self-awareness SW-06 (the self-awareness plan): decision records written from real engine
 // events (electron/services/self/decisions.js), on the real store and schema with a fake clock.
 
 const test = require('node:test');

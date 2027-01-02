@@ -17,7 +17,7 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
-# Kinds of test (docs/TESTING_STRATEGY.md, "Mocked, integration and real-device tests"): every job
+# Kinds of test (docs/TESTING.md, "Mocked, integration and real-device tests"): every job
 # below runs the mocked and integration suites only. Real-device checks (microphone, camera, a real
 # phone, a real desktop session, the screen-control benchmark, live model turns) never run here.
 #
@@ -175,7 +175,7 @@ jobs:
     # CSC_IDENTITY_AUTO_DISCOVERY=false stops electron-builder from looking for one); nothing is
     # published (`publish: null` in electron-builder.yml and --publish never); the installer is not
     # run, installed or kept: only its name, size and SHA-256 are uploaded. Installing it on a clean
-    # Windows PC stays a hand test (docs/production/INSTALLATION_FINAL_REPORT.md).
+    # Windows PC stays a hand test (HAND_TEST.md).
     runs-on: windows-latest
     timeout-minutes: 60
     steps:

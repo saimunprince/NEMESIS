@@ -11,7 +11,7 @@
 //
 // What is copied: the top-level settings files (*.json), the memory folder, the engine's agent
 // folder (its settings, skills state, receipts), the awareness folder and the workspaces folder
-// (workspaces.db, docs/JARVIS_WORKSPACE_PLAN.md Phase B). Not copied: the
+// (workspaces.db, the workspace plan Phase B). Not copied: the
 // browser caches, logs, attachments and the engine's Python cache, which the app rebuilds.
 // The copy stays inside userData, so it has the same protection as the data itself.
 //

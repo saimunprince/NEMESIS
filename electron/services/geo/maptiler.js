@@ -1,6 +1,6 @@
 'use strict';
 /**
- * MapTiler adapter (docs/DECISIONS.md 0010: MapTiler first, with the user's own key).
+ * MapTiler adapter (the decisions record 0010: MapTiler first, with the user's own key).
  *
  * Endpoints used (all https://api.maptiler.com, the key as the `key` query parameter):
  *   maps/<style>/style.json and what it names (sprites, glyphs under fonts/, TileJSON and tiles

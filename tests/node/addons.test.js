@@ -1,6 +1,6 @@
 'use strict';
 // Add-ons the installer does not carry for licence reasons (electron/services/addons,
-// docs/qa/LICENSE_AND_DISTRIBUTION_AUDIT.md): the Claude Code CLI and the offline speech packs.
+// the licence and distribution audit): the Claude Code CLI and the offline speech packs.
 // No network: downloads go through stand-ins.
 const test = require('node:test');
 const assert = require('node:assert/strict');

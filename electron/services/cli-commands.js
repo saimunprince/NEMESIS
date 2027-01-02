@@ -1,6 +1,6 @@
 'use strict';
 // ═══════════════════════════════════════════════════════════════
-//  Commands from a second start (docs/ROAMIES_IDEAS_PLAN.md, R13).
+//  Commands from a second start (the Roamies ideas plan, R13).
 //
 //  Some desktops (Linux on Wayland) do not let an app take a global hotkey. There the user binds
 //  a key in the desktop's own shortcut settings to a command such as `jarvis --talk`. That second

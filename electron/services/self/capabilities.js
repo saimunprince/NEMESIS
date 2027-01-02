@@ -1,6 +1,6 @@
 'use strict';
 /**
- * Self-awareness plan SW-05: the capability registry (docs/SELF_AWARENESS_PLAN.md).
+ * Self-awareness plan SW-05: the capability registry (the self-awareness plan).
  *
  * One list of what Jarvis can and cannot do right now, each unavailable item with a fixed reason
  * code and, where one exists, an alternative. It only READS what other parts already know; it

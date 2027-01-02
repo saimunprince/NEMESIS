@@ -1,4 +1,4 @@
-// Numbered control table (docs/FREEFALL_AUDIT.md, item F11), the app side: the voice config's `elementTable`
+// Numbered control table (the Freefall audit, item F11), the app side: the voice config's `elementTable`
 // switch (Settings > Interface), off by default, saved only as a boolean, and the engine payload's
 // `screen.element_table` only while the switch is on and the screen hands are on.
 //

@@ -1,6 +1,6 @@
 'use strict';
 // ═══════════════════════════════════════════════════════════════════════════
-//  Answer cards (plan R5, docs/ROAMIES_IDEAS_PLAN.md): a small floating card beside the
+//  Answer cards (plan R5, the Roamies ideas plan): a small floating card beside the
 //  floating orb or the mouse, for an answer that reads better as a table, a bar chart,
 //  a timeline, a flowchart or a short quiz. Off by default (Settings > Interface).
 //

@@ -1,6 +1,6 @@
 'use strict';
 /**
- * Self-awareness SW-11 (docs/SELF_AWARENESS_PLAN.md): the self-state snapshot and its loop.
+ * Self-awareness SW-11 (the self-awareness plan): the self-state snapshot and its loop.
  *
  *   const snapshot = createSnapshot({ getConfig, readParts, viewer, allowed, store, proposals,
  *                                     isLocked, now, clock, timers, log });

@@ -1,6 +1,6 @@
 'use strict';
 /**
- * Geographic map (docs/JARVIS_WORKSPACE_PLAN.md Phase E): the window's calls to the geo service
+ * Geographic map (the workspace plan Phase E): the window's calls to the geo service
  * (services/geo/service.js, provider and key in main) and to the Workspace Controller for the
  * map's saved state (services/workspaces/controller.js, the only writer of workspace state).
  *

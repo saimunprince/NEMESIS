@@ -1,6 +1,6 @@
 'use strict';
 /**
- * Self-awareness (docs/SELF_AWARENESS_PLAN.md): the one place the parts are built and asked.
+ * Self-awareness (the self-awareness plan): the one place the parts are built and asked.
  *
  *   const self = createSelf({ config, identity, sources, getDb, isLocked, onChanged, now, log });
  *

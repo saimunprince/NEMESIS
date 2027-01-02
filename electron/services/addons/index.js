@@ -2,7 +2,7 @@
 /**
  * Add-ons: parts of the product that the installer does not carry for licence reasons and that
  * the app fetches from their original publisher only when the user says yes, with the terms shown
- * first (docs/qa/LICENSE_AND_DISTRIBUTION_AUDIT.md):
+ * first (the licence and distribution audit):
  *
  *   brain-cli           Anthropic's Claude Code CLI, the brain's program (brain-cli.js)
  *   offline-speech      sherpa-onnx + the offline voices and wake-word model (offline-speech.js)

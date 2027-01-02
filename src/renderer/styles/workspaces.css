@@ -1,4 +1,4 @@
-/* Workspaces in the Visual Hub (features/workspaces, docs/JARVIS_WORKSPACE_PLAN.md Phase C). */
+/* Workspaces in the Visual Hub (features/workspaces, the workspace plan Phase C). */
 
 .nx-home-hub:has(> .nx-ws) {
   width: min(1440px, 96%);

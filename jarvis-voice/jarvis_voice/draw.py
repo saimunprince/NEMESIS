@@ -1,4 +1,4 @@
-"""Free drawing on the screen: the brain tool `draw_on_screen` (docs/DESKTOP_AGENT_PLAN.md, "Free drawing").
+"""Free drawing on the screen: the brain tool `draw_on_screen` (the desktop agent plan, "Free drawing").
 
 "Which one is the export button?" The brain can answer by drawing on the screen overlay: an arrow,
 a circle, a box, an underline or a short text label, a few at a time. Each shape is placed

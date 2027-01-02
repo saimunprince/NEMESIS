@@ -1,6 +1,6 @@
 'use strict';
 // ═══════════════════════════════════════════════════════════════
-//  One emergency stop (docs/DESKTOP_AGENT_PLAN.md, section 3 decision 6, Phase 1).
+//  One emergency stop (the desktop agent plan, section 3 decision 6, Phase 1).
 //
 //  Every way of saying "stop everything" calls stopAll(reason):
 //    'shortcut'  Ctrl+Alt+Esc, registered globally while the engine's screen hands are on or a
@@ -19,7 +19,7 @@
 //             for the extension end (chrome-control.js emergencyStop)
 //    asks     the app's own approval questions on the banner, answered no
 //    browser  the Jarvis Browser's automation: the running action ends, queued ones are dropped
-//             (browser/automation.js stopAll; docs/JARVIS_WORKSPACE_PLAN.md Phase D)
+//             (browser/automation.js stopAll; the workspace plan Phase D)
 //    workspaces the engine's workspace_* / browser_* / map_* calls still running in the app: each
 //             answers 'stopped' at once (workspaces/engine-bridge.js stopAll; Phase H)
 //    tasks    workspace tasks: every hook registered with addStopHook(name, fn) is called once

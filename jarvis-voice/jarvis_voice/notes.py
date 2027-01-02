@@ -1,4 +1,4 @@
-"""Your own notes folder as a second brain (docs/ROAMIES_IDEAS_PLAN.md R19). Engine side.
+"""Your own notes folder as a second brain (the Roamies ideas plan R19). Engine side.
 
 The user points the assistant at a folder of notes they already keep (an Obsidian vault, any folder
 of markdown files) in Settings > Memory. The app sends it in every engine config, the same payload

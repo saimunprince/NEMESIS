@@ -1,6 +1,6 @@
 'use strict';
 /**
- * Development-only environment (docs/SECURITY_REVIEW_ELECTRON.md E-26).
+ * Development-only environment (the security review of the app E-26).
  *
  * A `.env` file and provider keys in environment variables are a developer convenience. In a
  * packaged build they would let any `.env` in the working folder (or a variable set by another

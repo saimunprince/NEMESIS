@@ -1,5 +1,5 @@
 'use strict';
-// Licence clean-up of the package (docs/qa/LICENSE_AND_DISTRIBUTION_AUDIT.md, 23 Dec 2026):
+// Licence clean-up of the package (the licence and distribution audit, 23 Dec 2026):
 // electron-builder.yml leaves out what tools/package-rules.js lists, prepare-dist stages the
 // generated notices and the x264/x265 stand-ins, and tools/check-package.js fails a package that
 // still holds a GPL part, the Claude Code CLI, or no notices. Reads files only; no build.

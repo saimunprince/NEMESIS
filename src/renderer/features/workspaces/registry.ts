@@ -1,5 +1,5 @@
 /**
- * The panel registry (docs/JARVIS_WORKSPACE_PLAN.md decision 6, docs/DECISIONS.md 0011).
+ * The panel registry (the workspace plan decision 6, the decisions record 0011).
  *
  * Every panel type registers once:
  *

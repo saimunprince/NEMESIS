@@ -1,4 +1,4 @@
-// The Self page (docs/SELF_AWARENESS_PLAN.md SW-12): its states (loading, off, locked, not allowed,
+// The Self page (the self-awareness plan SW-12): its states (loading, off, locked, not allowed,
 // failed, a part not read, nothing recorded) and that every value on it comes from an IPC answer.
 import { afterEach, describe, expect, it } from 'vitest';
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';

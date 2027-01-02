@@ -1,6 +1,6 @@
 'use strict';
 /**
- * Self-awareness (docs/SELF_AWARENESS_PLAN.md): the small readers main.js hands to createSelf,
+ * Self-awareness (the self-awareness plan): the small readers main.js hands to createSelf,
  * kept here so that each one has a test (tests/node/self-wiring.test.js). Every function is pure:
  * it is given what main.js already holds and reads nothing by itself.
  *

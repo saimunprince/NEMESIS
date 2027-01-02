@@ -99,7 +99,7 @@ class IrreversibleClassifier(unittest.TestCase):
         self.assertEqual(safety.irreversible("PowerShell", ps(f"Remove-Item -LiteralPath {names} -Force"), memory), "")
 
     def test_review_e13_bypasses_are_flagged(self):
-        """docs/SECURITY_REVIEW_ENGINE.md E-13: each of these returned "" before 2 Dec 2026."""
+        """the security review of the engine E-13: each of these returned "" before 2 Dec 2026."""
         expected = {
             "& ('Stop-'+'Computer') -Force": "Shut down",
             r"[IO.Directory]::Delete('C:\work\proj', $true)": "Delete a folder",

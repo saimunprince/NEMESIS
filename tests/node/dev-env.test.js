@@ -1,5 +1,5 @@
 'use strict';
-// E-26 (docs/SECURITY_REVIEW_ELECTRON.md): `.env` and env-var provider keys only in development.
+// E-26 (the security review of the app): `.env` and env-var provider keys only in development.
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');

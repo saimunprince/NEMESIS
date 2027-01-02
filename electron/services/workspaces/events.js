@@ -1,6 +1,6 @@
 'use strict';
 /**
- * Workspace events: one per committed change (docs/JARVIS_WORKSPACE_PLAN.md Phase B).
+ * Workspace events: one per committed change (the workspace plan Phase B).
  *
  * The controller emits an event only after its transaction committed, so a listener never hears
  * about a change that was rolled back. Each event carries the database's change counter

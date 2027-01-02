@@ -33,7 +33,7 @@
  *
  * The guards themselves (URL policy, session and page rules, field classifier, isolated-world
  * scripts, ask-before-important, the page actions) live in browser/guards.js, shared with the
- * visible Jarvis Browser (docs/JARVIS_WORKSPACE_PLAN.md decision 2). They are re-exported here so
+ * visible Jarvis Browser (the workspace plan decision 2). They are re-exported here so
  * older callers (chrome-control.js classifyField, tests) keep working.
  */
 const dns = require('dns');

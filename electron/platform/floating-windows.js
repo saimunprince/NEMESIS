@@ -1,6 +1,6 @@
 'use strict';
 // Jarvis's own floating windows and the operating system (Roamies idea R1, R7;
-// docs/ROAMIES_IDEAS_PLAN.md). Two questions that used to need the OS name:
+// the Roamies ideas plan). Two questions that used to need the OS name:
 //
 //   setCaptureExclusion(win, on)  keep a window out of screen pictures (capability capture.exclude)
 //   canFollowPointer()            may a floating window follow the mouse (the "beside the mouse" place)

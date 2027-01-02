@@ -1,5 +1,5 @@
 """Tests for the two facts the engine sends for the app's decision records and reflections
-(docs/SELF_AWARENESS_PLAN.md SW-06 / SW-07): `self_state.fact` (a fallback that was taken) and
+(the self-awareness plan SW-06 / SW-07): `self_state.fact` (a fallback that was taken) and
 `self_state.run_facts` (a turn's completion checks, failure kinds and held claims, sent with the
 "run" event). Both are sent only while the self-awareness switch is on; off, nothing changes.
 

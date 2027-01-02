@@ -1,6 +1,6 @@
 'use strict';
 /**
- * The identity database's tables and their step-by-step changes (docs/MULTI_USER_IDENTITY_PLAN.md 5.2).
+ * The identity database's tables and their step-by-step changes (the People plan 5.2).
  *
  * No Electron here: the database handle is handed in, so the whole store runs in tests on
  * node:sqlite. A step is never edited once shipped; a change is a new step at the end.

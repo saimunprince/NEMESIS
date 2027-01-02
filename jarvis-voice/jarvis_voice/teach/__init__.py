@@ -1,4 +1,4 @@
-"""Teach by showing (docs/ROAMIES_IDEAS_PLAN.md, R6).
+"""Teach by showing (the Roamies ideas plan, R6).
 
 The user does a task once while a recording runs; each step is noted (the app and window, the
 control's name from UI Automation, and the kind of action: click, typing, shortcut). The app turns

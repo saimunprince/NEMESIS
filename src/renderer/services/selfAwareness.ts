@@ -1,5 +1,5 @@
 /**
- * Self-awareness (electron/services/self, docs/SELF_AWARENESS_PLAN.md): the switches and one read
+ * Self-awareness (electron/services/self, the self-awareness plan): the switches and one read
  * per part. Off by default. While People is on, only the Owner and Admins get an answer.
  *
  * Nothing here is a guess: a part that was not read arrives as `{ at, ok: false, reason }`, and a

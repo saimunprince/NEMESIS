@@ -1,6 +1,6 @@
 'use strict';
 /**
- * Commitments: what the user said they would do (docs/ROAMIES_IDEAS_PLAN.md, R3).
+ * Commitments: what the user said they would do (the Roamies ideas plan, R3).
  * Idea seen in Roamies (README only); no code or assets taken. Written from Jarvis's own memory.
  *
  * The memory digest already keeps such lines as "intentions" (digest.js) and the brain already sees

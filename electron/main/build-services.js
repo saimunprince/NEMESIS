@@ -73,7 +73,7 @@ function buildServices(ctx) {
   // which only writes disagreements to the security log. Never a key or a message in it.
   try { require('../services/safety').configure({ file: path.join(userDataDir, 'safety-rules.json'), record: (kind, fields) => ctx.securityLog?.record(kind, fields) }); } catch (err) { console.warn('[Safety] rule table:', err?.message || err); }
   // Running / needs-input background tasks shown on the phone (Supabase broadcast, batched).
-  // Trusted devices (S03 / S04, docs/DEVICE_PROTOCOL.md): the encrypted list of enrolled phones,
+  // Trusted devices (S03 / S04, the device protocol): the encrypted list of enrolled phones,
   // enrolment and the request gate. Its events go to the page (useRemoteLink.ts tells the phone).
   let enrolNoticeAt = 0;
   services.devices = require('../services/devices').createDeviceTrust({
@@ -492,7 +492,7 @@ function buildServices(ctx) {
   services.gesture.registerIpc();
   services.ptt = new PushToTalk({ userDataDir, isLocked });
   services.ptt.registerIpc();
-  // Plans R2 and R8 (docs/ROAMIES_IDEAS_PLAN.md): ask about an area of the screen (Ctrl+Shift+A, the orb's
+  // Plans R2 and R8 (the Roamies ideas plan): ask about an area of the screen (Ctrl+Shift+A, the orb's
   // button) and ask beside the mouse (Ctrl+Shift+Space). Both off by default; each hotkey is held only while on.
   try {
     services.ask = require('../services/area-select').createAskFeatures({
@@ -748,7 +748,7 @@ function buildServices(ctx) {
     });
     services.voiceBeta?.setConnectors?.(services.connectors);
   } catch (err) { console.warn('[Connectors] could not start:', err?.message || err); }
-  // Self-awareness (docs/SELF_AWARENESS_PLAN.md, services/self): Settings > AI brain. OFF until its switch is turned
+  // Self-awareness (the self-awareness plan, services/self): Settings > AI brain. OFF until its switch is turned
   // on (<userData>/self-awareness.json); while off no source is asked, no table is written and no timer runs. It only
   // reads what the services above already know; it changes no setting, permission, key, rule or code.
   try {
@@ -867,7 +867,7 @@ function buildServices(ctx) {
       log: console,
     });
   } catch (err) { console.warn('[MeetingNotes] could not start:', err?.message || err); }
-  // Workspaces (docs/JARVIS_WORKSPACE_PLAN.md Phase B): the one writer of workspace state, in <userData>/workspaces/workspaces.db (opened on first use).
+  // Workspaces (the workspace plan Phase B): the one writer of workspace state, in <userData>/workspaces/workspaces.db (opened on first use).
   try {
     services.workspaces = require('../services/workspaces/controller').createWorkspaceController({ dir: path.join(userDataDir, 'workspaces'), log: console });
     require('./ipc/workspaces-handlers').registerWorkspaces({ getController: () => services.workspaces, isLocked: heldOrLocked, isSignedOut: () => !isLocked() && signedOut(), getWindow: () => ctx.mainWindow, log: console });
@@ -892,7 +892,7 @@ function buildServices(ctx) {
     services.workspaces?.on?.((ev) => { if (ev.type === 'panel-moved' && ev.panelType === 'browser' && ev.from !== ev.to) services.browser?.moveWorkspace({ from: ev.from, to: ev.to }); });
     require('./ipc/browser-handlers').registerBrowser({ getController: () => services.browser, settings: browserSettings, isLocked: heldOrLocked, getWindow: () => ctx.mainWindow, log: console });
   } catch (err) { console.warn('[Browser] could not start:', err?.message || err); }
-  // Geographic map (docs/JARVIS_WORKSPACE_PLAN.md Phase E): provider and key in main, tiles over jarvis-tiles://.
+  // Geographic map (the workspace plan Phase E): provider and key in main, tiles over jarvis-tiles://.
   try {
     services.geo = require('./ipc/geo-handlers').registerGeo({ userDataDir, keyStore, getController: () => services.workspaces, isLocked: heldOrLocked, getWindow: () => ctx.mainWindow, log: console });
   } catch (err) { console.warn('[Geo] could not start:', err?.message || err); }

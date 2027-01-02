@@ -1,6 +1,6 @@
 'use strict';
 
-// Self-awareness wiring (docs/SELF_AWARENESS_PLAN.md): electron/services/self/config.js and index.js.
+// Self-awareness wiring (the self-awareness plan): electron/services/self/config.js and index.js.
 // The real parts and the real store (node:sqlite through _memory-sqlite-shim.js) with fake sources,
 // a fake clock, fake timers and a fake People service.
 

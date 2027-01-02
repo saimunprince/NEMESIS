@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "about": "The Platform API contract (docs/PLATFORM_ARCHITECTURE.md section 4). One source for the Node half (electron/platform) and, later, the Python half. Kept under electron/ because only electron/** is packaged.",
+  "about": "The Platform API contract (the platform layer design section 4). One source for the Node half (electron/platform) and, later, the Python half. Kept under electron/ because only electron/** is packaged.",
   "environments": ["windows", "linux-x11", "linux-wayland-portal", "linux-wayland-wlroots", "unknown"],
   "resultFields": ["success", "platform", "capability", "executionMethod", "result", "verificationStatus", "errorCode", "errorMessage", "recoverable"],
   "verificationStatuses": ["verified", "unverified", "failed", "not-applicable"],

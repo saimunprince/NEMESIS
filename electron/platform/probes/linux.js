@@ -1,5 +1,5 @@
 'use strict';
-// Linux backend probes (docs/PLATFORM_ARCHITECTURE.md section 6): each asks the machine whether a
+// Linux backend probes (the platform layer design section 6): each asks the machine whether a
 // backend really answers, never the distribution or desktop name. Every probe answers with the
 // platform contract's result (contract.js ok() / fail()) and never throws.
 //

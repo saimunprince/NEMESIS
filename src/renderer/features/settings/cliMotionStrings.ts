@@ -2,7 +2,7 @@ import { language } from '../../i18n';
 import { withName } from '../../i18n/name';
 
 /**
- * Words for two Settings groups from docs/ROAMIES_IDEAS_PLAN.md, English and Bangla:
+ * Words for two Settings groups from the Roamies ideas plan, English and Bangla:
  *   R13  Settings → Startup → Commands from the command line (electron/services/cli-commands.js)
  *   R17  Settings → Interface → Motion (services/motion.ts)
  * The command name `jarvis` is the program's file name on Linux (the .deb package puts it

@@ -1,5 +1,5 @@
 /**
- * Workspace templates (docs/JARVIS_WORKSPACE_PLAN.md Phase C). The controller stores only the
+ * Workspace templates (the workspace plan Phase C). The controller stores only the
  * template's name; the window opens its panels and lays them out once, right after the workspace
  * is made. After that the workspace is the user's: nothing re-applies the template.
  */

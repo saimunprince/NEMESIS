@@ -1,5 +1,5 @@
 'use strict';
-// The owner's rule (docs/PLATFORM_ARCHITECTURE.md sections 1 and 8.2): an if/else on the OS name
+// The owner's rule (the platform layer design sections 1 and 8.2): an if/else on the OS name
 // spread through the code is platform detection, not cross-platform architecture. Only the
 // platform layer reads the OS. Files that did so before the layer existed are listed, with their
 // line counts, in platform-guard-allowlist.json; that list may only shrink.

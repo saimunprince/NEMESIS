@@ -128,7 +128,7 @@ function render(report) {
   if (p.note) L.push(`  ${p.note}`);
   for (const n of p.needs || []) L.push(`  ${n.found ? '[ok]' : n.required ? '[!!]' : '[  ]'} ${n.found || n.candidates.join(' | ')}: ${n.for}${n.required ? '' : ' (optional)'}`);
   if (p.installCommand) L.push('', `  Missing required packages. To install them: ${p.installCommand}`);
-  L.push('', 'Nothing here marks a feature as verified: that needs a run by a person (docs/PLATFORM_COMPATIBILITY_MATRIX.md).');
+  L.push('', 'Nothing here marks a feature as verified: that needs a run by a person (HAND_TEST.md).');
   return L.join('\n');
 }
 

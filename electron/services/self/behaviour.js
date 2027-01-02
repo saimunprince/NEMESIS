@@ -1,6 +1,6 @@
 'use strict';
 /**
- * Self-awareness SW-08 (docs/SELF_AWARENESS_PLAN.md): how the assistant is doing, as numbers.
+ * Self-awareness SW-08 (the self-awareness plan): how the assistant is doing, as numbers.
  *
  *   daily()      today's roll-up: one row per measure, shaped for the `self_metrics` table
  *                (memory/schema.js V5: day, ts, profile_id, measure, value, reason, sample, detail)

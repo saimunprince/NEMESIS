@@ -226,7 +226,7 @@ function registerMainHandlers(ctx) {
   // phones on the same Wi-Fi. The QR code is drawn here so nothing is asked of an outside service.
   handle('phone:devices', () => services.phonePush?.devices() ?? { ok: false, code: 'signed_out' });
   handle('phone:revoke', checked((id) => services.phonePush?.revoke(checks.phoneId(id)) ?? { ok: false, code: 'signed_out' }, () => ({ ok: false, code: 'bad_request' })));
-  // Trusted devices (S03 / S04, docs/DEVICE_PROTOCOL.md): a phone is enrolled from this PC with a
+  // Trusted devices (S03 / S04, the device protocol): a phone is enrolled from this PC with a
   // code the user compares; every remote request is checked here before the page acts on it.
   // Arguments are checked inside services/devices (shape, sizes, ids).
   const notReady = { ok: false, code: 'not_ready' };

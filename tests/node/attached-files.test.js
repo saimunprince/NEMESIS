@@ -1,5 +1,5 @@
 'use strict';
-// Plan I11 (docs/INTELLIGENCE_UPGRADE_PLAN.md), the app side: the "attachedFiles" voice setting
+// Plan I11 (the intelligence upgrade plan), the app side: the "attachedFiles" voice setting
 // (off by default) reaches the engine as attached_files, and with it the chat box's file chooser
 // also offers tables, workbooks, slide decks and two more sound kinds, read by path only.
 // Run: node --test tests/node/attached-files.test.js

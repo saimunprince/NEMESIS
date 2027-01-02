@@ -1,5 +1,5 @@
 'use strict';
-// Roamies plan R4, "Show me how": a guided walkthrough (docs/ROAMIES_IDEAS_PLAN.md, section R4).
+// Roamies plan R4, "Show me how": a guided walkthrough (the Roamies ideas plan, section R4).
 // Part of VoiceBetaManager (../voice-beta-manager.js): these methods are copied onto its prototype there,
 // as if written in the class; `this` is the manager.
 //

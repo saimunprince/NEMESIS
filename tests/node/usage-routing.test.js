@@ -1,5 +1,5 @@
 'use strict';
-// Plan I4 and I10 (docs/INTELLIGENCE_UPGRADE_PLAN.md), the app side.
+// Plan I4 and I10 (the intelligence upgrade plan), the app side.
 // I4: the memory digest's own model calls reach the usage log (numbers only), in the engine's line shape.
 // I10: the "strong brain" and "meeting summaries on the local brain" settings, both off by default.
 // Run: node --test tests/node/usage-routing.test.js

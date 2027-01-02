@@ -1,4 +1,4 @@
-"""Workflow plans (docs/DESKTOP_AGENT_PLAN.md, Phase 5): the steps the brain proposes, checked here.
+"""Workflow plans (the desktop agent plan, Phase 5): the steps the brain proposes, checked here.
 
 A workflow is an ordered list of steps the brain proposes with `start_workflow`:
 

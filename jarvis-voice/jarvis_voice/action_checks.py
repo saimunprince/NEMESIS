@@ -56,7 +56,7 @@ Everything except the small Windows readers at the bottom is pure and is
 tested with generated images and fakes (tests/test_action_checks.py,
 tests/test_screen_checks.py). No real screen, mouse or keyboard there.
 
-Freefall audit wave F1 (docs/FREEFALL_AUDIT.md), at the bottom: F5, a box whose
+Freefall audit wave F1 (the Freefall audit), at the bottom: F5, a box whose
 password flag cannot be read (UI Automation timed out or failed) counts as one
 that cannot be typed into, and a text box named for a PIN, a one-time code, a
 card's security code or a passcode counts as a password box (`credential_name`;

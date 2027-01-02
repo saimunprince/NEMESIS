@@ -1,6 +1,6 @@
 'use strict';
 /**
- * Commitments (docs/ROAMIES_IDEAS_PLAN.md R3; services/memory/commitments.js): the switch, the
+ * Commitments (the Roamies ideas plan R3; services/memory/commitments.js): the switch, the
  * Memory page's list and buttons, and the nudge when one falls due.
  *
  *   commitments:state   → { ok, settings: { enabled }, held }

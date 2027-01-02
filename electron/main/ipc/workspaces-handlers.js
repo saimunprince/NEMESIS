@@ -1,6 +1,6 @@
 'use strict';
 /**
- * Workspaces (docs/JARVIS_WORKSPACE_PLAN.md Phase B): the window's commands to the Workspace
+ * Workspaces (the workspace plan Phase B): the window's commands to the Workspace
  * Controller (services/workspaces/controller.js), which is the only writer of workspace state.
  *
  *   workspaces:list         → { ok, revision, activeId, workspaces[], closed[] }

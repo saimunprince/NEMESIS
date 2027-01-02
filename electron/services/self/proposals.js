@@ -1,6 +1,6 @@
 'use strict';
 /**
- * Self-awareness SW-10 (docs/SELF_AWARENESS_PLAN.md): improvement proposals.
+ * Self-awareness SW-10 (the self-awareness plan): improvement proposals.
  *
  *   const proposals = createProposals({ getConfig, store, viewer, allowed, isLocked, redact, now, log });
  *

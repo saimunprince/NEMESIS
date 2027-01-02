@@ -61,7 +61,7 @@ Usage:
 
 Permissions: ${PERMISSIONS.join(', ')}
 install / remove only change files when --to is given. Without it they print the command to run.
-See docs/SKILLS_DEVELOPER_GUIDE.md.`;
+See the worked examples in examples/skills.`;
 
 // ── helpers ─────────────────────────────────────────────────────────────────
 

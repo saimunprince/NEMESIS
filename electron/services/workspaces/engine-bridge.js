@@ -1,6 +1,6 @@
 'use strict';
 /**
- * The engine's Phase F tools on the app side (docs/JARVIS_WORKSPACE_PLAN.md Phase F).
+ * The engine's Phase F tools on the app side (the workspace plan Phase F).
  *
  * Engine event {"event":"workspace","id","action":"<area>.<verb>","args"} (jarvis_voice/workspaces.py,
  * browser_ui.py, geomap.py) → voice-beta/bridges.js `_onWorkspace` → run(action, args) here → the

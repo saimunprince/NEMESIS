@@ -1,5 +1,5 @@
 'use strict';
-// Plan R8 (docs/ROAMIES_IDEAS_PLAN.md): ask beside the mouse, and the answer box R2 shares. The
+// Plan R8 (the Roamies ideas plan): ask beside the mouse, and the answer box R2 shares. The
 // place beside a point or a box on any screen, the shortcut comparison and its conflicts, the
 // relay to the main window's page (ack, growing answer, end, a newer question, no answer, a
 // foreign sender), the box's life (off by default, Esc, lock) and the channel routing by sender.

@@ -1,4 +1,4 @@
-// Plain-text screen lane for a local model (docs/FREEFALL_AUDIT.md, item F17), the app side: the voice config's
+// Plain-text screen lane for a local model (the Freefall audit, item F17), the app side: the voice config's
 // `textLane` switch (Settings > Interface), off by default, saved only as a boolean, and the engine payload's
 // `screen.text_lane` only while the switch is on, the screen hands are on and the brain is the user's Ollama.
 //

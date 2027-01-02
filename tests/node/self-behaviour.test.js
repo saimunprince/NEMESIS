@@ -1,5 +1,5 @@
 'use strict';
-// Self-awareness SW-08 (docs/SELF_AWARENESS_PLAN.md): the daily roll-up and the pattern rules.
+// Self-awareness SW-08 (the self-awareness plan): the daily roll-up and the pattern rules.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');

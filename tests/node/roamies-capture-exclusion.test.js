@@ -1,5 +1,5 @@
 'use strict';
-// Roamies idea R1 (docs/ROAMIES_IDEAS_PLAN.md): Jarvis's own floating windows kept out of screen
+// Roamies idea R1 (the Roamies ideas plan): Jarvis's own floating windows kept out of screen
 // pictures through the platform layer (electron/platform/floating-windows.js, capability
 // capture.exclude). The look sign (electron/services/look-sign.js) is left out on purpose.
 // Stand-in windows only: nothing is shown and no picture is taken, so whether a real picture

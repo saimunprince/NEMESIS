@@ -1,4 +1,4 @@
-"""Pointer preview (docs/FREEFALL_AUDIT.md, item F15; [screen] pointer_preview, off by default).
+"""Pointer preview (the Freefall audit, item F15; [screen] pointer_preview, off by default).
 
 While a click's approval question (risky_click.py) or its action checks are pending, the overlay's
 `target` mark (box, pointer marker, status line) is already at the target; the real mouse is not moved

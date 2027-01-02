@@ -1,6 +1,6 @@
 'use strict';
 /**
- * jarvis-tiles:// (docs/DECISIONS.md 0010, audit M4): MapLibre's workers fetch styles, tiles,
+ * jarvis-tiles:// (the decisions record 0010, audit M4): MapLibre's workers fetch styles, tiles,
  * sprites and glyphs from the page, so the provider key would sit in the page's URLs. Instead the
  * page asks jarvis-tiles://<provider>/<path> and main answers from the geo service, which adds the
  * key, fetches (cache, rate limit, safe-fetch) and rewrites provider URLs in JSON answers.

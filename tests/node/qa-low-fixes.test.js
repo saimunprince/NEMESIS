@@ -1,5 +1,5 @@
 'use strict';
-// Low items fixed on 23 Dec 2026 (docs/qa/SECURITY_PRIVACY_AUDIT.md): QA-SEC-12, -13, -14, -15, -16 (IPC part).
+// Low items fixed on 23 Dec 2026 (the security and privacy audit): QA-SEC-12, -13, -14, -15, -16 (IPC part).
 // QA-SEC-11 is in api-bridge.test.js; QA-SEC-16's engine Host check in jarvis-voice tests/test_engine_hardening.py.
 const test = require('node:test');
 const assert = require('node:assert/strict');

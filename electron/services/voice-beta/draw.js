@@ -1,5 +1,5 @@
 'use strict';
-// Free drawing on the screen (docs/DESKTOP_AGENT_PLAN.md, "Free drawing").
+// Free drawing on the screen (the desktop agent plan, "Free drawing").
 // Part of VoiceBetaManager (../voice-beta-manager.js): these methods are copied onto its prototype there,
 // as if written in the class; `this` is the manager.
 //

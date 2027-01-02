@@ -6,7 +6,7 @@
 // directly between the two: the phone's microphone becomes Jarvis's ears on the PC and Jarvis's
 // voice comes back. A data channel carries photos. The words in EVENT below are the PC's protocol.
 // Since 19 Dec 2026 only a phone linked to the PC is listened to, and every message to the PC is
-// signed (see "this phone's link to the PC" below, and docs/DEVICE_PROTOCOL.md).
+// signed (see "this phone's link to the PC" below, and the device protocol).
 //
 // The account service's client is the pinned copy next to this page (vendor/, loaded by
 // index.html), not a library fetched from another site (remediation D01).
@@ -26,7 +26,7 @@ const ENDED = {
   stale: "This phone's clock is more than a minute off from your PC's. Set both to automatic time and try again.",
   no_answer: 'Your PC did not answer. Is Jarvis open there and signed in?',
 };
-// Trusted devices (docs/DEVICE_PROTOCOL.md): the phone's side of linking and signed requests.
+// Trusted devices (the device protocol): the phone's side of linking and signed requests.
 const DEVICE = { enrol: 'device-enrol', request: 'device-request', enrolReply: 'device-enrol-reply', enrolled: 'device-enrolled', enrolRefused: 'device-enrol-refused', session: 'device-session', refused: 'device-refused', revoked: 'device-revoked', permissions: 'device-permissions', dataResult: 'device-data-result' };
 // The messages that are signed, and their kind.
 const KIND_OF = { [EVENT.offer]: 'offer', [EVENT.ice]: 'ice', [EVENT.hangup]: 'hangup', [EVENT.settings]: 'character', [EVENT.session]: 'chat' };
@@ -316,7 +316,7 @@ setInterval(drawJobs, 30000);
 
 const currentPc = () => desktops.find((d) => d.deviceId === target) || null;
 
-// ── this phone's link to the PC (trusted devices: docs/DEVICE_PROTOCOL.md) ─────────────────────────
+// ── this phone's link to the PC (trusted devices: the device protocol) ─────────────────────────
 // The phone makes a key pair once (WebCrypto, the private half cannot be read out) and keeps it in
 // IndexedDB. It is linked to each PC once: the PC user compares a 6-digit code and confirms it on
 // the PC. After that every message to the PC is signed, numbered and timed, inside a session the

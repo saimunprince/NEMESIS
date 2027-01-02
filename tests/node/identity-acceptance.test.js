@@ -1,5 +1,5 @@
 'use strict';
-// People: the rows of the acceptance table (docs/MULTI_USER_IDENTITY_PLAN.md, section 9) that a
+// People: the rows of the acceptance table (the People plan, section 9) that a
 // machine can check. One group per row, named after the row, and then the plan's rules those rows
 // lean on: consent (5.1), a model change (5.2), the end of a proof (3.1, 5.8), People switched off
 // (3.2), no protected secret store (5.2).

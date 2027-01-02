@@ -1,7 +1,7 @@
 'use strict';
 // tools/linux-diagnostics.js (pnpm diag:linux) and the in-app diagnostics hook for the backend
 // probes. Fake runners only: an Ubuntu machine as the tools would answer, written for the tests.
-// A real run is owed (docs/CROSS_PLATFORM_TESTING.md section 10).
+// A real run is owed (the cross-platform test notes section 10).
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');

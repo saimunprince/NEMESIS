@@ -1,6 +1,6 @@
 'use strict';
 
-// Self-awareness SW-07 (docs/SELF_AWARENESS_PLAN.md): reflections written by fixed rules from the
+// Self-awareness SW-07 (the self-awareness plan): reflections written by fixed rules from the
 // record of what ran (electron/services/self/reflection.js), on the real store and schema.
 
 const test = require('node:test');

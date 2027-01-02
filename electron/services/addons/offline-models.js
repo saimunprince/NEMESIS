@@ -4,7 +4,7 @@
  * its licence. One list for the build tool (tools/fetch-offline-models.js) and the app's offline
  * speech pack (electron/services/addons/offline-speech.js), which downloads them on the user's yes
  * into the data folder: since 23 Dec 2026 none of them is in the installer
- * (docs/qa/LICENSE_AND_DISTRIBUTION_AUDIT.md, section 3.3; electron-builder.yml "!models/**").
+ * (the licence and distribution audit, section 3.3; electron-builder.yml "!models/**").
  *
  * Source: the k2-fsa/sherpa-onnx GitHub releases. The archives are not kept, so the hashes are of
  * the key files AFTER extraction (recorded 2 Dec 2026 from the set the engine was tested with).

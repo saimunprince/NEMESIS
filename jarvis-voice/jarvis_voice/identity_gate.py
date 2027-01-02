@@ -3,7 +3,7 @@
 The engine does not know who anyone is and holds no rule. It names the KINDS of action a tool call
 is, asks the app's main process (electron/services/identity: the state and the rules live there),
 and follows the answer. The brain is not part of this: it cannot pass a name, and a refusal is
-made here, at the tool call, not in the prompt (docs/MULTI_USER_IDENTITY_PLAN.md 5.7).
+made here, at the tool call, not in the prompt (the People plan 5.7).
 
     engine ──stdout {"event": "identity_ask", id, action, actions, channel, origin, tool, stretches, who}──> app
     app    ──POST /beta/identity/answer {id, effect, mode, reason, who} (engine token)──────────────────> engine

@@ -1,5 +1,5 @@
 'use strict';
-// Phase H (docs/JARVIS_WORKSPACE_PLAN.md): recovery reported (crash restore, restore failure in
+// Phase H (the workspace plan): recovery reported (crash restore, restore failure in
 // Problems), one browser panel per workspace, map saves that never overwrite a newer row, the
 // emergency stop's 'workspaces' and 'tasks' targets, engine-made tabs through the automation queue,
 // and the security fixes (workspaces folder mode). The browser-side parts (overlay reset on reload,
@@ -267,7 +267,7 @@ test('automation accepts the workspace of a new tab and refuses a bad one', () =
   assert.equal(validateBrowserAction('new_tab', { workspaceId: '../x' }).code, 'bad_request');
 });
 
-// ── security review checks (docs/SECURITY_REVIEW_ELECTRON.md, Phase H) ──────
+// ── security review checks (the security review of the app, Phase H) ──────
 
 test('jarvis-tiles: no path traversal, GET/HEAD only, served on the app session only (not to browser tabs)', async () => {
   const { upstreamUrl } = require('../../electron/services/geo/maptiler');

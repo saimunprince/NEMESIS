@@ -3,7 +3,7 @@
  * The brain's program: Anthropic's Claude Code CLI, which the Claude Agent SDK in the voice engine
  * starts for every brain run (jarvis-voice/jarvis_voice/agent_sdk.py).
  *
- * Why it is not in the installer (docs/qa/LICENSE_AND_DISTRIBUTION_AUDIT.md, Y-2 / LIC-02): the SDK
+ * Why it is not in the installer (the licence and distribution audit, Y-2 / LIC-02): the SDK
  * wheel is MIT, but the CLI binary inside it (`claude_agent_sdk/_bundled/claude.exe`) is Anthropic's
  * proprietary program. Its own licence file (npm @anthropic-ai/claude-code 2.1.318, LICENSE.md)
  * reads, in full: "© Anthropic PBC. All rights reserved. Use is subject to the Legal Agreements

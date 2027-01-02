@@ -10,7 +10,7 @@
  *   ctx      { origin, taint, workflow, risk }
  *     origin   local_voice   the person at this PC, by voice
  *              local_typed   the person at this PC, typed or clicked in the app
- *              remote_phone  an enrolled phone (devices/, docs/DEVICE_PROTOCOL.md)
+ *              remote_phone  an enrolled phone (devices/, the device protocol)
  *              background    a scheduled job or background task, nobody asked just now
  *              screen_only   the desktop screen gateway: a step the screen hands take inside screen
  *                            work, chosen from what the screen shows, no new words from a person

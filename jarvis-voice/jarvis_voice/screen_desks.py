@@ -1,4 +1,4 @@
-"""The one resolver for the screen hands' desk (docs/PLATFORM_ARCHITECTURE.md section 1, rule 1).
+"""The one resolver for the screen hands' desk (the platform layer design section 1, rule 1).
 
 Shared code (hands.py, config.py, capabilities.py, desk.py, screen.py) asks this module which desk the
 screen hands use; it never reads the OS itself. Each environment's desk is its own module:

@@ -1,4 +1,4 @@
-"""Risky screen clicks ask first (docs/INTELLIGENCE_UPGRADE_PLAN.md, I5).
+"""Risky screen clicks ask first (the intelligence upgrade plan, I5).
 
 Outside the in-app browser and the user's Chrome (which ask already), a click on another app's
 Pay, Send, Delete or Uninstall button ran with no question. This file decides whether a click

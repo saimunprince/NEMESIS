@@ -1,5 +1,5 @@
 'use strict';
-// Roamies idea R7 (docs/ROAMIES_IDEAS_PLAN.md): the position math of the floating window's three
+// Roamies idea R7 (the Roamies ideas plan): the position math of the floating window's three
 // places (electron/services/presence-placement.js), over the multi-monitor arrangements of the
 // other screen tests, two of them with different scaling. Pure: no Electron, no real screen.
 const test = require('node:test');

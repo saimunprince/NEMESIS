@@ -1,4 +1,4 @@
-"""Roamies plan R4, "Show me how": a guided walkthrough (docs/ROAMIES_IDEAS_PLAN.md, section R4).
+"""Roamies plan R4, "Show me how": a guided walkthrough (the Roamies ideas plan, section R4).
 
 "Show me how to add a column in Excel." The brain gives the steps; for each step this module
 

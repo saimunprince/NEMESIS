@@ -1,4 +1,4 @@
-"""SA-27 cost note (docs/SECURITY_AUDIT.md): a delete with thousands of names stays cheap and as strict.
+"""SA-27 cost note (the security audit): a delete with thousands of names stays cheap and as strict.
 
 The core folders are worked out once per review instead of once per name. These tests pass command
 STRINGS to the review functions; nothing is run. Fixed fake Windows environment (test_safety_gaps).

@@ -28,7 +28,7 @@
  *     e.g. comtypes/gen). tools/setup-runtimes.js syncs the venv to the lock and makes it again
  *     when the lock changes; this catches a venv built some other way.
  *
- * Licences (docs/qa/LICENSE_AND_DISTRIBUTION_AUDIT.md; `licenceProblems` below), fails on:
+ * Licences (the licence and distribution audit; `licenceProblems` below), fails on:
  *   - resources/licenses/THIRD_PARTY_NOTICES.txt missing, or not naming a Python package of a
  *     shipped runtime (name and version) or an npm package in app.asar (name)
  *   - the Claude Code CLI anywhere in the package (a file named claude.exe, or the SDK's _bundled/)

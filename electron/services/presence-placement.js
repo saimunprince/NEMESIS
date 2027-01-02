@@ -1,5 +1,5 @@
 'use strict';
-// Where the floating window stands (Roamies idea R7, docs/ROAMIES_IDEAS_PLAN.md). Pure functions
+// Where the floating window stands (Roamies idea R7, the Roamies ideas plan). Pure functions
 // over plain rects in Electron's DIP units, so every case is testable without Electron:
 //
 //   'top'     the notch at the top centre of the screen, as before R7 (the default). Its screen is

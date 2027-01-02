@@ -1,5 +1,5 @@
 'use strict';
-// Phase G / H (docs/JARVIS_WORKSPACE_PLAN.md): engine tasks linked to a workspace (workspace_tasks,
+// Phase G / H (the workspace plan): engine tasks linked to a workspace (workspace_tasks,
 // engine_task_id) with their checkpoints (task_checkpoints), the `workspaces:tasks` channel, and the
 // coordination fields of a task summary (voice-beta shared.js taskSummary).
 // Runs the real controller on node:sqlite (see _memory-sqlite-shim.js).

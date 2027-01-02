@@ -1,6 +1,6 @@
 'use strict';
 /**
- * Self-awareness (electron/services/self, docs/SELF_AWARENESS_PLAN.md): Settings and, later, the
+ * Self-awareness (electron/services/self, the self-awareness plan): Settings and, later, the
  * Self page.
  *
  *   self:get-state                  → { ok, enabled, parts, job } | { ok:false, code }

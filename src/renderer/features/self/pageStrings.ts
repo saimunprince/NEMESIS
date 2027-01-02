@@ -2,7 +2,7 @@ import { language } from '../../i18n';
 import { withName } from '../../i18n/name';
 
 /**
- * The Self page (docs/SELF_AWARENESS_PLAN.md SW-12; electron/services/self). Its words, English
+ * The Self page (the self-awareness plan SW-12; electron/services/self). Its words, English
  * and Bangla. They name the assistant only as "the assistant": no name is written in.
  *
  * Nothing here is a filler for a missing value: a value that was not read is shown with

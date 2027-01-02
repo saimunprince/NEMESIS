@@ -1,7 +1,7 @@
 'use strict';
 /**
  * People and identity: the one place that holds face and voice templates and that says who
- * someone is and what they may do (docs/MULTI_USER_IDENTITY_PLAN.md).
+ * someone is and what they may do (the People plan).
  *
  * No Electron here: the database driver, the key store, the folder, the audit log and the event
  * sender are handed in, so the service runs in tests as it runs in the app.

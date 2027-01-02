@@ -52,7 +52,7 @@ def on_windows() -> bool:
     """Win32 calls (ctypes.windll, UI Automation, Windows OCR) can be used here.
 
     Modules written after the platform layer was planned ask this instead of reading the OS name
-    themselves (docs/PLATFORM_ARCHITECTURE.md 8.2, tests/node/platform-guard.test.js).
+    themselves (the platform layer design 8.2, tests/node/platform-guard.test.js).
     """
     return IS_WINDOWS
 

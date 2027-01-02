@@ -1,4 +1,4 @@
-"""Who spoke when in one piece of a meeting (docs/MULTI_USER_IDENTITY_PLAN.md 5.5).
+"""Who spoke when in one piece of a meeting (the People plan 5.5).
 
 Meeting notes only (meeting.py). One piece of sound goes in; out come the speaker turns of that
 piece and one speaker print per speaker. A speaker here is a number that means something inside

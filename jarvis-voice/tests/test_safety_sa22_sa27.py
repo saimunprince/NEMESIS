@@ -1,4 +1,4 @@
-"""SA-22 (rest) and SA-27 (docs/SECURITY_AUDIT.md): secret reads and deletes the command rules missed.
+"""SA-22 (rest) and SA-27 (the security audit): secret reads and deletes the command rules missed.
 
 Every test passes a command STRING or a file-tool input to the review functions; nothing is run.
 The Windows classes use the fixed fake environment of test_safety_gaps (C:\\Users\\someone), and

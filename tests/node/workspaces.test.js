@@ -1,5 +1,5 @@
 'use strict';
-// Workspace Controller and its database (docs/JARVIS_WORKSPACE_PLAN.md Phase B):
+// Workspace Controller and its database (the workspace plan Phase B):
 // migrations from empty and from v1, the lifecycle, ordering and pins, duplicate, panels,
 // one transaction and one event per change, restore after a simulated crash, invalid input
 // refused (controller and IPC), and the wiring (preload allowlist, typed IPC table, update guard).

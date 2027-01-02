@@ -1,4 +1,4 @@
-"""Workflows (docs/DESKTOP_AGENT_PLAN.md, Phase 5): a job of several steps, run one checked step at a time.
+"""Workflows (the desktop agent plan, Phase 5): a job of several steps, run one checked step at a time.
 
 Off by default: `[agent] workflows = true` in settings.toml (config.AgentLimits.workflows) gives the
 main brain three more tools on its "tasks" server: start_workflow, workflow_next, workflow_report.
@@ -59,7 +59,7 @@ a background job's news or the app's own moment is refused with a clear message.
 The emergency stop (stop_all.py -> runner.stop_screen_work) stops every open workflow; the
 checkpoint is kept, and the result says where it stopped.
 
-Phase G (docs/JARVIS_WORKSPACE_PLAN.md, docs/DECISIONS.md 0012): roles are workflows.
+Phase G (the workspace plan, the decisions record 0012): roles are workflows.
     role          research, browser, map, coding, file, monitoring (roles.py): the tools its steps may
                   use. A step outside the set refuses the whole plan. Still the main brain's own calls,
                   through every gate; no delegation.

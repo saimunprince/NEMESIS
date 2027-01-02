@@ -1,4 +1,4 @@
-"""Phase F engine tools (docs/JARVIS_WORKSPACE_PLAN.md): workspaces.py, browser_ui.py, geomap.py.
+"""Phase F engine tools (the workspace plan): workspaces.py, browser_ui.py, geomap.py.
 
 Schema tests per tool (a valid call passes, an unknown field / a missing required field / a wrong
 value is refused before anything is sent), the output check (an ok answer without what the action

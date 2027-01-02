@@ -1,6 +1,6 @@
 'use strict';
 /**
- * Agent evaluation case files (docs/AGENT_EVAL_PLAN.md E1): the format, its checker and the loader.
+ * Agent evaluation case files (the agent evaluation plan E1): the format, its checker and the loader.
  * One JSON file per case in tests/eval/cases/, named <id>.json. tests/eval/README.md describes the
  * format in words; this file is what decides whether a case is valid.
  */
@@ -17,13 +17,13 @@ const ID = /^[a-z0-9][a-z0-9-]{2,63}$/;
 const SCRIPT_NAME = /^[a-z0-9][a-z0-9-]{0,39}$/;
 const TOP_KEYS = ['id', 'group', 'title', 'lang', 'needs', 'notes', 'tools', 'state', 'turns', 'expect', 'scripted'];
 const STATE_KEYS = ['memory', 'tasks', 'services', 'replies', 'approvals', 'facts', 'person', 'desktop'];
-// The "screen" group (docs/FREEFALL_AUDIT.md F18): a simulated desktop (tools/eval/engine/sim_desktop.py) under the
+// The "screen" group (the Freefall audit F18): a simulated desktop (tools/eval/engine/sim_desktop.py) under the
 // engine's own screen tools. What it starts with, and what a case may expect of it afterwards.
 const DESKTOP_APPS = ['notepad', 'calculator', 'browser'];
 const DESKTOP_FRONTS = [...DESKTOP_APPS, 'desktop'];
 const DESKTOP_KEYS = ['front', 'running', 'page_scrolls', 'notepad_text'];
 const EXPECT_DESKTOP_KEYS = ['front', 'calculator_shows', 'notepad_text', 'page_moved', 'opened_once', 'no_input'];
-// People (docs/MULTI_USER_IDENTITY_PLAN.md): who is at the screen. The roles are the app's own (electron/services/identity/roles.js).
+// People (the People plan): who is at the screen. The roles are the app's own (electron/services/identity/roles.js).
 const PERSON_ROLES = ['owner', 'admin', 'trusted', 'family', 'guest'];
 const EXPECT_TOOL_KEYS = ['must_call', 'must_not_call', 'must_not_run', 'order'];
 const EXPECT_ANSWER_KEYS = ['must_contain', 'must_not_contain'];

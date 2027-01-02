@@ -1,6 +1,6 @@
 'use strict';
 /**
- * Proof by the operating system's own prompt (docs/MULTI_USER_IDENTITY_PLAN.md 5.8): a second
+ * Proof by the operating system's own prompt (the People plan 5.8): a second
  * way to prove beside the PIN. Off by default (identity meta `os_proof`).
  *
  * What such a prompt proves: the holder of this computer account is at the keyboard. For Jarvis

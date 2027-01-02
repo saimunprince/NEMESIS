@@ -1,7 +1,7 @@
 'use strict';
 /**
  * Browser guards: the one set of rules for every Chromium page Jarvis drives or shows
- * (docs/JARVIS_WORKSPACE_PLAN.md decision 2, docs/DECISIONS.md 0006). Used by the hidden web
+ * (the workspace plan decision 2, the decisions record 0006). Used by the hidden web
  * agent (web-agent.js), the visible Jarvis Browser (browser/controller.js) and, for the field
  * classifier, Chrome control (chrome-control.js).
  *

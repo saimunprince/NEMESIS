@@ -181,7 +181,7 @@ USER = os.path.basename(HOME)
 
 
 class ReviewBypassTests(unittest.TestCase):
-    """Every bypass string from docs/SECURITY_REVIEW_ENGINE.md (each returned "allow" before 2 Dec 2026)."""
+    """Every bypass string from the security review of the engine (each returned "allow" before 2 Dec 2026)."""
 
     def assert_denied(self, commands, tool="PowerShell"):
         for command in commands:

@@ -16,7 +16,7 @@
 //                    that is not in front: the cockpit's cosmic.ts asks COSMIC itself for both (`cosmic`).
 //
 // Read from Electron's and the compositors' documentation and from the cockpit's own Linux run (COSMIC, XWayland, Electron 34);
-// nothing of this was run on Linux with this app. docs/LINUX_SUPPORT.md, "The cockpit on Linux".
+// nothing of this was run on Linux with this app. the Linux support notes, "The cockpit on Linux".
 
 const fs = require('fs');
 const path = require('path');

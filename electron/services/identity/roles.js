@@ -1,6 +1,6 @@
 'use strict';
 /**
- * Roles and what each may do (docs/MULTI_USER_IDENTITY_PLAN.md 5.1, 5.7).
+ * Roles and what each may do (the People plan 5.1, 5.7).
  *
  * An effect is one of:
  *   allow    runs (the app's other gates still apply: deny list, taint gate, upload approval)

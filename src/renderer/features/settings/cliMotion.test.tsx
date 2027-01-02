@@ -1,4 +1,4 @@
-// docs/ROAMIES_IDEAS_PLAN.md R13 (commands from a second start: the Settings group) and R17
+// the Roamies ideas plan R13 (commands from a second start: the Settings group) and R17
 // (reduced motion: the switch, following the system, and the orb that keeps moving).
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen, waitFor } from '@testing-library/react';

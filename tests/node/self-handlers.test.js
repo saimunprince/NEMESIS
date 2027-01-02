@@ -1,6 +1,6 @@
 'use strict';
 
-// Self-awareness over IPC and to the engine (docs/SELF_AWARENESS_PLAN.md):
+// Self-awareness over IPC and to the engine (the self-awareness plan):
 // electron/main/ipc/self-handlers.js, the preload allowlist, and the voice manager's `self` bridge.
 
 const test = require('node:test');

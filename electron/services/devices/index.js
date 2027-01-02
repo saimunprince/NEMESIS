@@ -1,6 +1,6 @@
 'use strict';
 /**
- * Trusted devices (S03 / S04, docs/DEVICE_PROTOCOL.md): the registry, enrolment and the request
+ * Trusted devices (S03 / S04, the device protocol): the registry, enrolment and the request
  * gate, as main.js uses them. `onEvent(name, payload)` tells the window what changed, so the
  * remote link (src/renderer/features/remote/useRemoteLink.ts) can tell the phone and end a call:
  *

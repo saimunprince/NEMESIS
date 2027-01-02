@@ -1,6 +1,6 @@
 'use strict';
 /**
- * Self-awareness SW-02 (docs/SELF_AWARENESS_PLAN.md): who the assistant is, as one record in three
+ * Self-awareness SW-02 (the self-awareness plan): who the assistant is, as one record in three
  * parts that are never mixed.
  *
  *   configured  what the user chose: the assistant's name, the character, the language, and the

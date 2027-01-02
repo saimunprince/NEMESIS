@@ -1,4 +1,4 @@
-"""Map tools for the brain (docs/JARVIS_WORKSPACE_PLAN.md Phase F): the geographic map panel of the
+"""Map tools for the brain (the workspace plan Phase F): the geographic map panel of the
 active workspace (Phase E: src/renderer/features/geomap/, electron/services/geo/).
 
 The app acts (services/workspaces/engine-bridge.js): the map's truth per workspace is the Workspace

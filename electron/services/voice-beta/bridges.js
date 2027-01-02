@@ -333,7 +333,7 @@ class BridgesPart {
     } catch { /* engine gone: its pending call ends on its own timeout */ }
   }
 
-  // â”€â”€ Self-awareness (docs/SELF_AWARENESS_PLAN.md, services/self): read-only questions â”€â”€
+  // â”€â”€ Self-awareness (the self-awareness plan, services/self): read-only questions â”€â”€
 
   /** The master switch is on. False when the service is missing or cannot say. */
   _selfOn() {

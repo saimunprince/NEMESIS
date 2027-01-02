@@ -1,5 +1,5 @@
 'use strict';
-// Phase F, app side (docs/JARVIS_WORKSPACE_PLAN.md): services/workspaces/engine-bridge.js runs the engine's
+// Phase F, app side (the workspace plan): services/workspaces/engine-bridge.js runs the engine's
 // workspace_* / browser_* / map_* actions on the real Workspace Controller (node:sqlite) with fakes for the
 // Electron side (_workspace-fake-app.js: a local test HTTP server stands in for the web and the map
 // provider). Also the wiring: the voice-beta event, /workspace/result, the env flags, the audit kind.

@@ -1,6 +1,6 @@
 'use strict';
 // ═══════════════════════════════════════════════════════════════
-//  Ask about an area of the screen (plan R2, docs/ROAMIES_IDEAS_PLAN.md)
+//  Ask about an area of the screen (plan R2, the Roamies ideas plan)
 //
 //  A hotkey (Ctrl+Shift+A), R13's `--area` command, or `ask-area:open`
 //  (the floating orb's button, shown only while the switch is on) pictures the screen under

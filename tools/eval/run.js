@@ -1,6 +1,6 @@
 'use strict';
 /**
- * Agent evaluation runner (docs/AGENT_EVAL_PLAN.md E2; how to use it: tests/eval/README.md).
+ * Agent evaluation runner (the agent evaluation plan E2; how to use it: tests/eval/README.md).
  *
  *   node tools/eval/run.js                          the scripted fake model (no model call, no key)
  *   node tools/eval/run.js --list                   check the case files and list them
@@ -27,7 +27,7 @@ const SCRIPTED = 'scripted';
 const HARNESS = path.join(__dirname, 'engine', 'harness.py');
 const PROVIDERS = ['anthropic', 'openrouter', 'ollama'];
 const REAL_RUNS = 3; // the first run, then a failing case is run again twice
-// The "screen" group (docs/FREEFALL_AUDIT.md F18) is a simulation bench, in a scripted run and in a real one alike.
+// The "screen" group (the Freefall audit F18) is a simulation bench, in a scripted run and in a real one alike.
 const SCREEN_NOTE = 'Screen cases run the engine\'s own screen tools, checks and gates over a SIMULATED desktop (tools/eval/engine/sim_desktop.py): no real screen, mouse, keyboard or window was used. Their results are results on that simulation, not on a real desktop, and their timings are this PC with stand-ins.';
 
 const USAGE = `Agent evaluation runner.
@@ -45,7 +45,7 @@ const USAGE = `Agent evaluation runner.
   --group <name>       Only this group: ${GROUPS.join(', ')}.
   --runs <n>           Real run: most runs of a failing case (default ${REAL_RUNS}).
   --turn-secs <n>      Longest wait for one turn.
-  --out <dir>          Report folder (default docs/qa/TEST_EVIDENCE).
+  --out <dir>          Report folder (default tests/eval/reports).
   --no-report          Do not write a report.
   --list               Check the case files, list them, run nothing.
 `;
@@ -304,7 +304,7 @@ function runEval(options = {}) {
       ],
     };
     reportPath = writeReport(info, shown, options.outDir || EVIDENCE_DIR);
-    // The raw results beside the report (docs/FREEFALL_AUDIT.md F18): counts, labels and milliseconds, no content.
+    // The raw results beside the report (the Freefall audit F18): counts, labels and milliseconds, no content.
     rawPath = writeRaw(info, shown, reportPath);
   }
   const problems = [...(broke ? [broke] : []), ...(faults.length ? [`${faults.length} case(s) broke inside the harness and were not judged: ${faults.join(', ')}`] : [])];

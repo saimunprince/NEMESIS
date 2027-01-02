@@ -190,7 +190,7 @@ function observeEngineAsk(ask, given) {
  * The engine's screen `check` event (screen.py _check_focus; voice-beta/screen.js) marked
  * risk 'high': a window that runs commands is in front when typing or keys would go to it. The
  * table is written down beside what the hands did (ok false = refused, else went ahead), log-only
- * in every mode: the gate that acts on it is not built (docs/DESKTOP_AGENT_PLAN.md). Any other
+ * in every mode: the gate that acts on it is not built (the desktop agent plan). Any other
  * check event is ignored. The window title and program name are never read here.
  */
 function observeScreenCheck(message) {

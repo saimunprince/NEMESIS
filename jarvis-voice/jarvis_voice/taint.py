@@ -120,7 +120,7 @@ _APP = {
 # on the screen (a page, a message, a document), handed to the brain as text. Treated like page text,
 # not like a screenshot: after it, screen typing and key presses ask too (gated_action).
 SCREEN_TEXT = "text read off the screen"
-# Self-awareness (self_state.py, docs/SELF_AWARENESS_PLAN.md): the decision records and reflections the app keeps
+# Self-awareness (self_state.py, the self-awareness plan): the decision records and reflections the app keeps
 # hold a task's goal, its plan steps and a refusal's reason. Those may have been written after a web page or a
 # message was read, so reading them back is reading someone else's text. The other parts of `self_state` (state,
 # counts, tool names, proposals) and `my_work` are not: they are not marked.

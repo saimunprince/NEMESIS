@@ -1,4 +1,4 @@
-// Settings → AI brain → Self-awareness (docs/SELF_AWARENESS_PLAN.md): the master switch reads and saves through IPC only.
+// Settings → AI brain → Self-awareness (the self-awareness plan): the master switch reads and saves through IPC only.
 import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';

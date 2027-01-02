@@ -1,6 +1,6 @@
 'use strict';
 /**
- * Jarvis Browser automation (docs/JARVIS_WORKSPACE_PLAN.md Phase D): the brain's actions on the
+ * Jarvis Browser automation (the workspace plan Phase D): the brain's actions on the
  * VISIBLE browser, the same action set and the same rules as the hidden web agent (web-agent.js),
  * through the same guards (guards.js): isolated-world reading, sensitive-field refusal, and the
  * approval banner before a click / typing / Enter that commits the user.

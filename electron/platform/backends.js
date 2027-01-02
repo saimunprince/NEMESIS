@@ -1,5 +1,5 @@
 'use strict';
-// Backend probes for this machine, gathered in one answer (docs/PLATFORM_ARCHITECTURE.md
+// Backend probes for this machine, gathered in one answer (the platform layer design
 // section 6). Linux: the eight probes of probes/linux.js. Windows: nothing is probed here (its capabilities rest on Windows APIs that are
 // always present). Pure over injected facts; live.js passes the real ones.
 

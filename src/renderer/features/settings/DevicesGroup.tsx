@@ -6,7 +6,7 @@ import { Group, LoadError, Toggle } from './ui';
 import './devices.css';
 
 /**
- * Settings > Jarvis Remote > Linked devices (S03 / S04, docs/DEVICE_PROTOCOL.md): the phone that
+ * Settings > Jarvis Remote > Linked devices (S03 / S04, the device protocol): the phone that
  * waits for its code to be compared, the enrolled phones with their permissions and Revoke, and,
  * apart from them, the phones that get notifications with "Stop notifications" (today's behaviour).
  */

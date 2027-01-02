@@ -1,5 +1,5 @@
 /**
- * The panel layout of one workspace: a split tree (docs/JARVIS_WORKSPACE_PLAN.md Phase C).
+ * The panel layout of one workspace: a split tree (the workspace plan Phase C).
  *
  * The tree is stored as the workspace's `layout` JSON through the Workspace Controller
  * (workspaces:save). The controller does not rewrite it when a panel closes (decision 0011), so

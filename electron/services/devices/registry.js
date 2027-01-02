@@ -1,6 +1,6 @@
 'use strict';
 /**
- * The PC's list of trusted devices (docs/DEVICE_PROTOCOL.md sections 4 to 7).
+ * The PC's list of trusted devices (the device protocol sections 4 to 7).
  *
  * Holds each enrolled phone's public key, name, platform, permissions, dates and last counter,
  * in one encrypted file written through the key store, and only when the key store has protected

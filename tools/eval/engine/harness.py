@@ -1,4 +1,4 @@
-"""Agent evaluation: the engine-side harness (docs/AGENT_EVAL_PLAN.md, E2 and E4).
+"""Agent evaluation: the engine-side harness (the agent evaluation plan, E2 and E4).
 
     python harness.py <job.json> <out.json>
 

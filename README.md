@@ -1,6 +1,8 @@
 # Jarvis
 
-A voice-first desktop assistant for Windows, with Linux support (see "Linux" below). It talks, remembers, sees your screen when asked, and does real tasks on your PC. It runs on your own API keys. Signing in is required when the build has an account server (the owner's own backend): the interface opens only for a signed-in Jarvis account (owner's decision, 9 Dec 2026; `electron/services/signin-gate.js`), and the account links the phone remote and syncs notes and to-dos (backend SQL in `supabase/`). A build without an account server offers "Continue on this PC only".
+A voice-first desktop assistant for Windows and Ubuntu-based Linux. It talks, remembers, sees your screen when asked, and does real tasks on your PC. It runs on your own API keys or your own local model. Signing in is required when the build has an account server (the owner's own backend): the interface opens only for a signed-in Jarvis account (`electron/services/signin-gate.js`), and the account links the phone remote and syncs notes and to-dos (backend SQL in `supabase/`). A build without an account server offers "Continue on this PC only".
+
+Version 1 targets Windows (x64) and Ubuntu-based Linux (x64). macOS, Arch packaging, a phone app and Arduino boards are not supported. Updates are not available yet: a new version is a new installer. What has not been verified is in `docs/KNOWN_LIMITATIONS.md`.
 
 ## Run
 
@@ -17,7 +19,7 @@ On first run the app walks you through name, character and memory. Add a Google 
 
 ## Linux
 
-Tested on Ubuntu 26.04 (GNOME on Wayland). The same four commands run it; `pnpm linux:desktop` adds Jarvis to the app launcher with its name and icon (`--remove` takes it away).
+Meant for Ubuntu-based desktops (GNOME on Wayland). The same four commands run it; `pnpm linux:desktop` adds Jarvis to the app launcher with its name and icon (`--remove` takes it away).
 
 ```
 pnpm install
@@ -43,7 +45,7 @@ What differs from Windows:
 | Living wallpaper | GNOME only, through a small shell extension |
 | Reminders while Jarvis is closed | systemd user timers (installed build) |
 
-Per-feature status on each desktop is in `docs/PLATFORM_COMPATIBILITY_MATRIX.md` and `docs/LINUX_SUPPORT.md`.
+What is not verified on Linux is in `docs/KNOWN_LIMITATIONS.md`.
 
 ## Build and release
 
@@ -66,14 +68,12 @@ Still done by hand:
 
 - **Signing.** Every build is unsigned; no certificate exists. Windows: electron-builder signs when `CSC_LINK` and `CSC_KEY_PASSWORD` are set in the environment of `pnpm dist`.
 - **Update keys.** There is no updater. `electron/services/update-signature.js` refuses every update until the owner makes a release key and puts its public half in `RELEASE_KEYS`.
-- **Install test.** Installing, upgrading and uninstalling on a clean PC of each system (`docs/production/INSTALLATION_FINAL_REPORT.md`).
+- **Install test.** Installing, upgrading and uninstalling on a clean PC of each system (`HAND_TEST.md`). Not done yet.
 - **Handing it over.** Copying the file from `release/` to the customer.
-
-What each package was checked on is in `docs/CROSS_PLATFORM_TESTING.md` and `docs/PLATFORM_COMPATIBILITY_MATRIX.md`.
 
 ## Uninstall
 
-**Windows.** Settings > Apps > Jarvis > Uninstall. The uninstaller also removes the reminder tasks Jarvis put in Task Scheduler (folder `\Jarvis`, tasks `reminder-*`) and the "start with Windows" entry (`build/installer.nsh`, INS-03). An update does not remove them. Your data stays: `%APPDATA%\jarvis` (settings, encrypted keys, memory, chats) and `Documents\Jarvis Data`. Delete those two folders by hand if you want them gone. Not checked on a real uninstall yet (INS-01).
+**Windows.** Settings > Apps > Jarvis > Uninstall. The uninstaller also removes the reminder tasks Jarvis put in Task Scheduler (folder `\Jarvis`, tasks `reminder-*`) and the "start with Windows" entry (`build/installer.nsh`). An update does not remove them. Your data stays: `%APPDATA%\jarvis` (settings, encrypted keys, memory, chats) and `Documents\Jarvis Data`. Delete those two folders by hand if you want them gone. Not checked on a real uninstall yet.
 
 **Linux.** Removing the `.deb` (`sudo apt remove jarvis`) or the unpacked `.tar.gz` folder cannot reach your home folder, so run these as your own user first, while Jarvis is closed:
 
@@ -112,13 +112,26 @@ If `XDG_CONFIG_HOME` or `XDG_STATE_HOME` is set, use those folders in place of `
 | `extensions/` | the Chrome extension and the GNOME wallpaper extension |
 | `supabase/` | SQL the owner runs on the account backend |
 | `tools/` | runtime setup, build, IPC check, package check, benchmarks, eval runner, skill developer kit |
-| `docs/` | plans, audits, licences and provenance; `docs/qa/` is the current state, `docs/history/` older records |
+| `docs/` | architecture, security, testing, known limitations, environment switches, IPC channels; licences, legal texts and provenance |
 
 ## Test
 
-`pnpm test`, `pnpm test:py` and `pnpm test:computer` run the unit tests (Windows and Linux); `pnpm ui:test` runs the new UI's tests, `pnpm cockpit:check` type-checks the cockpit (its tests are part of `pnpm test`) and `pnpm ipc:check` checks that every channel has a handler. `pnpm smoke` boots the app, probes every service and saves a screenshot. Scripted walks use `AXE_SMOKE_STEPS` (see `docs/TESTING_STRATEGY.md`, "Smoke harness variables").
+`pnpm test`, `pnpm test:py` and `pnpm test:computer` run the unit tests (Windows and Linux); `pnpm ui:test` runs the interface's tests, `pnpm cockpit:check` type-checks the cockpit (its tests are part of `pnpm test`) and `pnpm ipc:check` checks that every channel has a handler. `pnpm test:all` runs all of them. Every command, what each suite covers, how to run one file and the smoke run are in `docs/TESTING.md`.
 
-`pnpm test:all` runs all of them. What each suite covers is in `docs/TESTING_STRATEGY.md`. The overall state, the totals of the last full run, the open defects and the owner's open decisions are in `docs/qa/FINAL_QA_REPORT.md`.
+The tests use fakes for the microphone, the camera, the phone and the installer. What only a person at a real PC can check is in `HAND_TEST.md`.
+
+## Documents
+
+| File | What |
+|---|---|
+| `docs/ARCHITECTURE.md` | processes, how a voice turn and a tool call flow, where data lives, packaging |
+| `docs/SECURITY.md` | the gates as the code has them, and the open findings |
+| `docs/TESTING.md` | suites, commands, the smoke run, CI |
+| `docs/KNOWN_LIMITATIONS.md` | what is not verified, what is off by default, what does not ship |
+| `docs/ENVIRONMENT.md` | every environment switch |
+| `docs/IPC_CHANNELS.md` | every IPC channel |
+| `HAND_TEST.md` | the checklist for a real Windows 11 PC |
+| `docs/LICENSING_AND_ATTRIBUTION.md`, `docs/SOURCE_PROVENANCE.md`, `docs/THIRD_PARTY_NOTICES.md`, `docs/cleanroom/`, `docs/sbom/`, `docs/legal/` | licences, provenance, notices, the bill of materials and the legal texts |
 
 ## Product rules
 

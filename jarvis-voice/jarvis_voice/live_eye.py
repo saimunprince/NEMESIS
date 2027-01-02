@@ -1,4 +1,4 @@
-"""Freefall audit F16 (docs/FREEFALL_AUDIT.md, wave F3): the optional "Live" mode.
+"""Freefall audit F16 (the Freefall audit, wave F3): the optional "Live" mode.
 
 Parts adapted from freefall (https://github.com/walidboulanouar/freefall, commit 67d3757), MIT License, Copyright (c) 2026 Freefall contributors
 (the frame pacing idea of src/freefall/live/agent.py: newest frame only, unchanged frames skipped, a keepalive frame

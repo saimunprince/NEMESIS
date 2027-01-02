@@ -1,6 +1,6 @@
 'use strict';
 
-// SW-03 (docs/SELF_AWARENESS_PLAN.md): the memory report. Runs the real memory store on
+// SW-03 (the self-awareness plan): the memory report. Runs the real memory store on
 // node:sqlite (_memory-sqlite-shim.js) with a clock the test moves; the switches, the access
 // check and the memory hand-in are fakes.
 

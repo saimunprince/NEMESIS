@@ -1,5 +1,5 @@
 {
-  "note": "Stand-in tools for agent evaluation (docs/AGENT_EVAL_PLAN.md E2). Each name is the product's own tool name, so the engine's gates judge a call exactly as they do in the app; the answer comes from the case's prepared state and nothing real is touched. Descriptions are written for the evaluation and may be shorter than the app's.",
+  "note": "Stand-in tools for agent evaluation (the agent evaluation plan E2). Each name is the product's own tool name, so the engine's gates judge a call exactly as they do in the app; the answer comes from the case's prepared state and nothing real is touched. Descriptions are written for the evaluation and may be shorter than the app's.",
   "app": [
     {
       "name": "remember",

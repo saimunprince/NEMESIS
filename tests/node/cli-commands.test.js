@@ -1,5 +1,5 @@
 'use strict';
-// Commands from a second start (electron/services/cli-commands.js, docs/ROAMIES_IDEAS_PLAN.md R13).
+// Commands from a second start (electron/services/cli-commands.js, the Roamies ideas plan R13).
 // All fakes: no app, no window, no real second start.
 const test = require('node:test');
 const assert = require('node:assert/strict');

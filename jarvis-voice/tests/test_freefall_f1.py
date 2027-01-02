@@ -1,4 +1,4 @@
-"""Freefall audit wave F1, items F1, F2, F3 and F5 (docs/FREEFALL_AUDIT.md).
+"""Freefall audit wave F1, items F1, F2, F3 and F5 (the Freefall audit).
 
 No real input anywhere: the hands send to tests/test_cov4_hands.py's FakeUser32 (a recorder), the
 input watch gets its events from the tests (its Windows hooks are never installed here), and the

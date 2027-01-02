@@ -1,6 +1,6 @@
 'use strict';
 /**
- * Self-awareness (docs/SELF_AWARENESS_PLAN.md): what decisions.js (SW-06) and reflection.js (SW-07)
+ * Self-awareness (the self-awareness plan): what decisions.js (SW-06) and reflection.js (SW-07)
  * share. Both write records from events the engine and the app already send; this file holds the
  * checks every such write passes, and the small cleaners for what an event carries.
  *

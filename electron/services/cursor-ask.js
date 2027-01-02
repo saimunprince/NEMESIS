@@ -1,6 +1,6 @@
 'use strict';
 // ═══════════════════════════════════════════════════════════════
-//  Ask beside the mouse (plan R8, docs/ROAMIES_IDEAS_PLAN.md), and the answer box that
+//  Ask beside the mouse (plan R8, the Roamies ideas plan), and the answer box that
 //  "ask about an area of the screen" (R2, area-select.js) uses too.
 //
 //  A hotkey (Ctrl+Shift+Space, a first value) opens a small box beside the mouse pointer. Enter

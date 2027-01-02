@@ -1,6 +1,6 @@
 'use strict';
 
-// Self-awareness (docs/SELF_AWARENESS_PLAN.md section 5): the brief's twelve questions, each asked
+// Self-awareness (the self-awareness plan section 5): the brief's twelve questions, each asked
 // the way the brain asks it: the engine tool's request (`forEngine`, what self_state.py sends) on
 // the real service, the real parts, the real store and schema, with prepared sources. Each test
 // checks that the real facts come back, and that where there is none the answer says "not

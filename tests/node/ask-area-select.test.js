@@ -1,5 +1,5 @@
 'use strict';
-// Plan R2 (docs/ROAMIES_IDEAS_PLAN.md): ask about an area of the screen. The box-to-pixels mapping
+// Plan R2 (the Roamies ideas plan): ask about an area of the screen. The box-to-pixels mapping
 // on screens at different scales, the one-screen picture behind the usual gates, the cut-out, the
 // selection window's life (open, Esc, lock, blur), the hotkey and its conflicts, the hand-over to
 // the brain's screenshot tool by id, and the `desktop-screenshot` handler's `area` branch.
