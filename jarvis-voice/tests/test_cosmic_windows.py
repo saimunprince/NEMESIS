@@ -97,6 +97,8 @@ def win(key, title, app, *states):
     return {"key": key, "title": title, "app": app, "states": list(states)}
 
 
+# FakeCosmic listens on a Unix socket, which Windows does not have; COSMIC itself is a Linux desktop.
+@unittest.skipUnless(hasattr(socket, "AF_UNIX"), "needs a Unix socket; COSMIC is a Linux desktop")
 class CosmicTest(unittest.TestCase):
     def setUp(self):
         self.start([

@@ -276,7 +276,8 @@ test('COSMIC: a page of Jarvis\'s own is put over the cockpit, which is told whe
   const gnome = rig({ platform: GNOME, ozone: 'x11' }); await gnome.ui.set(true); await later(20); assert.equal(await gnome.ui.over(w, true), null); assert.equal(gnome.ui.gone(w, true), false); gnome.end();
 });
 
-test('COSMIC\'s own words: who is in front, the keyboard taken and given back, over a real socket', async () => {
+// The stand-in for COSMIC listens on a Unix socket, which Windows does not have; COSMIC itself is a Linux desktop.
+test('COSMIC\'s own words: who is in front, the keyboard taken and given back, over a real socket', { skip: process.platform === 'win32' && 'needs a Unix socket; COSMIC is a Linux desktop' }, async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cosmic-front-')); const mod = path.join(dir, 'cosmic.mjs'); fs.writeFileSync(mod, require('node:module').stripTypeScriptTypes(fs.readFileSync(path.join(__dirname, '../../src/cockpit/shell/cosmic.ts'), 'utf8')));
   const { fronts, wire } = await import(require('node:url').pathToFileURL(mod).href); const env = { ...process.env }; const asked = []; let to;
   const names = ['wl_seat', 'zcosmic_toplevel_manager_v1', 'zcosmic_toplevel_info_v1', 'ext_foreign_toplevel_list_v1']; const ids = {}; const wins = [['code', 'Editor'], ['jarvis', 'Cockpit overlay'], ['jarvis', 'Jarvis']]; const handles = [];
