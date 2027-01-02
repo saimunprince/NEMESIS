@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import type { IpcClient } from '../../services/ipc';
-import { language, setLanguage, type UiLanguage } from '../../i18n';
+import { language, loadLanguage, setLanguage, type UiLanguage } from '../../i18n';
 import { assistantName } from '../../i18n/name';
 import { Icon } from '../../components/Icon';
 import { formProblem, resultMessage } from './logic';
@@ -113,6 +113,8 @@ export function SignInScreen({ ipc, mode, onSignedIn, onLocalOnly }: SignInScree
     const before = language();
     if (next === before) return;
     // Shown at once; main saves the choice and loads the window again in that language.
+    // The language's strings first (Bangla is a file of its own); if they cannot be read the choice is still saved.
+    await loadLanguage(next).catch(() => undefined);
     setLanguage(next);
     setLang(next);
     const saved = await ipc.invoke('language:set', { mode: next });

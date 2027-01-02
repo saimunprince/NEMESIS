@@ -1,11 +1,7 @@
 import { en } from './en';
 import { enScreens } from './en-screens';
-import { bn } from './bn';
-import { bnScreens } from './bn-screens';
 import { enGeo } from './en-geo';
-import { bnGeo } from './bn-geo';
 import { enBrowser } from './en-browser';
-import { bnBrowser } from './bn-browser';
 import { LINUX_SYSTEM, OTHER_SYSTEM } from './otherSystems';
 import { setSystemKind, systemKind } from './system';
 import { withName } from './name';
@@ -20,15 +16,37 @@ export { assistantName } from './name';
  * `language:set`: auto | en | bn). The preload hands that setting to the page before any of its
  * code runs (`window.jarvisConfig.language`), so strings read while modules load are already right.
  * Changing the language reloads the window.
+ *
+ * Only English is part of the start-up script. The Bangla table (i18n/bangla.ts) is its own file,
+ * loaded by `loadLanguage('bn')`: start.tsx does that before the app's modules load when the
+ * interface is Bangla, and the two screens that preview a language do it before they switch.
+ * Until it is loaded a Bangla interface would show English.
  */
 export const english = { ...en, ...enScreens, ...enGeo, ...enBrowser };
 export type MessageKey = keyof typeof english;
 export type Table = Record<MessageKey, string>;
 export type UiLanguage = 'en' | 'bn';
 
-export const bangla: Table = { ...bn, ...bnScreens, ...bnGeo, ...bnBrowser };
+const TABLES: Partial<Record<UiLanguage, Table>> = { en: english };
 
-const TABLES: Record<UiLanguage, Table> = { en: english, bn: bangla };
+/** Put a language's table in place (loadLanguage, and the tests' setup). */
+export function registerTable(lang: UiLanguage, table: Table): void {
+  TABLES[lang] = table;
+}
+
+let loadingBangla: Promise<void> | undefined;
+
+/** Make sure a language's table is loaded. English always is; Bangla is fetched once, from the app's own files. */
+export function loadLanguage(lang: UiLanguage): Promise<void> {
+  if (TABLES[lang]) return Promise.resolve();
+  if (!loadingBangla) {
+    loadingBangla = import('./bangla').then(
+      (m) => registerTable('bn', m.bangla),
+      (err) => { loadingBangla = undefined; throw err; },
+    );
+  }
+  return loadingBangla;
+}
 
 /** The app's language setting → the interface language. "auto" and English both show English. */
 export function uiLanguageFor(mode: unknown): UiLanguage {
@@ -117,7 +135,7 @@ export function fillVars(text: string, vars: Record<string, string | number>): s
 
 /** Look up a string and fill `{name}` placeholders. Unknown placeholders stay as they are. */
 export function t(key: MessageKey, vars?: Record<string, string | number>): string {
-  const text = withName(systemLine(key) ?? TABLES[current][key] ?? english[key] ?? key);
+  const text = withName(systemLine(key) ?? TABLES[current]?.[key] ?? english[key] ?? key);
   if (!vars) return text;
   return fillVars(text, vars);
 }

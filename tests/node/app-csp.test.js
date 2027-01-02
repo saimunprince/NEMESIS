@@ -130,7 +130,7 @@ test('SEC-03: the app\'s own page has no inline script and no inline handler (so
   const html = read('src', 'renderer', 'index.html');
   const scripts = [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)];
   assert.equal(scripts.length, 1);
-  assert.match(scripts[0][1], /\bsrc="\.\/main\.tsx"/);
+  assert.match(scripts[0][1], /\bsrc="\.\/start\.tsx"/);
   assert.equal(scripts[0][2].trim(), '');
   assert.doesNotMatch(html, /\son[a-z]+\s*=/i);
   const found = [];

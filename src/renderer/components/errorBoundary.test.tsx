@@ -4,7 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { ErrorBoundary, errorLine } from './ErrorBoundary';
 import { PageShell } from './PageShell';
-import { bangla, setLanguage } from '../i18n';
+import { setLanguage } from '../i18n';
+import { bangla } from '../i18n/bangla';
 
 // A message as bad as it gets: a private path and something shaped like a provider key.
 const SECRET = 'cannot read C:\\Users\\someone\\AppData\\secret.json with sk-ant-api03-abcdefghijklmnop';

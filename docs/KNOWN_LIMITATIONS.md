@@ -59,7 +59,7 @@ The provenance and licensing evidence (`docs/SOURCE_PROVENANCE.md`, `docs/LICENS
 
 - **The cockpit's own Settings page lists a People section** whose buttons only say that the main interface is needed.
 - **People's per-person memory stores have no backup mirror.** The mirror covers the main memory database only.
-- **The start-up script of the main interface is about 2,300 kB.** Both languages (English and Bangla) are bundled into it. Settings loads when it is first opened; the 3D library of the orb is a file of its own (about 570 kB) that loads at start.
+- **The start-up script of the main interface is about 1,865 kB in English** (a 241 kB start file and a 1,624 kB app file). The Bangla strings are a file of their own (about 437 kB) that loads only in a Bangla interface, which therefore still loads about 2,300 kB. Each feature's own smaller string tables still hold both languages. Settings loads when it is first opened; the 3D library of the orb is a file of its own (about 570 kB) that loads at start.
 - **Stop cannot cancel everything.** An app action already running in main, the provider's side of an answer in progress and detached children of a shell command continue; Stop says so.
 - **In Full trust a shutdown or restart the user asks for runs with no question.**
 - **Uninstalling keeps the user's data.** Windows: the profile under `%APPDATA%\jarvis` and `Documents\Jarvis Data` stay. Linux: nothing in the home folder is removed; the README lists the commands. "Delete all my data" in Settings removes the data from inside the app.

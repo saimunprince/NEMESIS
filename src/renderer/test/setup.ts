@@ -1,5 +1,10 @@
 import { afterEach, beforeEach } from 'vitest';
 import { cleanup } from '@testing-library/react';
+import { registerTable } from '../i18n';
+import { bangla } from '../i18n/bangla';
+
+// The app loads the Bangla strings on demand (i18n loadLanguage); tests switch language at once, so both are in place.
+registerTable('bn', bangla);
 
 // jsdom has no layout: scrolling and media elements need small stand-ins.
 if (typeof window !== 'undefined') {

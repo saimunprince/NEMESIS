@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { bangla, english, fillVars, formatNumber, language, localDigits, setLanguage, t, uiLanguageFor, type MessageKey } from './index';
+import { bangla } from './bangla';
+import { english, fillVars, formatNumber, language, localDigits, setLanguage, t, uiLanguageFor, type MessageKey } from './index';
 
 const placeholders = (s: string) => [...s.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort();
 

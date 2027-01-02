@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useReducer, useRef, useState } from 'react';
 import type { IpcClient } from '../../services/ipc';
 import type { VoiceConfig } from '../../types/ipc';
-import { language, setLanguage, t, uiLanguageFor, type MessageKey, type UiLanguage } from '../../i18n';
+import { language, loadLanguage, setLanguage, t, uiLanguageFor, type MessageKey, type UiLanguage } from '../../i18n';
 import { assistantName } from '../../i18n/name';
 import { Icon } from '../../components/Icon';
 import { keepTabInside, useFocusRescue } from '../../components/focusTrap';
@@ -136,8 +136,12 @@ export function Onboarding({ ipc, rerun, onDone, onOpenSettings, settingsRound =
   };
 
   const pickLanguage = (mode: LanguageMode) => {
-    dispatch({ type: 'set', patch: { language: mode } });
-    setLanguage(uiLanguageFor(mode)); // preview the setup itself in that language
+    // Preview the setup itself in that language: its strings first (Bangla is a file of its own), then the switch.
+    const ui = uiLanguageFor(mode);
+    void loadLanguage(ui).catch(() => undefined).then(() => {
+      setLanguage(ui);
+      dispatch({ type: 'set', patch: { language: mode } });
+    });
   };
 
   const finish = async () => {
