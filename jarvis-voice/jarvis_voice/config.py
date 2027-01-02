@@ -40,8 +40,7 @@ from jarvis_voice.floor import FloorLimits
 # ── Places ───────────────────────────────────────────────────────────────────
 
 ROOT = Path(__file__).resolve().parent.parent
-_settings_env = os.environ.get("JARVIS_VOICE_SETTINGS", "").strip()
-SETTINGS_FILE = Path(_settings_env) if _settings_env else ROOT / "settings.toml"
+SETTINGS_FILE = ROOT / "settings.toml"
 PROMPT_FILE = ROOT / "prompt.md"
 AGENT_PROMPT_FILE = ROOT / "agent_prompt.md"
 WORK_PROMPT_FILE = ROOT / "work_prompt.md"
