@@ -19,7 +19,7 @@ Audio is never written to disk here (the app keeps it only when the user chose t
 is not uploaded at all. The summary is written by the user's own brain through the tool-less
 visual drawer (visual.py kind "meeting"), not here.
 
-Who said what (People; docs/MULTI_USER_IDENTITY_PLAN.md 5.5): when the request carries
+Who said what (People; the People plan 5.5): when the request carries
 `speakers: true` and both models are installed (diarize.py), a piece on the OFFLINE path is split
 into speaker turns and written down turn by turn. The answer then also has `lines`
 [{speaker, text, start, end}] and `speakers` [{index, seconds, print}]; a speaker number means

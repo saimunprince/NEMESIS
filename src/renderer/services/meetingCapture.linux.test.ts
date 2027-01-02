@@ -40,7 +40,7 @@ describe('meeting capture on Linux', () => {
     capture.stop();
   }, 10000);
 
-  it('does not look for it where the list is not offered (Windows, macOS)', async () => {
+  it('does not look for it where the list is not offered (Windows)', async () => {
     const media = fake({});
     const capture = await openMeetingCapture({ onPiece: () => {}, media });
     expect(capture.system).toBe(false);

@@ -34,19 +34,14 @@ class PromptWordingTests(unittest.TestCase):
         self.assertEqual(hostos.localize(self.WINDOWS, windows=True), self.WINDOWS)
 
     def test_linux_text_names_bash(self):
-        text = hostos.localize(self.WINDOWS, windows=False, mac=False)
+        text = hostos.localize(self.WINDOWS, windows=False)
         self.assertIn("Linux PC", text)
         self.assertIn("**Bash**", text)
         self.assertIn("xdg-open", text)
         for word in ("PowerShell", "Start-Process", "Windows"):
             self.assertNotIn(word, text)
 
-    def test_mac_text(self):
-        text = hostos.localize(self.WINDOWS, windows=False, mac=True)
-        self.assertIn("Mac PC", text)
-        self.assertIn("`open`", text)
-
-    @unittest.skipIf(hostos.IS_WINDOWS, "wording for Linux and macOS")
+    @unittest.skipIf(hostos.IS_WINDOWS, "wording for Linux")
     def test_real_prompts_have_no_windows_shell_words(self):
         settings = Settings()
         for prompt in (agent_system_prompt(settings), work_system_prompt(settings), pc_facts(settings)):

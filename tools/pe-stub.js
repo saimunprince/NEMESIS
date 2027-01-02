@@ -1,7 +1,7 @@
 'use strict';
 /**
  * Stand-in DLLs for GPL libraries that a permissively licensed DLL links to but this app never
- * calls (docs/qa/LICENSE_AND_DISTRIBUTION_AUDIT.md, Y-4 / LIC-06).
+ * calls (the licence and distribution audit, Y-4 / LIC-06).
  *
  * PyAV's Windows wheel ships FFmpeg (LGPL) whose avcodec DLL links to libx264 and libx265, two
  * GPL video encoders. The voice engine uses PyAV (through aiortc) for audio only, so the encoders

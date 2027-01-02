@@ -33,22 +33,6 @@ Source: `pnpm licenses list --prod --json` on the installed tree. These are the 
 | @peculiar/asn1-x509-attr | 2.11.1 | MIT | https://github.com/PeculiarVentures/asn1-schema/tree/master/packages/x509-attr#readme |
 | @peculiar/utils | 2.0.3 | MIT | https://github.com/PeculiarVentures/pvtsutils#readme |
 | @peculiar/x509 | 1.14.3 | MIT | https://github.com/PeculiarVentures/x509#readme |
-| @serialport/binding-mock | 10.2.2 | MIT | https://github.com/serialport/binding-mock |
-| @serialport/bindings-cpp | 13.0.0 | MIT | https://github.com/serialport/bindings-cpp#readme |
-| @serialport/bindings-interface | 1.2.2 | MIT | https://github.com/serialport/bindings-interface |
-| @serialport/parser-byte-length | 13.0.0 | MIT | https://github.com/serialport/node-serialport#readme |
-| @serialport/parser-cctalk | 13.0.0 | MIT | https://github.com/serialport/node-serialport#readme |
-| @serialport/parser-delimiter | 12.0.0 | MIT | https://github.com/serialport/node-serialport#readme |
-| @serialport/parser-delimiter | 13.0.0 | MIT | https://github.com/serialport/node-serialport#readme |
-| @serialport/parser-inter-byte-timeout | 13.0.0 | MIT | https://github.com/serialport/node-serialport#readme |
-| @serialport/parser-packet-length | 13.0.0 | MIT | https://github.com/serialport/node-serialport#readme |
-| @serialport/parser-readline | 12.0.0 | MIT | https://github.com/serialport/node-serialport#readme |
-| @serialport/parser-readline | 13.0.0 | MIT | https://github.com/serialport/node-serialport#readme |
-| @serialport/parser-ready | 13.0.0 | MIT | https://github.com/serialport/node-serialport#readme |
-| @serialport/parser-regex | 13.0.0 | MIT | https://github.com/serialport/node-serialport#readme |
-| @serialport/parser-slip-encoder | 13.0.0 | MIT | https://github.com/serialport/node-serialport#readme |
-| @serialport/parser-spacepacket | 13.0.0 | MIT | https://github.com/serialport/node-serialport#readme |
-| @serialport/stream | 13.0.0 | MIT | https://github.com/serialport/node-serialport#readme |
 | @xmldom/xmldom | 0.8.15 | MIT | https://github.com/xmldom/xmldom |
 | agent-base | 7.1.4 | MIT | https://github.com/TooTallNate/proxy-agents#readme |
 | ansi-regex | 5.0.1 | MIT | https://github.com/chalk/ansi-regex#readme |
@@ -67,7 +51,6 @@ Source: `pnpm licenses list --prod --json` on the installed tree. These are the 
 | color-convert | 2.0.1 | MIT | https://github.com/Qix-/color-convert#readme |
 | color-name | 1.1.4 | MIT | https://github.com/colorjs/color-name |
 | core-util-is | 1.0.3 | MIT | https://github.com/isaacs/core-util-is#readme |
-| debug | 4.4.0 | MIT | https://github.com/debug-js/debug#readme |
 | debug | 4.4.3 | MIT | https://github.com/debug-js/debug#readme |
 | decamelize | 1.2.0 | MIT | https://github.com/sindresorhus/decamelize#readme |
 | dijkstrajs | 1.0.3 | MIT | https://github.com/tcort/dijkstrajs |
@@ -97,7 +80,6 @@ Source: `pnpm licenses list --prod --json` on the installed tree. These are the 
 | minimalistic-assert | 1.0.1 | ISC | https://github.com/calvinmetcalf/minimalistic-assert |
 | minimist | 1.2.8 | MIT | https://github.com/minimistjs/minimist |
 | ms | 2.1.3 | MIT | https://github.com/vercel/ms#readme |
-| node-addon-api | 8.3.0 | MIT | https://github.com/nodejs/node-addon-api |
 | node-addon-api | 8.9.2 | MIT | https://github.com/nodejs/node-addon-api |
 | node-gyp-build | 4.8.4 | MIT | https://github.com/prebuild/node-gyp-build |
 | option | 0.2.4 | BSD-2-Clause | https://github.com/mwilliamson/node-options#readme |
@@ -123,7 +105,6 @@ Source: `pnpm licenses list --prod --json` on the installed tree. These are the 
 | safer-buffer | 2.1.2 | MIT | https://github.com/ChALkeR/safer-buffer#readme |
 | screenshot-desktop | 1.15.8 | MIT | https://github.com/bencevans/screenshot-desktop#readme |
 | selfsigned | 5.5.0 | MIT | https://github.com/jfromaniello/selfsigned#readme |
-| serialport | 13.0.0 | MIT | https://github.com/serialport/node-serialport#readme |
 | set-blocking | 2.0.0 | ISC | https://github.com/yargs/set-blocking#readme |
 | setimmediate | 1.0.5 | MIT | https://github.com/YuzuJS/setImmediate#readme |
 | sprintf-js | 1.0.3 | BSD-3-Clause | https://github.com/alexei/sprintf.js#readme |

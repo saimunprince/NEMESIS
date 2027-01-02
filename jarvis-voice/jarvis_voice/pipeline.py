@@ -61,6 +61,10 @@ PushToTalkStopStrategy = turns.PushToTalkStopStrategy
 EMPTY_TURN_CUE = turns.EMPTY_TURN_CUE
 
 BotStartedSpeakingFrame = pc_frames.BotStartedSpeakingFrame
+BotStoppedSpeakingFrame = pc_frames.BotStoppedSpeakingFrame
+InterruptionWorkerFrame = pc_frames.InterruptionWorkerFrame
+LLMFullResponseStartFrame = pc_frames.LLMFullResponseStartFrame
+LLMFullResponseEndFrame = pc_frames.LLMFullResponseEndFrame
 ErrorFrame = pc_frames.ErrorFrame
 InputAudioRawFrame = pc_frames.InputAudioRawFrame
 LLMRunFrame = pc_frames.LLMRunFrame
@@ -315,7 +319,8 @@ def build_agent_llm(settings: config.Settings, channel: app_bridge.AppChannel,
         "cwd": config.agent_workspace(), "session_id": notebook, "resume": resume,
         "persist": roomy, "tasks": roomy, "floor": roomy and settings.uses_floor,
         "max_turns": steps.max_steps, "recall_retry": steps.recall_retry is True,
-        "outbound_guard": getattr(steps, "outbound_guard", False) is True,
+        "outbound_guard": getattr(steps, "outbound_guard", True) is not False,
+        "screen_consent": getattr(steps, "screen_consent", True) is not False,
         "retry_effort": retry_effort.EffortSettings(
             measure=getattr(steps, "retry_effort_measure", True),
             raise_on=getattr(steps, "retry_effort_raise", False),
@@ -607,6 +612,9 @@ class SessionState:
     config_mono: Optional[float] = None
     connected_at: Optional[float] = None
     ended: bool = False
+    # A reply is being written or spoken right now (`_ReplyWatch`); read by the Stop of a plain brain.
+    writing: bool = False
+    speaking: bool = False
 
     def public(self) -> dict:
         """Numbers about this session for the app's status page; never what was said."""
@@ -647,8 +655,63 @@ def resolve_tool(call_id: str, payload: dict) -> bool:
     )
 
 
-async def interrupt_work() -> bool:
-    """The emergency stop, the Stop button, Face Lock and sign-out: halt Live mode, the interpreter and every busy brain."""
+async def _cut_plain_reply(session: Any) -> bool:
+    """Stop for a brain that is not the agent brain: end the reply that is being written or spoken.
+
+    The same thing that happens when they talk over Jarvis: an interruption goes into the pipeline, which
+    cancels the request to the AI provider in the middle of its answer (the stream is closed, no more of it
+    is asked for or paid for), empties what was waiting to be spoken and stops the voice. True = a reply was
+    under way and the interruption was handed to the pipeline. Nothing is sent while no reply is under way.
+    """
+    worker = getattr(session, "worker", None)
+    if worker is None or getattr(session, "llm", None) is None:
+        return False
+    if not (getattr(session, "writing", False) or getattr(session, "speaking", False)):
+        return False
+    try:
+        await worker.queue_frame(InterruptionWorkerFrame())
+    except Exception as error:  # noqa: BLE001 - the reply then runs to its end, and the app is told nothing stopped
+        logger.warning(f"Stop: the reply could not be cut ({type(error).__name__})")
+        return False
+    return True
+
+
+async def _cut_voice(session: Any) -> bool:
+    """Their Stop ended the agent brain's turn: what it had already written is not spoken after it.
+
+    The brain's words go down the pipeline as it writes them and wait there for the voice, which is
+    sentences behind. Stopping the brain alone left them there: the voice went on for 5 to 18 s after Stop
+    (live check of round 4), beginning a moment after the status had gone back to ready. The interruption
+    empties what waits and stops the voice, as when they talk over Jarvis. It is sent whether or not a
+    sound has been made yet: the first sentence may still be on its way to the voice. Never raises."""
+    worker = getattr(session, "worker", None)
+    if worker is None:
+        return False
+    try:
+        await worker.queue_frame(InterruptionWorkerFrame())
+    except Exception as error:  # noqa: BLE001 - the brain is stopped all the same
+        logger.warning(f"Stop: the voice could not be cut ({type(error).__name__})")
+        return False
+    return True
+
+
+def _stop_waiting_lines(session: Any, pending_line: Any) -> bool:
+    """Lines that have not been handed to the brain yet do not start (agent_service `stop_lines`)."""
+    stop_lines = getattr(getattr(session, "llm", None), "stop_lines", None)
+    if not callable(stop_lines):
+        return False
+    try:
+        return bool(stop_lines(pending_line))
+    except Exception as error:  # noqa: BLE001
+        logger.warning(f"Stop: waiting lines were not dropped ({type(error).__name__})")
+        return False
+
+
+async def interrupt_work(pending_line: Any = None) -> bool:
+    """The emergency stop, the Stop button, Face Lock and sign-out: halt Live mode, the interpreter and every busy brain.
+
+    `pending_line`: the page's Stop names the typed line it has seen nothing of yet. A line that is still
+    on its way here is refused when it arrives, so a Stop pressed before the turn began still stops it."""
     from jarvis_voice import live_eye
 
     stopped_any = False
@@ -663,8 +726,22 @@ async def interrupt_work() -> bool:
             await translating.turn_off("stopped")
             stopped_any = True
         brain = _mind(one)
+        if _stop_waiting_lines(one, pending_line):
+            stopped_any = True
         if getattr(brain, "working", False):
-            await brain.interrupt()
+            # Their own Stop also ends the background jobs the stopped turn started (agent.py `stop_turn`).
+            stop_turn = getattr(type(brain), "stop_turn", None)
+            stopping = asyncio.ensure_future(brain.stop_turn() if callable(stop_turn) else brain.interrupt())
+            # The brain's stop runs up to its first wait (it has marked the turn stopped by then), and the
+            # voice is cut without waiting for the brain's process to answer.
+            await asyncio.sleep(0)
+            try:
+                await _cut_voice(one)
+            finally:
+                await stopping
+            stopped_any = True
+        elif await _cut_plain_reply(one):
+            # No turn is running: a plain brain's reply, or an agent brain's last reply still being spoken.
             stopped_any = True
     return stopped_any
 
@@ -793,6 +870,28 @@ class _StartTimeline(base_observer.BaseObserver):
                     f"{after_config} after the config")
 
 
+class _ReplyWatch(base_observer.BaseObserver):
+    """Keeps on the session whether a reply is being written or spoken, for `_cut_plain_reply`."""
+
+    def __init__(self, state: SessionState) -> None:
+        super().__init__()
+        self._state = state
+
+    async def on_push_frame(self, data: Any) -> None:
+        frame = getattr(data, "frame", None)
+        state = self._state
+        if isinstance(frame, LLMFullResponseStartFrame):
+            state.writing = True
+        elif isinstance(frame, LLMFullResponseEndFrame):
+            state.writing = False
+        elif isinstance(frame, BotStartedSpeakingFrame):
+            state.speaking = True
+        elif isinstance(frame, BotStoppedSpeakingFrame):
+            state.speaking = False
+        elif isinstance(frame, pc_frames.InterruptionFrame):
+            state.writing = False     # the request was cancelled: its end frame may never come
+
+
 async def _reconnect_if_missed(connection: Any, state: SessionState) -> None:
     """Works around a Pipecat race that can swallow the "connected" event: when the link has been up for
     CONNECT_GRACE_SECS and the event still has not come, connect once more (watched for CONNECT_WATCH_SECS)."""
@@ -910,7 +1009,7 @@ async def run_session(connection: Any) -> None:
             Pipeline(chain),
             cancel_on_idle_timeout=False,
             idle_timeout_secs=quiet_limit,
-            observers=[latency, _StartTimeline(state)],
+            observers=[latency, _StartTimeline(state), _ReplyWatch(state)],
             rtvi_observer_params=RTVIObserverParams(llm_raw_text_enabled=True),
             params=knobs,
         )

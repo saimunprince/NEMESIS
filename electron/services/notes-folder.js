@@ -1,6 +1,6 @@
 'use strict';
 /**
- * Your own notes folder as a second brain (docs/ROAMIES_IDEAS_PLAN.md R19), main process side.
+ * Your own notes folder as a second brain (the Roamies ideas plan R19), main process side.
  *
  * The user points the app at a folder of notes they already keep (an Obsidian vault, any folder of
  * markdown). Off by default; chosen in Settings > Memory. Saved in `<userData>/notes.json` in the one

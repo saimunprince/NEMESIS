@@ -67,6 +67,13 @@ export const DOCS_EN = {
   'lessons.enableHint':
     'When a step fails (a file not found, a time-out, a place it may not use), Jarvis keeps a one-line lesson and reminds itself next time, so it does not repeat the mistake. A lesson holds only the tool’s name and the kind of failure, never your words. Kept on this PC; old ones fade out after 45 days.',
   'lessons.none': 'No lessons yet.',
+  'lessons.ways.enable': 'Remember ways that worked',
+  'lessons.ways.hint':
+    'When a task of several steps works, Jarvis keeps the steps (tool names and short notes, never your words or file contents) and offers them to the brain for a similar task on this PC. They stay on this PC. Off by default.',
+  'lessons.ways.count': 'Saved now: {count}. "Clear lessons" removes them too.',
+  'lessons.ways.needsLessons': 'It needs "Learn from failed steps" to be on.',
+  'lessons.ways.on': 'Jarvis now remembers ways that worked.',
+  'lessons.ways.off': 'Jarvis no longer remembers ways that worked.',
   'lessons.count': '{count} times, last {when}',
   'lessons.once': 'once, {when}',
   'lessons.clear': 'Clear lessons',
@@ -147,6 +154,13 @@ export const DOCS_BN: Record<DocsKey, string> = {
   'lessons.enableHint':
     'কোনো ধাপ ব্যর্থ হলে (ফাইল পাওয়া যায়নি, সময় শেষ, অনুমতি নেই এমন জায়গা), জার্ভিস এক লাইনের একটি শিক্ষা রেখে দেয় আর পরের বার নিজেকে মনে করিয়ে দেয়, যাতে একই ভুল আবার না হয়। শিক্ষায় শুধু টুলের নাম আর ব্যর্থতার ধরন থাকে, আপনার কথা কখনো নয়। এই পিসিতেই থাকে; পুরোনোগুলো ৪৫ দিনে মুছে যায়।',
   'lessons.none': 'এখনো কোনো শিক্ষা নেই।',
+  'lessons.ways.enable': 'যে উপায়ে কাজ হয়েছে তা মনে রাখুন',
+  'lessons.ways.hint':
+    'কয়েক ধাপের কোনো কাজ সফল হলে জার্ভিস ধাপগুলো রেখে দেয় (টুলের নাম ও ছোট নোট, কখনো আপনার কথা বা ফাইলের ভেতরের লেখা নয়) এবং এই পিসিতে একই রকম কাজে ব্রেইনকে সেগুলো দেখায়। এগুলো এই পিসিতেই থাকে। শুরুতে বন্ধ।',
+  'lessons.ways.count': 'এখন রাখা আছে: {count}। "শিক্ষাগুলো মুছুন" এগুলোও মুছে দেয়।',
+  'lessons.ways.needsLessons': 'এর জন্য "ব্যর্থ ধাপ থেকে শিখুন" চালু থাকতে হবে।',
+  'lessons.ways.on': 'জার্ভিস এখন কাজ হওয়া উপায়গুলো মনে রাখে।',
+  'lessons.ways.off': 'জার্ভিস আর কাজ হওয়া উপায়গুলো মনে রাখে না।',
   'lessons.count': '{count} বার, শেষবার {when}',
   'lessons.once': 'একবার, {when}',
   'lessons.clear': 'শিক্ষাগুলো মুছুন',

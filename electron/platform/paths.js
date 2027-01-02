@@ -6,9 +6,7 @@ const fs = require('fs');
 const { osName } = require('./index');
 
 /**
- * Whether file names differ only by case are the same file. True on Windows. macOS volumes are
- * usually case-insensitive too, but the code has always compared them exactly; that is kept until
- * a real macOS run decides it (docs/MACOS_SUPPORT.md).
+ * Whether file names differ only by case are the same file. True on Windows.
  */
 function foldsCase(platform = process.platform) {
   return osName(platform) === 'windows';

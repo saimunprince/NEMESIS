@@ -1,6 +1,6 @@
 'use strict';
 /**
- * Agent evaluation: People's answers for a case's person (docs/MULTI_USER_IDENTITY_PLAN.md 5.7).
+ * Agent evaluation: People's answers for a case's person (the People plan 5.7).
  *
  * In the app the engine asks "may the person Jarvis is dealing with do this?" before every tool
  * call, and the app's main process answers from its rules. A case with `"person"` in its state

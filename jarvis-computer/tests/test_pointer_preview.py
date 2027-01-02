@@ -1,4 +1,4 @@
-"""Pointer preview (docs/FREEFALL_AUDIT.md, item F15): the HUD's part.
+"""Pointer preview (the Freefall audit, item F15): the HUD's part.
 
 While an action's question or checks are pending, Electron's marks carry a preview target with a short
 status line: the comet (the overlay's pointer marker, never the real mouse) flies there and the line

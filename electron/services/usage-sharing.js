@@ -1,6 +1,6 @@
 'use strict';
 /**
- * "Share anonymous usage statistics" (Settings > Account, "Your data"). Consent first: OFF unless
+ * "Share usage statistics" (Settings > Account, "Your data"). Consent first: OFF unless
  * the user turned it on. A new install, and an existing install that never chose, both start off;
  * only `{ "on": true }` written by this switch counts as a yes. Saved in
  * `<userData>/usage-sharing.json` (not a secret).

@@ -233,7 +233,7 @@ def process_memory() -> dict[str, float]:
             return out
         import resource
 
-        # macOS gives only the peak, in bytes.
+        # Elsewhere only the peak is given.
         return {"peak": round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / MB, 1)}
     except Exception:  # noqa: BLE001 - a missing reading must not stop a measurement
         return {}

@@ -1,6 +1,6 @@
 'use strict';
 // Jarvis's own floating windows and the operating system (Roamies idea R1, R7;
-// docs/ROAMIES_IDEAS_PLAN.md). Two questions that used to need the OS name:
+// the Roamies ideas plan). Two questions that used to need the OS name:
 //
 //   setCaptureExclusion(win, on)  keep a window out of screen pictures (capability capture.exclude)
 //   canFollowPointer()            may a floating window follow the mouse (the "beside the mouse" place)
@@ -13,8 +13,6 @@
 //            composition, so a picture taken right after the call can still hold the window. It
 //            also applies in a remote session (remote-access tools that capture the desktop do not
 //            see the window; a Remote Desktop client still does).
-//   macOS    NSWindowSharingNone. The notes say nothing more; whether every macOS capture route
-//            honours it is not known here (never run on a Mac).
 //   Linux    no such call: nothing changes.
 // A black box in a picture is worse than the window itself, so before build 19041 nothing is done.
 //
@@ -51,14 +49,12 @@ function windowsBuild(release) {
  * What a protected window looks like in a picture on this machine:
  *   'left-out'      Windows 10 2004 and later: not in the picture at all
  *   'black'         older Windows: a black box (Jarvis does not protect there)
- *   'sharing-none'  macOS: left out of the older capture routes only
  *   'none'          no such switch (Linux and the rest)
  */
 function captureExclusionMode({ desc = current(), release = os.release() } = {}) {
   const rule = RULES[CAPABILITY]({ desc });
   if (!OFFERED.has(rule.status)) return 'none';
   if (desc.os === 'windows') return windowsBuild(release) >= FIRST_EXCLUDING_BUILD ? 'left-out' : 'black';
-  if (desc.os === 'macos') return 'sharing-none';
   return 'none';
 }
 
@@ -94,12 +90,12 @@ function setCaptureExclusion(win, on, { desc = current(), release = os.release()
 
 /**
  * The "beside the mouse" place needs a window that lets clicks through and still hears the
- * pointer move over it (Electron's setIgnoreMouseEvents `forward`, Windows and macOS only). On
+ * pointer move over it (Electron's setIgnoreMouseEvents `forward`, Windows only). On
  * Linux the floating window takes every click in its box, so a box that follows the pointer would
  * swallow the clicks meant for the app under it.
  */
 function canFollowPointer({ desc = current() } = {}) {
-  return desc.os === 'windows' || desc.os === 'macos';
+  return desc.os === 'windows';
 }
 
 module.exports = { CAPABILITY, FIRST_EXCLUDING_BUILD, windowsBuild, captureExclusionMode, setCaptureExclusion, canFollowPointer };

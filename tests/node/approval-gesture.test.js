@@ -167,7 +167,7 @@ test('R5: a gesture counts only when the screen hands were quiet before it', asy
 });
 
 test('wiring: main feeds real input; bridges note each question shown; the device path stays signed', () => {
-  const main = fs.readFileSync(path.join(__dirname, '../../electron/main.js'), 'utf8');
+  const main = require('./_main-source').mainSource();
   assert.match(main, /webContents\.on\('input-event', \(_event, input\) => \{ try \{ approvalGesture\.noteInput\(input\)/);
   assert.match(main, /approvalGesture\.noteKey\(input\)/);
   assert.match(main, /approvalGesture\.setMainContents\(win\.webContents\)/);

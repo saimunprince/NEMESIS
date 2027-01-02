@@ -303,7 +303,7 @@ export function BrainSection({ ipc, voice, conversationLive }: Props) {
       {/* Each saves on its own: meaning search over chosen folders, and lessons from failed steps. */}
       <MyDocumentsGroup ipc={ipc} />
       <LessonsGroup ipc={ipc} />
-      {/* Self-awareness (docs/SELF_AWARENESS_PLAN.md): one master switch, off by default. */}
+      {/* Self-awareness (the self-awareness plan): one master switch, off by default. */}
       <SelfAwarenessGroup ipc={ipc} conversationLive={conversationLive} />
       <PicturesGroup ipc={ipc} voice={voice} />
     </Section>

@@ -1,4 +1,4 @@
-"""Release gates decided on 23 Dec 2026 (docs/qa/FINAL_QA_REPORT.md, safer side):
+"""Release gates decided on 23 Dec 2026 (the QA report, safer side):
 
 QA-INV-02 / HS-05  SA-04: a command that sends files or data off the PC asks every time, in Full trust
                    and in a clean turn (no outside content) too.

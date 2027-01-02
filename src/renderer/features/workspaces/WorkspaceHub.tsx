@@ -123,7 +123,7 @@ const routerFor = (hub: VisualHub) => {
 };
 
 /**
- * The Visual Hub with workspaces (docs/JARVIS_WORKSPACE_PLAN.md Phase C): a tab strip of
+ * The Visual Hub with workspaces (the workspace plan Phase C): a tab strip of
  * workspaces over the active one's panels. The Workspace Controller (main process) holds the truth;
  * this view reads it, sends commands and follows `workspaces:event`.
  *

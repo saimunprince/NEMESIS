@@ -3,7 +3,7 @@
 A measuring tool for People (who is speaking, who is present). It runs recordings of real,
 consenting people through the app's own code and counts what the app would have answered, so that
 the lines in `electron/services/identity/match.js` can be set from numbers instead of guesses
-(`docs/MULTI_USER_IDENTITY_PLAN.md`, sections 8 and 9).
+(the People feature; it is off by default, see `docs/KNOWN_LIMITATIONS.md`).
 
 **Nothing here is an accuracy claim.** The lines in `match.js` are first values and are not
 measured. At the time of writing nobody has run recordings of people through this tool, so no

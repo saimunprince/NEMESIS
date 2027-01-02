@@ -282,13 +282,18 @@ def describe(connector: Connector, tool: ConnectorTool) -> str:
     return f"{note} {tool.description}".strip()
 
 
-def sdk_servers(connectors: list[Connector], fit: Any = None) -> dict[str, Any]:
-    """One in-process SDK MCP server per connector (agent.py `_options`)."""
+def sdk_servers(connectors: list[Connector], fit: Any = None, in_turn: Any = None) -> dict[str, Any]:
+    """One in-process SDK MCP server per connector (agent.py `_options`).
+
+    `in_turn` (agent.py `_in_turn`): ties each tool to the brain's turn, so the call the app is asked to
+    run says whose it is, and a Stop keeps a call of the stopped turn that has not started from starting."""
     from claude_agent_sdk import create_sdk_mcp_server, tool as sdk_tool
 
     servers: dict[str, Any] = {}
     for connector in connectors:
         _NAMES[connector.id] = connector.name
         tools = [sdk_tool(t.name, describe(connector, t), t.schema)(_handler(connector, t, fit)) for t in connector.tools]
+        if callable(in_turn):
+            tools = [in_turn(one) for one in tools]
         servers[connector.server] = create_sdk_mcp_server(name=connector.server, version="1.0.0", tools=tools)
     return servers

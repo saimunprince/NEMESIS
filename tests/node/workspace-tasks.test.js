@@ -1,5 +1,5 @@
 'use strict';
-// Phase G / H (docs/JARVIS_WORKSPACE_PLAN.md): engine tasks linked to a workspace (workspace_tasks,
+// Phase G / H (the workspace plan): engine tasks linked to a workspace (workspace_tasks,
 // engine_task_id) with their checkpoints (task_checkpoints), the `workspaces:tasks` channel, and the
 // coordination fields of a task summary (voice-beta shared.js taskSummary).
 // Runs the real controller on node:sqlite (see _memory-sqlite-shim.js).
@@ -92,7 +92,7 @@ test('IPC workspaces:tasks: checked, allowlisted, typed, refused while locked', 
   const types = fs.readFileSync(path.join(ROOT, 'src', 'renderer', 'types', 'ipc.ts'), 'utf8');
   assert.match(preload, /^\s+'workspaces:tasks',\r?$/m);
   assert.ok(types.includes("'workspaces:tasks':"));
-  const main = fs.readFileSync(path.join(ROOT, 'electron', 'main.js'), 'utf8');
+  const main = require('./_main-source').mainSource();
   assert.match(main, /services\.workspaces\?\.taskSync\(task\)/, 'each task event keeps its workspace link');
 });
 
@@ -200,6 +200,6 @@ test('clean-up runs shortly after start and then daily; main wires it', () => {
   });
   stop();
   assert.deepEqual(calls, ['timeout 120000', 'prune', `interval ${DAY_MS}`, 'clear', 'clear']);
-  const main = fs.readFileSync(path.join(ROOT, 'electron', 'main.js'), 'utf8');
+  const main = require('./_main-source').mainSource();
   assert.match(main, /startWorkspaceTaskPrune\(\{ controller: services\.workspaces, listEngineTasks: /);
 });

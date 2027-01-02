@@ -1,5 +1,5 @@
 // Which parts of the overlay take the mouse, on Linux. Electron can't tell the page about a mouse it lets through there (`forward` is
-// Windows and macOS only), so the cockpit would never notice it. Instead the X server is told the exact rectangles: the rest belongs to the
+// Windows only), so the cockpit would never notice it. Instead the X server is told the exact rectangles: the rest belongs to the
 // apps below. Electron's own setShape would cut the drawing too. Spoken straight to the X server (also XWayland): four small messages.
 import * as fs from 'fs';
 import * as net from 'net';

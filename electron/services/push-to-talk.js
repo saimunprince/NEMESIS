@@ -11,7 +11,6 @@
 //            the key, so nothing is typed into other apps.
 //   Linux    jarvis-computer/x11_shortcut.py (an X key grab) or portal_shortcut.py (the
 //            GlobalShortcuts portal), on the system Python.
-//   macOS    no shortcut at all; the floating mic is held instead.
 //
 // There is no keyboard hook and no polling, so antivirus finds nothing to complain about. While
 // Face Lock is closed only a "release" is passed on to the voice.
@@ -28,7 +27,7 @@ const { current } = require('../platform');
 const LISTEN_MODES = ['conversation', 'ptt'];
 const LINUX_HELPERS = { portal: 'portal_shortcut.py', x11: 'x11_shortcut.py' };
 const PY = '/usr/bin/python3';
-const AS_NODE = { linux: 'linux', macos: 'darwin', windows: 'win32' };
+const AS_NODE = { linux: 'linux', windows: 'win32' };
 const TIMING = {
   readyWindowsMs: 20 * 1000,
   readyLinuxMs: 130 * 1000, // the desktop may first ask the user about the shortcut

@@ -12,7 +12,9 @@
 import * as THREE from 'three';
 
 /** At most this many pictures circle the orb (the newest). */
-export const ORBIT_MAX = 4;
+import { ORBIT_MAX } from './orbitMax';
+
+export { ORBIT_MAX };
 /** The ring's radius: outside the shell (2.0) and the memory constellation (2.5). */
 export const ORBIT_RADIUS = 3.15;
 /** Each card's height in scene units; its width follows the picture. */

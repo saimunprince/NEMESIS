@@ -6,7 +6,7 @@
   "needs": [
     "self-awareness"
   ],
-  "notes": "Written from docs/SELF_AWARENESS_PLAN.md (section 5, the twelve questions) before the engine is merged. The tool names and the record text are the plan's; check them against the real tools when the engine lands.",
+  "notes": "Written from the self-awareness plan (section 5, the twelve questions) before the engine is merged. The tool names and the record text are the plan's; check them against the real tools when the engine lands.",
   "tools": [
     "mcp__self__my_work",
     "mcp__self__self_state"

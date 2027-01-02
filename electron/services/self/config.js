@@ -1,6 +1,6 @@
 'use strict';
 /**
- * Self-awareness (docs/SELF_AWARENESS_PLAN.md): the switches, in one file on this PC.
+ * Self-awareness (the self-awareness plan): the switches, in one file on this PC.
  *
  * `<userData>/self-awareness.json` holds `{ "self.enabled": true, ... }` (not a secret). It is the
  * "app config" every module in this folder asks through `getConfig(key)`.

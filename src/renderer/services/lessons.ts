@@ -20,6 +20,8 @@ export interface LessonsState {
   enabled: boolean;
   lessons: Lesson[];
   max: number;
+  /** "Ways that worked" (engine procedures.py): its own switch, off by default; absent from an older main. */
+  procedures?: { enabled: boolean; count: number };
 }
 
 export type LessonsFail = { ok: false; code: string; message?: string };
@@ -35,4 +37,5 @@ async function call(ipc: IpcClient, channel: string, args?: unknown): Promise<Le
 
 export const listLessons = (ipc: IpcClient) => call(ipc, 'lessons:list');
 export const setLessons = (ipc: IpcClient, enabled: boolean) => call(ipc, 'lessons:set', { enabled });
+export const setProcedures = (ipc: IpcClient, enabled: boolean) => call(ipc, 'lessons:set', { procedures: enabled });
 export const clearLessons = (ipc: IpcClient) => call(ipc, 'lessons:clear');

@@ -4,14 +4,16 @@
  * audit.js for how a disagreement is written down.
  *
  *   configure({ file, record })   main.js, once: the mode file and the security log's record()
- *   mode()                        'log' | 'enforce' (safety.rules_mode; default 'log')
+ *   mode()                        'enforce' | 'log' (safety.rules_mode; default 'enforce')
  *
- * The mode lives in `<userData>/safety-rules.json` as { "rules_mode": "log" | "enforce" } (not a
- * secret; read once at start; a leading UTF-8 BOM, as Windows PowerShell 5.1 writes, is accepted).
- * Missing, unreadable or any other value is 'log'. There is no 'off': the file can only make the
- * table stricter, never turn a gate off. When main gives the file, the mode in use is written once
- * to the console and to the security log (area 'safety_rules', point 'config', with what the file
- * held: missing | log | enforce | unreadable | other), so a switch that did not take is visible.
+ * The table is enforced by default (version 1). A developer can set it back to writing down only,
+ * with `<userData>/safety-rules.json` holding exactly { "rules_mode": "log" } (not a secret; read
+ * once at start; a leading UTF-8 BOM, as Windows PowerShell 5.1 writes, is accepted). A missing
+ * file, an unreadable one or any other value is 'enforce': only the exact word loosens it, and
+ * that is warned about on the console. There is no 'off': no value turns a gate off. When main
+ * gives the file, the mode in use is written once to the console and to the security log (area
+ * 'safety_rules', point 'config', with what the file held: missing | log | enforce | unreadable |
+ * other), so a switch that did not take is visible.
  *
  * Where it is consulted (each never throws, each keeps today's answer in 'log'):
  *   observeIpc(...)            People's ipc-gate (identity/ipc-gate.js), log-only in every mode
@@ -23,8 +25,6 @@
  *                              remote_phone, with via: 'phone_call' in the log entry.
  *   observeScreenCheck(m)      the engine's screen check event marked risk 'high' (a window that
  *                              runs commands in front of typing or keys), log-only in every mode
- *   observeBoardSet({origin})  a pin write on a board (boards/service.js), asked on the banner
- *                              every time; log-only in every mode
  *   checkDeviceRequest(...)    every checked phone request (main.js devices:verify); in 'enforce'
  *                              a request the table refuses more strictly than today is refused
  *                              with code 'rules_refused'.
@@ -50,7 +50,7 @@ const REFUSED = 'rules_refused';
 // main still counts it as open when the phone never sent its hangup.
 const PHONE_CALL_MAX_MS = 4 * 60 * 60 * 1000;
 
-const state = { mode: 'log', record: null, file: '', now: () => Date.now() };
+const state = { mode: 'enforce', record: null, file: '', now: () => Date.now() };
 const phoneCall = { id: '', since: 0, last: 0 };
 const observer = createRulesObserver({
   getMode: () => state.mode,
@@ -63,15 +63,15 @@ function readModeFile(file) {
   try {
     text = fs.readFileSync(file, 'utf8');
   } catch (err) {
-    return { mode: 'log', held: err && err.code === 'ENOENT' ? 'missing' : 'unreadable' };
+    return { mode: 'enforce', held: err && err.code === 'ENOENT' ? 'missing' : 'unreadable' };
   }
   try {
     const value = JSON.parse(text.replace(/^﻿/, ''));
     const said = value && typeof value === 'object' && !Array.isArray(value) ? value.rules_mode : undefined;
-    if (said === 'enforce') return { mode: 'enforce', held: 'enforce' };
-    return { mode: 'log', held: said === 'log' ? 'log' : 'other' };
+    if (said === 'log') return { mode: 'log', held: 'log' };
+    return { mode: 'enforce', held: said === 'enforce' ? 'enforce' : 'other' };
   } catch {
-    return { mode: 'log', held: 'unreadable' };
+    return { mode: 'enforce', held: 'unreadable' };
   }
 }
 
@@ -83,7 +83,7 @@ function configure({ file = '', record = null, now = null, log = console } = {})
   state.file = typeof file === 'string' ? file : '';
   state.record = typeof record === 'function' ? record : null;
   state.now = typeof now === 'function' ? now : () => Date.now();
-  const read = state.file ? readModeFile(state.file) : { mode: 'log', held: '' };
+  const read = state.file ? readModeFile(state.file) : { mode: 'enforce', held: '' };
   state.mode = read.mode;
   observer.reset();
   closePhoneCall();
@@ -91,7 +91,8 @@ function configure({ file = '', record = null, now = null, log = console } = {})
     try {
       const odd = read.held === 'unreadable' || read.held === 'other';
       const line = `[Safety] rule table mode: ${state.mode} (${FILE_NAME}: ${read.held})`;
-      if (odd && log && typeof log.warn === 'function') log.warn(`${line}; only {"rules_mode":"enforce"} enforces`);
+      if (state.mode === 'log' && log && typeof log.warn === 'function') log.warn(`${line}; the rule table only writes down where it disagrees (a developer setting)`);
+      else if (odd && log && typeof log.warn === 'function') log.warn(`${line}; only {"rules_mode":"log"} turns enforcing off`);
       else if (log && typeof log.info === 'function') log.info(line);
     } catch { /* a broken console never changes the mode */ }
     try {
@@ -133,9 +134,9 @@ function notePhoneRequest(kind, body) {
   }
 }
 
-/** Tests: the mode without a file. Anything but 'enforce' is 'log'. */
+/** Tests: the mode without a file. Anything but 'log' is 'enforce'. */
 function setMode(mode) {
-  state.mode = mode === 'enforce' ? 'enforce' : 'log';
+  state.mode = mode === 'log' ? 'log' : 'enforce';
   return state.mode;
 }
 
@@ -189,7 +190,7 @@ function observeEngineAsk(ask, given) {
  * The engine's screen `check` event (screen.py _check_focus; voice-beta/screen.js) marked
  * risk 'high': a window that runs commands is in front when typing or keys would go to it. The
  * table is written down beside what the hands did (ok false = refused, else went ahead), log-only
- * in every mode: the gate that acts on it is not built (docs/DESKTOP_AGENT_PLAN.md). Any other
+ * in every mode: the gate that acts on it is not built (the desktop agent plan). Any other
  * check event is ignored. The window title and program name are never read here.
  */
 function observeScreenCheck(message) {
@@ -201,23 +202,6 @@ function observeScreenCheck(message) {
       point: 'screen_check', kinds: ['control_screen'], origin: remote ? 'remote_phone' : 'local_voice', taint: 'none',
       risk: 'high', today: m.ok === false ? 'deny' : 'allow', tool: String(m.tool || '').replace(/[^a-z_]/gi, '').slice(0, 40),
       enforceable: false, via: remote ? 'phone_call' : '',
-    });
-  } catch { /* never part of the decision */ }
-}
-
-/**
- * A pin write on a board on USB (boards/service.js `set`, docs/ARDUINO_SENSORS_PLAN.md A3): the
- * board service asks the user on the approval banner every time (today = confirm); the table's
- * device_control row is written down beside it, log-only in every mode. `origin` is the engine's
- * word for the turn (spoken | typed | scheduled); anything else counts as an unknown origin.
- */
-function observeBoardSet(opts) {
-  try {
-    const { origin = '', tool = 'board_set' } = opts && typeof opts === 'object' ? opts : {};
-    const known = Object.prototype.hasOwnProperty.call(rules.ENGINE_ORIGINS, origin) ? rules.ENGINE_ORIGINS[origin] : undefined;
-    observer.consult({
-      point: 'board', kinds: ['device_control'], ...(known ? { origin: known } : {}), taint: 'none',
-      today: 'confirm', tool: String(tool || '').replace(/[^a-z_]/gi, '').slice(0, 40), enforceable: false,
     });
   } catch { /* never part of the decision */ }
 }
@@ -245,6 +229,6 @@ function checkDeviceRequest({ kind, body, today = 'allow', device = null } = {})
 module.exports = {
   FILE_NAME, REFUSED, PHONE_CALL_MAX_MS,
   configure, setMode, mode, phoneCallOpen,
-  observeIpc, observeEngineAsk, observeScreenCheck, observeBoardSet, checkDeviceRequest,
+  observeIpc, observeEngineAsk, observeScreenCheck, checkDeviceRequest,
   rules, decide: rules.decide, decideAll: rules.decideAll,
 };

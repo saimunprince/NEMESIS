@@ -1,6 +1,6 @@
 'use strict';
 // The two People models (who is speaking, who said what in a meeting) are fetched on request and
-// are NOT put in the installer until the owner decides: docs/MULTI_USER_IDENTITY_PLAN.md section 10,
+// are NOT put in the installer until the owner decides: the People plan section 10,
 // decisions 2 and 6, and docs/LICENSING_AND_ATTRIBUTION.md LIC-16 to LIC-22 (the terms of the
 // recordings they were trained on are not settled). The installer copies the whole voice-runtime
 // folder, models included, so the only thing keeping them out is two entries in its filter. These
@@ -44,7 +44,7 @@ test('every file the fetch tool can put there for People is covered by an exclus
 });
 
 test('no offline model ships in the installer: the default set comes with the offline speech pack', () => {
-  // Licence clean-up (23 Dec 2026, docs/qa/LICENSE_AND_DISTRIBUTION_AUDIT.md): the voices' data
+  // Licence clean-up (23 Dec 2026, the licence and distribution audit): the voices' data
   // terms (Lessac research-only, Mimic 3 CC-BY-SA with GPL espeak-ng data) and sherpa-onnx's GPL
   // espeak-ng code keep every model out of the installer. The app downloads them on request.
   assert.ok(filter.includes('!models/**'), 'the whole models folder is left out');

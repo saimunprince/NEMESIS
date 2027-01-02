@@ -44,7 +44,7 @@ function engineHasTool(sources, name) {
 }
 
 const FEATURES = {
-  // docs/SELF_AWARENESS_PLAN.md section 3: "The engine side is one module, jarvis_voice/self_state.py."
+  // the self-awareness plan section 3: "The engine side is one module, jarvis_voice/self_state.py."
   // The module alone is not enough: the cases call stand-in tools whose names were taken from the
   // plan before the engine was built. Until the engine itself registers tools under those names,
   // a PASS or FAIL would be about tools the product may not have, so the cases stay BLOCKED.

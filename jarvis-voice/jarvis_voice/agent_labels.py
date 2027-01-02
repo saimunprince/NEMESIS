@@ -125,7 +125,7 @@ def _borrowed_label(name, args):
         return connectors.label_for(name)
     for prefix, module_name in (
         (BROWSER_PREFIX, "browser"), (CHROME_PREFIX, "chrome"), ("mcp__workspace__", "workspaces"),
-        ("mcp__jarvis_browser__", "browser_ui"), ("mcp__geomap__", "geomap"), ("mcp__boards__", "boards"),
+        ("mcp__jarvis_browser__", "browser_ui"), ("mcp__geomap__", "geomap"),
         (APP_MEMORY_PREFIX, "app_memory"),
     ):
         if name.startswith(prefix):
@@ -302,6 +302,8 @@ _ERROR_HINTS = {
 # ── Run bookkeeping ──────────────────────────────────────────────────────────
 
 RUN_MAX_TOOLS = 20
+# One row per execution attempt in a turn's run record (R3-AI-7); the ones past this are only counted.
+RUN_MAX_ATTEMPTS = 60
 # Error kinds are lower-cased first, so the ASCII word class is the same as a-z, digits and "_".
 _RUN_KIND = re.compile(r"\W+", re.ASCII)
 # Tool names keep word characters, dots and dashes.
@@ -357,6 +359,7 @@ class _Run:
     refused: int = 0                # handed back by the gate
     held: int = 0                   # waiting on a spoken OK
     claims_held: int = 0            # honesty guard: claims kept back
+    unfinished: int = 0             # acting calls with no result when the turn ended
     outside: bool = False           # the brain read outside content in this turn (taint.py)
     # Per tool name: [calls, errors, ms].
     tools: dict = field(default_factory=dict)
@@ -366,3 +369,13 @@ class _Run:
     checks: dict = field(default_factory=dict)
     # (tool, kind) pairs of failures.
     fail_kinds: list = field(default_factory=list)
+    # Every execution attempt on its own, in the order they began (agent_runs.py `_attempt`): the tool's
+    # short name, when it began, how long it took and how it ended. Never arguments or output.
+    attempts: list = field(default_factory=list)
+    attempts_dropped: int = 0       # attempts past RUN_MAX_ATTEMPTS: counted, not listed
+    attempt_no: int = 0             # the number the last attempt got
+    # Tool call id to its running attempt, and to the name the brain asked for (a refused call has no other).
+    open_attempts: dict = field(default_factory=dict)
+    # Background jobs this turn started: their Stop ends these with the turn (agent_runs.py `_stop_turn_jobs`).
+    jobs: list = field(default_factory=list)
+    asked: dict = field(default_factory=dict)

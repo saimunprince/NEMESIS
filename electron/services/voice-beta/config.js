@@ -283,6 +283,21 @@ class ConfigPart {
     return config.keys[name] || '';
   }
 
+  /**
+   * The brain is a model on this PC or the local network (Ollama), not a cloud provider or Jarvis
+   * Cloud. Settings that cannot be read count as local: the callers use this to decide whether
+   * conversation text may go to a cloud model in the background. Never throws.
+   */
+  brainIsLocal() {
+    try {
+      const config = this._read();
+      if (this._mode(config) === 'cloud') return false;
+      return this._provider(config) === 'ollama';
+    } catch {
+      return true;
+    }
+  }
+
   /** Token totals for the home screen; never throws. */
   tokenUse() {
     let config;
@@ -582,7 +597,9 @@ class ConfigPart {
     if (!this.skills || typeof this.skills.forEngine !== 'function') return null;
     try {
       const out = this.skills.forEngine() || null;
-      if (out && process.env.JARVIS_SKILLS_VIA_APP === '1') out.saveViaApp = true;
+      // Always: the brain saves a skill with save_skill, which main checks and the person confirms in a
+      // dialog, and the engine keeps it from writing into the skills folders itself (config.py Skills.via_app).
+      if (out) out.saveViaApp = true;
       return out;
     } catch (err) {
       console.warn('[VoiceBeta] skills were left out:', err?.message || err);

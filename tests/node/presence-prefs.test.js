@@ -160,7 +160,7 @@ test('the quiet start shows the floating Jarvis once the app is ready, and showi
 });
 
 test('main.js starts a quiet launch in the background and ends it when the window is revealed', () => {
-  const main = fs.readFileSync(path.join(__dirname, '..', '..', 'electron', 'main.js'), 'utf8');
+  const main = require('./_main-source').mainSource();
   assert.match(main, /if \(quiet\.launch\) \{ try \{ services\.presence\?\.setBackground\(true\)/);
   const reveal = main.slice(main.indexOf('function revealMain()'), main.indexOf('function infoPanelWindow('));
   assert.match(reveal, /setBackground\(false\)/);
@@ -171,7 +171,7 @@ test('the dev switch JARVIS_SIMULATE_STARTUP=1 reaches isQuietLaunch as the stri
   const { isQuietLaunch } = require('../../electron/services/launch-at-login');
   assert.equal(isQuietLaunch([], { simulate: '1' }), true);
   assert.equal(isQuietLaunch([], { simulate: undefined }), false);
-  const main = fs.readFileSync(path.join(__dirname, '..', '..', 'electron', 'main.js'), 'utf8');
+  const main = require('./_main-source').mainSource();
   assert.match(main, /isQuietLaunch\(process\.argv, \{ simulate: process\.env\.JARVIS_SIMULATE_STARTUP[ ,]/);
 });
 
@@ -182,7 +182,7 @@ test('the quiet start really waits for a calm moment, and opening Jarvis release
   assert.equal(typeof wait.promise.then, 'function', 'a { promise, release } pair, not a promise');
   wait.release();
   assert.equal((await wait.promise).reason, 'released');
-  const main = fs.readFileSync(path.join(__dirname, '..', '..', 'electron', 'main.js'), 'utf8');
+  const main = require('./_main-source').mainSource();
   assert.match(main, /quietWait = waitForQuietMoment\(\{ log: console \}\);\s*const r = await quietWait\.promise;/);
   const reveal = main.slice(main.indexOf('function revealMain()'), main.indexOf('function infoPanelWindow('));
   assert.match(reveal, /quietWait\?\.release\(\)/);

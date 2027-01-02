@@ -677,6 +677,10 @@ async def _settle(brain: Any, key: str, ok: bool, text: str, started: float) -> 
     kinds = brain._claim_tools.pop(key, None)
     if ok and kinds:
         await brain._claims_checked(key, kinds, text)
+    elif not ok:
+        record = getattr(brain, "_claims", None)   # the turn's record of actions (honesty.py)
+        if record is not None:
+            record.action_ended(key, "failed")
     brain._tools.pop(key, None)
     brain._tool_started.pop(key, None)
     await brain._emit("tool_end", {"id": key, "ok": ok, "output": text[:400], "ms": round((time.monotonic() - started) * 1000)})
@@ -756,4 +760,6 @@ async def run_tool(screen: Any, brain: Any, args: dict[str, Any], *, model: Mode
         logger.warning(f"TextLane: the lane failed ({type(error).__name__})")
         result = lane._result("failed", f"The local model could not be asked ({type(error).__name__}).")
     logger.info(f"TextLane: {result.status} after {result.steps} actions, {len(lane.refused)} lines refused")
-    return {"content": [{"type": "text", "text": result.report()}], "is_error": result.status in ("stopped", "failed")}
+    # Only a job the lane itself ended ("done"), or a question for them ("ask"), is a fine result. One that
+    # ran out of steps or model rounds did not finish: as an error it shows as failed and backs no "done".
+    return {"content": [{"type": "text", "text": result.report()}], "is_error": result.status not in ("done", "ask")}

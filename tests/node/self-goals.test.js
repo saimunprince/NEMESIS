@@ -1,5 +1,5 @@
 'use strict';
-// Self-awareness SW-09 (docs/SELF_AWARENESS_PLAN.md): one read-only view of the work in hand.
+// Self-awareness SW-09 (the self-awareness plan): one read-only view of the work in hand.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { createGoals, SWITCH, STATES, BLOCKED_REASONS, SOURCES } = require('../../electron/services/self/goals');

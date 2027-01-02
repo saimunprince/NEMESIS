@@ -3,7 +3,7 @@
 The engine does not know who anyone is and holds no rule. It names the KINDS of action a tool call
 is, asks the app's main process (electron/services/identity: the state and the rules live there),
 and follows the answer. The brain is not part of this: it cannot pass a name, and a refusal is
-made here, at the tool call, not in the prompt (docs/MULTI_USER_IDENTITY_PLAN.md 5.7).
+made here, at the tool call, not in the prompt (the People plan 5.7).
 
     engine ──stdout {"event": "identity_ask", id, action, actions, channel, origin, tool, stretches, who}──> app
     app    ──POST /beta/identity/answer {id, effect, mode, reason, who} (engine token)──────────────────> engine
@@ -77,13 +77,12 @@ RUN_COMMAND = "run_command"  # a shell command not on the harmless list
 CHANGE_FILES = "change_files"  # create or change a file
 CONTROL_SCREEN = "control_screen"  # mouse, keyboard, screen, browser, Chrome control
 PERSONAL_ACCOUNTS = "personal_accounts"  # mail, calendar, connectors, other signed-in accounts
-DEVICE_CONTROL = "device_control"  # write a pin of a board on USB (boards.py board_set): asked every time
 
 # Most guarded first. `action` (the one-kind field older readers use) is the first of a call's kinds
 # in this order; main judges every kind in `actions` with the person's own rules.
 GUARD_ORDER = (
     OTHER_USER_DATA, CHANGE_PERMISSIONS, MANAGE_PEOPLE, PAYMENTS, CREDENTIALS, PRIVILEGED_COMMAND, REMOTE_CONTROL,
-    DEVICE_CONTROL, INSTALL_SOFTWARE, SYSTEM_SETTINGS, DELETE_FILES, FILES_CONFIDENTIAL, PERSONAL_ACCOUNTS, RUN_COMMAND,
+    INSTALL_SOFTWARE, SYSTEM_SETTINGS, DELETE_FILES, FILES_CONFIDENTIAL, PERSONAL_ACCOUNTS, RUN_COMMAND,
     CONTROL_SCREEN, CHANGE_FILES, OWN_MEMORY, EVERYDAY, TALK,
 )
 KINDS = frozenset(GUARD_ORDER)
@@ -301,11 +300,6 @@ _ENGINE_KINDS: dict[str, str] = {
     # A write is also a file change (_MULTI_KINDS); the table keeps its most guarded kind for older readers.
     "mcp__notes__notes_search": PERSONAL_ACCOUNTS,
     "mcp__notes__notes_write": PERSONAL_ACCOUNTS,
-    # Boards on USB (boards.py, docs/ARDUINO_SENSORS_PLAN.md A3): reading a sensor is everyday; a pin write is its
-    # own kind, so People's rules say who may switch things (plan section 4).
-    "mcp__boards__board_list": EVERYDAY,
-    "mcp__boards__board_read": EVERYDAY,
-    "mcp__boards__board_set": DEVICE_CONTROL,
     # Phase F (workspaces.py, browser_ui.py, geomap.py): the Hub's own layout and the map are everyday; the visible
     # Jarvis Browser is screen control like the hidden one (browser.py).
     **{f"mcp__workspace__{name}": EVERYDAY for name in (

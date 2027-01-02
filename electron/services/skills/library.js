@@ -27,8 +27,8 @@ const HISTORY_KEEP = 10;
 const PROGRAM_MEMORY_MS = 60 * 1000;
 const DEFAULT_VERSION = '0.0.0';
 
-const PERMISSIONS = ['read_files', 'write_files', 'shell', 'web', 'screen', 'memory', 'messages', 'devices', 'none'];
-const CONFIRM_PERMISSIONS = new Set(['shell', 'write_files', 'devices']);
+const PERMISSIONS = ['read_files', 'write_files', 'shell', 'web', 'screen', 'memory', 'messages', 'none'];
+const CONFIRM_PERMISSIONS = new Set(['shell', 'write_files']);
 const PERMISSION_LABELS = {
   read_files: 'open and read your files',
   write_files: 'create or edit files',
@@ -37,7 +37,6 @@ const PERMISSION_LABELS = {
   screen: 'look at your screen',
   memory: 'use what it knows about you',
   messages: 'read or send your messages',
-  devices: 'read sensors and switch pins on USB boards',
   none: 'use no tools',
 };
 const PLATFORM_ALIASES = {
@@ -355,7 +354,7 @@ function parseManifest(data, { appVersion, platform, hasProgram, hasKey } = {}) 
       const p = parsePlatforms(rawPlatforms);
       requires.platforms = p.list;
       if (p.invalid || p.bad.length) {
-        problems.push(`Jarvis does not recognise an entry in its platform list${p.bad.length ? ` (${quoted(p.bad, 30)})` : ''}. Write windows, macos or linux.`);
+        problems.push(`Jarvis does not recognise an entry in its platform list${p.bad.length ? ` (${quoted(p.bad, 30)})` : ''}. Write windows or linux.`);
       } else if (platform && p.list.length && !p.list.includes(platform)) {
         problems.push(`It supports only ${p.list.map((x) => PLATFORM_NAMES[x]).join(', ')}, but this computer runs ${PLATFORM_NAMES[platform] || platform}.`);
       }
@@ -409,7 +408,7 @@ function checkManifestInput({ version, permissions, requires } = {}) {
     const rawPlatforms = r.platforms !== undefined ? r.platforms : r.platform;
     if (rawPlatforms !== undefined && rawPlatforms !== null) {
       const p = parsePlatforms(rawPlatforms);
-      if (p.invalid || p.bad.length) return 'Allowed platforms are windows, macos and linux.';
+      if (p.invalid || p.bad.length) return 'Allowed platforms are windows and linux.';
     }
     if (r.programs !== undefined && !parseNames(r.programs)) return 'Programs should be names such as git or ffmpeg.';
     if (r.keys !== undefined && !parseNames(r.keys)) return 'Keys should be names such as OPENAI_API_KEY.';

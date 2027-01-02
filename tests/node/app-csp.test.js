@@ -10,7 +10,7 @@ const ROOT = path.join(__dirname, '..', '..');
 const read = (...parts) => fs.readFileSync(path.join(ROOT, ...parts), 'utf8');
 
 function policy() {
-  const main = read('electron', 'main.js');
+  const main = require('./_main-source').mainSource();
   const block = /const csp = \[([\s\S]*?)\]\.join\('; '\);/.exec(main);
   assert.ok(block, 'the policy is a list joined with "; " in setupSession');
   const lines = [...block[1].matchAll(/^\s*(["'])(.*)\1,\s*$/gm)].map((m) => m[2]);
@@ -130,7 +130,7 @@ test('SEC-03: the app\'s own page has no inline script and no inline handler (so
   const html = read('src', 'renderer', 'index.html');
   const scripts = [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)];
   assert.equal(scripts.length, 1);
-  assert.match(scripts[0][1], /\bsrc="\.\/main\.tsx"/);
+  assert.match(scripts[0][1], /\bsrc="\.\/start\.tsx"/);
   assert.equal(scripts[0][2].trim(), '');
   assert.doesNotMatch(html, /\son[a-z]+\s*=/i);
   const found = [];
@@ -154,7 +154,7 @@ test('SEC-03 step 3 (off unless JARVIS_HUB_ORIGIN=1): the policy with the switch
   assert.equal(hub.hubOriginOn({ JARVIS_HUB_ORIGIN: '0' }), false);
   assert.equal(hub.hubOriginOn({ JARVIS_HUB_ORIGIN: 'true' }), false);
   assert.equal(hub.hubOriginOn({ JARVIS_HUB_ORIGIN: '1' }), true);
-  const main = read('electron', 'main.js');
+  const main = require('./_main-source').mainSource();
   const block = /const csp = \[([\s\S]*?)\]\.join\('; '\);/.exec(main);
   const lines = [...block[1].matchAll(/^\s*(["'])(.*)\1,\s*$/gm)].map((m) => m[2]);
   const tight = new Map(hub.tighten(lines.join('; ')).split('; ').map((line) => { const [name, ...sources] = line.split(/\s+/); return [name, sources]; }));

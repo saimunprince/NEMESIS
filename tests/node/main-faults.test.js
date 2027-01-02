@@ -91,7 +91,7 @@ test('an unhandled rejection is logged only (no prompt, no relaunch); a broken h
 });
 
 test('main.js routes both process events through the policy', () => {
-  const main = fs.readFileSync(path.join(__dirname, '../../electron/main.js'), 'utf8');
+  const main = require('./_main-source').mainSource();
   assert.match(main, /process\.on\('uncaughtException', \(err\) => faultPolicy\.onUncaught\(err\)\)/);
   assert.match(main, /process\.on\('unhandledRejection', \(err\) => faultPolicy\.onRejection\(err\)\)/);
 });

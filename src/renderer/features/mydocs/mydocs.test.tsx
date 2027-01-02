@@ -208,4 +208,57 @@ describe('LessonsGroup', () => {
     expect(invoke).toHaveBeenCalledWith('lessons:clear');
     expect(await screen.findByText(dx('lessons.none'))).toBeTruthy();
   });
+
+  // Version 1: "ways that worked" has its own switch here, off by default.
+  it('ways that worked: off by default, turned on and off by its own switch, and tied to the lessons switch', async () => {
+    let current = { ...lessons(true, []), procedures: { enabled: false, count: 0 } };
+    const { bridge, invoke } = fakeBridge({
+      'lessons:list': () => current,
+      'lessons:set': (a: { enabled?: boolean; procedures?: boolean }) =>
+        (current = {
+          ...current,
+          ...(typeof a.enabled === 'boolean' ? { enabled: a.enabled } : {}),
+          ...(typeof a.procedures === 'boolean' ? { procedures: { enabled: a.procedures, count: 0 } } : {}),
+        }),
+    });
+    const user = userEvent.setup();
+    render(<LessonsGroup ipc={createIpcClient(bridge)} />);
+    const ways = (await screen.findByRole('checkbox', { name: dx('lessons.ways.enable') })) as HTMLInputElement;
+    expect(ways.checked).toBe(false);
+    expect(ways.disabled).toBe(false);
+
+    await user.click(ways);
+    expect(invoke).toHaveBeenCalledWith('lessons:set', { procedures: true });
+    expect(await screen.findByText(dx('lessons.ways.on'))).toBeTruthy();
+    await waitFor(() => expect((screen.getByRole('checkbox', { name: dx('lessons.ways.enable') }) as HTMLInputElement).checked).toBe(true));
+
+    // Lessons off: the engine stops using them too, so the switch shows off and cannot be moved.
+    await user.click(screen.getByRole('checkbox', { name: dx('lessons.enable') }));
+    await waitFor(() => {
+      const box = screen.getByRole('checkbox', { name: dx('lessons.ways.enable') }) as HTMLInputElement;
+      expect(box.checked).toBe(false);
+      expect(box.disabled).toBe(true);
+    });
+  });
+
+  it('ways that worked: saved ways can be cleared even with no lessons; an older main shows no switch', async () => {
+    let current: Record<string, unknown> = { ...lessons(true, []), procedures: { enabled: true, count: 2 } };
+    const { bridge, invoke } = fakeBridge({
+      'lessons:list': () => current,
+      'lessons:clear': () => (current = { ...lessons(true, []), procedures: { enabled: true, count: 0 } }),
+    });
+    const user = userEvent.setup();
+    const first = render(<LessonsGroup ipc={createIpcClient(bridge)} />);
+    const clear = (await screen.findByRole('button', { name: dx('lessons.clear') })) as HTMLButtonElement;
+    expect(clear.disabled).toBe(false);
+    await user.click(clear);
+    expect(invoke).toHaveBeenCalledWith('lessons:clear');
+    await waitFor(() => expect((screen.getByRole('button', { name: dx('lessons.clear') }) as HTMLButtonElement).disabled).toBe(true));
+    first.unmount();
+
+    const old = fakeBridge({ 'lessons:list': () => lessons(true, []) });
+    render(<LessonsGroup ipc={createIpcClient(old.bridge)} />);
+    expect(await screen.findByRole('checkbox', { name: dx('lessons.enable') })).toBeTruthy();
+    expect(screen.queryByRole('checkbox', { name: dx('lessons.ways.enable') })).toBeNull();
+  });
 });

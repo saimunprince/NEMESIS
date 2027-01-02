@@ -1,6 +1,6 @@
 'use strict';
 // Where the code reads which OS it runs on, outside the platform layer
-// (docs/PLATFORM_ARCHITECTURE.md section 8.2). Used by tests/node/platform-guard.test.js;
+// (the platform layer design section 8.2). Used by tests/node/platform-guard.test.js;
 // `node tools/platform-guard.js` prints today's counts in the allowlist's format.
 
 const fs = require('fs');
@@ -26,7 +26,7 @@ const PY = {
   skipDirs: ['__pycache__', 'jarvis-computer/tests', 'jarvis_platform'],
   skipFiles: [],
   // Direct reads, and hostos's OS flags (an indirect read).
-  pattern: /\bsys\.platform\b|\bplatform\.system\(\)|\bos\.name\b|\bhostos\.IS_(WINDOWS|MAC|LINUX)\b|import[^\n]*\bIS_(WINDOWS|MAC|LINUX)\b/,
+  pattern: /\bsys\.platform\b|\bplatform\.system\(\)|\bos\.name\b|\bhostos\.IS_(WINDOWS|LINUX)\b|import[^\n]*\bIS_(WINDOWS|LINUX)\b/,
   comment: /^\s*#/,
 };
 

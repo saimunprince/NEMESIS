@@ -4,7 +4,8 @@ import { StatusPage } from './StatusPage';
 import { STOP_KEY_REFRESH_MS, stopKeyView } from './logic';
 import { createIpcClient } from '../../services/ipc';
 import { fakeBridge } from '../../test/fakes';
-import { bangla, setLanguage } from '../../i18n';
+import { setLanguage } from '../../i18n';
+import { bangla } from '../../i18n/bangla';
 import type { EmergencyStopStatus } from '../../types/ipc';
 
 const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 50)));

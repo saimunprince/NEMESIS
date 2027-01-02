@@ -45,8 +45,8 @@ test('exports and constants', () => {
   assert.equal(lib.MAX_WHEN_CHARS, 500);
   assert.equal(lib.MAX_NAME_CHARS, 64);
   assert.equal(lib.DEFAULT_VERSION, '0.0.0');
-  assert.deepEqual(lib.PERMISSIONS, ['read_files', 'write_files', 'shell', 'web', 'screen', 'memory', 'messages', 'devices', 'none']);
-  assert.deepEqual([...lib.CONFIRM_PERMISSIONS].sort(), ['devices', 'shell', 'write_files']);
+  assert.deepEqual(lib.PERMISSIONS, ['read_files', 'write_files', 'shell', 'web', 'screen', 'memory', 'messages', 'none']);
+  assert.deepEqual([...lib.CONFIRM_PERMISSIONS].sort(), ['shell', 'write_files']);
   assert.throws(() => new SkillsLibrary(), { name: 'TypeError', message: 'skillsDir: a function is required' });
   assert.throws(() => new SkillsLibrary({ skillsDir: '/x' }), TypeError);
 });
@@ -98,18 +98,19 @@ test('renderSkill: the clean SKILL.md layout', () => {
 
 test('describePermission, checkManifestInput and cleanRequires', () => {
   assert.equal(describePermission('shell'), 'run commands on this computer (shell)');
-  assert.equal(describePermission('devices'), 'read sensors and switch pins on USB boards (devices)');
+  // The permission of the removed Boards feature has no words of its own any more.
+  assert.equal(describePermission('devices'), 'devices');
   assert.equal(describePermission('other'), 'other');
   assert.equal(checkManifestInput({}), '');
   assert.equal(checkManifestInput({ version: '1.2' }), '');
   assert.equal(checkManifestInput({ version: 'abc' }), 'The version must look like 1.2.0.');
   assert.equal(checkManifestInput({ version: 1 }), 'The version must look like 1.2.0.');
-  assert.equal(checkManifestInput({ permissions: 5 }), 'List permissions using only: read_files, write_files, shell, web, screen, memory, messages, devices, none.');
-  assert.equal(checkManifestInput({ permissions: ['web', 'fly'] }), 'Not a known permission: fly. Choose from: read_files, write_files, shell, web, screen, memory, messages, devices, none.');
+  assert.equal(checkManifestInput({ permissions: 5 }), 'List permissions using only: read_files, write_files, shell, web, screen, memory, messages, none.');
+  assert.equal(checkManifestInput({ permissions: ['web', 'fly'] }), 'Not a known permission: fly. Choose from: read_files, write_files, shell, web, screen, memory, messages, none.');
   assert.equal(checkManifestInput({ requires: [] }), '"Requires" should hold an app version and/or platforms.');
   assert.equal(checkManifestInput({ requires: { app: 'x' } }), 'The minimum Jarvis version must look like 1.2.0.');
   assert.equal(checkManifestInput({ requires: { app: '>= 1.2' } }), '');
-  assert.equal(checkManifestInput({ requires: { platforms: ['amiga'] } }), 'Allowed platforms are windows, macos and linux.');
+  assert.equal(checkManifestInput({ requires: { platforms: ['amiga'] } }), 'Allowed platforms are windows and linux.');
   assert.equal(checkManifestInput({ requires: { programs: ['a b'] } }), 'Programs should be names such as git or ffmpeg.');
   assert.equal(checkManifestInput({ requires: { keys: ['../x'] } }), 'Keys should be names such as OPENAI_API_KEY.');
   assert.deepEqual(cleanRequires({ app: '>=1.2', platforms: ['Windows', 'mac', 'win'], programs: 'git, ffmpeg, git', keys: ['K1'] }), { app: '1.2.0', platforms: ['win32', 'darwin'], programs: ['git', 'ffmpeg'], keys: ['K1'] });

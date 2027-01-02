@@ -1,6 +1,6 @@
 'use strict';
-// EL-16: the login-shell PATH for programs the app starts (MCP connectors, the voice engine) on Linux and
-// macOS; Windows unchanged. Pure: the shell is a stand-in, nothing is run.
+// EL-16: the login-shell PATH for programs the app starts (MCP connectors, the voice engine) on Linux;
+// Windows unchanged. Pure: the shell is a stand-in, nothing is run.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
@@ -10,7 +10,6 @@ const lp = require('../../electron/platform/adapters/posix/login-path');
 const shellEnv = require('../../electron/platform/shell-env');
 const { describe } = require('../../electron/platform');
 
-const MAC = describe({ platform: 'darwin', arch: 'arm64', env: {} });
 const WIN = describe({ platform: 'win32', arch: 'x64', env: {} });
 const LINUX = describe({ platform: 'linux', arch: 'x64', env: { XDG_SESSION_TYPE: 'x11' } });
 
@@ -48,13 +47,13 @@ test('a shell that fails, hangs or is unknown keeps the app PATH, with the reaso
   assert.equal(lp.resolveLoginPath({ env, run: () => answer('/x'), exists: () => false }).ok, false);
 });
 
-test('the platform API: login PATH first on macOS and Linux, Windows untouched', () => {
+test('the platform API: login PATH first on Linux, Windows untouched', () => {
   const env = { SHELL: '/bin/zsh', PATH: '/usr/bin:/bin:/usr/sbin:/sbin', HOME: '/Users/a' };
   let runs = 0;
   const run = () => { runs += 1; return answer('/opt/homebrew/bin:/usr/bin'); };
   shellEnv._reset();
-  assert.equal(shellEnv.loginEnv(env, { desc: MAC, run, exists: () => true }).PATH, '/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin');
-  shellEnv.loginEnv(env, { desc: MAC, run, exists: () => true });
+  assert.equal(shellEnv.loginEnv(env, { desc: LINUX, run, exists: () => true }).PATH, '/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin');
+  shellEnv.loginEnv(env, { desc: LINUX, run, exists: () => true });
   assert.equal(runs, 1, 'asked once per process');
   shellEnv._reset();
   assert.equal(shellEnv.loginEnv(env, { desc: LINUX, run, exists: () => true }).PATH.split(':')[0], '/opt/homebrew/bin');

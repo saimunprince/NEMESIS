@@ -223,3 +223,14 @@ test('a face file that cannot be opened is kept aside before a new one replaces 
   assert.equal((await fresh.enroll({ templates: [unit(1)], name: 'Bina' })).ok, true);
   assert.equal(fs.readdirSync(dir).filter((n) => n.includes('.damaged-')).length, 1, 'a readable file is not set aside');
 });
+
+test('a file changed inside the same clock tick is read again (round 4: the cache goes by time and size)', async (t) => {
+  const s = store(t);
+  await s.enroll({ templates: [unit(0)], name: 'Me' });
+  const when = new Date('2026-12-30T10:00:00Z'); // a whole second, so every file system keeps it exactly
+  fs.utimesSync(s.filePath(), when, when);
+  assert.equal((await s.status()).people.length, 1);
+  fs.writeFileSync(s.filePath(), '{broken');
+  fs.utimesSync(s.filePath(), when, when); // the same time as the file the store last saw
+  assert.deepEqual((await s.status()).people, [], 'the changed file is read, not the remembered one');
+});

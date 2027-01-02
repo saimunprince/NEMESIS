@@ -1,4 +1,4 @@
-"""Agent evaluation, "screen" group (docs/FREEFALL_AUDIT.md F18): the simulated desktop and its harness wiring.
+"""Agent evaluation, "screen" group (the Freefall audit F18): the simulated desktop and its harness wiring.
 
 tools/eval/engine/sim_desktop.py is a made-up Windows desktop (Notepad, Calculator, a web page, Start's search)
 whose picture follows its state. The harness runs the engine's own ScreenTools over it, behind the engine's own

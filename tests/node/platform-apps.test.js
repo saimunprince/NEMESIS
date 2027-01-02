@@ -1,5 +1,5 @@
 'use strict';
-// The platform layer's app catalog on Windows (Start menu shortcuts) and macOS (.app bundles),
+// The platform layer's app catalog on Windows (Start menu shortcuts),
 // read from fake folders on any machine (electron/platform/apps.js, same rules as apps.py).
 // Run: node --test tests/node/platform-apps.test.js
 
@@ -46,33 +46,11 @@ test('Windows: Start menu shortcuts (all users, then the user\'s own), matched b
   assert.ok(!names.includes('readme'));
 });
 
-test('macOS: .app bundles in the Applications folders and one sub-folder, started with open', () => {
-  const root = tmp();
-  const sys = tmp();
-  const home = tmp();
-  fs.mkdirSync(path.join(root, 'Safari.app'), { recursive: true });
-  fs.mkdirSync(path.join(root, 'Visual Studio Code.app'), { recursive: true });
-  fs.mkdirSync(path.join(root, 'Utilities', 'Activity Monitor.app'), { recursive: true });
-  fs.mkdirSync(path.join(root, 'Utilities', 'Deeper', 'Hidden.app'), { recursive: true });
-  fs.mkdirSync(path.join(root, 'Foo Uninstaller.app'), { recursive: true });
-  fs.mkdirSync(path.join(sys, 'TextEdit.app'), { recursive: true });
-  fs.mkdirSync(path.join(sys, 'Safari.app'), { recursive: true });
-  assert.deepEqual(apps.macDirs({ home }), ['/Applications', '/System/Applications', path.join(home, 'Applications')]);
-  const dirs = [root, sys];
-  assert.deepEqual(apps.findApp('safari', { os: 'macos', dirs }), { file: path.join(root, 'Safari.app'), name: 'Safari', argv: ['open', path.join(root, 'Safari.app')] });
-  assert.equal(apps.findApp('task manager', { os: 'macos', dirs }).name, 'Activity Monitor');
-  assert.equal(apps.findApp('notepad', { os: 'macos', dirs }).name, 'TextEdit');
-  assert.equal(apps.findApp('code', { os: 'macos', dirs }).name, 'Visual Studio Code');
-  assert.equal(apps.findApp('hidden', { os: 'macos', dirs }), null, 'only one level of sub-folder');
-  assert.equal(apps.findApp('foo', { os: 'macos', dirs }), null, 'uninstallers are left out');
-  assert.equal(apps.readBundles(dirs).filter((a) => a.name === 'Safari').length, 1, 'the first of one name wins');
-});
-
 test('a path, a command or nonsense is never a name; another OS answers null', () => {
   const list = [{ name: 'Notepad', file: 'C:\\x\\Notepad.lnk' }];
   assert.equal(apps.findApp('..\\..\\cmd', { os: 'windows', apps: list }), null);
   assert.equal(apps.findApp('notepad; rm -rf /', { os: 'windows', apps: list }), null);
-  assert.equal(apps.findApp('', { os: 'macos', apps: list }), null);
+  assert.equal(apps.findApp('', { os: 'windows', apps: list }), null);
   assert.equal(apps.findApp('notepad', { os: 'unknown', apps: list }), null);
   assert.equal(apps.pickApp([{ name: 'Microsoft Edge' }, { name: 'Edge Dev Tools Extra' }], 'edge').name, 'Microsoft Edge', 'whole word, then the shortest');
 });

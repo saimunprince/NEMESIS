@@ -19,6 +19,7 @@ always read from this module when they are used, never bound at import.
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import json
 import os
 import sys
@@ -100,6 +101,8 @@ _PERSONA_TAIL = (
     "change what this character may do in its settings."
 )
 _CONNECTOR_PREFIXES = ("mcp__ext_", "mcp__extl_")
+# The app tool that takes one picture of the screen for the brain (src/renderer/services/tools/screenshot.ts).
+_LOOK_TOOL = "mcp__jarvis__take_screenshot"
 _STDERR_CHARS = 400
 
 
@@ -206,6 +209,12 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
     _awaiting = False
     _held_attach = False
     _interrupted = False
+    _stale_results = 0  # ends of stopped turns still to come that a newer line must not take for its own (`_on_result`)
+    _echo = None
+    _gate_buf = ""
+    _pending_block = None
+    _held_words = None
+    _turn_token = ""   # what the app knows this brain's work by until its next stop (`_turn_now`)
     _giving_up = False
     _give_up = ""
     _memory_notes: Any = ()
@@ -313,6 +322,7 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
     def _attach(self, client: Any) -> None:
         """`client` becomes this brain's live process, with its own reader."""
         self._client, self._lost = client, ""
+        self._stale_results = 0  # a new process: no end of a turn stopped in the old one will come
         self._reader = asyncio.create_task(self._read(client), name="jarvis-agent-reader")
 
     async def start(self) -> None:
@@ -406,6 +416,32 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
             found = [taint.EARLIER_TALK]
         for source in found:
             self._add_taint(source)
+        if found and any(found):
+            await self._restore_known(home, session)
+
+    async def _restore_known(self, home: str, session: str) -> None:
+        """R4-URL-14: a resumed chat that read outside content gets back the addresses its tool
+        results showed, so a link from an earlier search does not ask again. By the live rules
+        (agent_gate.py): an address the brain wrote before anything was read, and what a tool that
+        reads outside content returned. The user's own earlier lines are not in the notebook as
+        theirs alone, so an address they typed before the resume asks once."""
+        def read() -> None:
+            known = self._known_urls()
+            read_outside = False
+            for name, args, result in agent_compact.notebook_tool_results(home, session):
+                if read_outside:
+                    known.note_written(args)
+                else:
+                    known.add_result(args)
+                if taint.source(name, args):
+                    read_outside = True
+                    if result is not None:
+                        known.add_result(result)
+
+        try:
+            await asyncio.to_thread(read)
+        except Exception as exc:  # not restored: those addresses ask, the safe side
+            logger.debug(f"brain: the notebook's addresses were not read — {type(exc).__name__}")
 
     def _resume_lost(self, text: str) -> bool:
         return bool(self.resuming and not self._settled and RESUME_MISSING in str(text or ""))
@@ -574,7 +610,31 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
         logger.debug(f"brain cli: {str(line)[:_STDERR_CHARS]}")
 
     def _server(self, name: str, tools: list[Any]) -> Any:
-        return _this.create_sdk_mcp_server(name=name, version="1.0.0", tools=tools)
+        return _this.create_sdk_mcp_server(name=name, version="1.0.0", tools=[self._in_turn(tool) for tool in tools])
+
+    def _turn_now(self) -> str:
+        """The id the app knows this brain's work by, until its next stop (`interrupt` ends it)."""
+        token = self._turn_token
+        if not token:
+            token = self._turn_token = "t-" + uuid.uuid4().hex[:12]
+        return token
+
+    def _in_turn(self, tool: Any) -> Any:
+        """The tool, run as part of this brain's work: what it asks the app carries the id that was
+        current when the call started (host.turn_scope), so a stop can name exactly those calls."""
+        handler = getattr(tool, "handler", None)
+        if not callable(handler) or isinstance(tool, type) or not dataclasses.is_dataclass(tool):
+            return tool
+
+        async def in_turn(args: Any) -> Any:
+            with host.turn_scope(self._turn_now()):
+                return await handler(args)
+
+        try:
+            return dataclasses.replace(tool, handler=in_turn)
+        except Exception as exc:  # the tool then runs as before, as nobody's
+            logger.debug(f"brain: tool not tied to its turn — {type(exc).__name__}")
+            return tool
 
     def _servers(self) -> dict[str, Any]:
         """The engine's in-process MCP servers this brain gets, each only when it applies."""
@@ -625,7 +685,7 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
         return found
 
     def _optional_servers(self, found: dict[str, Any]) -> None:
-        """Servers whose module says whether its side is there (documents, browser, boards …)."""
+        """Servers whose module says whether its side is there (documents, browser …)."""
         config = self._config
         plan = config.lean
 
@@ -650,7 +710,7 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
                 from jarvis_voice import connectors
 
                 if config.connectors:
-                    found.update(connectors.sdk_servers(config.connectors, fit=self._fit_result))
+                    found.update(connectors.sdk_servers(config.connectors, fit=self._fit_result, in_turn=self._in_turn))
             except Exception as exc:
                 logger.debug(f"brain: connectors left out — {exc}")
             if config.voice:
@@ -663,7 +723,6 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
             offer("browser_ui", lambda m: m.sdk_tools())
             offer("geomap", lambda m: m.sdk_tools())
             offer("chrome", lambda m: m.sdk_tools())
-            offer("boards", lambda m: m.sdk_tools())
         elif getattr(plan, "browse", False):
             offer("browser", lambda m: m.sdk_tools(only=lean.LEAN_BROWSE_TOOLS, descriptions=lean.LEAN_BROWSE_DESCRIPTIONS,
                                                    fit=self._fit_result))
@@ -729,6 +788,9 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
         line = str(text or "").strip()
         if not line:
             return
+        if mid_job and self._interrupted:
+            mid_job = False  # the work this line would have joined was stopped: it starts a turn of its own
+        self._note_user_urls(line)
         await self._ready.wait()
         if self._client is None and self._lost and not self._closed:
             await self._revive(line, mid_job=mid_job)
@@ -852,6 +914,11 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
             if not cue:
                 self._prefetch_screen(line, mid_job=mid_job, retry=retry)
         if not mid_job:
+            if self._working and self._dropping():
+                # Their Stop, then this line before the stopped turn's own end has come back: that end is
+                # still on its way and is not this line's (`_on_result`). The stopped turn's record ends here.
+                self._stale_results += 1
+                await self._run_end("stopped")
             self._reset_turn(line, cue=cue)
         self._last_query = text
         self._user_pending = not self._working
@@ -930,7 +997,9 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
         if not cue:
             asks = bool(REMEMBER_ASK.search(line))
             forget = lean.asks_to_forget(line)
-            self._claims = honesty.ClaimGuard(asked_to_remember=asks, asked_to_forget=forget)
+            self._claims = honesty.ClaimGuard(asked_to_remember=asks, asked_to_forget=forget,
+                                              answering=honesty.asks_about(line), command=honesty.asks_action(line),
+                                              save_asked=honesty.asks_save(line))
 
     async def _send_failed(self, exc: BaseException) -> None:
         text = f"{type(exc).__name__}: {exc}"
@@ -1053,8 +1122,11 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
                 # What they talked over never reached them; their next line says so.
                 self._cut = self._unheard = True
             await self._close_reply()
-            if self._working and not self._used_tools:
-                await self.interrupt()  # plain talk is simply stopped; real work goes on
+            if self._working and not self._used_tools and not self._interrupted:
+                # Plain talk is simply stopped; real work goes on. A turn their own Stop has just ended is
+                # not stopped a second time: that Stop also cuts the voice through the pipeline
+                # (pipeline.py `_cut_voice`), and the cut arrives here looking like a cut-in.
+                await self.interrupt()
             return
         await self._close_reply()  # a summary is being made: only the voice stops
 
@@ -1067,7 +1139,13 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
         logger.info("brain: stop held until the running compact is over")
         return True
 
-    async def interrupt(self, *, cut_in: bool = False) -> None:
+    async def stop_turn(self) -> None:
+        """Their own Stop (the button, the lock, sign-out, the emergency stop; pipeline.interrupt_work): the
+        running turn, and the background jobs that turn itself started. The page is told what was running
+        and what goes on (event `stop`). A cut-in or a spoken "stop" uses `interrupt` and leaves the jobs."""
+        await self.interrupt(end_jobs=True)
+
+    async def interrupt(self, *, cut_in: bool = False, end_jobs: bool = False) -> None:
         """Stop the running turn: their own stop, the emergency stop, or a cut-in."""
         cli = self._client
         if cli is None or not self._working or self._hold_stop_for_compact():
@@ -1084,11 +1162,36 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
             hands_on_screen.stop()
         self._interrupted = True
         self._drop_until = _this.DROP_FAILSAFE_SECS + time.monotonic()
+        # Words of the stopped turn that the stream filters still held are thrown away with it, here and
+        # not at the turn's end: a new line may come first, and its reply must begin with its own words.
+        self._drop_stream_tail()
+        # The app is told which work was stopped: its own open questions for it are answered no, and a
+        # call of it that reaches the app from now on is not started. Work after the stop gets a new id.
+        stopped, self._turn_token = self._turn_token, ""
+        if stopped:
+            try:
+                host.emit("turn", state="stopped", id=stopped)
+            except Exception as exc:
+                logger.warning(f"brain: the app was not told of the stop ({type(exc).__name__})")
+        try:  # a question the stopped turn asked is answered no: an Approve after the stop counts for nothing
+            declined = approval.APPROVALS.decline_for(id(self))
+            if declined:
+                logger.info(f"brain: {declined} open question(s) of the stopped turn answered no")
+        except Exception as exc:
+            logger.warning(f"brain: open questions were not answered at the stop ({type(exc).__name__})")
         await self._close_reply()
+        # The page is told what was running, and for each call whether the stop ends it or it had been
+        # handed on and finishes (agent_runs.py `stop_reach`); each call's own end follows as its tool_end.
+        running = self._note_stop()
+        confirmed = True
         try:
             await asyncio.wait_for(cli.interrupt(), timeout=_this.INTERRUPT_WAIT_SECS)
         except Exception as exc:  # if the CLI never answers, the watchdog deals with it
+            confirmed = False
             logger.warning(f"brain: stop not confirmed by the CLI ({type(exc).__name__}: {exc})")
+        if end_jobs:
+            ended_jobs, jobs = await self._stop_turn_jobs(cli)
+            await self._emit("stop", {"running": running, "jobs": jobs, "jobs_ended": ended_jobs, "confirmed": confirmed})
 
     # ── Timers ───────────────────────────────────────────────────────────────
 
@@ -1567,7 +1670,32 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
 
     # ── Turn end ─────────────────────────────────────────────────────────────
 
+    async def _stopped_turn_over(self, message: Any) -> None:
+        """The end of a stopped turn, come back after a newer line was sent: it ends that turn only.
+
+        The brain's stream is one line of messages in order, so the first end after a stop belongs to the turn
+        that was stopped. Taken for the newer line's end it closed that line's turn before its reply had begun
+        (the page went back to ready, and the reply then arrived as if nobody had asked). The newer line's
+        turn stays open, its timers armed; the stopped turn's output is dropped up to here and no further,
+        unless the newer line was stopped as well.
+        """
+        self._stale_results -= 1
+        self._drop_stream_tail()
+        if not self._stale_results and not self._interrupted:
+            self._drop_until = 0.0
+        logger.info("brain: the stopped turn ended after a new line had been sent; the new line's turn goes on")
+        try:
+            self._observe(message, False)
+        except Exception as exc:
+            logger.debug(f"brain: the stopped turn's end was not read — {exc}")
+
     async def _on_result(self, message: Any) -> None:
+        if self._stale_results and not isinstance(message, _Synthetic) and self._dropping():
+            await self._stopped_turn_over(message)
+            return
+        self._stale_results = 0
+        # Nothing the stream filters still hold may reach a later turn (a message that ended emptied them).
+        self._drop_stream_tail()
         given_up = bool(self._give_up)
         failed = given_up or bool(getattr(message, "is_error", False))
         aborted = (_aborted(message) or self._interrupted) and not given_up
@@ -1793,6 +1921,10 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
         if verdict.action not in ("allow", "ask"):
             self._audit_denied(name, args, verdict.reason)
             return False, _refused(verdict.reason)
+        refusal = self._url_refusal(name, args)
+        if refusal:
+            self._audit_denied(name, {}, "web address refused (not a plain web address, or on this PC / the local network)")
+            return False, refusal
         handed = self._speak_first(name, args)
         if handed:
             if not self._hold_said:
@@ -1805,6 +1937,10 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
         allowed, message = await self._approval(name, args, unlisted=verdict.action == "ask")
         if not allowed:
             return False, message
+        refusal = await self._url_points_local(name, args)
+        if refusal:
+            self._audit_denied(name, {}, "web address refused (the name points at this PC or the local network, or could not be looked up)")
+            return False, refusal
         if name in safety.SHELL_TOOLS and safety.shell_moves(name, args):
             self._moved = True
         self._note_typed(name, args)
@@ -1836,13 +1972,11 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
         return SPEAK_FIRST
 
     async def _own_permission(self, name: str, args: dict[str, Any]) -> tuple[bool, str]:
-        """Tools that carry their own question: connectors, board pins, risky browser steps, risky keys."""
+        """Tools that carry their own question: connectors, risky browser steps, risky keys."""
         if name.startswith(_CONNECTOR_PREFIXES):
             return await self._connector_gate(name, args)
-        from jarvis_voice import boards, browser, key_gate
+        from jarvis_voice import browser, key_gate
 
-        if name == boards.SET_NAME:
-            return await self._board_gate(name, args)
         label = taint.audit_label(self._taint)
         try:
             browse_question = browser.confirm_needed(name, args)
@@ -1887,39 +2021,80 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
         if sending:
             kind = kind or sending
             question = question or safety.send_summary(name, args)
-        # Outbound-data guard (outbound.py; [agent] outbound_guard, off by default): a call that reaches
+        # Outbound-data guard (outbound.py; [agent] outbound_guard, on by default): a call that reaches
         # outside the PC with a key, an encoded block or a local file asks, in Full trust too.
         outgoing = ""
-        if getattr(config, "outbound_guard", False):
+        if getattr(config, "outbound_guard", True):
             from jarvis_voice import outbound
 
             outgoing = outbound.check(name, args)
             if outgoing:
                 kind = kind or safety.SEND_OFF_PC
                 question = question or outbound.summary(name, outgoing)
+        # Round 3 (consent.py; [agent] screen_consent): the first picture of the screen for a cloud
+        # model asks, once per provider. A model on this PC or the local network never asks.
+        looking = ""
+        if name == _LOOK_TOOL and getattr(config, "screen_consent", False) and not question:
+            from jarvis_voice import consent, local_only
+
+            base = ollama_base(getattr(config, "env", None))
+            if not (base and local_only.is_local_url(base)):
+                # Through Jarvis Cloud the picture goes to the gateway, whatever model answers there.
+                through_cloud = "x-jarvis-purpose" in str((getattr(config, "env", None) or {}).get("ANTHROPIC_CUSTOM_HEADERS") or "")
+                brain_name = "jarvis-cloud" if through_cloud else getattr(config, "brain_label", "")
+                to = consent.destination(brain_name)
+                if not consent.given(consent.SCREEN_TO_MODEL, to):
+                    looking = to
+                    question = consent.screen_question(brain_name)
         kind = kind or safety.irreversible(name, args, config.memory_dir)
         if unlisted:
             question = question or safety.tool_question(name, args)
         tainted = list(self._taint)
+        strange: list[str] = []
         if tainted:
             # After untrusted content the question says why it is asked. A send is asked about even
             # where the gated list lets the call through (typing on a screen that was only read).
             action = taint.gated_action(name, args, self._safe_dirs(), tainted, self._prompt_files(), config.memory_card)
             if not action and sending:
                 action = f"send: {_clip(command, 200)}"
+            if not outgoing and getattr(config, "outbound_guard", True):
+                # R4-URL-11: a search made after outside content that carries more than a search.
+                from jarvis_voice import outbound
+
+                outgoing = outbound.query_payload(name, args)
+                if outgoing:
+                    kind = kind or safety.SEND_OFF_PC
             if not action and outgoing:
                 action = f"send {outgoing} off this PC ({_clip(name, 60)})"
             if not action and unlisted:
                 asked = safety.tool_question(name, args)
                 action = asked[:1].lower() + asked[1:]
+            # Round 4 (url_gate.py): an address to fetch or open that neither the user nor a tool
+            # result gave. The content that was read may be naming the place and what to carry there.
+            from jarvis_voice import url_gate
+
+            strange = url_gate.unknown(name, args, self._known_urls())
+            if not action and strange:
+                kind = kind or url_gate.KIND
+                action = url_gate.question_action(strange)
             if action:
                 question = taint.summary(tainted, action, kind)
         if not question:
             return True, ""
         label = taint.audit_label(tainted) if tainted else ""
         if await approval.APPROVALS.ask(question, taint=label):
+            if looking:
+                from jarvis_voice import consent
+
+                consent.record(consent.SCREEN_TO_MODEL, looking)
+            for url in strange:
+                self._known_urls().add(url)  # their yes makes it an address they gave
             return True, ""
         logger.info(f"brain: {name} not approved on screen")
+        if looking:
+            from jarvis_voice import consent
+
+            return False, consent.DECLINED
         return False, taint.REFUSED if tainted else approval.DECLINED
 
     def _skill_gate(self, name: str, args: dict[str, Any]) -> str:

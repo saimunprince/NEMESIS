@@ -1,5 +1,5 @@
 """The wake word's microphone readers (wake_word_bg.py, PY-17): sounddevice before the recorder pipe, and digital
-silence said as a problem (a refused macOS Microphone permission gives zeros, not an error). No real microphone."""
+silence said as a problem (a muted input gives zeros, not an error). No real microphone."""
 
 from __future__ import annotations
 
@@ -103,9 +103,8 @@ class SilenceWatchTest(unittest.TestCase):
             watch.feed(b"\x00\x00" * 1600)
         self.assertEqual(said, [])
 
-    def test_the_message_names_the_macos_microphone_permission(self):
+    def test_the_message_carries_its_code(self):
         self.assertIn("MICROPHONE_SILENT", wake.SILENT_MSG)
-        self.assertIn("Privacy & Security > Microphone", wake.SILENT_MSG)
 
 
 if __name__ == "__main__":

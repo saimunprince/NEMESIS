@@ -11,7 +11,7 @@
  * Needs `uv` on PATH and the package index (or uv's cache). Development tool only: tools/ is not in
  * the installer, and nothing here installs anything into the runtimes.
  *
- * How each lock is made (uv pip compile, --universal so one file covers Windows, Linux and macOS
+ * How each lock is made (uv pip compile, --universal so one file covers Windows and Linux
  * through environment markers; --python-version 3.11, the runtimes' Python; --generate-hashes):
  *
  *   voice     jarvis-voice/requirements.txt is already a complete, exact list that the setup installs

@@ -1,5 +1,5 @@
 'use strict';
-// Signed updates (electron/services/update-signature.js, docs/ROAMIES_IDEAS_PLAN.md R18).
+// Signed updates (electron/services/update-signature.js, the Roamies ideas plan R18).
 // Every key here is made by the test and thrown away; no release key exists or is written.
 const test = require('node:test');
 const assert = require('node:assert/strict');

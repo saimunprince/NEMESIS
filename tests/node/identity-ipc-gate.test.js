@@ -286,7 +286,7 @@ test('voice-beta:save-config asks only when it saves or removes a key', async ()
 // ── main.js call sites (main.js cannot be loaded in a test: its text is checked) ──
 
 test('main.js: saving a provider key, the phone link and a payment claim ask the rules', () => {
-  const src = fs.readFileSync(path.join(__dirname, '..', '..', 'electron', 'main.js'), 'utf8');
+  const src = require('./_main-source').mainSource();
   const line = (re) => src.split(/\r?\n/).find((l) => re.test(l)) || '';
   const save = line(/const saveUnlessPlaceholder = /);
   assert.match(save, /isPlaceholder\(keyArg\(k\)\) \? OK : require\('\.\/services\/identity\/ipc-gate'\)\.guardCall\(\{[^}]*action: 'credentials'/);

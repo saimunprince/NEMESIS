@@ -2,12 +2,12 @@ import { language } from '../../i18n';
 import { withName } from '../../i18n/name';
 
 /**
- * Words for two Settings groups from docs/ROAMIES_IDEAS_PLAN.md, English and Bangla:
+ * Words for two Settings groups from the Roamies ideas plan, English and Bangla:
  *   R13  Settings → Startup → Commands from the command line (electron/services/cli-commands.js)
  *   R17  Settings → Interface → Motion (services/motion.ts)
- * The command name `jarvis` is the program's file name on Linux (the .deb and Arch packages put it
+ * The command name `jarvis` is the program's file name on Linux (the .deb package puts it
  * on the PATH), written in lower case on purpose: it does not change with the assistant's name.
- * Linux builds are tar.gz and deb (and Arch): there is no AppImage (electron-builder.yml).
+ * Linux builds are tar.gz and deb: there is no AppImage (electron-builder.yml).
  */
 export const CLI_MOTION_EN = {
   // R17
@@ -29,7 +29,7 @@ export const CLI_MOTION_EN = {
   'cli.linuxGnome': 'GNOME: Settings › Keyboard › View and Customise Shortcuts › Custom Shortcuts › Add, then type the command.',
   'cli.linuxKde': 'KDE Plasma: System Settings › Shortcuts › Add New › Command or Script.',
   'cli.linuxOther': 'Other desktops (Sway, Hyprland, COSMIC): add a key binding that runs the command, in the desktop\'s own config or settings.',
-  'cli.linuxPath': 'Installed from the .deb or the Arch package, the command is "jarvis" (for example jarvis --talk). Unpacked from the .tar.gz, use the full path of the jarvis file in that folder.',
+  'cli.linuxPath': 'Installed from the .deb package, the command is "jarvis" (for example jarvis --talk). Unpacked from the .tar.gz, use the full path of the jarvis file in that folder.',
   'cli.program': '<the program\'s full path>',
   'cli.otherTitle': 'How to use them',
   'cli.otherBody': 'Run the program again with one of the commands, from a terminal or a desktop shortcut. Jarvis must already be running.',
@@ -56,7 +56,7 @@ export const CLI_MOTION_BN: Record<Key, string> = {
   'cli.linuxGnome': 'GNOME: Settings › Keyboard › View and Customise Shortcuts › Custom Shortcuts › Add, তারপর কমান্ডটা লিখুন।',
   'cli.linuxKde': 'KDE Plasma: System Settings › Shortcuts › Add New › Command or Script।',
   'cli.linuxOther': 'অন্য ডেস্কটপ (Sway, Hyprland, COSMIC): ডেস্কটপের নিজের কনফিগ বা সেটিংসে কমান্ডটা চালানোর একটা কী বাইন্ডিং যোগ করুন।',
-  'cli.linuxPath': '.deb বা Arch প্যাকেজ থেকে ইনস্টল করলে কমান্ড হলো "jarvis" (যেমন jarvis --talk)। .tar.gz খুলে চালালে সেই ফোল্ডারের jarvis ফাইলের পুরো পাথ দিন।',
+  'cli.linuxPath': '.deb প্যাকেজ থেকে ইনস্টল করলে কমান্ড হলো "jarvis" (যেমন jarvis --talk)। .tar.gz খুলে চালালে সেই ফোল্ডারের jarvis ফাইলের পুরো পাথ দিন।',
   'cli.program': '<প্রোগ্রামের পুরো পাথ>',
   'cli.otherTitle': 'কীভাবে ব্যবহার করবেন',
   'cli.otherBody': 'কোনো একটা কমান্ড দিয়ে প্রোগ্রামটা আবার চালান, টার্মিনাল বা ডেস্কটপ শর্টকাট থেকে। জার্ভিস আগে থেকেই চালু থাকতে হবে।',

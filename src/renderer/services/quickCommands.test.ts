@@ -109,7 +109,7 @@ describe('quick commands: what a whole line asks for', () => {
   });
 });
 
-// HS-08 (docs/qa/HUMAN_SIMULATION_TESTS.md rows B05 and D14): the forms the engine's quick_line
+// HS-08 (the human simulation tests rows B05 and D14): the forms the engine's quick_line
 // (jarvis-voice/jarvis_voice/agent_service.py) already brings to the matcher, now known to it as typed.
 describe('HS-08: Banglish and Bangla ways of stopping a song, and the name with "please"', () => {
   it.each([

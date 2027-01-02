@@ -86,7 +86,7 @@ def route(env: dict[str, str] | None = None, which: Callable[[str], str | None] 
             return "", "this desktop session is neither an X11 session nor a Wayland session the screen helper knows"
         return "", "no graphical session was found (no DISPLAY or WAYLAND_DISPLAY; start Jarvis from the desktop)"
     if not which("xdotool"):
-        return "", "this X11 session needs the xdotool tool for screen control (package xdotool on Ubuntu and Arch)"
+        return "", "this X11 session needs the xdotool tool for screen control (package xdotool on Ubuntu)"
     return "x11", ""
 
 

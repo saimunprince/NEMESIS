@@ -1,5 +1,5 @@
 'use strict';
-// Phase H (docs/JARVIS_WORKSPACE_PLAN.md): recovery reported (crash restore, restore failure in
+// Phase H (the workspace plan): recovery reported (crash restore, restore failure in
 // Problems), one browser panel per workspace, map saves that never overwrite a newer row, the
 // emergency stop's 'workspaces' and 'tasks' targets, engine-made tabs through the automation queue,
 // and the security fixes (workspaces folder mode). The browser-side parts (overlay reset on reload,
@@ -90,7 +90,7 @@ test('restore failure: answered, sent as restore-failed, and kept in Problems as
 });
 
 test('recovery wiring: main.js records restore problems; the window shows the notice and the failure', () => {
-  const main = fs.readFileSync(path.join(ROOT, 'electron', 'main.js'), 'utf8');
+  const main = require('./_main-source').mainSource();
   assert.match(main, /watchWorkspaceRecovery\(\{ controller: services\.workspaces, problems \}\)/);
   const hub = fs.readFileSync(path.join(ROOT, 'src', 'renderer', 'features', 'workspaces', 'WorkspaceHub.tsx'), 'utf8');
   assert.match(hub, /ws\.recovered && !recoveredSeen/);
@@ -233,7 +233,7 @@ test('emergency stop: the workspaces target ends engine calls in flight; tasks h
   const fresh = await bridge.run('workspace.list', {});
   assert.equal(fresh.ok, true);
   ws.shutdown();
-  const main = fs.readFileSync(path.join(ROOT, 'electron', 'main.js'), 'utf8');
+  const main = require('./_main-source').mainSource();
   assert.match(main, /workspaces: \(reason\) => services\.workspaceEngine\?\.stopAll\?\.\(reason\)/);
 });
 
@@ -267,7 +267,7 @@ test('automation accepts the workspace of a new tab and refuses a bad one', () =
   assert.equal(validateBrowserAction('new_tab', { workspaceId: '../x' }).code, 'bad_request');
 });
 
-// ── security review checks (docs/SECURITY_REVIEW_ELECTRON.md, Phase H) ──────
+// ── security review checks (the security review of the app, Phase H) ──────
 
 test('jarvis-tiles: no path traversal, GET/HEAD only, served on the app session only (not to browser tabs)', async () => {
   const { upstreamUrl } = require('../../electron/services/geo/maptiler');
@@ -284,7 +284,7 @@ test('jarvis-tiles: no path traversal, GET/HEAD only, served on the app session 
   assert.equal((await handler({ method: 'POST', url: 'jarvis-tiles://maptiler/maps/a/b' })).status, 405);
   // main.js registers it on Electron's `protocol` (the default session); the browser tabs use their own partitions.
   assert.ok(PARTITION && PERSIST_PARTITION && PARTITION !== PERSIST_PARTITION);
-  const main = fs.readFileSync(path.join(ROOT, 'electron', 'main.js'), 'utf8');
+  const main = require('./_main-source').mainSource();
   assert.match(main, /registerTileProtocol\(protocol, /);
   assert.doesNotMatch(main, /fromPartition\('jarvis-browser'\)\.protocol/);
 });

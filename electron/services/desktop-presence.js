@@ -56,7 +56,7 @@ const DEFAULT_PREFS = Object.freeze({
 const PLAIN_SWITCHES = ['enabled', 'wallpaper', 'stayOpen', 'showReplies', 'keepReplies'];
 const COMMAND_TYPES = new Set(['toggle', 'mute', 'lane', 'stop-work', 'settings', 'ptt', 'listen']);
 const AGENT_BUSY = new Set(['starting', 'running', 'stopping']);
-const OFFERED_CAPTURE = new Set(['left-out', 'sharing-none']);
+const OFFERED_CAPTURE = new Set(['left-out']);
 
 // ---- pure helpers ----------------------------------------------------------------------------
 
@@ -613,13 +613,9 @@ class DesktopPresence {
       try {
         if (win.isMinimized()) win.restore();
         win.show();
-        if (current().os === 'macos') {
-          app.focus({ steal: true });
-        } else {
-          win.setAlwaysOnTop(true);
-          win.focus();
-          win.setAlwaysOnTop(false);
-        }
+        win.setAlwaysOnTop(true);
+        win.focus();
+        win.setAlwaysOnTop(false);
         win.moveTop();
       } catch { /* best effort */ }
     }

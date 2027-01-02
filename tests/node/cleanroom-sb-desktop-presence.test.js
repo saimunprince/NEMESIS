@@ -312,6 +312,6 @@ test('pointer mode: ghost ignores without forwarding; Linux always takes clicks;
 });
 
 test('main.js hands the screen HUD to the floating window as a screen agent, so the ghost watch runs (owner finding 1)', () => {
-  const main = require('fs').readFileSync(require('path').join(__dirname, '..', '..', 'electron', 'main.js'), 'utf8');
+  const main = require('./_main-source').mainSource();
   assert.match(main, /services\.presence\.watchScreenAgent\(services\.overlay\)/);
 });

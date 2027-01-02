@@ -1,5 +1,8 @@
 allowBuilds:
   '@jitsi/robotjs': true
-  better-sqlite3: true
   electron: true
   electron-winstaller: true
+  # better-sqlite3 13 ships N-API prebuilds for every system and has no install script of its own.
+  # Allowed, pnpm ran the implicit "node-gyp rebuild" for its binding.gyp: a compile that needs Visual
+  # Studio on Windows and failed the installer job in CI. Not built: the prebuild is what loads.
+  better-sqlite3: false

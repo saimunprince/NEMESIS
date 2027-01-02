@@ -1,5 +1,5 @@
 'use strict';
-// Plan R2 (docs/ROAMIES_IDEAS_PLAN.md): ask about an area of the screen. The box-to-pixels mapping
+// Plan R2 (the Roamies ideas plan): ask about an area of the screen. The box-to-pixels mapping
 // on screens at different scales, the one-screen picture behind the usual gates, the cut-out, the
 // selection window's life (open, Esc, lock, blur), the hotkey and its conflicts, the hand-over to
 // the brain's screenshot tool by id, and the `desktop-screenshot` handler's `area` branch.
@@ -15,7 +15,6 @@ const { electronStub, invoke } = require('./_ipc-electron-stub');
 const shots = require('../../electron/services/screen-shots');
 const areaMod = require('../../electron/services/area-select');
 const { AreaSelect, acceleratorFor, areaOnScreen } = areaMod;
-const { sameShortcut } = require('../../electron/services/cursor-ask');
 
 // ── stand-ins ───────────────────────────────────────────────────────────────
 
@@ -311,12 +310,9 @@ test('focus leaving the selection (Alt+Tab) gives it up; a blur before it ever h
 
 // ── the hotkey ──────────────────────────────────────────────────────────────
 
-test('hotkey: Ctrl+Shift+A on Windows and Linux X11, Ctrl+Option+A on a Mac; held only while on', () => {
+test('hotkey: Ctrl+Shift+A on Windows and Linux X11; held only while on', () => {
   assert.equal(acceleratorFor({ os: 'windows' }), 'Control+Shift+A');
   assert.equal(acceleratorFor({ os: 'linux', sessionType: 'x11' }), 'Control+Shift+A');
-  assert.equal(acceleratorFor({ os: 'macos' }), 'Control+Option+A');
-  // The clash check reads Option as Alt: a Jarvis shortcut spelled Control+Alt+A is the same keys.
-  assert.equal(sameShortcut('Control+Option+A', 'Control+Alt+A', 'macos'), true);
   const { area, gs } = make();
   assert.ok(gs.held.has('Control+Shift+A'));
   assert.equal(area.status().shortcut.registered, true);
@@ -417,7 +413,7 @@ test('a capture that finishes normally still opens, and the flag is on while the
 });
 
 test('signed out counts as locked: main.js gives both features the sign-in hold, and sign-out drops the box and closes both windows', () => {
-  const main = fs.readFileSync(path.join(__dirname, '..', '..', 'electron', 'main.js'), 'utf8');
+  const main = require('./_main-source').mainSource();
   const wiring = main.slice(main.indexOf("require('./services/area-select').createAskFeatures("));
   assert.match(wiring.slice(0, 400), /isLocked: heldOrLocked\b/, 'createAskFeatures gets heldOrLocked (Face Lock or signed out)');
   const signOut = main.split(/\r?\n/).find((l) => l.includes("handle('cloud-account:sign-out'"));

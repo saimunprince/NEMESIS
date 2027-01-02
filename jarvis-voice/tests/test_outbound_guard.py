@@ -3,7 +3,7 @@
 In every approvals mode, Full trust included, a call that reaches a service outside the PC asks first
 when its arguments carry data the user would not expect to leave: a key, token, password or card
 number, a long encoded block, or a file from this PC. Ordinary use (a web search, a plain message)
-does not ask. Switch: settings.toml [agent] outbound_guard (off by default; new behaviour).
+does not ask. Switch: settings.toml [agent] outbound_guard (on by default since round 3).
 
 Run (from jarvis-voice/):  python -m unittest tests.test_outbound_guard -v
 """
@@ -96,6 +96,15 @@ class InTheBrain(unittest.TestCase):
         self.agent, self.approval = agent, approval
         self.saved = (approval.APPROVALS._send, approval.APPROVALS._timeout)
         approval.APPROVALS._timeout = 0.05
+        # Round 4 (R4-URL-10): a name that cannot be looked up is refused, so these tests give the
+        # look-up an answer of their own instead of asking the network about a made-up name.
+        from unittest import mock
+
+        from jarvis_voice import url_gate
+
+        patch = mock.patch.object(url_gate, "lookup", lambda _host, _port: ["93.184.216.34"])
+        patch.start()
+        self.addCleanup(patch.stop)
 
     def tearDown(self):
         if hasattr(self, "saved"):
@@ -145,13 +154,13 @@ class InTheBrain(unittest.TestCase):
 
 
 class Settings(unittest.TestCase):
-    def test_settings_switch_is_known_and_off_by_default(self):
+    def test_settings_switch_is_known_and_on_by_default(self):
         from jarvis_voice import config
 
-        self.assertIs(config.AgentLimits().outbound_guard, False)
+        self.assertIs(config.AgentLimits().outbound_guard, True)
         from jarvis_voice.agent_config import AgentConfig
 
-        self.assertIs(AgentConfig(model="m", system_prompt="s", env={}, cwd=".").outbound_guard, False)
+        self.assertIs(AgentConfig(model="m", system_prompt="s", env={}, cwd=".").outbound_guard, True)
 
 
 if __name__ == "__main__":

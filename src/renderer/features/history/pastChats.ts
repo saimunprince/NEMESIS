@@ -14,6 +14,8 @@ export interface PastMessage {
   text: string;
   at: number | null;
   voice: boolean;
+  /** assistant: the reply was cut off (stopped by the user, or the engine went away). */
+  stopped: boolean;
 }
 
 export interface PastChat {
@@ -34,7 +36,7 @@ export function normalizeChat(raw: StoredChat): PastChat | null {
     if (m.role !== 'user' && m.role !== 'assistant') continue;
     const text = typeof m.text === 'string' ? m.text.trim() : '';
     if (!text) continue;
-    messages.push({ role: m.role, text, at: typeof m.timestamp === 'number' && Number.isFinite(m.timestamp) ? m.timestamp : null, voice: m.source === 'voice' });
+    messages.push({ role: m.role, text, at: typeof m.timestamp === 'number' && Number.isFinite(m.timestamp) ? m.timestamp : null, voice: m.source === 'voice', stopped: m.role === 'assistant' && m.stopped === true });
   }
   if (!messages.length) return null;
   const firstUser = messages.find((m) => m.role === 'user');

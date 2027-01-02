@@ -1,5 +1,5 @@
 'use strict';
-// Backend probes (electron/platform/probes/linux.js, probes/macos.js, backends.js) and the
+// Backend probes (electron/platform/probes/linux.js, backends.js) and the
 // capability answers they refine. Fake runners only: these tests prove the probes read the tools'
 // output correctly and keep the contract; they do not prove any desktop answers this way.
 // The recorded outputs below follow the formats of gdbus, busctl and pactl; they were written for
@@ -11,7 +11,6 @@ const C = require('../../electron/platform/contract');
 const { describe: describePc } = require('../../electron/platform/index');
 const dbus = require('../../electron/platform/probes/dbus');
 const linux = require('../../electron/platform/probes/linux');
-const { probeMacPermissions, permissionOnboardingText, PERMISSION_GUIDE } = require('../../electron/platform/probes/macos');
 const { probeBackends } = require('../../electron/platform/backends');
 const { resolveCapabilities } = require('../../electron/platform/capabilities');
 const { secretsStatus } = require('../../electron/platform/probes/secrets');
@@ -315,55 +314,11 @@ test('off Linux every Linux probe says it does not apply, and starts nothing', a
   assert.deepEqual(f.run.calls, []);
 });
 
-// ── macOS permissions ────────────────────────────────────────────────────────
-
-function fakePrefs(states, trusted) {
-  const calls = [];
-  return {
-    calls,
-    getMediaAccessStatus: (t) => { calls.push(`media:${t}`); return states[t]; },
-    isTrustedAccessibilityClient: (prompt) => { calls.push(`ax:${prompt}`); return trusted; },
-  };
-}
-
-test('macOS permissions: read without a prompt; missing ones listed with where to allow them', () => {
-  const desc = describePc({ platform: 'darwin', env: {}, arch: 'arm64' });
-  const prefs = fakePrefs({ microphone: 'granted', camera: 'not-determined', screen: 'denied' }, false);
-  const r = probeMacPermissions({ desc, systemPreferences: prefs });
-  assert.deepEqual(C.problems(r), []);
-  assert.equal(r.success, true);
-  assert.equal(r.verificationStatus, 'not-applicable');
-  assert.deepEqual(r.result.missing.sort(), ['accessibility', 'camera', 'screen']);
-  assert.equal(r.result.permissions.automation.state, 'cannot-check');
-  assert.ok(prefs.calls.includes('ax:false'), 'never isTrustedAccessibilityClient(true): that opens a prompt');
-  assert.ok(!prefs.calls.includes('ax:true'));
-  for (const p of PERMISSION_GUIDE) assert.match(p.fix, /allow/i);
-  const text = permissionOnboardingText(r.result).join('\n');
-  assert.match(text, /Screen & System Audio Recording/);
-  assert.match(text, /screen \(denied\)/);
-});
-
-test('macOS permissions: a throwing or odd systemPreferences is "unknown", never "granted"', () => {
-  const desc = describePc({ platform: 'darwin', env: {}, arch: 'x64' });
-  const prefs = { getMediaAccessStatus: () => { throw new Error('x'); }, isTrustedAccessibilityClient: () => 'yes' };
-  const r = probeMacPermissions({ desc, systemPreferences: prefs });
-  assert.equal(r.result.permissions.microphone.state, 'unknown');
-  assert.equal(r.result.permissions.accessibility.state, 'unknown');
-  const off = probeMacPermissions({ desc: describePc({ platform: 'linux', env: {}, arch: 'x64' }), systemPreferences: prefs });
-  assert.equal(off.errorCode, 'UNSUPPORTED_CAPABILITY');
-  const none = probeMacPermissions({ desc, systemPreferences: null });
-  assert.equal(none.errorCode, 'DEPENDENCY_MISSING');
-  assert.deepEqual(C.problems(none), []);
-});
-
 // ── backends.js and the capability rules ─────────────────────────────────────
 
-test('probeBackends: Linux runs the eight probes, macOS the permissions, Windows nothing', async () => {
+test('probeBackends: Linux runs the eight probes, Windows nothing', async () => {
   const lin = await probeBackends(facts());
   assert.deepEqual(Object.keys(lin.probes), [...linux.PROBE_IDS]);
-  const mac = await probeBackends({ desc: describePc({ platform: 'darwin', env: {}, arch: 'arm64' }), systemPreferences: fakePrefs({ microphone: 'granted', camera: 'granted', screen: 'granted' }, true) });
-  assert.deepEqual(Object.keys(mac.probes), ['macPermissions']);
-  assert.ok(mac.onboarding.length > 3);
   const win = await probeBackends({ desc: describePc({ platform: 'win32', env: {}, arch: 'x64' }) });
   assert.deepEqual(win.probes, {});
 });
@@ -474,28 +429,15 @@ test('a portal check that timed out, was refused, found no bus or had no tool is
   assert.equal(linux.unasked(a.portals), true);
 });
 
-test('capabilities: macOS permissions granted raise capture and input; never "Verified"', () => {
-  const desc = describePc({ platform: 'darwin', env: {}, arch: 'arm64' });
-  const granted = { macPermissions: probeMacPermissions({ desc, systemPreferences: fakePrefs({ microphone: 'granted', camera: 'granted', screen: 'granted' }, true) }) };
-  const denied = { macPermissions: probeMacPermissions({ desc, systemPreferences: fakePrefs({ microphone: 'denied', camera: 'denied', screen: 'denied' }, false) }) };
-  assert.equal(caps(desc, granted)['capture.screen'].status, 'Implemented but not manually verified');
-  assert.equal(caps(desc, granted)['input.desktop'].status, 'Implemented but not manually verified');
-  assert.equal(caps(desc, denied)['capture.screen'].status, 'Requires permission');
-  assert.equal(caps(desc, null)['input.desktop'].status, 'Requires permission');
-  for (const a of Object.values(caps(desc, granted))) assert.notEqual(a.status, 'Verified');
-});
-
 test('shortcuts.global answers in every environment', () => {
   const answers = {
     windows: describePc({ platform: 'win32', env: {}, arch: 'x64' }),
-    macos: describePc({ platform: 'darwin', env: {}, arch: 'arm64' }),
     x11: describePc({ platform: 'linux', env: { XDG_SESSION_TYPE: 'x11' }, arch: 'x64' }),
     tty: describePc({ platform: 'linux', env: {}, arch: 'x64' }),
   };
   assert.equal(caps(answers.windows, null)['shortcuts.global'].status, 'Implemented but not manually verified');
   assert.equal(caps(answers.x11, null)['shortcuts.global'].status, 'Implemented but not manually verified');
   assert.equal(caps(answers.tty, null)['shortcuts.global'].status, 'Pending');
-  assert.match(caps(answers.macos, null)['shortcuts.global'].reason, /never run on a Mac/);
 });
 
 // ── the real runner ──────────────────────────────────────────────────────────

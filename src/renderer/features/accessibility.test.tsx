@@ -278,7 +278,8 @@ describe('the other pages, panels and windows (plan D14, second pass)', () => {
     const settings = screen.getByRole('button', { name: 'Settings' });
     settings.focus();
     fireEvent.click(settings);
-    fireEvent.click(screen.getByRole('button', { name: /^Interface/ }));
+    // Settings loads when first opened (version 1), so its list arrives a moment after the click.
+    fireEvent.click(await screen.findByRole('button', { name: /^Interface/ }));
     fireEvent.click(await screen.findByRole('button', { name: 'Run the setup again' }));
     await settle();
     const setup = screen.getByRole('dialog');

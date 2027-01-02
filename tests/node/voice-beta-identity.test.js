@@ -207,7 +207,7 @@ test('CORE-01: every speaker event reaches observeVoice, printed or not, with al
   assert.deepEqual(voiceEvidence({ ok: false, reason: 'too_quiet' }).printed, false);
 
   // main.js hands every event on (it used to drop the unprinted ones) and asks the waiting answer.
-  const main = fs.readFileSync(path.join(__dirname, '../../electron/main.js'), 'utf8');
+  const main = require('./_main-source').mainSource();
   const line = main.split(/\r?\n/).find((l) => l.includes('services.voiceBeta.onSpeaker ='));
   assert.ok(line && line.includes('identityGlue.voiceEvidence(message)') && !/ok === true/.test(line), line);
   assert.match(main, /services\.voiceBeta\.onIdentityAsk = \(ask\) => \(typeof services\.identity\.answerToolAsync === 'function'/);
@@ -243,7 +243,7 @@ test('a new engine run is told to main before its output is read, and the hook n
   assert.ok(at < src.indexOf("readline.createInterface({ input: child.stdout })"), 'before its output is read');
 
   // main.js: the hook tells the identity service and forgets an open quick note.
-  const main = fs.readFileSync(path.join(__dirname, '../../electron/main.js'), 'utf8');
+  const main = require('./_main-source').mainSource();
   assert.match(main, /services\.voiceBeta\.onEngineStart = \(\) => \{[\s\S]{0,200}services\.identity\?\.voiceEngineStarted\?\.\(\)[\s\S]{0,200}services\.quickGate\.reset\(\);/);
 });
 
@@ -383,7 +383,7 @@ test('quick commands: a service that breaks refuses only while enforcing; answer
 });
 
 test('quick:run in main asks the quick gate before it runs anything', () => {
-  const main = fs.readFileSync(path.join(__dirname, '../../electron/main.js'), 'utf8');
+  const main = require('./_main-source').mainSource();
   assert.match(main, /handle\('quick:run', async \(arg\) => \{[\s\S]{0,400}await services\.quickGate\.check\(input\)[\s\S]{0,200}services\.quickActions\.run\(input\) : \{ ok: false, code: may\.code \}/);
   assert.match(main, /services\.voiceBeta\.onIdentityQuick = \(context\) => services\.quickGate\.note\(context\);/);
 });

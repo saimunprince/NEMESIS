@@ -240,7 +240,7 @@ test('SEC-15 a PIN answered to a PIN prompt is masked on upsert and on save; oth
 
 test('BL-07 main.js: chats:delete and chats:rename go through the store, and a delete forgets the chat\'s notebook', () => {
   const root = path.join(__dirname, '..', '..');
-  const main = fs.readFileSync(path.join(root, 'electron', 'main.js'), 'utf8');
+  const main = require('./_main-source').mainSource();
   const del = main.slice(main.indexOf("handle('chats:delete'"), main.indexOf("handle('chats:rename'"));
   assert.match(del, /services\.chatStore\.remove\(/);
   assert.match(del, /forgetDeletedChats\?\.\(\[done\.chat\], \[\]\)/);

@@ -1,6 +1,6 @@
 'use strict';
 /**
- * One answer to "may this person do this?" (docs/MULTI_USER_IDENTITY_PLAN.md 5.7).
+ * One answer to "may this person do this?" (the People plan 5.7).
  *
  * `actor` is the fusion service's own snapshot (fusion.js), never a name the model passed in:
  *   { enabled, state, profile: { id, role, enabled, overrides } | null, authenticated, personMemory }

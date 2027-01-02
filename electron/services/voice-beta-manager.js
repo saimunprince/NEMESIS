@@ -50,8 +50,8 @@ const CLOUD_CODE_BY_STATUS = { 401: 'cloud_signin', 402: 'cloud_no_plan', 403: '
 
 // stdout events handed as they are to a part method named _on<Event>.
 const TO_PART = new Set([
-  'approve', 'board', 'browser', 'chrome', 'connector', 'guide', 'live', 'memory', 'notebook', 'notes', 'phone',
-  'pointer', 'run', 'screen', 'self', 'soul', 'task', 'visual', 'work', 'world',
+  'approve', 'browser', 'chrome', 'connector', 'guide', 'live', 'memory', 'notebook', 'notes', 'phone',
+  'pointer', 'run', 'screen', 'self', 'soul', 'task', 'turn', 'visual', 'work', 'world',
 ]);
 
 const partMethod = (event) => `_on${event.charAt(0).toUpperCase()}${event.slice(1)}`;
@@ -159,7 +159,7 @@ class VoiceBetaManager {
     // Set later through the setters or by main.js.
     for (const field of [
       'fileMemory', 'skills', 'connectors', 'notesFolder', 'selfAwareness', 'listenMode', 'onSpeaker',
-      'onIdentityQuick', 'onEngineStart', 'meetingSpeakers', '_memoryScope', '_boards', '_addons',
+      'onIdentityQuick', 'onEngineStart', 'meetingSpeakers', '_memoryScope', '_addons',
       '_workspaceBridge', '_workspaceSides', '_unavailableTools',
     ]) this[field] = null;
 
@@ -194,7 +194,6 @@ class VoiceBetaManager {
 
   setAddons(addons) { this._addons = addons ? addons : null; }
 
-  setBoards(service) { this._boards = runnable(service) ? service : null; }
 
   setConnectors(service) { this.connectors = servesEngine(service) ? service : null; }
 
@@ -507,15 +506,12 @@ class VoiceBetaManager {
     if (typeof memoryRoot === 'string' && path.isAbsolute(memoryRoot)) env.JARVIS_VOICE_MEMORY_ROOT = memoryRoot;
     require('./download-folders').addDownloadFolders(env, { userDataDir: this.userDataDir });
 
-    let boards = false;
-    try { boards = Boolean(this._boards && typeof this._boards.isEnabled === 'function' && this._boards.isEnabled()); } catch { boards = false; }
     let sides = {};
     if (this._workspaceBridge && this._workspaceSides) {
       try { sides = asObject(this._workspaceSides()); } catch { sides = {}; }
     }
     const switches = {
       JARVIS_VOICE_MEMORY: Boolean(this._memory),
-      JARVIS_VOICE_BOARDS: boards,
       JARVIS_VOICE_CHROME: Boolean(this._chrome),
       JARVIS_VOICE_BROWSER: Boolean(this._webAgent),
       JARVIS_VOICE_WORKSPACES: Boolean(sides.workspaces),
@@ -652,7 +648,7 @@ class VoiceBetaManager {
           return;
         }
         if (message.event === 'workspace') {
-          safeCall('workspace', () => this._onWorkspace(message));
+          safeCall('workspace', () => this._bridgeEvent('workspace', '_onWorkspace', message));
           return;
         }
         this._engineLine(message, child);
@@ -696,7 +692,7 @@ class VoiceBetaManager {
   _engineLine(message, child) {
     const kind = message.event;
     if (TO_PART.has(kind)) {
-      safeCall(kind, () => this[partMethod(kind)](message));
+      safeCall(kind, () => this._bridgeEvent(kind, partMethod(kind), message));
       return;
     }
     if (kind === 'identity_ask') {

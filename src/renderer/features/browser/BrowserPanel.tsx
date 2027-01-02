@@ -10,7 +10,7 @@ import type { BrowserEvent, BrowserHistoryEntry, BrowserBookmark, BrowserPermiss
 
 
 /**
- * Jarvis Browser panel (docs/JARVIS_WORKSPACE_PLAN.md Phase D). The page itself is NOT in this
+ * Jarvis Browser panel (the workspace plan Phase D). The page itself is NOT in this
  * DOM: it is a WebContentsView the main process places over the `stage` rectangle this component
  * reports (browser:set-view). Anything drawn over the stage (the menu below) tells the main
  * process first (browser:overlay), because a native view covers the DOM.

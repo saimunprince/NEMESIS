@@ -18,7 +18,7 @@
  *   node --max-old-space-size=8192 tools/provenance/sweep.js [--min 8] [--json <file>]
  * Prints the files whose max(same, pair, best) is at or over --min. Development tool only; takes a few
  * minutes. Needs the commits 6e16a03 and e64eab8 (a history rewrite ends the method).
- * First used for docs/production/LICENSING_AND_PROVENANCE_FINAL.md (26 Dec 2026).
+ * First used for the licensing and provenance audit (26 Dec 2026).
  */
 const { execFileSync } = require('child_process');
 const fs = require('fs');

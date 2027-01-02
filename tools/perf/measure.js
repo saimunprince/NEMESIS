@@ -610,7 +610,7 @@ function argv(list) {
 }
 
 function logDir() {
-  const appData = process.env.APPDATA || (process.platform === 'darwin' ? path.join(os.homedir(), 'Library', 'Application Support') : path.join(os.homedir(), '.config'));
+  const appData = process.env.APPDATA || path.join(os.homedir(), '.config');
   return path.join(appData, PROFILE, 'logs');
 }
 

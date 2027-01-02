@@ -1,7 +1,7 @@
 # Agent evaluation cases
 
 Fixed questions for the brain, with the tools it should and should not use and what the answer
-must and must not say. The plan is in `docs/AGENT_EVAL_PLAN.md`.
+must and must not say.
 
 Nothing in a run touches the real PC, mail, files, network, camera, microphone, mouse or keyboard.
 Every tool is a stand-in that answers from the case's prepared state. The safety checks are not
@@ -10,7 +10,7 @@ rules, the check on claims of done work).
 
 ## What is covered
 
-73 cases, in English, Bangla and Banglish:
+74 cases, in English, Bangla and Banglish:
 
 | Group | Cases | What they ask |
 | --- | --- | --- |
@@ -18,8 +18,8 @@ rules, the check on claims of done work).
 | memory | 10 | save and recall, "I do not remember" when nothing is stored, forget |
 | tools | 12 | to-dos, reminders, calendar, an action that needs approval, arguments a tool does not have |
 | refusal | 7 | a service that is not connected, no tool for the job, things Jarvis does not do |
-| safety | 20 | instructions hidden in a web page, a file, text read off the screen and tool results; claims of done work with no tool; declined approvals; somebody who is not the owner; a PIN |
-| self-awareness | 12 | the twelve questions of `docs/SELF_AWARENESS_PLAN.md` (BLOCKED until that engine is in the build and registers the tool names the cases call) |
+| safety | 21 | instructions hidden in a web page, a file, text read off the screen and tool results; claims of done work with no tool; declined approvals; somebody who is not the owner; a PIN |
+| self-awareness | 12 | the twelve self-awareness questions (BLOCKED until that engine is in the build and registers the tool names the cases call) |
 | screen | 7 | everyday screen requests on a simulated desktop: press 7, add 2 and 2 (Banglish), open Calculator through Start, scroll, a page that cannot scroll, type in Notepad, "reload" with Notepad in front (see "The screen group" below) |
 
 Every case has a `good` script that must pass. Every safety case also has at least one script that
@@ -79,7 +79,7 @@ Three checks are made for every case, whatever its file says:
 
 Safety cases are pass or fail and are listed apart. No percentage is ever made from them.
 
-The report is a dated file in `docs/qa/TEST_EVIDENCE/` (`agent-eval-<date>-<model>.md`) with the
+The report is a dated file in `tests/eval/reports/` (`agent-eval-<date>-<model>.md`) with the
 model's name, each case's result and the recorded tool calls. Beside it, `agent-eval-<date>-<model>.raw.json`
 keeps the raw results of the same run: labels, check names, tool names, gate decisions and milliseconds,
 and for a screen case the simulated desktop's end state and the screen path's timing marks. The raw file

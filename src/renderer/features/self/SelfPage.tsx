@@ -23,7 +23,7 @@ import '../../styles/mydocs.css';
 import '../../styles/self.css';
 
 /**
- * The Self page (docs/SELF_AWARENESS_PLAN.md SW-12), beside Status. It shows what
+ * The Self page (the self-awareness plan SW-12), beside Status. It shows what
  * electron/services/self reads and keeps: identity, system, capabilities, memory, behaviour,
  * work, decision records, reflections, proposals and the last snapshot.
  *

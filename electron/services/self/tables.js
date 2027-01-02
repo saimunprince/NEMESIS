@@ -1,6 +1,6 @@
 'use strict';
 /**
- * Self-awareness records (docs/SELF_AWARENESS_PLAN.md, SW-01): the six `self_*` tables.
+ * Self-awareness records (the self-awareness plan, SW-01): the six `self_*` tables.
  *
  * They live in the memory database (plan section 7, decision 1), but they are NOT a step of the
  * memory migrations (../memory/schema.js), on purpose:

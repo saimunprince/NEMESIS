@@ -26,7 +26,7 @@ function main() {
   const tmp = tempDir();
   fs.mkdirSync(tmp, { recursive: true });
   const args = process.argv.slice(2);
-  // Builds the Linux packages, so it runs on Linux (or macOS): the POSIX launcher in node_modules/.bin.
+  // Builds the Linux packages, so it runs on Linux: the POSIX launcher in node_modules/.bin.
   const builder = path.join(ROOT, 'node_modules', '.bin', 'electron-builder');
   const result = spawnSync(builder, [...(args.length ? args : ['--linux']), '--config', 'electron-builder.yml'], {
     cwd: ROOT,

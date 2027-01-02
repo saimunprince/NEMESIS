@@ -8,7 +8,7 @@ const path = require('path');
 const servicesDir = path.join(__dirname, '..', '..', 'electron', 'services');
 const handlers = new Map();
 
-// The OS is read when the module loads: this file tests the Windows / macOS path.
+// The OS is read when the module loads: this file tests the Windows path.
 const platform = require('../../electron/platform');
 const realCurrent = platform.current;
 platform.current = () => ({ ...realCurrent(), os: 'windows' });
@@ -49,9 +49,6 @@ const lookSign = require('../../electron/services/look-sign');
 const flashed = [];
 const fakeSign = { beforeCapture: async () => {}, flash: (ids) => { flashed.push(ids); return ids; } };
 lookSign.getLookSign = () => fakeSign;
-const permissions = require('../../electron/platform/permissions');
-let denial = null;
-permissions.permissionGate = (cap, what) => (denial ? { ...denial, cap, what } : null);
 const areaSelect = require('../../electron/services/area-select');
 const areaCalls = [];
 areaSelect.takeArea = (area) => { areaCalls.push(area); return { success: true, from: 'area' }; };
@@ -75,7 +72,7 @@ test('pickScreenSource: a valid index, else the primary screen, else the first',
   assert.equal(pickScreenSource(null, 0, '7'), undefined);
 });
 
-test('registration: one channel; locked and permission refusals come first; an area is handed over as is', async () => {
+test('registration: one channel; the locked refusal comes first; an area is handed over as is', async () => {
   await quietly(() => registerDesktopHandlers());
   assert.ok(handlers.has('desktop-screenshot'));
   const shot = (args) => quietly(() => handlers.get('desktop-screenshot')({}, args));
@@ -83,9 +80,6 @@ test('registration: one channel; locked and permission refusals come first; an a
   locked = true;
   assert.deepEqual(await shot({}), { success: false, code: 'LOCKED', error: screenShots.LOCKED });
   locked = false;
-  denial = { errorMessage: 'Allow Screen Recording first.' };
-  assert.deepEqual(await shot({}), { success: false, code: 'PERMISSION_DENIED', error: 'Allow Screen Recording first.' });
-  denial = null;
   assert.deepEqual(await shot({ area: 'bogus' }), { success: true, from: 'area' });
   assert.deepEqual(areaCalls, ['bogus'], 'any area, even a malformed one, goes to the area picture');
 });

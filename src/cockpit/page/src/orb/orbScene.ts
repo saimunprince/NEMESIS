@@ -454,7 +454,7 @@ export function createOrb(renderer: THREE.WebGLRenderer, size: number, options: 
   // They are drawn in one instanced draw per group, from one texture with a row per string
   // (glyphMaterial): as separate sprites they were 900 of the about 1,400 draw calls of a cinematic
   // frame, and a frame's main-thread time follows the number of calls (measured 19 Dec 2026, see
-  // docs/PERFORMANCE_BASELINE.md). Same quad, size, place, texture, colour and blending as the
+  // the performance baseline). Same quad, size, place, texture, colour and blending as the
   // sprites. localStorage 'jarvis-next:orb-sprite-glyphs' = '1' draws them as sprites again, to compare.
   const spriteGlyphs = false;
   const writeGlyph = (x: CanvasRenderingContext2D, text: string, top: number) => {

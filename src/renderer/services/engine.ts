@@ -32,8 +32,12 @@ async function post(endpoint: EngineEndpoint, route: string, body: unknown, fetc
 
 export function createEngineClient(endpoint: EngineEndpoint, fetchImpl: FetchLike = (input, init) => fetch(input, init)) {
   return {
-    /** Stop button: the brain's running work stops, the conversation stays open (/beta/interrupt). */
-    interrupt: () => post(endpoint, '/beta/interrupt', {}, fetchImpl),
+    /**
+     * Stop button: the brain's running work stops, the conversation stays open (/beta/interrupt).
+     * `pending`: the typed line this page has seen nothing of yet. The engine then also keeps that line from
+     * starting, whether it waits there, is being handed to the brain or has not arrived yet.
+     */
+    interrupt: (pending?: string) => post(endpoint, '/beta/interrupt', pending ? { pending } : {}, fetchImpl),
     /** Push-to-talk: the user's turn starts / ends (/beta/turn). */
     turn: (state: 'start' | 'end') => post(endpoint, '/beta/turn', { state }, fetchImpl),
     /**

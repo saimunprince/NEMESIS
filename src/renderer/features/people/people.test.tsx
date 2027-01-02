@@ -544,13 +544,53 @@ describe('people settings: on', () => {
     await screen.findByRole('button', { name: 'Manage Mitu' });
   });
 
+  // Version 1: the section is there only with the speaker-print model on this PC (or People already on).
   it('Settings opens it as its own section, beside Face Lock', async () => {
-    const ipc = fakeBridge({ 'identity:status': OFF });
+    const ipc = fakeBridge({ 'identity:status': { ...OFF, speakerModel: true } });
     render(<SettingsView ipc={createIpcClient(ipc.bridge)} open onClose={() => {}} speakReplies onSpeakReplies={() => {}} conversationLive={false} initialSection="people" />);
     await screen.findByRole('heading', { name: 'People' });
     const tabs = [...document.querySelectorAll<HTMLElement>('.nx-settings-tab')].map((el) => el.dataset.section);
     expect(tabs.indexOf('people')).toBe(tabs.indexOf('facelock') + 1);
     await screen.findByRole('button', { name: 'Turn on People' });
+  });
+
+  const settings = (status: IdentityStatusRaw | { ok: false }, section: 'people' | 'safety' = 'safety') => {
+    const ipc = fakeBridge({ 'identity:status': status });
+    return render(<SettingsView ipc={createIpcClient(ipc.bridge)} open onClose={() => {}} speakReplies onSpeakReplies={() => {}} conversationLive={false} initialSection={section} />);
+  };
+  const tabs = () => [...document.querySelectorAll<HTMLElement>('.nx-settings-tab')].map((el) => el.dataset.section);
+  const advancedOn = async () => {
+    await userEvent.setup().click(document.querySelector('.nx-settings-advanced') as HTMLElement);
+  };
+
+  it('version 1: without the speaker model and with People off, Settings has no People section at all', async () => {
+    localStorage.removeItem('jarvis-next:settings-advanced'); // start from the short list
+    settings(OFF);
+    await waitFor(() => expect(tabs()).toContain('safety'));
+    expect(tabs()).not.toContain('people');
+    await advancedOn();
+    expect(tabs()).toContain('facelock');
+    expect(tabs()).not.toContain('people');
+    expect(screen.queryByRole('heading', { name: 'People' })).toBeNull();
+  });
+
+  it('version 1: asked to open People where it is not shown, Settings opens its first section instead', async () => {
+    settings({ ...OFF, speakerModel: false }, 'people');
+    await waitFor(() => expect(document.querySelector('.nx-settings-tab[aria-current="page"]')?.getAttribute('data-section')).toBe('keys'));
+    expect(tabs()).not.toContain('people');
+    expect(screen.queryByRole('button', { name: 'Turn on People' })).toBeNull();
+  });
+
+  it('version 1: People already on stays reachable without the model, so it can be turned off', async () => {
+    settings({ ...ON, speakerModel: false }, 'people');
+    await screen.findByRole('heading', { name: 'People' });
+    expect(tabs()).toContain('people');
+  });
+
+  it('version 1: a status that cannot be read shows no People section', async () => {
+    settings({ ok: false });
+    await waitFor(() => expect(tabs()).toContain('safety'));
+    expect(tabs()).not.toContain('people');
   });
 });
 

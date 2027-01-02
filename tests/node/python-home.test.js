@@ -40,7 +40,7 @@ test('INS-06: a full Windows Python passes; a venv root or its Scripts folder do
   }
 });
 
-test('INS-06: Linux and macOS layout: prefix with bin/python3 and lib/python3.11', () => {
+test('INS-06: Linux layout: prefix with bin/python3 and lib/python3.11', () => {
   const real = tree(['bin/python3', 'lib/python3.11/os.py']);
   const venv = tree(['pyvenv.cfg', 'bin/python3', 'lib/python3.11/site-packages/x.py']);
   const bare = tree(['bin/python3']);

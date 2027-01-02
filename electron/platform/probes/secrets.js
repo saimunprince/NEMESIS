@@ -11,11 +11,10 @@ function secretsStatus({ os, encryptionAvailable, storageBackend }) {
   try { available = Boolean(encryptionAvailable()); } catch { available = false; }
   let backend = '';
   if (os === 'windows') backend = 'dpapi';
-  else if (os === 'macos') backend = 'keychain';
   else if (os === 'linux') {
     try { backend = String(storageBackend?.() || ''); } catch { backend = ''; }
   }
-  const isProtected = available && (os === 'windows' || os === 'macos' || (os === 'linux' && !UNPROTECTED.has(backend)));
+  const isProtected = available && (os === 'windows' || (os === 'linux' && !UNPROTECTED.has(backend)));
   return { available, backend, protected: isProtected };
 }
 

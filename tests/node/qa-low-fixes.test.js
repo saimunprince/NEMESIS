@@ -1,5 +1,5 @@
 'use strict';
-// Low items fixed on 23 Dec 2026 (docs/qa/SECURITY_PRIVACY_AUDIT.md): QA-SEC-12, -13, -14, -15, -16 (IPC part).
+// Low items fixed on 23 Dec 2026 (the security and privacy audit): QA-SEC-12, -13, -14, -15, -16 (IPC part).
 // QA-SEC-11 is in api-bridge.test.js; QA-SEC-16's engine Host check in jarvis-voice tests/test_engine_hardening.py.
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -33,7 +33,7 @@ test('QA-SEC-13: pnpm smoke runs on the smoke profile, never the real one', () =
 });
 
 test('QA-SEC-14: main makes the profile folder owner-only at start (a no-op on Windows)', () => {
-  assert.match(read('electron/main.js'), /require\('\.\/platform\/paths'\)\.ownerOnlyDir\(USER_DATA\)/);
+  assert.match(require('./_main-source').mainSource(), /require\('\.\/platform\/paths'\)\.ownerOnlyDir\(USER_DATA\)/);
   const { ownerOnlyDir } = require('../../electron/platform/paths');
   assert.equal(ownerOnlyDir('x', { platform: 'win32' }), 'skipped');
   const done = [];
@@ -74,7 +74,7 @@ test('QA-SEC-15: a connector whose saved program was changed to a shell is refus
 });
 
 test('QA-SEC-16: an about:blank top frame gets no IPC (the sender gate in main.js)', () => {
-  const src = read('electron/main.js');
+  const src = require('./_main-source').mainSource();
   const gate = src.slice(src.indexOf('const trusted = (event) => {'), src.indexOf('const warned = new Set();'));
   assert.match(gate, /if \(\/\^about:\/i\.test\(String\(frame\.url \|\| ''\)\)\) return false;/);
   assert.ok(gate.indexOf('about:') < gate.indexOf('return isAppUrl(frame.url, serverUrl);'));

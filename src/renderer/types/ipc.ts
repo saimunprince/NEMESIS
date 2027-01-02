@@ -32,44 +32,14 @@ export interface CapabilityAnswer {
 
 export interface PlatformCapabilities {
   ok: true;
-  os: 'windows' | 'linux' | 'macos' | 'unknown';
+  os: 'windows' | 'linux' | 'unknown';
   arch: string;
   sessionType: '' | 'x11' | 'wayland' | 'tty';
   desktop: string;
   packageKind: '' | 'appimage';
-  environment: 'windows' | 'linux-x11' | 'linux-wayland-portal' | 'linux-wayland-wlroots' | 'macos' | 'unknown';
+  environment: 'windows' | 'linux-x11' | 'linux-wayland-portal' | 'linux-wayland-wlroots' | 'unknown';
   secretsBackend: string;
   capabilities: Record<string, CapabilityAnswer>;
-}
-
-/** One system privacy permission (electron/platform/permissions.js; macOS only). */
-export type OsPermissionId = 'microphone' | 'screen' | 'accessibility' | 'camera' | 'automation' | 'inputMonitoring';
-
-/** What the system says about one permission; 'cannot-check' when apps cannot read it. */
-export type OsPermissionState = 'granted' | 'denied' | 'not-determined' | 'not-granted' | 'restricted' | 'unknown' | 'cannot-check';
-
-export interface OsPermission {
-  state: OsPermissionState;
-  /** The name System Settings shows. */
-  label: string;
-  neededFor: string;
-  fix: string;
-  canRead: boolean;
-  canAsk: boolean;
-}
-
-/** `platform:permissions`: `applies` is false on systems without such permissions (Windows, Linux). */
-export interface OsPermissions {
-  ok: true;
-  applies: boolean;
-  permissions: Partial<Record<OsPermissionId, OsPermission>>;
-}
-
-/** A permission call that did not go through: PERMISSION_DENIED, PLATFORM_RESTRICTION, UNSUPPORTED_CAPABILITY ... */
-export interface OsPermissionFailure {
-  ok: false;
-  code: string;
-  message: string;
 }
 
 export type EngineState = 'stopped' | 'starting' | 'ready' | 'error';
@@ -333,6 +303,21 @@ export interface ToolStatsSummary {
   calls: number;
   errors: number;
   tools: { name: string; calls: number; errors: number; okRate: number; avgMs: number | null }[];
+  /** The last turns that used a tool, newest first, with every execution attempt on its own (R3-AI-7). */
+  runs?: ToolRunRecord[];
+}
+
+/** How one execution attempt ended (engine agent_runs.py). */
+export type ToolAttemptStatus = 'ok' | 'failed' | 'refused' | 'held' | 'cancelled' | 'interrupted' | 'unfinished';
+
+/** One turn's execution attempts: names, times and how each ended. Never arguments or results. */
+export interface ToolRunRecord {
+  at: number;
+  mode: string;
+  status: string;
+  /** Attempts past the cap: counted, not listed. */
+  dropped: number;
+  attempts: { n: number; tool: string; at: number; ms: number | null; status: ToolAttemptStatus; kind: string }[];
 }
 
 /** How often the user had to say something again (electron/services/heard.js). */
@@ -552,6 +537,8 @@ export interface IdentityStateRaw {
 /** identity:status */
 export interface IdentityStatusRaw {
   supported?: boolean;
+  /** The speaker-print model (not shipped) is on this PC. Without it, and with People off, Settings does not show People. */
+  speakerModel?: boolean;
   available?: boolean;
   reason?: string;
   enabled?: boolean;
@@ -589,7 +576,7 @@ export interface IdentityHeardRaw {
 }
 
 /**
- * Proof by the system's own prompt (Windows Hello, Touch ID): a second way to prove the Owner, off by default.
+ * Proof by the system's own prompt (Windows Hello, a Linux fingerprint): a second way to prove the Owner, off by default.
  * `supported`: this system has such a prompt in Jarvis. `available`: the system said it can be used now.
  * `reason` when it is not available: not_offered (this system), not_checked (not asked yet), not_set_up,
  * no_device, policy, busy, not_ready, timeout, error.
@@ -891,7 +878,7 @@ export interface PhoneDevice {
   lastSeenAt?: number | string;
 }
 
-// ── Trusted devices (S03 / S04, docs/DEVICE_PROTOCOL.md; electron/services/devices) ──
+// ── Trusted devices (S03 / S04, the device protocol; electron/services/devices) ──
 export type DevicePermission = 'talk' | 'progress' | 'send_photo' | 'approve' | 'settings' | 'computer';
 
 /** One enrolled phone (devices:list). */
@@ -1056,6 +1043,8 @@ export interface MemoryStatusOn {
   stateCard?: { enabled: boolean };
   /** Plan I2: the brain is told what a save replaced or may conflict with, can correct a memory, and its own unmatched notes are marked unconfirmed (off by default). */
   corrections?: { enabled: boolean };
+  /** A second copy of each backup in Documents/Jarvis Data/memory-backups (on unless turned off); absent when there is no such folder. */
+  mirror?: { enabled: boolean; folder: string | null };
 }
 
 /** Plan D4: what the look back after a task suggested; nothing is saved until the user approves. */
@@ -1118,7 +1107,7 @@ export interface DataEraseInfo {
 
 // ── Skills page (electron/main/ipc/skills-handlers.js, services/skills/library.js) ──
 
-export type SkillPermission = 'read_files' | 'write_files' | 'shell' | 'web' | 'screen' | 'memory' | 'messages' | 'devices' | 'none';
+export type SkillPermission = 'read_files' | 'write_files' | 'shell' | 'web' | 'screen' | 'memory' | 'messages' | 'none';
 export type SkillPlatform = 'win32' | 'darwin' | 'linux';
 
 export interface SkillRequires {
@@ -1319,7 +1308,7 @@ export interface SystemMetrics {
   activeApp: string | null;
 }
 
-/** Jarvis Browser (electron/services/browser/controller.js, docs/JARVIS_WORKSPACE_PLAN.md Phase D). */
+/** Jarvis Browser (electron/services/browser/controller.js, the workspace plan Phase D). */
 export interface BrowserTab {
   id: string;
   workspaceId: string | null;
@@ -1406,7 +1395,7 @@ export interface BrowserSitePermission {
   at: number;
 }
 
-/** Workspaces (electron/services/workspaces/controller.js, docs/JARVIS_WORKSPACE_PLAN.md Phase B). */
+/** Workspaces (electron/services/workspaces/controller.js, the workspace plan Phase B). */
 export type WorkspaceTemplate = 'general' | 'research' | 'coding' | 'map' | 'monitoring';
 export interface WorkspacePanel {
   id: string;
@@ -1545,7 +1534,7 @@ export interface InvokeMap extends GeoInvokeMap {
   'legal:open': [{ doc: LegalDoc }, { ok: true } | { ok: false; code?: string; message?: string }];
   /** What "Delete all my data" removes, the word to type, and the last erase (once). */
   'data:erase-info': [undefined, DataEraseInfo | Failure];
-  /** "Share anonymous usage statistics" (electron/services/usage-sharing.js): off unless the user turned it on. */
+  /** "Share usage statistics" (electron/services/usage-sharing.js): off unless the user turned it on. */
   'usage-sharing:get': [undefined, { ok: true; on: boolean; chosen: boolean } | Failure];
   'usage-sharing:set': [{ on: boolean }, { ok: true; on: boolean; chosen: boolean } | Failure];
   /** Asks a last time in a native dialog, then erases at the next start (the app restarts). */
@@ -1568,7 +1557,7 @@ export interface InvokeMap extends GeoInvokeMap {
   'lessons:list': [undefined, import('../services/lessons').LessonsState | Failure];
   'lessons:set': [{ enabled: boolean }, import('../services/lessons').LessonsState | Failure];
   'lessons:clear': [undefined, import('../services/lessons').LessonsState | Failure];
-  // Self-awareness (electron/main/ipc/self-handlers.js, docs/SELF_AWARENESS_PLAN.md): off by default. Owner and Admins only while People is on.
+  // Self-awareness (electron/main/ipc/self-handlers.js, the self-awareness plan): off by default. Owner and Admins only while People is on.
   'self:get-state': [undefined, import('../services/selfAwareness').SelfState | Failure];
   'self:set-enabled': [{ enabled: boolean }, import('../services/selfAwareness').SelfState | Failure];
   'self:read': [{ part: import('../services/selfAwareness').SelfPart }, import('../services/selfAwareness').SelfRead | Failure];
@@ -1624,7 +1613,7 @@ export interface InvokeMap extends GeoInvokeMap {
   'routines:update': [{ id: string; patch: Record<string, unknown>; source?: 'page' | 'tool' }, { ok: true; routine: import('../services/routines').Routine } | Failure];
   'routines:delete': [{ id: string }, { ok: true } | Failure];
   'routines:run-now': [{ id: string }, { ok: true; started: boolean } | Failure];
-  'routines:set-settings': [{ maxRunsPerDay?: number; sensorTriggers?: boolean }, { ok: true; settings: { maxRunsPerDay: number; sensorTriggers?: boolean } } | Failure];
+  'routines:set-settings': [{ maxRunsPerDay: number }, { ok: true; settings: { maxRunsPerDay: number } } | Failure];
   'cloud-account:sign-in': [{ email: string; password: string }, Loose & Partial<AccountState>];
   'cloud-account:sign-up': [{ email: string; password: string }, Loose & Partial<AccountState> & { needsConfirmation?: boolean }];
   'auth-get-profile': [undefined, { email?: string; name?: string; avatar?: string | null; avatarUrl?: string | null } | Failure];
@@ -1650,7 +1639,7 @@ export interface InvokeMap extends GeoInvokeMap {
   'memory:set-paused': [{ paused: boolean }, { ok: true; paused: boolean } | MemoryOff | Failure];
   'memory:set-digest-cap': [{ usd: number }, { ok: true; monthlyCapUsd: number } | MemoryOff | Failure];
   'memory:set-review': [{ enabled: boolean }, { ok: true; enabled: boolean } | MemoryOff | Failure];
-  'memory:set-option': [{ name: 'stateCard' | 'corrections'; enabled: boolean }, { ok: true; enabled: boolean } | MemoryOff | Failure];
+  'memory:set-option': [{ name: 'stateCard' | 'corrections' | 'backupMirror'; enabled: boolean }, { ok: true; enabled: boolean } | MemoryOff | Failure];
   'memory:review-drafts': [undefined, { ok: true; enabled: boolean; items: ReviewDraft[] } | MemoryOff | Failure];
   'memory:review-approve': [{ id: string; text?: string }, { ok: true; id?: number; message?: string } | MemoryOff | Failure];
   'memory:review-dismiss': [{ id: string }, { ok: true } | MemoryOff | Failure];
@@ -1710,7 +1699,8 @@ export interface InvokeMap extends GeoInvokeMap {
   'world-feed:open': [string, Loose];
   'voice-beta:world-run': [{ run: string; system: string; prompt: string }, { ok: true; run: string; route?: string; memory?: boolean } | Failure];
   'voice-beta:world-stop': [{ run: string }, { ok: true; stopped: boolean } | Failure];
-  'open-external-link': [string, Loose];
+  /** A plain address for the app's own links; `{ url, text }` for a link a model wrote (main may ask first). */
+  'open-external-link': [string | { url: string; text: string }, Loose];
 
   // First run (features/onboarding)
   'language:get': [undefined, { mode?: string }];
@@ -1774,6 +1764,8 @@ export interface InvokeMap extends GeoInvokeMap {
 
   // Approvals, clipboard quick actions (features/approval, features/clipboard)
   'voice-beta:approve-answer': [{ id: string; approved: boolean }, { ok: boolean; delivered?: boolean; code?: string }];
+  /** An ordinary Stop: the open questions asked for the tools this page runs are answered no (`stop`), until the stopped tools came back (`settled`). */
+  'voice-beta:turn-stop': [{ phase: 'stop' | 'settled' }, { ok: boolean; declined?: number; code?: string }];
   'clipboard-actions:run': [{ action: string; text: string }, { ok: boolean; text?: string; direction?: string; message?: string; code?: string }];
   'clipboard-actions:copy': [{ text: string }, Loose];
 
@@ -1820,15 +1812,6 @@ export interface InvokeMap extends GeoInvokeMap {
   'home:test': [undefined, import('../services/homeAssistant').HomeTest | Failure];
   'home:state': [{ query?: string; area?: string; domain?: string; entity?: string; max?: number }, { ok: true; entities: import('../services/homeAssistant').HomeEntity[]; matched: number; visible: number; areasKnown: boolean } | Failure];
   'home:action': [{ entity: string; action: string; value?: number; option?: string }, { ok: true; done: true; entity: import('../services/homeAssistant').HomeEntity | null; approved: boolean } | Failure];
-  // Boards on USB (electron/main/ipc/boards-handlers.js, Arduino plan A5). No channel writes a pin.
-  'boards:status': [undefined, import('../services/boards').BoardsStatus | Failure];
-  'boards:ports': [undefined, { ok: true; ports: import('../services/boards').BoardPort[] } | Failure];
-  'boards:set-enabled': [{ enabled: boolean }, import('../services/boards').BoardsStatus | Failure];
-  'boards:set-home': [{ enabled: boolean }, import('../services/boards').BoardsStatus | Failure];
-  'boards:add': [{ port: string; name?: string }, import('../services/boards').BoardsStatus | Failure];
-  'boards:update': [{ id: string; name?: string; writable?: string[] }, import('../services/boards').BoardsStatus | Failure];
-  'boards:forget': [{ id: string }, import('../services/boards').BoardsStatus | Failure];
-  'boards:read-now': [{ id: string }, { ok: true; board: import('../services/boards').BoardView } | Failure];
   'set-wake-word-enabled': [boolean, { success?: boolean; enabled?: boolean; paused?: string | null } | Failure];
   'voice-beta:reminders': [undefined, { ok: true; items: Reminder[] } | Failure];
   'reminders:kept': [undefined, { ok: true; items: Reminder[] } | Failure];
@@ -1861,9 +1844,6 @@ export interface InvokeMap extends GeoInvokeMap {
   'safe-mode:leave': [undefined, { ok: true } | Failure];
   'notify:recent': [{ limit: number }, { ok: true; items: RecentNotification[] } | Failure];
   'platform:capabilities': [undefined, PlatformCapabilities | Failure];
-  'platform:permissions': [undefined, OsPermissions | OsPermissionFailure];
-  'platform:permission-request': [{ id: OsPermissionId }, { ok: true; id: OsPermissionId; state: OsPermissionState } | OsPermissionFailure];
-  'platform:permission-settings': [{ id: OsPermissionId }, { ok: true; opened: string } | OsPermissionFailure];
   'phone:devices': [undefined, { ok: true; devices: PhoneDevice[] } | (Failure & { code?: string })];
   'phone:revoke': [string, { ok: boolean; code?: string }];
   'devices:list': [undefined, DeviceList | Failure];
@@ -1983,7 +1963,6 @@ export interface EventMap {
   'notif-reader:event': import('../services/notifReader').NotifEvent;
   'meeting:event': import('../services/meeting').MeetingEvent;
   'home:event': import('../services/homeAssistant').HomeEvent;
-  'boards:event': import('../services/boards').BoardsEvent;
   /** A self-awareness record was written or a proposal decided (main.js): the Self page reads again. Only the kind. */
   'self:event': { type: 'changed'; what: import('../services/selfAwareness').SelfRecordKind };
   'routines:event': import('../services/routines').RoutineEvent;

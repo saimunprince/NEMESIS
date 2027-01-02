@@ -1,6 +1,6 @@
 'use strict';
 /**
- * Memory awareness (docs/SELF_AWARENESS_PLAN.md, SW-03): what is stored in memory, told from the
+ * Memory awareness (the self-awareness plan, SW-03): what is stored in memory, told from the
  * memory database itself.
  *
  * READ ONLY. This file has no insert, update or delete and calls no method of the store that

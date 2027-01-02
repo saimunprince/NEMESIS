@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { english, setLanguage, t } from '../../i18n';
-import { bangla } from '../../i18n';
+import { bangla } from '../../i18n/bangla';
 import { createIpcClient } from '../../services/ipc';
 import { fakeBridge } from '../../test/fakes';
 import { Explore, tx } from './Explore';

@@ -129,6 +129,7 @@ Still `partial`: the `memory:*` channels (checked inside the memory service), `c
 | `voice-beta:work-idle` | invoke | main/ipc/voice-beta-handlers.js:63 | Let the engine cool down | yes (no args) | UI only |
 | `voice-beta:work-status` | invoke | main/ipc/voice-beta-handlers.js:66 | Status / report of a desk | partial (desk id) | reads user data (task output) |
 | `voice-beta:work-stop` | invoke | main/ipc/voice-beta-handlers.js:64 | Stop the current work on a desk | partial (desk id) | UI only |
+| `voice-beta:turn-stop` | invoke | main/ipc/voice-beta-handlers.js | An ordinary Stop: the open questions asked for the tools the page runs are answered no (`phase` stop), until the stopped calls came back (`phase` settled) | yes (phase is one of two words) | Can only turn a question into a no; never answers yes, never starts anything |
 | `voice-beta:work-task` | invoke | main/ipc/voice-beta-handlers.js:60 | Give the engine brain a PC task typed in the classic lane (work desk) | yes (channel-checks.js VOICE_BETA: strings capped; ids by regex and text clipped in the manager) | RUNS COMMANDS (brain with shell) |
 | `voice-beta:work-warm` | invoke | main/ipc/voice-beta-handlers.js:62 | Warm the engine for work | yes (no args) | starts a process |
 | `voice-beta:world-run` | invoke | main/ipc/voice-beta-handlers.js:80 | Run the "Your world" brief brain | yes (channel-checks.js VOICE_BETA: strings capped; prompts clipped, memory folder pinned by main) | uses secrets, network, reads memory |
@@ -193,7 +194,7 @@ Still `partial`: the `memory:*` channels (checked inside the memory service), `c
 | `memory:pin` | invoke | main/ipc/memory-handlers.js:76 | Pin / unpin a memory | yes (number + boolean) | writes user data |
 | `memory:recall` | invoke | main/ipc/memory-handlers.js:61 | Hybrid recall (FTS5 + optional embeddings) | partial (in service) | reads user data; query text goes to the user's Ollama |
 | `memory:remember` | invoke | main/ipc/memory-handlers.js:57 | Save one memory with provenance | partial (in service) | writes user data |
-| `memory:set-option` | invoke | main/ipc/memory-handlers.js | Intelligence plan I1 / I2: turn one of two memory options on or off, `{name: 'stateCard' \| 'corrections', enabled}`; both are off by default | yes (name from a fixed pair, boolean) | settings |
+| `memory:set-option` | invoke | main/ipc/memory-handlers.js | Turn one memory option on or off, `{name: 'stateCard' \| 'corrections' \| 'backupMirror', enabled}`; the first two are off by default, the second copy of backups is on | yes (name from a fixed set, boolean) | settings |
 | `memory:set-paused` | invoke | main/ipc/memory-handlers.js:83 | Pause memory | yes (boolean) | settings |
 | `memory:status` | invoke | main/ipc/memory-handlers.js:48 | Memory store status | yes (no args) | UI only |
 | `memory:update` | invoke | main/ipc/memory-handlers.js:75 | Edit a memory | partial (id coerced; patch checked in service) | writes user data |
@@ -377,7 +378,7 @@ Known difference (open for the owner): for an unrecognised person `quick:run` ma
 
 ### Add-ons the installer does not carry (4, 23 Dec 2026)
 
-The brain's program (Claude Code CLI) and the offline speech packs are fetched from their publisher on first use (`services/addons`, `docs/qa/LICENSE_AND_DISTRIBUTION_AUDIT.md`). Event `addons:changed` carries one add-on's state and install progress.
+The brain's program (Claude Code CLI) and the offline speech packs are fetched from their publisher on first use (`services/addons`; licensing in `docs/LICENSING_AND_ATTRIBUTION.md`). Event `addons:changed` carries one add-on's state and install progress.
 
 | Channel | Kind | Handler | Purpose | Validation | Sensitivity |
 |---|---|---|---|---|---|
@@ -462,26 +463,9 @@ Written from each area's report and `src/renderer/types/ipc.ts`. R3's handlers a
 | `cli-commands:get-state` | invoke | none | none needed | settings (switch, the five commands, the program's path when packaged) |
 | `cli-commands:set-enabled` | invoke | `boolean` | boolean only | settings (`<userData>/cli-commands.json`); the commands themselves arrive through the single-instance lock, not over IPC |
 
-### Arduino A2, A5, A6: boards on USB (20 Dec 2026, branch `arduino`)
-
-Handled in `main/ipc/boards-handlers.js`; the service is `services/boards/service.js` (`docs/ARDUINO_SENSORS_PLAN.md`). Off by default (`<userData>/boards.json` `enabled: false`); the Home Assistant source (A6) has its own switch, also off. Every change is refused while locked or signed out (`locked`). No channel writes a pin: only the engine's `board` event can, after the user's yes on the engine's approval banner, and only for a pin the user allowed here.
-
-| Channel | Kind | Args | Validation | Sensitivity |
-| --- | --- | --- | --- | --- |
-| `boards:status` | invoke | none | none needed | settings; live values (none while locked) |
-| `boards:ports` | invoke | none | none needed; `locked` while locked | the operating system's serial port list (names, maker, USB ids; serial numbers are not passed on). Nothing is opened |
-| `boards:set-enabled` | invoke | `{ enabled: boolean }` | boolean only | settings; on opens only the ports the user added, off closes them |
-| `boards:set-home` | invoke | `{ enabled: boolean }` | boolean only | settings (A6: Home Assistant sensors through `home-assistant.js` and its own allowlist) |
-| `boards:add` | invoke | `{ port: string, name?: string }` | port at most 200 characters, name at most 60; the service accepts only a port in the system's list at that moment, never a path outside `/dev/` or a `COMn` name, at most 4 boards | opens that one port at 115200 baud |
-| `boards:update` | invoke | `{ id, name?, writable?: string[] }` | id `b` + 8 hex; at most 16 pins, each `D0`–`D59` / `A0`–`A59` | settings: which pins may be written (all read-only by default) |
-| `boards:forget` | invoke | `{ id }` | as above | closes the port, removes the board |
-| `boards:read-now` | invoke | `{ id }` | as above | sends `{"read":1}` to that board |
-| `boards:event` | main → main window | `{ type: 'changed' }` or `{ type: 'reading', id, readings, at }` | at most one reading per board per second; none while locked | sensor values |
-| engine event `board` | engine stdout → main | `{ id, action: 'list' \| 'read' \| 'set', args }` | id `[A-Za-z0-9_-]{1,64}`; answered with POST `/board/result` `{ id, result }` (`voice-beta/bridges.js` `_onBoard`) | values; a pin write (pin declared by the board and allowed here, 0 or 1, at most 6 a minute per board) |
-
 ### Self-awareness (20 Dec 2026, branch `self-awareness`)
 
-Handlers in `main/ipc/self-handlers.js`; the service is `services/self/index.js` (`docs/SELF_AWARENESS_PLAN.md`). The master switch is off by default and lives in `<userData>/self-awareness.json`. `node tools/check-ipc.js` on this branch: allowlist 360, handled 360, owed 0, unreachable 0 (20 Dec 2026, with the three record channels below).
+Handlers in `main/ipc/self-handlers.js`; the service is `services/self/index.js`. The master switch is off by default and lives in `<userData>/self-awareness.json`. `node tools/check-ipc.js` on this branch: allowlist 360, handled 360, owed 0, unreachable 0 (20 Dec 2026, with the three record channels below).
 
 | Channel | Kind | Args | Validation | Sensitivity |
 | --- | --- | --- | --- | --- |
@@ -511,7 +495,7 @@ No new channel. Two existing ones carry more:
 
 The memory digest's own model calls (main process, `services/memory/llm-direct.js`) are appended to the same usage log by `services/usage-log.js` `record` (kind `memory_digest`): numbers and the model id only.
 
-### Workspaces (21 Dec 2026, docs/JARVIS_WORKSPACE_PLAN.md Phase B)
+### Workspaces
 
 The handlers are in `main/ipc/workspaces-handlers.js`. Every channel goes to the Workspace
 Controller (`services/workspaces/controller.js`), which is the only writer of

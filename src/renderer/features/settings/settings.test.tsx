@@ -65,7 +65,9 @@ function setup(section: SectionId, answers: Record<string, unknown> = {}, live =
 
 describe('settings sections', () => {
   it('a section asked for while Settings is open is shown (openSettings while open)', async () => {
-    const ipc = createIpcClient(fakeBridge({ 'voice-beta:get-config': () => config(), 'voice-beta:reminders': { ok: true, items: [] }, 'get-wake-word-enabled': false }).bridge);
+    // People is a section only with its speaker-print model on this PC (version 1): here it is.
+    const people = { supported: true, available: true, enabled: false, speakerModel: true };
+    const ipc = createIpcClient(fakeBridge({ 'identity:status': people, 'voice-beta:get-config': () => config(), 'voice-beta:reminders': { ok: true, items: [] }, 'get-wake-word-enabled': false }).bridge);
     const view = (section: SectionId) => <SettingsView ipc={ipc} open onClose={() => {}} speakReplies onSpeakReplies={() => {}} conversationLive={false} initialSection={section} />;
     const { container, rerender } = render(view('keys'));
     const current = () => container.querySelector('.nx-settings-tab[aria-current="page"]')?.getAttribute('data-section');

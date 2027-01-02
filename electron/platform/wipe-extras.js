@@ -34,12 +34,7 @@ function removeSafeStorageKey({ appName, platform = process.platform, spawn = sp
   const os = osName(platform);
   let cmd;
   let args;
-  let notFound = new Set();
-  if (os === 'macos') {
-    cmd = 'security';
-    args = ['delete-generic-password', '-s', `${name} Safe Storage`];
-    notFound = new Set([44]); // errSecItemNotFound: nothing was stored
-  } else if (os === 'linux') {
+  if (os === 'linux') {
     cmd = 'secret-tool';
     args = ['clear', 'xdg:schema', 'chrome_libsecret_os_crypt_password_v2', 'application', name.toLowerCase()];
   } else {
@@ -52,14 +47,13 @@ function removeSafeStorageKey({ appName, platform = process.platform, spawn = sp
     return { ok: false, code: err?.code === 'ENOENT' ? 'tool_missing' : 'failed' };
   }
   if (res?.error) return { ok: false, code: res.error.code === 'ENOENT' ? 'tool_missing' : res.error.code === 'ETIMEDOUT' ? 'timeout' : 'failed' };
-  if (res?.status === 0 || notFound.has(res?.status)) return { ok: true };
+  if (res?.status === 0) return { ok: true };
   return { ok: false, code: `exit_${res?.status ?? 'unknown'}` };
 }
 
 // The reminder timers this app registers with the OS (services/os-reminders.js: systemd user units
-// on Linux; adapters/macos/launchd-reminders.js: launch agents on macOS). Only these names are ours.
+// on Linux). Only these names are ours.
 const SYSTEMD_UNIT = /^jarvis-reminder-[A-Za-z0-9_-]{1,64}\.(?:timer|service)$/;
-const LAUNCH_AGENT = /^com\.jarvis\.desktop\.reminder-[A-Za-z0-9_-]{1,64}\.plist$/;
 
 function namesIn(dir, shape) {
   try { return fs.readdirSync(dir).filter((name) => shape.test(name)); } catch { return []; }
@@ -73,14 +67,14 @@ function namesIn(dir, shape) {
  * Windows keeps its tasks in the Task Scheduler, not in files: nothing to do here. Never throws.
  * @returns {{ ok: boolean, removed: number, left: string[] }}
  */
-function removeReminderSchedules({ platform = process.platform, env = process.env, homeDir = '', spawn = spawnSync, uid = typeof process.getuid === 'function' ? process.getuid() : null } = {}) {
+function removeReminderSchedules({ platform = process.platform, env = process.env, homeDir = '', spawn = spawnSync } = {}) {
   const out = { ok: true, removed: 0, left: [] };
   const os = osName(platform);
-  if (!homeDir || (os !== 'linux' && os !== 'macos')) return out;
+  if (!homeDir || os !== 'linux') return out;
   const quietly = (cmd, args) => { try { spawn(cmd, args, { timeout: TIMEOUT_MS, windowsHide: true, shell: false, stdio: 'ignore' }); } catch { /* the files are removed anyway */ } };
   const files = [];
   let after = null;
-  if (os === 'linux') {
+  {
     const config = String(env.XDG_CONFIG_HOME || '').trim();
     const unitDir = path.join(config && path.isAbsolute(config) ? config : path.join(homeDir, '.config'), 'systemd', 'user');
     const units = namesIn(unitDir, SYSTEMD_UNIT);
@@ -89,12 +83,6 @@ function removeReminderSchedules({ platform = process.platform, env = process.en
     if (timers.length) quietly('systemctl', ['--user', 'disable', '--now', ...timers]);
     files.push(...units.map((name) => path.join(unitDir, name)), ...links.map((name) => path.join(unitDir, 'timers.target.wants', name)));
     after = () => quietly('systemctl', ['--user', 'daemon-reload']);
-  } else {
-    const agentDir = path.join(homeDir, 'Library', 'LaunchAgents');
-    for (const name of namesIn(agentDir, LAUNCH_AGENT)) {
-      if (Number.isInteger(uid) && uid >= 0) quietly('/bin/launchctl', ['bootout', `gui/${uid}/${name.slice(0, -'.plist'.length)}`]);
-      files.push(path.join(agentDir, name));
-    }
   }
   for (const file of files) {
     try {
@@ -109,4 +97,4 @@ function removeReminderSchedules({ platform = process.platform, env = process.en
   return out;
 }
 
-module.exports = { screenHandsTokenFile, removeSafeStorageKey, removeReminderSchedules, SYSTEMD_UNIT, LAUNCH_AGENT };
+module.exports = { screenHandsTokenFile, removeSafeStorageKey, removeReminderSchedules, SYSTEMD_UNIT };

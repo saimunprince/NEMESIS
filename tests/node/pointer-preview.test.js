@@ -1,4 +1,4 @@
-// Pointer preview (docs/FREEFALL_AUDIT.md, item F15), the app side. The engine's `target` event with
+// Pointer preview (the Freefall audit, item F15), the app side. The engine's `target` event with
 // preview, verb and name (jarvis-voice screen.py) -> voice-beta/screen.js words a status line in the app's
 // language -> overlay-marks.js keeps it on the target -> the HUD process gets { preview, status }. Also the
 // switch: voice config `pointerPreview`, off by default, and the engine payload's `screen.pointer_preview`.

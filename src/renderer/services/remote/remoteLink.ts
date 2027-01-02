@@ -18,7 +18,7 @@
  *        earbud-hangup  { callId, from: 'desktop', reason }
  *   photo data channel "jarvis-photo": { t: 'photo', id, size } · bytes… · { t: 'end', id } → { t: 'ack', id, ok, reason }
  *
- * Who may call (S03 / S04, docs/DEVICE_PROTOCOL.md): only a phone enrolled on this PC. Every
+ * Who may call (S03 / S04, the device protocol): only a phone enrolled on this PC. Every
  * message from the phone arrives as a signed request that the main process checks first
  * (devices:verify); `handle` is given the checked device and its permissions. A message without
  * one (a phone page from before 19 Dec 2026) starts nothing: an offer from it is answered with a

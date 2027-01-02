@@ -20,19 +20,17 @@ class OsLabel(unittest.TestCase):
         label = hostos.os_label()
         if hostos.IS_WINDOWS:
             self.assertEqual(label, "Windows")
-        elif hostos.IS_MAC:
-            self.assertEqual(label, "macOS")
         else:
             self.assertTrue(label == "Linux" or (label.startswith("Linux (") and label.endswith(")")))
 
     def test_exactly_one_os_is_claimed(self):
-        self.assertEqual([hostos.IS_WINDOWS, hostos.IS_MAC, hostos.IS_LINUX].count(True), 1)
+        self.assertEqual([hostos.IS_WINDOWS, hostos.IS_LINUX].count(True), 1)
         self.assertEqual(hostos.SHELL_TOOL, "PowerShell" if hostos.IS_WINDOWS else "Bash")
 
     def as_linux(self, release):
         """os_label() as a Linux PC would answer it, with /etc/os-release saying `release` (or failing with it)."""
         answer = mock.Mock(side_effect=release) if isinstance(release, BaseException) else mock.Mock(return_value=release)
-        with mock.patch.object(hostos, "IS_WINDOWS", False), mock.patch.object(hostos, "IS_MAC", False), \
+        with mock.patch.object(hostos, "IS_WINDOWS", False), \
                 mock.patch.object(platform, "freedesktop_os_release", answer, create=True):
             return hostos.os_label()
 
@@ -46,10 +44,6 @@ class OsLabel(unittest.TestCase):
         self.assertEqual(self.as_linux({"PRETTY_NAME": "", "NAME": ""}), "Linux")
         self.assertEqual(self.as_linux(OSError("no /etc/os-release")), "Linux")
         self.assertEqual(self.as_linux(AttributeError("Python older than 3.10")), "Linux")
-
-    def test_mac(self):
-        with mock.patch.object(hostos, "IS_WINDOWS", False), mock.patch.object(hostos, "IS_MAC", True):
-            self.assertEqual(hostos.os_label(), "macOS")
 
 
 class ShellToolDefaults(unittest.TestCase):
@@ -78,7 +72,7 @@ class Wording(unittest.TestCase):
             self.assertNotIn("PowerShell", text)
 
     def test_every_windows_phrase_is_rewritten_for_linux(self):
-        text = hostos.localize(WINDOWS_PROMPT, windows=False, mac=False)
+        text = hostos.localize(WINDOWS_PROMPT, windows=False)
         self.assertEqual(
             text,
             "You live inside this person's Linux PC.\n"
@@ -86,16 +80,10 @@ class Wording(unittest.TestCase):
             "so Bash does whatever a command can do; switch through the dock, Alt+Tab or the app launcher; use one simple command.",
         )
 
-    def test_mac_wording(self):
-        text = hostos.localize(WINDOWS_PROMPT, windows=False, mac=True)
-        self.assertIn("this person's Mac PC", text)
-        self.assertIn("websites (`open`),", text)
-        self.assertNotIn("xdg-open", text)
-
     def test_empty_text_and_text_without_windows_phrases(self):
         self.assertEqual(hostos.localize("", windows=False), "")
         self.assertIsNone(hostos.localize(None, windows=False))
-        self.assertEqual(hostos.localize("Nothing to change here.", windows=False, mac=False), "Nothing to change here.")
+        self.assertEqual(hostos.localize("Nothing to change here.", windows=False), "Nothing to change here.")
 
 
 class Leaf(unittest.TestCase):

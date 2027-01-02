@@ -8,6 +8,9 @@
   "author": "Jarvis",
   "license": "UNLICENSED",
   "packageManager": "pnpm@10.33.2",
+  "engines": {
+    "node": ">=24"
+  },
   "type": "commonjs",
   "main": "electron/main.js",
   "scripts": {
@@ -20,8 +23,6 @@
     "engines:setup": "node tools/setup-runtimes.js",
     "linux:desktop": "node tools/install-linux-desktop.js",
     "dist:linux": "pnpm run ui:build && node tools/prepare-dist.js && node tools/build-linux.js --linux",
-    "dist:arch": "pnpm run ui:build && node tools/prepare-dist.js && node tools/build-linux.js --linux pacman",
-    "dist:mac": "node tools/build-mac.js --check && pnpm run ui:build && node tools/prepare-dist.js && node tools/build-mac.js",
     "diag:linux": "node tools/linux-diagnostics.js",
     "dist": "pnpm run ui:build && node tools/prepare-dist.js && electron-builder --win nsis --config electron-builder.yml",
     "ui:dev": "vite --config src/renderer/vite.config.mts",
@@ -46,7 +47,6 @@
     "onlyBuiltDependencies": [
       "electron",
       "@jitsi/robotjs",
-      "better-sqlite3",
       "electron-winstaller"
     ],
     "overrides": {
@@ -66,7 +66,6 @@
     "qrcode": "^1.5.4",
     "screenshot-desktop": "^1.15.3",
     "selfsigned": "^5.5.0",
-    "serialport": "13.0.0",
     "systeminformation": "^5.31.1",
     "web-push": "3.6.7",
     "ws": "^8.23.4"

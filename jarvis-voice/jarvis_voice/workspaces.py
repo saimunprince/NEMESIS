@@ -1,4 +1,4 @@
-"""Workspace tools for the brain (docs/JARVIS_WORKSPACE_PLAN.md Phase F), and the round trip that
+"""Workspace tools for the brain (the workspace plan Phase F), and the round trip that
 the browser (browser_ui.py) and map (geomap.py) tools share.
 
 The engine holds no workspace state. The app's Workspace Controller (electron/services/workspaces/

@@ -35,6 +35,7 @@ import { ChatWindow } from './chat/window';
 import { CX } from './chat/strings';
 import { powerOf } from './live/programs';
 import { isAlarm, toTask, Tasks, type Task, sameDay } from './live/tasks';
+import { todayFollowsTasks } from './live/today-follow';
 import { Notices, type Notice } from './live/notices';
 import { LX } from './live/strings';
 import { Layouts, type Look } from './live/layouts';
@@ -165,7 +166,7 @@ export class App {
     });
     this.drops();
     window.cockpit?.onTold?.(n => this.Told(n)); this.notices.Changed = () => { this.hub.refresh('notices'); this.wake(); };
-    this.tasks.Changed = () => { this.hub.refresh('tasks'); if (!(this.live && this.online) && (this.Of('today')?.Leaving ?? 0) < 0) this.OpenToday(); this.wake(); };
+    this.tasks.Changed = () => { this.hub.refresh('tasks'); const day = this.Of('today') as Today | null; if (todayFollowsTasks({ open: (day?.Leaving ?? 0) < 0, own: day?.Own === true, live: this.live, online: this.online })) this.OpenToday(); this.wake(); };
     this.orb = new Orb({
       at: () => ({ x: this.eye.X.V * this.k, y: this.eye.Y.V * this.k, r: this.eye.R.V * this.k }), act: id => { this.Act('orb', id); this.wake(); }, lit: id => this.Lit(id), still: () => this.still,
       glance: async () => { const x = await this.getReadings(); return x && { cpu: x.cpu, ram: x.ram }; }, timer: () => this.timerOf.On ? Timer.text(this.timerOf.Left) : null,

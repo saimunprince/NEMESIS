@@ -15,15 +15,14 @@
  * (INS-07: exact pins with sha256 hashes, pip sync --require-hashes; made by tools/py-lock.js from
  * jarvis-computer/requirements.txt, whose ranges are only the lock's input).
  * A lock that no longer matches its inputs stops the setup instead of installing something untested.
- * Differences between Windows, Linux and macOS are environment markers inside those files, not lists
+ * Differences between Windows and Linux are environment markers inside those files, not lists
  * in this script. What is still decided
- * here per system (the import check, the PyAudio note, the macOS voice-runtime limits) comes
+ * here per system (the import check, the PyAudio note) comes
  * from planRuntimes(), which is pure and tested on any OS (tests/node/platform-setup-runtimes.test.js).
  */
 const { spawnSync } = require('child_process');
 const crypto = require('crypto');
 const fs = require('fs');
-const os = require('os');
 const path = require('path');
 const { current } = require('../electron/platform');
 const { pythonFindArgs, pythonHomeProblem } = require('./python-home');
@@ -39,42 +38,23 @@ const COMPUTER_REQS = path.join(ROOT, 'jarvis-computer', 'requirements.txt');
 const COMPUTER_LOCK = path.join(ROOT, 'jarvis-computer', 'requirements.lock.txt');
 
 /**
- * What this system needs, from the resolver's os and arch and the kernel release (`os.release()`;
- * Darwin 23 is macOS 14). Pure: { win, voice, computer, wake }.
- *   voice.blocked     a sentence when the voice runtime cannot be installed here, else ''
+ * What this system needs, from the resolver's os. Pure: { win, voice, computer, wake }.
  *   computer.check    the import line run after the install
  *   wake.pyaudioHelp  what to say when PyAudio does not build
- *   wake.sounddevice  the sounddevice pin installed off Windows (its macOS wheels carry PortAudio; PY-17)
+ *   wake.sounddevice  the sounddevice pin installed off Windows (PY-17)
  */
-function planRuntimes({ os: osName, arch, release = '' }) {
+function planRuntimes({ os: osName }) {
   const win = osName === 'windows';
-  const mac = osName === 'macos';
-  let voiceBlocked = '';
-  if (mac && arch === 'x64') {
-    // PY-05: no x86_64 macOS wheel for onnxruntime 1.24.4 (and no source package), cryptography
-    // 50.0.2 or loudness 0.2.0 (read from PyPI on 10 Dec 2026; the same three, and only those,
-    // in a uv 0.12.19 dry run at macOS 14 on 19 Dec 2026; tools/mac-resolve-check.js repeats it).
-    // Owner decision (docs/MACOS_SUPPORT.md section 5): Apple Silicon only; Intel is not planned.
-    voiceBlocked = 'The voice engine runs on Apple Silicon Macs only (macOS 14 or newer); an Intel Mac is not supported: onnxruntime 1.24.4, cryptography 50.0.2 and loudness 0.2.0 have no x86_64 macOS wheel (PY-05).';
-  } else if (mac && arch === 'arm64') {
-    const major = Number(String(release).split('.')[0]) || 0;
-    // uv 0.12.19 dry run, 19 Dec 2026: every pin resolves for aarch64-apple-darwin at macOS 14;
-    // at macOS 13 av 17.1.0 has no wheel (onnxruntime's arm64 wheel is tagged macosx_14_0 too).
-    if (major && major < 23) voiceBlocked = 'The voice engine needs macOS 14 or newer on Apple Silicon: the av and onnxruntime wheels are built for macOS 14 (PY-05). Update macOS, then run this again.';
-  }
   // The HUD imports numpy and Pillow only; neither opens a display, so the same check passes over
   // SSH and in CI on every system (PY-04, CI-06).
   const check = 'import numpy, PIL; print("computer venv ok")';
   // PyAudio has no ready-made package off Windows: it compiles against PortAudio's headers.
-  // Off Windows sounddevice is installed as well (PY-17): its macOS wheels carry PortAudio, so a
-  // Mac needs no compiler; on Linux it uses the system libportaudio, and the wake word still falls
-  // back to pw-record / parecord / arecord.
-  const pyaudioHelp = mac
-    ? 'PyAudio not built (it needs PortAudio headers): the wake word uses sounddevice instead, whose macOS wheel carries PortAudio.'
-    : 'PyAudio not built (PortAudio headers missing): the wake word will use sounddevice with the system PortAudio, or the system recorder (pw-record, parecord or arecord).';
+  // Off Windows sounddevice is installed as well (PY-17): on Linux it uses the system libportaudio,
+  // and the wake word still falls back to pw-record / parecord / arecord.
+  const pyaudioHelp = 'PyAudio not built (PortAudio headers missing): the wake word will use sounddevice with the system PortAudio, or the system recorder (pw-record, parecord or arecord).';
   return {
     win,
-    voice: { requirements: VOICE_REQS, blocked: voiceBlocked },
+    voice: { requirements: VOICE_REQS },
     computer: { lock: COMPUTER_LOCK, requirements: COMPUTER_REQS, check },
     wake: { pyaudioRequired: win, pyaudioHelp, sounddevice: win ? '' : 'sounddevice==0.5.6' },
   };
@@ -117,7 +97,7 @@ function computerLockProblem(root = ROOT) {
 
 function main() {
   const desc = current();
-  const plan = planRuntimes({ os: desc.os, arch: desc.arch, release: os.release() });
+  const plan = planRuntimes({ os: desc.os });
   const win = plan.win;
   const only = new Set(process.argv.slice(2));
   const want = (n) => only.size === 0 || only.has(n);
@@ -166,7 +146,7 @@ function main() {
     run('uv', ['python', 'install', PY]);
     // INS-06: uv's own CPython only; a plain `uv python find` answers an active venv first.
     const exe = out('uv', pythonFindArgs(PY));
-    // Windows: python.exe sits in the install folder itself. Mac/Linux: it is in <prefix>/bin, and
+    // Windows: python.exe sits in the install folder itself. Linux: it is in <prefix>/bin, and
     // services/python-runtime.js expects python-runtime/python/bin, so link the prefix.
     const home = win ? path.dirname(exe) : path.dirname(path.dirname(exe));
     const found = pythonHomeProblem(home, { win, version: PY });
@@ -200,10 +180,6 @@ function main() {
 
   // 1. voice: exact pins, --no-deps (the reference excludes numba/llvmlite/resampy/opencv/sympy/mpmath on purpose)
   if (want('voice')) {
-    if (plan.voice.blocked) {
-      console.error(`\n${plan.voice.blocked}`);
-      process.exit(1);
-    }
     const root = path.join(ROOT, 'voice-runtime');
     const py = ensureVenv(root);
     run('uv', ['pip', 'install', '--python', py, '--no-deps', '-r', path.join(ROOT, 'jarvis-voice', 'requirements.txt')]);
@@ -253,9 +229,6 @@ function main() {
         const s = spawnSync(UV, ['pip', 'install', '--python', py, plan.wake.sounddevice], { encoding: 'utf8', shell: false, cwd: ROOT });
         sounddevice = s.status === 0;
         console.log(sounddevice ? 'sounddevice installed' : 'sounddevice could not be installed: the wake word uses PyAudio or the system recorder');
-      }
-      if (!pyaudio && !sounddevice && plan.wake.pyaudioHelp.includes('sounddevice instead')) {
-        console.error('\nNo microphone reader for the wake word: neither PyAudio nor sounddevice installed (PY-17).');
       }
       run(py, ['-c', 'import speech_recognition; print("wake venv ok")']);
       writeRuntimeJson(root, { pyaudio, sounddevice });

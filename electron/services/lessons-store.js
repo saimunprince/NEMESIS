@@ -7,7 +7,10 @@
  *   <userData>/voice-beta-agent/lessons/lessons.json   engine-owned: { version, lessons: [...] }
  *   <userData>/voice-beta-agent/lessons/settings.json  app-owned:    { enabled, cleared_at }
  *   <userData>/voice-beta-agent/lessons/procedures.json engine-owned: ways that worked on this PC
- *                                                       (jarvis_voice/procedures.py; same switch, cleared too)
+ *                                                       (jarvis_voice/procedures.py; cleared too)
+ *   <userData>/voice-beta-agent/lessons/procedures-settings.json  app-owned: { enabled }, the switch of
+ *                                                       "ways that worked". Off by default, and off whenever
+ *                                                       lessons are off (procedures.py enabled()).
  *
  * (The engine's home is <userData>/voice-beta-agent: voice-beta-manager.js JARVIS_VOICE_AGENT_HOME.)
  *
@@ -42,6 +45,7 @@ function createLessonsStore({ userDataDir, dir, now = () => Date.now() } = {}) {
   const settingsFile = path.join(folder, 'settings.json');
   const lessonsFile = path.join(folder, 'lessons.json');
   const proceduresFile = path.join(folder, 'procedures.json');
+  const proceduresSettingsFile = path.join(folder, 'procedures-settings.json');
 
   function settings() {
     const raw = readJson(settingsFile);
@@ -71,8 +75,25 @@ function createLessonsStore({ userDataDir, dir, now = () => Date.now() } = {}) {
       .slice(0, MAX_LESSONS);
   }
 
+  /** "Ways that worked": on only when its own file says exactly { enabled: true } (procedures.py switched_on). */
+  function procedures() {
+    const raw = readJson(proceduresSettingsFile);
+    const kept = readJson(proceduresFile);
+    const { cleared_at: cleared } = settings();
+    const items = kept && Array.isArray(kept.procedures) ? kept.procedures : [];
+    return {
+      enabled: Boolean(raw && typeof raw === 'object' && raw.enabled === true),
+      count: items.filter((p) => p && typeof p === 'object' && Number(p.first) > cleared).length,
+    };
+  }
+
   function list() {
-    return { ok: true, enabled: settings().enabled, lessons: lessons(), max: MAX_LESSONS };
+    return { ok: true, enabled: settings().enabled, lessons: lessons(), max: MAX_LESSONS, procedures: procedures() };
+  }
+
+  function setProceduresEnabled(on) {
+    writeJsonAtomic(proceduresSettingsFile, { enabled: on === true });
+    return list();
   }
 
   function setEnabled(on) {
@@ -87,7 +108,7 @@ function createLessonsStore({ userDataDir, dir, now = () => Date.now() } = {}) {
     return list();
   }
 
-  return { list, setEnabled, clear, folder };
+  return { list, setEnabled, setProceduresEnabled, clear, folder };
 }
 
 module.exports = { createLessonsStore, MAX_LESSONS };

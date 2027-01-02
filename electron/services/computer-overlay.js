@@ -544,7 +544,7 @@ class ComputerOverlay {
     } else {
       const rt = this._rt();
       const launch = rt.resolveLaunch() || {};
-      script = (route.kind === 'macos-tk' && route.script) || rt.resolveOverlayScript();
+      script = rt.resolveOverlayScript();
       if (!launch.python || !script) {
         if (!this._saidNoPython) {
           this._saidNoPython = true;

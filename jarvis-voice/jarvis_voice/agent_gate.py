@@ -8,8 +8,8 @@
   identity check; an allow from People skips none of the engine's checks.
 - A call that passed becomes a chat step, a receipt (plan I6) and claim bookkeeping for the honesty
   guard; its source of outside content taints the turn (later gated actions are asked about).
-- Also here: the typed-line deny check (SA-03), skill permissions and web-skill taint, the board and
-  connector questions, and the bridge that turns an app tool into an SDK tool (third-party text is
+- Also here: the typed-line deny check (SA-03), skill permissions and web-skill taint, the connector
+  questions, and the bridge that turns an app tool into an SDK tool (third-party text is
   wrapped as untrusted data, a failure carries the "do not make up the result" note).
 
 The `who` People gives back is never shown to the model.
@@ -69,14 +69,20 @@ _DENIED_FALLBACK = (
 )
 
 _ORIGINS = ("spoken", "typed", "scheduled")
-_TABLE_ORIGINS = {"spoken": "local_voice", "typed": "local_typed", "scheduled": "background"}
-_BOARD_KIND = "Board control"
 _SKILL_NAME = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 _MAX_LISTED_SKILLS = 200
 _LINE_BREAK = re.compile(r"[\r\n]")
+_STOPPED = (
+    "REFUSED: they pressed Stop, so this was not run. Do not try it again or another way; "
+    "wait for what they say next."
+)
 _DECIDE_FAILED = (
     "REFUSED: the safety check for this call could not be finished, so it was not run. Tell them briefly."
 )
+# How long the look-up of a fetched name may take. A name not looked up in that time is refused
+# (R4-URL-10): the look-up goes on in its thread, so the same call made again finds the answer.
+URL_LOOKUP_SECS = 3.0
+_PROXY_NAMES = ("https_proxy", "http_proxy", "all_proxy")
 _MALFORMED = (
     "REFUSED: this tool call was malformed ({why}), so nothing was run. Make the call again through the "
     "tool interface with proper arguments, or tell them briefly that it could not be done."
@@ -297,6 +303,7 @@ class ToolGateMixin:
         name = name if isinstance(name, str) else ""
         args = args if isinstance(args, dict) else {}
         call = tool_use_id or data.get("tool_use_id") or None
+        self._run_asked(call, name)     # the run record names a call the gate hands back by this
         if why:
             allowed, message = False, self._refuse_malformed(name, why)
         else:
@@ -349,6 +356,7 @@ class ToolGateMixin:
     def _refuse_malformed(self, name: str, why: str) -> str:
         """A call whose shape is wrong is refused before any check reads it. Its arguments are not logged."""
         self._tool_tried = True
+        self._turned_back(name, {}, _MALFORMED)
         logger.warning(f"brain: malformed call to {name or 'an unnamed tool'} refused ({why})")
         try:
             self._audit_denied(name, {}, f"malformed tool call: {why}")
@@ -357,13 +365,47 @@ class ToolGateMixin:
         return _MALFORMED.format(why=why)
 
     async def _safe_decide(self, name: str, args: dict, call: Any) -> tuple[bool, str]:
+        from jarvis_voice import approval
+        from jarvis_voice import host
+
+        # The user stopped this turn and it has not ended yet: a call that has not started does not start.
+        # Bounded like the dropped output of a stopped turn (DROP_FAILSAFE_SECS), so it can never stay shut.
+        if self._interrupted and self._dropping():
+            return False, _STOPPED
         try:
-            return await self._decide(name, args, call)
+            # a stop of this turn answers its open questions with no; the app is told whose question it is
+            with approval.asking_as(id(self)), host.turn_scope(self._turn_now()):
+                allowed, message = await self._decide(name, args, call)
         except asyncio.CancelledError:
             raise
         except Exception as exc:  # no decision is never an allow
             logger.error(f"brain: the gate failed on {name} — {type(exc).__name__}: {exc}")
-            return False, _DECIDE_FAILED
+            allowed, message = False, _DECIDE_FAILED
+        if not allowed:
+            self._turned_back(name, args, message)
+        return allowed, message
+
+    def _turned_back(self, name: str, args: Any, message: Any) -> None:
+        """The gate did not let a call run: the turn's record of actions keeps why (honesty.py, round 4).
+
+        "REFUSED…" is a refusal (they declined it: approval.DECLINED), "NOT RUN YET…" waits for their OK or
+        is to be made again. A quiet moment's "NOT RUN." is not kept: nothing is said in such a turn."""
+        from jarvis_voice import approval
+
+        try:
+            text = str(message or "").lstrip()
+            if text.startswith(approval.DECLINED[:40]):
+                outcome = honesty.DECLINED
+            elif text.startswith("REFUSED"):
+                outcome = honesty.REFUSED
+            elif text.startswith("NOT RUN YET"):
+                outcome = honesty.WAITING
+            else:
+                return
+            label = describe_tool(name, args if isinstance(args, dict) else {}, self._config.memory_dir)
+            self._claims.action_turned_back(name, label, outcome)
+        except Exception as exc:  # the refusal stands without its line on the record
+            logger.debug(f"brain: turned-back call not put on the record — {type(exc).__name__}: {exc}")
 
     async def _decide(self, name: str, args: dict, tool_id: Any = None) -> tuple[bool, str]:
         self._listed_web_skill()
@@ -382,7 +424,9 @@ class ToolGateMixin:
             if name == SKILL_TOOL:
                 self._skill_opened(args)
             self._handed_back = []
+            clean = not getattr(self, "_taint", None)  # before this call's own content counts
             self._note_taint(name, args)
+            self._note_written_urls(args, clean)
             await self._snapshot(name, args, tool_id)
             await self._tool_running(tool_id, name, args)
         return allowed, message
@@ -411,6 +455,8 @@ class ToolGateMixin:
             flagged = isinstance(response, dict) and (response.get("is_error") is True or response.get("isError") is True)
             text = str(data.get("error") or "") if failure_event else verify_done._text_of(response)
             self._settle_call(key, not (failure_event or flagged), text)
+            if not failure_event:
+                self._note_result_urls(data)
             extra = self._failure_context(data)
             if extra:
                 return extra
@@ -449,6 +495,7 @@ class ToolGateMixin:
         self._tools[key] = label
         self._tool_started[key] = time.monotonic()
         self._note_call(key, name, args)
+        self._claims.action_began(key, name, label, talk=self._talk_tool(name, args))   # the turn's record (honesty.py)
         self._run_tool(key, name)
         ran = getattr(self, "_proc_ran", None)
         if callable(ran):
@@ -459,12 +506,15 @@ class ToolGateMixin:
             self._memory_saved = True
         if not kinds and verify_done.screen_effect_call(name, args):
             kinds = {honesty.OPENED}
+        if honesty.acts(name):
+            kinds.add(honesty.ACTED)  # any tool that acts backs a general claim of done work
         if kinds:
             frozen = frozenset(kinds)
             if tool_id:
                 self._claim_tools[tool_id] = frozen
                 self._claim_calls[tool_id] = (name, dict(args), frozen)
             else:
+                self._claims.action_ended(key, honesty.OK)   # no result will come for a call without an id
                 await self._claims_made_true(frozen)
         if not self._talk_tool(name, args):
             self._job_steps += 1
@@ -613,6 +663,99 @@ class ToolGateMixin:
         if found == taint.SCREEN and self._screen_table(name):
             found = taint.SCREEN_TEXT
         self._add_taint(found)
+
+    # ── Web addresses (round 4, url_gate.py) ─────────────────────────────────
+    # Which addresses this conversation got from the user or from outside content it read. After
+    # outside content, an address the brain wants to fetch or open that is not one of them is asked about.
+
+    def _known_urls(self) -> Any:
+        from jarvis_voice import url_gate
+
+        known = getattr(self, "_urls", None)
+        if not isinstance(known, url_gate.Known):
+            known = self._urls = url_gate.Known()
+        return known
+
+    def _note_user_urls(self, line: Any) -> None:
+        """A line the user spoke or typed: the addresses in it are theirs. A scheduled prompt is not their line."""
+        upcoming = getattr(self, "_ident_next", None)
+        if isinstance(upcoming, tuple) and upcoming and upcoming[0] == "scheduled":
+            return
+        try:
+            self._known_urls().add_user_text(line)
+        except Exception as exc:  # an address not noted is asked about later: the safe side
+            logger.debug(f"brain: user addresses not noted — {type(exc).__name__}")
+
+    def _note_written_urls(self, args: Any, clean: bool = False) -> None:
+        """The addresses the brain wrote into a call that ran. `clean`: nothing from outside had been
+        read yet, so nothing could have steered them: they are known from here on (the page it
+        fetched on its own, a schedule it made for the user). After outside content they are
+        remembered as its own writing, so a result that repeats one does not make it known."""
+        try:
+            if clean:
+                self._known_urls().add_result(args)
+            else:
+                self._known_urls().note_written(args)
+        except Exception as exc:
+            logger.debug(f"brain: written addresses not noted — {type(exc).__name__}")
+
+    def _note_result_urls(self, data: Any) -> None:
+        """What a tool that reads outside content showed (a search, a page, mail, a connector, a
+        downloaded file). Results of other tools are not taken: the brain could write an address
+        into a file or a memory line and read it back."""
+        try:
+            from jarvis_voice import notes
+
+            name = str(data.get("tool_name") or "")
+            args = data.get("tool_input") if isinstance(data.get("tool_input"), dict) else {}
+            fetched = list(getattr(self, "_fetched_dirs", None) or [])
+            if not (taint.source(name, args, fetched) or notes.taint_source(name, args, self._config.cwd)):
+                return
+            self._known_urls().add_result(data.get("tool_response"))
+        except Exception as exc:
+            logger.debug(f"brain: result addresses not noted — {type(exc).__name__}")
+
+    def _url_refusal(self, name: str, args: Any) -> str:
+        """An address that is not a plain web address, or a fetch from this PC or the local network
+        that the user did not name: refused in every mode, with or without outside content."""
+        from jarvis_voice import url_gate
+
+        return url_gate.refusal(name, args, self._known_urls())
+
+    async def _url_points_local(self, name: str, args: Any) -> str:
+        """A public-looking name that points at this PC or the local network, looked up here as the
+        last step before the call runs. A name that gives no answer, or none in URL_LOOKUP_SECS, is
+        refused too (R4-URL-10): it was passed unjudged before. What is left: the tool that fetches
+        (the CLI's WebFetch) looks the name up again itself, so a name whose answer changes between
+        this look-up and its own is not caught here."""
+        from jarvis_voice import url_gate
+
+        if name not in url_gate.FETCHED_HERE:
+            return ""
+        known = self._known_urls()
+        for url in url_gate.targets(name, args):
+            verdict = url_gate.check(url)
+            if not verdict.ok or verdict.ip is not None or known.user_host(verdict.host):
+                continue
+            try:
+                found = await asyncio.wait_for(asyncio.to_thread(url_gate.points_local, verdict, url_gate.lookup), URL_LOOKUP_SECS)
+            except (asyncio.TimeoutError, OSError):
+                found = url_gate.NOT_LOOKED_UP
+            if found == url_gate.NOT_LOOKED_UP and self._fetch_goes_through_proxy():
+                continue  # the proxy looks the name up, not this PC: this PC's answer says nothing
+            if found:
+                return url_gate.REFUSED.format(reason=found)
+        return ""
+
+    def _fetch_goes_through_proxy(self) -> bool:
+        """The brain's process is given a web proxy (its own settings, or this PC's)."""
+        try:
+            given = {**os.environ, **(self._config.env or {})}
+        except Exception:  # noqa: BLE001 - cannot tell: no proxy, the stricter side
+            return False
+        # Any spelling counts (HTTPS_PROXY and https_proxy are two variables where names keep their case):
+        # an empty one must not hide a set one.
+        return any(str(key).lower() in _PROXY_NAMES and str(value or "").strip() for key, value in given.items())
 
     def _screen_table(self, name: str) -> bool:
         check = getattr(self._screen, "table_in_result", None) if self._screen is not None else None
@@ -773,7 +916,7 @@ class ToolGateMixin:
 
     async def _identity_refusal(self, name: str, args: Any) -> str:
         """People's answer for this call: "" = go on to the engine's own checks."""
-        from jarvis_voice import approval, boards, identity_gate
+        from jarvis_voice import approval, identity_gate
 
         gate = identity_gate.GATE
         config = self._config
@@ -800,8 +943,6 @@ class ToolGateMixin:
             _keep_schedule(name, args, answer)
             return ""
         if effect == "confirm":
-            if name == boards.SET_NAME:
-                return ""  # the app's own banner asks for every pin write
             args = args if isinstance(args, dict) else {}
             summary = safety.approval_summary(name, args, config.memory_dir)
             if not summary:
@@ -813,28 +954,7 @@ class ToolGateMixin:
             return identity_gate.DECLINED
         return _identity_sentence(identity_gate, effect, getattr(answer, "reason", ""), getattr(answer, "action", ""))
 
-    # ── Boards and connectors ────────────────────────────────────────────────
-
-    async def _board_gate(self, name: str, args: Any) -> tuple[bool, str]:
-        """The app asks for every pin write; the engine asks first only after outside content."""
-        from jarvis_voice import approval, boards, rules_table
-
-        origin = _identity_turn(self)[0]
-        boards.note_origin(origin)
-        sources = list(getattr(self, "_taint", None) or [])
-        try:
-            verdict = rules_table.decide("device_control", origin=_TABLE_ORIGINS.get(origin),
-                                         taint="untrusted" if sources else "none")
-            logger.debug(f"brain: rules table for a pin write — {getattr(verdict, 'effect', '?')}")
-        except Exception:
-            pass
-        action = taint.gated_action(name, args, sources=sources) if sources else ""
-        if not action:
-            return True, ""
-        if await approval.APPROVALS.ask(taint.summary(sources, action, _BOARD_KIND), taint=taint.audit_label(sources)):
-            return True, ""
-        boards.note_origin("")
-        return False, taint.REFUSED
+    # ── Connectors ───────────────────────────────────────────────────────────
 
     async def _connector_gate(self, name: str, args: Any) -> tuple[bool, str]:
         from jarvis_voice import approval, connectors

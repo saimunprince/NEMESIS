@@ -23,7 +23,7 @@ test('a development start with a profile name uses it, cleaned', () => {
   assert.equal(profileName({ isPackaged: false, env: { AXE_PROFILE: '///' } }), 'jarvis');
   assert.equal(profileName({ isPackaged: false, env: { AXE_PROFILE: '..' } }), 'jarvis', 'never the folder above');
   assert.equal(profileName({ isPackaged: false, env: { AXE_SMOKE: '1', AXE_PROFILE: '..' } }), 'jarvis-smoke');
-  assert.equal(profileName({ isPackaged: false, env: { AXE_PROFILE: 'JARVIS' } }), 'jarvis', 'the same folder on Windows and macOS: treated as the real one');
+  assert.equal(profileName({ isPackaged: false, env: { AXE_PROFILE: 'JARVIS' } }), 'jarvis', 'the same folder on Windows: treated as the real one');
 });
 
 test('a smoke run without a profile name uses the smoke profile, never the real one', () => {
@@ -38,7 +38,7 @@ test('a smoke run without a profile name uses the smoke profile, never the real 
 });
 
 test('main.js takes the profile name from that function', () => {
-  const main = fs.readFileSync(path.join(__dirname, '..', '..', 'electron', 'main.js'), 'utf8');
+  const main = require('./_main-source').mainSource();
   assert.match(main, /const USER_DATA_NAME = require\('\.\/main\/bootstrap\/jarvis-bootstrap'\)\.profileName\(\{ isPackaged: app\.isPackaged, env: process\.env \}\);/);
   assert.doesNotMatch(main, /process\.env\.AXE_PROFILE\) \|\| 'jarvis'/);
 });

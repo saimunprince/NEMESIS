@@ -2,7 +2,7 @@
 // The coverage and audit tools are development-only (owner, 9 Dec 2026). These checks keep them
 // out of the app and out of the installer: package.json, electron-builder.yml and the runtime
 // setup script. (The built installer itself is checked by listing app.asar; see
-// docs/history/PRODUCTION_READINESS.md, "Dependency upgrade, 10 Dec 2026".)
+// the production readiness record, "Dependency upgrade, 10 Dec 2026".)
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');

@@ -1,6 +1,6 @@
 'use strict';
 /**
- * Each person's own memory (docs/MULTI_USER_IDENTITY_PLAN.md 5.5 and 5.6).
+ * Each person's own memory (the People plan 5.5 and 5.6).
  *
  * One switch: "each person has their own memory" (identity meta `person_memory`, off at first).
  * With People off, or with the switch off, this file hands back the app's own memory services

@@ -21,6 +21,8 @@ const { current } = require('../platform');
 const { cockpitWindowing, isXWindow, switchGiven, FILE_NAME } = require('../platform/cockpit-window');
 const { appWebPreferences } = require('./app-window-prefs');
 const { createApprovalGesture } = require('./approval-gesture');
+const { openOutsideUrl, openWrittenLink } = require('./outside-url');
+const { createOwnQuestion } = require('./own-question');
 const { isSecret } = require('./clipboard-compat');
 
 const ROOT = path.join(__dirname, '../../dist/cockpit');
@@ -50,7 +52,7 @@ const isRect = (r) => Array.isArray(r) && r.length === 4 && r.every((v) => Numbe
  *   userDataDir, electron ({ BrowserWindow, globalShortcut, screen, shell, desktopCapturer, systemPreferences }), link (cockpit-link),
  *   mayShow() (not locked, signed in), showMain(), awayMain(), log; root, load, platform, env, now for tests
  */
-function createCockpitUi({ userDataDir, electron, link, mayShow = () => false, pages = null, showMain = () => {}, awayMain = () => {}, syntheticAge = () => null, refused = () => null, record = () => {}, folder = () => '', log = console, root = ROOT, load = (n) => require(path.join(root, 'shell', `${n}.cjs`)), platform = current(), env = process.env, argv = process.argv, now = () => Date.now() }) {
+function createCockpitUi({ userDataDir, electron, link, getLanguage = () => 'en', mayShow = () => false, pages = null, showMain = () => {}, awayMain = () => {}, syntheticAge = () => null, refused = () => null, record = () => {}, folder = () => '', log = console, root = ROOT, load = (n) => require(path.join(root, 'shell', `${n}.cjs`)), platform = current(), env = process.env, argv = process.argv, now = () => Date.now() }) {
   const file = path.join(userDataDir, FILE_NAME);
   /** What this session can give the window (platform/cockpit-window.js): not every one can. */
   // Read from the command line itself: Electron's own commandLine says 'wayland' on Wayland also when nobody asked for it.
@@ -171,7 +173,17 @@ function createCockpitUi({ userDataDir, electron, link, mayShow = () => false, p
     go(d, what === 'hud' && busy ? undefined : send);
   }
 
-  function openLink(url) { try { const u = new URL(String(url)); if (u.protocol === 'https:' || u.protocol === 'mailto:') void electron.shell.openExternal(u.href); } catch { /* not an address */ } }
+  // R4-URL-12: a link from the chat or a window Jarvis filled comes with its visible text (cockpit-preload.js):
+  // main asks on the cockpit's own window when the text names another site, the host is a look-alike name, or
+  // the address carries a lot of data (outside-url.js). No dialog to ask with: such a link is not opened.
+  let asking = false;
+  const askLink = createOwnQuestion({ dialog: electron.dialog, getWindow: () => win, syntheticAge, record: (fields) => record('risky_action', fields) });
+  function openLink(url, text) {
+    if (typeof text !== 'string') { void openOutsideUrl(electron.shell, url, { mailto: true }); return; }
+    let language = 'en'; try { language = getLanguage(); } catch { /* English */ }
+    const one = (q) => { if (asking) return Promise.resolve(false); asking = true; return askLink(q).finally(() => { asking = false; }); };
+    void openWrittenLink({ shell: electron.shell, ask: one, language }, url, text.slice(0, 2000), { mailto: true });
+  }
 
   /** Ours only while we hold them: one that another program (or another part of Jarvis) has stays theirs. */
   function keys() {
@@ -236,7 +248,7 @@ function createCockpitUi({ userDataDir, electron, link, mayShow = () => false, p
     w.webContents.on('before-input-event', (_e, input) => press.noteKey(input));
     ipc.handle('cockpit:pc', (e, right, what, arg) => (own(e, w) ? act(String(right), String(what), arg) : null));
     ipc.handle('cockpit:allow', (e, right, yes) => (own(e, w) ? allow(String(right), yes === true) : false));
-    ipc.on('cockpit:link', (e) => { e.returnValue = !own(e, w) ? null : { link: address, platform: platform.os === 'windows' ? 'win32' : platform.os === 'macos' ? 'darwin' : 'linux', seats: caps.cosmic === true }; });
+    ipc.on('cockpit:link', (e) => { e.returnValue = !own(e, w) ? null : { link: address, platform: platform.os === 'windows' ? 'win32' : 'linux', seats: caps.cosmic === true }; });
     ipc.handle('cockpit:readings', (e) => (own(e, w) ? read() : null));
     ipc.handle('cockpit:vitals', (e) => { if (!own(e, w)) return null; const r = read(); return { cpu: r.cpu, ram: r.ram, gpu: r.gpu, heat: r.heat }; });
     ipc.handle('cockpit:live', (e, topic) => { if (!own(e, w) || !TOPICS.has(topic)) return null; liveAsked = true; return load('live').live(topic); });
@@ -265,7 +277,7 @@ function createCockpitUi({ userDataDir, electron, link, mayShow = () => false, p
     ipc.on('cockpit:focus', (e, focus) => { if (!own(e, w) || w.isDestroyed()) return; if (focus) { w.setFocusable(true); w.setSkipTaskbar(true); w.focus(); } else if (!full) { w.blur(); desk?.back(); } if (focus) desk?.take(); });
     // COSMIC only: the open cockpit has the keyboard, and gives it back when it closes.
     ipc.on('cockpit:front', (e, yes) => { if (!own(e, w) || !desk) return; full = yes === true; if (full) desk.take(); else desk.back(); });
-    ipc.on('cockpit:open-link', (e, url) => { if (own(e, w)) openLink(url); });
+    ipc.on('cockpit:open-link', (e, url, text) => { if (own(e, w)) openLink(url, typeof text === 'string' ? text : ''); });
     ipc.on('cockpit:close', (e) => { if (own(e, w)) void leave(); });
     if (caps.through === 'x11-shape') {
       w.on('show', () => { touch(); clearTimeout(again); again = setTimeout(() => touch(), 500); again.unref?.(); });
@@ -292,7 +304,7 @@ function createCockpitUi({ userDataDir, electron, link, mayShow = () => false, p
     keys(); if (caps.cosmic) { keysThroughCosmic(); front(w); } wire(w, address);
     w.webContents.session.setPermissionRequestHandler((_wc, _what, answer) => answer(false));
     w.webContents.on('will-navigate', (e) => { if (e.url !== w.webContents.getURL()) e.preventDefault(); });
-    w.webContents.setWindowOpenHandler(({ url }) => { openLink(url); return { action: 'deny' }; });
+    w.webContents.setWindowOpenHandler(({ url }) => { openLink(url, ''); return { action: 'deny' }; });
     w.webContents.on('render-process-gone', (_e, d) => {
       if (d?.reason === 'clean-exit' || win !== w) return;
       failures = [...failures.filter((t) => now() - t < FAIL_MS), now()]; log.warn('[Cockpit] its page stopped:', d?.reason);

@@ -3,7 +3,7 @@ import { withName } from '../../i18n/name';
 
 /**
  * Add-ons the installer does not carry for licence reasons (electron/services/addons,
- * docs/qa/LICENSE_AND_DISTRIBUTION_AUDIT.md): the brain's program (Claude Code) in Settings > Brain,
+ * the licence and distribution audit): the brain's program (Claude Code) in Settings > Brain,
  * the offline speech packs in Settings > Voice. English and Bangla; {placeholders} are filled by `adt`.
  */
 export const ADDON_EN = {

@@ -14,7 +14,7 @@
 import { t } from '../i18n';
 import type { EngineState } from '../types/ipc';
 import { containsReply, displayText, sameReply } from './displayText';
-import { closeSteps, endStep, startStep, type TurnStep } from './turnSteps';
+import { closeSteps, endStep, retiredId, startStep, type TurnStep } from './turnSteps';
 import type { MadeFile } from '../services/docFiles';
 
 export type Role = 'user' | 'assistant' | 'tool' | 'notice' | 'error';
@@ -29,10 +29,23 @@ export interface Message {
   live?: boolean;
   /** tool: finished without success. */
   failed?: boolean;
+  /** tool: how long this run took, in ms (it started at `at`). */
+  ms?: number;
+  /**
+   * tool: what Stop did to this run, said as it is (never "did not finish" for something that goes on):
+   * 'asked' = it was running when Stop was pressed and its end is not known yet · 'ended' = the stop ended
+   * it · 'handed' = it had been handed to the app, which finishes what it began · 'unknown' = no answer
+   * came back for it · 'not-started' = it was stopped before it began, nothing was done.
+   */
+  cut?: ToolCut;
+  /** tool: it ran to its end after Stop was pressed; the row shows its real result. */
+  afterStop?: boolean;
   /** Why a tool failed, as the tool told the brain (for Status → Problems; not shown in the chat). */
   reason?: string;
   /** assistant: the user stopped it. */
   stopped?: boolean;
+  /** assistant: Stop was pressed and the engine has not answered the stop yet (shown as "stopping"). */
+  stopping?: boolean;
   /** assistant: the character who said it (its name then). Every character sees who said what. */
   by?: string;
   /** notice / error: a longer technical line under the message · tool: the result in one line. */
@@ -50,6 +63,8 @@ export interface Message {
   file?: MadeFile;
   at: number;
 }
+
+export type ToolCut = 'asked' | 'ended' | 'handed' | 'unknown' | 'not-started';
 
 /** One saved memory a reply used: its id in the memory store and its text. */
 export interface MemoryRef {
@@ -89,6 +104,8 @@ export interface ChatState {
   streamingId: string | null;
   /** Replies of a turn the user stopped are dropped until the next turn starts. */
   muted: boolean;
+  /** Stop was pressed and the engine has not answered it yet: the chat says "stopping", not "stopped". */
+  stopping: boolean;
   /** Banner-level problem (connection or engine). */
   problem: { title: string; detail?: string } | null;
   /** Live interpreter mode is on: what is heard is translated, not answered. */
@@ -114,6 +131,7 @@ export const initialChatState: ChatState = {
   queue: [],
   streamingId: null,
   muted: false,
+  stopping: false,
   problem: null,
   interpreter: false,
 };
@@ -135,10 +153,17 @@ export type ChatAction =
   /** `args`: the command or arguments sent, shortened and masked (services/consoleLog.ts `argsLine`), for the Console only. */
   | { type: 'tool-start'; id: string; label: string; at: number; tool?: string; target?: string; screen?: boolean; args?: string }
   /** `result`: the engine's short output or failure reason, for the Console only. */
-  | { type: 'tool-done'; id: string; ok: boolean; ms?: number; result?: string }
+  /** `cut`: the run was cut off by Stop: the stop ended it, or it had been handed on (engine `stop_reach`). */
+  | { type: 'tool-done'; id: string; ok: boolean; ms?: number; result?: string; cut?: 'ended' | 'handed' }
+  /** The engine's report of a Stop: the runs that were going on, each with what the stop does to it. */
+  | { type: 'stop-report'; running: { id: string; cut: 'ended' | 'handed' }[] }
   | { type: 'user-interim'; text: string }
   /** An app tool this page ran finished: its one-line result goes under the tool's line. */
-  | { type: 'tool-summary'; id: string; tool: string; label: string; ok: boolean; summary: string; at: number; memories?: MemoryRef[]; reason?: string; args?: string }
+  /**
+   * `stopped`: 'after' = the tool was running when Stop was pressed and has now finished (its real result is
+   * shown, also in a stopped turn) · 'not-started' = its call came after Stop and was not run.
+   */
+  | { type: 'tool-summary'; id: string; tool: string; label: string; ok: boolean; summary: string; at: number; memories?: MemoryRef[]; reason?: string; args?: string; stopped?: 'after' | 'not-started' }
   | { type: 'turn-idle' }
   | { type: 'floor-quiet' }
   | { type: 'thinking'; text: string }
@@ -149,6 +174,8 @@ export type ChatAction =
   | { type: 'voice'; state: Voice }
   | { type: 'holding'; on: boolean }
   | { type: 'stop' }
+  /** The engine answered the stop (or there was no engine to ask): "stopping" becomes "stopped". */
+  | { type: 'stop-settled' }
   /** The engine took an awareness cue: Jarvis speaks first, and that reply is shown even after a Stop. */
   | { type: 'cue' }
   | { type: 'notice'; id: string; text: string; detail?: string; at: number }
@@ -181,14 +208,29 @@ function patchMessage(messages: Message[], id: string, patch: Partial<Message>):
   return found ? next : messages;
 }
 
-/** Close whatever is still streaming or running (turn over, stopped, or the line dropped). */
-function settle(messages: Message[], stopped = false): Message[] {
+/**
+ * Close whatever is still streaming or running (turn over, stopped, or the line dropped).
+ * `over`: the turn itself has ended, so a tool step still waiting for its result never got one. It closes
+ * as failed, never as done (a new reply starting mid-turn passes false: the step's result may still come).
+ */
+function settle(messages: Message[], stopped = false, over = false, byStop = false): Message[] {
   return messages.map((m) => {
     if (!m.live) return m;
     if (m.role === 'assistant') return { ...m, live: false, ...(stopped ? { stopped: true } : null) };
-    if (m.role === 'tool') return { ...m, live: false, ...(stopped ? { failed: true } : null) };
+    // Stop was pressed while this tool ran: whether it ended is not known yet, so it is not called failed.
+    // Its own end follows (`tool-done` with `cut`, or its real result).
+    if (m.role === 'tool' && byStop) return { ...m, live: false, cut: 'asked' };
+    if (m.role === 'tool') return { ...m, live: false, ...(stopped || over ? { failed: true } : null) };
     return { ...m, live: false };
   });
+}
+
+/** A tool row without what an earlier Stop said about it (its real result is known now). */
+function uncut(m: Message): Message {
+  if (m.cut === undefined) return m;
+  const next = { ...m };
+  delete next.cut;
+  return next;
 }
 
 /** Index of the first message of the current turn (just after the latest user message). */
@@ -206,17 +248,44 @@ function saidThisTurn(messages: Message[], text: string, exceptId?: string): boo
   return false;
 }
 
-function endTurn(state: ChatState, stopped = false): ChatState {
-  return { ...state, turn: 'idle', streamingId: null, thought: '', steps: closeSteps(state.steps), messages: settle(state.messages, stopped) };
+function endTurn(state: ChatState, stopped = false, byStop = false): ChatState {
+  return { ...state, turn: 'idle', streamingId: null, thought: '', steps: closeSteps(state.steps), messages: settle(state.messages, stopped, true, byStop) };
 }
 
+/** "Stopping" is over: the state and its messages no longer say so. */
+function unstop(state: ChatState): ChatState {
+  if (!state.stopping && !state.messages.some((m) => m.stopping || m.cut === 'asked')) return state;
+  return { ...state, stopping: false, messages: state.messages.map(withoutStopping) };
+}
+
+function withoutStopping(m: Message): Message {
+  // A tool whose end never came back by the time the stop was answered: said as that, not as stopped.
+  // Its end still changes the row when it arrives later.
+  if (m.cut === 'asked') return { ...m, cut: 'unknown' };
+  if (!m.stopping) return m;
+  const next = { ...m };
+  delete next.stopping;
+  return next;
+}
+
+/** What ends "stopping" besides the engine's answer: the turn's end, a new turn, a failure, a lost line. */
+const ENDS_STOPPING: ReadonlySet<ChatAction['type']> = new Set(['turn-idle', 'user-typed', 'user-transcript', 'error', 'disconnected', 'connect-failed', 'cue', 'clear', 'load']);
+
 export function chatReducer(state: ChatState, action: ChatAction): ChatState {
+  const next = reduce(state, action);
+  if (next === state || !next.stopping) return next;
+  return ENDS_STOPPING.has(action.type) || (action.type === 'engine' && next.connection !== state.connection) ? unstop(next) : next;
+}
+
+function reduce(state: ChatState, action: ChatAction): ChatState {
   switch (action.type) {
     case 'engine': {
       const next = { ...state, engine: action.state, engineError: action.state === 'error' ? action.error || null : null };
       // The engine process went away under a live conversation: the line is gone too.
       if ((action.state === 'stopped' || action.state === 'error') && (state.connection === 'online' || state.connection === 'connecting')) {
-        return { ...endTurn(next), connection: action.state === 'error' ? 'error' : 'offline', voice: 'off', botSpeaking: false, userSpeaking: false, holding: false };
+        // A reply or step cut off by it is marked so (never left looking complete), and an error says what happened.
+        const failed = action.state === 'error';
+        return { ...endTurn(next, true), connection: failed ? 'error' : 'offline', voice: 'off', botSpeaking: false, userSpeaking: false, holding: false, ...(failed ? { problem: { title: t('error.engine'), detail: action.error || undefined } } : null) };
       }
       // Seen with no conversation under way too: say what went wrong, with a way to dismiss it.
       if (action.state === 'error' && state.engine !== 'error') return { ...next, problem: { title: t('error.engine'), detail: action.error || undefined } };
@@ -329,30 +398,51 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
 
     case 'tool-start': {
       if (state.muted) return state;
-      const message: Message = { id: action.id, role: 'tool', text: action.label, live: true, at: action.at, ...(action.tool ? { tool: action.tool } : null) };
-      const exists = state.messages.some((m) => m.id === action.id);
-      const steps = action.tool ? startStep(state.steps, { id: action.id, tool: action.tool, label: action.label, target: action.target || '', ...(action.screen ? { screen: true } : null) }) : state.steps;
-      if (!exists && action.tool) {
-        // The engine can hand a tool call back once ("say something first") and run it right after:
-        // one row per tool and turn while it has no result yet, so the retry reuses that row.
-        const from = turnStart(state.messages);
-        for (let i = state.messages.length - 1; i >= from; i -= 1) {
-          const m = state.messages[i];
-          if (m.role === 'tool' && m.tool === action.tool && !m.detail) {
-            const messages = state.messages.slice();
-            messages[i] = { ...m, id: action.id, text: action.label, live: true, failed: undefined };
-            return { ...state, steps, turn: state.turn === 'idle' ? 'waiting' : state.turn, messages };
-          }
-        }
+      const turn = state.turn === 'idle' ? 'waiting' : state.turn;
+      const step = action.tool ? { id: action.id, tool: action.tool, label: action.label, target: action.target || '', at: action.at, ...(action.screen ? { screen: true } : null) } : null;
+      const index = state.messages.findIndex((m) => m.id === action.id);
+      const known = state.steps.find((s) => s.id === action.id);
+      // The same call announced again while it runs: still one row.
+      if (index >= 0 && (known ? known.live : state.messages[index].live)) {
+        return { ...state, steps: step ? startStep(state.steps, step) : state.steps, turn, messages: patchMessage(state.messages, action.id, { text: action.label, live: true }) };
       }
-      return { ...state, steps, turn: state.turn === 'idle' ? 'waiting' : state.turn, messages: exists ? patchMessage(state.messages, action.id, { text: action.label, live: true }) : [...state.messages, message] };
+      // Every run is a row of its own (R3-AI-7): a run that failed is never taken over by the next run of
+      // the same tool. The engine reports only calls that passed its gate, so a call it handed back first
+      // ("say something first") and then ran arrives here once. An id that comes again after its run
+      // finished is a new run: the finished row keeps its result under an id of its own.
+      const message: Message = { id: action.id, role: 'tool', text: action.label, live: true, at: action.at, ...(action.tool ? { tool: action.tool } : null) };
+      const before = index >= 0 ? state.messages.map((m, i) => (i === index ? { ...m, id: retiredId(state.messages.map((x) => x.id), action.id) } : m)) : state.messages;
+      return { ...state, steps: step ? startStep(state.steps, step) : state.steps, turn, messages: [...before, message] };
     }
 
-    case 'tool-done':
-      return { ...state, steps: endStep(state.steps, action.id, action.ok, action.ms), messages: patchMessage(state.messages, action.id, { live: false, failed: !action.ok }) };
+    case 'tool-done': {
+      const ms = typeof action.ms === 'number' && action.ms >= 0 ? { ms: action.ms } : null;
+      // Cut off by Stop: the row says what the stop did to it ("stopped", or "handed to the app"), not "did not finish".
+      const cut = !action.ok && (action.cut === 'ended' || action.cut === 'handed') ? action.cut : null;
+      return {
+        ...state,
+        steps: endStep(state.steps, action.id, action.ok, action.ms),
+        messages: state.messages.map((m) => {
+          if (m.id !== action.id) return m;
+          // Its real result is already on the row (the page ran it to its end, or never started it): that stands.
+          if (cut && (m.afterStop || m.cut === 'not-started')) return ms ? { ...m, ...ms } : m;
+          return cut ? { ...m, live: false, failed: false, cut, ...ms } : { ...uncut(m), live: false, failed: !action.ok, ...ms };
+        }),
+      };
+    }
+
+    case 'stop-report': {
+      // A run that had been handed to the app is known not to be ended by the stop; one the stop ends says so
+      // when its own end arrives.
+      const handed = new Set(action.running.filter((r) => r.cut === 'handed').map((r) => r.id));
+      if (!handed.size || !state.messages.some((m) => handed.has(m.id) && (m.cut === 'asked' || m.cut === 'unknown'))) return state;
+      return { ...state, messages: state.messages.map((m) => (handed.has(m.id) && (m.cut === 'asked' || m.cut === 'unknown') ? { ...m, cut: 'handed' } : m)) };
+    }
 
     case 'tool-summary': {
-      if (state.muted) return state;
+      // A stopped turn shows nothing new, except the truth about a tool the stop touched: one that was running
+      // and has finished (its real result), and one that was not started.
+      if (state.muted && !action.stopped) return state;
       const memories = action.ok && action.memories && action.memories.length ? action.memories : null;
       // The engine's own activity line for this tool (latest one without a result yet).
       let index = -1;
@@ -363,12 +453,16 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
           break;
         }
       }
+      // What the stop did to it: never started, or ran to its end after the stop (then the result is the real one).
+      const stop: Partial<Message> | null = action.stopped === 'not-started' ? { cut: 'not-started' } : action.stopped === 'after' ? { afterStop: true } : null;
+      const result: Partial<Message> = stop?.cut ? { failed: false } : action.ok ? { failed: false } : { failed: true, ...(action.reason ? { reason: action.reason } : null) };
       if (index >= 0) {
         const messages = state.messages.slice();
-        messages[index] = { ...messages[index], detail: action.summary, ...(action.ok ? null : { failed: true, ...(action.reason ? { reason: action.reason } : null) }), ...(memories ? { memories } : null) };
+        const row = stop ? uncut(messages[index]) : messages[index];
+        messages[index] = { ...row, detail: action.summary, ...(stop ? { live: false, ...result, ...stop } : action.ok ? null : result), ...(memories ? { memories } : null) };
         return { ...state, messages };
       }
-      const message: Message = { id: action.id, role: 'tool', tool: action.tool, text: action.label, detail: action.summary, live: false, ...(action.ok ? null : { failed: true, ...(action.reason ? { reason: action.reason } : null) }), ...(memories ? { memories } : null), at: action.at };
+      const message: Message = { id: action.id, role: 'tool', tool: action.tool, text: action.label, detail: action.summary, live: false, ...(stop ? { ...result, ...stop } : action.ok ? null : result), ...(memories ? { memories } : null), at: action.at };
       return { ...state, messages: [...state.messages, message] };
     }
 
@@ -411,9 +505,28 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
     case 'holding':
       return { ...state, holding: action.on };
 
-    case 'stop':
+    case 'stop': {
       if (state.turn === 'idle' && !state.botSpeaking) return state;
-      return { ...endTurn(state, true), muted: true, botSpeaking: false };
+      // Shown as "stopping" until the engine has answered the stop (`stop-settled`): the work may still
+      // be running until then, and when the stop never reaches the engine an error line says so.
+      const ended = endTurn(state, true, true);
+      const cut = new Set(state.messages.filter((m) => m.live && m.role === 'assistant').map((m) => m.id));
+      // The turn was stopped while no reply was being written (it waited for an answer to a question, or a
+      // tool ran): its last finished line ("Give me a second.") carries the mark, so the turn does not read
+      // as an ordinary, finished answer. A turn that is over, with only its voice still going, is not marked.
+      if (!cut.size && state.turn !== 'idle') {
+        for (let i = ended.messages.length - 1; i >= turnStart(ended.messages); i -= 1) {
+          if (ended.messages[i].role !== 'assistant') continue;
+          cut.add(ended.messages[i].id);
+          break;
+        }
+        if (cut.size) return { ...ended, muted: true, botSpeaking: false, stopping: true, messages: ended.messages.map((m) => (cut.has(m.id) ? { ...m, stopped: true, stopping: true } : m)) };
+      }
+      return { ...ended, muted: true, botSpeaking: false, stopping: true, messages: cut.size ? ended.messages.map((m) => (cut.has(m.id) ? { ...m, stopping: true } : m)) : ended.messages };
+    }
+
+    case 'stop-settled':
+      return unstop(state);
 
     case 'cue':
       return state.muted ? { ...state, muted: false } : state;
@@ -439,7 +552,7 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
 
     case 'error': {
       const message: Message = { id: action.id, role: 'error', text: action.text, detail: action.detail, at: action.at };
-      const settled = settle(state.messages);
+      const settled = settle(state.messages, false, true);
       const last = settled[settled.length - 1];
       // The same problem twice in a row (one per spoken sentence, say) is one line with the latest detail.
       const messages = last && last.role === 'error' && last.text === action.text ? [...settled.slice(0, -1), { ...last, detail: action.detail ?? last.detail }] : [...settled, message];
@@ -451,7 +564,7 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
       return { ...state, problem: null, connection: state.connection === 'error' ? 'offline' : state.connection };
 
     case 'load':
-      return { ...state, messages: action.messages.map((m) => ({ ...m, live: false })), turn: 'idle', streamingId: null, muted: false, thought: '', steps: [], queue: [], hearing: '' };
+      return { ...state, stopping: false, messages: action.messages.map((m) => ({ ...withoutStopping(m), live: false })), turn: 'idle', streamingId: null, muted: false, thought: '', steps: [], queue: [], hearing: '' };
 
     case 'interpreter':
       return state.interpreter === action.on ? state : { ...state, interpreter: action.on };

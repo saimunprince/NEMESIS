@@ -134,7 +134,7 @@ export function sfxForState(now: string, was: string): SfxKind | null {
 
 // ── what the user does ──────────────────────────────────────────────────────────────────────
 
-const PRESSABLE = 'button, a[href], summary, [role="button"], [role="tab"], [role="menuitem"], [role="option"], [role="switch"]';
+const PRESSABLE = 'button, a[href], [role="link"], summary, [role="button"], [role="tab"], [role="menuitem"], [role="option"], [role="switch"]';
 const CHOICE = 'input[type="checkbox"], input[type="radio"]';
 const HOVERABLE = '.nx-topnav-item, .nx-settings-tab, [data-sfx="hover"]';
 

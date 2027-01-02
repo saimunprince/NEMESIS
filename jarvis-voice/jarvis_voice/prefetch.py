@@ -1,4 +1,4 @@
-"""The screen ready when a turn starts (docs/FREEFALL_AUDIT.md wave F2, item F14). `[screen] prefetch`, off by default.
+"""The screen ready when a turn starts (the Freefall audit wave F2, item F14). `[screen] prefetch`, off by default.
 
 When the user's own spoken or typed line goes to the brain and the screen tools may be used in that
 turn, the hands grab the screen in the background (Hands.grab: private windows already black, the

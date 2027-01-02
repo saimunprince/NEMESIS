@@ -142,7 +142,7 @@ test('memory lists for the goals view: that person\'s store, or the refusal as a
 });
 
 test('main.js uses these readers, with the asking channel, for the memory report and the goals lists', () => {
-  const main = fs.readFileSync(path.join(ROOT, 'electron', 'main.js'), 'utf8');
+  const main = require('./_main-source').mainSource();
   assert.match(main, /getMemory: \(channel\) => selfWiring\.memoryFor\(services\.memoryScope, services\.memory, channel\)/);
   assert.match(main, /const memoryList = \(channel, call\) => selfWiring\.fromMemory\(services\.memoryScope, services\.memory, channel, call\)/);
   for (const name of ['commitments', 'followUps']) assert.match(main, new RegExp(`${name}: \\(\\{ channel \\} = \\{\\}\\) => memoryList\\(channel,`), name);

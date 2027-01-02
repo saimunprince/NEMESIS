@@ -1,6 +1,6 @@
 'use strict';
 
-// Self-awareness (docs/SELF_AWARENESS_PLAN.md section 5): the brief's twelve questions, each asked
+// Self-awareness (the self-awareness plan section 5): the brief's twelve questions, each asked
 // the way the brain asks it: the engine tool's request (`forEngine`, what self_state.py sends) on
 // the real service, the real parts, the real store and schema, with prepared sources. Each test
 // checks that the real facts come back, and that where there is none the answer says "not
@@ -458,7 +458,7 @@ test('a key in an event never reaches a record or the tool answer', async (t) =>
 
 test('the wiring: main.js hands the events over, and the record files hold no way to change anything', () => {
   const root = path.join(__dirname, '..', '..');
-  const main = fs.readFileSync(path.join(root, 'electron', 'main.js'), 'utf8');
+  const main = require('./_main-source').mainSource();
   for (const call of ['services.self?.onTask?.(task)', 'services.self?.onRun?.(run)', 'services.self?.onSecurity?.(kind, fields)', 'services.self?.onFallback?.(fact)', "'self:event'"]) {
     assert.ok(main.includes(call), `${call} is not in main.js`);
   }

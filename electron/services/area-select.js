@@ -1,8 +1,8 @@
 'use strict';
 // ═══════════════════════════════════════════════════════════════
-//  Ask about an area of the screen (plan R2, docs/ROAMIES_IDEAS_PLAN.md)
+//  Ask about an area of the screen (plan R2, the Roamies ideas plan)
 //
-//  A hotkey (Ctrl+Shift+A; Ctrl+Option+A on a Mac), R13's `--area` command, or `ask-area:open`
+//  A hotkey (Ctrl+Shift+A), R13's `--area` command, or `ask-area:open`
 //  (the floating orb's button, shown only while the switch is on) pictures the screen under
 //  the mouse ONCE, before anything of Jarvis
 //  appears on it (an open menu in the user's app stays in the picture), and shows that picture
@@ -35,9 +35,9 @@ const KEEP_MS = 5 * 60 * 1000;   // first value: how long a selected area can st
 const PREVIEW_QUALITY = 85;      // the dimmed picture shown under the box (on this PC only)
 const MAX_QUESTION = 2000;
 
-/** Ctrl+Shift+A (Windows, Linux X11); Ctrl+Option+A on a Mac ("Option" is an Electron accelerator modifier; same key as Alt). */
-function acceleratorFor(platform) {
-  return platform && platform.os === 'macos' ? 'Control+Option+A' : 'Control+Shift+A';
+/** Ctrl+Shift+A (Windows, Linux X11). */
+function acceleratorFor() {
+  return 'Control+Shift+A';
 }
 
 /** A box in the selection window's CSS pixels, as a rect on the desktop (DIP), for placing the answer beside it. */
@@ -181,7 +181,6 @@ class AreaSelect {
     let focused = false;
     try {
       win.setAlwaysOnTop(true, 'screen-saver');
-      if (this._platform.os === 'macos') win.setVisibleOnAllWorkspaces?.(true, { visibleOnFullScreen: true });
       // Electron places a window by DIP; pin it to the screen's own bounds again once it exists.
       win.setBounds(bounds);
     } catch { /* a missing nicety */ }

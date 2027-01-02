@@ -37,7 +37,7 @@ function allowed(env = process.env, argv = process.argv) {
 
 function main() {
   if (!allowed()) {
-    console.error('ci-smoke: CI only (CI=true). It starts the real app; on a PC use the smoke harness by hand (docs/TESTING_STRATEGY.md).');
+    console.error('ci-smoke: CI only (CI=true). It starts the real app; on a PC use the smoke harness by hand (docs/TESTING.md).');
     process.exit(2);
   }
   if (!fs.existsSync(path.join(ROOT, 'dist', 'next', 'index.html'))) { console.error('ci-smoke: run pnpm ui:build first'); process.exit(2); }

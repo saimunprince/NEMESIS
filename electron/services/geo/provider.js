@@ -1,6 +1,6 @@
 'use strict';
 /**
- * The geo provider interface (docs/JARVIS_WORKSPACE_PLAN.md Phase E, docs/DECISIONS.md 0010).
+ * The geo provider interface (the workspace plan Phase E, the decisions record 0010).
  *
  * An adapter is a plain object. It never fetches by itself and never keeps the key: the geo
  * service (service.js) gives it the key, fetches what it asks for (main process only, with cache

@@ -117,7 +117,7 @@ test('a start from the icon on Wayland starts the app once more with the switch 
   let reads = 0; const read = () => { reads += 1; return '{"on":true}'; };
   for (const platform of ['win32', 'darwin']) assert.equal(startAgain({ userDataDir: dir, argv: ['jarvis'], desc: describe({ platform, env: { XDG_SESSION_TYPE: 'wayland' } }), env: {}, read }), null);
   assert.equal(reads, 0, 'Windows and macOS: the file is not even opened');
-  const main = fs.readFileSync(path.join(__dirname, '../../electron/main.js'), 'utf8');
+  const main = require('./_main-source').mainSource();
   assert.match(main, /const again = SMOKE \? null : cw\.startAgain\(/, 'never in a smoke run');
   assert.ok(main.indexOf('cw.startAgain(') < main.indexOf('requestSingleInstanceLock'), 'before the app takes its single place');
   fs.rmSync(dir, { recursive: true, force: true });
@@ -149,7 +149,7 @@ test('Restart now: the switch goes on the command line itself, an AppImage start
 });
 
 test('electron/main.js: the switches are appended before ready from the platform layer, and Restart now never runs in a smoke run', () => {
-  const main = fs.readFileSync(path.join(__dirname, '../../electron/main.js'), 'utf8');
+  const main = require('./_main-source').mainSource();
   const at = main.indexOf("require('./platform/cockpit-window').startSwitches({ userDataDir: USER_DATA, argv: process.argv })");
   assert.ok(at > main.indexOf("app.setPath('userData', target)"), 'after the profile folder is known');
   assert.ok(at > 0 && at < main.indexOf('app.whenReady()'), 'before ready');
@@ -276,7 +276,8 @@ test('COSMIC: a page of Jarvis\'s own is put over the cockpit, which is told whe
   const gnome = rig({ platform: GNOME, ozone: 'x11' }); await gnome.ui.set(true); await later(20); assert.equal(await gnome.ui.over(w, true), null); assert.equal(gnome.ui.gone(w, true), false); gnome.end();
 });
 
-test('COSMIC\'s own words: who is in front, the keyboard taken and given back, over a real socket', async () => {
+// The stand-in for COSMIC listens on a Unix socket, which Windows does not have; COSMIC itself is a Linux desktop.
+test('COSMIC\'s own words: who is in front, the keyboard taken and given back, over a real socket', { skip: process.platform === 'win32' && 'needs a Unix socket; COSMIC is a Linux desktop' }, async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cosmic-front-')); const mod = path.join(dir, 'cosmic.mjs'); fs.writeFileSync(mod, require('node:module').stripTypeScriptTypes(fs.readFileSync(path.join(__dirname, '../../src/cockpit/shell/cosmic.ts'), 'utf8')));
   const { fronts, wire } = await import(require('node:url').pathToFileURL(mod).href); const env = { ...process.env }; const asked = []; let to;
   const names = ['wl_seat', 'zcosmic_toplevel_manager_v1', 'zcosmic_toplevel_info_v1', 'ext_foreign_toplevel_list_v1']; const ids = {}; const wins = [['code', 'Editor'], ['jarvis', 'Cockpit overlay'], ['jarvis', 'Jarvis']]; const handles = [];
@@ -396,10 +397,10 @@ test('a page lent to the cockpit: the window goes back to its place even when it
   assert.equal(s.shape, 0, 'the window is given a shape on Windows only');
 });
 
-test('a Linux package carries the cockpit: both builds run for dist:linux and dist:arch, and every part its window loads is built', () => {
+test('a Linux package carries the cockpit: both builds run for dist:linux, and every part its window loads is built', () => {
   const root = path.join(__dirname, '../..'); const read = (f) => fs.readFileSync(path.join(root, f), 'utf8');
   const pkg = JSON.parse(read('package.json'));
-  for (const s of ['dist:linux', 'dist:arch']) assert.match(pkg.scripts[s], /^pnpm run ui:build && /, s);
+  for (const s of ['dist:linux']) assert.match(pkg.scripts[s], /^pnpm run ui:build && /, s);
   assert.match(pkg.scripts['ui:build'], /pnpm run cockpit:build/);
   assert.match(pkg.scripts['cockpit:build'], /src\/cockpit\/vite\.config\.mts.*src\/cockpit\/vite\.shell\.config\.mts/);
   assert.ok(pkg.dependencies.systeminformation, 'the readings need it at run time: it is left out of the bundle');

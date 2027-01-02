@@ -1,4 +1,4 @@
-// docs/ROAMIES_IDEAS_PLAN.md R13 (commands from a second start: the Settings group) and R17
+// the Roamies ideas plan R13 (commands from a second start: the Settings group) and R17
 // (reduced motion: the switch, following the system, and the orb that keeps moving).
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
@@ -162,7 +162,7 @@ describe('R13 commands from a second start: Settings', () => {
     expect(toggle.checked).toBe(false);
     for (const c of COMMANDS) expect(screen.getByText(`/opt/Jarvis/jarvis ${c.flag}`)).toBeTruthy();
     expect(await screen.findByText(CLI_MOTION_EN['cli.linuxGnome'])).toBeTruthy();
-    // The packages that are really built: deb and Arch put "jarvis" on the PATH, tar.gz does not. No AppImage.
+    // The packages that are really built: the deb puts "jarvis" on the PATH, tar.gz does not. No AppImage.
     expect(screen.getByText(CLI_MOTION_EN['cli.linuxPath'])).toBeTruthy();
     expect(document.body.textContent).not.toMatch(/AppImage/i);
     expect(screen.getByText(CLI_MOTION_EN['cli.linuxKde'])).toBeTruthy();

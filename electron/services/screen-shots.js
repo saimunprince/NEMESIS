@@ -228,7 +228,7 @@ async function captureScreens(deps, args = {}) {
   };
 }
 
-// ── Plan R2 (docs/ROAMIES_IDEAS_PLAN.md): one screen whole, and a box cut out of it ──────────
+// ── Plan R2 (the Roamies ideas plan): one screen whole, and a box cut out of it ──────────
 // area-select.js pictures the screen under the mouse once, shows that picture dimmed in a
 // full-screen window, and cuts out the box the user drags. Only the cut-out goes to the brain.
 

@@ -1,5 +1,5 @@
 /**
- * The trusted-device gate on the channel (S03 / S04, docs/DEVICE_PROTOCOL.md).
+ * The trusted-device gate on the channel (S03 / S04, the device protocol).
  *
  * Every message a phone sends arrives here first. Enrolment requests go to the main process
  * (devices:enrol-begin), which answers with the PC's nonce; signed requests go to the main

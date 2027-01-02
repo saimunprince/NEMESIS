@@ -15,7 +15,7 @@ const rel = (p) => path.relative(ROOT, p).split(path.sep).join('/');
 const LOCK_REL = 'jarvis-computer/requirements.lock.txt';
 
 test('INS-07: every system installs the computer runtime from the hashed lock', () => {
-  for (const sys of [{ os: 'windows', arch: 'x64' }, { os: 'linux', arch: 'x64' }, { os: 'macos', arch: 'arm64', release: '24.0.0' }]) {
+  for (const sys of [{ os: 'windows', arch: 'x64' }, { os: 'linux', arch: 'x64' }]) {
     const plan = setup.planRuntimes(sys);
     assert.equal(rel(plan.computer.lock), LOCK_REL, sys.os);
     const steps = setup.computerInstall(plan, 'PY');

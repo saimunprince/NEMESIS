@@ -7,8 +7,7 @@ default), and armed only while a screen job runs.
 How: two low-level Windows hooks (keyboard and mouse) run on a thread of their own with their own
 message loop. They only listen. Every event is passed on unchanged, nothing is blocked or swallowed,
 and the key code is never read: the watch keeps counts and a time, not keys. Every input the hands
-send carries INPUT_TAG in its extra-info field (on macOS, mac_desk.py puts it in the event's source
-user data); tagged events are the hands' own and are counted apart, everything else in USER_KINDS is
+send carries INPUT_TAG in its extra-info field; tagged events are the hands' own and are counted apart, everything else in USER_KINDS is
 the user.
 
 The watch also checks itself: after the hands send input, the hooks must see that tagged input come

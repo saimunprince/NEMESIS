@@ -32,7 +32,8 @@ the "Learn from failed steps" one. It runs only when ALL of these hold:
     turning lessons off turns this off too;
   * its own switch is on: <agent home>/lessons/procedures-settings.json {"enabled": true}, or the
     environment says JARVIS_PROCEDURES=on (or JARVIS_LEARN=on, which the tests of this file use).
-    The app has no line for it yet; the file is kept apart from settings.json because the app
+    The app writes that file from Settings, Brain, "Remember ways that worked"
+    (electron/services/lessons-store.js); it is kept apart from settings.json because the app
     rewrites that file with only its own keys.
 Clearing lessons in the app deletes this file too (cleared_at).
 
@@ -85,7 +86,7 @@ _SCREEN_STEPS = {"key": "text"}
 # The window and app tools on the same server (windows_tools.py): their named arguments are the way.
 _WINDOW_TOOLS = frozenset({"launch_app", "focus_window", "minimise_window", "maximise_window", "restore_window", "move_window"})
 _MCP_SKIP = re.compile(
-    r"^mcp__(?:life|self|undo|research|notes|tasks|phone|memory|app_memory|boards)__|"
+    r"^mcp__(?:life|self|undo|research|notes|tasks|phone|memory|app_memory)__|"
     r"^mcp__jarvis__(?:memory|recall|remember|follow_up|remember_photo|remember_face|forget|show_screen|"
     r"choose_my_name|save_skill|web_search|read_page|search)",
 )

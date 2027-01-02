@@ -22,6 +22,26 @@ export interface ActivityStepDone {
   ms?: number;
   /** The tool's output or failure reason, shortened by the engine (agent_service.py tool_end). */
   output?: unknown;
+  /**
+   * The call was running when Stop came and was cut off: 'ended' = the stop ended it (a shell command's
+   * process, a built-in tool, the screen hands), 'handed' = it had been handed to the app or a worker,
+   * which finishes what it had begun (engine agent_runs.py `stop_reach`). Absent for every other result.
+   */
+  cut?: unknown;
+}
+
+/** Their Stop reached the engine (agent.py `stop_turn`): what was running and what goes on. */
+export interface ActivityStopped {
+  type: 'jarvis-activity';
+  state: 'stopped';
+  /** The calls that were running, each with what the stop does to it. */
+  running?: unknown;
+  /** Labels of background jobs that go on (jobs of earlier turns, or one that could not be ended). */
+  jobs?: unknown;
+  /** Labels of the stopped turn's own background jobs that were ended with it. */
+  jobs_ended?: unknown;
+  /** False when the CLI never answered the stop: the work may still be running. */
+  confirmed?: boolean;
 }
 
 export interface ActivityIdle {
@@ -59,6 +79,7 @@ export type EngineMessage =
   | ActivityWorking
   | ActivityStepDone
   | ActivityIdle
+  | ActivityStopped
   | ActivityBackground
   | EngineErrorMessage
   | ToolCallMessage

@@ -1,4 +1,4 @@
-"""Roamies plan R4, "Show me how": a guided walkthrough (docs/ROAMIES_IDEAS_PLAN.md, section R4).
+"""Roamies plan R4, "Show me how": a guided walkthrough (the Roamies ideas plan, section R4).
 
 "Show me how to add a column in Excel." The brain gives the steps; for each step this module
 
@@ -77,7 +77,7 @@ DEFAULT_WAIT_SECS = 60.0
 MIN_WAIT_SECS = 5.0
 MAX_WAIT_SECS = 120.0
 LOOK_SECS = 0.4          # between two looks while watching one step
-RING_DRAWN_SECS = 0.5    # from sending a ring to seeing it on the screen (Linux and Mac HUD). First value.
+RING_DRAWN_SECS = 0.5    # from sending a ring to seeing it on the screen (Linux HUD). First value.
 TICK_SECS = 0.1          # Stop is checked at least this often
 MARGIN_PX = 140          # the watched area: the control's box grown this much on each side (real pixels)
 PAD_PX = 4               # a change inside the control's box grown by this much is "the control itself" (hover)

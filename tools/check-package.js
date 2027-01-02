@@ -28,7 +28,7 @@
  *     e.g. comtypes/gen). tools/setup-runtimes.js syncs the venv to the lock and makes it again
  *     when the lock changes; this catches a venv built some other way.
  *
- * Licences (docs/qa/LICENSE_AND_DISTRIBUTION_AUDIT.md; `licenceProblems` below), fails on:
+ * Licences (the licence and distribution audit; `licenceProblems` below), fails on:
  *   - resources/licenses/THIRD_PARTY_NOTICES.txt missing, or not naming a Python package of a
  *     shipped runtime (name and version) or an npm package in app.asar (name)
  *   - the Claude Code CLI anywhere in the package (a file named claude.exe, or the SDK's _bundled/)
@@ -37,7 +37,7 @@
  *     tools/package-rules.js FORBIDDEN_PY names (sherpa-onnx with espeak-ng, mouseinfo, pymsgbox)
  *   - anything else tools/package-rules.js leaves out of a runtime (offline models, espeak-ng
  *     data, the FLAC programs, ...), and an x264 / x265 DLL that is not our stand-in (Windows).
- *     On Linux and macOS PyAV's x264 / x265 libraries are reported as an open item, not a failure:
+ *     On Linux PyAV's x264 / x265 libraries are reported as an open item, not a failure:
  *     no stand-in exists for them yet (LIC-06).
  */
 const fs = require('fs');
@@ -77,8 +77,7 @@ function findUnpacked() {
 }
 
 function resourcesOf(dir) {
-  const mac = fs.existsSync(dir) ? fs.readdirSync(dir).find((n) => n.endsWith('.app')) : null;
-  return mac ? path.join(dir, mac, 'Contents', 'Resources') : path.join(dir, 'resources');
+  return path.join(dir, 'resources');
 }
 
 function sitePackages(venv) {
@@ -268,7 +267,6 @@ function asarRead(file, entry) {
 
 /** Which system an unpacked build is for, from its layout (not from the machine running this). */
 function packageOs(res) {
-  if (/\.app[\\/]Contents[\\/]Resources[\\/]?$/.test(res)) return 'macos';
   let siblings = [];
   try { siblings = fs.readdirSync(path.join(res, '..')); } catch { /* none */ }
   return siblings.some((n) => /\.exe$/i.test(n)) ? 'windows' : 'linux';

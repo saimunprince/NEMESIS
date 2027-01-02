@@ -16,6 +16,8 @@ import { bt } from '../billing/strings';
 import { FaceLockSection } from '../facelock/FaceLockSection';
 import { PeopleSection } from '../people/PeopleSection';
 import { pt } from '../people/strings';
+import { useIdentity } from '../people/useIdentity';
+import { peopleShown } from '../people/logic';
 import { AboutSection } from './AboutSection';
 import { GestureSection } from './GestureSection';
 import { PhoneSection } from './PhoneSection';
@@ -27,14 +29,13 @@ import { cx } from '../connectors/strings';
 import { HomeSection } from '../smarthome/HomeSection';
 import { MapProviderSection } from '../geomap/MapProviderSection';
 import { NotesFolderSection } from '../notesfolder/NotesFolderSection';
-import { BoardsSection } from '../boards/BoardsSection';
 import { TeachSection } from '../teach/TeachSection';
 import { hx } from '../smarthome/strings';
 import { t } from '../../i18n';
 import { AdvancedContext, advancedShown, setAdvancedShown } from './ui';
 import '../../styles/polish-design-settings.css';
 
-export type SectionId = 'keys' | 'brain' | 'memory' | 'voice' | 'safety' | 'facelock' | 'people' | 'notify' | 'startup' | 'interface' | 'teach' | 'devices' | 'gesture' | 'profile' | 'account' | 'mail' | 'home' | 'map' | 'connectors' | 'billing' | 'phone' | 'about';
+export type SectionId = 'keys' | 'brain' | 'memory' | 'voice' | 'safety' | 'facelock' | 'people' | 'notify' | 'startup' | 'interface' | 'teach' | 'gesture' | 'profile' | 'account' | 'mail' | 'home' | 'map' | 'connectors' | 'billing' | 'phone' | 'about';
 
 export type SectionGroup = 'ai' | 'voice' | 'trust' | 'pc' | 'you' | 'links' | 'app';
 
@@ -51,7 +52,6 @@ export const SECTIONS: readonly { id: SectionId; group: SectionGroup; icon: Icon
   { id: 'notify', group: 'pc', icon: 'bell', label: () => t('settings.nav.notify'), note: () => t('settings.nav.notifyNote') },
   { id: 'startup', group: 'pc', icon: 'power', label: () => t('settings.nav.startup'), note: () => t('settings.nav.startupNote') },
   { id: 'interface', group: 'pc', icon: 'sliders', label: () => t('settings.nav.interface'), note: () => t('settings.nav.interfaceNote') },
-  { id: 'devices', group: 'pc', icon: 'pulse', label: () => t('settings.nav.devices'), note: () => t('settings.nav.devicesNote') },
   { id: 'teach', group: 'pc', icon: 'skill', label: () => t('settings.nav.teach'), note: () => t('settings.nav.teachNote') },
   { id: 'profile', group: 'you', icon: 'person', label: () => t('settings.nav.profile'), note: () => t('settings.nav.profileNote') },
   { id: 'account', group: 'you', icon: 'cloud', label: () => t('settings.nav.account'), note: () => t('settings.nav.accountNote') },
@@ -115,7 +115,11 @@ function SettingsPage({ ipc, onClose, speakReplies, onSpeakReplies, onListenMode
   const [trail, setTrail] = useState<SectionId[]>([]);
   const [advanced, setAdvanced] = useState(advancedShown);
   // The open section is always listed: links elsewhere in the app can open an advanced one.
-  const listed = SECTIONS.filter((s) => advanced || BASIC.has(s.id) || s.id === current);
+  // Version 1: People is not shown at all unless its speaker-print model is on this PC, or it is already on.
+  const identity = useIdentity(ipc);
+  const people = peopleShown(identity.status);
+  const peopleKnown = identity.status !== null;
+  const listed = SECTIONS.filter((s) => (s.id === 'people' ? people : advanced || BASIC.has(s.id) || s.id === current));
   const currentRef = useRef(current);
   currentRef.current = current;
   const go = (id: SectionId) => {
@@ -133,6 +137,10 @@ function SettingsPage({ ipc, onClose, speakReplies, onSpeakReplies, onListenMode
   // Asked for a section while Settings is open (openSettings('voice'), 'people'): go there, also
   // when the user moved to another section since the same one was asked for last time.
   useEffect(() => go(initialSection), [initialSection, sectionAsk]);
+  // Asked for People (a spoken "open People settings") where it is not shown: the first section instead.
+  useEffect(() => {
+    if (peopleKnown && !people && current === 'people') setCurrent('keys');
+  }, [peopleKnown, people, current]);
   const voice = useVoiceConfig(ipc);
   const page = useRef<HTMLDivElement>(null);
   const opener = useRef<Element | null>(null);
@@ -249,13 +257,12 @@ function SettingsPage({ ipc, onClose, speakReplies, onSpeakReplies, onListenMode
           )}
           {current === 'safety' && <SafetySection ipc={ipc} voice={voice} conversationLive={conversationLive} />}
           {current === 'facelock' && <FaceLockSection ipc={ipc} />}
-          {current === 'people' && <PeopleSection ipc={ipc} conversationLive={conversationLive} />}
+          {current === 'people' && people && <PeopleSection ipc={ipc} conversationLive={conversationLive} />}
           {current === 'notify' && <NotifySection ipc={ipc} />}
           {current === 'startup' && <StartupSection ipc={ipc} />}
           {current === 'interface' && <InterfaceSection ipc={ipc} onRerunSetup={onRerunSetup} />}
           {current === 'teach' && <TeachSection ipc={ipc} />}
           {current === 'gesture' && <GestureSection ipc={ipc} />}
-          {current === 'devices' && <BoardsSection ipc={ipc} />}
           {current === 'profile' && <ProfileSection ipc={ipc} />}
           {current === 'account' && <AccountSection ipc={ipc} />}
           {current === 'mail' && <MailSection ipc={ipc} />}

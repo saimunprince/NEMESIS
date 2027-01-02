@@ -1,5 +1,5 @@
 'use strict';
-// Enrolment of a phone (electron/services/devices/enrolment.js, docs/DEVICE_PROTOCOL.md section 3):
+// Enrolment of a phone (electron/services/devices/enrolment.js, the device protocol section 3):
 // only from a signed-in, unlocked PC with protected storage; the code both sides compute matches;
 // nothing is stored before the user confirms; a waiting enrolment expires and is dropped on lock.
 // Run: node --test tests/node/devices-enrolment.test.js

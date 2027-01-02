@@ -217,7 +217,11 @@ describe('chat state machine', () => {
     expect(s.messages.at(-1)).toMatchObject({ id: 'app-2', role: 'tool', text: 'Checking memory', detail: 'Memory search failed', failed: true, live: false });
   });
 
-  it('one row per tool when the engine hands a call back and runs it again', () => {
+  // R3-AI-7: this test used to expect ONE row (the failed run's row was handed to the next run and lost
+  // `failed`). The engine never reports a handed-back call (agent_gate.py `_tool_running` runs only for a
+  // call that passed the gate), so a `tool-done` with ok false followed by a new id is a real failed run
+  // and its retry: two rows. The handed-back case is in chatMachine.attempts.test.ts.
+  it('a run that failed and the run after it are two rows; the result goes under the run it belongs to', () => {
     let s = run([
       { type: 'user-typed', id: 'u', text: 'remember teal', at: 1 },
       { type: 'tool-start', id: 'tool-a', label: 'Saving to memory', tool: 'remember', at: 2 },
@@ -227,12 +231,14 @@ describe('chat state machine', () => {
     ], online);
     s = chatReducer(s, { type: 'tool-summary', id: 'app-1', tool: 'remember', label: 'Saving to memory', ok: true, summary: 'Saved: teal', at: 4 });
     const tools = s.messages.filter((m) => m.role === 'tool');
-    expect(tools).toHaveLength(1);
-    expect(tools[0]).toMatchObject({ id: 'tool-b', detail: 'Saved: teal', live: false });
-    expect(tools[0].failed).toBeFalsy();
+    expect(tools).toHaveLength(2);
+    expect(tools[0]).toMatchObject({ id: 'tool-a', live: false, failed: true });
+    expect(tools[0].detail).toBeUndefined();
+    expect(tools[1]).toMatchObject({ id: 'tool-b', detail: 'Saved: teal', live: false });
+    expect(tools[1].failed).toBeFalsy();
     // A new turn gets its own row again.
     s = run([{ type: 'turn-idle' }, { type: 'user-typed', id: 'u2', text: 'again', at: 5 }, { type: 'tool-start', id: 'tool-c', label: 'Saving to memory', tool: 'remember', at: 6 }], s);
-    expect(s.messages.filter((m) => m.role === 'tool')).toHaveLength(2);
+    expect(s.messages.filter((m) => m.role === 'tool')).toHaveLength(3);
   });
 
   it('a line said before a tool call is not shown again after it', () => {

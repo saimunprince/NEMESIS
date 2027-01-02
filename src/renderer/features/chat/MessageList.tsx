@@ -18,6 +18,12 @@ import '../../styles/chat-extras.css';
 const s = (key: string, vars?: Record<string, string | number>) => cx(key as CxKey, vars);
 
 const timeFmt = dateFormat({ hour: 'numeric', minute: '2-digit' });
+
+type Cut = NonNullable<Message['cut']>;
+/** A tool row that Stop touched: the row's state for the styles, its mark and its words. */
+const CUT_STATE: Record<Cut, 'stopped' | 'open'> = { ended: 'stopped', 'not-started': 'stopped', asked: 'open', handed: 'open', unknown: 'open' };
+const CUT_ICON: Record<Cut, 'stop' | 'clock' | 'alert'> = { ended: 'stop', 'not-started': 'stop', asked: 'clock', handed: 'alert', unknown: 'alert' };
+const CUT_TEXT = { ended: 'chat.toolStopped', 'not-started': 'chat.toolNotStarted', asked: 'chat.toolStopAsked', handed: 'chat.toolHanded', unknown: 'chat.toolNoResult' } as const;
 function MsgTime({ at }: { at: number }) {
   if (!Number.isFinite(at) || at <= 0) return null;
   const d = new Date(at);
@@ -49,7 +55,7 @@ export function CopyButton({ ipc, text, label, className = 'nx-msg-act' }: { ipc
 /** What the row needs besides its message. All of it keeps its identity between redraws, so `memo` holds. */
 interface RowTools {
   ipc: IpcClient;
-  openLink: (url: string) => void;
+  openLink: (url: string, text: string) => void;
   codeCopy: (code: string) => React.ReactNode;
 }
 
@@ -111,7 +117,7 @@ const Row = memo(function Row({ message, tools, onRetry, retryBusy, memories }: 
         <li className="nx-msg nx-msg-bot" aria-busy={message.live ? 'true' : undefined}>
           <span className="nx-micro nx-msg-who">
             {message.by || t('chat.jarvis')}
-            {message.stopped && <span className="nx-msg-flag"> · {t('chat.stopped')}</span>}
+            {message.stopped && <span className="nx-msg-flag"> · {t(message.stopping ? 'chat.stopping' : 'chat.stopped')}</span>}
             <MsgTime at={message.at} />
           </span>
           {/* Markdown is built as React elements only (no HTML from the reply); links leave through the app. */}
@@ -130,16 +136,21 @@ const Row = memo(function Row({ message, tools, onRetry, retryBusy, memories }: 
       );
     }
     case 'tool': {
+      // What Stop did to this run is said as it is: stopped, handed to the app (which finishes it), not
+      // started, or no answer yet. Never "did not finish" for something that may still be going on.
+      const cut = message.live ? undefined : message.cut;
+      const state = message.live ? 'running' : cut ? CUT_STATE[cut] : message.failed ? 'failed' : 'done';
+      const stateText = message.live ? t('chat.toolRunning') : cut ? t(CUT_TEXT[cut]) : message.failed ? t('chat.toolFailed') : message.afterStop ? t('chat.toolAfterStop') : t('chat.toolDone');
       const row = (
-        <li className="nx-tool" data-state={message.live ? 'running' : message.failed ? 'failed' : 'done'}>
+        <li className="nx-tool" data-state={state} data-cut={cut}>
           <span className="nx-tool-mark" aria-hidden="true">
-            {message.live ? <span className="nx-spinner" /> : <Icon name={message.failed ? 'close' : 'check'} size={13} />}
+            {message.live ? <span className="nx-spinner" /> : <Icon name={cut ? CUT_ICON[cut] : message.failed ? 'close' : 'check'} size={13} />}
           </span>
           <span className="nx-tool-text">
             <span className="nx-tool-label">{message.text}</span>
             {message.detail && <span className="nx-tool-detail">{message.detail}</span>}
           </span>
-          <span className="nx-micro nx-tool-state">{message.live ? t('chat.toolRunning') : message.failed ? t('chat.toolFailed') : t('chat.toolDone')}</span>
+          <span className="nx-micro nx-tool-state">{stateText}</span>
         </li>
       );
       if (!message.file) return row;
@@ -217,7 +228,8 @@ export function MessageList({ messages, children, retryId, onRetry, retryBusy }:
     tools.current = {
       ipc,
       // Only https links reach here (windows/markdown.tsx); they open in the user's browser.
-      openLink: (url) => void ipc.invoke('open-external-link', url),
+      // With its visible text: main asks first when the text names another site or the address carries data.
+      openLink: (url, text) => void ipc.invoke('open-external-link', { url, text }),
       codeCopy: (code) => <CopyButton ipc={ipc} text={code} label={s('chat.copyCode')} className="nx-msg-act nx-md-code-copy" />,
     };
   }

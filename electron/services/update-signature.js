@@ -1,6 +1,6 @@
 'use strict';
 // ═══════════════════════════════════════════════════════════════
-//  Signed updates (docs/ROAMIES_IDEAS_PLAN.md, R18).
+//  Signed updates (the Roamies ideas plan, R18).
 //
 //  The app has no updater today (auto-update shelved, CA-06; `publish: null`). This module is the
 //  gate any future update path must go through before it installs anything:

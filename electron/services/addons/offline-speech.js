@@ -4,7 +4,7 @@
  * (jarvis-voice/jarvis_voice/offline_voice.py, wake_word_bg.py). Off by default; the cloud speech
  * path needs none of it.
  *
- * Why it is not in the installer (docs/qa/LICENSE_AND_DISTRIBUTION_AUDIT.md, Y-3, M-1 to M-7):
+ * Why it is not in the installer (the licence and distribution audit, Y-3, M-1 to M-7):
  *   - sherpa-onnx's native library is built with espeak-ng (GPL-3.0-or-later) linked in, and the
  *     two voices carry espeak-ng's data (GPL-3.0-or-later);
  *   - the English voice (Piper "Lessac") was trained on recordings released for research use, and

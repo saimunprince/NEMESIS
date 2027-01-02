@@ -1,7 +1,7 @@
 'use strict';
 /**
- * Agent evaluation: the report (docs/AGENT_EVAL_PLAN.md E3). One dated Markdown file per run in
- * docs/qa/TEST_EVIDENCE/, with the model's name, every case's result and the recorded tool calls.
+ * Agent evaluation: the report (the agent evaluation plan E3). One dated Markdown file per run in
+ * tests/eval/reports/, with the model's name, every case's result and the recorded tool calls.
  * A report is evidence: an existing file is never overwritten.
  */
 const fs = require('fs');
@@ -10,7 +10,7 @@ const path = require('path');
 const { redact } = require('../../../electron/services/log-redact');
 const { summarise } = require('./score');
 
-const EVIDENCE_DIR = path.join(__dirname, '..', '..', '..', 'docs', 'qa', 'TEST_EVIDENCE');
+const EVIDENCE_DIR = path.join(__dirname, '..', '..', '..', 'tests', 'eval', 'reports');
 
 function pad(n) { return String(n).padStart(2, '0'); }
 function dayOf(date) { return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`; }
@@ -170,7 +170,7 @@ function writeReport(info, rows, dir = EVIDENCE_DIR) {
 }
 
 /**
- * The raw results of a run (docs/FREEFALL_AUDIT.md F18): one JSON file beside the report, named like it
+ * The raw results of a run (the Freefall audit F18): one JSON file beside the report, named like it
  * with ".raw.json", so later runs can be compared from the files and not only from the page. It holds
  * labels, check names, tool names, gate decisions, counts and milliseconds: no reply, no argument and
  * no tool answer (those are in the report). For a screen case it also holds what the simulated desktop

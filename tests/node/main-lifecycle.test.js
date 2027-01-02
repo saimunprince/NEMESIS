@@ -7,7 +7,7 @@ const fs = require('fs');
 const path = require('path');
 
 // A Windows checkout has CRLF line ends; the handler is found by its LF form.
-const src = fs.readFileSync(path.join(__dirname, '..', '..', 'electron', 'main.js'), 'utf8').replace(/\r\n/g, '\n');
+const src = require('./_main-source').mainSource().replace(/\r\n/g, '\n');
 
 /** The before-quit handler, compiled over fakes for everything it touches. */
 function beforeQuit() {

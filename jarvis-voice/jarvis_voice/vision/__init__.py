@@ -1,4 +1,4 @@
-"""Local live vision (docs/DESKTOP_AGENT_PLAN.md, Phase 2): frames, regions, OCR. No cloud.
+"""Local live vision (the desktop agent plan, Phase 2): frames, regions, OCR. No cloud.
 
   frames.py   fingerprints, change detection over a grid, a bounded frame buffer, the pace
   regions.py  one window (handle or title) or one rectangle, captured by the screen hands

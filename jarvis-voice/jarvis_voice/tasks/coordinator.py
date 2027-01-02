@@ -1,4 +1,4 @@
-"""Phase G coordinator (docs/JARVIS_WORKSPACE_PLAN.md): who may drive which shared resource now.
+"""Phase G coordinator (the workspace plan): who may drive which shared resource now.
 
 Two kinds of shared resource, one holder each:
 

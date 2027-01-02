@@ -21,7 +21,7 @@ function pythonFindArgs(version) {
 }
 
 /**
- * '' when `home` is a full Python install (Windows: python.exe and Lib/os.py; Linux and macOS:
+ * '' when `home` is a full Python install (Windows: python.exe and Lib/os.py; Linux:
  * bin/python3 and lib/python<version>/os.py), else a sentence saying what is wrong.
  */
 function pythonHomeProblem(home, { win, version = '3.11' } = {}) {

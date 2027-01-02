@@ -1,5 +1,5 @@
 'use strict';
-// Self-awareness SW-02 (docs/SELF_AWARENESS_PLAN.md): the identity record. Fakes only.
+// Self-awareness SW-02 (the self-awareness plan): the identity record. Fakes only.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');

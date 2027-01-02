@@ -4,7 +4,7 @@
 // All bundled venvs sit on top of one shipped CPython (python-runtime/python). A venv remembers
 // its interpreter folder as an absolute path in pyvenv.cfg, so on start we point that line at the
 // installed copy. When the install folder cannot be written, the venv is started another way
-// (Windows: __PYVENV_LAUNCHER__; Linux / macOS: a small stand-in venv in the user's state folder),
+// (Windows: __PYVENV_LAUNCHER__; Linux: a small stand-in venv in the user's state folder),
 // so the app never depends on writing into its own install.
 
 const path = require('path');
@@ -119,7 +119,7 @@ function posixLaunch(venvRoot, label) {
   if (!home) return answer(venvPython, null, null, NO_RUNTIME);
 
   // `existsSync` follows links, so a venv whose python is a link counts as present.
-  const usable = fs.existsSync(venvPython) && !pyDirs.insideAppBundle(venvRoot);
+  const usable = fs.existsSync(venvPython);
   if (usable && pointConfig(venvRoot, home, label) === 'ok') return answer(venvPython, venvPython, 'venv');
 
   const key = path.resolve(venvRoot);
@@ -157,7 +157,7 @@ function ensureLink(target, link) {
 }
 
 /**
- * Linux / macOS: a tiny venv outside the install folder whose bin/python and lib point at the
+ * Linux: a tiny venv outside the install folder whose bin/python and lib point at the
  * shipped interpreter and the shipped venv's packages. Returns the stand-in's python path.
  */
 function standInVenv(venvRoot, home, { base = standInBase() } = {}) {

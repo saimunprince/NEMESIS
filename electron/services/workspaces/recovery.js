@@ -1,6 +1,6 @@
 'use strict';
 /**
- * Workspace recovery, reported (docs/JARVIS_WORKSPACE_PLAN.md Phase H: "a restore failure is
+ * Workspace recovery, reported (the workspace plan Phase H: "a restore failure is
  * reported, never hidden").
  *
  * The controller (controller.js) already notices a run that ended without closing (meta 'clean'

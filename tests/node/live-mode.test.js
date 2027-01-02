@@ -1,5 +1,5 @@
 'use strict';
-// Freefall audit F16 (docs/FREEFALL_AUDIT.md), the app side of Live mode (electron/services/voice-beta/live.js):
+// Freefall audit F16 (the Freefall audit), the app side of Live mode (electron/services/voice-beta/live.js):
 // off by default; on only with the consent screen's answer; the engine gets live_mode only with consent and never in
 // Local-only mode; a per-hour estimate before it is offered; start / stop through main; the sign while it runs.
 // Fakes only: no engine process, no network. Run: node --test tests/node/live-mode.test.js

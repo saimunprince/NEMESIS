@@ -42,7 +42,7 @@ test('a tree kill that could not be sent falls back to the plain kill; nothing t
 test('the platform layer offers the tree kill, and main stops the wake word through it', () => {
   const plat = require('../../electron/platform/process-tree');
   assert.equal(typeof plat.killProcessTree, 'function');
-  const main = fs.readFileSync(path.join(__dirname, '../../electron/main.js'), 'utf8');
+  const main = require('./_main-source').mainSource();
   const body = main.slice(main.indexOf('function stopWakeWord('), main.indexOf('function startWakeWord('));
   assert.match(body, /stopWakeChild\(wake, \{ killTree: require\('\.\/platform\/process-tree'\)\.killProcessTree/);
   assert.doesNotMatch(body, /child\.kill\(\)/);

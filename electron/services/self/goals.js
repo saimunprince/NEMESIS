@@ -1,6 +1,6 @@
 'use strict';
 /**
- * Self-awareness SW-09 (docs/SELF_AWARENESS_PLAN.md): one read-only view of the work in hand.
+ * Self-awareness SW-09 (the self-awareness plan): one read-only view of the work in hand.
  *
  * Seven sources, each read the way the app already reads it, each injected:
  *

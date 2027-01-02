@@ -1,5 +1,5 @@
 """Tests for the two facts the engine sends for the app's decision records and reflections
-(docs/SELF_AWARENESS_PLAN.md SW-06 / SW-07): `self_state.fact` (a fallback that was taken) and
+(the self-awareness plan SW-06 / SW-07): `self_state.fact` (a fallback that was taken) and
 `self_state.run_facts` (a turn's completion checks, failure kinds and held claims, sent with the
 "run" event). Both are sent only while the self-awareness switch is on; off, nothing changes.
 
@@ -28,7 +28,8 @@ from tests.test_tasks import Base  # noqa: E402
 from tests.test_tasks_route import claude, fake_env, local, main_route, settings  # noqa: E402
 
 KEY = "sk-ant-" + "a1B2" * 10
-RUN_KEYS = ["mode", "trigger", "status", "error_kind", "steps", "tool_calls", "tool_errors", "held", "refused", "duration_ms", "tools"]
+RUN_KEYS = ["mode", "trigger", "status", "error_kind", "steps", "tool_calls", "tool_errors", "held", "refused", "duration_ms", "tools",
+            "attempts"]   # round 4 (R3-AI-7): one row per execution attempt, names and numbers only
 
 
 class _Emits:

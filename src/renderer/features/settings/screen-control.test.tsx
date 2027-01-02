@@ -98,8 +98,29 @@ describe('Screen control switch (QA-INV-06)', () => {
   });
 });
 
+// Round 3 (outbound data): with the switch off the assistant can still take one picture of the screen
+// when asked to look (take_screenshot), and every picture goes to the AI model in use. The text said
+// "does not see your screen", and named no recipient.
+describe('Screen control wording says what leaves the PC (round 3)', () => {
+  it('does not claim the screen is never seen while the switch is off', () => {
+    expect(en['screenCtl.off']).not.toMatch(/does not see/i);
+    expect(en['screenCtl.off']).toMatch(/picture of your screen/i);
+    expect(en['screenCtl.off']).toMatch(/AI model/);
+    expect(bn['screenCtl.off']).not.toMatch(/দেখে না/);
+    expect(bn['screenCtl.off']).toMatch(/AI মডেল/);
+  });
+
+  it('says where the pictures go, in both languages', () => {
+    expect(en['screenCtl.hint']).toMatch(/sent to the AI model you use/);
+    expect(en['screenCtl.hint']).toMatch(/Local-only mode/);
+    expect(bn['screenCtl.hint']).toMatch(/AI মডেল/);
+    expect(en['privacy.screenHint']).toMatch(/AI model/);
+    expect(bn['privacy.screenHint']).toMatch(/AI মডেল/);
+  });
+});
+
 // Production readiness 5A (26 Dec 2026): the switch was shown as if it worked everywhere; where the platform
-// layer says the screen hands are not built (macOS, wlroots) or need a missing program, it now says so.
+// layer says the screen hands are not built (wlroots) or need a missing program, it now says so.
 describe('Screen control switch where screen hands do not work', () => {
   const caps = (status: string) => ({ ok: true, os: 'linux', arch: 'x64', sessionType: 'wayland', desktop: '', packageKind: '', environment: 'linux-wayland-wlroots', secretsBackend: '', capabilities: { 'screen.hands': { status, reason: 'x' } } });
 

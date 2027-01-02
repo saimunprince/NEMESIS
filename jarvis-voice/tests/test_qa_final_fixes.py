@@ -1,4 +1,4 @@
-"""Final QA fixes (docs/qa, 22 Dec 2026), engine side: one test class per finding.
+"""Final QA fixes (the QA audits, 22 Dec 2026), engine side: one test class per finding.
 
 QA-INV-04  ways that worked (procedures.py) have their own switch, off by default
 QA-SEC-01  a repository cloned or pulled from elsewhere is outside content, and so are its files later

@@ -187,7 +187,7 @@ def esc_watch_route(env: Optional[Dict[str, str]] = None, which: Callable[[str],
     if not env.get("DISPLAY"):
         return False, "no X display"
     if not which("xinput"):
-        return False, "the xinput tool is not installed (package xinput on Ubuntu, xorg-xinput on Arch)"
+        return False, "the xinput tool is not installed (package xinput on Ubuntu)"
     return True, ""
 
 
@@ -445,7 +445,7 @@ def main() -> int:
     try:
         import tkinter as tk
     except Exception as err:  # noqa: BLE001
-        emit("unavailable", reason=f"Tk is not installed for the system Python (python3-tk on Ubuntu, tk on Arch): {err}")
+        emit("unavailable", reason=f"Tk is not installed for the system Python (python3-tk on Ubuntu): {err}")
         return 3
     try:
         root = tk.Tk()

@@ -1,5 +1,5 @@
 'use strict';
-// Self-awareness SW-04 (docs/SELF_AWARENESS_PLAN.md): the environment report. Fakes and a fake clock.
+// Self-awareness SW-04 (the self-awareness plan): the environment report. Fakes and a fake clock.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');

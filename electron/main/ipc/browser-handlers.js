@@ -1,6 +1,6 @@
 'use strict';
 /**
- * Jarvis Browser (docs/JARVIS_WORKSPACE_PLAN.md Phase D): the window's commands to the browser
+ * Jarvis Browser (the workspace plan Phase D): the window's commands to the browser
  * controller (services/browser/controller.js). Pages in the browser have no preload and their own
  * session; they cannot reach these handlers (main.js serves IPC only to the app's own pages, and
  * these also answer only the main window).

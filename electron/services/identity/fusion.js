@@ -1,6 +1,6 @@
 'use strict';
 /**
- * Who Jarvis is dealing with right now (docs/MULTI_USER_IDENTITY_PLAN.md 3.1, 3.2).
+ * Who Jarvis is dealing with right now (the People plan 3.1, 3.2).
  *
  * Evidence comes in, a state comes out. Nothing here reads a camera or a microphone, and nothing
  * here knows a name: it holds profile ids and the verdicts of match.js.

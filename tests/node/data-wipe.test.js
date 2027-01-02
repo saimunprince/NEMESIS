@@ -183,19 +183,15 @@ test('BL-05: a test profile (no appData given) never touches the old axe folder'
 test('BL-05: platform layer: the token path exists only on Linux; the key remover asks the right store', () => {
   const extras = require('../../electron/platform/wipe-extras');
   assert.equal(extras.screenHandsTokenFile({ platform: 'win32', env: {}, homeDir: '/h' }), '');
-  assert.equal(extras.screenHandsTokenFile({ platform: 'darwin', env: {}, homeDir: '/h' }), '');
   assert.equal(extras.screenHandsTokenFile({ platform: 'linux', env: {}, homeDir: '/h' }).replace(/\\/g, '/'), '/h/.local/state/jarvis/screen-hands.token');
   assert.equal(extras.screenHandsTokenFile({ platform: 'linux', env: { XDG_STATE_HOME: '/s' }, homeDir: '/h' }).replace(/\\/g, '/'), '/s/jarvis/screen-hands.token');
   const seen = [];
   const spawn = (cmd, args) => { seen.push([cmd, ...args]); return { status: 0 }; };
   assert.deepEqual(extras.removeSafeStorageKey({ appName: 'Jarvis', platform: 'win32', spawn }), { ok: true, skipped: 'in_profile' });
   assert.equal(seen.length, 0);
-  assert.equal(extras.removeSafeStorageKey({ appName: 'Jarvis', platform: 'darwin', spawn }).ok, true);
-  assert.deepEqual(seen.pop(), ['security', 'delete-generic-password', '-s', 'Jarvis Safe Storage']);
   assert.equal(extras.removeSafeStorageKey({ appName: 'Jarvis', platform: 'linux', spawn }).ok, true);
   assert.deepEqual(seen.pop(), ['secret-tool', 'clear', 'xdg:schema', 'chrome_libsecret_os_crypt_password_v2', 'application', 'jarvis']);
   // "Not found" (nothing stored) is fine; a missing tool is reported.
-  assert.equal(extras.removeSafeStorageKey({ appName: 'Jarvis', platform: 'darwin', spawn: () => ({ status: 44 }) }).ok, true);
   assert.equal(extras.removeSafeStorageKey({ appName: 'Jarvis', platform: 'linux', spawn: () => ({ error: Object.assign(new Error('x'), { code: 'ENOENT' }) }) }).code, 'tool_missing');
   // A name with odd characters is refused, not passed on.
   assert.equal(extras.removeSafeStorageKey({ appName: 'J"; rm', platform: 'darwin', spawn }).ok, false);

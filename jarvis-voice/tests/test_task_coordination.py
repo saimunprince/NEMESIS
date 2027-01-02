@@ -1,4 +1,4 @@
-"""Phase G / H (docs/JARVIS_WORKSPACE_PLAN.md): coordination of tasks and workflows, with fakes only.
+"""Phase G / H (the workspace plan): coordination of tasks and workflows, with fakes only.
 
     LockTests          the coordinator: contention, timeout, release on stop, waiting for a release
     GateTests          a direct brain call to a locked workspace or tab is refused as busy

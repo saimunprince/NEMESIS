@@ -1,5 +1,5 @@
 /**
- * The window's view of the workspaces (docs/JARVIS_WORKSPACE_PLAN.md Phase C).
+ * The window's view of the workspaces (the workspace plan Phase C).
  *
  * The Workspace Controller in the main process is the only writer (decision 0007). This store holds
  * no truth of its own: it shows the last answer it read, sends every change as a command, and

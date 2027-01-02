@@ -15,7 +15,7 @@ const { IdentityService } = require('./service');
  * @param {(event: object) => void} o.send
  * @param {(entry: object) => void} [o.reportProblem]  Status, Problems: a People database that failed its health check
  */
-function createIdentityService({ userDataDir, ownerProvider, isProtected, audit, send, log = console, reportProblem = null }) {
+function createIdentityService({ userDataDir, ownerProvider, isProtected, audit, send, log = console, reportProblem = null, speakerModelPresent = null }) {
   return new IdentityService({
     rootDir: path.join(userDataDir, 'identity'),
     ownerProvider,
@@ -27,6 +27,7 @@ function createIdentityService({ userDataDir, ownerProvider, isProtected, audit,
     send,
     log,
     reportProblem,
+    speakerModelPresent,
     // The system's own "is it you" prompt, from the platform layer. Nothing is started here: the
     // adapter loads when the question is first asked, and that happens only with People on.
     osAuth: osPrompt(log),

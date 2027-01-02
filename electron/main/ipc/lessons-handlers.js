@@ -2,8 +2,10 @@
 /**
  * Lessons from failures (electron/services/lessons-store.js): Settings → Brain.
  *
- *   lessons:list                → { ok, enabled, lessons: [{ tool, kind, count, first, last }], max }
+ *   lessons:list                → { ok, enabled, lessons: [{ tool, kind, count, first, last }], max,
+ *                                   procedures: { enabled, count } }
  *   lessons:set   { enabled }   → the same | { ok:false, code }
+ *   lessons:set   { procedures } → the same: the switch of "ways that worked" (off by default). One key per call.
  *   lessons:clear               → the same | { ok:false, code }
  *
  * Codes: locked (Face Lock is on: nothing is shown or changed), bad_request, failed.
@@ -35,9 +37,11 @@ function registerLessons({ userDataDir, isLocked, ipcMain = electronIpcMain, sto
   ipcMain.handle('lessons:list', () => (locked() ? LOCKED : safely(() => lessons.list())));
   ipcMain.handle('lessons:set', guard((_e, raw) => {
     const args = objectArg(raw, { optional: false, depth: 1 });
-    const enabled = boolArg(args.enabled, { field: 'enabled', optional: false });
+    const procedures = boolArg(args.procedures, { field: 'procedures' });
+    const enabled = boolArg(args.enabled, { field: 'enabled', optional: procedures !== undefined });
+    if (procedures !== undefined && enabled !== undefined) return { ok: false, code: 'bad_request', message: 'invalid input (one switch per call)' };
     if (locked()) return LOCKED;
-    return safely(() => lessons.setEnabled(enabled));
+    return safely(() => (procedures !== undefined ? lessons.setProceduresEnabled(procedures) : lessons.setEnabled(enabled)));
   }, bad));
   ipcMain.handle('lessons:clear', () => (locked() ? LOCKED : safely(() => lessons.clear())));
   return lessons;

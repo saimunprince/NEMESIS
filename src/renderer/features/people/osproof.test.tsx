@@ -10,7 +10,7 @@ import { PeopleSection } from './PeopleSection';
 import { chipView, osProofLine, provenText, readIdentity, replyText } from './logic';
 import { PEOPLE_BN, PEOPLE_EN } from './strings';
 
-// Proof by the system's own prompt (Windows Hello, Touch ID). No prompt is ever shown here: the
+// Proof by the system's own prompt (Windows Hello, a Linux fingerprint). No prompt is ever shown here: the
 // main process is a table of made-up answers, as in the other People tests.
 
 const OWNER_ID = 'aaaaaaaa11111111';
@@ -128,7 +128,7 @@ describe('system prompt: the setting', () => {
   it('says honestly what it does, and that it is the owner’s alone', async () => {
     setup(withOs({ on: false }));
     const row = (await screen.findByLabelText(SWITCH)).closest('.nx-set-group')!;
-    expect(row.textContent).toContain('the system’s own prompt (Windows Hello, Touch ID, or on Linux a fingerprint through fprintd) proves the owner');
+    expect(row.textContent).toContain('the system’s own prompt (Windows Hello, or on Linux a fingerprint through fprintd) proves the owner');
     expect(row.textContent).toContain('proves whoever can pass it on this computer account');
     expect(row.textContent).toContain('only where the sign-in is the owner’s alone');
     expect(row.textContent).toContain('Everyone else keeps their PIN.');

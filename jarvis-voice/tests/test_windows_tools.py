@@ -913,14 +913,14 @@ class ForScreenTests(unittest.TestCase):
 
         return Screen()
 
-    def test_a_mac_desk_never_gets_the_linux_backend(self) -> None:
-        class MacDesk:   # mac_desk.MacDesk has no windows(): nothing here may reach for one
+    def test_a_desk_on_another_system_never_gets_the_linux_backend(self) -> None:
+        class OtherDesk:   # a desk with no windows(): nothing here may reach for one
             def __getattr__(self, name):
-                raise AssertionError(f"the Mac desk was asked for {name}")
+                raise AssertionError(f"the desk was asked for {name}")
 
         with mock.patch.object(wt, "IS_WINDOWS", False), mock.patch.object(wt.hostos, "IS_LINUX", False), \
-                mock.patch.object(wt.hostos, "IS_MAC", True), mock.patch.object(wt.apps, "catalog") as catalog:
-            tools = wt.for_screen(self._screen_with_desk(MacDesk()))
+                mock.patch.object(wt.apps, "catalog") as catalog:
+            tools = wt.for_screen(self._screen_with_desk(OtherDesk()))
             out = call(tools, wt.LIST_TOOL)
         self.assertIsNone(tools._backend)
         catalog.assert_not_called()

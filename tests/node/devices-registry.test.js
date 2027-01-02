@@ -1,7 +1,7 @@
 'use strict';
 // The request gate of the trusted-device registry (electron/services/devices/registry.js):
 // unknown device, revoked device, replayed message, old timestamp, expired session, missing
-// permission, tampered body, wrong key, and "saved means on disk". docs/DEVICE_PROTOCOL.md.
+// permission, tampered body, wrong key, and "saved means on disk". the device protocol.
 // Run: node --test tests/node/devices-registry.test.js
 const test = require('node:test');
 const assert = require('node:assert/strict');

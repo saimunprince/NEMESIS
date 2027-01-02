@@ -1,6 +1,6 @@
 'use strict';
 /**
- * Trusted-device protocol v1, the PC's side of the wire (docs/DEVICE_PROTOCOL.md).
+ * Trusted-device protocol v1, the PC's side of the wire (the device protocol).
  *
  * Pure functions only: shapes, canonical JSON, the 6-digit enrolment code and the signature
  * check. No state, no storage, no clock of its own: the registry (registry.js) and the enrolment
@@ -29,7 +29,7 @@ const KIND_PERMISSION = Object.freeze({
 });
 const KINDS = Object.freeze(Object.keys(KIND_PERMISSION));
 
-// First values (19 Dec 2026), not measured: see docs/DEVICE_PROTOCOL.md.
+// First values (19 Dec 2026), not measured: see the device protocol.
 const WINDOW_MS = 60_000; // |now - ts| allowed for a request
 const SESSION_MS = 12 * 60 * 60_000; // a session's life
 const ENROL_MS = 5 * 60_000; // how long a waiting enrolment can be confirmed

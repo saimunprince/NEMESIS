@@ -21,7 +21,7 @@ app's for every kind, origin, taint and workflow risk (rules_table_vectors.json)
 
 Pure: no I/O after the table is read once, never raises from `decide` (a table that cannot be read
 answers deny for everything). Nothing in the engine is gated by this file yet: the app consults the
-table next to its existing gates, log-only first (docs/SECURITY_AUDIT.md, "Remediation S05").
+table next to its existing gates, log-only first (the security audit, "Remediation S05").
 """
 
 from __future__ import annotations

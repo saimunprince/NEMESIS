@@ -40,8 +40,7 @@ from jarvis_voice.floor import FloorLimits
 # ── Places ───────────────────────────────────────────────────────────────────
 
 ROOT = Path(__file__).resolve().parent.parent
-_settings_env = os.environ.get("JARVIS_VOICE_SETTINGS", "").strip()
-SETTINGS_FILE = Path(_settings_env) if _settings_env else ROOT / "settings.toml"
+SETTINGS_FILE = ROOT / "settings.toml"
 PROMPT_FILE = ROOT / "prompt.md"
 AGENT_PROMPT_FILE = ROOT / "agent_prompt.md"
 WORK_PROMPT_FILE = ROOT / "work_prompt.md"
@@ -244,7 +243,8 @@ class AgentLimits:
     task_token_limit: Count = 0
     workflows: Flag = False
     recall_retry: Flag = False
-    outbound_guard: Flag = False
+    outbound_guard: Flag = True
+    screen_consent: Flag = True
     research_check: Flag = False
     retry_effort_raise: Flag = False
     retry_effort_measure: Flag = False

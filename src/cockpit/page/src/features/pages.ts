@@ -99,7 +99,6 @@ const WAITS: Record<string, Wait> = {
   world: { title: w('world.title'), icon: 'network', empty: w('world.tellBody'), intro: w('explore.s.world.b'), section: 'profile' },
   browser: { title: w('br.set.title'), icon: 'window', empty: w('br.noTab'), section: 'safety', acts: [w('br.newTab')] },
   home: { title: w('shome.title'), icon: 'settings', empty: w('shome.notConnected'), intro: w('shome.intro'), section: 'home', acts: [w('shome.test')] },
-  boards: { title: w('boards.title'), icon: 'processor', empty: w('boards.none'), section: 'devices', acts: [w('boards.add')] },
   phone: { title: w('settings.nav.phone'), icon: 'phone', empty: w('dev.none'), intro: w('explore.s.remote.b'), section: 'phone', acts: [w('phone.start')] },
   billing: { title: w('bill.setTitle'), icon: 'number', empty: w('bill.navNote'), section: 'billing', acts: [w('bill.title')] },
   visual: { title: w('explore.s.visual.t'), icon: 'picture', empty: w('visual.emptyHint'), intro: w('visual.empty') },
@@ -118,7 +117,7 @@ const WAITS: Record<string, Wait> = {
   logs: { title: w('logs.title'), icon: 'list', empty: w('logs.empty') },
   tools: { title: w('tools.title'), icon: 'package', empty: w('tools.none') },
 };
-const Groups: string[][] = ([['say', 'protocols', 'briefing', 'week', 'scan', 'guards', 'focus', 'clock', 'trends', 'letters', 'blackbox', 'vault', 'agents'], ['calendar', 'missions', 'goals', 'habits', 'money', 'journal', 'snippets', 'sketch', 'notes', 'routines', 'skills', 'characters', 'people', 'workspaces', 'situations'], ['mail', 'world', 'browser', 'places', 'home', 'connectors', 'boards', 'phone', 'billing'], ['visual', 'images', 'photos', 'meeting', 'teach', 'interpreter', 'documents'], ['status', 'problems', 'memory', 'awareness', 'self', 'chats', 'alerts', 'console', 'logs', 'tools', 'news']] as string[][]).map(g => g.filter(pageHere));
+const Groups: string[][] = ([['say', 'protocols', 'briefing', 'week', 'scan', 'guards', 'focus', 'clock', 'trends', 'letters', 'blackbox', 'vault', 'agents'], ['calendar', 'missions', 'goals', 'habits', 'money', 'journal', 'snippets', 'sketch', 'notes', 'routines', 'skills', 'characters', 'people', 'workspaces', 'situations'], ['mail', 'world', 'browser', 'places', 'home', 'connectors', 'phone', 'billing'], ['visual', 'images', 'photos', 'meeting', 'teach', 'interpreter', 'documents'], ['status', 'problems', 'memory', 'awareness', 'self', 'chats', 'alerts', 'console', 'logs', 'tools', 'news']] as string[][]).map(g => g.filter(pageHere));
 const News = ['themes', 'explore', 'awareness', 'todos', 'gesture', 'history', 'chat', 'desktop', 'logs', 'profile'];
 
 const Own: Record<string, [string, string]> = { briefing: ['nx.briefing', 'text'], week: ['nx.week', 'number'], say: ['nx.say', 'chat'], calendar: ['nx.calendar', 'calendar'], trends: ['nx.trends', 'processor'], scan: ['nx.scan', 'tick'], sketch: ['nx.sketch', 'picture'], problems: ['nx.problems', 'bell'], vault: ['nx.vault', 'drive'], focus: ['nx.focus', 'clock'], clock: ['nx.clock', 'clock'], blackbox: ['nx.blackbox', 'drive'] };

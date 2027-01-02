@@ -298,9 +298,14 @@ test('_skillsPayload', () => {
   const { mgr } = manager();
   assert.equal(mgr._skillsPayload(), null);
   mgr.skills = { forEngine: () => ({ dir: 'x' }) };
+  // Version 1: always through the app's confirm; no environment variable turns that off.
   const saved = process.env.JARVIS_SKILLS_VIA_APP;
-  process.env.JARVIS_SKILLS_VIA_APP = '1';
-  try { assert.deepEqual(mgr._skillsPayload(), { dir: 'x', saveViaApp: true }); } finally { if (saved === undefined) delete process.env.JARVIS_SKILLS_VIA_APP; else process.env.JARVIS_SKILLS_VIA_APP = saved; }
+  try {
+    for (const value of [undefined, '0', 'off', '1']) {
+      if (value === undefined) delete process.env.JARVIS_SKILLS_VIA_APP; else process.env.JARVIS_SKILLS_VIA_APP = value;
+      assert.deepEqual(mgr._skillsPayload(), { dir: 'x', saveViaApp: true }, String(value));
+    }
+  } finally { if (saved === undefined) delete process.env.JARVIS_SKILLS_VIA_APP; else process.env.JARVIS_SKILLS_VIA_APP = saved; }
   mgr.skills = { forEngine: () => { throw new Error('x'); } };
   assert.equal(quietly(() => mgr._skillsPayload()), null);
 });

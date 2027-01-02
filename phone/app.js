@@ -6,7 +6,7 @@
 // directly between the two: the phone's microphone becomes Jarvis's ears on the PC and Jarvis's
 // voice comes back. A data channel carries photos. The words in EVENT below are the PC's protocol.
 // Since 19 Dec 2026 only a phone linked to the PC is listened to, and every message to the PC is
-// signed (see "this phone's link to the PC" below, and docs/DEVICE_PROTOCOL.md).
+// signed (see "this phone's link to the PC" below, and the device protocol).
 //
 // The account service's client is the pinned copy next to this page (vendor/, loaded by
 // index.html), not a library fetched from another site (remediation D01).
@@ -26,7 +26,7 @@ const ENDED = {
   stale: "This phone's clock is more than a minute off from your PC's. Set both to automatic time and try again.",
   no_answer: 'Your PC did not answer. Is Jarvis open there and signed in?',
 };
-// Trusted devices (docs/DEVICE_PROTOCOL.md): the phone's side of linking and signed requests.
+// Trusted devices (the device protocol): the phone's side of linking and signed requests.
 const DEVICE = { enrol: 'device-enrol', request: 'device-request', enrolReply: 'device-enrol-reply', enrolled: 'device-enrolled', enrolRefused: 'device-enrol-refused', session: 'device-session', refused: 'device-refused', revoked: 'device-revoked', permissions: 'device-permissions', dataResult: 'device-data-result' };
 // The messages that are signed, and their kind.
 const KIND_OF = { [EVENT.offer]: 'offer', [EVENT.ice]: 'ice', [EVENT.hangup]: 'hangup', [EVENT.settings]: 'character', [EVENT.session]: 'chat' };
@@ -316,7 +316,7 @@ setInterval(drawJobs, 30000);
 
 const currentPc = () => desktops.find((d) => d.deviceId === target) || null;
 
-// ── this phone's link to the PC (trusted devices: docs/DEVICE_PROTOCOL.md) ─────────────────────────
+// ── this phone's link to the PC (trusted devices: the device protocol) ─────────────────────────
 // The phone makes a key pair once (WebCrypto, the private half cannot be read out) and keeps it in
 // IndexedDB. It is linked to each PC once: the PC user compares a 6-digit code and confirms it on
 // the PC. After that every message to the PC is signed, numbered and timed, inside a session the
@@ -465,6 +465,12 @@ function onRefused(p) {
     return;
   }
   if (p.code === 'no_session' || p.code === 'session_expired') sessions.delete(pc);
+  if (p.code === 'rules_refused' && typeof p.kind === 'string' && p.kind) {
+    if (!ruledOut.has(pc)) ruledOut.set(pc, new Set());
+    ruledOut.get(pc).add(p.kind);
+    if (p.kind !== 'todo' && p.kind !== 'note') say($('home-note'), RULED);   // a to-do or a note says it where it was asked
+    drawHome();
+  }
   if (p.kind === 'todo' || p.kind === 'note' || p.code === 'bad_request') endDataWaits(false);   // bad_request: a PC app from before these kinds
   if (p.kind === 'offer' && call && call.target === pc) return endCall(REFUSED_REASON[p.code] || 'network', false);
   if (p.code === 'not_permitted') say($('home-note'), 'This phone is not allowed to do that. Change it on your PC: Settings, Jarvis Remote.');
@@ -587,6 +593,11 @@ const DATA_REFUSED = {
   no_answer: 'Your PC did not answer. Is Jarvis open there and signed in?',
 };
 const dataWaits = new Map();       // reqId -> resolve(ok)
+// What a PC's safety rules refuse from a phone (code rules_refused: saving or deleting a note, changing the
+// character), by PC, for this visit: the control is closed and the reason is said, instead of a try that fails.
+const ruledOut = new Map();        // PC -> Set of request kinds
+const RULED = "Your PC's safety rules do not allow this from a phone. Do it on the PC.";
+const ruled = (pc, kind) => ruledOut.get(pc)?.has(kind) === true;
 
 function endDataWaits(ok) {
   for (const done of [...dataWaits.values()]) done(ok);
@@ -597,6 +608,7 @@ async function askPc(kind, change) {
   const pc = target;
   if (!pc) return { ok: false, why: DATA_REFUSED.no_pc };
   if (!isLinked(pc)) return { ok: false, why: DATA_REFUSED.not_linked };
+  if (ruled(pc, kind)) return { ok: false, why: RULED };
   const reqId = randomId();
   let timer = 0;
   const answer = new Promise((resolve) => {
@@ -609,7 +621,7 @@ async function askPc(kind, change) {
     dataWaits.get(reqId)?.(false);
     return { ok: false, why: isLinked(pc) ? DATA_REFUSED.no_answer : DATA_REFUSED.not_linked };
   }
-  return (await answer) ? { ok: true } : { ok: false, why: '' };
+  return (await answer) ? { ok: true } : { ok: false, why: ruled(pc, kind) ? RULED : '' };
 }
 
 function onDataResult(p) {
@@ -720,7 +732,7 @@ function drawHome() {
   $('call-name').textContent = soul?.active?.name || appName;
   const character = $('character');
   const list = soul?.characters || [];
-  character.disabled = !list.length || Boolean(call) || !allowed(target, 'settings');
+  character.disabled = !list.length || Boolean(call) || !allowed(target, 'settings') || ruled(target, 'character');
   character.replaceChildren(...list.map((c) => new Option(c.name, c.id, false, c.id === soul?.active?.id)));
 
   const sessions = pc?.sessions;
@@ -1140,7 +1152,8 @@ let editing = null;
 async function loadNotes() {
   const { data, error } = await supabase.from('notes').select('id, title, body, pinned, updated_at').order('pinned', { ascending: false }).order('updated_at', { ascending: false }).limit(200);
   if (error) return say($('note-note'), 'Could not load your notes.');
-  say($('note-note'), '');
+  say($('note-note'), ruled(target, 'note') ? RULED : '');
+  $('note-new').hidden = ruled(target, 'note');
   notes = data || [];
   const list = $('note-list');
   if (!notes.length) return list.replaceChildren(node('p', { className: 'empty', textContent: 'No notes yet.' }));
@@ -1154,7 +1167,8 @@ function openNote(note) {
   editing = note;
   $('note-title').value = note?.title || '';
   $('note-body').value = note?.body || '';
-  $('note-delete').hidden = !note;
+  $('note-delete').hidden = !note || ruled(target, 'note');
+  $('note-save').hidden = ruled(target, 'note');
   $('note-editor').hidden = false;
 }
 const closeNote = () => { $('note-editor').hidden = true; editing = null; };

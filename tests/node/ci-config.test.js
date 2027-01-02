@@ -1,6 +1,6 @@
 'use strict';
 // Pins the test, CI, lock and SBOM set-up of the remediation plan's P2 "tests and CI" and
-// "dependencies and packaging" items (docs/REMEDIATION_PLAN.md; record in docs/history/PRODUCTION_READINESS.md,
+// "dependencies and packaging" items (the remediation plan; record in the production readiness record,
 // "Remediation wave, 19 Dec 2026"). Reads files only: no network, no build, no app start.
 const test = require('node:test');
 const assert = require('node:assert');
@@ -40,37 +40,12 @@ test('CI keeps the Windows, Linux and secret-scan jobs', () => {
   assert.ok(steps('node').some((s) => /pnpm ui:test/.test(runOf(s))), 'interface tests in CI');
 });
 
-test('a failing Linux computer test fails the job (Ubuntu and Arch), under a virtual display', () => {
-  for (const job of ['linux', 'arch']) {
+test('a failing Linux computer test fails the job (Ubuntu), under a virtual display', () => {
+  for (const job of ['linux']) {
     const s = steps(job).filter((x) => /run-py-tests\.js computer/.test(runOf(x)));
     assert.strictEqual(s.length, 1, `${job}: one computer test step`);
     assert.notStrictEqual(s[0]['continue-on-error'], true, `${job}: computer tests must not be continue-on-error`);
     assert.match(runOf(s[0]), /xvfb-run -a/, `${job}: under xvfb`);
-  }
-});
-
-test('Arch job: archlinux container, builds and runs the unit suites as a normal user', () => {
-  const job = ci.jobs.arch;
-  assert.match(String(job.container), /^archlinux(:|$)/);
-  const all = steps('arch').map(runOf).join('\n');
-  assert.match(all, /pacman -Syu/);
-  for (const part of ['node --test', 'check-ipc.js', 'pnpm ui:test', 'pnpm ui:build', 'setup-runtimes.js', 'run-py-tests.js voice']) assert.ok(all.includes(part), part);
-  for (const s of steps('arch').filter((x) => /node --test|run-py-tests|ui:test/.test(runOf(x)))) assert.match(runOf(s), /runuser -u builder/, s.name);
-});
-
-test('macOS workflow: started by hand only, Apple Silicon runner, build and unit tests; only the unproven HUD runtime may be non-blocking', () => {
-  // MACOS_SUPPORT.md work list step 3: it must cost nothing until the owner runs it.
-  assert.strictEqual(ci.jobs.macos, undefined, 'the macOS job is not in ci.yml (it would run on every push)');
-  const mac = yaml.load(read('.github/workflows/macos.yml'));
-  // js-yaml reads the `on:` key as the boolean true.
-  const on = mac.on ?? mac[true];
-  assert.deepStrictEqual(Object.keys(on), ['workflow_dispatch']);
-  const job = mac.jobs.macos;
-  assert.strictEqual(String(job['runs-on']), 'macos-14');
-  const all = job.steps.map(runOf).join('\n');
-  for (const part of ['pnpm install --frozen-lockfile', 'node --test', 'check-ipc.js', 'tsc -p src/renderer/tsconfig.json', 'pnpm ui:test', 'pnpm ui:build', 'mac-resolve-check.js', 'setup-runtimes.js voice', 'run-py-tests.js voice']) assert.ok(all.includes(part), part);
-  for (const s of job.steps) {
-    if (s['continue-on-error'] === true) assert.match(runOf(s), /computer/, `only the computer runtime steps may be continue-on-error (${s.name})`);
   }
 });
 
@@ -102,11 +77,11 @@ test('the SBOM freshness check runs in CI', () => {
 });
 
 test('every Python file in the test folders is a discovered test, a helper, or a listed real-device script', () => {
-  const doc = read('docs/TESTING_STRATEGY.md');
+  const doc = read('docs/TESTING.md');
   for (const dir of ['jarvis-voice/tests', 'jarvis-computer/tests']) {
     for (const f of fs.readdirSync(path.join(ROOT, dir)).filter((n) => n.endsWith('.py'))) {
       if (/^test.*\.py$/.test(f) || f.startsWith('_')) continue; // unittest's pattern; helpers and __init__
-      assert.ok(doc.includes(`${dir.split('/')[0]}/tests/${f}`), `${dir}/${f} is not run by unittest: list it as real-device in docs/TESTING_STRATEGY.md or rename it test_*.py`);
+      assert.ok(doc.includes(`${dir.split('/')[0]}/tests/${f}`), `${dir}/${f} is not run by unittest: list it as real-device in docs/TESTING.md or rename it test_*.py`);
     }
   }
 });
@@ -435,13 +410,12 @@ test('the cockpit is built, type-checked and tested in CI; the installer is buil
   assert.match(pkg.scripts['ui:build'], /pnpm run cockpit:build$/, 'ui:build ends with the cockpit build');
   assert.ok(pkg.scripts['test:all'].includes('tsc -p src/cockpit/tsconfig.json'), 'test:all type-checks the cockpit');
   assert.ok(fs.readdirSync(path.join(ROOT, 'tests', 'node')).some((n) => /^cockpit-.*\.test\.js$/.test(n)), 'cockpit tests are in the Node test folder CI runs');
-  for (const job of ['node', 'arch']) {
+  for (const job of ['node', 'linux']) {
     const all = steps(job).map(runOf).join('\n');
     assert.match(all, /pnpm run cockpit:check/, `${job}: cockpit typecheck`);
     assert.match(all, /pnpm ui:build/, `${job}: cockpit build (in ui:build)`);
-    assert.match(all, /node --test "tests\/node\/\*\.test\.js"/, `${job}: cockpit tests (in the Node tests)`);
+    assert.match(all, /node tools\/run-node-tests\.js/, `${job}: cockpit tests (in the Node tests)`);
   }
-  assert.match(yaml.load(read('.github/workflows/macos.yml')).jobs.macos.steps.map(runOf).join('\n'), /pnpm run cockpit:check/);
   const inst = ci.jobs.installer;
   assert.strictEqual(String(inst['runs-on']), 'windows-latest');
   const all = steps('installer').map(runOf).join('\n');
@@ -457,7 +431,7 @@ test('the cockpit is built, type-checked and tested in CI; the installer is buil
 });
 
 test('CI workflows: every action is pinned to a commit SHA, work branches are triggered, the audit and the scans block', () => {
-  for (const file of ['.github/workflows/ci.yml', '.github/workflows/macos.yml']) {
+  for (const file of ['.github/workflows/ci.yml']) {
     const uses = read(file).split(/\r?\n/).filter((l) => /^\s*(- )?uses:/.test(l));
     assert.ok(uses.length > 0, file);
     for (const l of uses) assert.match(l, /uses: [\w.-]+\/[\w.-]+@[0-9a-f]{40} # v\d+\.\d+\.\d+$/, `${file}: ${l.trim()}`);
@@ -509,4 +483,20 @@ test('ci-smoke: CI only, throwaway profile, judged by the harness lines', () => 
   assert.strictEqual(judge('[Main] Renderer loaded: x\n', 0).ok, false, 'no closing screenshot');
   assert.strictEqual(judge('[Main] Renderer loaded: x\n[Smoke] screenshot failed: capturePage timed out\n', 0).ok, false, 'failed screenshot');
   assert.strictEqual(judge(`${good}[Main] Renderer gone: crashed\n`, 0).ok, false, 'crashed page');
+});
+
+// The CI unit-test steps go through tools/run-node-tests.js (it names failing tests in the job's
+// annotations): it has to run the same whole suite as `pnpm test`.
+test('tools/run-node-tests.js runs every tests/node/*.test.js file, as pnpm test does', () => {
+  const fs2 = require('fs');
+  const path2 = require('path');
+  const rootDir = path2.join(__dirname, '..', '..');
+  const src = fs2.readFileSync(path2.join(rootDir, 'tools', 'run-node-tests.js'), 'utf8');
+  assert.match(src, /\['--test', 'tests\/node\/\*\.test\.js'\]/);
+  const pkg = JSON.parse(fs2.readFileSync(path2.join(rootDir, 'package.json'), 'utf8'));
+  assert.match(pkg.scripts.test, /node --test "tests\/node\/\*\.test\.js"/);
+  const { failureAnnotations } = require('../../tools/run-node-tests.js');
+  const lines = failureAnnotations('✔ fine (1ms)\n\n✖ failing tests:\n\ntest at tests\\node\\x.test.js:5:1\n✖ adds up (2.5ms)\n  AssertionError: 1 !== 2\n      at here\n');
+  assert.equal(lines.length, 1);
+  assert.match(lines[0], /^::error title=adds up \(tests\\node\\x\.test\.js:5:1\)::\s*AssertionError: 1 !== 2%0A/);
 });

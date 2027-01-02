@@ -19,6 +19,7 @@ const { ipcMain: electronIpcMain } = require('electron');
 const { createKeyReveal } = require('../../services/key-reveal');
 const { named, DEFAULT_NAME } = require('../../services/assistant-name');
 const ipcGate = require('../../services/identity/ipc-gate');
+const { handsWereQuiet } = require('../../services/own-question');
 const { objectArg, guard } = require('./validate');
 
 const bad = (err) => ({ ok: false, code: 'bad_request', message: `invalid input (${err.field}: ${err.code})` });
@@ -64,7 +65,7 @@ function confirmOptions({ slot, action, language }) {
  * Main's own question, on the main window. Only button 0 is a yes; no window (or a destroyed
  * one), no dialog, or a dialog that fails is a no.
  */
-function createNativeConfirm({ dialog, getWindow, getLanguage }) {
+function createNativeConfirm({ dialog, getWindow, getLanguage, syntheticAge = null, record = () => {}, now = () => Date.now() }) {
   return async ({ slot, action }) => {
     if (!dialog || typeof dialog.showMessageBox !== 'function') return false;
     let win = null;
@@ -72,8 +73,14 @@ function createNativeConfirm({ dialog, getWindow, getLanguage }) {
     if (!win || (typeof win.isDestroyed === 'function' && win.isDestroyed())) return false;
     let language = 'en';
     try { language = getLanguage?.() === 'bn' ? 'bn' : 'en'; } catch { language = 'en'; }
+    const askedAt = now();
     const res = await dialog.showMessageBox(win, confirmOptions({ slot, action, language }));
-    return Boolean(res) && res.response === 0;
+    if (!res || res.response !== 0) return false;
+    // R3-SEC-1: the engine's own screen hands press a native button as a person does. The yes counts only
+    // when they were quiet from before the question opened until now (services/own-question.js).
+    if (await handsWereQuiet(syntheticAge, askedAt, now)) return true;
+    try { record({ what: 'own_question_during_synthetic_input', about: `key_${action === 'copy' ? 'copy' : 'show'}` }); } catch { /* the log is best effort */ }
+    return false;
   };
 }
 
@@ -86,8 +93,10 @@ function createNativeConfirm({ dialog, getWindow, getLanguage }) {
  * @param {{ showMessageBox: Function }} [o.dialog]  Electron's dialog (tests pass a stub)
  * @param {() => any} [o.getWindow]       the main window; default: the IPC index's
  * @param {() => string} [o.getLanguage]  'bn' = the question in Bangla
+ * @param {() => (number | null | Promise<number | null>)} [o.syntheticAge]  ms since the engine's screen hands
+ *        last made input (null: none can have); a yes they could have pressed is a no (R3-SEC-1)
  */
-function registerKeyReveal({ getVoiceBeta, isLocked, getSecurityLog, getIdentity = identityFromIndex, ipcMain = electronIpcMain, clipboard = null, timers, log = console, dialog, getWindow = windowFromIndex, getLanguage } = {}) {
+function registerKeyReveal({ getVoiceBeta, isLocked, getSecurityLog, getIdentity = identityFromIndex, ipcMain = electronIpcMain, clipboard = null, timers, log = console, dialog, getWindow = windowFromIndex, getLanguage, syntheticAge = null } = {}) {
   let box = dialog;
   if (box === undefined) {
     try { box = require('electron').dialog; } catch { box = null; }
@@ -102,7 +111,7 @@ function registerKeyReveal({ getVoiceBeta, isLocked, getSecurityLog, getIdentity
       return vb && typeof vb.savedKey === 'function' ? vb.savedKey(slot) : '';
     },
     isLocked,
-    confirm: createNativeConfirm({ dialog: box, getWindow, getLanguage }),
+    confirm: createNativeConfirm({ dialog: box, getWindow, getLanguage, syntheticAge, record: (fields) => { try { getSecurityLog?.()?.record?.('risky_action', fields); } catch { /* the log never breaks this */ } } }),
     getSecurityLog,
     clipboard: clip,
     ...(timers ? { timers } : null),

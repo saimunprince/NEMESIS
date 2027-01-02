@@ -64,13 +64,6 @@ const APPS = Object.freeze({
     terminal: { file: 'x-terminal-emulator' },
     notepad: { file: 'gnome-text-editor' },
   },
-  macos: {
-    files: { file: 'open', args: ['-a', 'Finder'] },
-    calculator: { file: 'open', args: ['-a', 'Calculator'] },
-    notepad: { file: 'open', args: ['-a', 'TextEdit'] },
-    settings: { file: 'open', args: ['-a', 'System Settings'] },
-    terminal: { file: 'open', args: ['-a', 'Terminal'] },
-  },
 });
 
 /**
@@ -90,8 +83,7 @@ const LINUX_LOOKUP = Object.freeze({
 /**
  * Locking the PC's screen ("lock the screen", "screen lock koro"), per OS: a fixed program with
  * fixed arguments. Linux asks logind for the session's lock (GNOME, KDE and most desktops listen
- * to it), else the freedesktop screensaver helper. macOS is not on the list yet: its ways need
- * Accessibility rights or depend on a password setting, and no Mac has checked one.
+ * to it), else the freedesktop screensaver helper.
  * The helper exiting cleanly is the system accepting the request; whether the screen is locked is
  * not seen here, so the reply says "Locking the screen" (asked), not "locked".
  */
@@ -106,12 +98,9 @@ const ACTIONS = new Set(['key', 'open_site', 'open_app', 'lock']);
 /**
  * @param {{ os: () => string, loadRobot?: () => any, openExternal: (url: string) => Promise<void>,
  *           run?: typeof execFile, isLocked?: () => boolean,
- *           findApp?: (name: string) => ({ name: string, argv: string[] } | null),
- *           permissionGate?: (id: string, what?: string) => (null | { errorMessage: string }) }} deps
- * `permissionGate` is electron/platform/permissions.js permissionGate: on macOS a key press without
- * the Accessibility permission does nothing, so it is refused with the reason instead (EL-06).
+ *           findApp?: (name: string) => ({ name: string, argv: string[] } | null) }} deps
  */
-function createQuickActions({ os, loadRobot, openExternal, run = execFile, isLocked = () => false, findApp = null, permissionGate = () => null }) {
+function createQuickActions({ os, loadRobot, openExternal, run = execFile, isLocked = () => false, findApp = null }) {
   let robot = null;
   const keyboard = () => {
     if (!robot) robot = loadRobot();
@@ -152,8 +141,6 @@ function createQuickActions({ os, loadRobot, openExternal, run = execFile, isLoc
       const key = Object.prototype.hasOwnProperty.call(KEYS, input.id) ? KEYS[input.id] : null;
       if (!key) return { ok: false, code: 'unknown' };
       const times = input.id === 'volume_up' || input.id === 'volume_down' ? (STEPS[input.amount] || STEPS.few) : 1;
-      const denied = permissionGate('accessibility', 'Pressing a key');
-      if (denied) return { ok: false, code: 'permission_denied', message: denied.errorMessage };
       try {
         const r = keyboard();
         for (let i = 0; i < times; i += 1) r.keyTap(key);
@@ -192,4 +179,10 @@ function createQuickActions({ os, loadRobot, openExternal, run = execFile, isLoc
   return { run: runAction };
 }
 
-module.exports = { createQuickActions, KEYS, SITES, APPS, LINUX_LOOKUP, STEPS, LOCK };
+/** Every address this file hands to the system, letter for letter (main.js opens nothing else for it). */
+const FIXED_ADDRESSES = Object.freeze([
+  ...Object.values(SITES),
+  ...Object.values(APPS).flatMap((apps) => Object.values(apps).map((entry) => entry.uri).filter(Boolean)),
+]);
+
+module.exports = { createQuickActions, KEYS, SITES, APPS, LINUX_LOOKUP, STEPS, LOCK, FIXED_ADDRESSES };

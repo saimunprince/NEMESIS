@@ -1,7 +1,7 @@
 {
   "bomFormat": "CycloneDX",
   "specVersion": "1.6",
-  "serialNumber": "urn:uuid:9d46cc24-6383-57b8-b25f-7b34145d00ab",
+  "serialNumber": "urn:uuid:8e96eef5-2920-575f-b40d-95f2c1d324fd",
   "version": 1,
   "metadata": {
     "tools": {
@@ -31,7 +31,7 @@
       },
       {
         "name": "jarvis:platform-note",
-        "value": "written on one system; Linux and macOS builds stage that system's uv-managed CPython, whose bundled library versions can differ"
+        "value": "written on one system; a Linux build stages that system's uv-managed CPython, whose bundled library versions can differ"
       }
     ]
   },

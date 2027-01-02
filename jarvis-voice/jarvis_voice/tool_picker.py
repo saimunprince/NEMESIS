@@ -68,7 +68,6 @@ _ABOUT = {
     "jarvis_browser": "Jarvis's visible browser in the app",
     "workspace": "the Visual Hub workspaces and panels",
     "geomap": "the map: places, routes, distances",
-    "boards": "boards on USB (Arduino, ESP32): pins, sensors",
     "notes": "the user's notes folder: search and write notes",
 }
 _LATIN = {
@@ -89,7 +88,6 @@ _LATIN = {
     "jarvis_browser": r"browser|website|web ?page",
     "workspace": r"workspaces?|panels?|visual hub|hub",
     "geomap": r"maps?|where is|location|route|directions?|distance|how far|near(?:by| me)?|kothay",
-    "boards": r"arduino|esp32|esp8266|board|pins?|led|sensor|servo|relay module|usb device",
     "notes": r"notes?|notebook|obsidian",
 }
 _BENGALI = {
@@ -109,7 +107,6 @@ _BENGALI = {
     "jarvis_browser": "ব্রাউজার",
     "workspace": "প্যানেল|ওয়ার্কস্পেস",
     "geomap": "ম্যাপ|কোথায়|রাস্তা|দূরত্ব",
-    "boards": "আরডুইনো|বোর্ড|সেন্সর",
     "notes": "নোট",
 }
 _PATTERNS = {

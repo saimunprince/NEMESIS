@@ -160,7 +160,7 @@ class SightTests(ClearCache):
     def setUp(self) -> None:
         super().setUp()
         # Screen hands are Windows-only (Settings.uses_screen reads os.name): here the rest of that
-        # rule holds on every OS, so what sight.py keeps or takes away is checked on Linux and macOS too.
+        # rule holds on every OS, so what sight.py keeps or takes away is checked on Linux too.
         windows_rule = property(lambda settings: settings.uses_agent and settings.screen_aim != "off")
         patcher = mock.patch.object(config.Settings, "uses_screen", windows_rule)
         patcher.start()

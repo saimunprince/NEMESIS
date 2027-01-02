@@ -89,10 +89,10 @@ export const PEOPLE_EN = {
   'people.endProof': 'End proof',
   'people.proofEnded': 'The proof has ended.',
 
-  // Proof by the system's own prompt (Windows Hello, Touch ID)
+  // Proof by the system's own prompt (Windows Hello, a fingerprint on Linux)
   'people.os.title': 'System prompt',
   'people.os.switch': 'The owner may prove with the system prompt',
-  'people.os.hint': 'On: the system’s own prompt (Windows Hello, Touch ID, or on Linux a fingerprint through fprintd) proves the owner, as the owner’s PIN does and for as long. That prompt proves whoever can pass it on this computer account, so turn this on only where the sign-in is the owner’s alone. Everyone else keeps their PIN. Only the owner changes this, after proving with the PIN.',
+  'people.os.hint': 'On: the system’s own prompt (Windows Hello, or on Linux a fingerprint through fprintd) proves the owner, as the owner’s PIN does and for as long. That prompt proves whoever can pass it on this computer account, so turn this on only where the sign-in is the owner’s alone. Everyone else keeps their PIN. Only the owner changes this, after proving with the PIN.',
   'people.os.turnedOn': 'The owner may now prove with the system prompt.',
   'people.os.turnedOff': 'The system prompt no longer proves the owner.',
   'people.os.here': 'This PC',
@@ -100,7 +100,7 @@ export const PEOPLE_EN = {
   'people.os.asking': 'Asking the system whether its prompt can be used…',
   'people.os.why.not_offered': 'This system has no sign-in prompt that Jarvis can use.',
   'people.os.why.not_checked': 'Jarvis has not asked the system yet whether its prompt can be used.',
-  'people.os.why.not_set_up': 'The system prompt cannot be used yet: it is not set up for this account. Set up Windows Hello (a PIN, a fingerprint or face sign-in) or Touch ID in the system’s settings; on Linux, enrol a fingerprint (Settings > Users > Fingerprint Login).',
+  'people.os.why.not_set_up': 'The system prompt cannot be used yet: it is not set up for this account. Set up Windows Hello (a PIN, a fingerprint or face sign-in) in the system’s settings; on Linux, enrol a fingerprint (Settings > Users > Fingerprint Login).',
   'people.os.why.no_device': 'The system prompt cannot be used: the system has nothing on this PC to check you with.',
   'people.os.why.policy': 'The system prompt cannot be used: a policy on this PC has switched it off.',
   'people.os.why.busy': 'The system prompt cannot be used right now: it is busy with another request.',
@@ -246,7 +246,6 @@ export const PEOPLE_EN = {
   'people.act.change_files': 'Create or change files',
   'people.act.control_screen': 'Control the screen and browser',
   'people.act.personal_accounts': 'Mail, calendar and other accounts',
-  'people.act.device_control': 'Switch pins on boards on USB',
   'people.actHint.talk': 'Ask questions and chat. Nothing personal is read and nothing is changed.',
   'people.actHint.everyday': 'Open apps and pages, play media, search, and their own reminders.',
   'people.actHint.own_memory': 'Read and add to their own memory.',
@@ -265,7 +264,6 @@ export const PEOPLE_EN = {
   'people.actHint.change_files': 'Create a file or change one.',
   'people.actHint.control_screen': 'Move the mouse, type, read the screen, or work a browser or Chrome.',
   'people.actHint.personal_accounts': 'Mail, calendar, connected services and other accounts signed in on this PC.',
-  'people.actHint.device_control': 'Switch a relay, a light or another pin on a board plugged in by USB. Asked on screen every time.',
 
   // The rules at a tool call: only noted, or applied
   'people.rules': 'Rules',
@@ -517,7 +515,7 @@ export const PEOPLE_BN: Record<PeopleKey, string> = {
 
   'people.os.title': 'সিস্টেমের প্রম্পট',
   'people.os.switch': 'মালিক সিস্টেমের প্রম্পট দিয়ে প্রমাণ দিতে পারবেন',
-  'people.os.hint': 'চালু থাকলে: সিস্টেমের নিজের প্রম্পট (Windows Hello, Touch ID, অথবা Linux-এ fprintd দিয়ে আঙুলের ছাপ) মালিককে প্রমাণ করে, মালিকের PIN-এর মতোই এবং ততক্ষণের জন্যই। এই কম্পিউটার অ্যাকাউন্টে যিনি ওই প্রম্পট পার হতে পারেন, প্রম্পট তাঁকেই প্রমাণ করে; তাই শুধু সেখানেই এটি চালু করুন যেখানে সাইন-ইন একা মালিকের। বাকি সবার জন্য PIN-ই থাকে। এটি শুধু মালিক বদলাতে পারেন, PIN দিয়ে প্রমাণ দেওয়ার পর।',
+  'people.os.hint': 'চালু থাকলে: সিস্টেমের নিজের প্রম্পট (Windows Hello, অথবা Linux-এ fprintd দিয়ে আঙুলের ছাপ) মালিককে প্রমাণ করে, মালিকের PIN-এর মতোই এবং ততক্ষণের জন্যই। এই কম্পিউটার অ্যাকাউন্টে যিনি ওই প্রম্পট পার হতে পারেন, প্রম্পট তাঁকেই প্রমাণ করে; তাই শুধু সেখানেই এটি চালু করুন যেখানে সাইন-ইন একা মালিকের। বাকি সবার জন্য PIN-ই থাকে। এটি শুধু মালিক বদলাতে পারেন, PIN দিয়ে প্রমাণ দেওয়ার পর।',
   'people.os.turnedOn': 'মালিক এখন সিস্টেমের প্রম্পট দিয়ে প্রমাণ দিতে পারবেন।',
   'people.os.turnedOff': 'সিস্টেমের প্রম্পট আর মালিককে প্রমাণ করে না।',
   'people.os.here': 'এই পিসি',
@@ -525,7 +523,7 @@ export const PEOPLE_BN: Record<PeopleKey, string> = {
   'people.os.asking': 'প্রম্পট ব্যবহার করা যাবে কি না, সিস্টেমকে জিজ্ঞেস করা হচ্ছে…',
   'people.os.why.not_offered': 'এই সিস্টেমে এমন কোনো সাইন-ইন প্রম্পট নেই যা Jarvis ব্যবহার করতে পারে।',
   'people.os.why.not_checked': 'প্রম্পট ব্যবহার করা যাবে কি না, Jarvis এখনো সিস্টেমকে জিজ্ঞেস করেনি।',
-  'people.os.why.not_set_up': 'সিস্টেমের প্রম্পট এখনো ব্যবহার করা যাবে না: এই অ্যাকাউন্টের জন্য এটি সেট আপ করা নেই। সিস্টেমের সেটিংসে Windows Hello (PIN, আঙুলের ছাপ বা মুখ দিয়ে সাইন-ইন) অথবা Touch ID সেট আপ করুন; Linux-এ একটি আঙুলের ছাপ নথিভুক্ত করুন (Settings > Users > Fingerprint Login)।',
+  'people.os.why.not_set_up': 'সিস্টেমের প্রম্পট এখনো ব্যবহার করা যাবে না: এই অ্যাকাউন্টের জন্য এটি সেট আপ করা নেই। সিস্টেমের সেটিংসে Windows Hello (PIN, আঙুলের ছাপ বা মুখ দিয়ে সাইন-ইন) সেট আপ করুন; Linux-এ একটি আঙুলের ছাপ নথিভুক্ত করুন (Settings > Users > Fingerprint Login)।',
   'people.os.why.no_device': 'সিস্টেমের প্রম্পট ব্যবহার করা যাবে না: আপনাকে যাচাই করার মতো কিছু এই পিসিতে সিস্টেমের কাছে নেই।',
   'people.os.why.policy': 'সিস্টেমের প্রম্পট ব্যবহার করা যাবে না: এই পিসির একটি পলিসি এটি বন্ধ রেখেছে।',
   'people.os.why.busy': 'সিস্টেমের প্রম্পট এই মুহূর্তে ব্যবহার করা যাবে না: এটি অন্য একটি অনুরোধ নিয়ে ব্যস্ত।',
@@ -666,7 +664,6 @@ export const PEOPLE_BN: Record<PeopleKey, string> = {
   'people.act.change_files': 'ফাইল তৈরি বা বদলানো',
   'people.act.control_screen': 'স্ক্রিন ও ব্রাউজার নিয়ন্ত্রণ',
   'people.act.personal_accounts': 'মেইল, ক্যালেন্ডার ও অন্য অ্যাকাউন্ট',
-  'people.act.device_control': 'ইউএসবি বোর্ডের পিন চালু-বন্ধ',
   'people.actHint.talk': 'প্রশ্ন করা ও কথা বলা। ব্যক্তিগত কিছু পড়া হয় না, কিছু বদলানোও হয় না।',
   'people.actHint.everyday': 'অ্যাপ ও পেজ খোলা, মিডিয়া চালানো, খোঁজা এবং নিজের রিমাইন্ডার।',
   'people.actHint.own_memory': 'নিজের মেমোরি পড়া ও তাতে যোগ করা।',
@@ -685,7 +682,6 @@ export const PEOPLE_BN: Record<PeopleKey, string> = {
   'people.actHint.change_files': 'ফাইল তৈরি করা বা বদলানো।',
   'people.actHint.control_screen': 'মাউস নাড়ানো, টাইপ করা, স্ক্রিন পড়া, অথবা ব্রাউজার বা Chrome চালানো।',
   'people.actHint.personal_accounts': 'মেইল, ক্যালেন্ডার, সংযুক্ত সেবা এবং এই পিসিতে সাইন-ইন করা অন্য অ্যাকাউন্ট।',
-  'people.actHint.device_control': 'ইউএসবি দিয়ে লাগানো বোর্ডের রিলে, বাতি বা অন্য কোনো পিন চালু-বন্ধ করা। প্রতিবার স্ক্রিনে জিজ্ঞেস করা হয়।',
 
   'people.rules': 'নিয়ম',
   'people.rulesLabel': 'Jarvis কোনো টুল ব্যবহার করার আগে',

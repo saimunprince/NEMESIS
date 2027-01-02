@@ -33,11 +33,13 @@
  *
  * The guards themselves (URL policy, session and page rules, field classifier, isolated-world
  * scripts, ask-before-important, the page actions) live in browser/guards.js, shared with the
- * visible Jarvis Browser (docs/JARVIS_WORKSPACE_PLAN.md decision 2). They are re-exported here so
+ * visible Jarvis Browser (the workspace plan decision 2). They are re-exported here so
  * older callers (chrome-control.js classifyField, tests) keep working.
  */
 const dns = require('dns');
 const guards = require('./browser/guards');
+const { checkOutsideUrl } = require('./outside-url');
+const turnStops = require('./turn-stops');
 const {
   precheckUrl, checkUrl, isBlockedHostname, isInlineScheme, classifyField, pageScript, pageSnapshot, pageTarget, pageInspect,
   safeHost, withTimeout, GuardError, ASK_SECS, MAX_TEXT_CHARS, MAX_SCREENSHOT_B64, MAX_URL_CHARS,
@@ -74,6 +76,10 @@ function validateAction(action, args) {
     case 'open': {
       const url = String(a.url ?? '').trim();
       if (!url) return { ok: false, code: 'bad_request', message: 'url is required.' };
+      // Round 4: the address the brain wrote must be a plain one (outside-url.js: no credentials,
+      // backslash, hidden characters or disguised host). The browser rules (guards.js checkUrl) then
+      // parse it, look the name up, and load the address as they parsed it.
+      if (!checkOutsideUrl(url, { http: true }).ok) return { ok: false, code: 'invalid_url', message: 'Only a plain http or https address can be opened.' };
       return { ok: true, action: name, args: { url: url.slice(0, MAX_URL_CHARS + 1) } };
     }
     case 'click': {
@@ -158,7 +164,8 @@ class WebAgent {
    * @returns {Promise<object>} { ok:true, ... } or { ok:false, code, message }
    */
   run(action, args) {
-    const job = this._queue.then(() => this._run(action, args));
+    // A job of a turn the user stopped while it waited here does not start (turn-stops.js).
+    const job = this._queue.then(() => (turnStops.currentStopped() ? refuse('stopped', turnStops.STOPPED_TEXT) : this._run(action, args)));
     this._queue = job.catch(() => {});
     return job;
   }

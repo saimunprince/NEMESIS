@@ -180,7 +180,7 @@ test('diagnostics:export is allowlisted and registered from main', () => {
   const root = path.join(__dirname, '..', '..');
   assert.ok(fs.readFileSync(path.join(root, 'electron', 'preload.js'), 'utf8').includes("'diagnostics:export',"));
   assert.ok(fs.readFileSync(path.join(root, 'electron', 'main', 'ipc', 'diagnostics-handlers.js'), 'utf8').includes("ipcMain.handle('diagnostics:export'"));
-  assert.ok(fs.readFileSync(path.join(root, 'electron', 'main.js'), 'utf8').includes('registerDiagnosticsHandlers'));
+  assert.ok(require('./_main-source').mainSource().includes('registerDiagnosticsHandlers'));
 });
 
 test('the account name is removed where it appears on its own (a "<name>@local" folder)', () => {

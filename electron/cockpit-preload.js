@@ -13,7 +13,7 @@ contextBridge.exposeInMainWorld('cockpit', {
   readings: () => ipcRenderer.invoke('cockpit:readings'),
   live: (topic) => ipcRenderer.invoke('cockpit:live', String(topic)),
   vitals: () => ipcRenderer.invoke('cockpit:vitals'),
-  openLink: (url) => ipcRenderer.send('cockpit:open-link', String(url)),
+  openLink: (url, text) => ipcRenderer.send('cockpit:open-link', String(url), typeof text === 'string' ? text.slice(0, 2000) : ''),
   filePath: (f) => webUtils.getPathForFile(f),
   setClickThrough: (on) => ipcRenderer.send('cockpit:through', !!on),
   ...(platform === 'linux' ? { touch: (boxes) => ipcRenderer.send('cockpit:touch', boxes) } : {}),

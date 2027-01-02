@@ -1,6 +1,6 @@
 'use strict';
 /**
- * The main process's own sensitive channels ask the People rules (docs/MULTI_USER_IDENTITY_PLAN.md
+ * The main process's own sensitive channels ask the People rules (the People plan
  * 5.7: "main's handlers for sensitive IPC channels ask the same function"; review finding CORE-10).
  *
  *   mayRun({ getService, action, channel = 'typed', name, ownYes = false }) → { ok: true } | { ok: false, reason }

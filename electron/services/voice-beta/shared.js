@@ -57,6 +57,8 @@ const SETS = {
   RUN_MODES: new Set(['classic', 'new']),
   RUN_ROUTES: new Set(['ollama', 'gemini', 'openrouter', 'anthropic']),
   RUN_STATUSES: new Set(['stopped', 'failed', 'completed']),
+  // How one execution attempt ended (engine agent_runs.py): the rows of a run record's `attempts`.
+  RUN_ATTEMPT_STATES: new Set(['ok', 'failed', 'refused', 'held', 'cancelled', 'interrupted', 'unfinished']),
   RUN_TRIGGERS: new Set(['notice', 'cue', 'user']),
   SOUL_MODES: new Set(['sleep', 'moment']),
   SOUL_STATUSES: endings(),
@@ -136,6 +138,7 @@ const LIMITS = {
   MEMORY_TEXT_MAX: 1000,
   OLLAMA_TAGS_TIMEOUT_MS: 3 * SECOND,
   RUN_MAX_TOOLS: 20,
+  RUN_MAX_ATTEMPTS: 60,
   STDERR_REPORT_CHARS: 4000,
   STDERR_REPORT_LINES: 20,
   STDERR_TAIL_LINES: 40,

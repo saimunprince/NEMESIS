@@ -1,9 +1,17 @@
 {
-  "about": "Files that read the OS outside the platform layer, with how many lines do. This list may only shrink: a new file or a higher count fails tests/node/platform-guard.test.js, and so does a lower count that is not written down here. Move a check behind electron/platform (or jarvis_platform) and lower its number. See docs/PLATFORM_ARCHITECTURE.md section 8.2.",
+  "about": "Files that read the OS outside the platform layer, with how many lines do. This list may only shrink: a new file or a higher count fails tests/node/platform-guard.test.js, and so does a lower count that is not written down here. Move a check behind electron/platform (or jarvis_platform) and lower its number. See the platform layer design section 8.2.",
   "node": {
     "electron/main.js": {
-      "lines": 5,
+      "lines": 2,
       "reason": "Existing OS check from before the platform layer; moves behind the Platform API in migration step 4."
+    },
+    "electron/main/status-sources.js": {
+      "lines": 1,
+      "reason": "Existing OS check from before the platform layer, moved here from main.js as it stood (version 1 split); moves behind the Platform API in migration step 4."
+    },
+    "electron/main/wake-word.js": {
+      "lines": 1,
+      "reason": "Existing OS check from before the platform layer, moved here from main.js as it stood (version 1 split); moves behind the Platform API in migration step 4."
     },
     "electron/services/api-bridge.js": {
       "lines": 2,
@@ -45,10 +53,6 @@
       "lines": 1,
       "reason": "Existing OS check from before the platform layer; moves behind the Platform API in migration step 4."
     },
-    "electron/services/look-sign.js": {
-      "lines": 1,
-      "reason": "Existing OS check from before the platform layer; moves behind the Platform API in migration step 4."
-    },
     "electron/services/mcp/stdio.js": {
       "lines": 1,
       "reason": "Existing OS check from before the platform layer; moves behind the Platform API in migration step 4."
@@ -86,7 +90,7 @@
       "reason": "Developer tool (not shipped): runs pnpm through a shell on Windows only."
     },
     "tools/perf/measure.js": {
-      "lines": 3,
+      "lines": 2,
       "reason": "Developer measurement tool (not shipped): reads the OS to find the profile folder and label the machine in its report."
     }
   },
@@ -129,11 +133,23 @@
     },
     "jarvis-voice/jarvis_voice/hostos.py": {
       "lines": 3,
-      "reason": "Today's IS_WINDOWS/IS_MAC/IS_LINUX flags; the seed of jarvis_platform (7.1)."
+      "reason": "Today's IS_WINDOWS/IS_LINUX flags and the one question the safety rules still ask about macOS; the seed of jarvis_platform (7.1)."
     },
     "jarvis-voice/jarvis_voice/research_sources.py": {
       "lines": 1,
       "reason": "Existing OS check from before the platform layer; moves behind the Platform API in migration step 4."
+    },
+    "jarvis-voice/jarvis_voice/safety_paths.py": {
+      "lines": 1,
+      "reason": "Not a new OS read: the import of safety.py's own IS_WINDOWS flag (set from hostos.on_windows() in safety_words.py, as it was in safety.py) by a module safety.py was split into in version 1."
+    },
+    "jarvis-voice/jarvis_voice/safety_shell.py": {
+      "lines": 1,
+      "reason": "Not a new OS read: the import of safety.py's own IS_WINDOWS flag (set from hostos.on_windows() in safety_words.py, as it was in safety.py) by a module safety.py was split into in version 1."
+    },
+    "jarvis-voice/jarvis_voice/safety_text.py": {
+      "lines": 1,
+      "reason": "Not a new OS read: the import of safety.py's own IS_WINDOWS flag (set from hostos.on_windows() in safety_words.py, as it was in safety.py) by a module safety.py was split into in version 1."
     },
     "jarvis-voice/jarvis_voice/taint.py": {
       "lines": 1,
@@ -151,13 +167,13 @@
       "lines": 1,
       "reason": "Existing OS check from before the platform layer; moves behind the Platform API in migration step 4."
     },
-    "wake_word_bg.py": {
-      "lines": 2,
-      "reason": "Existing OS check from before the platform layer; moves behind the Platform API in migration step 4."
-    },
     "jarvis-voice/jarvis_voice/verify_done.py": {
       "lines": 1,
       "reason": "Turns a Git Bash drive path (/c/x) into C:/x on Windows when checking that a written file exists; a path-form question, not a feature check."
+    },
+    "wake_word_bg.py": {
+      "lines": 2,
+      "reason": "Existing OS check from before the platform layer; moves behind the Platform API in migration step 4."
     }
   }
 }

@@ -2,15 +2,13 @@
 // Written from docs/cleanroom/services-b.md (clean-room, 24 Dec 2026).
 //
 // "Start at sign-in" (default off) and the quiet start that follows it. The system's own record
-// is the truth: the Windows startup entry, the Linux autostart file, the macOS login item. Jarvis
+// is the truth: the Windows startup entry, the Linux autostart file. Jarvis
 // never turns itself back on. From source, the switch only lives in a small file.
 // Also the wait for a calm moment (CPU settled, online) before a quiet start loads the page.
 
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { osName } = require('../platform');
-const { loginItemAdapter } = require('../platform/login-item');
 
 const QUIET_LAUNCH_ARG = '--jarvis-startup';
 
@@ -29,7 +27,7 @@ const QUIET_DEFAULTS = Object.freeze({
 
 function isQuietLaunch(argv, hints = {}) {
   const fromArgs = Array.isArray(argv) && argv.indexOf(QUIET_LAUNCH_ARG) !== -1;
-  return fromArgs || hints.openedAtLogin === true || hints.simulate === '1';
+  return fromArgs || hints.simulate === '1';
 }
 
 /** Write `text` to `file`, creating its folder first. */
@@ -64,7 +62,6 @@ class LaunchAtLogin {
     const configHome = env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config');
     this.autostartFile = path.join(opts.autostartDir || path.join(configHome, 'autostart'), 'jarvis.desktop');
     this.linuxTarget = env.APPIMAGE || this.execPath;
-    this.loginItem = loginItemAdapter({ app: this.app, desc: { os: osName(this.platform) } });
   }
 
   _info(msg) { if (this.log && this.log.log) this.log.log(msg); }
@@ -72,7 +69,7 @@ class LaunchAtLogin {
   _warn(...args) { if (this.log && this.log.warn) this.log.warn(...args); }
 
   supported() {
-    return this.platform === 'win32' || this.platform === 'linux' || Boolean(this.loginItem);
+    return this.platform === 'win32' || this.platform === 'linux';
   }
 
   itemOptions() {
@@ -124,7 +121,6 @@ class LaunchAtLogin {
       const switchedOff = /^\s*(hidden\s*=\s*true|x-gnome-autostart-enabled\s*=\s*false)\s*$/im.test(text);
       return { registered: true, willLaunch: !switchedOff };
     }
-    if (this.loginItem) return this.loginItem.read();
     return null;
   }
 
@@ -156,8 +152,7 @@ class LaunchAtLogin {
     }
 
     if (this.platform === 'linux') return this._setLinux(on);
-    if (this.platform === 'win32') return this._setWindows(on);
-    return this._setLoginItem(on);
+    return this._setWindows(on);
   }
 
   _setLinux(on) {
@@ -170,24 +165,6 @@ class LaunchAtLogin {
     }
     this._info(`[Startup] Start at sign-in ${onOff(on)} (${this.autostartFile}).`);
     return { ok: true, state: this.getState() };
-  }
-
-  _setLoginItem(on) {
-    try {
-      this.loginItem.write(on);
-    } catch (err) {
-      this._warn('[Startup] login item was not written:', err);
-      return this._refuse('system');
-    }
-    const state = this.getState();
-    const awaitingApproval = on && state.blockedBySystem;
-    if (state.enabled !== on && !awaitingApproval) {
-      this._warn(`[Startup] Login item is still ${onOff(state.enabled)} after writing (asked for ${onOff(on)}).`);
-      return { ok: false, code: 'system', state };
-    }
-    const tail = awaitingApproval ? ' (waiting for approval in System Settings > General > Login Items)' : '';
-    this._info(`[Startup] Start at sign-in ${onOff(on)}${tail}`);
-    return { ok: true, state };
   }
 
   _setWindows(on) {

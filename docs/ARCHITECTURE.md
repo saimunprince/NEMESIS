@@ -1,62 +1,108 @@
 # Architecture
 
-The short view: how a request travels, where each stage lives in the code today, and where the code differs from the target layout. The full map (processes, ports, data stores, external services, packaging) is `ARCHITECTURE_MAP.md`; trust boundaries are in `SYSTEM_BOUNDARIES.md`; data paths in `DATA_FLOW.md`.
+Jarvis is an Electron desktop app for Windows and Linux with a Python voice engine beside it. This file says which process does what, how a spoken turn and a tool call travel through them, where data is kept and what goes into a package. The security gates have their own file, `docs/SECURITY.md`.
 
-State of 8 December 2026. Updated 14 December 2026 for the removal of the classic interface and of 13 main-process handlers only it called (commits `6d56822`, `bf2a054`). Checked against the code at `edb84bb` (head of `main`, 19 December 2026) for the remediation wave (item DOC01): the IPC count, the engine split, connectors and billing below; the rest of the page was not re-read line by line. Updated 19 December 2026 for the desktop-agent wave 1 (branch `desktop-agent`, not committed): checks around screen actions, window and app tools, local vision, one emergency stop.
+Version 1 targets Windows (x64) and Ubuntu-based Linux (x64). macOS, Arch packaging, the Android app, Arduino boards ("Boards") and sensor routines were removed from the tree and are not supported.
 
 ## Processes
 
-| Process | Code | Talks to |
-|---|---|---|
-| Electron main | `electron/main.js`, `electron/main/`, `electron/services/` | everything below |
-| Renderer | `src/renderer/` (React, TypeScript, Vite), built to `dist/next/`. The earlier compiled bundle ("classic") was removed on 14 Dec 2026 | main over IPC (allowlist in `electron/preload.js`; `node tools/check-ipc.js` counts it: 422 channels, all handled, after the production cleanup of 22 Dec 2026; how it went from 367 to 266 to 296 by 19 Dec is in `history/MASTER_IMPLEMENTATION_STATUS.md`, "IPC count") |
-| Voice engine | `jarvis-voice/` (Python, FastAPI on 127.0.0.1, random port, per-launch token held by main) | model providers, main (stdout events) |
-| Agent brain | Claude Code CLI started by the Claude Agent SDK inside the engine | the chosen provider |
-| Computer sidecar | `jarvis-computer/` (Python, NDJSON over stdin / stdout). Not started by the app: `computer:run` was removed on 14 Dec 2026 (`c82827e`) and its Electron manager (`computer-manager.js`) on 22 Dec 2026. The app uses only `overlay_hud.py` from this folder (the screen HUD, `computer-overlay.js`) | — |
-| Wake word | `wake_word_bg.py` (Python, JSON lines on stdout) | main |
-| Phone page | `phone/` (hosted PWA) | Supabase, WebRTC to the PC |
-| Account and licence | `electron/services/billing.js`, `app-config.js`, cloud account (all in main); `src/renderer/features/billing` | the owner's Supabase (`supabase/billing.sql`): lifetime licence bought by manual payment, approved by the owner; the app is free unless the owner sets `licence_required` |
+| Process | Code | Started by | Talks to the others through |
+|---|---|---|---|
+| Main | `electron/main.js`, `electron/main/`, `electron/services/`, `electron/platform/` | the user | owns every other process |
+| Interface | `src/renderer/` (React, built to `dist/next/`) | main, in the main window | IPC through `electron/preload.js` |
+| Cockpit | `src/cockpit/` (built to `dist/cockpit/`), `electron/services/cockpit-link/`, `electron/cockpit-preload.js` | main, only when the cockpit is switched on (Settings; off by default) | its own preload; reads through a fixed set of the main handlers |
+| Voice engine | `jarvis-voice/server.py`, `jarvis-voice/jarvis_voice/` | main (`electron/services/voice-beta-manager.js`) when a voice session or a task needs it | HTTP and WebSocket on `127.0.0.1`, a per-launch token; JSON lines on stdout |
+| Brain | the Claude Code CLI, driven by the engine through the Claude Agent SDK (`jarvis_voice/agent.py`, `agent_sdk.py`) | the engine | in-process tool servers the engine registers |
+| Screen helpers | `jarvis-computer/` (the HUD shown during screen work, the real-Esc guard, Linux window, screenshot and shortcut helpers) | main and the engine, as separate short-lived Python processes | arguments and stdout |
+| Wake word | `wake_word_bg.py` | main (`electron/main/wake-word.js`) | JSON lines on stdout |
+| Phone page | `phone/` (a web page, installable on a phone's home screen) | the phone's browser | the account service and WebRTC to the interface; requests are judged in main (`electron/services/devices/`) |
 
-Every child process ends when the app does: the engine and the wake word listener watch the app's process id, the sidecar exits when its stdin closes, and `shutdownServices()` stops them in order on a normal quit.
+### Main process
 
-## Request path
+`electron/main.js` (about 1,260 lines) sets the profile folder, the single-instance lock, the windows and the start-up order. The rest of what used to be in it lives in `electron/main/`:
 
-| Stage in the target architecture | Where it is today |
+| Module | What it holds |
 |---|---|
-| Input: voice, text, screen, image | Voice: `pipeline.py`, `ears.py`, `turns.py` (engine); the page sends the microphone to the engine over loopback WebRTC. Text: typed chat goes over the same connection's data channel; a typed job on the work desk goes through main (`voice-beta:work-task`). Screen and images: `screen.py`, Visual Hub. Gemini Live inside the page was removed on 14 Dec 2026 |
-| Intent detection | none as a separate stage: the brain decides. Gap F-2 in `history/REPOSITORY_AUDIT.md` |
-| Orchestrator | `agent.py` (`AgentBrain`), `work.py` (the work desk; its run mode is still named "Classic" in the engine code, `voice=False`: the brain's text is not spoken. This is not the removed classic interface), `tasks/runner.py` (background). Since 19 Dec 2026 (`e4e4b82`) `agent.py` holds `AgentBrain` and its parts are in `agent_*.py` (`agent_sdk`, `agent_stream`, `agent_voice`, `agent_typed`, `agent_runs`, `agent_gate`, `agent_config`, …) |
-| Context and memory | `electron/services/memory/` (SQLite, FTS5, embeddings, recall agent), `file-memory/`, `app_memory.py`, `lean.py` (small-context trimming) |
-| Model router | `brain_ladder.py` (fallback ladder, `route()` by kind of work), `provider_health.py`, `providers.py`, `model_catalog.py`, `gemini_relay.py` |
-| Planning and tool choice | the brain with the engine's in-process MCP servers (`jarvis`, `computer`, `life`, `phone`, `self`, `undo`, `research`, `browser`, `tasks`) |
-| Permission gateway | engine: `safety.py`, `approval.py`, `taint.py`, `skill_perms.py` (every tool call passes a fail-closed hook). Main: `fs-policy.js`, `url-guard.js`, `main/ipc/channel-checks.js`; `command-policy.js` (now only for the command line of a local MCP connector) and `safe-fetch.js` (page watch, calendar links). `process-policy.js` was removed on 14 Dec 2026 with the channel it served |
-| Execution | engine tools; `bridge.py` (tools that run in the page); screen work on the engine's `computer` server: `screen.py` / `hands.py` (pixels, UI Automation by name), since 19 Dec 2026 also `windows_tools.py` (windows, `launch_app`) and `vision/` (`read_screen_text`, `wait_for_screen_change`, flag `live_vision`); `jarvis-computer` (UI Automation first, pixels second; constructed but not reachable since the classic UI went, THREAT_MODEL B8); `web-agent.js` (browser) |
-| Verification | `honesty.py` (a claimed action with no tool call is replaced); engine screen work: `action_checks.py` through `screen.py` (fresh screen, focus, password box, re-find before `click_element`, no visible change, a screen that never settles; since 19 Dec 2026); task evidence in `tasks/store` |
-| Response | TTS (`tts_gemini.py`, `offline_voice.py`) and the chat views |
+| `bootstrap/jarvis-bootstrap.js`, `legacy-profile.js`, `wipe-gate.js` | profile and data folder names, moving an older profile, the "delete all my data" gate at start |
+| `build-services.js` | creates every service and wires them together |
+| `main-handlers.js` | the IPC handlers that need main's own state |
+| `ipc/*-handlers.js`, `ipc/index.js` | one file of IPC handlers per feature |
+| `ipc/validate.js`, `ipc/channel-checks.js` | argument checks shared by the handlers |
+| `session-setup.js` | the page's content security policy, token and key swaps, permission handlers, Local-only refusals |
+| `nav-guard.js` | the navigation and pop-up rules for every window |
+| `notify-reminders.js`, `status-sources.js`, `wake-word.js`, `shutdown-runner.js` | reminders, the status panel's sources, the wake word listener, shutdown |
+| `shared/paths.js` | fixed file names inside the profile folder |
 
-## Target layout against the repository
+`electron/services/` holds the features (memory, notes, skills, Face Lock, People in `identity/`, the phone link in `devices/` and `phone-server.js`, routines, the Jarvis Browser in `browser/`, connectors in `mcp/`, the safety rule table in `safety/`, and so on). `electron/platform/` is the per-system layer: Windows and Linux adapters behind one contract (`platform-contract.json`, `capabilities.js`). `tools/platform-guard.js` and its test keep direct reads of the operating system outside that layer from growing.
 
-The brief sketches `electron/{main,ipc,preload,security,services}`, `engines/{brain,voice,vision,computer}`, `packages/…`. The repository is not moved to match it, because moving 800 files would break history and the packaging paths for no gain. The mapping:
+### Preload and IPC
 
-| Target | Today | Planned move |
-|---|---|---|
-| `electron/main`, `electron/ipc` | `electron/main.js`, `electron/main/ipc/` | keep; split `main.js` by concern into `electron/main/` over time |
-| `electron/preload` | `electron/preload.js` (the allowlist only) | done 14 Dec 2026: the drawn classic UI is gone |
-| `electron/security` | policy modules inside `electron/services/` | group into one folder when next touched |
-| `src/renderer`, `src/shared` | `src/renderer`; the page's side of the IPC contract is typed in `src/renderer/types/ipc.ts`; no shared package with main | a contract package shared with main (A-4) |
-| `engines/brain`, `engines/voice` | `jarvis-voice/jarvis_voice` (one package for both) | `agent.py` split done 19 Dec 2026 (`e4e4b82`); folders later |
-| `engines/vision`, `engines/computer` | `jarvis-computer/`, `screen.py`, `visual.py` | one screen-control stack (A-3) |
-| `packages/providers`, `memory`, `agents`, `automation`, `skills`, `security` | modules listed in the table above | no move planned |
-| `integrations/` | user-added MCP connectors since 9 Dec 2026: `electron/services/mcp/connectors.js`, `electron/main/ipc/connectors-handlers.js`, `jarvis_voice/connectors.py`, Settings › Connectors | no move planned |
-| `benchmarks/` | `tools/voice-bench`, `tests/node/memory-bench.test.js` | no move planned |
+The interface has no Node access. `electron/preload.js` exposes a fixed allowlist of channels; `node tools/check-ipc.js` fails when a channel in the allowlist has no handler or a handler has no allowlist entry (444 channels today). The channels are listed in `docs/IPC_CHANNELS.md`. Every handler is registered through the sender gate (`electron/services/ipc-sender-gate.js`), so a request is served only from the top frame of one of the app's own pages, and only when Face Lock, sign-in and People's rules let that channel through.
 
-## Rules that hold today
+The interface never holds a provider key or the engine's token. It sends placeholders; main swaps in the real value on the way out, only for the provider's own host or the engine's own port (`electron/services/key-proxy.js`, `engine-auth.js`).
 
-- The renderer never holds provider keys or the engine token: main swaps placeholders for the real header. One exception since 9 Dec 2026: Settings › AI keys › "Show saved key" hands one saved key to the page after a confirm (`keys:show-saved`, `services/key-reveal.js`). Since 14 Dec 2026 the page's own code sends no request to a model provider (model traffic goes through the engine or main); the provider key swap is still installed in `main.js: setupSession`.
-- Every IPC channel is on one allowlist and has an argument check; `pnpm ipc:check` fails when a channel has no handler.
-- Tool results, web text, screen text and notes are data to the brain, never instructions (stated in every prompt; enforced in part by the taint gate when it is on).
-- Tests never touch the user's data folder or a real server: temp folders, fake servers on 127.0.0.1.
+### Voice engine
 
-## Emergency stop (19 Dec 2026, desktop-agent wave 1)
+`jarvis-voice/server.py` binds `127.0.0.1` on a port chosen at start and refuses any request without the launch's token, a wrong Host header or an oversized body. Inside `jarvis_voice/`:
 
-Every stop source calls `electron/services/emergency-stop.js` `stopAll(reason)`: Ctrl+Alt+Esc (registered while the engine has screen hands or a teach-by-showing recording runs), the screen HUD's Esc and Stop (`computer-overlay.js` `onStop`), the floating window's Stop (`presence:command` `stop-work` from that window), and a stop started in the engine (`screen` event, phase `stop_all`). `stopAll` reaches, once each and in parallel with an 8 s limit per part: the engine (`voice-beta/screen.js` → `POST /beta/stop-all` → `jarvis_voice/stop_all.py`: the hands are latched until the user's next turn, live-vision watches end, open approval questions are answered no, screen-holding tasks stop, the conversation's work and the work desks stop) and the app's own open questions. It writes one security-log entry (`risky_action`, area `emergency_stop`) and sends `emergency-stop:event` to the page.
+- speech in and out: `pipeline.py`, `ears.py`, `turns.py`, `tts_gemini.py`, `offline_voice.py`
+- the brain: `agent.py` and the `agent_*.py` files, `brain_ladder.py`, `providers.py`, `provider_health.py`, `model_catalog.py`, `gemini_relay.py`
+- tools the brain can call: `screen.py`, `hands.py`, `windows_tools.py`, `linux_hands.py`, `apps.py`, `browser.py`, `browser_ui.py`, `chrome.py`, `notes.py`, `documents.py`, `research.py`, `connectors.py`, `tasks/`, `vision/`, and `bridge.py`, which reaches tools that live in the app
+- gates in front of those tools: `safety.py` with its parts (`safety_words.py`, `safety_text.py`, `safety_paths.py`, `safety_shell.py`, `safety_tools.py`, `safety_asks.py`), `approval.py`, `taint.py`, `outbound.py`, `url_gate.py`, `key_gate.py`, `identity_gate.py`, `skill_perms.py`, `local_only.py`
+- checks on what the brain says it did: `honesty.py`, `verify_done.py`, `action_checks.py`
+- the work desk (typed tasks with their own conversation): `work.py`
+
+The Python environments are built by `node tools/setup-runtimes.js` (uv) from the `requirements.lock.txt` files: `voice-runtime/`, `computer-runtime/` and `wake-runtime/`.
+
+## A voice turn
+
+1. The interface captures the microphone and sends audio to the engine over a loopback WebRTC connection; typed chat goes over the same connection's data channel (`src/renderer/services/voiceSession.ts`, engine `pipeline.py`).
+2. The engine turns speech into text (`ears.py`; a cloud model when a key is there, the installed offline models otherwise) and decides when the person has finished (`turns.py`).
+3. The text, with memory context the app supplies, goes to the brain (`agent.py`). Which model answers is chosen by `brain_ladder.py` from the user's settings and the health of each provider.
+4. The reply streams back sentence by sentence. A sentence that claims finished work is held until the turn's record shows a matching tool succeeded (`honesty.py`, `verify_done.py`).
+5. The text is spoken (`tts_gemini.py` or `offline_voice.py`) and shown in the chat.
+
+The wake word listener and push-to-talk only start or unmute a session; they do not carry the conversation.
+
+## A tool call
+
+1. The brain asks for a tool. The Agent SDK calls the engine's gate before anything runs (`agent_gate.py`).
+2. The gate makes one decision from People's answer when People is on (`identity_gate.py`, answered by main; an allow from People skips none of the engine's own checks), the hard rules (`safety.review_tool`), the rules of a running skill (`skill_perms.py`), the key-press, outbound-data and web-address checks, and the taint gate. The outcome is allow, ask, redo or deny; a failure to decide is never an allow.
+3. "Ask" shows a question on the approval banner in the interface (`approval.py`, `electron/services/approval-requests.js`). No answer within the time limit is a no.
+4. The tool runs in the engine, or, for a tool that lives in the app (memory, web search, screenshots, notes and similar), the engine sends a `jarvis-tool-call` message over the session's data channel, the app runs it and posts the answer back (`bridge.py`).
+5. The result is recorded for the turn, so the reply can only claim what happened, and returned to the brain as data.
+
+Stop and the emergency stop (Ctrl+Alt+Esc, the HUD's stop, the floating window's Stop, a spoken stop) all end in `electron/services/emergency-stop.js` and the engine's `stop_all.py`.
+
+## Where data lives
+
+| What | Where |
+|---|---|
+| Profile: settings, encrypted keys, chats (`chats.json`), logs, the engine's own folder (`voice-beta-agent/`), backups made before a new version first runs | Windows `%APPDATA%\jarvis`; Linux `~/.config/jarvis` |
+| Memory database (`memory.db`, SQLite with full-text search and embeddings) and its own backups | `memory/` inside the profile |
+| File memory (notes the memory keeps as files) | Windows `%APPDATA%\Jarvis\Memory`; Linux `~/.config/Jarvis/Memory` |
+| Memory backup mirror (second copy of the newest backups; on by default, switch on the Memory page) | `Documents\Jarvis Data\memory-backups` |
+| The data folder: the persona file (`SOUL.md`), `MEMORY.md`, skills, the usage log | `Documents\Jarvis Data` |
+| Reminders that fire while the app is closed | Windows Task Scheduler folder `\Jarvis`; Linux systemd user timers `jarvis-reminder-*` |
+| Provider keys, Face Lock and People prints | encrypted through the system's secure store (Electron safeStorage: DPAPI on Windows, the keyring on Linux) |
+
+A development build can run as a separate profile: `AXE_PROFILE=<name>` gives it its own profile folder, and a smoke run keeps its data folder inside that profile. Account data (sign-in, phone link, synced notes and to-dos, licence) is on the owner's account backend; the SQL for it is in `supabase/`.
+
+## Packaging
+
+`electron-builder.yml` packs `electron/`, `dist/`, `phone/` and `package.json`, and adds as resources the engine (`jarvis-voice/`), the screen helpers (`jarvis-computer/`), `extensions/`, `wake_word_bg.py`, the three Python environments, a staged copy of Python, the licence notices and the legal pages. Nothing from `docs/` is shipped. The speaker model People needs is not in the package.
+
+| Target | Output |
+|---|---|
+| Windows | NSIS installer, x64: `release/Jarvis-Setup-<version>.exe` (`pnpm dist`) |
+| Linux | `tar.gz` and `deb`, x64 (`pnpm dist:linux`, built on Linux) |
+
+Builds are unsigned and nothing is published. There is no update channel: `electron/services/update-signature.js` holds no release key and refuses every update, and Settings, About says updates are not available yet. `pnpm package:check` (`tools/check-package.js`) fails an unpacked build that holds development tools, a package the licence rules leave out, no third-party notices, or no interface or cockpit files.
+
+## Related files
+
+- `docs/SECURITY.md`: the gates and the open findings
+- `docs/TESTING.md`: the suites and how to run them
+- `docs/KNOWN_LIMITATIONS.md`: what is not verified and what is off
+- `docs/ENVIRONMENT.md`: every environment switch
+- `docs/IPC_CHANNELS.md`: every IPC channel

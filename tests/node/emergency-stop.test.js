@@ -1,5 +1,5 @@
 'use strict';
-// The one emergency stop (electron/services/emergency-stop.js, docs/DESKTOP_AGENT_PLAN.md section 3
+// The one emergency stop (electron/services/emergency-stop.js, the desktop agent plan section 3
 // decision 6): every source reaches every target once; the shortcut is held while anybody needs it,
 // and a shortcut another app has taken is reported, never a start-up failure. All fakes: no real
 // shortcut, no engine, no Chrome, no window.
@@ -262,7 +262,7 @@ test('targets: Chrome control is stopped with everything else; the dead sidecar 
   const { TARGETS } = require('../../electron/services/emergency-stop');
   assert.ok(TARGETS.includes('chrome'));
   assert.ok(!TARGETS.includes('sidecar'));
-  const main = fs.readFileSync(path.join(__dirname, '../../electron/main.js'), 'utf8');
+  const main = require('./_main-source').mainSource();
   assert.match(main, /chrome: \(reason\) => services\.chromeControl\?\.emergencyStop\?\.\(reason\)/);
 });
 

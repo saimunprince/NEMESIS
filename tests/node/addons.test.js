@@ -1,6 +1,6 @@
 'use strict';
 // Add-ons the installer does not carry for licence reasons (electron/services/addons,
-// docs/qa/LICENSE_AND_DISTRIBUTION_AUDIT.md): the Claude Code CLI and the offline speech packs.
+// the licence and distribution audit): the Claude Code CLI and the offline speech packs.
 // No network: downloads go through stand-ins.
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -71,7 +71,7 @@ function fakeGet(table, seen = []) {
 
 test('brain CLI: one pinned npm package per supported system, from the npm registry only', () => {
   assert.equal(brainCli.platformKey(WIN), 'win32-x64');
-  assert.equal(brainCli.platformKey({ os: 'macos', arch: 'arm64' }), 'darwin-arm64');
+  assert.equal(brainCli.platformKey({ os: 'unknown', arch: 'arm64' }), '');
   assert.equal(brainCli.platformKey({ os: 'linux', arch: 'x64' }), 'linux-x64');
   assert.equal(brainCli.platformKey({ os: 'linux', arch: 'ia32' }), '');
   assert.equal(brainCli.binaryName(WIN), 'claude.exe');

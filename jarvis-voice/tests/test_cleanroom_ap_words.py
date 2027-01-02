@@ -13,7 +13,7 @@ import unittest
 
 try:
     from jarvis_voice import agent_words as words
-    from jarvis_voice import app_memory, boards, browser, chrome, documents, images
+    from jarvis_voice import app_memory, browser, chrome, documents, images
     from jarvis_voice.agent_labels import guard_kind
 
     ERROR = ""
@@ -35,7 +35,7 @@ class Names(unittest.TestCase):
             self.assertEqual(getattr(words, prefix), f"mcp__{value}__")
 
     def test_borrowed_servers_equal_their_modules(self) -> None:
-        for mine, module in (("BROWSER", browser), ("CHROME", chrome), ("BOARDS", boards), ("DOCS", documents),
+        for mine, module in (("BROWSER", browser), ("CHROME", chrome), ("DOCS", documents),
                              ("IMAGES", images), ("APP_MEMORY", app_memory)):
             self.assertEqual(getattr(words, f"{mine}_SERVER"), module.SERVER)
             self.assertEqual(getattr(words, f"{mine}_PREFIX"), module.PREFIX)

@@ -44,6 +44,8 @@ const fs = require('fs');
 const path = require('path');
 const { writeAtomic } = require('./atomic-write');
 const webSafety = require('./web-safety');
+const { checkOutsideUrl } = require('./outside-url');
+const turnStops = require('./turn-stops');
 const { classifyField } = require('./browser/guards');
 const { recordRisk: defaultRecordRisk } = require('./security-log');
 
@@ -79,7 +81,7 @@ const oneLine = (v, n = 200) => String(v == null ? '' : v).replace(/\s+/g, ' ').
  */
 function normalizeSite(raw) {
   let text = String(raw == null ? '' : raw).trim().toLowerCase();
-  if (!text || text.length > 300) return '';
+  if (!text || text.length > 300 || /[\\\s]/.test(text)) return '';   // a backslash reads as a slash: never a disguised name
   if (!/^[a-z][a-z0-9+.-]*:\/\//.test(text)) text = `https://${text}`;
   let u;
   try { u = new URL(text); } catch { return ''; }
@@ -94,9 +96,13 @@ function normalizeSite(raw) {
 
 /** The allowlist entry that covers this page address, or '' (https only; an entry covers its subdomains). */
 function siteFor(url, sites) {
+  // outside-url.js reads the address (round 4): https only, no credentials, backslash, hidden
+  // characters or disguised host. Another port is another service, and the list holds no ports.
+  const checked = checkOutsideUrl(url);
+  if (!checked.ok) return '';
   let u;
-  try { u = new URL(String(url || '')); } catch { return ''; }
-  if (u.protocol !== 'https:' || u.username || u.password) return '';
+  try { u = new URL(checked.href); } catch { return ''; }
+  if (u.port) return '';
   const host = u.hostname.toLowerCase().replace(/\.$/, '');
   return (Array.isArray(sites) ? sites : []).find((s) => host === s || host.endsWith(`.${s}`)) || '';
 }
@@ -158,7 +164,11 @@ function validateAction(action, args) {
     case 'open': {
       const url = String(a.url ?? '').trim();
       if (!url || url.length > MAX_URL_CHARS) return refuse('bad_request', 'url is required.');
-      out.url = url;
+      // What is checked against the allowed sites and what Chrome is told to open are one text:
+      // the address as outside-url.js read it, never the text the brain wrote.
+      const checked = checkOutsideUrl(url);
+      if (!checked.ok) return refuse('bad_request', 'url must be a plain https address.');
+      out.url = checked.href;
       break;
     }
     default:
@@ -608,7 +618,8 @@ function createChromeControl({
 
   /** Runs one action. Never throws; one at a time. */
   function run(action, args) {
-    const job = runQueue.then(() => runOne(action, args));
+    // A job of a turn the user stopped while it waited here does not start (turn-stops.js).
+    const job = runQueue.then(() => (turnStops.currentStopped() ? refuse('stopped', turnStops.STOPPED_TEXT) : runOne(action, args)));
     runQueue = job.catch(() => {});
     return job;
   }

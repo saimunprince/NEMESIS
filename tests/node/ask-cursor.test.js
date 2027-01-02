@@ -1,5 +1,5 @@
 'use strict';
-// Plan R8 (docs/ROAMIES_IDEAS_PLAN.md): ask beside the mouse, and the answer box R2 shares. The
+// Plan R8 (the Roamies ideas plan): ask beside the mouse, and the answer box R2 shares. The
 // place beside a point or a box on any screen, the shortcut comparison and its conflicts, the
 // relay to the main window's page (ack, growing answer, end, a newer question, no answer, a
 // foreign sender), the box's life (off by default, Esc, lock) and the channel routing by sender.
@@ -104,8 +104,7 @@ test('beside a box: right of it, else left, else below, else above, else inside;
 test('shortcuts compare by keys, not by spelling; push-to-talk keys read as accelerators', () => {
   assert.equal(keysOf('Control+Shift+A'), 'ctrl+shift+a');
   assert.equal(keysOf('Shift+Ctrl+a'), 'ctrl+shift+a');
-  assert.equal(keysOf('CommandOrControl+Alt+G', 'windows'), 'alt+ctrl+g');
-  assert.equal(keysOf('CommandOrControl+Alt+G', 'macos'), 'alt+cmd+g');
+  assert.equal(keysOf('CommandOrControl+Alt+G'), 'alt+ctrl+g');
   assert.equal(pttAccelerator({ code: 'Space', mods: ['ctrl'] }), 'Control+Space');
   assert.equal(pttAccelerator({ code: 'Backquote', mods: [] }), '`');
   assert.equal(sameShortcut({ code: 'Space', mods: ['ctrl', 'shift'] }, 'Control+Shift+Space'), true);

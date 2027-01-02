@@ -1,5 +1,5 @@
 'use strict';
-// The fake adapter (docs/PLATFORM_ARCHITECTURE.md section 7): a capability whose native layer is
+// The fake adapter (the platform layer design section 7): a capability whose native layer is
 // a transport the test controls. The contract tests drive it, including a transport that swallows
 // the action, to prove that act() never turns an unseen effect into a success.
 

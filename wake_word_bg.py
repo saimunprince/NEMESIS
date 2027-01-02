@@ -358,8 +358,7 @@ def spot_samples(spotter, samples, chunk=1600, keywords=None):
 SILENT_SECS = 3.0
 SILENT_MSG = (
     "MICROPHONE_SILENT: the microphone delivers nothing but digital silence, so the wake word "
-    "cannot hear you. On a Mac, allow Jarvis under System Settings > Privacy & Security > "
-    "Microphone; elsewhere check that the input device is not muted."
+    "cannot hear you. Check that the input device is not muted."
 )
 
 _RECORDERS = set()                 # live recorder processes, killed if the app disappears
@@ -678,13 +677,27 @@ def parent_alive(parent):
         return True                     # exists, owned by someone else
     except OSError:
         return False
-    return True
+    return not _is_zombie(parent)
+
+
+def _is_zombie(pid):
+    """A process that has ended but was never collected by its parent still answers a signal.
+    It holds nothing (no microphone, no app), so it counts as gone. Where there is no /proc the
+    answer is "no", as before."""
+    try:
+        with open(f"/proc/{int(pid)}/stat", "rb") as stat:
+            text = stat.read().decode("ascii", "replace")
+    except (OSError, ValueError):
+        return False
+    state = text.rpartition(")")[2].split()
+    return bool(state) and state[0] in ("Z", "X")
 
 
 def _leave():
     for proc in list(_RECORDERS):
         try:
             proc.kill()
+            proc.wait(timeout=1)        # collect it, so it is not left as a dead entry
         except Exception:  # noqa: BLE001
             pass
     os._exit(0)

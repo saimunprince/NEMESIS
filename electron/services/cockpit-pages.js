@@ -13,7 +13,7 @@ const PLACES = Object.freeze([
   ...list('jarvis', 'character:chat skills:package status:processor self:ring menu.aware:target menu.desktop:window desk.system:drive desk.console:code dialog.voice:mic dialog.billing:number dialog.feedback:mail'),
   ...list('hub', 'visual:layout visual.tasks:tick visual.files:folder visual.browser:window visual.map:network visual.research:target visual.monitoring:processor visual.visual:picture'),
   ...list('settings', `settings:settings settings.keys:link settings.brain:processor settings.memory:memory settings.voice:mic settings.gesture:target
-    settings.safety:tick settings.facelock:ring settings.people:phone settings.notify:bell settings.startup:action settings.interface:layout settings.devices:drive settings.teach:video
+    settings.safety:tick settings.facelock:ring settings.people:phone settings.notify:bell settings.startup:action settings.interface:layout settings.teach:video
     settings.profile:text settings.account:cloud settings.billing:number settings.mail:mail settings.home:app settings.map:network settings.connectors:link settings.phone:phone settings.about:page`),
 ]);
 const PAGES = Object.freeze(PLACES.map((p) => p.id));

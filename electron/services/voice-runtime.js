@@ -6,7 +6,6 @@
 
 const { existsSync, readFileSync } = require('fs');
 const { join, relative, resolve, isAbsolute } = require('path');
-const { voiceEngineBlock } = require('../platform/engine-support');
 const paths = require('../platform/paths');
 const pyRuntime = require('./python-runtime');
 
@@ -45,9 +44,6 @@ function labPythons() {
 function resolveLaunch() {
   const chosen = process.env[OVERRIDE_VAR];
   if (chosen && existsSync(chosen)) return launchOf(chosen, 'override', chosen, null);
-
-  const refusal = voiceEngineBlock();
-  if (refusal) return launchOf(null, null, null, refusal);
 
   const root = findVoiceRuntimeRoot();
   const viaVenv = root ? pyRuntime.venvLaunch(root, 'Voice Runtime') : null;

@@ -72,6 +72,23 @@ test('shell or write_files marks the skill as needing confirmation', () => {
   assert.strictEqual(byName.runner.usable, true);
 });
 
+test('the removed Boards permission "devices" is an unknown permission: the skill is refused, its file is not rewritten', () => {
+  const { lib, skillsDir } = makeLib();
+  writeSkill(skillsDir, 'greenhouse', 'permissions: [web, devices]\n');
+  const file = path.join(skillsDir, 'greenhouse', 'SKILL.md');
+  const stored = fs.readFileSync(file, 'utf8');
+  const skill = lib.read('greenhouse');
+  assert.strictEqual(skill.usable, false);
+  assert.ok(skill.problems.some((p) => /devices/.test(p) && /unknown to Jarvis/.test(p)), skill.problems.join(' | '));
+  assert.deepStrictEqual(skill.permissions, ['web']);
+  assert.strictEqual(lib.list().find((s) => s.name === 'greenhouse').usable, false);
+  const alone = permissionsFor({ permissions: ['devices'] });
+  assert.deepStrictEqual([alone.permissions, alone.unknown, alone.needsConfirmation], [[], ['devices'], false]);
+  assert.strictEqual(PERMISSIONS.includes('devices'), false);
+  // Reading and listing leave the user's file exactly as it was.
+  assert.strictEqual(fs.readFileSync(file, 'utf8'), stored);
+});
+
 test('unknown permission → problem listed, not usable', () => {
   const { lib, skillsDir } = makeLib();
   writeSkill(skillsDir, 'odd', 'permissions: [web, root_access]\n');
@@ -144,7 +161,7 @@ test('permissionsFor is pure and works on skill objects and raw front matter', (
   const input = { permissions: ['web'] };
   permissionsFor(input);
   assert.deepStrictEqual(input, { permissions: ['web'] });
-  assert.deepStrictEqual(PERMISSIONS, ['read_files', 'write_files', 'shell', 'web', 'screen', 'memory', 'messages', 'devices', 'none']);
+  assert.deepStrictEqual(PERMISSIONS, ['read_files', 'write_files', 'shell', 'web', 'screen', 'memory', 'messages', 'none']);
 });
 
 test('version helpers', () => {

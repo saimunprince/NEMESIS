@@ -13,7 +13,7 @@ Approvals mode (owner decision "Full trust + 2 safety", Dec 2026), the app's Set
                         "Ask before irreversible actions" can be turned on as well.
 
 Questions the user set up themselves (a connector's "ask" permission, People's "confirm"), a
-purchase / sign-up in the browser, a pin write on a board, and Jarvis changing its own
+purchase / sign-up in the browser, and Jarvis changing its own
 important settings ask in both modes. OS consent dialogs (polkit, the portal, UAC) are the
 system's, never answered by Jarvis.
 
@@ -30,8 +30,10 @@ cannot approve its own command. No answer within the timeout = declined.
 from __future__ import annotations
 
 import asyncio
+import contextlib
+import contextvars
 import secrets
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from typing import Any
 
 from loguru import logger
@@ -81,6 +83,22 @@ def _emit_to_app(message: dict[str, Any]) -> bool:
     return True
 
 
+# Who is asking (a brain's id), for the questions asked while one of its tool calls is being decided. An
+# ordinary stop of that brain's turn then answers its open questions with no (`Approvals.decline_for`);
+# before, only the emergency stop did, and an Approve after a plain Stop was still taken as a yes.
+_asker: contextvars.ContextVar[int] = contextvars.ContextVar("approval_asker", default=0)
+
+
+@contextlib.contextmanager
+def asking_as(owner: int) -> Iterator[None]:
+    """Questions asked inside this block belong to `owner` (0 = nobody)."""
+    token = _asker.set(int(owner or 0))
+    try:
+        yield
+    finally:
+        _asker.reset(token)
+
+
 class Approvals:
     """Pending questions to the user. `ask` waits; `resolve` is the app's answer."""
 
@@ -88,6 +106,7 @@ class Approvals:
         self._send = send or _emit_to_app
         self._timeout = timeout_secs
         self._waiting: dict[str, asyncio.Future[bool]] = {}
+        self._owners: dict[str, int] = {}  # question id -> who asked (`asking_as`); absent = nobody
 
     @property
     def timeout_secs(self) -> float:
@@ -106,6 +125,9 @@ class Approvals:
         ask_id = secrets.token_hex(16)
         future: asyncio.Future[bool] = asyncio.get_running_loop().create_future()
         self._waiting[ask_id] = future
+        owner = _asker.get()
+        if owner:
+            self._owners[ask_id] = owner
         outcome = "error"
         try:
             sent = self._send({"id": ask_id, "summary": str(summary or "")[:400], "timeout": int(self._timeout)})
@@ -128,8 +150,17 @@ class Approvals:
             return False
         finally:
             self._waiting.pop(ask_id, None)
+            self._owners.pop(ask_id, None)
             audit("approval", outcome=outcome, approved=outcome == "approved", summary=str(summary or ""), cid=cid or None,
                   taint=taint or None)
+
+    def decline_for(self, owner: int) -> int:
+        """Answer no to every open question `owner` asked (its turn was stopped). Returns how many.
+        Never a yes, and never another asker's question."""
+        if not owner:
+            return 0
+        mine = [ask_id for ask_id, who in list(self._owners.items()) if who == owner]
+        return sum(1 for ask_id in mine if self.resolve(ask_id, False))
 
     def resolve(self, ask_id: Any, approved: Any) -> bool:
         """The app's answer. False = no such question is waiting (unknown id, already answered or timed out)."""

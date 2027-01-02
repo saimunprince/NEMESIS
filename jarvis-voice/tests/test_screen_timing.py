@@ -1,4 +1,4 @@
-"""Timing marks of the screen path (docs/FREEFALL_AUDIT.md F18, jarvis_voice/screen_timing.py).
+"""Timing marks of the screen path (the Freefall audit F18, jarvis_voice/screen_timing.py).
 
 End of speech -> first feedback -> pointer -> first input -> done, one line per turn with screen work, to a
 local file only, numbers and fixed words only. Off by default. The clock is a fake here; ScreenTools runs

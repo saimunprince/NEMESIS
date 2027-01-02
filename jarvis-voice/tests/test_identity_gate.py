@@ -519,7 +519,7 @@ class Tools(unittest.TestCase):
 
     def test_every_kind_is_one_main_knows(self) -> None:
         roles = Path(__file__).resolve().parents[2] / "electron" / "services" / "identity" / "roles.js"
-        self.assertEqual(len(identity_gate.KINDS), 19)
+        self.assertEqual(len(identity_gate.KINDS), 18)
         if roles.exists():
             text = roles.read_text(encoding="utf-8")
             for kind in identity_gate.KINDS:
@@ -536,7 +536,7 @@ class EveryShippedTool(unittest.TestCase):
     KNOWN_SERVERS = {
         "lean.LEAN_SERVER", "MCP_SERVER", "SCREEN_SERVER", "LIFE_SERVER", "PHONE_SERVER", "SELF_SERVER", "UNDO_SERVER",
         "DOCS_SERVER", "IMAGES_SERVER", "RESEARCH_SERVER", "BROWSER_SERVER", "CHROME_SERVER", "APP_MEMORY_SERVER",
-        "TASKS_SERVER", "NOTES_SERVER", "BOARDS_SERVER",
+        "TASKS_SERVER", "NOTES_SERVER",
         # Phase F: workspaces.py, browser_ui.py, geomap.py.
         "workspaces.SERVER", "browser_ui.SERVER", "geomap.SERVER", "attached.SERVER",
     }
@@ -548,14 +548,13 @@ class EveryShippedTool(unittest.TestCase):
         self.assertEqual(servers - self.KNOWN_SERVERS, set(), "a new MCP server: give its tools a kind in identity_gate.TOOL_KINDS and list them here")
 
     def test_every_engine_tool_has_a_kind(self) -> None:
-        from jarvis_voice import agent_config, app_memory, boards, browser, capabilities, chrome, config, documents, hostos, images, lean, notes, schedules, screen
+        from jarvis_voice import agent_config, app_memory, browser, capabilities, chrome, config, documents, hostos, images, lean, notes, schedules, screen
         from jarvis_voice.agent_app_tools import AppToolsMixin
         from jarvis_voice.tasks import tools as task_tools
 
         names: set[str] = set()
         names |= {browser.PREFIX + spec[0] for spec in browser.TOOL_SPECS}
         names |= {chrome.PREFIX + spec[0] for spec in chrome.TOOL_SPECS}
-        names |= {boards.PREFIX + spec[0] for spec in boards.TOOL_SPECS}
         from jarvis_voice import browser_ui, geomap, workspaces
 
         names |= set(workspaces.FULL_NAMES) | set(browser_ui.FULL_NAMES) | set(geomap.FULL_NAMES)

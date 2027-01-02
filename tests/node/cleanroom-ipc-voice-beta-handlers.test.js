@@ -30,6 +30,7 @@ const ALWAYS_OPEN = {
   'voice-beta:live': 'setLive',
   'voice-beta:work-idle': 'workIdle',
   'voice-beta:work-stop': 'workStop',
+  'voice-beta:turn-stop': 'stopPageTurn',   // round 4 (R3-AI-8): an ordinary Stop answers the page turn's app questions with no
   'voice-beta:work-status': 'workStatus',
   'voice-beta:tasks': 'tasksCommand',
   'voice-beta:usage': 'usage',
@@ -39,7 +40,7 @@ const ALWAYS_OPEN = {
   'voice-beta:soul-stop': 'soulStop',
 };
 // The smallest valid argument for each channel (some channels check their fields).
-const ARGS = { 'voice-beta:live': { on: false }, 'voice-beta:stage-files': { files: [] } };
+const ARGS = { 'voice-beta:live': { on: false }, 'voice-beta:stage-files': { files: [] }, 'voice-beta:turn-stop': { phase: 'stop' } };
 
 let allowed = true;
 const calls = [];

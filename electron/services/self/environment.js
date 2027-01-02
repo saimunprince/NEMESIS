@@ -1,6 +1,6 @@
 'use strict';
 /**
- * Self-awareness SW-04 (docs/SELF_AWARENESS_PLAN.md): one health report from the readings the app
+ * Self-awareness SW-04 (the self-awareness plan): one health report from the readings the app
  * already takes. Nothing is measured a second time here; each part asks the service that owns it.
  *
  *   system     system-metrics.js `sample()`: CPU, memory, disk, battery, GPU, online, the app's

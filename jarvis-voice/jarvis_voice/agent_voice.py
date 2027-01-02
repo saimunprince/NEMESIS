@@ -20,6 +20,8 @@ from jarvis_voice.agent_labels import _ERROR_HINTS, run_kind
 from jarvis_voice.agent_words import _clip
 
 _TAIL_CHARS = 600
+# verify_done's verdict on a call that came back fine, as an outcome on the turn's record of actions.
+_OUTCOMES = {verify_done.ASKED: honesty.ASKED, verify_done.MISSING: honesty.MISSING, verify_done.UNCHANGED: honesty.UNCHANGED}
 
 
 class VoiceMixin:
@@ -110,11 +112,21 @@ class VoiceMixin:
         return found
 
     async def _claims_checked(self, tool_id, kinds, output):
+        """A call came back fine: what the check saw decides which claims it makes true. Returns what
+        became of the call (honesty.OK, ASKED, MISSING or UNCHANGED), also kept on the turn's record."""
         found = await asyncio.to_thread(self._check_call, tool_id, output)
         call = self._claim_calls.pop(tool_id, None)
         self._checks.pop(tool_id, None)
         if found is not None:
             self._run_check(found.status)
+        outcome = _OUTCOMES.get(found.status if found is not None else "", honesty.OK)
+        self._claims.action_ended(tool_id, outcome)
+        if call is not None and not honesty.acts(call[0]):
+            self._claims.tool_looked()
+        await self._claims_judged(found, call, kinds)
+        return outcome
+
+    async def _claims_judged(self, found, call, kinds):
         if found is not None and found.status == verify_done.UNCHANGED:
             self._claims.screen_unchanged(found.kinds or kinds)
             return
@@ -125,8 +137,13 @@ class VoiceMixin:
                 await self._pass_on(released)
         if found is None or found.makes_true:
             await self._claims_made_true(kinds, screen=screen)
+        elif found.status == verify_done.NONE and honesty.ACTED in kinds:
+            # A key press ending in Enter backs no claim of its own kinds, but it is something done.
+            await self._claims_made_true(frozenset({honesty.ACTED}), screen=screen)
         elif found.status == verify_done.ASKED:
-            self._claims.tool_asked(found.kinds)
+            # The general kind follows the call: only asked, unless the same call makes it true (also_true).
+            general = frozenset({honesty.ACTED}) & frozenset(kinds) - found.also_true
+            self._claims.tool_asked(found.kinds | general)
             if found.also_true:
                 await self._claims_made_true(found.also_true)
         elif found.status == verify_done.MISSING:
@@ -135,7 +152,11 @@ class VoiceMixin:
             self._claims.tool_missing(found.kinds or kinds)
 
     async def _settle_claims(self, *, silent):
-        """Turn end: a claim no tool made true is not said as done."""
+        """Turn end: a claim no tool made true is not said as done, and a step that did not go through
+        is said when the reply left it out (the turn's record of actions, honesty.py)."""
+        run = self._run
+        if run is not None:
+            run.unfinished = self._claims.unfinished()
         held = self._claims.settle()
         self._claims = honesty.ClaimGuard()
         self._claim_tools = {}
@@ -147,15 +168,29 @@ class VoiceMixin:
         if silent:
             logger.info(f"brain: a claim of done work was dropped with the stopped turn — {_clip(held.text, 120)}")
             return
+        if held.note:
+            await self._say_the_record(held)
+            return
         if held.unchanged:
             line = honesty.unchanged_line(held.text)
         elif held.asked:
             line = honesty.asked_line(honesty.first_kind(held), held.text)
         else:
             self._run_claim_held()
-            line = honesty.honest_line(honesty.first_kind(held), held.text)
+            line = honesty.settle_line(held, held.text)
         logger.info(f"brain: held a claim no tool made true — {_clip(held.text, 120)}")
         await self._voice(line)
+
+    async def _say_the_record(self, held):
+        """The reply went out as written but left out what the record shows: one plain line follows it."""
+        if self._quiet_turn or self._cue_turn or self._gate == "quiet":
+            return  # a moment in which nothing is said
+        reply = self._spoken_tail[-self._turn_spoken:] if self._turn_spoken else ""
+        line = honesty.settle_line(held, reply or getattr(self, "_turn_line", "") or "")
+        self._run_claim_held()
+        steps = ", ".join(f"{step.name}: {step.outcome}" for step in held.problems) or "nothing ran"
+        logger.info(f"brain: the reply left out what the turn's record shows ({_clip(steps, 160)})")
+        await self._voice((" " if reply and not reply[-1].isspace() else "") + line)
 
     async def _settle_held(self, *, spoken):
         """Words held back during a long job: voiced when this message turns out to be talk, otherwise

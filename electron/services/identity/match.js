@@ -1,7 +1,7 @@
 'use strict';
 // Written from docs/cleanroom/extras.md (clean-room, 24 Dec 2026).
 //
-// "Which enrolled person is this face or voice?" (docs/MULTI_USER_IDENTITY_PLAN.md 3.1).
+// "Which enrolled person is this face or voice?" (the People plan 3.1).
 // The answer is one of four verdicts and never a guess:
 //   recognized - one person clears the accept line and nobody else is close behind
 //   ambiguous  - the best clears the accept line, but a second person is within the margin

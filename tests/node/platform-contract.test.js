@@ -77,7 +77,7 @@ test('act(): throws never cross the boundary; a PlatformError keeps its code', a
 test('describe(): every OS and Linux session maps to one environment', () => {
   const cases = [
     [{ platform: 'win32', env: {} }, 'windows'],
-    [{ platform: 'darwin', env: {} }, 'macos'],
+    [{ platform: 'darwin', env: {} }, 'unknown'],
     [{ platform: 'linux', env: { XDG_SESSION_TYPE: 'x11', DISPLAY: ':0' } }, 'linux-x11'],
     [{ platform: 'linux', env: { XDG_SESSION_TYPE: 'wayland', XDG_CURRENT_DESKTOP: 'ubuntu:GNOME' } }, 'linux-wayland-portal'],
     [{ platform: 'linux', env: { XDG_SESSION_TYPE: 'wayland', XDG_CURRENT_DESKTOP: 'COSMIC' } }, 'linux-wayland-portal'],
@@ -203,7 +203,6 @@ test('supports(): the gates services ask instead of the OS name', () => {
   assert.equal(supports('computer.hud', { platform: 'linux' }), false);
   assert.equal(supports('notifications.readMissed', { platform: 'win32' }), true);
   assert.equal(supports('notifications.readMissed', { platform: 'darwin' }), false);
-  assert.equal(answer('macos')['notifications.readMissed'].status, 'Unsupported by platform');
   // A capability that needs a keyring or tool probe is not answered from the description alone.
   assert.throws(() => supports('secrets'));
 });
@@ -212,6 +211,5 @@ test('venvPython(): where a virtual environment keeps its interpreter', () => {
   const { venvPython } = require('../../electron/platform/paths');
   assert.equal(venvPython('.venv', 'win32'), '.venv\\Scripts\\python.exe');
   assert.equal(venvPython('.venv', 'linux'), '.venv/bin/python');
-  assert.equal(venvPython('venv', 'darwin'), 'venv/bin/python');
   assert.equal(venvPython('.venv'), require('path').join('.venv', process.platform === 'win32' ? 'Scripts' : 'bin', process.platform === 'win32' ? 'python.exe' : 'python'));
 });

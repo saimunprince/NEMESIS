@@ -201,13 +201,13 @@ test('the wake word row says paused, and why, when main did not start the listen
 });
 
 test('main.js records why it did not start the wake word listener', () => {
-  const src = fs.readFileSync(path.join(__dirname, '../../electron/main.js'), 'utf8');
+  const src = require('./_main-source').mainSource();
   for (const reason of ['no_pack', 'runtime', 'local_only']) assert.ok(src.includes(`wake.paused = '${reason}'`), reason);
   assert.ok(/paused: wake\.paused \|\| null/.test(src), 'wakeStatus passes it on');
 });
 
 test('the wake word give-up notice uses the chosen assistant name (named), not a fixed "Jarvis"', () => {
-  const src = fs.readFileSync(path.join(__dirname, '../../electron/main.js'), 'utf8');
+  const src = require('./_main-source').mainSource();
   // The words moved to services/notice-strings.js (English and Bangla); main still passes them through named().
   const text = src.indexOf("'wake.stopped.microphone'");
   assert.ok(text > 0);
@@ -220,7 +220,7 @@ test('the wake word give-up notice uses the chosen assistant name (named), not a
 // Settings > Voice said "Saved" for a wake word that could not start (no offline speech pack…). Main now
 // hands the reason back with the answer, so the switch can say so.
 test('set-wake-word-enabled answers with why the listener did not start', () => {
-  const src = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', '..', 'electron', 'main.js'), 'utf8');
+  const src = require('./_main-source').mainSource();
   const at = src.indexOf("handle('set-wake-word-enabled'");
   assert.ok(at > 0);
   const body = src.slice(at, at + 1200);

@@ -12,7 +12,7 @@
 
 /**
  * Chromium's own files for the single-instance lock, inside the profile folder (Windows: `lockfile`,
- * held open; Linux and macOS: the three Singleton links). The wipe now runs with the lock in hand,
+ * held open; Linux: the three Singleton links). The wipe now runs with the lock in hand,
  * so it leaves them: removing them would fail on Windows and drop the lock elsewhere. They hold no
  * user data and are made anew at every start.
  */

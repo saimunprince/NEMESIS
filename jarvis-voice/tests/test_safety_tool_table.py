@@ -19,7 +19,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 def engine_tools() -> set[str]:
     """Every tool name the engine can register with a brain, read from the modules that make them."""
-    from jarvis_voice import (agent_config, app_memory, attached, boards, browser, browser_ui, capabilities, chrome, config,
+    from jarvis_voice import (agent_config, app_memory, attached, browser, browser_ui, capabilities, chrome, config,
                               documents, draw, geomap, hostos, images, lean, notes, schedules, screen, self_state,
                               walkthrough, windows_tools, workspaces)
     from jarvis_voice.agent_app_tools import AppToolsMixin
@@ -28,7 +28,7 @@ def engine_tools() -> set[str]:
     from jarvis_voice.vision import tools as vision_tools
 
     names: set[str] = set()
-    for module in (browser, chrome, boards):
+    for module in (browser, chrome):
         names |= {module.PREFIX + spec[0] for spec in module.TOOL_SPECS}
     names |= set(workspaces.FULL_NAMES) | set(browser_ui.FULL_NAMES) | set(geomap.FULL_NAMES)
     for aim in screen.AIMS:

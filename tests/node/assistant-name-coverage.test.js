@@ -54,7 +54,7 @@ test('no interface component writes "Jarvis" as text without the helper', () => 
 });
 
 test('main-process notices, dialogs and tray go through named()', () => {
-  const main = fs.readFileSync(path.join(ROOT, 'electron', 'main.js'), 'utf8');
+  const main = require('./_main-source').mainSource();
   for (const line of main.split(/\r?\n/)) {
     if (/new Notification\(\{|setToolTip\(|showErrorBox\(|label: '[^']*Jarvis/.test(line)) assert.match(line, /named\(/, line.trim());
   }

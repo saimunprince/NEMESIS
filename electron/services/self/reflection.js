@@ -1,6 +1,6 @@
 'use strict';
 /**
- * Self-awareness SW-07 (docs/SELF_AWARENESS_PLAN.md): reflection.
+ * Self-awareness SW-07 (the self-awareness plan): reflection.
  *
  * After a significant piece of work one reflection is written from the record of what ran, never
  * from a model's memory of it. This first version is rules only (plan section 7, decision 2): no

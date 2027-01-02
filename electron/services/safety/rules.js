@@ -10,7 +10,7 @@
  *   ctx      { origin, taint, workflow, risk }
  *     origin   local_voice   the person at this PC, by voice
  *              local_typed   the person at this PC, typed or clicked in the app
- *              remote_phone  an enrolled phone (devices/, docs/DEVICE_PROTOCOL.md)
+ *              remote_phone  an enrolled phone (devices/, the device protocol)
  *              background    a scheduled job or background task, nobody asked just now
  *              screen_only   the desktop screen gateway: a step the screen hands take inside screen
  *                            work, chosen from what the screen shows, no new words from a person
@@ -46,10 +46,10 @@
  *   make it ask.
  *
  * This table is added to the other gates (deny list, taint gate SA-02, upload approval SA-04,
- * approvals, People rules, local-only mode, device trust); it never replaces one. While
- * `safety.rules_mode` is 'log' (the default) it only writes down where it disagrees (audit.js);
- * 'enforce' takes the stricter of today's answer and the table's (`outcome`), so it can only
- * refuse more than today, never less.
+ * approvals, People rules, local-only mode, device trust); it never replaces one. 'enforce' (the
+ * default) takes the stricter of today's answer and the table's (`outcome`), so it can only
+ * refuse more than today, never less. While `safety.rules_mode` is 'log' (a developer setting,
+ * index.js) it only writes down where it disagrees (audit.js).
  *
  * The engine reads the same data from jarvis-voice/jarvis_voice/rules_table.json (written by
  * tools/gen-rules-table.js from `toJSON()`; tests/node/safety-export.test.js fails when it is not in sync).
@@ -96,9 +96,6 @@ const ROWS = Object.freeze({
   change_permissions: row('high', 'prove', 'deny', 'deny', 'deny'),
   manage_people: row('high', 'prove', 'deny', 'deny', 'deny'),
   other_user_data: row('high', 'deny', 'deny', 'deny', 'deny'),
-  // A pin write on a board on USB (docs/ARDUINO_SENSORS_PLAN.md A3, section 7 decision 2: it asks
-  // every time, from anywhere; a routine step that writes a pin still asks). First values.
-  device_control: row('high', 'confirm', 'confirm', 'confirm', 'confirm'),
 });
 
 /** Taint raises an effect to at least `atLeast`, except for the kinds in `unless` (SA-02; owner, 9 Dec 2026). */

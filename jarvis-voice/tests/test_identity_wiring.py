@@ -1,4 +1,4 @@
-"""People: the wires between the engine and the app (docs/MULTI_USER_IDENTITY_PLAN.md, decisions D1-D5).
+"""People: the wires between the engine and the app (the People plan, decisions D1-D5).
 
 What is tested here, with fakes at the edges (no model, no microphone, no app):
   - the question before a tool call carries origin, stretches and who, per turn (voice-06, CORE-24, voice-08);

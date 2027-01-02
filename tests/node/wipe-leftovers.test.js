@@ -1,6 +1,6 @@
 'use strict';
 // "Delete all my data" leaves nothing of the app's own outside the profile:
-//   - the reminder timers (Linux systemd user units, macOS launch agents) are removed by the wipe
+//   - the reminder timers (Linux systemd user units) are removed by the wipe
 //     itself at the next start, also when the running app could not remove them before it quit;
 //   - a temp copy of the old memory database (os.tmpdir()/jarvis-memory-move-*), which a hard kill
 //     in the middle of the memory move leaves behind, is removed by the wipe, and by the next start.
@@ -24,13 +24,10 @@ const quiet = { log() {}, warn() {} };
 
 test('the names match the ones the reminder schedulers write', () => {
   const osr = require('../../electron/services/os-reminders');
-  const mac = require('../../electron/platform/adapters/macos/launchd-reminders');
   assert.equal(extras.SYSTEMD_UNIT.test(`${osr.UNIT_PREFIX}abc_1-2.timer`), true);
   assert.equal(extras.SYSTEMD_UNIT.test(`${osr.UNIT_PREFIX}abc_1-2.service`), true);
-  assert.equal(extras.LAUNCH_AGENT.test(mac.plistName('abc_1-2')), true);
   assert.equal(extras.SYSTEMD_UNIT.test('jarvis-reminder-../x.timer'), false);
   assert.equal(extras.SYSTEMD_UNIT.test('other-reminder-a.timer'), false);
-  assert.equal(extras.LAUNCH_AGENT.test('com.other.app.reminder-a.plist'), false);
 });
 
 test('Linux: the reminder units and their enable links are removed, other units stay', (t) => {
@@ -61,19 +58,6 @@ test('Linux: XDG_CONFIG_HOME is followed; nothing there means no command is run'
   calls.length = 0;
   assert.deepEqual(extras.removeReminderSchedules({ platform: 'linux', env: {}, homeDir: home, spawn: (...a) => { calls.push(a); return { status: 0 }; } }), { ok: true, removed: 0, left: [] });
   assert.deepEqual(calls, []);
-});
-
-test('macOS: the launch agents are taken out and removed, other agents stay; a spawn that throws does not stop it', (t) => {
-  const home = tmp(t);
-  const dir = path.join(home, 'Library', 'LaunchAgents');
-  const ours = put(path.join(dir, 'com.jarvis.desktop.reminder-r1.plist'));
-  const other = put(path.join(dir, 'com.other.app.plist'));
-  const calls = [];
-  const res = extras.removeReminderSchedules({ platform: 'darwin', env: {}, homeDir: home, uid: 501, spawn: (cmd, args) => { calls.push([cmd, ...args]); throw new Error('ENOENT'); } });
-  assert.deepEqual(res, { ok: true, removed: 1, left: [] });
-  assert.equal(fs.existsSync(ours), false);
-  assert.equal(fs.existsSync(other), true);
-  assert.deepEqual(calls, [['/bin/launchctl', 'bootout', 'gui/501/com.jarvis.desktop.reminder-r1']]);
 });
 
 test('Windows and an unknown home: nothing to do', () => {
@@ -128,7 +112,7 @@ test('a start clears a temp copy that a killed run left, and leaves one that is 
 });
 
 test('main.js hands the wipe the schedule remover and the temp folder', () => {
-  const main = fs.readFileSync(path.join(__dirname, '..', '..', 'electron', 'main.js'), 'utf8');
+  const main = require('./_main-source').mainSource();
   assert.match(main, /removeSchedules: real \? \(\) => extras\.removeReminderSchedules\(\{ homeDir: home \}\) : undefined/);
   assert.match(main, /runPendingWipe\(\{[\s\S]{0,700}tmpDir: real \? require\('os'\)\.tmpdir\(\) : ''/);
 });

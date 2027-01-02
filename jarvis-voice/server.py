@@ -98,7 +98,7 @@ from jarvis_voice import stop_all, walkthrough, receipts, safety, gemini_relay, 
 # text lanes and the work desk
 from jarvis_voice import work, soul, world, visual, meeting  # noqa: E402
 # modules whose calls the app answers through a result inbox
-from jarvis_voice import chrome, browser, boards, notes, connectors, self_state, workspaces, app_memory  # noqa: E402
+from jarvis_voice import chrome, browser, notes, connectors, self_state, workspaces, app_memory  # noqa: E402
 # People, speaker prints, usage
 from jarvis_voice import identity_gate, identity_speaker, speaker, usage, retry_effort, provider_health  # noqa: E402
 import jarvis_voice.tasks.tools  # noqa: E402  (also loads jarvis_voice.tasks.runner)
@@ -110,6 +110,7 @@ MAX_BODY_BYTES = 2 * 1024 * 1024
 TOOL_RESULT_BODY_BYTES = 8 * 1024 * 1024  # room for one screenshot
 RELAY_BODY_BYTES = 64 * 1024 * 1024
 MAX_CUE_CHARS = 4000
+MAX_PENDING_LINE_CHARS = 20_000   # the typed line a Stop names; a longer one is simply not matched
 SPEAKER_SAMPLE_MAX_B64 = 1_400_000
 _MAX_TURN_AUDIO_B64 = pipeline.MAX_BUFFERED_AUDIO_BYTES * 4 // 3 + 16
 _TURN_RATES = (16000, 24000, 48000)
@@ -683,7 +684,13 @@ async def answer_memory_note(req: Request):
 
 
 @app.post("/beta/interrupt")
-async def answer_interrupt() -> dict:
+async def answer_interrupt(req: Request) -> dict:
+    """Stop. `pending`: the typed line the page has seen nothing of yet, so a Stop pressed before the
+    engine began that turn still stops it (agent_service `stop_lines`). The body is never a reason to refuse."""
+    body = await _json_body(req)
+    pending = body.get("pending") if isinstance(body, dict) else None
+    if isinstance(pending, str) and pending.strip():
+        return _ok(stopped=await pipeline.interrupt_work(pending_line=pending[:MAX_PENDING_LINE_CHARS]))
     return _ok(stopped=await pipeline.interrupt_work())
 
 
@@ -931,7 +938,7 @@ def _inbox_route(module: Any) -> Any:
 
 
 for _kind, _module in (("browser", browser), ("memory", app_memory), ("notes", notes), ("self", self_state),
-                       ("chrome", chrome), ("board", boards), ("connector", connectors)):
+                       ("chrome", chrome), ("connector", connectors)):
     app.add_api_route(f"/{_kind}/result", _inbox_route(_module), methods=["POST"])
 
 

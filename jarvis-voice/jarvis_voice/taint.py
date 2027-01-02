@@ -120,13 +120,7 @@ _APP = {
 # on the screen (a page, a message, a document), handed to the brain as text. Treated like page text,
 # not like a screenshot: after it, screen typing and key presses ask too (gated_action).
 SCREEN_TEXT = "text read off the screen"
-# A board on USB (boards.py, docs/ARDUINO_SENSORS_PLAN.md A3): its name, sensor and pin names and error lines
-# come from a sketch anyone could have flashed, so they are someone else's text too.
-BOARD = "text from a board on USB"
-# A pin write on such a board (boards.py board_set): the app asks for every one; after other untrusted content
-# the engine asks first, saying why (agent_gate.py `_board_gate`).
-BOARD_SET_TOOL = "mcp__boards__board_set"
-# Self-awareness (self_state.py, docs/SELF_AWARENESS_PLAN.md): the decision records and reflections the app keeps
+# Self-awareness (self_state.py, the self-awareness plan): the decision records and reflections the app keeps
 # hold a task's goal, its plan steps and a refusal's reason. Those may have been written after a web page or a
 # message was read, so reading them back is reading someone else's text. The other parts of `self_state` (state,
 # counts, tool names, proposals) and `my_work` are not: they are not marked.
@@ -174,8 +168,6 @@ _MCP_SERVERS = {
     "browser": WEB_PAGE,
     # Tabs of the user's own signed-in Chrome (chrome.py): someone else's text too.
     "chrome": WEB_PAGE,
-    # Boards on USB (boards.py): what a board reports.
-    "boards": BOARD,
     # The visible Jarvis Browser (browser_ui.py): pages, tab titles, history and bookmark titles.
     "jarvis_browser": WEB_PAGE,
 }
@@ -660,7 +652,7 @@ def gated_action(
     """What this call would do that needs approval after untrusted content — "" when it is not gated.
 
     Every shell command, background task start or note to a running task, scheduled prompt,
-    pin write on a board (boards.py), and screen click, drag, pointer move, typing / key press
+    and screen click, drag, pointer move, typing / key press
     is gated. A file change
     is gated unless its target is inside one of `safe_dirs` (Jarvis Data, the memory folder)
     and not inside one of `gated_dirs` (files or folders there that later brains read as instructions).
@@ -701,15 +693,6 @@ def gated_action(
         when = _clip(args.get("cron"), 40)
         repeat = ", repeating" if args.get("recurring") is True else ""
         return f"schedule ({when}{repeat}): {_clip(args.get('prompt'), SUMMARY_LIMIT)}"
-    if name == BOARD_SET_TOOL:
-        if names and names <= {BOARD}:
-            # Only a board's own text this turn: the app's banner, asked for every pin write anyway, shows the
-            # board, the pin and the value, so no second question (the same idea as "screen alone" above).
-            return ""
-        board = _clip(args.get("board"), 40) or "the connected board"
-        value = args.get("value")
-        shown = _clip("(no value given)" if value is None else str(value), 16)
-        return f"set pin {_clip(args.get('pin'), 8) or '(no pin given)'} to {shown} on {board}"
     if name == LEAN_OPEN_TOOL:
         if names and names <= {SCREEN}:
             return ""  # the same "screen alone" rule as launch_app (windows_tools.py)

@@ -1,6 +1,6 @@
 'use strict';
 /**
- * Jarvis Browser controller (docs/JARVIS_WORKSPACE_PLAN.md Phase D, docs/DECISIONS.md 0006).
+ * Jarvis Browser controller (the workspace plan Phase D, the decisions record 0006).
  *
  * The visible browser inside the Visual Hub: tabs (tabs.js, one WebContentsView each), placed by
  * the main process over the rectangle the renderer's browser panel reports, hidden while an app

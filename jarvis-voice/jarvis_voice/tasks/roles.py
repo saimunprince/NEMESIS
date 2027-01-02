@@ -1,4 +1,4 @@
-"""Phase G roles (docs/DECISIONS.md 0012): named workflow configurations, not new engines.
+"""Phase G roles (the decisions record 0012): named workflow configurations, not new engines.
 
 A role is only a name, a line for the user and the set of tools its workflow steps may use. A
 workflow started with `role` (start_workflow) is refused when one of its steps uses a tool outside

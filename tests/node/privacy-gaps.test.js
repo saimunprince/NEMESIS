@@ -88,7 +88,7 @@ test('usage sharing IPC: checks its argument; turning on is refused while locked
 });
 
 test('usage sharing: main wires the switch into the records and the IPC is allowlisted', () => {
-  const main = fs.readFileSync(path.join(ROOT, 'electron', 'main.js'), 'utf8');
+  const main = require('./_main-source').mainSource();
   assert.match(main, /createEvents\(\{[^\n]*allowed: \(\) => services\.usageSharing\.enabled\(\)/);
   const preload = fs.readFileSync(path.join(ROOT, 'electron', 'preload.js'), 'utf8');
   assert.ok(preload.includes("'usage-sharing:get'") && preload.includes("'usage-sharing:set'"));
@@ -102,14 +102,14 @@ test('device label: kind of system and a short code from the device id, never th
   assert.equal(deviceLabel({ os: 'windows', id: 'abc123' }), a, 'stable');
   assert.notEqual(deviceLabel({ os: 'windows', id: 'other' }), a);
   assert.ok(!a.includes('abc123'));
-  assert.equal(deviceLabel({ os: 'macos', id: '' }), 'Mac');
+  assert.equal(deviceLabel({ os: 'linux', id: '' }), 'Linux PC');
   assert.match(deviceLabel({ os: 'linux', id: 'x' }), /^Linux PC · /);
   assert.match(deviceLabel({ os: 'plan9', id: 'x' }), /^Computer · /);
   assert.ok(!deviceLabel({ os: 'windows', id: os.hostname() }).includes(os.hostname()));
 });
 
 test('device label: main never puts os.hostname() in a device record', () => {
-  const main = fs.readFileSync(path.join(ROOT, 'electron', 'main.js'), 'utf8');
+  const main = require('./_main-source').mainSource();
   assert.ok(!/name:\s*os\.hostname\(\)/.test(main));
   assert.equal((main.match(/name: deviceLabel\(/g) || []).length, 2);
 });

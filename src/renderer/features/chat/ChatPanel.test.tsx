@@ -170,7 +170,8 @@ describe('chat panel', () => {
   it('settings page: opens, closes on Escape, and its Interface section opens', async () => {
     const { user } = await setup();
     await user.click(await screen.findByRole('button', { name: 'Settings' }));
-    const dialog = screen.getByRole('dialog', { name: 'Settings' });
+    // Settings loads when first opened (version 1), so it arrives a moment after the click.
+    const dialog = await screen.findByRole('dialog', { name: 'Settings' });
     expect(dialog).toBeTruthy();
     await user.keyboard('{Escape}');
     expect(screen.queryByRole('dialog')).toBeNull();

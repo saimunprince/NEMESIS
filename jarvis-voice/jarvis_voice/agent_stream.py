@@ -118,7 +118,28 @@ class StreamMixin:
             return True
         if until:
             self._drop_until = 0.0     # the window is over
+            self._stale_results = 0    # ... and no end of a stopped turn is waited for any longer
         return False
+
+    def _drop_stream_tail(self):
+        """A turn was stopped, or is over: the words still inside the stream filters go with it.
+
+        Each filter keeps back the last word or two of what it was fed until it has seen what follows (the
+        echo guard of lean mode two words, the typed-call and tool-call filters a half-written line, the
+        floor gate the opening words). They are emptied when a message ends. A stopped turn's message never
+        ends here: what follows the stop is dropped before it reaches them. What they held then came out in
+        front of the NEXT turn's first words (live check of round 4: "Emperorok", "ofI cannot …").
+        """
+        held = bool(self._gate_buf) or self._echo is not None
+        self._tags.flush()
+        self._typed = lean.TypedRemember(forget=True)
+        self._pseudo = pseudo_calls.PseudoCalls()
+        self._echo = None
+        self._gate_buf = ""
+        self._pending_block = None
+        if isinstance(self._held_words, list):
+            self._held_words = []
+        return held
 
     # Reading the client
 
@@ -194,17 +215,31 @@ class StreamMixin:
         proc = getattr(self, "_proc_result", None)
         if callable(proc):
             proc(call_id, ok, block.content)
+        # What became of it (honesty.py: done, failed, started, missing, unchanged), for the turn's record of
+        # actions and for the step row: a step whose effect the check did not find is not shown as done.
+        outcome = honesty.OK
         if ok and claimed:
-            await self._claims_checked(call_id, claimed, output)
+            outcome = await self._claims_checked(call_id, claimed, output) or honesty.OK
         elif not ok:
+            outcome = honesty.failed_outcome(output)     # failed, or they said no on screen
             self._claim_calls.pop(call_id, None)
+            self._claims.action_ended(call_id, outcome)
             logger.info(f"brain: {self._tools.get(call_id, 'a tool')} failed ({_clip(output, 200)})")
+        else:
+            self._claims.tool_looked()
         self._tools.pop(call_id, None)
         # How long it ran, for the chat step and the run record.
         started = self._tool_started.pop(call_id, None)
         took = None if started is None else round(1000 * (time.monotonic() - started))
         self._run_time(call_id, took)
-        await self._emit("tool_end", {"id": call_id, "ok": ok, "output": output, "ms": took})
+        ended = {"id": call_id, "ok": ok and outcome != honesty.MISSING, "output": output, "ms": took}
+        if outcome not in (honesty.OK, honesty.FAILED):
+            ended["outcome"] = outcome    # says more than ok does: "started", "missing", "unchanged" or "declined"
+        # Cut off by their Stop: the page is told whether the stop ended it or it had been handed on (agent_runs.py).
+        cut = self._stop_cut(call_id, ok)
+        if cut:
+            ended["cut"] = cut
+        await self._emit("tool_end", ended)
 
     # Background jobs
 
@@ -216,6 +251,7 @@ class StreamMixin:
         job = message.task_id
         name = _clip(getattr(message, "description", "") or _JOB_LABEL, 80)
         self._jobs[job] = name
+        self._run_job(job)      # this turn's job: their Stop of this turn ends it too
         await self._emit("job_start", {"id": job, "label": name, "running": len(self._jobs)})
 
     async def _on_job_update(self, message):
@@ -363,7 +399,9 @@ class StreamMixin:
                 self._run_begin("notice")
             self._identity_self_started(told)
             self._job_steps, self._spoke = 0, True
-            self._claims = honesty.ClaimGuard()     # a fresh honesty guard for this turn
+            # A fresh honesty guard for this turn. It reports work a job or a reminder did earlier, so the
+            # general kind (honesty.ACTED) is not judged here: this turn's tools cannot show that work.
+            self._claims = honesty.ClaimGuard(answering=True)
         elif self._run is None:
             self._run_begin("user")
         self._message_seq += 1
@@ -404,10 +442,12 @@ class StreamMixin:
             self._note_usage(kind, event)
         block = event.get("content_block") or {}
         opens_tool = self._track_stream(kind, event, block)
-        if opens_tool or (kind == "content_block_delta" and str((event.get("delta") or {}).get("text") or "").strip()):
-            self._turn_output = True    # the turn holds words or a tool call (agent.py _said_nothing)
         if self._dropping():
             return      # a stopped turn: bookkeeping only
+        if opens_tool or (kind == "content_block_delta" and str((event.get("delta") or {}).get("text") or "").strip()):
+            # The turn holds words or a tool call (agent.py _said_nothing). What a stopped turn still sends
+            # is not counted: after a stop and a new line it would be counted for the new line's turn.
+            self._turn_output = True
         if opens_tool:
             await self._tool_block_starts(event.get("index"), str(block.get("name") or ""))
             return

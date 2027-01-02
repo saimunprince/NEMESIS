@@ -1,7 +1,7 @@
 'use strict';
 /**
- * Workspaces database: its tables and migrations (docs/JARVIS_WORKSPACE_PLAN.md Phase B,
- * docs/DECISIONS.md 0007).
+ * Workspaces database: its tables and migrations (the workspace plan Phase B,
+ * the decisions record 0007).
  *
  * The file is `<userData>/workspaces/workspaces.db`, beside the memory folder and NOT inside the
  * memory database, so the memory database's `user_version` sequence is never touched by this
@@ -28,7 +28,7 @@
  * Tasks: `workspace_tasks.engine_task_id` links a row to the engine's own task record
  * (jarvis_voice/tasks/store.py, `t-xxxxxxxx`). The engine's JSON store stays the one task system;
  * these rows only say which workspace a task belongs to and keep its checkpoints for the panel
- * (docs/JARVIS_WORKSPACE_AUDIT.md, finding T5).
+ * (the workspace audit, finding T5).
  */
 
 const V1 = `

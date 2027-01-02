@@ -1,6 +1,6 @@
 'use strict';
 /**
- * Plan R6 "Teach by showing" (docs/ROAMIES_IDEAS_PLAN.md): the recorder in the main process.
+ * Plan R6 "Teach by showing" (the Roamies ideas plan): the recorder in the main process.
  * (Idea seen in the Roamies README only; no code or assets taken. Written fresh for this project.)
  *
  * Flow

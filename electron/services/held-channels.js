@@ -33,7 +33,7 @@ const WHILE_HELD = Object.freeze(new Set([
   'presence:snapshot', 'presence:frame', 'presence:command', 'presence:get-state',
   'gesture:hud-init', 'gesture:get-state', 'cards:get', 'cards:action', 'ask-overlay:page',
   // stopping is never held
-  'voice-beta:hangup', 'voice-beta:work-stop', 'voice-beta:soul-stop', 'voice-beta:visual-stop', 'voice-beta:world-stop',
+  'voice-beta:hangup', 'voice-beta:turn-stop', 'voice-beta:work-stop', 'voice-beta:soul-stop', 'voice-beta:visual-stop', 'voice-beta:world-stop',
   'meeting:stop', 'teach:stop', 'gesture:stop', 'chrome:stop',
   // what was running when the lock closed is not lost: the turn being written (one chat, write only)
   // and a fault report (cut and redacted in services/problems.js)

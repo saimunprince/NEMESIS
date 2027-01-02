@@ -1,4 +1,4 @@
-"""The screen ready when a turn starts: `[screen] prefetch` (docs/FREEFALL_AUDIT.md F14, prefetch.py).
+"""The screen ready when a turn starts: `[screen] prefetch` (the Freefall audit F14, prefetch.py).
 
 Off by default. The hands are tests/test_screen_speed.py's stand-in (the real Hands.grab / shot_of over
 a generated desktop picture), here with a grab that takes a set time and runs off the event loop as

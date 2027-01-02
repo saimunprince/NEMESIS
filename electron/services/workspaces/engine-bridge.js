@@ -1,6 +1,6 @@
 'use strict';
 /**
- * The engine's Phase F tools on the app side (docs/JARVIS_WORKSPACE_PLAN.md Phase F).
+ * The engine's Phase F tools on the app side (the workspace plan Phase F).
  *
  * Engine event {"event":"workspace","id","action":"<area>.<verb>","args"} (jarvis_voice/workspaces.py,
  * browser_ui.py, geomap.py) → voice-beta/bridges.js `_onWorkspace` → run(action, args) here → the
@@ -22,6 +22,7 @@
  * code 'stopped'.
  */
 const crypto = require('crypto');
+const { checkOutsideUrl } = require('../outside-url');
 
 const WS_ID = /^w_[0-9a-f]{16}$/;
 const PANEL_ID = /^p_[0-9a-f]{16}$/;
@@ -140,7 +141,8 @@ function createWorkspaceEngineBridge({ getWorkspaces, getBrowser = () => null, g
         let state;
         if (a.type === 'browser' && a.url !== undefined) {
           const url = str(a.url, 2000);
-          if (!/^https?:\/\//i.test(url)) return bad('url must be an http(s) address');
+          // R4-URL-13: the app's one reading of an address (outside-url.js), as for browser_open.
+          if (!checkOutsideUrl(url, { http: true }).ok) return bad('url must be a plain http(s) address');
           state = { initialUrl: url };
         }
         return c.openPanel({ workspaceId: id, type: a.type, title: a.title, ...(state ? { state } : {}) });

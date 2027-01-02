@@ -3,7 +3,8 @@ import { act, fireEvent, render, renderHook, screen, within } from '@testing-lib
 import { PresenceOverlay } from './PresenceOverlay';
 import { snapshotOf, usePresenceHost } from './usePresenceHost';
 import { readRoute } from '../windows/route';
-import { bangla, setLanguage } from '../../i18n';
+import { setLanguage } from '../../i18n';
+import { bangla } from '../../i18n/bangla';
 import type { IpcClient } from '../../services/ipc';
 import type { Jarvis } from '../../hooks/useJarvis';
 import type { PresenceState } from './protocol';

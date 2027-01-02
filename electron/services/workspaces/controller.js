@@ -1,6 +1,6 @@
 'use strict';
 /**
- * Workspace Controller (docs/JARVIS_WORKSPACE_PLAN.md Phase B, docs/DECISIONS.md 0007).
+ * Workspace Controller (the workspace plan Phase B, the decisions record 0007).
  *
  * The ONLY writer of workspace state. The renderer (IPC, workspaces-handlers.js) and later the
  * engine's tools send commands here and hear events back; neither keeps its own copy as truth.

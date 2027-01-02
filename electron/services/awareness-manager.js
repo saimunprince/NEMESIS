@@ -21,12 +21,12 @@ const platformInfo = require('../platform');
 const S = 1000;
 const MIN = 60 * S;
 
-const EVERY = { poll: 5 * S, tick: 10 * S, busy: 4 * S, mac: 8 * S, save: 30 * S, ledgerMark: 2 * MIN };
+const EVERY = { poll: 5 * S, tick: 10 * S, busy: 4 * S, save: 30 * S, ledgerMark: 2 * MIN };
 const IDLE = { away: 180, back: 10, watchTick: 120, watchCap: 3 * 3600 }; // seconds
 const LONG_GONE_MS = 5 * MIN; // an absence this long restarts the active stretch
 const VIDEO_SHARE = 0.6; // share of idle polls with the display held that means "was watching"
 const POLL_STEP_CAP_MS = 15 * S;
-const RESTART = { max: 4, stepMs: 5 * S, healthyMs: 10 * MIN, macMaxMisses: 3 };
+const RESTART = { max: 4, stepMs: 5 * S, healthyMs: 10 * MIN };
 const LOG_ROTATE_BYTES = 1 << 20;
 const PICTURE = { width: 1280, height: 800, quality: 62 };
 
@@ -107,7 +107,6 @@ class AwarenessManager {
     this._ledgerMarkedAt = 0;
     this._watcher = null;
     this._restarts = 0;
-    this._macTimer = null;
     this._power = null;
     this._toldHeld = false;
     this._toldBusy = false;
@@ -118,7 +117,7 @@ class AwarenessManager {
   }
 
   status() {
-    return { ok: true, running: this.running, focusWatcher: this._watcher !== null || this._macTimer !== null };
+    return { ok: true, running: this.running, focusWatcher: this._watcher !== null };
   }
 
   configure({ enabled } = {}) {
@@ -191,8 +190,6 @@ class AwarenessManager {
       clearTimeout(handle);
     }
     this._timers.clear();
-    if (this._macTimer) clearInterval(this._macTimer);
-    this._macTimer = null;
     this.killWatcherSync();
     this._focus = null;
     this._sig.mic = null;
@@ -384,7 +381,6 @@ class AwarenessManager {
     this._startBusyReads(os);
     if (os === 'windows') this._launchWindowsWatcher();
     if (os === 'linux') this._launchLinuxWatcher();
-    if (os === 'macos') this._askMacEvery();
   }
 
   _startBusyReads(os) {
@@ -499,27 +495,6 @@ class AwarenessManager {
     });
   }
 
-  _askMacEvery() {
-    let misses = 0;
-    const ask = async () => {
-      if (!this.running) return;
-      try {
-        const front = await require('../platform/adapters/macos/windows').macGetActiveWindow();
-        misses = 0;
-        if (front) this._onWatcher({ app: front.processName, title: front.title, pid: front.pid });
-      } catch {
-        misses += 1;
-        // Every call fails without the Accessibility permission: stop asking.
-        if (misses >= RESTART.macMaxMisses && this._macTimer) {
-          clearInterval(this._macTimer);
-          this._macTimer = null;
-        }
-      }
-    };
-    this._macTimer = setInterval(ask, EVERY.mac);
-    ask();
-  }
-
   _onWatcher(m) {
     if (!this.running) return;
     if (typeof m.mic === 'string') this._sig.mic = callerFrom(m.mic);
@@ -588,8 +563,6 @@ class AwarenessManager {
     const refusal = this._lookRefusal();
     if (refusal) return { ok: false, error: refusal };
     try {
-      const gate = require('../platform/permissions').permissionGate('screen', 'An Awareness screen picture');
-      if (gate) return { ok: false, error: 'permission_denied', message: gate.errorMessage };
       const sign = require('./look-sign').getLookSign();
       if (platformInfo.current().os === 'linux') return await this._portalPicture(sign);
       return await this._capturerPicture(sign);

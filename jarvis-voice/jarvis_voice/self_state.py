@@ -1,4 +1,4 @@
-"""Self-awareness for the brain (docs/SELF_AWARENESS_PLAN.md): two read-only tools and a short prompt block.
+"""Self-awareness for the brain (the self-awareness plan): two read-only tools and a short prompt block.
 
     self_state(part)   one part of the app's self-state record: identity, environment, capabilities,
                        memory, behaviour, goals, or "all"; or one kind of kept record: decisions,

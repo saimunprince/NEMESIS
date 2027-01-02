@@ -178,7 +178,7 @@ class Readers(unittest.TestCase):
 
 
 @unittest.skipIf(desktop.IS_WINDOWS, "the readers' answer off Windows")
-class OffWindows(unittest.TestCase):  # pragma: no cover - runs on Linux / macOS
+class OffWindows(unittest.TestCase):  # pragma: no cover - runs on Linux
     def test_nothing_is_read(self) -> None:
         self.assertEqual(desktop.read_screens(), [])
         self.assertEqual(desktop.private_windows(), [])

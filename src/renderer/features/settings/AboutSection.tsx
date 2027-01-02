@@ -35,6 +35,10 @@ export function AboutSection({ ipc, feedbackFetch, onTour }: { ipc: IpcClient; f
       <Group title={t('about.version')}>
         <p className="nx-about-version">{version === undefined ? '…' : version ? `${withName('Jarvis')} ${version}` : t('about.unavailable')}</p>
       </Group>
+      {/* Version 1: this build has no release key (electron/services/update-signature.js), so it never updates itself. */}
+      <Group title={t('about.updates')}>
+        <p className="nx-set-hint">{t('about.updatesNone')}</p>
+      </Group>
       {onTour && (
         <Group title={t('tour.group')} hint={t('tour.groupHint')}>
           <div className="nx-row-buttons">

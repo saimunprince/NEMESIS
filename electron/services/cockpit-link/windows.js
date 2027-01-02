@@ -52,7 +52,7 @@ function createWindows({ call, getWords, getLanguage = () => 'en', health = () =
       every: 5000, own: true, tabs: [['tools', 'tabTools'], ['skills', 'tabSkills'], ['links', 'tabLinks']],
       async read() {
         const bn = getLanguage() === 'bn'; const { tools, unavailable } = abilities();
-        const [skills, servers, mail, home, boards, phones] = await Promise.all(['skills-get-all', 'connectors:list', 'mail-calendar:status', 'home:status', 'boards:status', 'phone:devices'].map((ch) => call(ch)));
+        const [skills, servers, mail, home, phones] = await Promise.all(['skills-get-all', 'connectors:list', 'mail-calendar:status', 'home:status', 'phone:devices'].map((ch) => call(ch)));
         const go = new Map(); this.go = go;
         const row = (id, page, item) => { go.set(id, page); return { id, ...item }; };
         const can = tools.map((name) => ({ name, ...about(name, bn), off: unavailable.has(name) }));
@@ -61,7 +61,6 @@ function createWindows({ call, getWords, getLanguage = () => 'en', health = () =
         const links = [
           ...(mail?.ok === true ? mail.providers || [] : []).map((p, i) => link(`m${i}`, 'settings.mail', p.name || p.id, p.connected === true)),
           ...(home?.ok === true ? [link('home', 'settings.home', t('smartHome'), home.configured === true)] : []),
-          ...(boards?.ok === true ? [link('boards', 'settings.devices', t('boards'), boards.enabled === true && (boards.boards || []).length > 0)] : []),
           ...(phones?.ok === true ? [link('phone', 'settings.phone', t('remote'), (phones.devices || []).length > 0)] : []),
           ...(servers?.ok === true ? servers.connectors || [] : []).slice(0, 60).map((c, i) => link(`c${i}`, 'settings.connectors', c.name, c.enabled === true && c.status?.state === 'connected', c.enabled === true && c.status?.state === 'error')),
         ];

@@ -8,35 +8,14 @@
 import { useEffect, useState } from 'react';
 import type { IpcClient } from './ipc';
 
-export type ScheduleType = 'once' | 'daily' | 'weekdays' | 'weekly' | 'hours' | 'sensor';
+export type ScheduleType = 'once' | 'daily' | 'weekdays' | 'weekly' | 'hours';
 
 export type Schedule =
   | { type: 'once'; at: number }
   /** `afterWake`: run at the learned wake time (+15 min) when there is one, else at `time`. */
   | { type: 'daily' | 'weekdays'; time: string; afterWake?: boolean }
   | { type: 'weekly'; time: string; day: number }
-  | { type: 'hours'; every: number }
-  /** A sensor routine (Arduino plan A4) has no time slots: it is checked by value. */
-  | { type: 'sensor' };
-
-/** "When temp goes above 30 for 10 minutes" (main: routines.js cleanSensor). `high` only for 'outside'. */
-export interface SensorRule {
-  sensor: string;
-  board?: string;
-  op: 'above' | 'below' | 'outside';
-  value: number;
-  high?: number;
-  forMinutes: number;
-}
-
-/** What the last check of a sensor routine saw. */
-export interface SensorWatch {
-  phase: 'idle' | 'holding' | 'fired';
-  since: number | null;
-  value: number | null;
-  at: number | null;
-  problem: string;
-}
+  | { type: 'hours'; every: number };
 
 export interface Delivery {
   desktop: boolean;
@@ -44,8 +23,8 @@ export interface Delivery {
   phone: boolean;
 }
 
-export type RunStatus = 'ok' | 'error' | 'skipped' | 'baseline' | 'changed' | 'nochange' | 'alert';
-export type RunTrigger = 'schedule' | 'missed' | 'after-unlock' | 'manual' | 'sensor';
+export type RunStatus = 'ok' | 'error' | 'skipped' | 'baseline' | 'changed' | 'nochange';
+export type RunTrigger = 'schedule' | 'missed' | 'after-unlock' | 'manual';
 
 export interface RunEntry {
   at: number;
@@ -63,13 +42,11 @@ export interface RunEntry {
 export interface Routine {
   id: string;
   name: string;
-  kind: 'prompt' | 'watch' | 'sensor';
+  kind: 'prompt' | 'watch';
   prompt?: string;
   /** Plan D1: the user's own data a prompt routine reads before it runs. */
   include?: BriefPart[];
   url?: string;
-  sensor?: SensorRule;
-  watching?: SensorWatch;
   schedule: Schedule;
   delivery: Delivery;
   paused: boolean;
@@ -92,8 +69,7 @@ export interface Routine {
 export interface RoutineList {
   ok: true;
   routines: Routine[];
-  /** sensorTriggers: sensor routines (Arduino plan A4), off by default; older main processes leave it out. */
-  settings: { maxRunsPerDay: number; sensorTriggers?: boolean };
+  settings: { maxRunsPerDay: number };
   today: { runs: number; max: number };
   running: { id: string; name: string; kind: string; startedAt: number } | null;
   locked: boolean;
@@ -106,12 +82,11 @@ export const BRIEF_PARTS = ['calendar', 'mail', 'reminders'] as const;
 export type BriefPart = (typeof BRIEF_PARTS)[number];
 
 export interface RoutineInput {
-  kind: 'prompt' | 'watch' | 'sensor';
+  kind: 'prompt' | 'watch';
   name: string;
   prompt?: string;
   include?: BriefPart[];
   url?: string;
-  sensor?: SensorRule;
   schedule: Schedule;
   delivery: Delivery;
 }
@@ -119,7 +94,7 @@ export interface RoutineInput {
 export type RoutineEvent =
   | { type: 'changed'; id: string | null }
   | { type: 'running'; id: string; name: string; kind: string; startedAt: number }
-  | { type: 'result'; id: string; name: string; kind: 'prompt' | 'watch' | 'sensor'; status: RunStatus; text: string; error: string; note: string; at: number };
+  | { type: 'result'; id: string; name: string; kind: 'prompt' | 'watch'; status: RunStatus; text: string; error: string; note: string; at: number };
 
 type Invoke = (channel: string, args?: unknown) => Promise<unknown>;
 type Listen = (channel: string, cb: (payload: unknown) => void) => () => void;
@@ -161,12 +136,6 @@ export async function runRoutineNow(ipc: IpcClient, id: string): Promise<{ ok: t
 
 export async function setRoutineSettings(ipc: IpcClient, maxRunsPerDay: number): Promise<{ ok: true } | Fail> {
   const res = await invokeOf(ipc)('routines:set-settings', { maxRunsPerDay });
-  return isOk(res) ? { ok: true } : asFail(res);
-}
-
-/** Sensor routines on or off (Arduino plan A4; main keeps it in routines.json, off by default). The Routines page's Sensor alerts switch. */
-export async function setSensorTriggers(ipc: IpcClient, on: boolean): Promise<{ ok: true } | Fail> {
-  const res = await invokeOf(ipc)('routines:set-settings', { sensorTriggers: on });
   return isOk(res) ? { ok: true } : asFail(res);
 }
 

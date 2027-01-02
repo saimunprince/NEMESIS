@@ -47,7 +47,7 @@ let seq = 0;
 const newId = (prefix: string) => `${prefix}${Date.now().toString(36)}${(seq += 1).toString(36)}`;
 
 /**
- * The geographic map panel (docs/JARVIS_WORKSPACE_PLAN.md Phase E). Standalone: the hub registers
+ * The geographic map panel (the workspace plan Phase E). Standalone: the hub registers
  * it as a panel and passes the workspace id. Without a provider and key, or with Local-only mode
  * on, it shows a "not configured" state (never a blank map). Distances and areas are computed here.
  */

@@ -1,6 +1,6 @@
 'use strict';
 /**
- * Self-awareness (docs/SELF_AWARENESS_PLAN.md): what identity.js and environment.js share.
+ * Self-awareness (the self-awareness plan): what identity.js and environment.js share.
  *
  *   gate()       may this read run at all? The master switch, the module's own switch, and People.
  *   notRead()    the part that says "this was not read, and why" (never a zero, never a guess)

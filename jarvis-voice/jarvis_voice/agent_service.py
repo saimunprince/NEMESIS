@@ -62,6 +62,9 @@ SETTLE_WAIT_SECS = 1.5
 MAX_RETRIES = 2
 # Lines kept from the chat box, to tell typed lines from spoken ones.
 TYPED_LINES_KEPT = 16
+# A typed line the user stopped before it got here is refused when it arrives, for this long at most:
+# after that the same words are a new line of theirs (round 4, Stop pressed before the turn began).
+STOP_LINE_SECS = 15.0
 
 # The app's quick command matcher: tool name, its "not mine" answer, which lines it sees, how long it gets.
 QUICK_TOOL = "quick_command"
@@ -243,6 +246,12 @@ class ClaudeAgentLLMService(LLMService):
         self._pending_lines: deque = deque()
         self._courier: Optional[asyncio.Task] = None
         self._typed: deque = deque(maxlen=TYPED_LINES_KEPT)
+        # lines that got here lately (cleaned text, when), and typed lines stopped before they got here (until when)
+        self._arrived: deque = deque(maxlen=TYPED_LINES_KEPT)
+        self._stopped_lines: dict[str, float] = {}
+        # the line being prepared for the brain right now (`_give`), and whether their Stop named it meanwhile
+        self._handing: Optional[str] = None
+        self._handing_stopped = False
         # whose turn it is
         self._they_talk = False
         self._turn_over = asyncio.Event()
@@ -397,8 +406,56 @@ class ClaudeAgentLLMService(LLMService):
         fresh, self._read_upto = messages[self._read_upto:], len(messages)
         for message in fresh:
             item = _message_text(message)
-            if item is not None:
-                self._pending_lines.append(item)
+            if item is None or self._stopped_before_it_came(item):
+                continue
+            self._pending_lines.append(item)
+
+    def _stopped_before_it_came(self, item: Any) -> bool:
+        """A line arrives: was it stopped while it was still on its way here (`stop_lines`)? Then it is
+        dropped, once. Every other line is noted as arrived."""
+        if not isinstance(item, str):
+            return False
+        line = _clean(item)
+        until = self._stopped_lines.pop(line, None)
+        if until is not None and time.monotonic() < until:
+            if line in self._typed:
+                self._typed.remove(line)
+            logger.info("agent service: a line stopped before it got here was not started")
+            return True
+        self._arrived.append((line, time.monotonic()))
+        return False
+
+    def stop_lines(self, pending_line: Any = None) -> bool:
+        """Their Stop names the typed line the page has seen nothing of yet (pipeline.interrupt_work).
+
+        Still waiting in the inbox: it is taken out and never handed to the brain. Being prepared for the
+        brain right now (`_give`: the room's signals, the quick matcher): it is not handed over. Not here yet:
+        it is refused when it arrives (for STOP_LINE_SECS at most). Already handed over: nothing is done here,
+        the brain's own stop ends it. Other waiting lines are left alone: what they say while they press
+        Stop is a new line of theirs. True = the named line will not start."""
+        line = _clean(pending_line)
+        now = time.monotonic()
+        for text, until in list(self._stopped_lines.items()):
+            if until <= now:
+                del self._stopped_lines[text]
+        if not line:
+            return False
+        waiting = [item for item in self._pending_lines if isinstance(item, str) and _clean(item) == line]
+        if waiting:
+            self._pending_lines.remove(waiting[-1])
+            if line in self._typed:
+                self._typed.remove(line)
+            logger.info("agent service: a waiting line was stopped before it started")
+            return True
+        if self._handing == line:
+            self._handing_stopped = True      # being prepared right now (`_give`): it is not handed to the brain
+            return True
+        if any(text == line and now - at < STOP_LINE_SECS for text, at in self._arrived):
+            return False      # it got here and was handed over: stopped with the brain's work, if it still runs
+        if len(self._stopped_lines) < TYPED_LINES_KEPT:
+            self._stopped_lines[line] = now + STOP_LINE_SECS
+            return True
+        return False
 
     def _kick(self) -> Optional[asyncio.Task]:
         if not self._pending_lines:
@@ -485,6 +542,13 @@ class ClaudeAgentLLMService(LLMService):
 
     async def _give(self, line: str, patient: bool = True) -> bool:
         """Hand one line to the brain (or to the quick matcher). False when it was put back."""
+        self._handing, self._handing_stopped = _clean(line), False
+        try:
+            return await self._give_line(line, patient)
+        finally:
+            self._handing = None
+
+    async def _give_line(self, line: str, patient: bool) -> bool:
         brain = self._brain
         if not self._they_talk:
             brain.user_speaking(False)
@@ -536,6 +600,11 @@ class ClaudeAgentLLMService(LLMService):
             notes.append(JOBS_RUNNING.format(jobs="; ".join(jobs)))
 
         note = "\n\n".join(part for part in (moment, *notes) if part)
+        if self._handing_stopped:
+            # Their Stop named this line while it was being prepared here: it is not handed to the brain.
+            logger.info("agent service: a line stopped while it was being handed over was not started")
+            self._last_line = None
+            return True
         tell_identity = getattr(brain, "identity_line", None)
         if callable(tell_identity):
             tell_identity(origin, stretches)
@@ -675,7 +744,7 @@ class ClaudeAgentLLMService(LLMService):
 
 
 # Cards for the chat page: event -> (fixed fields, then (field, default, kind) read from the event).
-# kind "raw" copies the value, "bool" turns it into a plain flag.
+# kind "raw" copies the value, "bool" turns it into a plain flag, "given" adds the field only when the event has it.
 _CARDS: dict[str, tuple[dict, tuple]] = {
     "thinking": ({"type": "jarvis-thinking"}, (("text", None, "raw"),)),
     "life": ({"type": "jarvis-life"}, (("name", "", "raw"), ("character", "", "raw"))),
@@ -684,7 +753,11 @@ _CARDS: dict[str, tuple[dict, tuple]] = {
     "tool_start": ({"state": "working", "type": "jarvis-activity"},
                    (("args", None, "raw"), ("label", None, "raw"), ("tool", None, "raw"), ("id", None, "raw"))),
     "tool_end": ({"state": "step_done", "type": "jarvis-activity"},
-                 (("ms", None, "raw"), ("output", "", "raw"), ("ok", None, "raw"), ("id", None, "raw"))),
+                 (("ms", None, "raw"), ("output", "", "raw"), ("ok", None, "raw"), ("id", None, "raw"), ("cut", None, "given"))),
+    # Their Stop: the calls that were running (each with what the stop does to it), the background jobs that
+    # go on, the ones ended with the turn, and whether the CLI confirmed the stop (agent.py `interrupt`).
+    "stop": ({"state": "stopped", "type": "jarvis-activity"},
+             (("running", None, "raw"), ("jobs", None, "raw"), ("jobs_ended", None, "raw"), ("confirmed", True, "bool"))),
     "document": ({"type": "jarvis-document"},
                  (("size", 0, "raw"), ("path", "", "raw"), ("name", "", "raw"), ("kind", "", "raw"), ("action", "made", "raw"))),
     "context": ({"type": "jarvis-context"},
@@ -702,5 +775,7 @@ def _card(spec: tuple[dict, tuple], data: dict) -> dict:
     card = dict(fixed)
     for name, default, kind in fields:
         value = data.get(name, default)
+        if kind == "given" and value is None:
+            continue
         card[name] = bool(value) if kind == "bool" else value
     return card

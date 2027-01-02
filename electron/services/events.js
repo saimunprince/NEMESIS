@@ -3,7 +3,7 @@
  * Usage records for the owner, in the project's `events` table (today: one `agent_run` per finished
  * brain run: counts, tool names, status, duration; never what was said).
  *
- * Consent first: nothing is sent unless the user turned on "Share anonymous usage statistics"
+ * Consent first: nothing is sent unless the user turned on "Share usage statistics"
  * (services/usage-sharing.js, off by default). `allowed()` is asked for every record, before
  * anything is built; while it says no the record is dropped, not kept for later.
  * They are sent quietly in the background; when the PC is offline they are dropped, never retried

@@ -1,5 +1,5 @@
 'use strict';
-// Intelligence upgrade plan, memory items (docs/INTELLIGENCE_UPGRADE_PLAN.md):
+// Intelligence upgrade plan, memory items (the intelligence upgrade plan):
 //   I1  the state card reaches the conversation brain at the start of a talk and when it changes
 //   I2  corrections and conflicts: the brain is told, can correct, and its unmatched notes are unconfirmed
 //   I3  a hard forget also takes the memory's words out of the audit rows (a fix)

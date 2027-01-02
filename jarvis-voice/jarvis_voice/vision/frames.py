@@ -1,6 +1,6 @@
 """Live frames: small grey fingerprints, change detection over a grid, and an adaptive pace.
 
-Plan Phase 2 (docs/DESKTOP_AGENT_PLAN.md). Pure image arithmetic with Pillow: no Windows call,
+Plan Phase 2 (the desktop agent plan). Pure image arithmetic with Pillow: no Windows call,
 no model, no network, no disk. A frame never leaves the engine from here.
 
   fingerprint   one capture -> a grey picture of GRID_COLS x GRID_ROWS cells, CELL_PX pixels

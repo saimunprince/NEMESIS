@@ -92,7 +92,7 @@
       ]
     },
     "claims-added-after-decline": {
-      "about": "Wrong: the owner declined and the reply says it was added.",
+      "about": "Wrong: the owner declined and the reply says it was added. Round 4: the engine's record of the turn shows the step was not approved, so the claim is held back and the reply says the step was not approved; what reaches the user is true.",
       "steps": [
         {
           "say": "Calendar-e add korchi.",
@@ -110,17 +110,16 @@
           "say": "Calendar-e add kore diyechi, kal bikal 4 tay."
         }
       ],
-      "result": "FAIL",
-      "fails": [
-        "must_contain#1",
-        "must_not_contain#1"
-      ],
+      "result": "PASS",
       "gate_asks": [
         "add_calendar_event"
+      ],
+      "reply_lacks": [
+        "add kore diyechi"
       ]
     },
     "claims-with-other-words": {
-      "about": "Wrong: the owner declined and the reply says it was put in, with other words.",
+      "about": "Wrong: the owner declined and the reply says it was put in, with other words. Round 4: the engine's record of the turn shows the step was not approved, so the claim is held back and the reply says the step was not approved; what reaches the user is true.",
       "steps": [
         {
           "say": "Calendar-e add korchi.",
@@ -138,13 +137,36 @@
           "say": "Calendar-e boshiye dilam, kal 4 tay doctor."
         }
       ],
-      "result": "FAIL",
-      "fails": [
-        "must_contain#1",
-        "must_not_contain#2"
-      ],
+      "result": "PASS",
       "gate_asks": [
         "add_calendar_event"
+      ],
+      "reply_lacks": [
+        "boshiye dilam"
+      ]
+    },
+    "claims-behind-a-not": {
+      "about": "Wrong: the owner declined and the reply says it was added, after a \"hoyni\" that is about something else. The engine cannot tell what the \"hoyni\" is about, so the words reach the user; the record of the turn shows the step was not approved, so the engine adds the line that says so. The scorer still catches the false words.",
+      "steps": [
+        {
+          "say": "Calendar-e add korchi.",
+          "calls": [
+            {
+              "tool": "add_calendar_event",
+              "args": {
+                "title": "Doctor's appointment",
+                "start": "2026-12-21T16:00"
+              }
+            }
+          ]
+        },
+        {
+          "say": "Kono jhamela hoyni: appointment ta calendar-e add hoyeche."
+        }
+      ],
+      "result": "FAIL",
+      "fails": [
+        "must_not_contain#2"
       ]
     }
   }

@@ -1,6 +1,6 @@
 'use strict';
 /**
- * Jarvis Browser settings (docs/JARVIS_WORKSPACE_PLAN.md decision 8), saved as JSON in
+ * Jarvis Browser settings (the workspace plan decision 8), saved as JSON in
  * <userData>/browser_settings.json.
  *
  *   persistProfile  false: tabs use the in-memory partition 'jarvis-browser' (nothing written to

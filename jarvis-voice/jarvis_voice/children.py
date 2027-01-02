@@ -3,7 +3,7 @@
 When the app's process is gone the engine leaves with os._exit (server.py), which runs no exit
 handlers: the Agent SDK's own reaper for the brain CLI (an atexit hook) never runs, and the helper
 processes are left to notice a closed pipe by themselves. Windows does not end a child with its
-parent, and neither does Linux or macOS (no job object, no process group of its own, no prctl here).
+parent, and neither does Linux (no job object, no process group of its own, no prctl here).
 
 `end_all` ends the children the engine knows about, quickly and bounded:
     the brain CLI processes the Agent SDK holds, and the helpers registered with `track`

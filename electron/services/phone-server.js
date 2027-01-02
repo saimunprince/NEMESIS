@@ -60,7 +60,7 @@ function stillValid(pem, now = Date.now()) {
   try { return Date.parse(new (require('crypto').X509Certificate)(pem).validTo) - now > 24 * 60 * 60 * 1000; } catch { return false; }
 }
 
-function createPhoneServer({ phoneDir, certFile, getConfig, log = console, getInterfaces = () => os.networkInterfaces() }) {
+function createPhoneServer({ phoneDir, certFile, keyVault = null, getConfig, log = console, getInterfaces = () => os.networkInterfaces() }) {
   let server = null;
   let port = 0;
   let host = '';
@@ -70,21 +70,44 @@ function createPhoneServer({ phoneDir, certFile, getConfig, log = console, getIn
   const sockets = new Set();
   let generation = 0; // bumped by stop(), so a start still in flight does not come back to life
 
+  /** True when the key is the certificate's own (a key from another certificate would only fail later, at listen). */
+  function pairs(cert, key) {
+    try { const c = require('crypto'); return new c.X509Certificate(cert).checkPrivateKey(c.createPrivateKey(key)); } catch { return false; }
+  }
+
+  // Round 4 (R4-DATA-1): the private key is kept by `keyVault` (the OS secure store, in a file of
+  // its own) and the certificate file holds only what is public. A file from before, with the key
+  // in the clear, keeps working: the same key is moved to the vault and then taken out of the
+  // file, so the phone does not have to trust a new certificate. Where the vault cannot keep it
+  // (no secure store on this system) the file stays as it was, owner-only.
   async function certificate(addresses) {
-    try {
-      const saved = JSON.parse(fs.readFileSync(certFile, 'utf8'));
-      // A saved certificate is reused while it still names every address this PC has now.
-      // ...and while it can be read and has at least a day left (the self-check reports it otherwise).
-      if (saved.cert && saved.key && addresses.every((ip) => (saved.addresses || []).includes(ip)) && stillValid(saved.cert)) return saved;
-    } catch { /* make one */ }
+    let saved = null;
+    try { saved = JSON.parse(fs.readFileSync(certFile, 'utf8')); } catch { /* make one */ }
+    const plainKey = typeof saved?.key === 'string' && saved.key ? saved.key : '';
+    let key = plainKey;
+    if (!key && keyVault) { try { key = keyVault.read() || ''; } catch { key = ''; } }
+    // A saved certificate is reused while it still names every address this PC has now,
+    // can be read, has at least a day left (the self-check reports it otherwise) and has its key.
+    if (saved?.cert && key && addresses.every((ip) => (saved.addresses || []).includes(ip)) && stillValid(saved.cert) && pairs(saved.cert, key)) {
+      if (plainKey && keyVault && await sealed(plainKey)) {
+        try { writeAtomic(certFile, JSON.stringify({ cert: saved.cert, addresses: saved.addresses }), { mode: 0o600 }); } catch (err) { log.warn('[Phone] could not take the key out of the certificate file:', err?.message || err); }
+      }
+      return { cert: saved.cert, key, addresses: saved.addresses };
+    }
     const selfsigned = require('selfsigned');
     const made = await selfsigned.generate([{ name: 'commonName', value: 'Jarvis on this PC' }], {
       days: 3650, keySize: 2048, algorithm: 'sha256',
       extensions: [{ name: 'subjectAltName', altNames: [{ type: 2, value: 'localhost' }, ...addresses.map((ip) => ({ type: 7, ip }))] }],
     });
     const fresh = { cert: made.cert, key: made.private, addresses };
-    try { fs.mkdirSync(path.dirname(certFile), { recursive: true }); writeAtomic(certFile, JSON.stringify(fresh), { mode: 0o600 }); } catch (err) { log.warn('[Phone] could not keep the certificate:', err?.message || err); }
+    const kept = keyVault ? await sealed(made.private) : false;
+    try { fs.mkdirSync(path.dirname(certFile), { recursive: true }); writeAtomic(certFile, JSON.stringify(kept ? { cert: fresh.cert, addresses } : fresh), { mode: 0o600 }); } catch (err) { log.warn('[Phone] could not keep the certificate:', err?.message || err); }
     return fresh;
+  }
+
+  /** The vault's answer as a plain yes or no; a vault that throws has not kept the key. */
+  async function sealed(key) {
+    try { return (await keyVault.write(key)) === true; } catch { return false; }
   }
 
   function handler(req, res) {
@@ -171,6 +194,8 @@ function createPhoneServer({ phoneDir, certFile, getConfig, log = console, getIn
   return {
     start,
     stop,
+    _certificate: certificate, // tests
+
     urls: () => (server ? [`https://${host}:${port}`] : []),
     error: () => lastError,
   };

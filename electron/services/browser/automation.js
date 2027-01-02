@@ -1,6 +1,6 @@
 'use strict';
 /**
- * Jarvis Browser automation (docs/JARVIS_WORKSPACE_PLAN.md Phase D): the brain's actions on the
+ * Jarvis Browser automation (the workspace plan Phase D): the brain's actions on the
  * VISIBLE browser, the same action set and the same rules as the hidden web agent (web-agent.js),
  * through the same guards (guards.js): isolated-world reading, sensitive-field refusal, and the
  * approval banner before a click / typing / Enter that commits the user.
@@ -16,8 +16,10 @@
  * Actions run one at a time. Never throws.
  */
 const guards = require('./guards');
+const { checkOutsideUrl } = require('../outside-url');
 const { validateAction } = require('../web-agent');
 const { tabInfo } = require('./tabs');
+const turnStops = require('../turn-stops');
 
 const ACTIONS = ['open', 'read', 'click', 'type', 'press', 'scroll', 'back', 'forward', 'screenshot', 'tabs', 'new_tab', 'switch_tab', 'close_tab'];
 const ACTION_TIMEOUT_MS = 20000;
@@ -45,6 +47,8 @@ function validateBrowserAction(action, args) {
     case 'forward': case 'tabs': return { ok: true, action: name, args: { tabId, ...ws } };
     case 'new_tab': {
       const url = a.url === undefined || a.url === null ? '' : String(a.url).trim().slice(0, guards.MAX_URL_CHARS + 1);
+      // The same reading as "open" (web-agent.js validateAction): a plain http(s) address or none.
+      if (url && !checkOutsideUrl(url, { http: true }).ok) return refuse('invalid_url', 'Only a plain http or https address can be opened.');
       return { ok: true, action: name, args: { url, ...ws } };
     }
     case 'switch_tab': case 'close_tab':
@@ -81,7 +85,8 @@ function createBrowserAutomation({ controller, askUser, getSettings, onSecurity 
   function run(action, args) {
     const gen = generation;
     pending += 1;
-    const job = queue.then(() => (gen !== generation ? refuse('stopped', 'Stopped by the user.') : runOne(action, args)))
+    // Not started: the emergency stop came (generation), or the user stopped its turn while it waited here (turn-stops.js).
+    const job = queue.then(() => (gen !== generation ? refuse('stopped', 'Stopped by the user.') : turnStops.currentStopped() ? refuse('stopped', turnStops.STOPPED_TEXT) : runOne(action, args)))
       .finally(() => { pending -= 1; });
     queue = job.catch(() => {});
     return job;

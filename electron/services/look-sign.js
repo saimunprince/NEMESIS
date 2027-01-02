@@ -123,7 +123,6 @@ class LookSign {
       try {
         win.setIgnoreMouseEvents(true);
         win.setAlwaysOnTop(true, 'screen-saver');
-        if (this._deps.platform === 'darwin' || process.platform === 'darwin') win.setVisibleOnAllWorkspaces?.(true, { visibleOnFullScreen: true });
         // Electron places a window by DIP; pin it to the screen's own bounds again once it exists.
         win.setBounds({ x, y, width, height });
       } catch { /* a missing nicety, the sign still shows */ }

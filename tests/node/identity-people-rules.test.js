@@ -236,6 +236,45 @@ test('an Admin cannot give more than it has, nor touch sensitive kinds, nor the 
   assert.equal(service.setPermission({ profileId: helper.id, action: 'run_command', effect: 'allow' }).reason, 'not_allowed');
 });
 
+test('a stored override of a kind that is gone (device_control, the removed Boards feature) gives nothing, breaks nothing and is not deleted', () => {
+  const ctx = ready();
+  const { service } = ctx;
+  const trusted = addPerson(ctx, 'Trusted', 'trusted');
+  // Written by a version that had the kind.
+  service.store.permissions.set(trusted.id, 'device_control', 'allow');
+  service.store.permissions.set(ctx.owner.id, 'device_control', 'allow');
+  assert.equal(roles.isAction('device_control'), false);
+  assert.equal(roles.ACTIONS.includes('device_control'), false);
+
+  // The kind is unknown: deny for everyone, proven or not, whatever the stored row says.
+  const stored = service.store.permissions.of(trusted.id);
+  assert.equal(stored.device_control, 'allow');
+  for (const role of ['owner', 'admin', 'trusted', 'family', 'custom', 'guest']) {
+    assert.equal(roles.effectFor(role, 'device_control', stored), 'deny', role);
+    assert.equal(roles.provenEffect(role, 'device_control', stored), 'deny', role);
+    assert.equal(roles.needsProof(role, 'device_control', stored), false, role);
+    assert.equal('device_control' in roles.matrix(role, stored), false, role);
+    for (const authenticated of [true, false]) {
+      const actor = { enabled: true, state: authenticated ? 'authenticated' : 'recognized', authenticated, personMemory: true, profile: { id: 'p', role, enabled: true, overrides: stored } };
+      assert.deepEqual(policy.decide(actor, 'device_control'), { effect: 'deny', reason: 'unknown_action' }, role);
+    }
+  }
+  // It changes no other kind.
+  assert.deepEqual(roles.matrix('trusted', stored), roles.matrix('trusted', {}));
+
+  // The page's list and the other changes still work, and it cannot be set again.
+  const view = service.listProfiles().profiles.find((p) => p.id === trusted.id);
+  assert.equal('device_control' in view.permissions, false);
+  assert.equal(service.setPermission({ profileId: trusted.id, action: 'device_control', effect: 'allow' }).ok, false);
+  assert.equal(service.setPermission({ profileId: trusted.id, action: 'run_command', effect: 'deny' }).ok, true);
+  assert.equal(service.saveProfile({ id: trusted.id, name: 'Trusted two', role: 'trusted' }).ok, true);
+
+  // The rows are still in the store: nothing deleted them.
+  assert.equal(service.store.permissions.of(trusted.id).device_control, 'allow');
+  assert.equal(service.store.permissions.of(ctx.owner.id).device_control, 'allow');
+  assert.equal(service.store.permissions.of(trusted.id).run_command, 'deny');
+});
+
 test('nobody takes changing permissions or managing people from the Owner, and a stored one is not read (CORE-11)', () => {
   const ctx = ready();
   const { service } = ctx;

@@ -50,7 +50,7 @@ export interface CockpitBridge {
   /** One reading for a live window: 'apps', 'network' or 'device'. */
   live?(topic: string): Promise<unknown>;
   /** Opens a web address in the owner's own browser. */
-  openLink?(url: string): void;
+  openLink?(url: string, text?: string): void;
   /** Where a dropped file is on this PC. */
   filePath?(f: File): string;
   /** Files, media, clipboard and open windows (electron/pc.ts): { off: true } until the owner has allowed that one. */

@@ -31,10 +31,10 @@ const CHANNELS = Object.freeze(new Set([
   // Settings: start with the PC, the wake word, push-to-talk, the floating presence, gestures, sounds of notices
   'startup:set-enabled', 'set-wake-word-enabled', 'set-wake-word-name', 'ptt:set-prefs', 'presence:set-prefs',
   'gesture:set-prefs', 'notify:set-settings', 'cards:set-settings', 'ask-cursor:set', 'ask-area:set',
-  // Settings: memory, lessons, routines, meetings, teach, boards, skills, the browser, Chrome, the map
+  // Settings: memory, lessons, routines, meetings, teach, skills, the browser, Chrome, the map
   'memory:set-option', 'memory:set-paused', 'memory:set-review', 'memory:set-digest-cap',
   'lessons:set', 'lessons:clear', 'routines:set-settings', 'meeting:settings-set', 'teach:set-enabled',
-  'boards:set-enabled', 'skills-toggle', 'skills-install-enable', 'skills-delete', 'skills-save',
+  'skills-toggle', 'skills-install-enable', 'skills-delete', 'skills-save',
   'browser:settings-set', 'browser:clear-data', 'browser:history-clear', 'chrome:set', 'chrome:remove-site',
   'chrome:add-site', 'chrome:pair', 'chrome:unpair',
   'geo:set-provider', 'geo:set-routing',

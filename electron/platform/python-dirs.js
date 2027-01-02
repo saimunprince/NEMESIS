@@ -4,12 +4,8 @@
 //
 //   venvs     the folder for stand-in venvs (python-runtime.js standInVenv): small entries that
 //             point at the shipped interpreter and site-packages, rewritten when the app moves.
-//   pycache   PYTHONPYCACHEPREFIX for Python started by the app, or null to leave Python's default.
-//             macOS: a .pyc written next to a module inside the .app would change the signed
-//             bundle (and break its signature), so bytecode goes to ~/Library/Caches. Windows and
-//             Linux: unchanged (null); the voice engine sets its own (voice-beta/shared.js).
-//
-// macOS is never run: Implemented, not verified.
+//   pycache   PYTHONPYCACHEPREFIX for Python started by the app, or null to leave Python's default
+//             (null on Windows and Linux; the voice engine sets its own, voice-beta/shared.js).
 
 const os = require('os');
 const path = require('path');
@@ -23,21 +19,7 @@ const DATA_NAME = 'jarvis';
  * @returns {{ venvs: string, pycache: string|null }}
  */
 function pythonStateDirs({ desc = current(), env = process.env, home = os.homedir() } = {}) {
-  if (desc.os === 'macos') {
-    return {
-      venvs: path.join(home, 'Library', 'Application Support', DATA_NAME, 'runtimes'),
-      pycache: path.join(home, 'Library', 'Caches', DATA_NAME, 'pycache'),
-    };
-  }
   return { venvs: path.join(env.XDG_STATE_HOME || path.join(home, '.local', 'state'), DATA_NAME, 'venvs'), pycache: null };
 }
 
-/**
- * True when `p` lies inside a macOS app bundle (…/Name.app/Contents/…), where writing would change
- * the signed bundle. Always false on other systems.
- */
-function insideAppBundle(p, { desc = current() } = {}) {
-  return desc.os === 'macos' && /\.app[\\/]Contents[\\/]/.test(String(p || ''));
-}
-
-module.exports = { pythonStateDirs, insideAppBundle };
+module.exports = { pythonStateDirs };

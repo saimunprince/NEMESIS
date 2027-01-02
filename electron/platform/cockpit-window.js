@@ -3,7 +3,7 @@
 // monitor that stays above the other windows and lets every click through, except on its own cards. Whether a session can give
 // it that, and how, is answered here, so the service never asks which OS this is.
 //
-//   Windows, macOS   Electron's own setIgnoreMouseEvents(true, { forward: true }): the page still hears the mouse it lets through.
+//   Windows          Electron's own setIgnoreMouseEvents(true, { forward: true }): the page still hears the mouse it lets through.
 //   Linux, X11       `forward` does not exist there. The X server is told the rectangles that take the mouse instead
 //                    (the cockpit's shape.ts, the SHAPE extension's input shape); the rest belongs to the apps below.
 //   Linux, Wayland   Electron 45 is a native Wayland client there. Such a client cannot place its own window, cannot keep it above
@@ -16,7 +16,7 @@
 //                    that is not in front: the cockpit's cosmic.ts asks COSMIC itself for both (`cosmic`).
 //
 // Read from Electron's and the compositors' documentation and from the cockpit's own Linux run (COSMIC, XWayland, Electron 34);
-// nothing of this was run on Linux with this app. docs/LINUX_SUPPORT.md, "The cockpit on Linux".
+// nothing of this was run on Linux with this app. the Linux support notes, "The cockpit on Linux".
 
 const fs = require('fs');
 const path = require('path');
@@ -73,7 +73,7 @@ function switchGiven(argv, name) {
 
 /**
  * The switches Chromium has to be started with for the cockpit, decided before `ready` (electron/main.js).
- *   Windows, macOS, the cockpit not chosen, or no graphical session: none.
+ *   Windows, the cockpit not chosen, or no graphical session: none.
  *   Linux, the cockpit chosen: a window that can be seen through (enable-transparent-visuals) and drawn without waiting for the
  *     screen (disable-gpu-vsync), as the cockpit's own Linux build starts.
  *   And on a Wayland session: ozone-platform=x11, so that the whole app is an X11 client under XWayland. Not when the owner

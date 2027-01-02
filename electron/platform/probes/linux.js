@@ -1,5 +1,5 @@
 'use strict';
-// Linux backend probes (docs/PLATFORM_ARCHITECTURE.md section 6): each asks the machine whether a
+// Linux backend probes (the platform layer design section 6): each asks the machine whether a
 // backend really answers, never the distribution or desktop name. Every probe answers with the
 // platform contract's result (contract.js ok() / fail()) and never throws.
 //
@@ -26,12 +26,12 @@ const { PORTAL_DEST, PORTAL_PATH, ASK, busTool, parsePortalIntrospection, classi
 const HELPER_PYTHON = '/usr/bin/python3';
 
 const FIX = {
-  gdbus: 'Install gdbus (package libglib2.0-bin on Ubuntu, glib2 on Arch) so Jarvis can ask the desktop what it offers.',
+  gdbus: 'Install gdbus (package libglib2.0-bin on Ubuntu) so Jarvis can ask the desktop what it offers.',
   portal: 'Install xdg-desktop-portal and the backend for this desktop (xdg-desktop-portal-gnome, -kde, -hyprland or -wlr), then sign out and in again.',
   noBus: 'Run Jarvis inside a desktop session (start it from the desktop, not over SSH or from a TTY), so a session bus answers.',
-  gi: 'Install PyGObject for the system Python: python3-gi on Ubuntu, python-gobject on Arch.',
-  python: 'Install the system Python 3 at /usr/bin/python3 (python3 on Ubuntu, python on Arch) and PyGObject (python3-gi / python-gobject).',
-  a11y: 'Install at-spi2-core (Ubuntu and Arch), then sign out and in again so the accessibility bus starts.',
+  gi: 'Install PyGObject for the system Python: python3-gi on Ubuntu.',
+  python: 'Install the system Python 3 at /usr/bin/python3 (python3 on Ubuntu) and PyGObject (python3-gi).',
+  a11y: 'Install at-spi2-core (Ubuntu), then sign out and in again so the accessibility bus starts.',
   audio: 'Install and start a sound server: PipeWire with its PulseAudio service (pipewire, pipewire-pulse; Ubuntu ships both), or PulseAudio.',
   keyring: 'Install and start a desktop keyring (GNOME Keyring or KWallet), then restart Jarvis.',
   tray: 'On GNOME, install and switch on the AppIndicator extension (gnome-shell-extension-appindicator; Ubuntu has it on already); on a wlroots desktop, add a bar with a tray (waybar\'s tray module). Elsewhere the desktop\'s own panel shows it.',

@@ -10,7 +10,7 @@
  *                                         Windows it holds a stand-in (tools/pe-stub.js) for each
  *                                         x264 / x265 DLL in PyAV's av.libs, which the voice-runtime
  *                                         filter leaves out (tools/package-rules.js). Elsewhere it is
- *                                         empty (the PyAV builds for Linux and macOS still carry the
+ *                                         empty (the PyAV build for Linux still carries the
  *                                         encoders: LIC-06 stays open there).
  *
  * Problems (returned, prepare-dist stops on them): the SBOM is older than a lock file (the notices

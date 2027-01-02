@@ -12,7 +12,7 @@ Words in square brackets, like [Company name], are details we have not filled in
 - The App does not sell your data. It does not show ads, and it has no advertising or analytics companies built in.
 - The App's AI features run on AI services that **you** choose and pay for, with **your own** API keys (for example Google Gemini, Anthropic, OpenRouter or Groq), or on a local model on your own network (Ollama). What you ask the assistant goes to that service, under that service's own privacy terms.
 - To use the App you sign in to an online account. That account keeps your email address, and it syncs your notes and to-dos so your phone can see them.
-- Only if you turn on **Settings > Account > Share anonymous usage statistics** (it is off unless you turn it on), the App sends us short usage records about how the assistant's tasks went (counts, tool names, times). They never include what you said or what the assistant answered. See section 5.
+- Only if you turn on **Settings > Account > Share usage statistics** (it is off unless you turn it on), the App sends us short usage records about how the assistant's tasks went (counts, tool names, times). They never include what you said or what the assistant answered. See section 5.
 - You can delete everything the App keeps on your computer with **Settings > Account > Delete all my data**. See section 9.
 
 ## 2. What the App keeps on your computer
@@ -48,7 +48,7 @@ When you talk to the assistant, type to it, or ask it to do something, the reque
 - relevant items from the assistant's memory;
 - content the assistant reads to do the task: a file you asked about, a web page, an email you asked it to read, or a picture of your screen when the task needs one. Screen pictures are not taken while the App is locked or while a private window is in front;
 - in voice mode with cloud speech (the default), your voice is streamed to Google Gemini Live on your own key to be understood and answered. With offline speech turned on, speech is recognised and spoken on your computer instead;
-- the memory summary step, which sends recent conversation text (with passwords, codes and card numbers removed first) to your chosen provider to decide what is worth remembering.
+- the memory summary step, which sends recent conversation text (with passwords, codes and card numbers removed first) to a cloud AI provider whose key you saved (Google first, then OpenRouter, then Anthropic; this may not be the provider that answers you) to decide what is worth remembering. This step does not run when the assistant's brain is a local model, while memory is paused, or in Local-only mode.
 
 These services process your data under their own terms and privacy policies, between you and them. We do not see this traffic and do not receive copies of it. You can avoid cloud AI entirely by using a local model and offline speech, or by turning on **Local-only mode** (Settings > Safety), which blocks the App from contacting anything outside your computer and local network.
 
@@ -59,7 +59,7 @@ Signing in is required to use the App. The account service is run for us by Supa
 - your email address and, if you signed in with Google, the basic profile Google shares on sign-in (name and picture). The App asks Google for no other permissions for sign-in. Your password is sent once over an encrypted connection and is never stored by the App;
 - your notes and to-dos, so they sync to your phone. Notes and to-dos you made before signing in are uploaded once, at your first sign-in;
 - the devices that use your licence: a device ID (a one-way fingerprint made from your disk's serial number, not the serial itself) and a label made from the kind of system and a short code derived from that ID (for example "Windows PC · 3f9a"), so you can tell your devices apart. Your computer's name is not sent;
-- if you link a phone: the information needed to connect the phone to your computer and, if you allow notifications on the phone, its push subscription;
+- if you link a phone: the information needed to connect the phone to your computer and, if you allow notifications on the phone, its push subscription. While you are signed in, your computer announces itself to the account service with its device name, the assistant's name and the names of your characters; once a phone is linked, also the titles of your recent conversations, so the phone can list them;
 - if you pay: your email, the payment method you chose and the payment proof picture you upload;
 - if you send feedback: your rating and message, and your name, email or voice note only if you add them.
 
@@ -83,12 +83,12 @@ The App has no automatic updater in this version, no advertising, and no third-p
 ## 4. Microphone, camera and screen
 
 - **Microphone:** used when you talk to the assistant, for the wake word if you turn it on, and for meeting notes you start. With cloud speech, your voice goes to your Google Gemini key as described in 3.1; with offline speech it stays on your computer. Silent parts of a meeting are never uploaded.
-- **Camera:** used only for features you turn on: Face Lock, face recognition, gesture control and camera tools. Face Lock, face recognition and gesture control run entirely on your computer. A camera picture is sent to your AI provider only when you ask the assistant to look at something.
-- **Screen:** a picture of your screen is sent to your AI provider only when a task you asked for needs it, or continuously (one frame every two seconds) in Live mode, which is off until you turn it on and agree to it.
+- **Camera:** used only for features you turn on: Face Lock, face recognition, gesture control and camera tools. Face Lock, face recognition and gesture control run entirely on your computer. A camera picture is sent to your AI provider only when you ask the assistant to look at something, or when Awareness takes a look, if you turned Awareness and its camera option on and agreed to them.
+- **Screen:** a picture of your screen is sent to your AI provider when a task you asked for needs it (the assistant can take one picture to look at your screen even while Screen control is off; Screen control adds clicking and typing), when Awareness takes a look (off until you turn it on and agree to it), or continuously (one frame every two seconds) in Live mode, which is off until you turn it on and agree to it.
 
 ## 5. Usage records sent to us
 
-**This is off unless you turn it on** under **Settings > Account > Share anonymous usage statistics**. While it is off, nothing described in this section is sent, and nothing is kept to be sent later. You can turn it off again at any time.
+**This is off unless you turn it on** under **Settings > Account > Share usage statistics**. While it is off, nothing described in this section is sent, and nothing is kept to be sent later. You can turn it off again at any time.
 
 With it on, to help us understand whether the assistant works, the App sends us a short record after each task the assistant runs: the kind of task, whether it finished or failed and the kind of error, how many steps and tool calls it took, the names of the tools it used, and how long it took. Each record also carries the App version, your operating system's name and the device ID described in 3.2, and is linked to your account when you are signed in.
 
@@ -99,7 +99,7 @@ They are sent in the background and dropped if your computer is offline. Local-o
 ## 6. Why we use your data (legal bases)
 
 - To provide the App and your account, and to sync your notes and to-dos: this is needed to perform our agreement with you.
-- Usage records (section 5): your consent, given by turning on "Share anonymous usage statistics"; you can withdraw it at any time by turning the switch off.
+- Usage records (section 5): your consent, given by turning on "Share usage statistics"; you can withdraw it at any time by turning the switch off.
 - Payments and licences: to perform our agreement with you and to meet legal obligations such as keeping payment records.
 - Optional features you turn on (People, Face Lock, Live mode, mail, connectors): your choice to use them. Where the law treats face or voice data as special data, it is processed only on your computer and only with your consent, which you can withdraw by turning the feature off and deleting the data.
 

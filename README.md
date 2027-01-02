@@ -1,6 +1,8 @@
 # Jarvis
 
-A voice-first desktop assistant for Windows, with Linux support (see "Linux" below). It talks, remembers, sees your screen when asked, and does real tasks on your PC. It runs on your own API keys. Signing in is required when the build has an account server (the owner's own backend): the interface opens only for a signed-in Jarvis account (owner's decision, 9 Dec 2026; `electron/services/signin-gate.js`), and the account links the phone remote and syncs notes and to-dos (backend SQL in `supabase/`). A build without an account server offers "Continue on this PC only".
+A voice-first desktop assistant for Windows and Ubuntu-based Linux. It talks, remembers, sees your screen when asked, and does real tasks on your PC. It runs on your own API keys or your own local model. Signing in is required when the build has an account server (the owner's own backend): the interface opens only for a signed-in Jarvis account (`electron/services/signin-gate.js`), and the account links the phone remote and syncs notes and to-dos (backend SQL in `supabase/`). A build without an account server offers "Continue on this PC only".
+
+Version 1 targets Windows (x64) and Ubuntu-based Linux (x64). macOS, Arch packaging, a phone app and Arduino boards are not supported. Updates are not available yet: a new version is a new installer. What has not been verified is in `docs/KNOWN_LIMITATIONS.md`.
 
 ## Run
 
@@ -11,13 +13,13 @@ pnpm ui:build           # builds the interface and the cockpit into dist/ (not c
 pnpm start
 ```
 
-Needs Node 22 or newer, pnpm 10 (the version is in `package.json`, `packageManager`) and `uv` on PATH. `pnpm dev` is `pnpm ui:build` followed by a start in development mode.
+Needs Node 24 or newer, pnpm 10 (the version is in `package.json`, `packageManager`) and `uv` on PATH. `pnpm dev` is `pnpm ui:build` followed by a start in development mode.
 
 On first run the app walks you through name, character and memory. Add a Google Gemini key under Settings → AI keys; OpenRouter and Anthropic keys are optional.
 
 ## Linux
 
-Tested on Ubuntu 26.04 (GNOME on Wayland). The same four commands run it; `pnpm linux:desktop` adds Jarvis to the app launcher with its name and icon (`--remove` takes it away).
+Meant for Ubuntu-based desktops (GNOME on Wayland). The same four commands run it; `pnpm linux:desktop` adds Jarvis to the app launcher with its name and icon (`--remove` takes it away).
 
 ```
 pnpm install
@@ -27,7 +29,7 @@ pnpm start
 pnpm linux:desktop      # optional
 ```
 
-Needs: Node 22+, `uv`, and a desktop session. Optional system packages: `tesseract-ocr` (screen reading for computer control), `playerctl` (pause / next for music and video), `portaudio19-dev` (lets the wake word use PyAudio; without it the microphone is read through `pw-record` / `parecord` / `arecord`).
+Needs: Node 24+, `uv`, and a desktop session. Optional system packages: `tesseract-ocr` (screen reading for computer control), `playerctl` (pause / next for music and video), `portaudio19-dev` (lets the wake word use PyAudio; without it the microphone is read through `pw-record` / `parecord` / `arecord`).
 
 What differs from Windows:
 
@@ -43,7 +45,7 @@ What differs from Windows:
 | Living wallpaper | GNOME only, through a small shell extension |
 | Reminders while Jarvis is closed | systemd user timers (installed build) |
 
-Per-feature status on each desktop is in `docs/PLATFORM_COMPATIBILITY_MATRIX.md` and `docs/LINUX_SUPPORT.md`.
+What is not verified on Linux is in `docs/KNOWN_LIMITATIONS.md`.
 
 ## Build and release
 
@@ -55,27 +57,23 @@ pnpm engines:setup      # the Python runtimes the installer bundles (python, voi
 pnpm test:all           # every suite; see "Test"
 pnpm dist               # Windows: release/Jarvis-Setup-<version>.exe (NSIS, x64)
 pnpm dist:linux         # Linux, built on Linux: release/Jarvis-<version>-linux-x64.tar.gz and release/Jarvis-<version>-linux-amd64.deb
-pnpm dist:arch          # Arch Linux package (pacman target), built on Arch; not yet built on Arch
-pnpm dist:mac           # macOS: release/Jarvis-<version>-mac-arm64.dmg, Apple Silicon only, built on an Apple Silicon Mac; not yet run on a Mac
 pnpm package:check      # checks the unpacked build under release/ (or the folder you name)
 ```
 
 Every `dist` script first builds the interface and the cockpit (`pnpm ui:build`) and stages a real copy of Python and the licence notices (`tools/prepare-dist.js`, which stops when a runtime is missing). The version comes from `version` in `package.json`; `release/` is not committed. `pnpm package:check` fails a build that holds development tools, a package the licence rules leave out, no third-party notices, or no interface or cockpit files.
 
-CI (`.github/workflows/ci.yml`) runs on pull requests, on pushes to `main`, `cockpit-link` and `production-readiness-*` branches, and by hand (Actions > CI > Run workflow). It runs the tests, builds the Windows installer and an unpacked Linux build and runs the package check on both; it publishes nothing and keeps no installer. `.github/workflows/macos.yml` runs by hand only.
+CI (`.github/workflows/ci.yml`) runs on pull requests, on pushes to `main`, `cockpit-link` and `production-readiness-*` branches, and by hand (Actions > CI > Run workflow). It runs the tests, builds the Windows installer and an unpacked Linux build and runs the package check on both; it publishes nothing and keeps no installer.
 
 Still done by hand:
 
-- **Signing.** Every build is unsigned; no certificate exists. Windows: electron-builder signs when `CSC_LINK` and `CSC_KEY_PASSWORD` are set in the environment of `pnpm dist`. macOS: the variables are listed in `electron-builder.yml` above `mac:`; without them `pnpm dist:mac` says "UNSIGNED build".
+- **Signing.** Every build is unsigned; no certificate exists. Windows: electron-builder signs when `CSC_LINK` and `CSC_KEY_PASSWORD` are set in the environment of `pnpm dist`.
 - **Update keys.** There is no updater. `electron/services/update-signature.js` refuses every update until the owner makes a release key and puts its public half in `RELEASE_KEYS`.
-- **Install test.** Installing, upgrading and uninstalling on a clean PC of each system (`docs/production/INSTALLATION_FINAL_REPORT.md`).
+- **Install test.** Installing, upgrading and uninstalling on a clean PC of each system (`HAND_TEST.md`). Not done yet.
 - **Handing it over.** Copying the file from `release/` to the customer.
-
-What each package was checked on is in `docs/CROSS_PLATFORM_TESTING.md` and `docs/PLATFORM_COMPATIBILITY_MATRIX.md`.
 
 ## Uninstall
 
-**Windows.** Settings > Apps > Jarvis > Uninstall. The uninstaller also removes the reminder tasks Jarvis put in Task Scheduler (folder `\Jarvis`, tasks `reminder-*`) and the "start with Windows" entry (`build/installer.nsh`, INS-03). An update does not remove them. Your data stays: `%APPDATA%\jarvis` (settings, encrypted keys, memory, chats) and `Documents\Jarvis Data`. Delete those two folders by hand if you want them gone. Not checked on a real uninstall yet (INS-01).
+**Windows.** Settings > Apps > Jarvis > Uninstall. The uninstaller also removes the reminder tasks Jarvis put in Task Scheduler (folder `\Jarvis`, tasks `reminder-*`) and the "start with Windows" entry (`build/installer.nsh`). An update does not remove them. Your data stays: `%APPDATA%\jarvis` (settings, encrypted keys, memory, chats) and `Documents\Jarvis Data`. Delete those two folders by hand if you want them gone. Not checked on a real uninstall yet.
 
 **Linux.** Removing the `.deb` (`sudo apt remove jarvis`) or the unpacked `.tar.gz` folder cannot reach your home folder, so run these as your own user first, while Jarvis is closed:
 
@@ -101,7 +99,7 @@ If `XDG_CONFIG_HOME` or `XDG_STATE_HOME` is set, use those folders in place of `
 |---|---|
 | `electron/main.js` | main process: windows, local account, settings, keys, service wiring |
 | `electron/services/` | voice engine manager, memory, awareness, face lock, gestures, push-to-talk, local Notes/To-do store, licence and manual payment (`billing.js`) |
-| `electron/platform/` | the per-OS layer (Windows, Linux, macOS adapters, capability table) |
+| `electron/platform/` | the per-OS layer (Windows and Linux adapters, capability table) |
 | `electron/services/linux-desktop.js`, `jarvis-computer/portal_screenshot.py`, `linux_windows.py` | Linux: apps, windows and screenshots |
 | `electron/preload.js` | the IPC allowlist the renderer may call |
 | `src/renderer/` | the interface, with its own source (React + Vite), built to `dist/next/` |
@@ -110,17 +108,30 @@ If `XDG_CONFIG_HOME` or `XDG_STATE_HOME` is set, use those folders in place of `
 | `jarvis-voice/` | the Python voice engine and the brain's tools |
 | `jarvis-computer/` | Python helpers for the screen: the HUD shown during screen work, the real-Esc guard, the Linux window list, screenshot and shortcut portal helpers |
 | `wake_word_bg.py` | the wake word listener |
-| `phone/`, `android/` | the phone remote page and the Android companion app |
+| `phone/` | the phone remote page |
 | `extensions/` | the Chrome extension and the GNOME wallpaper extension |
 | `supabase/` | SQL the owner runs on the account backend |
 | `tools/` | runtime setup, build, IPC check, package check, benchmarks, eval runner, skill developer kit |
-| `docs/` | plans, audits, licences and provenance; `docs/qa/` is the current state, `docs/history/` older records |
+| `docs/` | architecture, security, testing, known limitations, environment switches, IPC channels; licences, legal texts and provenance |
 
 ## Test
 
-`pnpm test`, `pnpm test:py` and `pnpm test:computer` run the unit tests (Windows and Linux); `pnpm ui:test` runs the new UI's tests, `pnpm cockpit:check` type-checks the cockpit (its tests are part of `pnpm test`) and `pnpm ipc:check` checks that every channel has a handler. `pnpm smoke` boots the app, probes every service and saves a screenshot. Scripted walks use `AXE_SMOKE_STEPS` (see `docs/TESTING_STRATEGY.md`, "Smoke harness variables").
+`pnpm test`, `pnpm test:py` and `pnpm test:computer` run the unit tests (Windows and Linux); `pnpm ui:test` runs the interface's tests, `pnpm cockpit:check` type-checks the cockpit (its tests are part of `pnpm test`) and `pnpm ipc:check` checks that every channel has a handler. `pnpm test:all` runs all of them. Every command, what each suite covers, how to run one file and the smoke run are in `docs/TESTING.md`.
 
-`pnpm test:all` runs all of them. What each suite covers is in `docs/TESTING_STRATEGY.md`. The overall state, the totals of the last full run, the open defects and the owner's open decisions are in `docs/qa/FINAL_QA_REPORT.md`.
+The tests use fakes for the microphone, the camera, the phone and the installer. What only a person at a real PC can check is in `HAND_TEST.md`.
+
+## Documents
+
+| File | What |
+|---|---|
+| `docs/ARCHITECTURE.md` | processes, how a voice turn and a tool call flow, where data lives, packaging |
+| `docs/SECURITY.md` | the gates as the code has them, and the open findings |
+| `docs/TESTING.md` | suites, commands, the smoke run, CI |
+| `docs/KNOWN_LIMITATIONS.md` | what is not verified, what is off by default, what does not ship |
+| `docs/ENVIRONMENT.md` | every environment switch |
+| `docs/IPC_CHANNELS.md` | every IPC channel |
+| `HAND_TEST.md` | the checklist for a real Windows 11 PC |
+| `docs/LICENSING_AND_ATTRIBUTION.md`, `docs/SOURCE_PROVENANCE.md`, `docs/THIRD_PARTY_NOTICES.md`, `docs/cleanroom/`, `docs/sbom/`, `docs/legal/` | licences, provenance, notices, the bill of materials and the legal texts |
 
 ## Product rules
 

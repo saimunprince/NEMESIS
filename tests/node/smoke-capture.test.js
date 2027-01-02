@@ -64,7 +64,7 @@ test('no page: a clear error, not a crash', async () => {
 });
 
 test('the smoke harness in main.js captures through captureWindow, not a bare capturePage', () => {
-  const main = fs.readFileSync(path.join(__dirname, '../../electron/main.js'), 'utf8');
+  const main = require('./_main-source').mainSource();
   const smoke = main.slice(main.indexOf('await loadMainWindow();'), main.indexOf("app.on('activate'"));
   assert.ok(smoke.length > 1000, 'smoke block found');
   assert.doesNotMatch(smoke, /webContents\.capturePage\(/);

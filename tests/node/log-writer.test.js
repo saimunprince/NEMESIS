@@ -180,7 +180,7 @@ test('redaction is unchanged: the line main.js queues is the redacted one', asyn
 });
 
 test('main.js: console lines go through the writer; no blocking append is left in the logger', () => {
-  const source = fs.readFileSync(path.join(__dirname, '..', '..', 'electron', 'main.js'), 'utf8');
+  const source = require('./_main-source').mainSource();
   const start = source.indexOf('function setupFileLogging()');
   const body = source.slice(start, source.indexOf('setupFileLogging();', start));
   assert.ok(start > 0 && body.length > 200);

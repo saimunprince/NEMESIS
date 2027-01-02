@@ -9,6 +9,7 @@ const vb = require('./shared');
 
 const COUNT_CAP = 10000;
 const DAY_MS = 24 * 60 * 60 * 1000;
+const MAX_EPOCH_MS = 8.64e15;   // the largest time a Date holds
 
 /** A whole, non-negative, capped number; anything else is 0. */
 function count(value, cap = COUNT_CAP) {
@@ -24,6 +25,29 @@ function toolRows(raw) {
     if (!vb.RUN_TOOL.test(item.name) || seen.has(item.name)) continue;
     seen.add(item.name);
     rows.push({ name: item.name, calls: count(item.calls), errors: count(item.errors), ms: count(item.ms, DAY_MS) });
+  }
+  return rows;
+}
+
+/**
+ * The run's execution attempts, one row each, as known values only: a number, the tool's short name, when
+ * it began, how long it took, how it ended and at most a class word. A row that is not understood is left
+ * out, and so is a number that was already taken: a run from an engine that sends no attempts gives [].
+ */
+function attemptRows(raw) {
+  const rows = [];
+  const seen = new Set();
+  for (const item of Array.isArray(raw) ? raw : []) {
+    if (rows.length >= vb.RUN_MAX_ATTEMPTS) break;
+    if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+    const n = count(item.n);
+    if (!n || seen.has(n)) continue;
+    if (typeof item.tool !== 'string' || !vb.RUN_TOOL.test(item.tool) || !vb.RUN_ATTEMPT_STATES.has(item.status)) continue;
+    seen.add(n);
+    const row = { n, tool: item.tool, at: count(item.at, MAX_EPOCH_MS), status: item.status };
+    if (typeof item.ms === 'number' && Number.isFinite(item.ms) && item.ms >= 0) row.ms = Math.min(Math.floor(item.ms), DAY_MS);
+    if (item.status === 'failed' && typeof item.kind === 'string' && vb.RUN_KIND.test(item.kind)) row.kind = item.kind;
+    rows.push(row);
   }
   return rows;
 }
@@ -64,7 +88,11 @@ class RunsPart {
         refused: count(m.refused),
         durationMs: count(m.duration_ms, DAY_MS),
         tools: toolRows(m.tools),
+        // Every execution attempt on its own (R3-AI-7). No arguments and no result text, as the rest.
+        attempts: attemptRows(m.attempts),
       };
+      const dropped = count(m.attempts_dropped);
+      if (dropped) run.attemptsDropped = dropped;
       if (m.mode === 'classic') run.origin = vb.WORK_ORIGINS.has(m.origin) ? m.origin : 'task';
       if (m.mode === 'new' && this._session && this._session.chat) run.chat = this._session.chat;
       if (m.outside === true) run.outside = true;
@@ -101,4 +129,4 @@ class RunsPart {
   }
 }
 
-module.exports = { RunsPart };
+module.exports = { RunsPart, attemptRows };
