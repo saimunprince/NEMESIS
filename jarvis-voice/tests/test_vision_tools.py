@@ -130,6 +130,7 @@ class RegistrationTests(unittest.TestCase):
         self.assertIn("run:", taint.gated_action("PowerShell", {"command": "dir"}, sources=[taint.SCREEN_TEXT]))
 
     def test_a_conversations_screen_hands_are_freed_after_the_tools_were_made(self) -> None:
+        gc.collect()   # what earlier tests left behind goes first, so the count below is this test's own starting point
         live_before = len(vt._LIVE)
         refs = []
         for _ in range(3):
