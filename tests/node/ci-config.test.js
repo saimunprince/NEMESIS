@@ -58,22 +58,6 @@ test('Arch job: archlinux container, builds and runs the unit suites as a normal
   for (const s of steps('arch').filter((x) => /node --test|run-node-tests|run-py-tests|ui:test/.test(runOf(x)))) assert.match(runOf(s), /runuser -u builder/, s.name);
 });
 
-test('macOS workflow: started by hand only, Apple Silicon runner, build and unit tests; only the unproven HUD runtime may be non-blocking', () => {
-  // MACOS_SUPPORT.md work list step 3: it must cost nothing until the owner runs it.
-  assert.strictEqual(ci.jobs.macos, undefined, 'the macOS job is not in ci.yml (it would run on every push)');
-  const mac = yaml.load(read('.github/workflows/macos.yml'));
-  // js-yaml reads the `on:` key as the boolean true.
-  const on = mac.on ?? mac[true];
-  assert.deepStrictEqual(Object.keys(on), ['workflow_dispatch']);
-  const job = mac.jobs.macos;
-  assert.strictEqual(String(job['runs-on']), 'macos-14');
-  const all = job.steps.map(runOf).join('\n');
-  for (const part of ['pnpm install --frozen-lockfile', 'run-node-tests.js', 'check-ipc.js', 'tsc -p src/renderer/tsconfig.json', 'pnpm ui:test', 'pnpm ui:build', 'mac-resolve-check.js', 'setup-runtimes.js voice', 'run-py-tests.js voice']) assert.ok(all.includes(part), part);
-  for (const s of job.steps) {
-    if (s['continue-on-error'] === true) assert.match(runOf(s), /computer/, `only the computer runtime steps may be continue-on-error (${s.name})`);
-  }
-});
-
 test('package build check: an unpacked Linux build, then the development-tools check', () => {
   const all = steps('package').map(runOf).join('\n');
   assert.match(all, /pnpm install --frozen-lockfile(?! --ignore-scripts)/);
@@ -441,7 +425,6 @@ test('the cockpit is built, type-checked and tested in CI; the installer is buil
     assert.match(all, /pnpm ui:build/, `${job}: cockpit build (in ui:build)`);
     assert.match(all, /node tools\/run-node-tests\.js/, `${job}: cockpit tests (in the Node tests)`);
   }
-  assert.match(yaml.load(read('.github/workflows/macos.yml')).jobs.macos.steps.map(runOf).join('\n'), /pnpm run cockpit:check/);
   const inst = ci.jobs.installer;
   assert.strictEqual(String(inst['runs-on']), 'windows-latest');
   const all = steps('installer').map(runOf).join('\n');
@@ -457,7 +440,7 @@ test('the cockpit is built, type-checked and tested in CI; the installer is buil
 });
 
 test('CI workflows: every action is pinned to a commit SHA, work branches are triggered, the audit and the scans block', () => {
-  for (const file of ['.github/workflows/ci.yml', '.github/workflows/macos.yml']) {
+  for (const file of ['.github/workflows/ci.yml']) {
     const uses = read(file).split(/\r?\n/).filter((l) => /^\s*(- )?uses:/.test(l));
     assert.ok(uses.length > 0, file);
     for (const l of uses) assert.match(l, /uses: [\w.-]+\/[\w.-]+@[0-9a-f]{40} # v\d+\.\d+\.\d+$/, `${file}: ${l.trim()}`);

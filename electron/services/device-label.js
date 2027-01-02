@@ -8,7 +8,7 @@
 
 const crypto = require('crypto');
 
-const KIND = Object.freeze({ windows: 'Windows PC', macos: 'Mac', linux: 'Linux PC' });
+const KIND = Object.freeze({ windows: 'Windows PC', linux: 'Linux PC' });
 const SALT = 'jarvis-device-label-v1:';
 
 function deviceLabel({ os, id } = {}) {

@@ -102,7 +102,7 @@ test('device label: kind of system and a short code from the device id, never th
   assert.equal(deviceLabel({ os: 'windows', id: 'abc123' }), a, 'stable');
   assert.notEqual(deviceLabel({ os: 'windows', id: 'other' }), a);
   assert.ok(!a.includes('abc123'));
-  assert.equal(deviceLabel({ os: 'macos', id: '' }), 'Mac');
+  assert.equal(deviceLabel({ os: 'linux', id: '' }), 'Linux PC');
   assert.match(deviceLabel({ os: 'linux', id: 'x' }), /^Linux PC · /);
   assert.match(deviceLabel({ os: 'plan9', id: 'x' }), /^Computer · /);
   assert.ok(!deviceLabel({ os: 'windows', id: os.hostname() }).includes(os.hostname()));

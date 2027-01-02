@@ -1,5 +1,4 @@
-// Reminders that fire even when Jarvis is closed (Windows: Task Scheduler; Linux: systemd user timers;
-// macOS: launchd user agents, electron/platform/adapters/macos/launchd-reminders.js).
+// Reminders that fire even when Jarvis is closed (Windows: Task Scheduler; Linux: systemd user timers).
 //
 // Linux: one pair of user units per reminder in ~/.config/systemd/user,
 //   jarvis-reminder-<id>.timer    OnCalendar=<its next slot>, Persistent=true
@@ -43,7 +42,7 @@ const path = require('path');
 const { execFile } = require('child_process');
 const cron = require('./cron');
 const { osName } = require('../platform');
-const { schedulerKind, launchdBackend } = require('../platform/reminders');
+const { schedulerKind } = require('../platform/reminders');
 
 const MINUTE_MS = 60 * 1000;
 const HORIZON_MS = 7 * 24 * 60 * MINUTE_MS;
@@ -282,21 +281,16 @@ function createOsReminders({
   debounceMs = 3000,
   unitDir = path.join(process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config'), 'systemd', 'user'),
   systemctl = undefined,
-  agentDir = undefined,
-  launchctl = undefined,
-  uid = undefined,
 } = {}) {
   if (typeof readReminders !== 'function') throw new TypeError('readReminders is required');
   if (!launch || typeof launch.command !== 'string' || !launch.command) throw new TypeError('launch.command is required');
   if (!stateFile) throw new TypeError('stateFile is required');
-  // Which scheduler: platform/reminders.js. Windows uses schtasks below; Linux and macOS a backend.
+  // Which scheduler: platform/reminders.js. Windows uses schtasks below; Linux a backend.
   const kind = schedulerKind({ os: osName(platform) });
   const supported = kind !== null;
   const backend = kind === 'systemd-user'
     ? linuxBackend({ launch, unitDir, systemctl })
-    : kind === 'launchd'
-      ? launchdBackend({ launch, ...(agentDir ? { agentDir } : {}), ...(launchctl ? { launchctl } : {}), ...(uid !== undefined ? { uid } : {}) })
-      : null;
+    : null;
 
   let running = null;
   let again = false;

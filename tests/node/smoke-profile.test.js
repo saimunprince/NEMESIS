@@ -23,7 +23,7 @@ test('a development start with a profile name uses it, cleaned', () => {
   assert.equal(profileName({ isPackaged: false, env: { AXE_PROFILE: '///' } }), 'jarvis');
   assert.equal(profileName({ isPackaged: false, env: { AXE_PROFILE: '..' } }), 'jarvis', 'never the folder above');
   assert.equal(profileName({ isPackaged: false, env: { AXE_SMOKE: '1', AXE_PROFILE: '..' } }), 'jarvis-smoke');
-  assert.equal(profileName({ isPackaged: false, env: { AXE_PROFILE: 'JARVIS' } }), 'jarvis', 'the same folder on Windows and macOS: treated as the real one');
+  assert.equal(profileName({ isPackaged: false, env: { AXE_PROFILE: 'JARVIS' } }), 'jarvis', 'the same folder on Windows: treated as the real one');
 });
 
 test('a smoke run without a profile name uses the smoke profile, never the real one', () => {

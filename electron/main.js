@@ -142,7 +142,7 @@ app.setAppUserModelId(APP_ID);
 // JARVIS_HW_VIDEO_ENCODE=1 keeps them, to compare.
 if (process.env.JARVIS_HW_VIDEO_ENCODE !== '1') app.commandLine.appendSwitch('disable-accelerated-video-encode');
 // The Jarvis logo on every window, the taskbar and Alt+Tab (written by tools/make-logo.py).
-// Linux and macOS cannot read .ico, so they get the same picture as a PNG.
+// Linux cannot read .ico, so it gets the same picture as a PNG.
 const APP_ICON = path.join(__dirname, '..', 'dist', process.platform === 'win32' ? 'icon.ico' : 'icon.png');
 app.setName(APP_NAME);
 // Linux: ties the windows to jarvis.desktop (tools/install-linux-desktop.js), so the dock and
@@ -160,7 +160,7 @@ protocol.registerSchemesAsPrivileged([
 const USER_DATA = app.getPath('userData');
 // Linux, the cockpit as the chosen interface (services/cockpit-ui.js): on a Wayland session the whole app starts as an X11 client
 // (under XWayland), because a Wayland client cannot place the cockpit's window, keep it above the others or let clicks through it;
-// and its window is made see-through. Decided in platform/cockpit-window.js from this profile's choice; nothing on Windows or macOS,
+// and its window is made see-through. Decided in platform/cockpit-window.js from this profile's choice; nothing on Windows,
 // nothing while the cockpit is not chosen, and never over an --ozone-platform switch the app was started with.
 // Chromium has chosen X11 or Wayland before this file runs, so that one switch has to be on the command line: the app starts
 // itself once more with it (never in a smoke run), and what is appended below is for the switches that are read later.
@@ -564,8 +564,7 @@ function loadPage(win, query, label) {
 }
 
 // The frame per system (platform/window-chrome.js, UI-10): Windows and Linux hide the title bar
-// and the overlay puts the window buttons on the right; macOS uses hiddenInset with the traffic
-// lights on the left.
+// and the overlay puts the window buttons on the right.
 const WINDOW_CHROME = require('./platform/window-chrome').windowChrome();
 
 function createMainWindow() {
@@ -1607,8 +1606,6 @@ function buildServices() {
     // The desktop's own text editor, terminal, settings ... from the installed apps: the platform
     // layer's one app catalog (electron/platform/apps.js), the same one linux-desktop.js reads.
     findApp: (name) => require('./platform/apps').findApp(name),
-    // macOS: no key press without the Accessibility permission (electron/platform/permissions.js).
-    permissionGate: (id, what) => require('./platform/permissions').permissionGate(id, what),
   });
   // Sign-in is required (owner, 9 Dec 2026): while nobody is signed in, the jobs Jarvis runs on its
   // own (routines, situation reminders, follow-ups, mail checks) wait, as they do behind Face Lock.
@@ -2614,7 +2611,7 @@ function startReminderWatch(userDataDir, { isHeld = () => false } = {}) {
     console.warn('[ReminderWatch] could not start:', err?.message || err);
   }
   // Reminders that fire while Jarvis is closed: Windows scheduled tasks under \Jarvis\, systemd user
-  // timers on Linux, launchd user agents on macOS (platform/reminders.js).
+  // timers on Linux (platform/reminders.js).
   // Only the installed app registers them (dev and smoke runs never touch the system scheduler).
   if (require('./platform/reminders').schedulerKind() && app.isPackaged && !SMOKE) {
     try {
@@ -2721,8 +2718,7 @@ async function shutdownServices() {
  * A tray (menu-bar) icon with Show / Quit where the platform layer says so (platform/tray.js).
  * Linux: a Wayland app cannot pin the floating bar above other windows or place it, so the bar may
  * be hidden behind them; the tray is the way back to Jarvis that is always there (GNOME needs the
- * AppIndicator extension, which Ubuntu ships turned on). macOS: a menu-bar icon from a template
- * image. Windows: none.
+ * AppIndicator extension, which Ubuntu ships turned on). Windows: none.
  */
 let appTray = null;
 function createTray() {
@@ -2821,7 +2817,7 @@ function diagnosticSources() {
     probes: {
       ...statusProbes(),
       platform: () => require('./platform/live').liveCapabilities(),
-      // Backend probes (portals, GI, accessibility bus, audio, keyring, input, shortcuts, capture; macOS permissions), read-only.
+      // Backend probes (portals, GI, accessibility bus, audio, keyring, input, shortcuts, capture), read-only.
       'platform-backends': () => require('./platform/live').liveBackends(),
       // Times, kinds and fixed reason words only (services/crash-records.js), and the self-check's codes.
       crashes: () => ({ safeMode, recent: crashRecords?.recent() ?? null, list: crashRecords?.list() ?? [] }),
@@ -2836,16 +2832,16 @@ function diagnosticSources() {
 app.whenReady().then(async () => {
   console.log(`[Main] ${APP_NAME} ${app.getVersion()} starting (electron ${process.versions.electron}, dev=${IS_DEV}, smoke=${SMOKE})`);
   nativeTheme.themeSource = 'dark';
-  // QA-SEC-14: the profile folder is owner-only (0700) on Linux and macOS; nothing is done on Windows (its ACL).
+  // QA-SEC-14: the profile folder is owner-only (0700) on Linux; nothing is done on Windows (its ACL).
   try { require('./platform/paths').ownerOnlyDir(USER_DATA); } catch { /* never stops the start */ }
   // QA-SEC-07 (menu part): an installed build's menu has no Toggle DevTools / Reload (services/app-menu.js).
-  require('./services/app-menu').applyAppMenu({ Menu: require('electron').Menu, isPackaged: app.isPackaged, os: require('./platform').current().os, appName: named(APP_NAME), log: console });
+  require('./services/app-menu').applyAppMenu({ Menu: require('electron').Menu, isPackaged: app.isPackaged, log: console });
   // Async safeStorage (Electron 45): decrypt the key files once, before anything reads a key.
   try {
     const ks = await keyStore.init(USER_DATA, { log: console, subdirs: ['identity'] });
     console.log(`[Main] key store: ${ks.ok ? `async, ${ks.loaded} file(s), encryption ${ks.available ? 'on' : 'OFF'}` : ks.reason}`);
   } catch (err) { console.warn('[Main] key store init:', err?.message || err); }
-  quiet.launch = !SMOKE && (isQuietLaunch(process.argv, { simulate: process.env.JARVIS_SIMULATE_STARTUP, openedAtLogin: app.isPackaged && require('./platform/login-item').openedAtLogin({ app }) }) || Boolean(LAUNCH_REMINDER_ID));
+  quiet.launch = !SMOKE && (isQuietLaunch(process.argv, { simulate: process.env.JARVIS_SIMULATE_STARTUP }) || Boolean(LAUNCH_REMINDER_ID));
 
   // Not awaited: the hardware lookup can take seconds and the window does not need it.
   getMachineId({ userDataDir: USER_DATA, si: () => require('systeminformation') }).then((id) => { machineId = id; }).catch((err) => console.warn('[Main] machine id:', err?.message));
@@ -3036,5 +3032,5 @@ app.on('before-quit', (event) => {
 app.on('will-quit', () => logWriter?.flushSync());
 
 app.on('window-all-closed', () => {
-  if (process.platform !== 'darwin' && !services.presence?.background) app.quit();
+  if (!services.presence?.background) app.quit();
 });

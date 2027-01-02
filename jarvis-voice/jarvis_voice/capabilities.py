@@ -70,7 +70,7 @@ def _no_agent_reason(settings: Any) -> str:
 
 
 _NO_SCREEN = ("this desktop gives no way in for screen control (it works on Windows, on a Linux Wayland desktop with "
-              "screen sharing, on a Linux X11 desktop with xdotool, and on a Mac with pyobjc in the voice runtime)")
+              "screen sharing, and on a Linux X11 desktop with xdotool)")
 
 
 def _no_screen_reason() -> str:

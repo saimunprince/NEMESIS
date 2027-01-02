@@ -358,8 +358,7 @@ def spot_samples(spotter, samples, chunk=1600, keywords=None):
 SILENT_SECS = 3.0
 SILENT_MSG = (
     "MICROPHONE_SILENT: the microphone delivers nothing but digital silence, so the wake word "
-    "cannot hear you. On a Mac, allow Jarvis under System Settings > Privacy & Security > "
-    "Microphone; elsewhere check that the input device is not muted."
+    "cannot hear you. Check that the input device is not muted."
 )
 
 _RECORDERS = set()                 # live recorder processes, killed if the app disappears

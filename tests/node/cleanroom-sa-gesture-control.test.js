@@ -65,7 +65,7 @@ function make(opts = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cr-gc-'));
   const pages = [];
   const summons = [];
-  const g = new GestureControl({ userDataDir: dir, loadPage: (win, query, label) => pages.push([win, query, label]), permissionGate: () => null, onSummon: () => summons.push(1), ...opts });
+  const g = new GestureControl({ userDataDir: dir, loadPage: (win, query, label) => pages.push([win, query, label]), onSummon: () => summons.push(1), ...opts });
   const main = { sent: [], isDestroyed: () => false, webContents: { send: (c, p) => main.sent.push([c, p]) } };
   g.setWindow(main);
   g.registerIpc();
@@ -102,12 +102,10 @@ test('prefs: defaults, saved to gesture-control.json, sent to the HUD, read back
   assert.deepEqual(again.getState().prefs, { reach: 'small', naturalScroll: false });
 });
 
-test('start: refused while locked, without the permission, or without the mouse library; the reason is shown', () => {
+test('start: refused while locked or without the mouse library; the reason is shown', () => {
   const locked = make({ isLocked: () => true });
   assert.deepEqual(locked.g.start(), { phase: 'off', prefs: { reach: 'medium', naturalScroll: true }, error: 'Unlock Jarvis first.', delegate: '' });
   assert.equal(locked.main.sent.at(-1)[0], 'gesture:state');
-  const denied = make({ permissionGate: () => ({ errorMessage: 'Needs Accessibility.' }) });
-  assert.equal(denied.g.start().error, 'Needs Accessibility.');
   robotFails = true;
   const err = console.error; console.error = () => {};
   try {

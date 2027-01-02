@@ -56,17 +56,16 @@ pnpm test:all           # every suite; see "Test"
 pnpm dist               # Windows: release/Jarvis-Setup-<version>.exe (NSIS, x64)
 pnpm dist:linux         # Linux, built on Linux: release/Jarvis-<version>-linux-x64.tar.gz and release/Jarvis-<version>-linux-amd64.deb
 pnpm dist:arch          # Arch Linux package (pacman target), built on Arch; not yet built on Arch
-pnpm dist:mac           # macOS: release/Jarvis-<version>-mac-arm64.dmg, Apple Silicon only, built on an Apple Silicon Mac; not yet run on a Mac
 pnpm package:check      # checks the unpacked build under release/ (or the folder you name)
 ```
 
 Every `dist` script first builds the interface and the cockpit (`pnpm ui:build`) and stages a real copy of Python and the licence notices (`tools/prepare-dist.js`, which stops when a runtime is missing). The version comes from `version` in `package.json`; `release/` is not committed. `pnpm package:check` fails a build that holds development tools, a package the licence rules leave out, no third-party notices, or no interface or cockpit files.
 
-CI (`.github/workflows/ci.yml`) runs on pull requests, on pushes to `main`, `cockpit-link` and `production-readiness-*` branches, and by hand (Actions > CI > Run workflow). It runs the tests, builds the Windows installer and an unpacked Linux build and runs the package check on both; it publishes nothing and keeps no installer. `.github/workflows/macos.yml` runs by hand only.
+CI (`.github/workflows/ci.yml`) runs on pull requests, on pushes to `main`, `cockpit-link` and `production-readiness-*` branches, and by hand (Actions > CI > Run workflow). It runs the tests, builds the Windows installer and an unpacked Linux build and runs the package check on both; it publishes nothing and keeps no installer.
 
 Still done by hand:
 
-- **Signing.** Every build is unsigned; no certificate exists. Windows: electron-builder signs when `CSC_LINK` and `CSC_KEY_PASSWORD` are set in the environment of `pnpm dist`. macOS: the variables are listed in `electron-builder.yml` above `mac:`; without them `pnpm dist:mac` says "UNSIGNED build".
+- **Signing.** Every build is unsigned; no certificate exists. Windows: electron-builder signs when `CSC_LINK` and `CSC_KEY_PASSWORD` are set in the environment of `pnpm dist`.
 - **Update keys.** There is no updater. `electron/services/update-signature.js` refuses every update until the owner makes a release key and puts its public half in `RELEASE_KEYS`.
 - **Install test.** Installing, upgrading and uninstalling on a clean PC of each system (`docs/production/INSTALLATION_FINAL_REPORT.md`).
 - **Handing it over.** Copying the file from `release/` to the customer.
@@ -101,7 +100,7 @@ If `XDG_CONFIG_HOME` or `XDG_STATE_HOME` is set, use those folders in place of `
 |---|---|
 | `electron/main.js` | main process: windows, local account, settings, keys, service wiring |
 | `electron/services/` | voice engine manager, memory, awareness, face lock, gestures, push-to-talk, local Notes/To-do store, licence and manual payment (`billing.js`) |
-| `electron/platform/` | the per-OS layer (Windows, Linux, macOS adapters, capability table) |
+| `electron/platform/` | the per-OS layer (Windows and Linux adapters, capability table) |
 | `electron/services/linux-desktop.js`, `jarvis-computer/portal_screenshot.py`, `linux_windows.py` | Linux: apps, windows and screenshots |
 | `electron/preload.js` | the IPC allowlist the renderer may call |
 | `src/renderer/` | the interface, with its own source (React + Vite), built to `dist/next/` |

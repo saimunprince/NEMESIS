@@ -15,7 +15,6 @@ const { electronStub, invoke } = require('./_ipc-electron-stub');
 const shots = require('../../electron/services/screen-shots');
 const areaMod = require('../../electron/services/area-select');
 const { AreaSelect, acceleratorFor, areaOnScreen } = areaMod;
-const { sameShortcut } = require('../../electron/services/cursor-ask');
 
 // ── stand-ins ───────────────────────────────────────────────────────────────
 
@@ -311,12 +310,9 @@ test('focus leaving the selection (Alt+Tab) gives it up; a blur before it ever h
 
 // ── the hotkey ──────────────────────────────────────────────────────────────
 
-test('hotkey: Ctrl+Shift+A on Windows and Linux X11, Ctrl+Option+A on a Mac; held only while on', () => {
+test('hotkey: Ctrl+Shift+A on Windows and Linux X11; held only while on', () => {
   assert.equal(acceleratorFor({ os: 'windows' }), 'Control+Shift+A');
   assert.equal(acceleratorFor({ os: 'linux', sessionType: 'x11' }), 'Control+Shift+A');
-  assert.equal(acceleratorFor({ os: 'macos' }), 'Control+Option+A');
-  // The clash check reads Option as Alt: a Jarvis shortcut spelled Control+Alt+A is the same keys.
-  assert.equal(sameShortcut('Control+Option+A', 'Control+Alt+A', 'macos'), true);
   const { area, gs } = make();
   assert.ok(gs.held.has('Control+Shift+A'));
   assert.equal(area.status().shortcut.registered, true);

@@ -1809,7 +1809,7 @@ class IdentityService {
     return { ok: true, status: this.status() };
   }
 
-  // Proof by the system's own prompt (Windows Hello, Touch ID): os-proof.js. Off by default.
+  // Proof by the system's own prompt (Windows Hello, a Linux fingerprint): os-proof.js. Off by default.
   // None of these lets the caller say who is proved: it is the Owner or nobody.
 
   /** Asks the system whether its prompt can be used; `status().osProof` then says so too. */

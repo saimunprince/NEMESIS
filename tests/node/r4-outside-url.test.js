@@ -130,7 +130,6 @@ const RAW_ALLOWED = {
   // The validator itself.
   'electron/services/outside-url.js': 'the one place that calls it',
   // Fixed x-apple.systempreferences: addresses written in the file, never from a page or the brain.
-  'electron/platform/adapters/macos/permissions.js': 'fixed System Settings addresses',
 };
 
 function jsFiles(dir, out = []) {

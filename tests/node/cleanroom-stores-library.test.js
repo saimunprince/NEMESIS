@@ -109,7 +109,7 @@ test('describePermission, checkManifestInput and cleanRequires', () => {
   assert.equal(checkManifestInput({ requires: [] }), '"Requires" should hold an app version and/or platforms.');
   assert.equal(checkManifestInput({ requires: { app: 'x' } }), 'The minimum Jarvis version must look like 1.2.0.');
   assert.equal(checkManifestInput({ requires: { app: '>= 1.2' } }), '');
-  assert.equal(checkManifestInput({ requires: { platforms: ['amiga'] } }), 'Allowed platforms are windows, macos and linux.');
+  assert.equal(checkManifestInput({ requires: { platforms: ['amiga'] } }), 'Allowed platforms are windows and linux.');
   assert.equal(checkManifestInput({ requires: { programs: ['a b'] } }), 'Programs should be names such as git or ffmpeg.');
   assert.equal(checkManifestInput({ requires: { keys: ['../x'] } }), 'Keys should be names such as OPENAI_API_KEY.');
   assert.deepEqual(cleanRequires({ app: '>=1.2', platforms: ['Windows', 'mac', 'win'], programs: 'git, ffmpeg, git', keys: ['K1'] }), { app: '1.2.0', platforms: ['win32', 'darwin'], programs: ['git', 'ffmpeg'], keys: ['K1'] });

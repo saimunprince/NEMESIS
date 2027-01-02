@@ -1,8 +1,8 @@
 'use strict';
-// Proof by the system's own prompt (docs/MULTI_USER_IDENTITY_PLAN.md 5.8): the Windows and macOS
+// Proof by the system's own prompt (docs/MULTI_USER_IDENTITY_PLAN.md 5.8): the Windows and Linux
 // adapters, the platform API in front of them, the identity half (os-proof.js) and the channels.
 //
-// Everything here runs on fakes: a fake script runner, a fake spawn, a fake systemPreferences.
+// Everything here runs on fakes: a fake script runner, a fake spawn.
 // No prompt is ever shown and the real PowerShell is never started by this file.
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -18,7 +18,6 @@ const { registerIdentityHandlers } = require('../../electron/main/ipc/identity-h
 const { createOsProof, META_KEY, CHECK_FRESH_MS } = require('../../electron/services/identity/os-proof');
 const { createOsAuth, CAPABILITY, STATES, ADAPTERS } = require('../../electron/platform/os-auth');
 const win = require('../../electron/platform/adapters/windows/os-auth');
-const mac = require('../../electron/platform/adapters/macos/os-auth');
 const lin = require('../../electron/platform/adapters/linux/os-auth');
 const C = require('../../electron/platform/contract');
 const { describe: describePc } = require('../../electron/platform');
@@ -30,7 +29,6 @@ const PIN3 = '915038';
 
 const DESC = {
   windows: describePc({ platform: 'win32', arch: 'x64', env: {} }),
-  macos: describePc({ platform: 'darwin', arch: 'arm64', env: {} }),
   x11: describePc({ platform: 'linux', arch: 'x64', env: { XDG_SESSION_TYPE: 'x11' } }),
   wayland: describePc({ platform: 'linux', arch: 'x64', env: { XDG_SESSION_TYPE: 'wayland' } }),
   other: describePc({ platform: 'freebsd', arch: 'x64', env: {} }),
@@ -80,17 +78,6 @@ function fakeSpawn() {
     return child;
   };
   return { calls, spawnImpl };
-}
-
-function fakeTouchId({ can = true } = {}) {
-  const system = {
-    can,
-    reasons: [],
-    answer: () => Promise.resolve(),
-    canPromptTouchID: () => system.can,
-    promptTouchID: (reason) => { system.reasons.push(reason); return system.answer(); },
-  };
-  return system;
 }
 
 const codeOf = async (promise) => {
@@ -381,55 +368,16 @@ test('windows runner: a script that does not come back is stopped, and a late an
   assert.deepEqual(await flooding, { code: 0, stdout: '', timedOut: false, error: 'too_much_output' });
 });
 
-// ── the macOS adapter (a fake systemPreferences; never run on a Mac) ─────────
-
-test('macos: Touch ID is a yes only when the system promise resolves, with one fixed sentence', async () => {
-  const system = fakeTouchId();
-  const adapter = mac.createAdapter({ systemPreferences: system });
-  assert.deepEqual(await adapter.availability(), { state: 'available' });
-  assert.deepEqual(await adapter.prompt(), { verified: true });
-  assert.deepEqual(system.reasons, [mac.REASON]);
-  assert.match(mac.REASON, /^[a-z ]+$/);
-
-  // A refusal or a closed prompt (Electron rejects for both).
-  system.answer = () => Promise.reject(new Error('Canceled by user.'));
-  assert.equal(await codeOf(adapter.prompt()), 'PERMISSION_DENIED');
-  system.answer = () => { throw new Error('boom'); };
-  assert.equal(await codeOf(adapter.prompt()), 'PERMISSION_DENIED');
-
-  // Not usable: nothing is shown.
-  system.reasons.length = 0;
-  for (const can of [false, 'yes', 1, null, undefined]) {
-    system.can = can;
-    assert.deepEqual(await adapter.availability(), { state: 'not_ready' });
-    assert.equal(await codeOf(adapter.prompt()), 'DEVICE_UNAVAILABLE');
-  }
-  assert.equal(system.reasons.length, 0);
-});
-
-test('macos: a prompt nobody answers times out, and its late yes does not count', async () => {
-  const system = fakeTouchId();
-  let finish = null;
-  system.answer = () => new Promise((resolve) => { finish = resolve; });
-  const adapter = mac.createAdapter({ systemPreferences: system, timeoutMs: 15 });
-  assert.equal(await codeOf(adapter.prompt()), 'TIMED_OUT');
-  finish();
-  await new Promise((resolve) => setTimeout(resolve, 5));
-  // Outside the app there is no systemPreferences: a typed failure, not a crash.
-  assert.equal(await codeOf(mac.createAdapter().prompt()), 'PLATFORM_RESTRICTION');
-  assert.equal(await codeOf(mac.createAdapter({ systemPreferences: { canPromptTouchID: () => true } }).availability()), 'PLATFORM_RESTRICTION');
-});
-
 // ── the platform API: one adapter per system, contract results, no fake success ──
 
-test('platform: offered on Windows and macOS; on Linux only with the fprintd tools; the capability rule says the same', () => {
+test('platform: offered on Windows; on Linux only with the fprintd tools; the capability rule says the same', () => {
   const NONE = () => '';
   for (const [name, desc] of Object.entries(DESC)) {
     const loaded = [];
-    const adapters = { windows: () => { loaded.push('windows'); return win; }, macos: () => { loaded.push('macos'); return mac; }, linux: () => { loaded.push('linux'); return lin; } };
+    const adapters = { windows: () => { loaded.push('windows'); return win; }, linux: () => { loaded.push('linux'); return lin; } };
     const api = createOsAuth({ desc, adapters, which: NONE });
     const rule = RULES[CAPABILITY]({ desc, which: NONE });
-    const wanted = name === 'windows' || name === 'macos';
+    const wanted = name === 'windows';
     assert.equal(api.supported, wanted, name);
     assert.equal(rule.status === 'Implemented but not manually verified', wanted, name);
     assert.equal(api.reason, wanted ? '' : rule.reason, name);
@@ -457,7 +405,7 @@ test('platform: offered on Windows and macOS; on Linux only with the fprintd too
 
 test('platform: Linux without fprintd answers "not offered" with the reason, and no adapter is touched', async () => {
   for (const desc of [DESC.x11, DESC.wayland, DESC.other]) {
-    const adapters = { windows: () => { throw new Error('must not load'); }, macos: () => { throw new Error('must not load'); }, linux: () => { throw new Error('must not load'); } };
+    const adapters = { windows: () => { throw new Error('must not load'); }, linux: () => { throw new Error('must not load'); } };
     const api = createOsAuth({ desc, adapters, which: () => '' });
     for (const answer of [await api.availability(), await api.prompt()]) {
       assert.equal(answer.success, false);
@@ -569,10 +517,6 @@ test('platform: every answer keeps the contract; a yes is "verified" and nothing
     assert.equal(no.result, null, name);
     assert.deepEqual(C.problems(no), [], name);
   }
-  const mac1 = await createOsAuth({ desc: DESC.macos, options: { systemPreferences: fakeTouchId() } }).prompt();
-  assert.deepEqual(C.problems(mac1), []);
-  assert.equal(mac1.success, true);
-  assert.equal(mac1.platform, 'macos');
 });
 
 test('platform: an adapter that answers anything but the system\'s own yes never comes back as a success', async () => {

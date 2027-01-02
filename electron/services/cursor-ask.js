@@ -45,17 +45,17 @@ const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
 const MOD = { control: 'ctrl', ctrl: 'ctrl', shift: 'shift', alt: 'alt', option: 'alt', altgr: 'altgr', super: 'meta', meta: 'meta', win: 'meta', cmd: 'cmd', command: 'cmd' };
 
 /** An Electron accelerator as one comparable text: sorted modifiers, then the key ('ctrl+shift+a'). */
-function keysOf(accelerator, os = '') {
+function keysOf(accelerator) {
   const parts = String(accelerator || '').split('+').map((s) => s.trim().toLowerCase()).filter(Boolean);
   const mods = new Set();
   let key = '';
   for (const part of parts) {
-    if (part === 'commandorcontrol' || part === 'cmdorctrl') mods.add(os === 'macos' ? 'cmd' : 'ctrl');
+    if (part === 'commandorcontrol' || part === 'cmdorctrl') mods.add('ctrl');
     else if (MOD[part]) mods.add(MOD[part]);
     else key = part;
   }
-  // Off a Mac, "Command" and "Super" are the same Windows key.
-  if (os !== 'macos' && mods.delete('cmd')) mods.add('meta');
+  // "Command" and "Super" are the same Windows key.
+  if (mods.delete('cmd')) mods.add('meta');
   return key ? [...[...mods].sort(), key].join('+') : '';
 }
 
@@ -70,9 +70,9 @@ function pttAccelerator(shortcut) {
 }
 
 /** Do two shortcuts (accelerators, or push-to-talk's { code, mods }) name the same keys? */
-function sameShortcut(a, b, os = '') {
-  const x = keysOf(typeof a === 'string' ? a : pttAccelerator(a), os);
-  const y = keysOf(typeof b === 'string' ? b : pttAccelerator(b), os);
+function sameShortcut(a, b) {
+  const x = keysOf(typeof a === 'string' ? a : pttAccelerator(a));
+  const y = keysOf(typeof b === 'string' ? b : pttAccelerator(b));
   return Boolean(x) && x === y;
 }
 
@@ -115,7 +115,7 @@ class HotkeySlot {
     if (!shortcutsUsable(this._platform)) { this._conflict = 'unsupported'; return this.state; }
     let others = [];
     try { others = (this._others() || []).filter(Boolean); } catch { others = []; }
-    if (others.some((o) => sameShortcut(o, this._accelerator, this._platform.os))) { this._conflict = 'jarvis'; return this.state; }
+    if (others.some((o) => sameShortcut(o, this._accelerator))) { this._conflict = 'jarvis'; return this.state; }
     let ok = false;
     try { ok = Boolean(this._gs?.register(this._accelerator, () => { try { this._onPress(); } catch (err) { this._log.warn?.('[Ask] hotkey:', err?.message || err); } })); } catch (err) {
       this._log.warn?.(`[Ask] ${this._accelerator} could not be registered:`, err?.message || err);

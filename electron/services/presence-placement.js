@@ -5,7 +5,7 @@
 //   'top'     the notch at the top centre of the screen, as before R7 (the default). Its screen is
 //             the one the main window was on, as before.
 //   'corner'  the bottom-right corner of the screen the mouse is on, above the taskbar.
-//   'mouse'   beside the mouse pointer, following it gently at a distance (Windows and macOS only:
+//   'mouse'   beside the mouse pointer, following it gently at a distance (Windows only:
 //             electron/platform/floating-windows.js canFollowPointer()).
 //
 // The window is larger than what shows in it: a see-through box (desktop-presence.js overlayBox)

@@ -29,7 +29,7 @@ const PASS_ENV = [
   'HOME', 'HOMEDRIVE', 'HOMEPATH', 'USERNAME', 'USER', 'LOGNAME', 'APPDATA', 'LOCALAPPDATA', 'PROGRAMDATA',
   'ProgramFiles', 'ProgramFiles(x86)', 'ProgramW6432', 'CommonProgramFiles', 'NUMBER_OF_PROCESSORS',
   'PROCESSOR_ARCHITECTURE', 'OS', 'LANG', 'LC_ALL', 'TERM', 'SHELL', 'XDG_RUNTIME_DIR',
-  // EL-16: servers that open a window or talk to the session bus (Linux), and the per-user temp folder (macOS).
+  // EL-16: servers that open a window or talk to the session bus (Linux), and the per-user temp folder.
   'DISPLAY', 'WAYLAND_DISPLAY', 'XAUTHORITY', 'DBUS_SESSION_BUS_ADDRESS', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME',
   'XDG_CACHE_HOME', 'TMPDIR',
 ];
@@ -112,7 +112,7 @@ class StdioTransport {
   constructor({ command, args = [], env = {}, cwd, timeoutMs = DEFAULT_TIMEOUT_MS, spawn, resolve, onExit } = {}) {
     this._command = String(command || '');
     this._args = args.map(String);
-    // EL-16: on Linux and macOS the user's login-shell PATH comes first (a Finder-launched app has a thin PATH).
+    // EL-16: on Linux the user's login-shell PATH comes first (an app started from a launcher has a thin PATH).
     this._env = { ...baseEnv(shellEnv.loginEnv(process.env)), ...env };
     this._cwd = cwd || undefined;
     this._timeoutMs = timeoutMs;

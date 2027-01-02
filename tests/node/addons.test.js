@@ -71,7 +71,7 @@ function fakeGet(table, seen = []) {
 
 test('brain CLI: one pinned npm package per supported system, from the npm registry only', () => {
   assert.equal(brainCli.platformKey(WIN), 'win32-x64');
-  assert.equal(brainCli.platformKey({ os: 'macos', arch: 'arm64' }), 'darwin-arm64');
+  assert.equal(brainCli.platformKey({ os: 'unknown', arch: 'arm64' }), '');
   assert.equal(brainCli.platformKey({ os: 'linux', arch: 'x64' }), 'linux-x64');
   assert.equal(brainCli.platformKey({ os: 'linux', arch: 'ia32' }), '');
   assert.equal(brainCli.binaryName(WIN), 'claude.exe');

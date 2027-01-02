@@ -346,18 +346,17 @@ class LeanOpen(unittest.TestCase):
             self.assertTrue(ok)
         self.assertEqual(len(started), 3)
 
-    def test_on_linux_and_macos_the_address_is_one_argument_after_the_opener(self):
+    def test_on_linux_the_address_is_one_argument_after_the_opener(self):
         from jarvis_voice import lean
 
         ran: list[list[str]] = []
-        with mock.patch.object(lean.hostos, "on_mac", lambda: False):
-            ok, _ = lean._open_posix("https://example.org/a?b=1&c=$(id)", [], ran.append)
-            self.assertTrue(ok)
-            self.assertEqual(ran, [["xdg-open", "https://example.org/a?b=1&c=$(id)"]])
-            ok, _ = lean._open_posix("https://user:pw@example.org/", [], ran.append)
-            self.assertFalse(ok)
-            ok, _ = lean._open_posix("--help", [], ran.append)
-            self.assertFalse(ok)
+        ok, _ = lean._open_posix("https://example.org/a?b=1&c=$(id)", [], ran.append)
+        self.assertTrue(ok)
+        self.assertEqual(ran, [["xdg-open", "https://example.org/a?b=1&c=$(id)"]])
+        ok, _ = lean._open_posix("https://user:pw@example.org/", [], ran.append)
+        self.assertFalse(ok)
+        ok, _ = lean._open_posix("--help", [], ran.append)
+        self.assertFalse(ok)
         self.assertEqual(len(ran), 1)
 
 

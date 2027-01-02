@@ -22,7 +22,7 @@
 const fs = require('fs');
 const P = require('./protocol');
 
-/** 'windows' | 'macos' | 'linux', from the platform layer (electron/platform). */
+/** 'windows' | 'linux', from the platform layer (electron/platform). */
 function currentOs() {
   try {
     return require('../../platform').current().os;

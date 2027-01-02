@@ -231,7 +231,7 @@ function summary(id, r) {
 
 async function main(argv = process.argv.slice(2)) {
   if (describe().os !== 'linux') {
-    console.error('This is for Linux. On macOS the privacy-permission checks are in Settings > Export diagnostics.');
+    console.error('This is for Linux.');
     return 1;
   }
   const report = await collect();

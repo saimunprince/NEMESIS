@@ -9,7 +9,6 @@ Every part of the engine that finds or opens an app reads it here: lean mode's `
   - Linux     the desktop's launcher entries (.desktop files: the user's, the system's, Flatpak and
               Snap), as the app grid shows them, with the names in the person's language, the kind
               (GenericName), the keywords, the file id and the program as other names.
-  - macOS     the .app bundles in /Applications, /System/Applications and ~/Applications.
 
 pick_app() is the one matcher: the app's own name said exactly, then another name of an app said
 exactly, then a whole word of a name, then any part of one. Each catalog also says why an app is
@@ -54,9 +53,9 @@ def normalise(text: Any) -> str:
 
 @dataclass(frozen=True)
 class App:
-    name: str            # what it is called in the Start menu / app grid / Applications folder
-    kind: str            # "shortcut" | "store" | "system" | "builtin" | "path" | "desktop" | "mac"
-    target: str          # what is started: the .lnk, "shell:AppsFolder\\<id>", the .exe, the .desktop file, the .app
+    name: str            # what it is called in the Start menu / app grid
+    kind: str            # "shortcut" | "store" | "system" | "builtin" | "path" | "desktop"
+    target: str          # what is started: the .lnk, "shell:AppsFolder\\<id>", the .exe, the .desktop file
     aliases: tuple[str, ...] = ()
 
 
@@ -233,7 +232,7 @@ def app_refusal(app: App, catalog: "Catalog | None") -> str:
         return shortcut_refusal(app, catalog.shortcut(app.target) if catalog is not None else None)
     if app.kind == "store":
         return store_refusal(app)
-    if app.kind in ("desktop", "mac"):   # a Linux launcher entry / a macOS app bundle
+    if app.kind == "desktop":   # a Linux launcher entry
         if catalog is None:
             return f'Jarvis cannot check what "{app.name}" starts'
         return catalog.refusal(app)
@@ -556,55 +555,6 @@ class LinuxApps(_Kept):
         return entry_refusal(app.name, entry)
 
 
-# ── macOS: application bundles ───────────────────────────────────────────────
-
-
-def mac_dirs() -> list[str]:
-    home = os.path.expanduser("~")
-    return ["/Applications", "/System/Applications", os.path.join(home, "Applications")]
-
-
-class MacApps(_Kept):
-    """The .app bundles in the Applications folders (one level of sub-folder: Utilities). Kept a minute."""
-
-    def __init__(self, dirs: list[str] | None = None, keep_secs: float = KEEP_SECS, clock: Callable[[], float] = time.monotonic) -> None:
-        super().__init__(keep_secs, clock)
-        self._dirs = dirs
-
-    def _load(self) -> list[App]:
-        seen: set[str] = set()
-        apps: list[App] = []
-
-        def add(folder: str, depth: int) -> None:
-            try:
-                names = sorted(os.listdir(folder))
-            except OSError:
-                return
-            for name in names:
-                path = os.path.join(folder, name)
-                if name.endswith(".app"):
-                    title = name[:-4]
-                    if title.casefold() not in seen and not is_uninstaller(title):
-                        seen.add(title.casefold())
-                        apps.append(App(name=title, kind="mac", target=path))
-                elif depth == 0 and not name.startswith(".") and os.path.isdir(path):
-                    add(path, 1)
-
-        for root in self._dirs if self._dirs is not None else mac_dirs():
-            add(root, 0)
-        return apps
-
-    def exists(self, path: str) -> bool:
-        return os.path.isdir(path)
-
-    def refusal(self, app: App) -> str:
-        if shell_by_name(app.name):
-            return f'"{app.name}" is a command shell, terminal or command line by its name; launch_app does not start those'
-        if is_uninstaller(app.name):
-            return "launch_app does not start uninstallers"
-        return ""
-
-
 # ── This PC ──────────────────────────────────────────────────────────────────
 
 _THIS_PC: Catalog | None = None
@@ -618,6 +568,4 @@ def catalog() -> Catalog | None:
             _THIS_PC = WindowsApps()
         elif hostos.on_linux():
             _THIS_PC = LinuxApps()
-        elif hostos.on_mac():
-            _THIS_PC = MacApps()
     return _THIS_PC

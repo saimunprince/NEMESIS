@@ -27,22 +27,16 @@ function liveCapabilities() {
       packaged,
       which: (name) => which(name, { os: desc.os }),
       exists: (p) => fs.existsSync(p),
-      // The tray host, once main.js asked for it (checkTrayHost below); on macOS the permission
-      // states, read without a prompt (probes/macos.js). The other probes are not run here.
+      // The tray host, once main.js asked for it (checkTrayHost below). The other probes are not run here.
       backends: liveBackendFacts(desc),
     }),
   };
 }
 
-/** The cheap probe answers liveCapabilities() uses: the tray host (Linux), the permission states (macOS). */
+/** The cheap probe answer liveCapabilities() uses: the tray host (Linux). */
 function liveBackendFacts(desc) {
   const out = {};
   if (trayHost) out.tray = trayHost;
-  if (desc.os === 'macos') {
-    let systemPreferences = null;
-    try { systemPreferences = require('electron').systemPreferences || null; } catch { systemPreferences = null; }
-    out.macPermissions = require('./probes/macos').probeMacPermissions({ desc, systemPreferences });
-  }
   return Object.keys(out).length ? out : null;
 }
 
@@ -68,8 +62,7 @@ function writable(p) {
 
 /**
  * The backend probes for this machine (backends.js), with the capability answers they refine.
- * Starts read-only programs (gdbus or busctl, pactl, the system Python) on Linux; reads
- * systemPreferences on macOS without opening a prompt; probes nothing on Windows.
+ * Starts read-only programs (gdbus or busctl, pactl, the system Python) on Linux; probes nothing on Windows.
  * Used by the diagnostics export; the `platform:capabilities` channel keeps the unprobed answer.
  */
 async function liveBackends() {
@@ -82,14 +75,10 @@ async function liveBackends() {
     encryptionAvailable: () => keyStore.encryptionAvailable(),
     storageBackend: () => keyStore.storageBackend?.(),
   });
-  let systemPreferences = null;
-  if (desc.os === 'macos') {
-    try { systemPreferences = require('electron').systemPreferences || null; } catch { systemPreferences = null; }
-  }
   const facts = { desc, secrets, packaged, which: (name) => which(name, { os: desc.os }), exists: (p) => fs.existsSync(p) };
   const { makeRunner } = require('./probes/run');
   const { probeBackends } = require('./backends');
-  const report = await probeBackends({ ...facts, run: makeRunner(), writable, env: process.env, systemPreferences });
+  const report = await probeBackends({ ...facts, run: makeRunner(), writable, env: process.env });
   return {
     ...describeForUi(desc),
     ...report,

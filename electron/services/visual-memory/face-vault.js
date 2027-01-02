@@ -1,7 +1,7 @@
 'use strict';
 /**
  * Encryption at rest for the face numbers in `<appData>/Jarvis/Faces/<account>.json`
- * (visual-memory/faces.js). Electron safeStorage (Windows DPAPI, macOS Keychain, Linux
+ * (visual-memory/faces.js). Electron safeStorage (Windows DPAPI, Linux
  * libsecret / kwallet), under the same rule as Face Lock and the saved keys:
  *
  *   - Saving is refused when the store is not protected: safeStorage not available, or on Linux

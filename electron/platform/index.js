@@ -4,11 +4,10 @@
 // { platform, arch, env }, so every OS and session can be tested on any machine.
 // Code outside electron/platform must not read process.platform (tests/node/platform-guard.test.js).
 
-/** 'windows' | 'linux' | 'macos' | 'unknown' */
+/** 'windows' | 'linux' | 'unknown' */
 function osName(platform) {
   if (platform === 'win32') return 'windows';
   if (platform === 'linux') return 'linux';
-  if (platform === 'darwin') return 'macos';
   return 'unknown';
 }
 
@@ -28,7 +27,6 @@ function sessionType(env) {
  */
 function environmentOf({ os, session, env }) {
   if (os === 'windows') return 'windows';
-  if (os === 'macos') return 'macos';
   if (os !== 'linux') return 'unknown';
   if (session === 'x11') return 'linux-x11';
   if (session === 'wayland') return env.SWAYSOCK || env.HYPRLAND_INSTANCE_SIGNATURE ? 'linux-wayland-wlroots' : 'linux-wayland-portal';

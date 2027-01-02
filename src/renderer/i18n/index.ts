@@ -6,7 +6,7 @@ import { enGeo } from './en-geo';
 import { bnGeo } from './bn-geo';
 import { enBrowser } from './en-browser';
 import { bnBrowser } from './bn-browser';
-import { LINUX_SYSTEM, MAC_SYSTEM, OTHER_SYSTEM } from './otherSystems';
+import { LINUX_SYSTEM, OTHER_SYSTEM } from './otherSystems';
 import { setSystemKind, systemKind } from './system';
 import { withName } from './name';
 
@@ -44,19 +44,18 @@ declare global {
 let current: UiLanguage = uiLanguageFor(typeof window !== 'undefined' ? window.jarvisConfig?.language : undefined);
 if (typeof document !== 'undefined') document.documentElement.lang = current;
 
-// Linux and macOS: lines that name Windows have their own wording (otherSystems.ts); which system
+// Linux: lines that name Windows have their own wording (otherSystems.ts); which system
 // this is comes from i18n/system.ts, the page's one platform helper.
-/** Tests: Windows words, or another system's (Linux unless a system is named). */
-export function setWindowsWords(on: boolean, other: 'linux' | 'macos' = 'linux'): void {
-  setSystemKind(on ? 'windows' : other);
+/** Tests: Windows words, or Linux's. */
+export function setWindowsWords(on: boolean): void {
+  setSystemKind(on ? 'windows' : 'linux');
 }
 
-/** The line for this system, when it has its own: macOS, then Linux, then the shared non-Windows table. */
+/** The line for this system, when it has its own: Linux, then the shared non-Windows table. */
 function systemLine(key: MessageKey): string | undefined {
   const sys = systemKind();
   if (sys === 'windows') return undefined;
-  const own = sys === 'macos' ? MAC_SYSTEM[current]?.[key] : LINUX_SYSTEM[current]?.[key];
-  return own ?? OTHER_SYSTEM[current]?.[key];
+  return LINUX_SYSTEM[current]?.[key] ?? OTHER_SYSTEM[current]?.[key];
 }
 
 export function language(): UiLanguage {

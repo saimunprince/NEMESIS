@@ -33,8 +33,6 @@
   --nx-topbar: 46px;
   /* Windows draws the window buttons over the top-right corner (main.js titleBarOverlay). */
   --nx-caption-space: 146px;
-  /* macOS: the traffic lights on the left (electron/platform/window-chrome.js MAC_LIGHTS_RESERVE_PX). */
-  --nx-lights-space: 78px;
   color-scheme: dark;
 }
 
@@ -146,11 +144,8 @@ textarea {
   user-select: none;
 }
 
-/* UI-10: macOS keeps the traffic lights on the left (hiddenInset) and nothing on the right; a system
-   title bar (no overlay) needs no room at all. html data-window-controls comes from i18n/system.ts. */
-html[data-window-controls='left'] .nx-topbar {
-  padding: 0 18px 0 calc(var(--nx-lights-space) + 8px);
-}
+/* UI-10: a system title bar (no overlay) needs no room at all. html data-window-controls comes from
+   i18n/system.ts. */
 html[data-window-controls='system'] .nx-topbar {
   padding: 0 18px;
 }

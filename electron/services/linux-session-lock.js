@@ -2,7 +2,7 @@
 /**
  * Screen lock and unlock on Linux.
  *
- * Electron's powerMonitor sends 'lock-screen' / 'unlock-screen' on Windows and macOS only, so on
+ * Electron's powerMonitor sends 'lock-screen' / 'unlock-screen' on Windows but not on Linux, so on
  * Linux nothing that listens for them (Awareness, presence, reminders, Face Lock, Gesture Control)
  * ever heard a lock. This watches the desktop's screen saver over D-Bus with `gdbus monitor`
  * (part of glib, present on every desktop) and re-sends the two events on powerMonitor itself,

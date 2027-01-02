@@ -248,7 +248,7 @@ function createCockpitUi({ userDataDir, electron, link, getLanguage = () => 'en'
     w.webContents.on('before-input-event', (_e, input) => press.noteKey(input));
     ipc.handle('cockpit:pc', (e, right, what, arg) => (own(e, w) ? act(String(right), String(what), arg) : null));
     ipc.handle('cockpit:allow', (e, right, yes) => (own(e, w) ? allow(String(right), yes === true) : false));
-    ipc.on('cockpit:link', (e) => { e.returnValue = !own(e, w) ? null : { link: address, platform: platform.os === 'windows' ? 'win32' : platform.os === 'macos' ? 'darwin' : 'linux', seats: caps.cosmic === true }; });
+    ipc.on('cockpit:link', (e) => { e.returnValue = !own(e, w) ? null : { link: address, platform: platform.os === 'windows' ? 'win32' : 'linux', seats: caps.cosmic === true }; });
     ipc.handle('cockpit:readings', (e) => (own(e, w) ? read() : null));
     ipc.handle('cockpit:vitals', (e) => { if (!own(e, w)) return null; const r = read(); return { cpu: r.cpu, ram: r.ram, gpu: r.gpu, heat: r.heat }; });
     ipc.handle('cockpit:live', (e, topic) => { if (!own(e, w) || !TOPICS.has(topic)) return null; liveAsked = true; return load('live').live(topic); });

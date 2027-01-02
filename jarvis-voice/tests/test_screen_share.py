@@ -1,7 +1,7 @@
 """One Wayland screen session for every caller (linux_screen_helper: Ops, Share, connect, claim, relay).
 
 No portal, no desktop: the session is a recorder and the share folder a temporary one. The sockets
-are real Unix sockets in that folder (Linux and macOS only).
+are real Unix sockets in that folder (Linux only).
 """
 
 import io

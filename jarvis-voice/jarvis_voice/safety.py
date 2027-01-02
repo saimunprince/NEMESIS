@@ -35,6 +35,8 @@ from jarvis_voice import hostos
 
 IS_WINDOWS = hostos.on_windows()
 IS_LINUX = hostos.on_linux()
+# macOS is not a system Jarvis is built for, but the rules for its system folders and key stores stay
+# (they cost nothing elsewhere and are never the weaker answer).
 _IS_MAC = hostos.on_mac()
 
 ENGINE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))

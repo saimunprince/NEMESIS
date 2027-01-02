@@ -10,7 +10,6 @@ const platform = require('../platform');
 const linuxDesktop = require('./linux-desktop');
 const screenShots = require('./screen-shots');
 const lookSignModule = require('./look-sign');
-const permissions = require('../platform/permissions');
 
 const ON_LINUX = platform.current().os === 'linux';
 const WIDTH_CAP = 1280;
@@ -152,8 +151,6 @@ async function takeScreenshot(event, args = {}) {
   const opts = args && typeof args === 'object' ? args : {};
   try {
     if (appLocked()) return { success: false, code: 'LOCKED', error: screenShots.LOCKED };
-    const denied = permissions.permissionGate('screen', 'A screen picture');
-    if (denied) return { success: false, code: 'PERMISSION_DENIED', error: denied.errorMessage };
     if (opts.area !== undefined && opts.area !== null) return require('./area-select').takeArea(opts.area);
 
     if (!ON_LINUX) {

@@ -4,7 +4,7 @@
 // Lifetime customer apni Gemini / OpenAI / OpenRouter / Groq keys app mein
 // daalta hai. Ye un ka paisa hai: key chori ho jaye to bill UN ke naam par
 // banta hai. Is liye disk par ye OS ke secure store (Electron safeStorage:
-// Windows DPAPI, macOS Keychain, Linux libsecret/kwallet) se encrypted hain:
+// Windows DPAPI, Linux libsecret/kwallet) se encrypted hain:
 //
 //     { "enc": "jarvis-dpapi-v1", "data": "<base64 safeStorage blob>" }
 //

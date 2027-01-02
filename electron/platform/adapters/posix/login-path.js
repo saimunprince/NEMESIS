@@ -1,6 +1,6 @@
 'use strict';
-// The user's login-shell PATH on Linux and macOS (EL-16). An app started from Finder, the Dock or a
-// desktop launcher gets a thin PATH (macOS: /usr/bin:/bin:/usr/sbin:/sbin), so `npx`, `uvx`, Homebrew
+// The user's login-shell PATH on Linux (EL-16). An app started from a
+// desktop launcher gets a thin PATH, so `npx`, `uvx`, Homebrew
 // and nvm tools are "not found" for MCP connectors, and the brain's own shell commands miss them too.
 // The fix the audit names: ask the user's own shell once, as a login and interactive shell, what
 // PATH it builds, with a time limit, and put that first.

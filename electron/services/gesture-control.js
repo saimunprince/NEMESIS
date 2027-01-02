@@ -8,7 +8,7 @@
 // Turning it off destroys the window, which also switches the camera off.
 //
 // Guard rails: it never starts on its own; quitting, Face Lock, a system lock or sleep stop it at
-// once; Ctrl+Alt+G (Cmd+Option+G) stops it from anywhere; only the HUD's own messages count, and
+// once; Ctrl+Alt+G stops it from anywhere; only the HUD's own messages count, and
 // every number and name in them is checked; a held mouse button is always released.
 
 const fs = require('fs');
@@ -31,7 +31,7 @@ const REACH_CHOICES = ['small', 'medium', 'large'];
 const HUD_MODES = new Set(['volume', 'wheel', 'scroll', 'right', 'press', 'hover', 'arming', 'none']);
 // Every key the motor may press; 'jarvis' is handled here instead.
 const MOTOR_KEYS = new Set(['back', 'desktop', 'forward', 'playpause', 'screenshot', 'taskview', 'vol_down', 'vol_up']);
-const NODE_PLATFORM = { windows: 'win32', macos: 'darwin', linux: 'linux' };
+const NODE_PLATFORM = { windows: 'win32', linux: 'linux' };
 
 const TEXT = {
   locked: 'Unlock Jarvis first.',
@@ -81,12 +81,11 @@ function sanitizeTelemetry(d) {
 }
 
 class GestureControl {
-  constructor({ userDataDir, loadPage, isLocked, onSummon, permissionGate } = {}) {
+  constructor({ userDataDir, loadPage, isLocked, onSummon } = {}) {
     this._prefsPath = path.join(userDataDir, 'gesture-control.json');
     this._load = loadPage;
     this._locked = isLocked || (() => false);
     this._summon = onSummon || (() => {});
-    this._gate = permissionGate || ((id, what) => require('../platform/permissions').permissionGate(id, what));
     this._os = current().os;
     this._main = null;
     this._phase = 'off';
@@ -163,9 +162,6 @@ class GestureControl {
   start() {
     if (this._phase !== 'off') return this.getState();
     if (this._locked()) return this._refused(TEXT.locked);
-    // On macOS pointer and keys do nothing without Accessibility: say so before any camera.
-    const denial = this._gate('accessibility', 'Gesture control');
-    if (denial) return this._refused(denial.errorMessage);
     try {
       if (!this._robot) this._robot = require('./wayland-robot').loadRobot();
     } catch (problem) {

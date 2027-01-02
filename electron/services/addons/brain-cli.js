@@ -38,17 +38,15 @@ const ALLOW_HOSTS = ['registry.npmjs.org'];
 const INTEGRITY = Object.freeze({
   'win32-x64': 'sha512-g/fa2hqcU/+Qd3NMaY/8i+AoX6HQt3zBcj+V/Ot9icr5TN4PmOmuy6YhVNFLHb2IniLIrBA+gZFqonUe0aYLxg==',
   'win32-arm64': 'sha512-+yn6RI0BeeiG+xbX8OkxSgRAiKIJZhO1foPNG8wUfjIPYaaxYsm8GL3TV7KyuBgGrjPYR1+pFzXaHY2bLsF37g==',
-  'darwin-arm64': 'sha512-EBKlipLmKY+ZEY+yNft2NegA6Uz34ZMjkzYxUaLF37qitojBJbIcF71F6JwFRlpIPXmiWchftLa9XONg3KBaxQ==',
-  'darwin-x64': 'sha512-fockeRy3+Yrr3PxRtGW2XRPWcShjRxIhUJDWi9Xi4svB8h+JUDn7JijHzy1vgUILOE5uIvgfMadN2siEFlt/Ug==',
   'linux-x64': 'sha512-GX+7CUng2R5f7SsA2w0LaXlH2f62fRCFD/Z2SUexoeH3B0KfulKQt5DtY9NeD2Yp3VEBz6/k/xWSbGPUi6NV2A==',
   'linux-arm64': 'sha512-FUVVH3aQbLEChjv5wQLdFbpBC7bclVIdVYO5hDzJthDyf2OQtdubIP5QqLPgEScQb3CVIAFg2IPJ5nihJa8Ndw==',
 });
 /** Unpacked size of the binary, for the consent text (MB, rounded up). */
-const SIZE_MB = Object.freeze({ 'win32-x64': 343, 'win32-arm64': 326, 'darwin-arm64': 320, 'darwin-x64': 335, 'linux-x64': 338, 'linux-arm64': 338 });
+const SIZE_MB = Object.freeze({ 'win32-x64': 343, 'win32-arm64': 326, 'linux-x64': 338, 'linux-arm64': 338 });
 
 /** npm's name for this system ("win32-x64"), or '' when Anthropic ships no native package for it. */
 function platformKey(desc) {
-  const osPart = { windows: 'win32', macos: 'darwin', linux: 'linux' }[desc.os];
+  const osPart = { windows: 'win32', linux: 'linux' }[desc.os];
   const cpu = desc.arch === 'x64' || desc.arch === 'arm64' ? desc.arch : '';
   const key = osPart && cpu ? `${osPart}-${cpu}` : '';
   return INTEGRITY[key] ? key : '';

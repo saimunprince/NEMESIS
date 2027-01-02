@@ -35,14 +35,12 @@ function rig({ platform = 'win32', cursor = { x: 100, y: 100 } } = {}) {
 test('exports', () => {
   assert.equal(YIELD_DIP, 10);
   assert.equal(BUTTON_WATCHDOG_MS, 1500);
-  assert.deepEqual(Object.keys(KEYS).sort(), ['darwin', 'linux', 'win32']);
+  assert.deepEqual(Object.keys(KEYS).sort(), ['linux', 'win32']);
   for (const os of Object.keys(KEYS)) {
     assert.deepEqual(Object.keys(KEYS[os]).sort(), ['back', 'desktop', 'forward', 'playpause', 'screenshot', 'taskview', 'vol_down', 'vol_up']);
   }
   assert.deepEqual(KEYS.win32.taskview, ['tab', ['command']]);
   assert.deepEqual(KEYS.win32.screenshot, ['s', ['command', 'shift']]);
-  assert.deepEqual(KEYS.darwin.taskview, ['up', ['control']]);
-  assert.deepEqual(KEYS.darwin.back, ['[', ['command']]);
   assert.deepEqual(KEYS.linux.taskview, ['command', []]);
   assert.deepEqual(KEYS.linux.screenshot, ['printscreen', []]);
 });
@@ -92,16 +90,6 @@ test('down presses at the exact spot; up releases only a held button; only left 
   assert.deepEqual(calls.at(-1), ['toggle', 'down', 'right'], 'no position: press where the cursor is');
 });
 
-test('macOS drags with a button held', () => {
-  const { motor, calls, clock } = rig({ platform: 'darwin' });
-  motor.engage(true);
-  motor.down('left', 0, 0);
-  motor.target(1, 1);
-  clock.t += 16; motor.tick();
-  assert.equal(calls.at(-1)[0], 'drag');
-  assert.equal(calls.at(-1)[3], 'left');
-});
-
 test('the real mouse moving more than 10 DIP takes control back', () => {
   const r = rig();
   r.motor.engage(true);
@@ -147,12 +135,9 @@ test('scroll: notches per system, halves add up, clamped to ±40', () => {
   assert.equal(l.calls.length, 0);
   l.motor.scroll(0, 0.5);
   assert.deepEqual(l.calls.at(-1), ['scroll', 0, 1]);
-  const m = rig({ platform: 'darwin' });
-  m.motor.engage(true);
-  m.motor.scroll(1, -1);
-  assert.deepEqual(m.calls.at(-1), ['scroll', 24, -24]);
-  m.motor.scroll(Infinity, 1);
-  assert.equal(m.calls.length, 1);
+  const before = l.calls.length;
+  l.motor.scroll(Infinity, 1);
+  assert.equal(l.calls.length, before);
 });
 
 test('action: only the fixed list; modifiers passed only when there are any', () => {

@@ -203,7 +203,7 @@ def windows_desk() -> WindowsDesk:
 
 
 def current() -> Any:
-    """The desk of this machine: Windows' own, a Linux desktop's AT-SPI, a Mac's Quartz and Accessibility
+    """The desk of this machine: Windows' own, a Linux desktop's AT-SPI
     (screen_desks.reads_desk), or one that knows nothing."""
     if hostos.on_windows():
         return windows_desk()

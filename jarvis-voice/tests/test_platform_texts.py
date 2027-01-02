@@ -17,8 +17,8 @@ ENGINE = Path(__file__).resolve().parents[1] / "jarvis_voice"
 
 
 def on(system: str):
-    """hostos as it reads on "windows", "linux" or "mac"."""
-    flags = {"IS_WINDOWS": system == "windows", "IS_LINUX": system == "linux", "IS_MAC": system == "mac"}
+    """hostos as it reads on "windows" or "linux"."""
+    flags = {"IS_WINDOWS": system == "windows", "IS_LINUX": system == "linux"}
     return mock.patch.multiple(hostos, **flags)
 
 
@@ -26,14 +26,12 @@ class SystemName(unittest.TestCase):
     def test_each_system_is_named_as_itself(self) -> None:
         with on("windows"):
             self.assertEqual((hostos.system_name(), hostos.system_name(capital=True)), ("Windows", "Windows"))
-        with on("mac"):
-            self.assertEqual((hostos.system_name(), hostos.system_name(capital=True)), ("macOS", "macOS"))
         with on("linux"):
             self.assertEqual((hostos.system_name(), hostos.system_name(capital=True)), ("the desktop", "The desktop"))
 
     def test_no_screen_control_names_every_way_in(self) -> None:
         text = hostos.NO_SCREEN_CONTROL
-        for word in ("Windows", "Wayland", "X11", "Mac"):
+        for word in ("Windows", "Wayland", "X11"):
             self.assertIn(word, text)
         self.assertNotIn("only", text)
 
@@ -57,7 +55,7 @@ class ScreenTexts(unittest.TestCase):
         self.assertIn("{sent}", screen.UNKNOWN_PART)
 
     def test_no_line_says_screen_control_is_windows_only(self) -> None:
-        # The one sentence that was wrong on Linux and macOS, and any new copy of it.
+        # The one sentence that was wrong on Linux, and any new copy of it.
         wrong = re.compile(r"screen control (?:works|is available) on Windows only", re.I)
         for path in ENGINE.rglob("*.py"):
             self.assertIsNone(wrong.search(path.read_text(encoding="utf-8")), path.name)
@@ -82,7 +80,7 @@ class WindowToolTexts(unittest.TestCase):
     def test_descriptions_off_windows_have_no_windows_words(self) -> None:
         from jarvis_voice import windows_tools as wt
 
-        for system in ("linux", "mac"):
+        for system in ("linux",):
             with on(system), mock.patch.object(wt, "IS_WINDOWS", False):
                 self.assertIsNone(self.WINDOWS_WORDS.search(self.specs_text()), system)
 

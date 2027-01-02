@@ -41,12 +41,10 @@ function fakeApp({ disabledInTaskManager = false, failSet = false, failGet = fal
   };
 }
 
-test('isQuietLaunch: the argument, the login-item flag, or the dev simulation', () => {
+test('isQuietLaunch: the argument or the dev simulation', () => {
   assert.equal(QUIET_LAUNCH_ARG, '--jarvis-startup');
   assert.equal(isQuietLaunch(['jarvis.exe', '--jarvis-startup']), true);
   assert.equal(isQuietLaunch(['jarvis.exe']), false);
-  assert.equal(isQuietLaunch(['x'], { openedAtLogin: true }), true);
-  assert.equal(isQuietLaunch(['x'], { openedAtLogin: 'yes' }), false);
   assert.equal(isQuietLaunch(null, { simulate: '1' }), true);
   assert.equal(isQuietLaunch(undefined, { simulate: 'true' }), false);
 });

@@ -1,6 +1,6 @@
 'use strict';
 // The system's own "is it you" prompt (capability auth.osPrompt; docs/MULTI_USER_IDENTITY_PLAN.md
-// 5.8): Windows Hello on Windows, Touch ID on macOS. One adapter per system; the resolver's
+// 5.8): Windows Hello on Windows, a fingerprint on Linux. One adapter per system; the resolver's
 // description picks it, so a caller never asks which OS this is.
 //
 // Both calls answer with the platform contract's result and never throw:
@@ -26,7 +26,6 @@ const STATES = Object.freeze(['available', 'not_set_up', 'no_device', 'policy', 
 
 const ADAPTERS = Object.freeze({
   windows: () => require('./adapters/windows/os-auth'),
-  macos: () => require('./adapters/macos/os-auth'),
   linux: () => require('./adapters/linux/os-auth'),
 });
 

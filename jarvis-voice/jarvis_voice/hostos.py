@@ -1,7 +1,7 @@
 """Which operating system the engine runs on, and what changes with it.
 
 The engine was written for Windows: the brain's shell tool is PowerShell and the prompts talk
-about a Windows PC. On Linux and macOS the Claude Code CLI has no PowerShell tool, only Bash,
+about a Windows PC. On Linux the Claude Code CLI has no PowerShell tool, only Bash,
 so the tool name and the wording the model reads follow the OS here, in one place.
 """
 from __future__ import annotations
@@ -13,7 +13,6 @@ import sys
 from typing import Iterable
 
 IS_WINDOWS = os.name == "nt"
-IS_MAC = sys.platform == "darwin"
 IS_LINUX = sys.platform.startswith("linux")
 
 # Linux runs the brain's commands in a sandbox, and an app started from one dies with it: there
@@ -64,24 +63,23 @@ def on_linux() -> bool:
 
 
 def on_mac() -> bool:
-    """macOS: apps are .app bundles and `open` starts them and links."""
-    return IS_MAC
+    """macOS is not a system Jarvis is built for. Asked only by the safety rules, which keep their
+    answers for its system folders and key stores (safety.py)."""
+    return sys.platform == "darwin"
 
 
 def system_name(capital: bool = False) -> str:
     """Who is named when the OS itself refused or reported something, in a line the brain reads:
-    "Windows", "macOS", or "the desktop" on Linux (where it may be GNOME, KDE or another one)."""
+    "Windows", or "the desktop" on Linux (where it may be GNOME, KDE or another one)."""
     if IS_WINDOWS:
         return "Windows"
-    if IS_MAC:
-        return "macOS"
     return "The desktop" if capital else "the desktop"
 
 
 # Said when the screen hands have no way in here. True on every OS: it names what they need.
 NO_SCREEN_CONTROL = (
     "Screen control is not available on this desktop (it needs Windows, a Linux Wayland desktop with screen "
-    "sharing, a Linux X11 desktop with xdotool, or a Mac with pyobjc in the voice runtime)."
+    "sharing, or a Linux X11 desktop with xdotool)."
 )
 
 
@@ -115,11 +113,9 @@ def leaf(path: str) -> str:
 
 
 def os_label() -> str:
-    """"Windows", "Linux (Ubuntu 26.04)" or "macOS": for the facts the model is told about this PC."""
+    """"Windows" or "Linux (Ubuntu 26.04)": for the facts the model is told about this PC."""
     if IS_WINDOWS:
         return "Windows"
-    if IS_MAC:
-        return "macOS"
     try:
         info = platform.freedesktop_os_release()
         name = info.get("PRETTY_NAME") or info.get("NAME") or ""
@@ -147,7 +143,6 @@ def shell_tools(names: Iterable[str], windows: bool | None = None) -> list[str]:
 # through the engine's own `open` tool instead (agent.py, lean.open_target), which starts them
 # outside it; `xdg-open` stays for a folder or a file.
 _OPEN_LINUX = "apps and web pages with the `open` tool, never a command: an app started by a command closes when the command ends; `xdg-open` for a folder or a file"
-_OPEN_MAC = "`open`"
 _REWRITES_POSIX = (
     ("this person's Windows PC", "this person's {os} PC"),
     (
@@ -164,13 +159,12 @@ _REWRITES_POSIX = (
 )
 
 
-def localize(text: str, windows: bool | None = None, mac: bool | None = None) -> str:
+def localize(text: str, windows: bool | None = None) -> str:
     """Prompt text for this OS. On Windows it is returned unchanged."""
     win = IS_WINDOWS if windows is None else windows
     if win or not text:
         return text
-    on_mac = IS_MAC if mac is None else mac
-    values = {"os": "Mac" if on_mac else "Linux", "open": _OPEN_MAC if on_mac else _OPEN_LINUX}
+    values = {"os": "Linux", "open": _OPEN_LINUX}
     for old, new in _REWRITES_POSIX:
         text = text.replace(old, new.format(**values))
     return text

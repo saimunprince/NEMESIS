@@ -4,7 +4,7 @@
  *
  * Every profile has its own random 256-bit key. The keys live in one file written through the
  * app's key store, so the operating system's secret store protects them (DPAPI on Windows, the
- * keyring on Linux, the Keychain on macOS). What is in the database is AES-256-GCM under that key,
+ * keyring on Linux). What is in the database is AES-256-GCM under that key,
  * bound to the profile and to what it is (`aad`), so a row copied to another profile does not open.
  *
  * Removing a profile's key makes its rows unreadable, in backup copies of the database too.

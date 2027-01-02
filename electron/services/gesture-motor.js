@@ -17,9 +17,9 @@ const EASE_MS = 34; // time constant of the glide
 const CLOSE_ENOUGH = 0.4;
 const IDLE_AFTER_TARGET_MS = 250;
 const NOTCH_LIMIT = 40;
-const WHEEL_UNIT = { linux: 1, darwin: 24, win32: 120 };
+const WHEEL_UNIT = { linux: 1, win32: 120 };
 
-// Robotjs key names. 'command' means the Windows key, Cmd or Super depending on the system.
+// Robotjs key names. 'command' means the Windows key or Super depending on the system.
 const MEDIA = {
   vol_down: ['audio_vol_down', []],
   vol_up: ['audio_vol_up', []],
@@ -34,14 +34,6 @@ const KEYS = {
     back: ['left', ['alt']],
     desktop: ['d', ['command']],
   },
-  darwin: {
-    ...MEDIA,
-    forward: [']', ['command']],
-    back: ['[', ['command']],
-    screenshot: ['5', ['command', 'shift']],
-    desktop: ['f11', []],
-    taskview: ['up', ['control']],
-  },
   win32: {
     ...MEDIA,
     forward: ['right', ['alt']],
@@ -52,7 +44,7 @@ const KEYS = {
   },
 };
 
-const PLATFORM_OF_OS = { windows: 'win32', macos: 'darwin', linux: 'linux' };
+const PLATFORM_OF_OS = { windows: 'win32', linux: 'linux' };
 const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
 const into01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
 const limit = (v, edge) => Math.max(-edge, Math.min(edge, v));
@@ -64,7 +56,6 @@ class GestureMotor {
     this.robot = robot;
     this._keys = KEYS[Object.prototype.hasOwnProperty.call(KEYS, system) ? system : 'win32'];
     this._wheel = WHEEL_UNIT[system] || WHEEL_UNIT.win32;
-    this._drag = system === 'darwin'; // Mac apps only see a drag as a drag
     this._phys = toPhysical || ((pt) => pt);
     this._where = getCursor;
     this._moved = onMove || (() => {});
@@ -209,8 +200,7 @@ class GestureMotor {
     const raw = this._phys({ x, y });
     const px = Math.round(raw.x);
     const py = Math.round(raw.y);
-    if (this._drag && this._down.length) this._robot('dragMouse', px, py, this._down[0]);
-    else this._robot('moveMouse', px, py);
+    this._robot('moveMouse', px, py);
     this._lastPut = { x, y };
     this._moved({ x, y });
   }

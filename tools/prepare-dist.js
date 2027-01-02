@@ -40,7 +40,7 @@ if (win) {
   const r = spawnSync('robocopy', [src, dest, '/MIR', '/XD', '__pycache__', '/NFL', '/NDL', '/NJH', '/NJS', '/NP', '/R:1', '/W:1'], { stdio: 'inherit', shell: false });
   if (r.status === null || r.status >= 8) { console.error('python copy failed, robocopy exit', r.status); process.exit(1); }
 } else {
-  // Linux and macOS: a fresh copy each time, links inside the interpreter kept as links
+  // Linux: a fresh copy each time, links inside the interpreter kept as links
   // (bin/python3 -> python3.11), bytecode caches left out.
   fs.rmSync(dest, { recursive: true, force: true });
   fs.mkdirSync(path.dirname(dest), { recursive: true });

@@ -88,8 +88,8 @@ test('a real keyring backend saves; data with no secret is still written through
   assert.deepEqual(store.status().weakFiles, [], 'a file with no secret is not reported as a weak key file');
 });
 
-test('Windows and macOS need no backend name', () => {
-  for (const sys of ['windows', 'macos']) {
+test('Windows needs no backend name', () => {
+  for (const sys of ['windows']) {
     store._setSafeStorageForTest(linuxFake({ noBackendCall: true }), { os: sys });
     const f = path.join(tmpDir(), 'k.json');
     assert.equal(store.protectedStorage().protected, true, sys);

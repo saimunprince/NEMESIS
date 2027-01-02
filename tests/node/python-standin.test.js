@@ -1,5 +1,5 @@
 'use strict';
-// Linux / macOS: the stand-in venv that lets a shipped Python environment run from a read-only
+// Linux: the stand-in venv that lets a shipped Python environment run from a read-only
 // install (python-runtime.js standInVenv). Everything is built in a temp folder.
 // Run: node --test tests/node/python-standin.test.js
 

@@ -518,7 +518,7 @@ function interpreterBom() {
       properties: [
         { name: 'jarvis:source', value: `${INTERP_DIR} (installed interpreter; no lock file)` },
         { name: 'jarvis:licences-from', value: `${INTERP_DIR} on ${require('../electron/platform').current().os}` },
-        { name: 'jarvis:platform-note', value: 'written on one system; Linux and macOS builds stage that system\'s uv-managed CPython, whose bundled library versions can differ' },
+        { name: 'jarvis:platform-note', value: 'written on one system; a Linux build stages that system\'s uv-managed CPython, whose bundled library versions can differ' },
       ],
     }),
   };

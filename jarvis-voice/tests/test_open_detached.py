@@ -31,21 +31,20 @@ class StartDetachedTest(unittest.TestCase):
     def test_linux_without_setsid_starts_it_as_before(self) -> None:
         self.assertEqual(self._started("linux", None), ["gnome-calculator"])
 
-    def test_mac_is_unchanged(self) -> None:
-        self.assertEqual(self._started("darwin", "/usr/bin/setsid"), ["gnome-calculator"])
+    def test_another_system_is_unchanged(self) -> None:
+        self.assertEqual(self._started("freebsd", "/usr/bin/setsid"), ["gnome-calculator"])
 
 
 class PromptTest(unittest.TestCase):
     PROMPT = "- **PowerShell** runs any command on this PC: open apps, folders and websites (`Start-Process`), find files."
 
     def test_linux_is_told_to_open_apps_with_the_open_tool_not_a_command(self) -> None:
-        text = hostos.localize(self.PROMPT, windows=False, mac=False)
+        text = hostos.localize(self.PROMPT, windows=False)
         self.assertIn("with the `open` tool, never a command", text)
         self.assertIn("`xdg-open` for a folder or a file", text)
 
-    def test_windows_and_mac_keep_their_own_way(self) -> None:
+    def test_windows_keeps_its_own_way(self) -> None:
         self.assertEqual(hostos.localize(self.PROMPT, windows=True), self.PROMPT)
-        self.assertNotIn("`open` tool", hostos.localize(self.PROMPT, windows=False, mac=True))
 
 
 if __name__ == "__main__":

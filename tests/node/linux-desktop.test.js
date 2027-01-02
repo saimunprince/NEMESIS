@@ -165,9 +165,9 @@ test('one app catalog: the platform layer findApp is what linux-desktop and quic
   assert.strictEqual(linux.findDesktopApp, apps.findDesktopApp);
   assert.strictEqual(linux.ALIASES, apps.ALIASES);
   assert.strictEqual(apps.findApp('notepad', { os: 'linux', entries: ENTRIES }).name, 'Text Editor');
-  // Windows and macOS read their own catalog (platform-apps.test.js), never the .desktop entries.
+  // Windows reads its own catalog (platform-apps.test.js), never the .desktop entries; another system reads none.
   assert.strictEqual(apps.findApp('notepad', { os: 'windows', entries: ENTRIES, apps: [] }), null);
-  assert.strictEqual(apps.findApp('notepad', { os: 'macos', entries: ENTRIES, apps: [] }), null);
+  assert.strictEqual(apps.findApp('notepad', { os: 'unknown', entries: ENTRIES, apps: [] }), null);
 });
 
 // ── The window list: the engine's screen helper in its read-only mode ──────────────────────────

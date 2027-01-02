@@ -15,7 +15,6 @@ const { LookSign } = require('../../electron/services/look-sign');
 const { fakeScreen } = require('./_monitors-fixtures');
 
 const WIN = describe({ platform: 'win32', env: {}, arch: 'x64' });
-const MAC = describe({ platform: 'darwin', env: {}, arch: 'arm64' });
 const X11 = describe({ platform: 'linux', env: { XDG_SESSION_TYPE: 'x11' }, arch: 'x64' });
 const GNOME = describe({ platform: 'linux', env: { XDG_SESSION_TYPE: 'wayland', XDG_CURRENT_DESKTOP: 'GNOME' }, arch: 'x64' });
 const OTHER = describe({ platform: 'freebsd', env: {}, arch: 'x64' });
@@ -48,12 +47,11 @@ test('windowsBuild reads the build number of os.release()', () => {
   assert.equal(F.windowsBuild('5.15.0-91-generic'), 0);
 });
 
-test('the mode per system: left out on Windows 10 2004 and later, black before, NSWindowSharingNone on macOS, nothing on Linux', () => {
+test('the mode per system: left out on Windows 10 2004 and later, black before, nothing on Linux', () => {
   assert.equal(F.captureExclusionMode({ desc: WIN, release: WIN11 }), 'left-out');
   assert.equal(F.captureExclusionMode({ desc: WIN, release: '10.0.19041' }), 'left-out');
   assert.equal(F.captureExclusionMode({ desc: WIN, release: WIN10_1909 }), 'black');
   assert.equal(F.captureExclusionMode({ desc: WIN, release: 'garbage' }), 'black', 'an unreadable version is treated as old: never risk a black box');
-  assert.equal(F.captureExclusionMode({ desc: MAC, release: '24.0.0' }), 'sharing-none');
   assert.equal(F.captureExclusionMode({ desc: X11, release: '6.8.0' }), 'none');
   assert.equal(F.captureExclusionMode({ desc: GNOME, release: '6.8.0' }), 'none');
   assert.equal(F.captureExclusionMode({ desc: OTHER, release: '14.0' }), 'none');
@@ -126,35 +124,22 @@ test('Linux and unknown systems: unsupported, and the window is not touched', ()
   }
 });
 
-test('macOS: the same call (never run on a Mac)', () => {
-  const win = fakeWin();
-  const r = F.setCaptureExclusion(win, true, { desc: MAC, release: '24.0.0' });
-  assert.equal(r.success, true);
-  assert.deepEqual(r.result, { mode: 'sharing-none', protected: true });
-  assert.deepEqual(win.calls, [true]);
-});
-
-test('the capability answer: Windows implemented, macOS partial, Linux unsupported, never "Verified"', () => {
+test('the capability answer: Windows implemented, Linux unsupported, never "Verified"', () => {
   const secrets = { available: true, protected: true, backend: 'test' };
   const at = (desc) => resolveCapabilities({ desc, secrets }).capabilities['capture.exclude'];
   assert.ok(C.CAPABILITIES.includes('capture.exclude'));
   assert.equal(at(WIN).status, 'Implemented but not manually verified');
   assert.match(at(WIN).reason, /WDA_EXCLUDEFROMCAPTURE/);
   assert.match(at(WIN).reason, /black/);
-  assert.equal(at(MAC).status, 'Partially supported');
-  assert.match(at(MAC).reason, /NSWindowSharingNone/);
-  assert.match(at(MAC).reason, /Never run on a Mac/);
-  // Nothing beyond Electron's own notes is claimed, and the earlier black-window finding is named.
-  assert.doesNotMatch(at(MAC).reason, /ScreenCaptureKit/);
+  // The earlier black-window finding is named.
   assert.match(at(WIN).reason, /not checked again by hand/);
   assert.equal(at(X11).status, 'Unsupported by platform');
   assert.equal(at(GNOME).status, 'Unsupported by platform');
   assert.equal(at(OTHER).status, 'Pending');
 });
 
-test('canFollowPointer: Windows and macOS (click-through with pointer moves), not Linux', () => {
+test('canFollowPointer: Windows (click-through with pointer moves), not Linux', () => {
   assert.equal(F.canFollowPointer({ desc: WIN }), true);
-  assert.equal(F.canFollowPointer({ desc: MAC }), true);
   assert.equal(F.canFollowPointer({ desc: X11 }), false);
   assert.equal(F.canFollowPointer({ desc: GNOME }), false);
   assert.equal(F.canFollowPointer({ desc: OTHER }), false);

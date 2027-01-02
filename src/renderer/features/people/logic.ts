@@ -48,7 +48,7 @@ export interface HeardState {
   basis: Basis;
 }
 
-/** Proof by the system's own prompt (Windows Hello, Touch ID), as the main process last knew it. */
+/** Proof by the system's own prompt (Windows Hello, a fingerprint on Linux), as the main process last knew it. */
 export interface OsProof {
   /** This system has such a prompt in Jarvis. */
   supported: boolean;

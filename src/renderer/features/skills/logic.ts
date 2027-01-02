@@ -20,7 +20,6 @@ export const PERMISSIONS: readonly { id: SkillPermission; label: string; risky?:
 
 export const PLATFORMS: readonly { id: SkillPlatform; label: string }[] = [
   { id: 'win32', label: 'Windows' },
-  { id: 'darwin', label: 'macOS' },
   { id: 'linux', label: 'Linux' },
 ];
 

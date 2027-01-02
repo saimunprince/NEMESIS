@@ -495,8 +495,7 @@ function createMeetingNotes({
       return;
     }
     // Only Windows has loopback capture (platform/system-sound.js). Linux: asking for sources on Wayland
-    // opens the screen picker, and the page takes the PC's sound from the named source instead. macOS:
-    // no route yet, and asking for sources would raise the Screen Recording prompt for no sound.
+    // opens the screen picker, and the page takes the PC's sound from the named source instead.
     if (systemSoundRoute({ os: osName(platform) }).route !== 'loopback') { session.armedUntil = 0; callback({}); return; }
     session.armedUntil = 0; // one capture per click
     desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 0, height: 0 } })

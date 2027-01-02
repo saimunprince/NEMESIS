@@ -133,7 +133,7 @@ version: 0.1.0
 permissions: ${permLine}
 requires:
   app: ${app}
-  # platforms: [windows, macos, linux]
+  # platforms: [windows, linux]
 ---
 
 # ${name}
@@ -238,7 +238,7 @@ function analyzeOptions(flags) {
   if (flags.platform !== undefined) {
     const value = String(flags.platform).trim().toLowerCase();
     const map = { windows: 'win32', win: 'win32', win32: 'win32', macos: 'darwin', mac: 'darwin', darwin: 'darwin', osx: 'darwin', linux: 'linux' };
-    if (!map[value]) throw new UsageError('--platform must be windows, macos or linux.');
+    if (!map[value]) throw new UsageError('--platform must be windows or linux.');
     out.platform = map[value];
   }
   return out;

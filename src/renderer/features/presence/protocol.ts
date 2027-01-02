@@ -64,9 +64,9 @@ export interface PresenceState {
   supported: {
     overlay: boolean;
     wallpaper: boolean;
-    /** The places this system offers ('mouse' needs click-through with pointer moves: Windows, macOS). */
+    /** The places this system offers ('mouse' needs click-through with pointer moves: Windows). */
     placements?: PresencePlacement[];
-    /** This system leaves a protected window out of screen pictures (Windows 10 2004 and later, macOS). */
+    /** This system leaves a protected window out of screen pictures (Windows 10 2004 and later). */
     captureExclusion?: boolean;
   };
   overlay: boolean;

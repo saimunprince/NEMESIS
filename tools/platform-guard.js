@@ -26,7 +26,7 @@ const PY = {
   skipDirs: ['__pycache__', 'jarvis-computer/tests', 'jarvis_platform'],
   skipFiles: [],
   // Direct reads, and hostos's OS flags (an indirect read).
-  pattern: /\bsys\.platform\b|\bplatform\.system\(\)|\bos\.name\b|\bhostos\.IS_(WINDOWS|MAC|LINUX)\b|import[^\n]*\bIS_(WINDOWS|MAC|LINUX)\b/,
+  pattern: /\bsys\.platform\b|\bplatform\.system\(\)|\bos\.name\b|\bhostos\.IS_(WINDOWS|LINUX)\b|import[^\n]*\bIS_(WINDOWS|LINUX)\b/,
   comment: /^\s*#/,
 };
 

@@ -25,7 +25,7 @@
  *   - the pre-rename profile <appData>/axe and a renamed leftover of it (axe.migrated-*), which a
  *     failed move can leave behind (main/bootstrap/legacy-profile.js);
  *   - extra files the platform layer names (the Linux screen-hands portal token);
- *   - the reminder timers registered with the OS (Linux systemd user units, macOS launch agents),
+ *   - the reminder timers registered with the OS (Linux systemd user units),
  *     through the remover main passes (platform/wipe-extras.js): the running app removes them
  *     before it restarts, and this start removes whatever that left;
  *   - a temp copy of the old memory database (<tmp>/jarvis-memory-move-*), which a kill in the
@@ -33,7 +33,7 @@
  *   - a JARVIS_DATA_DIR folder (portable installs): only the entries Jarvis writes there (DATA_ENTRIES);
  *     the folder itself goes only when nothing else is left in it. A root, the home, Documents or
  *     appData is never accepted as that folder (safeDataOverride);
- *   - the OS key-store entry of the app's saved-key encryption (macOS Keychain, Linux Secret
+ *   - the OS key-store entry of the app's saved-key encryption (Linux Secret
  *     Service), through the remover main passes (platform/wipe-extras.js).
  *
  * Not deleted, and said so on screen: anything stored in the online account (notes and to-dos sync,

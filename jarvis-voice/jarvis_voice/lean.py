@@ -882,7 +882,7 @@ def work_plan_for(
             lines.append(LEAN_WORK_TOOL_LINES["memory"])
         if shell not in chosen:
             lines.append(LEAN_WORK_TOOL_LINES["no_shell"])
-        os_name = "Windows" if hostos.on_windows() else ("Mac" if hostos.on_mac() else "Linux")
+        os_name = "Windows" if hostos.on_windows() else "Linux"
         from jarvis_voice.config import app_named
 
         return app_named(LEAN_WORK_PROMPT.format(os_name=os_name, tools="\n".join(lines), facts=facts.strip() or "-").strip(), settings)
@@ -990,68 +990,20 @@ def _start_detached(argv: list[str]) -> None:
     )
 
 
-MAC_OPEN_WAIT_S = 5
-
-
-def _run_mac_open(argv: list[str]) -> int:
-    """Run macOS `open` and give its exit code (PY-20).
-
-    `open` hands the app to LaunchServices and returns at once, so the app never belongs to the
-    engine; its exit code says whether macOS found and started it (1 for an app it does not know).
-    -1 when it gave no answer in time, 127 when it could not be started at all.
-    """
-    import subprocess
-
-    try:
-        done = subprocess.run(  # noqa: S603 - argv is `open` + an app bundle or name, or `open` + an http(s) link
-            argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=MAC_OPEN_WAIT_S, check=False,
-        )
-    except subprocess.TimeoutExpired:
-        return -1
-    except OSError:
-        return 127
-    return done.returncode
-
-
-def _mac_open_failed(code: Any, what: str) -> str:
-    """'' when `open` succeeded (or the runner gave no exit code), else the sentence for the model."""
-    if not isinstance(code, int) or isinstance(code, bool) or code == 0:
-        return ""
-    if code == -1:
-        return f"macOS did not confirm that {what} opened within {MAC_OPEN_WAIT_S} seconds; it may not have opened."
-    return f"macOS could not open {what} (`open` exit code {code}); nothing was opened."
-
-
 def _open_posix(text: str, dirs: list[str] | None, runner: Any) -> tuple[bool, str]:
     import shutil
 
-    on_mac = hostos.on_mac()
-    # macOS: `open` is run to its end and its exit code read (PY-20); elsewhere the app is started detached.
-    run = runner or (_run_mac_open if on_mac else _start_detached)
+    run = runner or _start_detached
     if _URL.fullmatch(text):
         if why := _not_a_web_address(text):
             return False, why
-        opener = "open" if on_mac else "xdg-open"
+        opener = "xdg-open"
         if runner is None and not shutil.which(opener):
             return False, f"This PC has no `{opener}` command; nothing ran."
-        code = run([opener, text])
-        if on_mac and (why := _mac_open_failed(code, text)):
-            return False, why
+        run([opener, text])
         return True, f"Opened {text} in their browser."
     if "://" in text or ":" in text or "\\" in text or "/" in text:
         return False, "Only an app name or an http(s) link can be opened; nothing ran."
-    if on_mac:
-        catalog = apps.MacApps(dirs) if dirs is not None else apps.catalog()
-        found = apps.best_app(catalog.apps(), text) if catalog is not None else None
-        # The same refusal launch_app uses (apps.app_refusal); a name not in the list is checked by its words.
-        why = apps.app_refusal(found, catalog) if found else apps.app_refusal(apps.App(name=text, kind="mac", target=""), apps.MacApps([]))
-        if why:
-            return _refused(why)
-        name = found.name if found else text
-        code = run(["open", "-a", found.target if found else text])
-        if why := _mac_open_failed(code, f'"{name}"'):
-            return False, why
-        return True, f"Opened {name}."
     catalog = _linux_catalog(dirs)
     found = apps.best_app(catalog.apps(), text)
     if found is None:

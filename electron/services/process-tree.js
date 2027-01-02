@@ -1,6 +1,6 @@
 'use strict';
 /**
- * Killing a child and everything it started, on Linux and macOS.
+ * Killing a child and everything it started, on Linux.
  *
  * Windows has `taskkill /T`. On POSIX `process.kill(-pid)` only works when the child was started
  * as the leader of its own process group (`detached: true`), which the engines are not: the call

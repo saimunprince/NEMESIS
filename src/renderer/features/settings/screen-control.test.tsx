@@ -120,7 +120,7 @@ describe('Screen control wording says what leaves the PC (round 3)', () => {
 });
 
 // Production readiness 5A (26 Dec 2026): the switch was shown as if it worked everywhere; where the platform
-// layer says the screen hands are not built (macOS, wlroots) or need a missing program, it now says so.
+// layer says the screen hands are not built (wlroots) or need a missing program, it now says so.
 describe('Screen control switch where screen hands do not work', () => {
   const caps = (status: string) => ({ ok: true, os: 'linux', arch: 'x64', sessionType: 'wayland', desktop: '', packageKind: '', environment: 'linux-wayland-wlroots', secretsBackend: '', capabilities: { 'screen.hands': { status, reason: 'x' } } });
 

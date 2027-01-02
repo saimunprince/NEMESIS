@@ -12,7 +12,7 @@
 //   - the rates themselves, per light, microphone, background noise and language
 //   - a recorded voice played back, a printed photo, a video on a phone
 //   - a meeting recording
-//   - the hand checks on Windows, Ubuntu and macOS
+//   - the hand checks on Windows and Ubuntu
 //
 // The service is the real one with stand-ins around it: the real SQL on node:sqlite
 // (_memory-sqlite-shim.js), a key store in memory, a clock moved by hand, an audit log that is an

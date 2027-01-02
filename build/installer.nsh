@@ -12,7 +12,7 @@
 ; An update runs the old uninstaller with --updated (electron-builder installUtil.nsh). Then nothing
 ; here runs: the program path stays the same, so the reminders and the startup choice must survive.
 ; The customer's data is kept (electron-builder.yml deleteAppDataOnUninstall: false).
-; Linux and macOS have no uninstall step that can reach the user's own folders; the manual cleanup
+; Linux has no uninstall step that can reach the user's own folders; the manual cleanup
 ; is in README.md, "Uninstall".
 ; tests/node/installer-uninstall.test.js keeps these names equal to the ones in the code.
 

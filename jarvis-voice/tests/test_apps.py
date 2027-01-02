@@ -1,4 +1,4 @@
-"""apps.py: the engine's one app catalog (Windows Start menu, Linux launcher entries, macOS bundles) and its matcher."""
+"""apps.py: the engine's one app catalog (Windows Start menu, Linux launcher entries) and its matcher."""
 
 from __future__ import annotations
 
@@ -32,14 +32,14 @@ class OneCatalogTests(unittest.TestCase):
         self.assertIs(lean._BUILTIN_APPS, apps.BUILTINS)
 
     def test_catalog_follows_the_os(self) -> None:
-        for name, kind in (("on_windows", apps.WindowsApps), ("on_linux", apps.LinuxApps), ("on_mac", apps.MacApps)):
-            flags = {"on_windows": False, "on_linux": False, "on_mac": False, name: True}
+        for name, kind in (("on_windows", apps.WindowsApps), ("on_linux", apps.LinuxApps)):
+            flags = {"on_windows": False, "on_linux": False, name: True}
             with mock.patch.object(apps, "_THIS_PC", None), \
                     mock.patch.multiple(hostos, **{k: (lambda v=v: v) for k, v in flags.items()}):
                 self.assertIsInstance(apps.catalog(), kind)
                 self.assertIs(apps.catalog(), apps.catalog())   # one, shared
         with mock.patch.object(apps, "_THIS_PC", None), \
-                mock.patch.multiple(hostos, on_windows=lambda: False, on_linux=lambda: False, on_mac=lambda: False):
+                mock.patch.multiple(hostos, on_windows=lambda: False, on_linux=lambda: False):
             self.assertIsNone(apps.catalog())
 
 
@@ -122,61 +122,6 @@ class WindowsCatalogTests(unittest.TestCase):
         catalog = apps.WindowsApps()
         self.assertIn("shell", catalog.refusal(apps.App("Windows Terminal", "store", "shell:AppsFolder\\Microsoft.WindowsTerminal_x!App")))
         self.assertEqual(catalog.refusal(apps.App("File Explorer", "system", "C:\\Windows\\explorer.exe")), "")
-
-
-class MacCatalogTests(unittest.TestCase):
-    def test_bundles_one_folder_deep(self) -> None:
-        root = tempfile.mkdtemp()
-        self.addCleanup(shutil.rmtree, root, True)
-        for name in ("Safari.app", "Utilities/Terminal.app", "Utilities/Deep/Hidden.app", "Uninstall Foo.app"):
-            os.makedirs(os.path.join(root, name))
-        catalog = apps.MacApps([root])
-        self.assertEqual(sorted(a.name for a in catalog.apps()), ["Safari", "Terminal"])
-        terminal = apps.best_app(catalog.apps(), "terminal")
-        self.assertIn("terminal", catalog.refusal(terminal))
-        self.assertEqual(catalog.refusal(apps.best_app(catalog.apps(), "safari")), "")
-
-    def test_lean_open_on_a_mac_uses_the_bundle(self) -> None:
-        root = tempfile.mkdtemp()
-        self.addCleanup(shutil.rmtree, root, True)
-        os.makedirs(os.path.join(root, "Visual Studio Code.app"))
-        ran: list[list[str]] = []
-        with mock.patch.object(hostos, "on_mac", lambda: True):
-            self.assertEqual(lean._open_posix("visual studio", [root], ran.append), (True, "Opened Visual Studio Code."))
-            self.assertEqual(lean._open_posix("Unknown Thing", [root], ran.append), (True, "Opened Unknown Thing."))
-        self.assertEqual(ran, [["open", "-a", os.path.join(root, "Visual Studio Code.app")], ["open", "-a", "Unknown Thing"]])
-
-    def test_lean_open_on_a_mac_reads_the_exit_code(self) -> None:
-        # PY-20: `open -a` for an app macOS does not know exits 1; that is reported, never "Opened".
-        root = tempfile.mkdtemp()
-        self.addCleanup(shutil.rmtree, root, True)
-        with mock.patch.object(hostos, "on_mac", lambda: True):
-            ok, text = lean._open_posix("Unknown Thing", [root], lambda argv: 1)
-            self.assertFalse(ok)
-            self.assertIn("could not open \"Unknown Thing\"", text)
-            ok, text = lean._open_posix("Unknown Thing", [root], lambda argv: -1)
-            self.assertFalse(ok)
-            self.assertIn("did not confirm", text)
-            self.assertEqual(lean._open_posix("Unknown Thing", [root], lambda argv: 0), (True, "Opened Unknown Thing."))
-            ok, text = lean._open_posix("https://example.com", [root], lambda argv: 1)
-            self.assertFalse(ok)
-
-    def test_mac_open_runner_reports_exit_code_timeout_and_missing_tool(self) -> None:
-        import subprocess
-
-        with mock.patch.object(subprocess, "run", lambda *a, **k: subprocess.CompletedProcess(a[0], 1)):
-            self.assertEqual(lean._run_mac_open(["open", "-a", "Nope"]), 1)
-
-        def slow(*a: object, **k: object) -> None:
-            raise subprocess.TimeoutExpired("open", 5)
-
-        def gone(*a: object, **k: object) -> None:
-            raise FileNotFoundError("open")
-
-        with mock.patch.object(subprocess, "run", slow):
-            self.assertEqual(lean._run_mac_open(["open", "-a", "Nope"]), -1)
-        with mock.patch.object(subprocess, "run", gone):
-            self.assertEqual(lean._run_mac_open(["open", "-a", "Nope"]), 127)
 
 
 if __name__ == "__main__":

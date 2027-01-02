@@ -50,7 +50,7 @@ function profileName({ isPackaged = false, env = process.env } = {}) {
   if (isPackaged) return REAL_PROFILE;
   let given = String(env.AXE_PROFILE || '').replace(/[^\w.-]/g, '');
   if (/^\.*$/.test(given)) given = ''; // '', '.', '..': not a folder of its own
-  // Windows and macOS do not tell "Jarvis" from "jarvis": it is the real profile.
+  // Windows does not tell "Jarvis" from "jarvis": it is the real profile.
   if (given.toLowerCase() === REAL_PROFILE) given = '';
   if (env.AXE_SMOKE === '1') return given || SMOKE_PROFILE;
   return given || REAL_PROFILE;

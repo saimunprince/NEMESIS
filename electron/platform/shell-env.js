@@ -1,6 +1,6 @@
 'use strict';
 // The environment for programs the app starts on the user's behalf (MCP connectors, the voice engine
-// and so the brain's own shell commands): on Linux and macOS, the user's login-shell PATH first
+// and so the brain's own shell commands): on Linux, the user's login-shell PATH first
 // (EL-16, adapters/posix/login-path.js); on Windows the app's own environment, unchanged.
 // Callers ask this module and never read the OS (docs/PLATFORM_ARCHITECTURE.md section 1).
 
@@ -16,7 +16,7 @@ let cached = null;
  * loginPath.TIMEOUT_MS, the first time). Windows and unknown systems: { ok: false, source: 'none' }.
  */
 function loginPathStatus({ desc = current(), env = process.env, run = execFileSync, exists = fs.existsSync, refresh = false } = {}) {
-  if (desc.os !== 'linux' && desc.os !== 'macos') return { ok: false, path: '', source: 'none', reason: 'not a POSIX system' };
+  if (desc.os !== 'linux') return { ok: false, path: '', source: 'none', reason: 'not a POSIX system' };
   if (!cached || refresh) cached = loginPath.resolveLoginPath({ env, run, exists });
   return cached;
 }

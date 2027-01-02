@@ -41,8 +41,7 @@ would wait on another app (show, move, raise, close) are the asynchronous kinds,
 Windows reports as not responding (IsHungAppWindow) is not acted on, so a hung app cannot
 hang the hands.
 
-Linux: linux_windows.py (on COSMIC: cosmic_windows.py) stands where the Win32 calls stand. macOS: every tool answers "not supported
-on this system".
+Linux: linux_windows.py (on COSMIC: cosmic_windows.py) stands where the Win32 calls stand.
 
 All original code (desktop agent plan, owner decision: no code from vendor-derived files). The
 .lnk reader follows Microsoft's published [MS-SHLLINK] format.
@@ -1380,7 +1379,7 @@ def for_screen(
     catalog: Any = apps.catalog() if on_windows else None
     if desk is not None and hostos.on_linux():
         # A Linux desktop (linux_windows.py): AT-SPI windows, launcher entries, the desktop's own keys.
-        # Any other desk (macOS) has no window backend yet: the tools answer NOT_HERE.
+        # Any other desk has no window backend: the tools answer NOT_HERE.
         from jarvis_voice import cosmic_windows, linux_windows
 
         catalog = apps.catalog()

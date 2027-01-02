@@ -51,7 +51,6 @@ export function deviceId(storage: Pick<Storage, 'getItem' | 'setItem'> | null = 
 /** The name the phone shows for this PC, from what the platform layer says it is (`platform:capabilities`). */
 export function deviceLabel(os: string): string {
   if (os === 'windows') return 'Windows PC';
-  if (os === 'macos') return 'Mac';
   if (os === 'linux') return 'Linux PC';
   return 'Your PC';
 }

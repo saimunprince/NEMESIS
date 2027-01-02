@@ -11,7 +11,6 @@ import { SitePermissionsGroup } from '../browser/SitePermissionsGroup';
 import { BrowserDownloadsGroup, BrowserSettingsGroup } from '../browser/BrowserSettingsGroup';
 import { BlockedCommandsGroup } from './BlockedCommandsGroup';
 import { LocalOnlyGroup } from './LocalOnlyGroup';
-import { MacPermissionsGroup } from './MacPermissionsGroup';
 
 interface Props {
   ipc: IpcClient;
@@ -105,7 +104,6 @@ export function SafetySection({ ipc, voice, conversationLive }: Props) {
         )}
       </Group>
       <LocalOnlyGroup ipc={ipc} conversationLive={conversationLive} />
-      <MacPermissionsGroup ipc={ipc} />
       <Advanced>
       <BlockedCommandsGroup ipc={ipc} />
       <WebSafetyGroup ipc={ipc} />
