@@ -929,12 +929,14 @@ class ForScreenTests(unittest.TestCase):
         self.assertIn("not supported on this system", wt.NOT_HERE)
 
     def test_a_linux_desk_gets_the_linux_backend(self) -> None:
-        from jarvis_voice import linux_windows
+        from jarvis_voice import cosmic_windows, linux_windows
 
-        with mock.patch.object(wt, "IS_WINDOWS", False), mock.patch.object(wt.hostos, "IS_LINUX", True), \
-                mock.patch.object(wt.apps, "catalog", return_value=None):
-            tools = wt.for_screen(self._screen_with_desk(object()))
-        self.assertIsInstance(tools._backend, linux_windows.LinuxBackend)
+        for desktop_name, kind in (("ubuntu:GNOME", linux_windows.LinuxBackend), ("COSMIC", cosmic_windows.CosmicBackend)):
+            with mock.patch.object(wt, "IS_WINDOWS", False), mock.patch.object(wt.hostos, "IS_LINUX", True), \
+                    mock.patch.object(wt.apps, "catalog", return_value=None), \
+                    mock.patch.dict("os.environ", {"XDG_CURRENT_DESKTOP": desktop_name}):
+                tools = wt.for_screen(self._screen_with_desk(object()))
+            self.assertIs(type(tools._backend), kind)
 
 
 # ── With the real screen tools (screen.py) over stand-in hands ───────────────
@@ -990,6 +992,12 @@ class ScreenRulesTests(unittest.TestCase):
         self.assertTrue(out["is_error"])
         self.assertIn("Not executed", text(out))
         self.assertEqual(self.typed(), [])
+
+    def test_a_focus_before_any_look_takes_no_picture(self) -> None:
+        """On Wayland a picture opens the screen sharing question, and a window is switched without one."""
+        with mock.patch.object(self.hands, "fingerprint", side_effect=AssertionError("a picture was taken")) as picture:
+            self.assertFalse(self.window_call(wt.FOCUS_TOOL, window="Notepad")["is_error"])
+        picture.assert_not_called()
 
     def test_a_verified_focus_lets_the_typing_through_after_a_look(self) -> None:
         self.screen_call("screenshot")          # the brain looks: Outlook in front

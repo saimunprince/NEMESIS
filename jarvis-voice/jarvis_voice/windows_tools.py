@@ -41,7 +41,7 @@ would wait on another app (show, move, raise, close) are the asynchronous kinds,
 Windows reports as not responding (IsHungAppWindow) is not acted on, so a hung app cannot
 hang the hands.
 
-Linux: linux_windows.py stands where the Win32 calls stand. macOS: every tool answers "not supported
+Linux: linux_windows.py (on COSMIC: cosmic_windows.py) stands where the Win32 calls stand. macOS: every tool answers "not supported
 on this system".
 
 All original code (desktop agent plan, owner decision: no code from vendor-derived files). The
@@ -249,7 +249,7 @@ def describe_window(win: Window) -> str:
     if win.workspace is not None:
         bits.append(f"workspace {win.workspace}")
     bits.append(win.state)
-    if win.state != "minimised":
+    if win.state != "minimised" and any(win.frame):   # Wayland: where it is, is not known
         left, top, right, bottom = win.frame
         bits.append(f"at x {left}, y {top}, {right - left}x{bottom - top}")
     if win.focused:
@@ -1345,6 +1345,8 @@ class ScreenLink:
         checking = getattr(s, "_checking", None)
         if not callable(checking) or not checking():
             return
+        if not s._looked:
+            return   # nothing is compared before the first look, and on Wayland this picture would ask to share the screen
         try:
             after = await s._settle_after(s._epoch)
             await s._remember(after)
@@ -1376,10 +1378,11 @@ def for_screen(
     if desk is not None and hostos.on_linux():
         # A Linux desktop (linux_windows.py): AT-SPI windows, launcher entries, the desktop's own keys.
         # Any other desk (macOS) has no window backend yet: the tools answer NOT_HERE.
-        from jarvis_voice import linux_windows
+        from jarvis_voice import cosmic_windows, linux_windows
 
         catalog = apps.catalog()
-        backend = linux_windows.LinuxBackend(hands, desk, catalog)
+        kind = cosmic_windows.CosmicBackend if cosmic_windows.on_cosmic() else linux_windows.LinuxBackend
+        backend = kind(hands, desk, catalog)
     # The emergency stop's latch (hands.stop_latched), where this build has it.
     latch = getattr(hands_module, "stop_latched", None)
 
