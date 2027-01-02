@@ -209,6 +209,11 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
     _awaiting = False
     _held_attach = False
     _interrupted = False
+    _stale_results = 0  # ends of stopped turns still to come that a newer line must not take for its own (`_on_result`)
+    _echo = None
+    _gate_buf = ""
+    _pending_block = None
+    _held_words = None
     _turn_token = ""   # what the app knows this brain's work by until its next stop (`_turn_now`)
     _giving_up = False
     _give_up = ""
@@ -318,6 +323,7 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
     def _attach(self, client: Any) -> None:
         """`client` becomes this brain's live process, with its own reader."""
         self._client, self._lost = client, ""
+        self._stale_results = 0  # a new process: no end of a turn stopped in the old one will come
         self._reader = asyncio.create_task(self._read(client), name="jarvis-agent-reader")
 
     async def start(self) -> None:
@@ -776,6 +782,8 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
         line = str(text or "").strip()
         if not line:
             return
+        if mid_job and self._interrupted:
+            mid_job = False  # the work this line would have joined was stopped: it starts a turn of its own
         self._note_user_urls(line)
         await self._ready.wait()
         if self._client is None and self._lost and not self._closed:
@@ -900,6 +908,11 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
             if not cue:
                 self._prefetch_screen(line, mid_job=mid_job, retry=retry)
         if not mid_job:
+            if self._working and self._dropping():
+                # Their Stop, then this line before the stopped turn's own end has come back: that end is
+                # still on its way and is not this line's (`_on_result`). The stopped turn's record ends here.
+                self._stale_results += 1
+                await self._run_end("stopped")
             self._reset_turn(line, cue=cue)
         self._last_query = text
         self._user_pending = not self._working
@@ -979,7 +992,8 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
             asks = bool(REMEMBER_ASK.search(line))
             forget = lean.asks_to_forget(line)
             self._claims = honesty.ClaimGuard(asked_to_remember=asks, asked_to_forget=forget,
-                                              answering=honesty.asks_about(line), command=honesty.asks_action(line))
+                                              answering=honesty.asks_about(line), command=honesty.asks_action(line),
+                                              save_asked=honesty.asks_save(line))
 
     async def _send_failed(self, exc: BaseException) -> None:
         text = f"{type(exc).__name__}: {exc}"
@@ -1102,8 +1116,11 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
                 # What they talked over never reached them; their next line says so.
                 self._cut = self._unheard = True
             await self._close_reply()
-            if self._working and not self._used_tools:
-                await self.interrupt()  # plain talk is simply stopped; real work goes on
+            if self._working and not self._used_tools and not self._interrupted:
+                # Plain talk is simply stopped; real work goes on. A turn their own Stop has just ended is
+                # not stopped a second time: that Stop also cuts the voice through the pipeline
+                # (pipeline.py `_cut_voice`), and the cut arrives here looking like a cut-in.
+                await self.interrupt()
             return
         await self._close_reply()  # a summary is being made: only the voice stops
 
@@ -1139,6 +1156,9 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
             hands_on_screen.stop()
         self._interrupted = True
         self._drop_until = _this.DROP_FAILSAFE_SECS + time.monotonic()
+        # Words of the stopped turn that the stream filters still held are thrown away with it, here and
+        # not at the turn's end: a new line may come first, and its reply must begin with its own words.
+        self._drop_stream_tail()
         # The app is told which work was stopped: its own open questions for it are answered no, and a
         # call of it that reaches the app from now on is not started. Work after the stop gets a new id.
         stopped, self._turn_token = self._turn_token, ""
@@ -1644,7 +1664,32 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
 
     # ── Turn end ─────────────────────────────────────────────────────────────
 
+    async def _stopped_turn_over(self, message: Any) -> None:
+        """The end of a stopped turn, come back after a newer line was sent: it ends that turn only.
+
+        The brain's stream is one line of messages in order, so the first end after a stop belongs to the turn
+        that was stopped. Taken for the newer line's end it closed that line's turn before its reply had begun
+        (the page went back to ready, and the reply then arrived as if nobody had asked). The newer line's
+        turn stays open, its timers armed; the stopped turn's output is dropped up to here and no further,
+        unless the newer line was stopped as well.
+        """
+        self._stale_results -= 1
+        self._drop_stream_tail()
+        if not self._stale_results and not self._interrupted:
+            self._drop_until = 0.0
+        logger.info("brain: the stopped turn ended after a new line had been sent; the new line's turn goes on")
+        try:
+            self._observe(message, False)
+        except Exception as exc:
+            logger.debug(f"brain: the stopped turn's end was not read — {exc}")
+
     async def _on_result(self, message: Any) -> None:
+        if self._stale_results and not isinstance(message, _Synthetic) and self._dropping():
+            await self._stopped_turn_over(message)
+            return
+        self._stale_results = 0
+        # Nothing the stream filters still hold may reach a later turn (a message that ended emptied them).
+        self._drop_stream_tail()
         given_up = bool(self._give_up)
         failed = given_up or bool(getattr(message, "is_error", False))
         aborted = (_aborted(message) or self._interrupted) and not given_up

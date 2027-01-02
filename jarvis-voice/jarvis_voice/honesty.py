@@ -347,6 +347,20 @@ _ASKS_ACTION_BN = re.compile(_nfc(
     r"পাঠিয়ে\s*(?:দাও|দিন)|চালাও|সরিয়ে\s*(?:দাও|দিন)|মনে\s*করিয়ে\s*(?:দিও|দিয়ো|দেবেন))" + _BN_END))
 
 
+# Their line asks for something to be kept: a note, a file, a memory. Then "I couldn't save that" fits it.
+_ASKS_SAVE = re.compile(
+    r"\b(?:sav(?:e|ing)|stor(?:e|ing)\s+(?:it|this|that|them)|remember|memori[sz]e|not(?:e|ing)|writ(?:e|ing)\s+(?:it|this|that|them)?\s*down|"
+    r"keep\s+(?:a\s+)?(?:note|record|copy)|jot|record\s+(?:it|this|that)|"
+    r"mone\s+r[ae]kh\w*|likhe\s+r[ae]kh\w*|rekhe\s+d\w+|tuke\s+r[ae]kh\w*)\b|"
+    + _nfc(r"সেভ|সংরক্ষণ|মনে\s*রাখ|মনে\s*রেখ|লিখে\s*রাখ|লিখে\s*রেখ|টুকে\s*রাখ|নোট|রেখে\s*দা|রেখে\s*দি"),
+    re.I)
+
+
+def asks_save(line: str) -> bool:
+    """Does their line ask for something to be saved, noted or remembered?"""
+    return bool(_ASKS_SAVE.search(_nfc(" ".join(str(line or "").split()))))
+
+
 def asks_action(line: str) -> bool:
     """Does their line ask for an action on the PC (so a reply with no acting tool behind it did not do it)?"""
     text = " ".join(str(line or "").split())
@@ -637,6 +651,8 @@ class Held:
     note: bool = False
     # Round 4: something else in the turn did get done (the line then says "not all of that").
     partial: bool = False
+    # Round 4: their line asked for an action on the PC and not for something to be saved or remembered (`line_kind`).
+    action_asked: bool = False
 
 
 _HEAD = ("I couldn't get that done just now", "Ekhon ota korte parini", "এখনই সেটা করতে পারিনি")
@@ -666,8 +682,8 @@ def settle_line(held: Held, said: str = "") -> str:
     was run; otherwise it is the honest line of the claimed kind, as before."""
     script = _script(said)
     if not held.problems:
-        return _NOTHING_RAN[script] if held.note else honest_line(first_kind(held), said)
-    kind = first_kind(held) if held.kinds else ACTED
+        return _NOTHING_RAN[script] if held.note else honest_line(line_kind(held), said)
+    kind = line_kind(held) if held.kinds else ACTED
     if kind != ACTED and not held.note:
         return honest_line(kind, said)   # "I couldn't save that just now": the kind says more than the step
     step = held.problems[0]
@@ -689,12 +705,13 @@ class ClaimGuard:
     tool_ran() → held text a successful tool made true; settle() at turn end → what is still held."""
 
     def __init__(self, *, asked_to_remember: bool = False, asked_to_forget: bool = False, answering: bool = False,
-                 command: bool = False) -> None:
+                 command: bool = False, save_asked: bool = False) -> None:
         self.asked_to_remember = asked_to_remember
         self.asked_to_forget = asked_to_forget
         self.answering = answering  # their line asked about something (`asks_about`): ACTED is not judged
         # Round 4: the record of this turn's acting tools, and what the reply said about them.
         self.command = command      # their line asked for an action on the PC (`asks_action`)
+        self.save_asked = save_asked  # ... and that action is keeping something (`asks_save`)
         self.actions: list[Action] = []
         self.looked = False         # a tool that only reads came back fine
         self.admitted = False       # a sentence said plainly it was not done, since the last step that went wrong
@@ -885,7 +902,8 @@ class ClaimGuard:
             kinds |= held.kinds - self.done
         unchanged = bool(kinds & self.unchanged) and kinds <= (self.unchanged | self.asked) and not kinds & self.missing
         asked = not unchanged and bool(kinds) and kinds <= self.asked and not kinds & self.missing
-        return Held("".join(held.text for held in pending), kinds, asked=asked, unchanged=unchanged, problems=problems)
+        return Held("".join(held.text for held in pending), kinds, asked=asked, unchanged=unchanged, problems=problems,
+                    action_asked=self.command and not (self.save_asked or self.asked_to_remember or self.asked_to_forget))
 
     def _note(self, problems: list[Action], acted: bool) -> Held | None:
         """Nothing was held back. Does the record show something the reply did not say (round 4)?"""
@@ -904,6 +922,19 @@ class ClaimGuard:
         if self.command and nothing_ran and self.unsure:
             return Held("", set(), note=True)
         return None
+
+
+def line_kind(held: Held) -> str:
+    """The kind the honest line is worded for: the claimed kind, fitted to what they asked for.
+
+    A small model often words a reply to a command as a note ("I have noted your request to run …"). The
+    claim is a save claim and is held as one, but they asked for an action, not for anything to be saved:
+    "I couldn't save that just now" answered a request nobody made (live check of round 4). The line is
+    then the plain one, "I couldn't get that done just now"."""
+    kind = first_kind(held)
+    if kind == MEMORY and held.action_asked:
+        return ACTED
+    return kind
 
 
 def first_kind(held: Held) -> str:

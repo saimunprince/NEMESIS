@@ -675,6 +675,25 @@ async def _cut_plain_reply(session: Any) -> bool:
     return True
 
 
+async def _cut_voice(session: Any) -> bool:
+    """Their Stop ended the agent brain's turn: what it had already written is not spoken after it.
+
+    The brain's words go down the pipeline as it writes them and wait there for the voice, which is
+    sentences behind. Stopping the brain alone left them there: the voice went on for 5 to 18 s after Stop
+    (live check of round 4), beginning a moment after the status had gone back to ready. The interruption
+    empties what waits and stops the voice, as when they talk over Jarvis. It is sent whether or not a
+    sound has been made yet: the first sentence may still be on its way to the voice. Never raises."""
+    worker = getattr(session, "worker", None)
+    if worker is None:
+        return False
+    try:
+        await worker.queue_frame(InterruptionWorkerFrame())
+    except Exception as error:  # noqa: BLE001 - the brain is stopped all the same
+        logger.warning(f"Stop: the voice could not be cut ({type(error).__name__})")
+        return False
+    return True
+
+
 def _stop_waiting_lines(session: Any, pending_line: Any) -> bool:
     """Lines that have not been handed to the brain yet do not start (agent_service `stop_lines`)."""
     stop_lines = getattr(getattr(session, "llm", None), "stop_lines", None)
@@ -711,9 +730,17 @@ async def interrupt_work(pending_line: Any = None) -> bool:
         if getattr(brain, "working", False):
             # Their own Stop also ends the background jobs the stopped turn started (agent.py `stop_turn`).
             stop_turn = getattr(type(brain), "stop_turn", None)
-            await (brain.stop_turn() if callable(stop_turn) else brain.interrupt())
+            stopping = asyncio.ensure_future(brain.stop_turn() if callable(stop_turn) else brain.interrupt())
+            # The brain's stop runs up to its first wait (it has marked the turn stopped by then), and the
+            # voice is cut without waiting for the brain's process to answer.
+            await asyncio.sleep(0)
+            try:
+                await _cut_voice(one)
+            finally:
+                await stopping
             stopped_any = True
-        elif brain is None and await _cut_plain_reply(one):
+        elif await _cut_plain_reply(one):
+            # No turn is running: a plain brain's reply, or an agent brain's last reply still being spoken.
             stopped_any = True
     return stopped_any
 

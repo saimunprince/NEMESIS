@@ -76,9 +76,17 @@ async function saveSettings(mgr, args, { getOwnQuestion, getLanguage } = {}) {
     }
     return reply;
   };
+  // A loosening they confirmed and that was saved is written to the security log, as a refused one is:
+  // the log then shows when asking was switched off, not only the times it was turned down.
+  const noted = (reply) => {
+    if (looser && reply && reply.ok !== false) {
+      try { require('../../services/security-log').recordRisk('approval', { what: `${looser}_confirmed` }); } catch { /* the log is best effort */ }
+    }
+    return reply;
+  };
   const gate = require('../../services/identity/ipc-gate');
-  if (!gate.touchesKeys(args)) return write();
-  return gate.guardCall({ getService: identityService, action: 'credentials', name: 'voice-beta:save-config' }, write);
+  if (!gate.touchesKeys(args)) return noted(await write());
+  return noted(await gate.guardCall({ getService: identityService, action: 'credentials', name: 'voice-beta:save-config' }, write));
 }
 
 async function answerApproval(mgr, args, event) {

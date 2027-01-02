@@ -5308,8 +5308,16 @@ html[data-motion='reduced'] *::after {
   background: none;
 }
 
-.nx-md a {
+/* A link a reply wrote is not an anchor and has no href (markdown.tsx WrittenLink); it looks and works like one. */
+.nx-md a,
+.nx-md .nx-md-link {
   color: var(--nx-accent);
+}
+
+.nx-md .nx-md-link {
+  text-decoration: underline;
+  cursor: pointer;
+  border-radius: 2px;
 }
 
 .nx-md hr {

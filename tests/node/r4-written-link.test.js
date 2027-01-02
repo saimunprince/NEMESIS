@@ -128,10 +128,12 @@ test('the chat, the info panel and the cockpit chat hand the link over with its 
   assert.match(read('src', 'renderer', 'features', 'windows', 'InfoPanelWindow.tsx'), /invoke\('open-external-link', \{ url, text \}\)/);
   const markdown = read('src', 'renderer', 'features', 'windows', 'markdown.tsx');
   assert.match(markdown, /title=\{linkTitle\(url\)\}/);
-  assert.match(markdown, /onLink\(url, link\[1\]\)/);
+  assert.match(markdown, /<WrittenLink key=\{k\} url=\{url\} text=\{link\[1\]\} onLink=\{onLink\} \/>/);
+  assert.match(markdown, /onClick=\{\(\) => onLink\(url, text\)\}/);
   const cockpit = read('src', 'cockpit', 'page', 'src', 'chat', 'markdown.ts');
   assert.match(cockpit, /a\.title = linkTitle\(url\)/);
-  assert.match(cockpit, /link\(url, m\[4\] \|\| url\)/);
+  assert.match(cockpit, /written\(url, m\[4\] \|\| url, link\)/);
+  assert.match(cockpit, /a\.addEventListener\('click', \(\) => link\(url, text\)\)/);
   assert.match(read('electron', 'cockpit-preload.js'), /send\('cockpit:open-link', String\(url\), typeof text === 'string'/);
   const ui = read('electron', 'services', 'cockpit-ui.js');
   assert.match(ui, /ipc\.on\('cockpit:open-link', \(e, url, text\) => \{ if \(own\(e, w\)\) openLink\(url, typeof text === 'string' \? text : ''\); \}\)/);
@@ -164,3 +166,32 @@ test('pictures and frames: a model-written address is never loaded by the page i
   // The info panel's pictures are fetched by main through safe-fetch (public addresses, pinned), never by the page.
   assert.match(read('electron', 'services', 'panel-media.js'), /const \{ safeFetch \} = require\('\.\/safe-fetch'\);/);
 });
+
+// ── Nothing leaves before main has decided (live check of round 4) ──
+// A click on [good.example](https://evil.example/) looked evil.example up about 175 ms before the
+// warning dialog was up: the page's anchor had a real href, and Chromium looks an anchor's host up
+// when it is pointed at or pressed. A host name can carry data. Measured in a bare Electron 45
+// window on a local http page (not the app): an <a href> gave a look-up on hover alone; an element
+// with no address gave none; with x-dns-prefetch-control off the <a href> gave none either.
+// The rendered markup is pinned in src/renderer/features/windows/writtenLinkMarkup.test.tsx.
+
+test('a model-written link has no address in the page, and the pages switch DNS prefetch off', () => {
+  const markdown = read('src', 'renderer', 'features', 'windows', 'markdown.tsx');
+  const cockpit = read('src', 'cockpit', 'page', 'src', 'chat', 'markdown.ts');
+  for (const [name, source] of [['markdown.tsx', markdown], ['cockpit markdown.ts', cockpit]]) {
+    assert.doesNotMatch(source, /\bhref\s*=|\.href\s*=|setAttribute\('href'|data-href|<a\b|el\('a'\)/, name + ': no anchor and no address attribute');
+    assert.match(source, /role/, name);
+  }
+  assert.match(markdown, /<span\s+className="nx-md-link"\s+role="link"\s+tabIndex=\{0\}\s+title=\{linkTitle\(url\)\}/);
+  assert.match(cockpit, /el\('span', 'cx-link'\); a\.setAttribute\('role', 'link'\); a\.tabIndex = 0;/);
+  for (const source of [markdown, cockpit]) assert.match(source, /key !== 'Enter' && e?v?\.key !== ' '/);
+  // The second lock: neither page lets Chromium look a host up ahead of a navigation, and the switch
+  // stands before any script of the page.
+  for (const page of [read('src', 'renderer', 'index.html'), read('src', 'cockpit', 'page', 'index.html')]) {
+    const at = page.search(/<meta http-equiv="x-dns-prefetch-control" content="off" \/>/);
+    assert.ok(at > 0, 'DNS prefetch is switched off');
+    assert.ok(at < page.search(/<script\b/), 'before the page\'s scripts');
+    assert.doesNotMatch(page, /rel="(dns-prefetch|preconnect|prefetch|prerender)"/);
+  }
+});
+

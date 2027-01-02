@@ -122,6 +122,15 @@ function registerConnectors({ userDataDir, keyStore, isLocked, getWindow, ownQue
     try { recordRisk?.('connector', { what }); } catch { /* the log is best effort */ }
     return { ok: false, code: 'not_confirmed', message: named(message) };
   };
+  // What they confirmed in main's own question and the service then did: written down like a refusal is.
+  // Only the kind of thing and the choice ('reads' / 'all'); never a name, a command line or an address.
+  const confirmed = async (what, policy, doing) => {
+    const out = await doing;
+    if (what && out && out.ok === true) {
+      try { recordRisk?.('connector', { what, ...(policy ? { policy } : null) }); } catch { /* the log is best effort */ }
+    }
+    return out;
+  };
 
   ipcMain.handle('connectors:list', safely(() => connectors.list()));
   ipcMain.handle('connectors:preview', safely((_e, raw) => {
@@ -134,6 +143,7 @@ function registerConnectors({ userDataDir, keyStore, isLocked, getWindow, ownQue
     const confirmLine = stringArg(args.confirmLine, { field: 'confirmLine', max: 70000, optional: true });
     const words = wordsNow();
     const loose = rank(draft.policy) > 0 ? words[draft.policy] : '';
+    const asked = draft.kind === 'local' ? 'program_confirmed' : loose ? 'policy_confirmed' : '';
     if (draft.kind === 'local') {
       // The service's own look first: a locked app or a refused command answers as before, with no question.
       const shown = await connectors.preview(draft);
@@ -155,7 +165,7 @@ function registerConnectors({ userDataDir, keyStore, isLocked, getWindow, ownQue
         return refusal('policy_not_confirmed', words.policyRefused);
       }
     }
-    return durable(connectors.add(draft, { confirmLine }));
+    return confirmed(asked, loose ? draft.policy : '', durable(connectors.add(draft, { confirmLine })));
   }));
   ipcMain.handle('connectors:set', safely(async (_e, raw) => {
     const args = objectArg(raw, { optional: false, depth: 1 });
@@ -164,6 +174,7 @@ function registerConnectors({ userDataDir, keyStore, isLocked, getWindow, ownQue
     if (args.enabled !== undefined) patch.enabled = boolArg(args.enabled, { field: 'enabled' });
     if (args.policy !== undefined) patch.policy = enumArg(args.policy, ['ask', 'reads', 'all'], { field: 'policy' });
     if (args.name !== undefined) patch.name = stringArg(args.name, { field: 'name', max: 200 });
+    let asked = '';
     if (patch.policy !== undefined && rank(patch.policy) > 0) {
       // Looser than it is now? A list that cannot be read (locked) or has no such connector is the service's answer.
       const listed = await connectors.list();
@@ -174,9 +185,10 @@ function registerConnectors({ userDataDir, keyStore, isLocked, getWindow, ownQue
         if (!(await asks({ what: 'connector_policy', message: words.policyMessage, detail, yes: words.policyYes, cancel: words.cancel }))) {
           return refusal('policy_not_confirmed', words.policyRefused);
         }
+        asked = 'policy_confirmed';
       }
     }
-    return connectors.set(id, patch);
+    return confirmed(asked, asked ? patch.policy : '', connectors.set(id, patch));
   }));
   ipcMain.handle('connectors:remove', safely((_e, raw) => durable(connectors.remove(idArg(objectArg(raw, { optional: false, depth: 1 }))))));
   ipcMain.handle('connectors:test', safely((_e, raw) => connectors.test(idArg(objectArg(raw, { optional: false, depth: 1 })))));

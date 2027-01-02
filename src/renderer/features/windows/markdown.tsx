@@ -3,9 +3,10 @@ import type { ReactNode } from 'react';
 /**
  * A small Markdown reader for the info panel: headings, paragraphs, lists, quotes, code blocks,
  * tables, **bold**, *italic*, `code` and [links](https://…). It builds React elements only — no
- * HTML from the text is ever inserted — and links are handed to `onLink` (never followed in-page),
- * with their visible text: a model wrote both, so main reads them together before anything opens
- * (R4-URL-12, electron/services/outside-url.js linkNotice). Every link shows where it really goes
+ * HTML from the text is ever inserted — and links are handed to `onLink` (never followed in-page;
+ * the page's markup does not even hold their address, see WrittenLink), with their visible text:
+ * a model wrote both, so main reads them together before anything opens (R4-URL-12,
+ * electron/services/outside-url.js linkNotice). Every link shows where it really goes
  * when pointed at (`linkTitle`): the host as the system will read it, then the address.
  *
  * In the info panel only (`media` given), two more kinds of line (idea from adewaskar/jarvis, MIT,
@@ -155,6 +156,34 @@ export function linkTitle(url: string): string {
 
 export type OnLink = (url: string, text: string) => void;
 
+/**
+ * A link a model wrote. Its address is NOT in the page's markup: there is no `href`, and the
+ * element is not an anchor. Chromium warms up the connection of an anchor that is pressed or
+ * pointed at (a DNS look-up, then a socket) before any click handler has run, and a host name can
+ * carry data; in the live check of round 4 that look-up left about 175 ms before main's warning
+ * dialog was up. With no address to read, nothing leaves until main has read the link (and asked,
+ * when it must) and handed it to the system. It is still a link to a keyboard and a screen reader:
+ * role, a tab stop, Enter and Space, and the real host as its title.
+ */
+function WrittenLink({ url, text, onLink }: { url: string; text: string; onLink: OnLink }) {
+  return (
+    <span
+      className="nx-md-link"
+      role="link"
+      tabIndex={0}
+      title={linkTitle(url)}
+      onClick={() => onLink(url, text)}
+      onKeyDown={(e) => {
+        if ((e.key !== 'Enter' && e.key !== ' ') || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || e.repeat) return;
+        e.preventDefault();
+        onLink(url, text);
+      }}
+    >
+      {text}
+    </span>
+  );
+}
+
 export function inline(text: string, onLink: OnLink, key = 'i'): ReactNode[] {
   const out: ReactNode[] = [];
   let rest = text;
@@ -174,20 +203,7 @@ export function inline(text: string, onLink: OnLink, key = 'i'): ReactNode[] {
     else {
       const link = /^\[([^\]]+)\]\(([^)\s]+)\)$/.exec(token)!;
       const url = link[2];
-      if (/^https:\/\//i.test(url))
-        out.push(
-          <a
-            key={k}
-            href={url}
-            title={linkTitle(url)}
-            onClick={(e) => {
-              e.preventDefault();
-              onLink(url, link[1]);
-            }}
-          >
-            {link[1]}
-          </a>,
-        );
+      if (/^https:\/\//i.test(url)) out.push(<WrittenLink key={k} url={url} text={link[1]} onLink={onLink} />);
       else out.push(link[1]);
     }
     rest = rest.slice(m.index + token.length);

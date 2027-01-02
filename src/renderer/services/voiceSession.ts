@@ -167,6 +167,14 @@ export class VoiceSession {
   private settling: Promise<void> | null = null;
   /** Stop's short mute of the bot's voice, ended by a timer. */
   private unmuteTimer: ReturnType<typeof setTimeout> | null = null;
+  /**
+   * Stop was pressed and no new turn has begun: speech the engine starts now belongs to the stopped turn
+   * (sentences it had written before the stop). It is not played and not shown as speaking. In the live
+   * check of round 4 it came 2.5 s after Stop, when the short mute was over, and ran for 5 to 18 s.
+   */
+  private speechCut = false;
+  /** The engine says the bot's voice is going (whether or not it is shown or heard). */
+  private botTalking = false;
   private disposed = false;
   private unsubscribe: (() => void) | null = null;
   /** Bumped on every hang-up so late callbacks of an old call are ignored. */
@@ -290,6 +298,7 @@ export class VoiceSession {
     const history = this.opts.history();
     this.opts.dispatch({ type: 'user-typed', id: this.opts.newId(), text: clean, at: this.opts.now() });
     this.turnStopped = false;
+    this.endSpeechCut();
     this.replyId = null;
     const stopsBefore = this.stops;
     if (!(await this.ensureConnected({ history, greet: false }))) return;
@@ -314,6 +323,7 @@ export class VoiceSession {
     // A new turn: the reply is shown, even after a Stop that a plain brain never closes with turn-idle.
     if (delivered && stopsBefore === this.stops) {
       this.turnStopped = false;
+      this.endSpeechCut();
       this.opts.dispatch({ type: 'cue' });
     }
     return delivered;
@@ -428,15 +438,17 @@ export class VoiceSession {
     // An answer was on its way or being written when Stop was pressed.
     const answering = unanswered || this.replyId !== null;
     this.turnStopped = true;
+    this.speechCut = true;
     this.opts.dispatch({ type: 'stop' });
     const audio = this.opts.audioElement?.();
     if (audio) {
       audio.muted = true;
       // A second Stop restarts the wait; a Jarvis Remote call keeps this PC quiet (data-quiet) after it.
+      // The mute lasts longer than the wait while the stopped turn is still being spoken (`muteStoppedSpeech`).
       if (this.unmuteTimer) clearTimeout(this.unmuteTimer);
       this.unmuteTimer = setTimeout(() => {
         this.unmuteTimer = null;
-        audio.muted = audio.dataset.quiet === '1';
+        this.muteStoppedSpeech();
       }, 1200);
     }
     this.stopPageTools();
@@ -473,6 +485,24 @@ export class VoiceSession {
       this.opts.dispatch({ type: 'notice', id: this.opts.newId(), text: t('chat.stopNotAborted'), at: this.opts.now() });
     }
     this.opts.dispatch({ type: 'stop-settled' });
+  }
+
+  /**
+   * The bot's player after a Stop: muted for the short wait, and for as long as speech of the stopped turn
+   * is going; otherwise as a Jarvis Remote call left it (data-quiet). Only called while, or when, a Stop's
+   * cut is in force: the player is not touched at any other time.
+   */
+  private muteStoppedSpeech(): void {
+    const audio = this.opts.audioElement?.();
+    if (!audio) return;
+    audio.muted = this.unmuteTimer !== null || (this.speechCut && this.botTalking) || audio.dataset.quiet === '1';
+  }
+
+  /** A new turn has begun: what is spoken from now on is its own, heard and shown. */
+  private endSpeechCut(): void {
+    if (!this.speechCut) return;
+    this.speechCut = false;
+    this.muteStoppedSpeech();
   }
 
   /**
@@ -596,6 +626,8 @@ export class VoiceSession {
     this.voiceOn = false;
     this.replyId = null;
     this.turnStopped = false;
+    this.speechCut = false;
+    this.botTalking = false;
     this.awaitingFirst = false;
     this.pendingLine = null;
     const client = this.client;
@@ -696,6 +728,9 @@ export class VoiceSession {
       },
       onBotLlmStarted: () => {
         if (!live()) return;
+        // A reply that starts once the stopped turn is over (the engine's "idle") is a new one: a reminder,
+        // a finished job. One that was on its way when Stop was pressed is still the stopped turn's.
+        if (!this.turnStopped) this.endSpeechCut();
         this.awaitingFirst = false;
         this.pendingLine = null;
         this.replyId = id();
@@ -733,6 +768,7 @@ export class VoiceSession {
           // A spoken line starts a new turn (not while interpreting: the line goes to the translator).
           if (!this.interpreterOn) {
             this.turnStopped = false;
+            this.endSpeechCut();
             this.awaitingFirst = true;
             this.pendingLine = null; // a spoken line: the engine heard it itself, there is nothing to name
           }
@@ -751,9 +787,20 @@ export class VoiceSession {
       onBotStartedSpeaking: () => {
         if (!live()) return;
         this.diag.botStarts += 1;
+        this.botTalking = true;
+        if (this.speechCut) {
+          // The stopped turn, still being spoken by the engine: muted here, and not a fresh "speaking".
+          this.muteStoppedSpeech();
+          return;
+        }
         dispatch({ type: 'bot-speaking', on: true });
       },
-      onBotStoppedSpeaking: () => live() && dispatch({ type: 'bot-speaking', on: false }),
+      onBotStoppedSpeaking: () => {
+        if (!live()) return;
+        this.botTalking = false;
+        if (this.speechCut) this.muteStoppedSpeech();
+        dispatch({ type: 'bot-speaking', on: false });
+      },
       onTrackStarted: (track, participant) => {
         if (!live() || track.kind !== 'audio' || participant?.local) return;
         const audio = this.opts.audioElement?.();
