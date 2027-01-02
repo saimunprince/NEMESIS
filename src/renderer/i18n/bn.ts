@@ -1198,6 +1198,8 @@ export const bn: Record<keyof typeof en, string> = {
   'about.title': "সম্পর্কে",
   'about.intro': "জার্ভিসের এই কপি।",
   'about.version': "ভার্সন",
+  'about.updates': "আপডেট",
+  'about.updatesNone': "আপডেট এখনো পাওয়া যায় না। এই ভার্সন নিজে নিজে আপডেট হয় না এবং নতুন ভার্সন খোঁজে না। নতুন ভার্সন পেতে হলে নিজে ইনস্টল করুন।",
   'about.unavailable': "পাওয়া যায়নি",
   'about.diagnostics': "ডায়াগনস্টিকস",
   'about.diagnosticsHint': "ভার্সন, সেটিংস আর সাম্প্রতিক লগ আপনার বাছাই করা ফাইলে সেভ করে। কী আর ব্যক্তিগত পাথ বাদ যায়। কোথাও কিছু পাঠানো হয় না।",

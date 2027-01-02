@@ -1227,6 +1227,8 @@ export const en = {
   'about.title': "About",
   'about.intro': "This copy of Jarvis.",
   'about.version': "Version",
+  'about.updates': "Updates",
+  'about.updatesNone': "Updates are not available yet. This version does not update itself and does not look for a new version. To get a newer one, install it by hand.",
   'about.unavailable': "Unavailable",
   'about.diagnostics': "Diagnostics",
   'about.diagnosticsHint': "Saves versions, settings and recent logs to a file you choose. Keys and personal paths are removed. Nothing is sent anywhere.",
