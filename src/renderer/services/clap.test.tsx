@@ -1,15 +1,16 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, renderHook, waitFor } from '@testing-library/react';
-import { ClapDetector, clapEnabled, setClapEnabled } from './clap';
+import { CLAP, ClapDetector, clapEnabled, setClapEnabled, soundOf } from './clap';
 import { useDoubleClap } from '../hooks/useDoubleClap';
 
-/** Play levels sampled every 10 ms: [level, how many slices]. Answers the times it fired. */
-function play(parts: [number, number][], detector = new ClapDetector(), from = 0): number[] {
+/** Play levels sampled every 10 ms: [level, how many slices], all as sharp as a clap unless told. Answers the times it fired. */
+function play(parts: [number, number][], sharp = 0.06): number[] {
+  const detector = new ClapDetector();
   const fired: number[] = [];
-  let at = from;
+  let at = 0;
   for (const [level, slices] of parts) {
     for (let i = 0; i < slices; i += 1) {
-      if (detector.feed(level, at)) fired.push(at);
+      if (detector.feed(level, at, sharp)) fired.push(at);
       at += 10;
     }
   }
@@ -35,6 +36,18 @@ describe('double clap detector', () => {
   it('does not fire on speech or music (loud for long)', () => {
     expect(play([quiet(300), [0.8, 60], quiet(200), [0.8, 60], quiet(300)])).toEqual([]);
     expect(play([quiet(100), [0.7, 40], [0.3, 10], [0.9, 3], [0.3, 10], [0.9, 3], [0.3, 20]])).toEqual([]);
+  });
+
+  it('does not fire on two short words: as loud and short as claps, but dull', () => {
+    expect(play([quiet(300), ...clap, quiet(250), ...clap, quiet(800)], 0.012)).toEqual([]);
+  });
+
+  it('hears a clap as sharp and a voice as dull', () => {
+    const tone = (hz: number) => Float32Array.from({ length: 1024 }, (_, i) => 0.8 * Math.sin((2 * Math.PI * hz * i) / 48000));
+    expect(soundOf(tone(500)).sharp).toBeLessThan(CLAP.sharp);
+    expect(soundOf(tone(1800)).sharp).toBeGreaterThan(CLAP.sharp);
+    expect(soundOf(tone(1800)).level).toBeCloseTo(0.8, 1);
+    expect(soundOf(new Float32Array(1024))).toEqual({ level: 0, sharp: 0 });
   });
 
   it('rests after firing, so one double clap starts one conversation', () => {

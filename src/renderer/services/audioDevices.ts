@@ -35,14 +35,14 @@ export function micConstraints(id: string = chosenDevice('mic')): MediaTrackCons
   return id ? { ...base, deviceId: { exact: id } } : base;
 }
 
-/** Open the chosen microphone; if it is gone, open the system default instead. */
-export async function openMic(id: string = chosenDevice('mic')): Promise<MediaStream> {
+/** Open the chosen microphone; if it is gone, open the system default instead. `over` replaces single constraints. */
+export async function openMic(id: string = chosenDevice('mic'), over: MediaTrackConstraints = {}): Promise<MediaStream> {
   if (!navigator.mediaDevices?.getUserMedia) throw Object.assign(new Error('No microphone access in this window.'), { name: 'NotFoundError' });
   try {
-    return await navigator.mediaDevices.getUserMedia({ audio: micConstraints(id), video: false });
+    return await navigator.mediaDevices.getUserMedia({ audio: { ...micConstraints(id), ...over }, video: false });
   } catch (err) {
     const name = (err as { name?: string } | null)?.name;
-    if (id && (name === 'OverconstrainedError' || name === 'NotFoundError')) return navigator.mediaDevices.getUserMedia({ audio: micConstraints(''), video: false });
+    if (id && (name === 'OverconstrainedError' || name === 'NotFoundError')) return navigator.mediaDevices.getUserMedia({ audio: { ...micConstraints(''), ...over }, video: false });
     throw err;
   }
 }
