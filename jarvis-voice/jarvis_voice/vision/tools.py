@@ -72,6 +72,10 @@ MAX_WATCH_SECS = 60.0
 SETTLE_MAX_SECS = 3.0
 # Stop is checked at least this often while a watch waits. First value.
 WATCH_TICK_SECS = 0.1
+# The Linux HUD's strip at the top middle (jarvis-computer/linux_hud.py PILL_* and CARD_*): width, bottom edge.
+# shortcut: real pixels at 100% scaling, read the HUD's own "layout" event if scaled desktops need it.
+HUD_PILL = (420, 66)
+HUD_CARD = (420, 170)
 # OCR result limits. First values.
 MAX_LINES = 150
 LINE_MAX_CHARS = 300
@@ -273,7 +277,10 @@ class _Link:
             screen._broken_seq = seq
 
     async def own_rects(self) -> list[tuple[int, int, int, int]]:
-        """The visible parts of Jarvis's own windows (the hands' own_rects); none when unknown."""
+        """The visible parts of Jarvis's own windows (the hands' own_rects); none when unknown.
+        Off Windows, the HUD's strip at the top middle while it may show: there it is in every picture."""
+        if hostos.on_linux() and getattr(self.hands, "_desk", None) is not None:
+            return await self._hud_rects()
         read = getattr(self.hands, "own_rects", None)
         if not callable(read):
             return []
@@ -282,6 +289,21 @@ class _Link:
         except Exception as error:  # noqa: BLE001 - unknown = nothing is left out
             logger.debug(f"Vision: Jarvis's own windows could not be read ({type(error).__name__}: {error})")
             return []
+
+    async def _hud_rects(self) -> list[tuple[int, int, int, int]]:
+        from jarvis_voice import walkthrough
+
+        width, bottom = (HUD_CARD if walkthrough.guiding(self.screen) else
+                         HUD_PILL if getattr(self.screen, "_active", False) is True else (0, 0))
+        if not width:
+            return []
+        try:
+            left, top, across, _height = desktop.bounds(await self.hands.run(self.hands.screens))
+        except Exception as error:  # noqa: BLE001 - unknown = nothing is left out
+            logger.debug(f"Vision: the HUD's place could not be worked out ({type(error).__name__}: {error})")
+            return []
+        middle = left + across // 2
+        return [(middle - width // 2, top, middle + width // 2, top + bottom)]
 
     async def begin(self, epoch: int) -> None:
         begin = getattr(self.screen, "_begin", None)
@@ -699,11 +721,13 @@ class VisionTools:
         return await self._resolution({"query": query}, self._link.epoch(), self._stops, ocr=ocr)
 
     async def _resolution(self, args: dict[str, Any], epoch: int, stops: int, *, ocr: bool = True,
-                          wait_s: float = 0.0, hands: bool = False) -> rs.Resolution:
+                          wait_s: float = 0.0, hands: bool = False, placed: bool = False) -> rs.Resolution:
         """Every candidate for args["query"]: the window in front's controls (UI Automation), then the
         text read by OCR on this PC when they gave nothing good enough. Never the cloud pointing model.
 
-        `wait_s` (only with `[screen] resolve_wait`): nothing found is looked for again, at most this long."""
+        `wait_s` (only with `[screen] resolve_wait`): nothing found is looked for again, at most this long.
+        `placed`: the caller needs to know WHERE it is. A desk whose controls have no place (Wayland) is then
+        read by its text alone, whatever kind was asked for."""
         try:
             query = rs.check_query(args.get("query"))
         except ValueError as error:
@@ -748,11 +772,13 @@ class VisionTools:
             return result, area, " ".join(notes)
 
         wait_s = wait_s if self._link.resolve_wait() else 0.0
+        text_only = placed and getattr(self._link.finder, "positions", True) is False
 
         async def pause(seconds: float) -> bool:
             return await self._until_change(seconds, area, epoch, stops, hands=hands)
 
-        return await rs.resolve(query, read_uia=read_uia, read_ocr=read_ocr if ocr else None, role=args.get("role"),
+        return await rs.resolve(query, read_uia=None if text_only else read_uia, read_ocr=read_ocr if ocr else None,
+                                role=None if text_only else args.get("role"),
                                 check=lambda: self._check(epoch, stops, hands=hands), wait_s=wait_s, pause=pause,
                                 clock=self._clock)
 
@@ -796,7 +822,7 @@ class VisionTools:
                 + "\n".join(rows) + f"\n{verdict}")
 
     async def _find(self, args: dict[str, Any], epoch: int, stops: int) -> dict[str, Any]:
-        res = await self._resolution(args, epoch, stops, wait_s=FIND_WAIT_SECS)
+        res = await self._resolution(args, epoch, stops, wait_s=FIND_WAIT_SECS, placed=True)
         self._check(epoch, stops)
         logger.info(f"Vision: find_on_screen — {len(res.candidates)} candidate(s), {res.status}, sources {','.join(res.sources) or 'none'}")
         return _ok(self.describe_found(res))

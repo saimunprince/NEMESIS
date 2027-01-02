@@ -287,8 +287,7 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
         try:
             from jarvis_voice import walkthrough
 
-            check = getattr(walkthrough, "active", None)
-            return callable(check) and bool(check(self._screen))
+            return walkthrough.guiding(self._screen)
         except Exception:
             return False
 
@@ -593,10 +592,14 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
         if config.app_tools and self._call_app is not None:
             add(MCP_SERVER, self._server(MCP_SERVER, [self._bridge_tool(spec) for spec in config.app_tools]))
         if plan is None and not config.lite and not self._blind():
-            from jarvis_voice import windows_tools
-            from jarvis_voice.vision import text_lane
+            from jarvis_voice import vision, walkthrough, windows_tools
+            from jarvis_voice.vision import text_lane, tools as vision_tools
 
-            hands = self._screen.sdk_tools() if self._screen is not None and not text_lane.enabled(self._screen) else None
+            hands = None
+            if self._screen is not None and not text_lane.enabled(self._screen):
+                # Each of the added ones answers [] while its own switch is off.
+                hands = [*self._screen.sdk_tools(), *vision.sdk_tools(self._screen),
+                         *vision_tools.resolver_sdk_tools(self._screen), *walkthrough.sdk_tools(self._screen)]
             if config.windows:
                 hands = [*(hands or []), *windows_tools.switch_tools(self._screen)] or None
             if hands is not None:
