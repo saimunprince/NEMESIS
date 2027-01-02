@@ -163,6 +163,6 @@ test('the voice-beta wiring: event, result endpoint, env flags, audit kind', asy
   for (const flag of ['JARVIS_VOICE_WORKSPACES', 'JARVIS_VOICE_JBROWSER', 'JARVIS_VOICE_GEOMAP']) assert.ok(manager.includes(flag), flag);
   assert.match(manager, /'workspace_tool'\]\.includes\(message\.kind\)/);
   assert.match(fs.readFileSync(path.join(ROOT, 'electron', 'services', 'security-log.js'), 'utf8'), /'workspace_tool'/);
-  assert.match(fs.readFileSync(path.join(ROOT, 'electron', 'main.js'), 'utf8'), /setWorkspaceBridge/);
+  assert.match(require('./_main-source').mainSource(), /setWorkspaceBridge/);
   assert.match(fs.readFileSync(path.join(ROOT, 'jarvis-voice', 'server.py'), 'utf8'), /@app\.post\("\/workspace\/result"\)/);
 });

@@ -196,7 +196,7 @@ test('overlay: nothing is drawn while locked, and the lock takes a drawing down'
   overlay.clearDrawing();   // what main.js calls on the lock
   assert.equal(overlay.getDrawing(), null);
   overlay.destroy();
-  const main = fs.readFileSync(path.join(__dirname, '..', '..', 'electron', 'main.js'), 'utf8');
+  const main = require('./_main-source').mainSource();
   assert.match(main, /state\?\.type === 'locked'.*services\.overlay\?\.clearDrawing\?\.\(\)/);
 });
 

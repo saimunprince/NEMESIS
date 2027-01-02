@@ -6,7 +6,7 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
 
-const main = fs.readFileSync(path.join(__dirname, '../../electron/main.js'), 'utf8');
+const main = require('./_main-source').mainSource();
 
 test('AXE_LOCAL_EMAIL is ignored in an installed build', () => {
   const line = main.split('\n').find((l) => l.includes('process.env.AXE_LOCAL_EMAIL'));

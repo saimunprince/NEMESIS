@@ -38,7 +38,7 @@ test('a smoke run without a profile name uses the smoke profile, never the real 
 });
 
 test('main.js takes the profile name from that function', () => {
-  const main = fs.readFileSync(path.join(__dirname, '..', '..', 'electron', 'main.js'), 'utf8');
+  const main = require('./_main-source').mainSource();
   assert.match(main, /const USER_DATA_NAME = require\('\.\/main\/bootstrap\/jarvis-bootstrap'\)\.profileName\(\{ isPackaged: app\.isPackaged, env: process\.env \}\);/);
   assert.doesNotMatch(main, /process\.env\.AXE_PROFILE\) \|\| 'jarvis'/);
 });

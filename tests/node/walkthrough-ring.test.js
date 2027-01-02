@@ -152,7 +152,7 @@ test('overlay: Esc while only a ring shows ends the walkthrough alone, never the
 });
 
 test('main.js wires the HUD\'s ring Esc to the walkthrough stop, not stopAll', () => {
-  const main = fs.readFileSync(path.join(__dirname, '..', '..', 'electron', 'main.js'), 'utf8');
+  const main = require('./_main-source').mainSource();
   assert.match(main, /onGuideStop: \(\) => \{ void services\.voiceBeta\?\.stopWalkthrough\?\.\(\); \}/);
 });
 

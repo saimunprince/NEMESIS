@@ -277,7 +277,7 @@ test('phone approval (R6): enforce accepts a signed yes from a device that holds
     assert.deepEqual(safety.checkDeviceRequest({ kind: 'approve', body: { approved: true }, device: { verified: true, permissions: ['talk'] } }), { ok: true });
     assert.deepEqual(rec.entries.map((e) => [e.kinds, e.today, e.table, e.applied]), [['remote_control', 'allow', 'prove', false]]);
   });
-  const main = fs.readFileSync(path.join(__dirname, '..', '..', 'electron', 'main.js'), 'utf8');
+  const main = require('./_main-source').mainSource();
   assert.match(main, /checkDeviceRequest\(\{[^\n]*device: \{ verified: true, permissions: result\.permissions \} \}\)/);
 });
 
@@ -331,7 +331,7 @@ test('People\'s ipc-gate: the table is only written down; mayRun answers exactly
 });
 
 test('main.js consults the table at the three points and configures it once', () => {
-  const main = fs.readFileSync(path.join(__dirname, '..', '..', 'electron', 'main.js'), 'utf8');
+  const main = require('./_main-source').mainSource();
   assert.equal((main.match(/require\('\.\/services\/safety'\)\.configure\(/g) || []).length, 1);
   assert.match(main, /require\('\.\/services\/safety'\)\.checkDeviceRequest\(\{ kind: result\.kind, body: result\.body/);
   assert.match(main, /const peopleAnswer = services\.voiceBeta\.onIdentityAsk; services\.voiceBeta\.onIdentityAsk = \(ask\) => require\('\.\/services\/safety'\)\.observeEngineAsk\(ask, peopleAnswer\(ask\)\); \}/);

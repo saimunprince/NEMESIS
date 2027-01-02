@@ -362,7 +362,7 @@ test('R3-SEC-3: variables set for the program are named in the question (they ca
 // ── main.js hands the question to all three ─────────────────────────────────
 
 test('main.js gives its own question to the key reveal, the approvals setting and the connectors', () => {
-  const main = fs.readFileSync(path.join(__dirname, '../../electron/main.js'), 'utf8');
+  const main = require('./_main-source').mainSource();
   assert.match(main, /createOwnQuestion\(\{/);
   assert.match(main, /ipcIndex\.setOwnQuestion\(ownQuestion\)/);
   assert.match(main, /registerConnectors\(\{[\s\S]{0,400}ownQuestion,/);

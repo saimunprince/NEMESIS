@@ -112,7 +112,7 @@ test('a start clears a temp copy that a killed run left, and leaves one that is 
 });
 
 test('main.js hands the wipe the schedule remover and the temp folder', () => {
-  const main = fs.readFileSync(path.join(__dirname, '..', '..', 'electron', 'main.js'), 'utf8');
+  const main = require('./_main-source').mainSource();
   assert.match(main, /removeSchedules: real \? \(\) => extras\.removeReminderSchedules\(\{ homeDir: home \}\) : undefined/);
   assert.match(main, /runPendingWipe\(\{[\s\S]{0,700}tmpDir: real \? require\('os'\)\.tmpdir\(\) : ''/);
 });

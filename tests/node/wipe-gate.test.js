@@ -49,7 +49,7 @@ test('a start that does not hold the lock leaves the marker and the data as they
 });
 
 // electron/main.js start-up order (a Windows checkout has CRLF line ends).
-const main = fs.readFileSync(path.join(__dirname, '..', '..', 'electron', 'main.js'), 'utf8').replace(/\r\n/g, '\n');
+const main = require('./_main-source').mainSource().replace(/\r\n/g, '\n');
 const at = (needle) => { const i = main.indexOf(needle); assert.ok(i >= 0, `main.js has: ${needle}`); return i; };
 
 test('main.js: the lock is taken before the wipe, the wipe before anything opens a file in the profile', () => {

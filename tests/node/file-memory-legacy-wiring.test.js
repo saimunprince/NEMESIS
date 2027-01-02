@@ -90,7 +90,7 @@ test('the old call shape copies nothing (what the shipped app did)', async (t) =
 });
 
 test('main.js builds the option with legacySources and hands over a database opener', () => {
-  const source = fs.readFileSync(path.join(__dirname, '..', '..', 'electron', 'main.js'), 'utf8');
+  const source = require('./_main-source').mainSource();
   const start = source.indexOf('services.fileMemory = new FileMemoryService({');
   assert.ok(start > 0);
   const call = source.slice(start, source.indexOf('});', start));

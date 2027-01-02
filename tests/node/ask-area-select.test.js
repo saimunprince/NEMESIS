@@ -413,7 +413,7 @@ test('a capture that finishes normally still opens, and the flag is on while the
 });
 
 test('signed out counts as locked: main.js gives both features the sign-in hold, and sign-out drops the box and closes both windows', () => {
-  const main = fs.readFileSync(path.join(__dirname, '..', '..', 'electron', 'main.js'), 'utf8');
+  const main = require('./_main-source').mainSource();
   const wiring = main.slice(main.indexOf("require('./services/area-select').createAskFeatures("));
   assert.match(wiring.slice(0, 400), /isLocked: heldOrLocked\b/, 'createAskFeatures gets heldOrLocked (Face Lock or signed out)');
   const signOut = main.split(/\r?\n/).find((l) => l.includes("handle('cloud-account:sign-out'"));

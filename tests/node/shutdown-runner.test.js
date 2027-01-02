@@ -53,7 +53,7 @@ test('past the overall cap the remaining stop steps are skipped and named; the d
 });
 
 test('main.js: the saves come first, the stores close last, and all of them are marked as data', () => {
-  const main = fs.readFileSync(path.join(__dirname, '..', '..', 'electron', 'main.js'), 'utf8');
+  const main = require('./_main-source').mainSource();
   const body = main.slice(main.indexOf('async function shutdownServices()'), main.indexOf('// ─── lifecycle'));
   assert.match(body, /runShutdownSteps\(steps/);
   assert.doesNotMatch(body, /setTimeout\(/, 'the caps live in the runner');

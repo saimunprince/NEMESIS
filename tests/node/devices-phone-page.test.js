@@ -474,7 +474,7 @@ test('R14: the page writes no to-do or note itself, and every PC message goes th
   for (const name of ['onAnswer', 'onIce', 'onState', 'onHangup', 'onJobs', 'onEnrolReply', 'onEnrolled', 'onEnrolRefused', 'onSession', 'onRefused', 'onRevoked', 'onPermissions', 'onDataResult']) {
     assert.match(SOURCE, new RegExp(`\\b${name}\\b`), name);
   }
-  const main = fs.readFileSync(path.join(ROOT, 'electron', 'main.js'), 'utf8');
+  const main = require('./_main-source').mainSource();
   assert.match(main, /handle\('devices:sign', \(args\) => services\.devices\?\.sign\(args\) \?\? notReady\)/);
   assert.match(main, /parseDataChange\(result\.kind, result\.body\)/);
   assert.match(main, /createPhonePush\(\{ account: services\.account, log: console, sign: /);

@@ -124,7 +124,7 @@ test('safe-fetch raw: the bytes as they came, not text or JSON', async (t) => {
 });
 
 test('main.js: the info panel shows at once, then gets its pictures, only if it is still the same panel', () => {
-  const main = fs.readFileSync(path.join(__dirname, '../../electron/main.js'), 'utf8');
+  const main = require('./_main-source').mainSource();
   const at = main.indexOf("'open-info-panel'");
   assert.ok(at > 0);
   const handler = main.slice(at, at + 4000);

@@ -458,7 +458,7 @@ test('a key in an event never reaches a record or the tool answer', async (t) =>
 
 test('the wiring: main.js hands the events over, and the record files hold no way to change anything', () => {
   const root = path.join(__dirname, '..', '..');
-  const main = fs.readFileSync(path.join(root, 'electron', 'main.js'), 'utf8');
+  const main = require('./_main-source').mainSource();
   for (const call of ['services.self?.onTask?.(task)', 'services.self?.onRun?.(run)', 'services.self?.onSecurity?.(kind, fields)', 'services.self?.onFallback?.(fact)', "'self:event'"]) {
     assert.ok(main.includes(call), `${call} is not in main.js`);
   }

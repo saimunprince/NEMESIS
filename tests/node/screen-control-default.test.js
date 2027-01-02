@@ -82,6 +82,6 @@ test('switching screen control tells main, so the emergency-stop key follows at 
 });
 
 test('main.js keeps the emergency-stop key in step with the screen switch', () => {
-  const src = fs.readFileSync(path.join(__dirname, '../../electron/main.js'), 'utf8');
+  const src = require('./_main-source').mainSource();
   assert.ok(/voiceBeta\.onScreenSwitched\s*=\s*\(on\)\s*=>[^\n]*setHeld\('engine-screen', on\)/.test(src), 'main.js sets onScreenSwitched to setHeld');
 });

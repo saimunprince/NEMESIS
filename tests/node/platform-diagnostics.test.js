@@ -93,7 +93,7 @@ test('an Ubuntu machine: dpkg names, no section for another system', async () =>
 });
 
 test('the diagnostics export carries the backend probes (main.js)', () => {
-  const main = fs.readFileSync(path.join(ROOT, 'electron', 'main.js'), 'utf8');
+  const main = require('./_main-source').mainSource();
   assert.match(main, /'platform-backends': \(\) => require\('\.\/platform\/live'\)\.liveBackends\(\)/);
   const live = require('../../electron/platform/live');
   assert.equal(typeof live.liveBackends, 'function');

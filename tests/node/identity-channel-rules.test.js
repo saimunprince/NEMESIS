@@ -75,7 +75,7 @@ test('People off or in the log stage, or no service: nothing is blocked', () => 
 
 test('the IPC sender gate in main.js asks the rules before any handler runs', async () => {
   // The wrapping moved to services/ipc-sender-gate.js (N8, 29 Dec 2026); main.js hands it People's rules.
-  const src = fs.readFileSync(path.join(__dirname, '../../electron/main.js'), 'utf8');
+  const src = require('./_main-source').mainSource();
   const install = src.slice(src.indexOf("require('./services/ipc-sender-gate').installSenderGate("), src.indexOf('// ─── identity, paths, flags'));
   assert.match(install, /rules: \[peopleRefusal\]/);
   assert.match(src, /require\('\.\/services\/identity\/channel-rules'\)\.check\(channel/);

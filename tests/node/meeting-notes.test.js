@@ -440,6 +440,6 @@ test('QA-SEC-10: with requireGesture on, a request without a user gesture is ref
 });
 
 test('QA-SEC-10: main.js passes the gesture switch from JARVIS_MEETING_REQUIRE_GESTURE (default off)', () => {
-  const main = fs.readFileSync(path.join(__dirname, '..', '..', 'electron', 'main.js'), 'utf8');
+  const main = require('./_main-source').mainSource();
   assert.match(main, /requireGesture: process\.env\.JARVIS_MEETING_REQUIRE_GESTURE === '1'/);
 });

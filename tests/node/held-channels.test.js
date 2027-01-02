@@ -159,7 +159,7 @@ test('what the lock screen and the sign-in screen call is on the list', () => {
 });
 
 test('main.js puts the gate on ipcMain before any handler registers, with Face Lock and sign-in behind it', () => {
-  const main = read('electron', 'main.js');
+  const main = require('./_main-source').mainSource();
   const gate = main.indexOf("require('./services/ipc-sender-gate').installSenderGate(");
   assert.ok(gate > 0, 'the sender gate is installed');
   const firstHandler = main.search(/\n\s*(?:ipcMain\.handle|handle)\(\s*'/);

@@ -6,7 +6,7 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
 
-const src = fs.readFileSync(path.join(__dirname, '..', '..', 'electron', 'main.js'), 'utf8').replace(/\r\n/g, '\n');
+const src = require('./_main-source').mainSource().replace(/\r\n/g, '\n');
 
 test('the main window listens for session-end', () => {
   assert.match(src, /win\.on\('session-end', \(\) => flushOnSessionEnd\(\)\);/);

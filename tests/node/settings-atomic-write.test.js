@@ -129,7 +129,7 @@ test('the phone certificate and the language choice go through the same writer',
   // Round 4 (R4-DATA-1): the file is written with or without the key, by the same writer either way.
   assert.match(phone, /writeAtomic\(certFile, JSON\.stringify\(kept \? \{ cert: fresh\.cert, addresses \} : fresh\), \{ mode: 0o600 \}\)/);
   assert.doesNotMatch(phone, /fs\.writeFileSync\(certFile/);
-  const main = read('main.js');
+  const main = require('./_main-source').mainSource();
   assert.doesNotMatch(main, /fs\.writeFileSync\(languageFile\(\)/);
   assert.match(main, /writeJson\(languageFile\(\), \{ mode \}\)/);
   assert.match(main, /function writeJson\(file, data\) \{[\s\S]{0,500}atomic-write'\)\.writeAtomic\(/);

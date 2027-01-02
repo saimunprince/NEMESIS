@@ -57,7 +57,7 @@ test('identity status carries it: false without an answer, on a failed question,
 });
 
 test('main asks about the folder the engine is given', () => {
-  const main = fs.readFileSync(path.join(ROOT, 'electron', 'main.js'), 'utf8');
+  const main = require('./_main-source').mainSource();
   assert.match(main, /speakerModelPresent: \(\) => require\('\.\/services\/addons\/offline-models'\)\.speakerModelPresent\(wakeModelsDir\(\)\),/);
   const factory = fs.readFileSync(path.join(ROOT, 'electron', 'services', 'identity', 'index.js'), 'utf8');
   assert.match(factory, /\n {4}speakerModelPresent,\r?\n/);

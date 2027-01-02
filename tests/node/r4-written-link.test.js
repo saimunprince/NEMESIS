@@ -117,7 +117,7 @@ test('namedHosts: sites, not files, words or mail addresses', () => {
 // ── Wiring: every place that shows a model-written link sends its text, and shows the host ──
 
 test('the chat, the info panel and the cockpit chat hand the link over with its text', () => {
-  const main = read('electron', 'main.js');
+  const main = require('./_main-source').mainSource();
   const handler = /handle\('open-external-link', async \(arg, event\) => \{([\s\S]*?)\n {2}\}\);/.exec(main);
   assert.ok(handler, 'the handler is found');
   assert.match(handler[1], /checkOutsideUrl\(url, \{ mailto: true \}\)/);

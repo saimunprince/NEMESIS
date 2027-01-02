@@ -67,7 +67,7 @@ test('deleting a chat deletes only its notebooks; renames and other chats keep t
 });
 
 test('main.js save-chats hands the lists before and after the save to forgetDeletedChats', () => {
-  const main = fs.readFileSync(path.join(__dirname, '..', '..', 'electron', 'main.js'), 'utf8');
+  const main = require('./_main-source').mainSource();
   const handler = main.slice(main.indexOf("handle('save-chats'"), main.indexOf("handle('chats:upsert'"));
   assert.match(handler, /before = await services\.chatStore\.load\(\)/);
   assert.match(handler, /services\.voiceBeta\?\.forgetDeletedChats\?\.\(before, list\)/);

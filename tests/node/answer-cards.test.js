@@ -234,7 +234,7 @@ test('show_card is left out of the brain\'s tools while cards are off or the ser
   const on = withCardTools(new Set(['send_mail']), make().cards);
   assert.deepEqual([...on], ['send_mail']);
   assert.ok(withCardTools(new Set(), { enabled: () => { throw new Error('x'); } }).has('show_card'));
-  const main = fs.readFileSync(path.join(ROOT, 'electron', 'main.js'), 'utf8');
+  const main = require('./_main-source').mainSource();
   assert.match(main, /withCardTools\(require\('\.\/services\/tool-availability'\)\.unavailableTools\(/);
 });
 
@@ -373,7 +373,7 @@ test('sign-out closes every card, pinned ones too, and nothing opens while signe
   assert.equal(t.cards.cards.size, 0);
   assert.ok(t.made.every((w) => w.destroyed));
   assert.equal(t.cards.show(TABLE).code, 'locked');
-  const main = fs.readFileSync(path.join(ROOT, 'electron', 'main.js'), 'utf8');
+  const main = require('./_main-source').mainSource();
   const signOut = main.split(/\r?\n/).find((line) => line.includes("handle('cloud-account:sign-out'"));
   assert.ok(signOut, 'the sign-out handler is in main.js');
   assert.match(signOut, /await services\.account\.signOut\(\);\s*try \{ services\.answerCards\?\.closeAll\(\); \}/, 'cards close after the account is signed out');
@@ -434,7 +434,7 @@ test('close, setting off, lock: the cards are gone', () => {
 test('the wiring is in place: IPC allowlisted, route, settings switch, shutdown', () => {
   const preload = fs.readFileSync(path.join(ROOT, 'electron', 'preload.js'), 'utf8');
   for (const ch of ['cards:show', 'cards:get', 'cards:action', 'cards:get-settings', 'cards:set-settings']) assert.ok(preload.includes(`'${ch}',`), ch);
-  const main = fs.readFileSync(path.join(ROOT, 'electron', 'main.js'), 'utf8');
+  const main = require('./_main-source').mainSource();
   assert.match(main, /services\.answerCards\.registerIpc\(\)/);
   assert.match(main, /\['answerCards', \(\) => services\.answerCards\?\.shutdown\(\)\]/);
 });

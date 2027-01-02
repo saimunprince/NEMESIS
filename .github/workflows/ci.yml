@@ -49,7 +49,7 @@ jobs:
         shell: bash
         run: |
           set -e
-          for f in electron/main.js electron/preload.js electron/cockpit-preload.js $(git ls-files 'electron/services/*.js' 'electron/main/ipc/*.js' 'tools/*.js'); do node --check "$f"; done
+          for f in electron/main.js electron/preload.js electron/cockpit-preload.js $(git ls-files 'electron/services/*.js' 'electron/main/*.js' 'tools/*.js'); do node --check "$f"; done
       # The install above runs no lifecycle scripts, so the Electron binary is not there. Without this,
       # every test file that loads a module with require('electron') made Electron download itself
       # (26 downloads at once into one folder on 30 Dec 2026; whichever lost the race failed its file).

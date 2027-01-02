@@ -8,7 +8,7 @@ const fs = require('fs');
 const path = require('path');
 
 const root = path.join(__dirname, '..', '..');
-const src = fs.readFileSync(path.join(root, 'electron', 'main.js'), 'utf8').replace(/\r\n/g, '\n');
+const src = require('./_main-source').mainSource().replace(/\r\n/g, '\n');
 
 /** announceWake, compiled from its own source over fakes. */
 function announcer({ status, win }) {

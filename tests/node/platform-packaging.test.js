@@ -37,7 +37,7 @@ test('the package scripts: diag:linux exists, and Linux has the one build', () =
 test('Linux: desktopName, the installed .desktop name and the window app id agree', () => {
   assert.equal(pkgJson.desktopName, 'jarvis.desktop');
   assert.equal(builder.linux.syncDesktopName, true);
-  const main = fs.readFileSync(path.join(ROOT, 'electron', 'main.js'), 'utf8');
+  const main = require('./_main-source').mainSource();
   assert.match(main, /app\.setDesktopName\('jarvis\.desktop'\)/);
   const launcher = fs.readFileSync(path.join(ROOT, 'tools', 'install-linux-desktop.js'), 'utf8');
   assert.match(launcher, /'StartupWMClass=jarvis'/);

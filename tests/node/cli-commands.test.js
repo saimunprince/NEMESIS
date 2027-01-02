@@ -154,12 +154,12 @@ test('Settings gets the installed program path to write the commands with; none 
   assert.equal(createCliCommands({ userDataDir: dir, log: quiet }).state().program, null);
   assert.equal(createCliCommands({ userDataDir: dir, program: '/opt/Jarvis/jarvis', log: quiet }).state().program, '/opt/Jarvis/jarvis');
   for (const bad of ['', '   ', 42, 'x'.repeat(2000)]) assert.equal(createCliCommands({ userDataDir: dir, program: bad, log: quiet }).state().program, null);
-  const main = fs.readFileSync(path.join(__dirname, '..', '..', 'electron', 'main.js'), 'utf8');
+  const main = require('./_main-source').mainSource();
   assert.match(main, /program: app\.isPackaged \? process\.execPath : null/);
 });
 
 test('main.js routes second starts through it; reminders keep their own path; nothing from argv is run', () => {
-  const main = fs.readFileSync(path.join(__dirname, '..', '..', 'electron', 'main.js'), 'utf8');
+  const main = require('./_main-source').mainSource();
   const block = main.slice(main.indexOf("app.on('second-instance'"), main.indexOf("app.on('second-instance'") + 400);
   assert.match(block, /reminderIdFromArgv\(argv\)/);
   assert.match(block, /services\.cliCommands\.handle\(argv, additionalData\)/);

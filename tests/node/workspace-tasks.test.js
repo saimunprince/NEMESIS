@@ -92,7 +92,7 @@ test('IPC workspaces:tasks: checked, allowlisted, typed, refused while locked', 
   const types = fs.readFileSync(path.join(ROOT, 'src', 'renderer', 'types', 'ipc.ts'), 'utf8');
   assert.match(preload, /^\s+'workspaces:tasks',\r?$/m);
   assert.ok(types.includes("'workspaces:tasks':"));
-  const main = fs.readFileSync(path.join(ROOT, 'electron', 'main.js'), 'utf8');
+  const main = require('./_main-source').mainSource();
   assert.match(main, /services\.workspaces\?\.taskSync\(task\)/, 'each task event keeps its workspace link');
 });
 
@@ -200,6 +200,6 @@ test('clean-up runs shortly after start and then daily; main wires it', () => {
   });
   stop();
   assert.deepEqual(calls, ['timeout 120000', 'prune', `interval ${DAY_MS}`, 'clear', 'clear']);
-  const main = fs.readFileSync(path.join(ROOT, 'electron', 'main.js'), 'utf8');
+  const main = require('./_main-source').mainSource();
   assert.match(main, /startWorkspaceTaskPrune\(\{ controller: services\.workspaces, listEngineTasks: /);
 });

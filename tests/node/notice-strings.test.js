@@ -46,7 +46,7 @@ test('the hardware alerts, the follow-up and the commitment notice follow the la
 
 test('main.js and the services no longer carry these notices as fixed English', () => {
   const read = (rel) => fs.readFileSync(path.join(__dirname, '..', '..', 'electron', rel), 'utf8');
-  const main = read('main.js');
+  const main = require('./_main-source').mainSource();
   for (const fixed of ["title: 'Wake word stopped'", "named('A phone wants to link to Jarvis')", "title: 'Jarvis remembered something new'", "title: 'A suggestion is waiting in Memory'"]) assert.ok(!main.includes(fixed), fixed);
   assert.ok(/setLanguageReader\(\(\) => readLanguage\(\)\)/.test(main), 'main hands its language reader in');
   assert.ok(!read('services/hardware-monitor.js').includes("title: 'Disk almost full'"));
@@ -88,7 +88,7 @@ test('mail watch, self proposals, routine push, engine problems, downloads, dial
       "message: 'Delete all your data on this PC?'", "buttons: ['Cancel', 'Delete everything']", "title: 'Save taught skill'", "buttons: ['Save skill', 'Cancel']", "label: 'Quit'", "named('Show Jarvis')", "title: 'AI model replaced'"],
   };
   for (const [file, fixed] of Object.entries(gone)) {
-    const src = read(file);
+    const src = file === 'main.js' ? require('./_main-source').mainSource() : read(file);
     for (const text of fixed) assert.ok(!src.includes(text), `${file} still has: ${text}`);
     assert.match(src, /notice-strings/, `${file} takes its words from notice-strings.js`);
   }
@@ -157,6 +157,6 @@ test('self proposals: the words come in through `words`; the file itself still r
   // A words function that throws, or knows no line, falls back to English.
   const broken = createProposals({ words: () => { throw new Error('x'); } }).candidates(parts);
   assert.deepEqual(titles(broken), titles(english));
-  const main = fs.readFileSync(path.join(__dirname, '..', '..', 'electron', 'main.js'), 'utf8');
+  const main = require('./_main-source').mainSource();
   assert.match(main, /words: \(key, vars\) => notice\(key, vars\)/);
 });

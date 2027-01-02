@@ -596,7 +596,7 @@ test('IPC: wiring (preload allowlist, typed table, main.js, emergency stop) and 
     assert.ok(types.includes(`'${ch}':`), `ipc.ts: ${ch}`);
   }
   assert.ok(types.includes("'browser:event': BrowserEvent"));
-  const main = fs.readFileSync(path.join(ROOT, 'electron', 'main.js'), 'utf8');
+  const main = require('./_main-source').mainSource();
   assert.match(main, /registerBrowser\(/);
   assert.match(main, /browser: \(reason\) => services\.browserAutomation\?\.stopAll/);
   assert.match(main, /installAppNavigationGuard\(contents/);
@@ -633,7 +633,7 @@ test('Phase H: a window reload or a dead renderer drops overlay ids, so the page
   c.resetWindow('renderer-gone');
   assert.equal(c.status().overlays, 0);
   c.shutdown();
-  const main = fs.readFileSync(path.join(ROOT, 'electron', 'main.js'), 'utf8');
+  const main = require('./_main-source').mainSource();
   assert.match(main, /win\.webContents\.on\('did-navigate', \(\) => \{ try \{ services\.browser\?\.resetWindow\?\.\('reload'\)/);
   assert.match(main, /'render-process-gone', \(_e, d\) => \{\s*try \{ services\.browser\?\.resetWindow\?\.\('renderer-gone'\)/);
 });
@@ -716,7 +716,7 @@ test('a browser panel moved to another workspace takes its tabs (memory and work
   assert.deepEqual(c.moveWorkspace({ from: to.id, to: to.id }), { ok: true, moved: 0 });
   c.shutdown();
   ws.shutdown();
-  const main = fs.readFileSync(path.join(ROOT, 'electron', 'main.js'), 'utf8');
+  const main = require('./_main-source').mainSource();
   assert.match(main, /ev\.type === 'panel-moved' && ev\.panelType === 'browser'.*services\.browser\?\.moveWorkspace/);
 });
 

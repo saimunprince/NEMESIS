@@ -117,7 +117,7 @@ test('a start from the icon on Wayland starts the app once more with the switch 
   let reads = 0; const read = () => { reads += 1; return '{"on":true}'; };
   for (const platform of ['win32', 'darwin']) assert.equal(startAgain({ userDataDir: dir, argv: ['jarvis'], desc: describe({ platform, env: { XDG_SESSION_TYPE: 'wayland' } }), env: {}, read }), null);
   assert.equal(reads, 0, 'Windows and macOS: the file is not even opened');
-  const main = fs.readFileSync(path.join(__dirname, '../../electron/main.js'), 'utf8');
+  const main = require('./_main-source').mainSource();
   assert.match(main, /const again = SMOKE \? null : cw\.startAgain\(/, 'never in a smoke run');
   assert.ok(main.indexOf('cw.startAgain(') < main.indexOf('requestSingleInstanceLock'), 'before the app takes its single place');
   fs.rmSync(dir, { recursive: true, force: true });
@@ -149,7 +149,7 @@ test('Restart now: the switch goes on the command line itself, an AppImage start
 });
 
 test('electron/main.js: the switches are appended before ready from the platform layer, and Restart now never runs in a smoke run', () => {
-  const main = fs.readFileSync(path.join(__dirname, '../../electron/main.js'), 'utf8');
+  const main = require('./_main-source').mainSource();
   const at = main.indexOf("require('./platform/cockpit-window').startSwitches({ userDataDir: USER_DATA, argv: process.argv })");
   assert.ok(at > main.indexOf("app.setPath('userData', target)"), 'after the profile folder is known');
   assert.ok(at > 0 && at < main.indexOf('app.whenReady()'), 'before ready');

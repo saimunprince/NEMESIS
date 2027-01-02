@@ -67,7 +67,7 @@ test('the voice settings say when the brain is a local model', () => {
 });
 
 test('main hands the digest the brain setting', () => {
-  const source = fs.readFileSync(path.join(__dirname, '../../electron/main.js'), 'utf8');
+  const source = require('./_main-source').mainSource();
   const at = source.indexOf('services.memory.setLlm(createDirectLlm({');
   assert.ok(at > 0);
   assert.match(source.slice(at, at + 900), /localBrain: \(\) => services\.voiceBeta\.brainIsLocal\(\)/);

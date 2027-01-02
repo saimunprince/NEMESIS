@@ -88,7 +88,7 @@ test('both file guards name the key file beside the certificate file', () => {
   for (const f of ['electron/services/command-policy.js', 'jarvis-voice/jarvis_voice/safety.py']) {
     assert.ok(fs.readFileSync(path.join(root, f), 'utf8').includes('phone-cert|phone-key'), f);
   }
-  assert.ok(/keyVault:\s*\{/.test(fs.readFileSync(path.join(root, 'electron/main.js'), 'utf8')), 'main gives the phone server a vault');
+  assert.ok(/keyVault:\s*\{/.test(require('./_main-source').mainSource()), 'main gives the phone server a vault');
 });
 
 test('the command guard refuses a command that reads the key file', () => {

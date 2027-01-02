@@ -30,6 +30,6 @@ test('the menu is set when packaged; a failure leaves no menu rather than the de
 });
 
 test('main.js applies it at start with app.isPackaged', () => {
-  const src = fs.readFileSync(path.join(__dirname, '../../electron/main.js'), 'utf8');
+  const src = require('./_main-source').mainSource();
   assert.match(src, /require\('\.\/services\/app-menu'\)\.applyAppMenu\(\{ Menu: require\('electron'\)\.Menu, isPackaged: app\.isPackaged/);
 });

@@ -6,7 +6,7 @@ const fs = require('fs');
 const path = require('path');
 const { wakeArgsForLocalOnly, CODE } = require('../../electron/services/wake-local-only');
 
-const src = fs.readFileSync(path.join(__dirname, '..', '..', 'electron', 'main.js'), 'utf8').replace(/\r\n/g, '\n');
+const src = require('./_main-source').mainSource().replace(/\r\n/g, '\n');
 
 test('Local-only off: the launch arguments are unchanged', () => {
   assert.deepEqual(wakeArgsForLocalOnly(['--mode', 'online'], false), { ok: true, args: ['--mode', 'online'] });

@@ -151,7 +151,7 @@ test('not a smoke run: nothing moves; the data folder stays in Documents', (t) =
 });
 
 test('main.js: the smoke data folder is set from SMOKE (never in an installed build), before the folder is made', () => {
-  const main = fs.readFileSync(path.join(__dirname, '..', '..', 'electron', 'main.js'), 'utf8');
+  const main = require('./_main-source').mainSource();
   assert.match(main, /const SMOKE = !app\.isPackaged && process\.env\.AXE_SMOKE === '1';/);
   const at = main.indexOf('isolateSmokeData(app, { smoke: SMOKE })');
   assert.ok(at > 0);

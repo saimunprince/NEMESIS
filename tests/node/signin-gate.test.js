@@ -37,7 +37,7 @@ test('background jobs wait while signed out, only when accounts exist in this bu
 });
 
 test('main.js holds routines, situation reminders, follow-ups and mail checks while signed out', () => {
-  const src = require('fs').readFileSync(require('path').join(__dirname, '../../electron/main.js'), 'utf8');
+  const src = require('./_main-source').mainSource();
   for (const anchor of ['createContextReminders({', "require('./main/ipc/proactive-handlers')", "require('./main/ipc/routines-handlers')", "require('./main/ipc/mail-calendar-handlers')"]) {
     const at = src.indexOf(anchor);
     assert.ok(at > 0, anchor);

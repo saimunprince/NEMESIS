@@ -302,7 +302,7 @@ test('tile protocol: privileged before ready, served through the service', async
 });
 
 test('main.js registers the scheme before ready and lets the page load it', () => {
-  const main = fs.readFileSync(path.join(__dirname, '..', '..', 'electron', 'main.js'), 'utf8');
+  const main = require('./_main-source').mainSource();
   const priv = main.indexOf('TILE_SCHEME_PRIVILEGES');
   assert.ok(priv > 0 && priv < main.indexOf('app.whenReady()'));
   assert.match(main, /connect-src[^"]*jarvis-tiles:/);

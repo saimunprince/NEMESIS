@@ -70,7 +70,7 @@ test('without a folder from main there is no second copy and no switch to show',
 });
 
 test('main gives the folder, in the Jarvis data folder, apart for any profile but the real one; the page can switch it', () => {
-  const main = fs.readFileSync(path.join(ROOT, 'electron', 'main.js'), 'utf8');
+  const main = require('./_main-source').mainSource();
   assert.match(main, /mirrorRoot: \(\(\) => \{ try \{ return path\.join\(dataFolderFor\(app\), 'memory-backups', \.\.\.\(USER_DATA_NAME === 'jarvis' \? \[\] : \[USER_DATA_NAME\]\)\); \} catch \{ return null; \} \}\)\(\),/);
   const handlers = fs.readFileSync(path.join(ROOT, 'electron', 'main', 'ipc', 'memory-handlers.js'), 'utf8');
   assert.match(handlers, /case 'backupMirror': return m\.setMirrorEnabled\(yes\(a\.enabled\)\);/);
