@@ -23,8 +23,6 @@
  *                              remote_phone, with via: 'phone_call' in the log entry.
  *   observeScreenCheck(m)      the engine's screen check event marked risk 'high' (a window that
  *                              runs commands in front of typing or keys), log-only in every mode
- *   observeBoardSet({origin})  a pin write on a board (boards/service.js), asked on the banner
- *                              every time; log-only in every mode
  *   checkDeviceRequest(...)    every checked phone request (main.js devices:verify); in 'enforce'
  *                              a request the table refuses more strictly than today is refused
  *                              with code 'rules_refused'.
@@ -206,23 +204,6 @@ function observeScreenCheck(message) {
 }
 
 /**
- * A pin write on a board on USB (boards/service.js `set`, docs/ARDUINO_SENSORS_PLAN.md A3): the
- * board service asks the user on the approval banner every time (today = confirm); the table's
- * device_control row is written down beside it, log-only in every mode. `origin` is the engine's
- * word for the turn (spoken | typed | scheduled); anything else counts as an unknown origin.
- */
-function observeBoardSet(opts) {
-  try {
-    const { origin = '', tool = 'board_set' } = opts && typeof opts === 'object' ? opts : {};
-    const known = Object.prototype.hasOwnProperty.call(rules.ENGINE_ORIGINS, origin) ? rules.ENGINE_ORIGINS[origin] : undefined;
-    observer.consult({
-      point: 'board', kinds: ['device_control'], ...(known ? { origin: known } : {}), taint: 'none',
-      today: 'confirm', tool: String(tool || '').replace(/[^a-z_]/gi, '').slice(0, 40), enforceable: false,
-    });
-  } catch { /* never part of the decision */ }
-}
-
-/**
  * A phone request that passed the device checks (devices/ verify). `today` is what main does with
  * it now ('allow', or 'deny' for the reserved `computer`). `device`: { verified: true, permissions }
  * as the gate gave them; with it a signed "yes" from a device that holds `approve` counts as proved
@@ -245,6 +226,6 @@ function checkDeviceRequest({ kind, body, today = 'allow', device = null } = {})
 module.exports = {
   FILE_NAME, REFUSED, PHONE_CALL_MAX_MS,
   configure, setMode, mode, phoneCallOpen,
-  observeIpc, observeEngineAsk, observeScreenCheck, observeBoardSet, checkDeviceRequest,
+  observeIpc, observeEngineAsk, observeScreenCheck, checkDeviceRequest,
   rules, decide: rules.decide, decideAll: rules.decideAll,
 };

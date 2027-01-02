@@ -124,7 +124,6 @@ const EN = {
   'routine.confirm.message': 'Send this routine\'s results to your phone?',
   'routine.confirm.detail': 'Jarvis wants to set up the routine "{name}" ({kind}: {what}).\n\nEach result will leave this PC and go to your phone through your Jarvis account. You can turn this off on the Routines page at any time.',
   'routine.kind.watch': 'watch a page',
-  'routine.kind.sensor': 'a sensor alert',
   'routine.kind.request': 'a scheduled request',
 };
 
@@ -249,7 +248,6 @@ const BN = {
   'routine.confirm.message': 'এই রুটিনের ফলাফল আপনার ফোনে পাঠাবেন?',
   'routine.confirm.detail': 'Jarvis "{name}" রুটিনটি তৈরি করতে চায় ({kind}: {what})।\n\nপ্রতিটি ফলাফল এই পিসি থেকে বেরিয়ে আপনার Jarvis অ্যাকাউন্টের মাধ্যমে আপনার ফোনে যাবে। রুটিন পাতা থেকে যেকোনো সময় এটি বন্ধ করতে পারেন।',
   'routine.kind.watch': 'একটি পাতায় নজর রাখা',
-  'routine.kind.sensor': 'সেন্সরের সতর্কবার্তা',
   'routine.kind.request': 'নির্ধারিত সময়ের অনুরোধ',
 };
 

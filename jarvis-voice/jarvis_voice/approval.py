@@ -13,7 +13,7 @@ Approvals mode (owner decision "Full trust + 2 safety", Dec 2026), the app's Set
                         "Ask before irreversible actions" can be turned on as well.
 
 Questions the user set up themselves (a connector's "ask" permission, People's "confirm"), a
-purchase / sign-up in the browser, a pin write on a board, and Jarvis changing its own
+purchase / sign-up in the browser, and Jarvis changing its own
 important settings ask in both modes. OS consent dialogs (polkit, the portal, UAC) are the
 system's, never answered by Jarvis.
 

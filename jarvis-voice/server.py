@@ -98,7 +98,7 @@ from jarvis_voice import stop_all, walkthrough, receipts, safety, gemini_relay, 
 # text lanes and the work desk
 from jarvis_voice import work, soul, world, visual, meeting  # noqa: E402
 # modules whose calls the app answers through a result inbox
-from jarvis_voice import chrome, browser, boards, notes, connectors, self_state, workspaces, app_memory  # noqa: E402
+from jarvis_voice import chrome, browser, notes, connectors, self_state, workspaces, app_memory  # noqa: E402
 # People, speaker prints, usage
 from jarvis_voice import identity_gate, identity_speaker, speaker, usage, retry_effort, provider_health  # noqa: E402
 import jarvis_voice.tasks.tools  # noqa: E402  (also loads jarvis_voice.tasks.runner)
@@ -938,7 +938,7 @@ def _inbox_route(module: Any) -> Any:
 
 
 for _kind, _module in (("browser", browser), ("memory", app_memory), ("notes", notes), ("self", self_state),
-                       ("chrome", chrome), ("board", boards), ("connector", connectors)):
+                       ("chrome", chrome), ("connector", connectors)):
     app.add_api_route(f"/{_kind}/result", _inbox_route(_module), methods=["POST"])
 
 

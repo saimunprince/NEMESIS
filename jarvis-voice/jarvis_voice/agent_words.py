@@ -12,7 +12,7 @@ from __future__ import annotations
 import os
 import re
 
-from jarvis_voice import app_memory, boards, browser, chrome, documents, images
+from jarvis_voice import app_memory, browser, chrome, documents, images
 
 # ── Server names and the tool-name prefix the CLI gives each server's tools ──
 
@@ -39,7 +39,6 @@ TASKS_PREFIX = _prefix(TASKS_SERVER)
 # Servers owned by other modules: the same values as theirs.
 BROWSER_SERVER, BROWSER_PREFIX = browser.SERVER, browser.PREFIX
 CHROME_SERVER, CHROME_PREFIX = chrome.SERVER, chrome.PREFIX
-BOARDS_SERVER, BOARDS_PREFIX = boards.SERVER, boards.PREFIX
 DOCS_SERVER, DOCS_PREFIX = documents.SERVER, documents.PREFIX
 IMAGES_SERVER, IMAGES_PREFIX = images.SERVER, images.PREFIX
 APP_MEMORY_SERVER, APP_MEMORY_PREFIX = app_memory.SERVER, app_memory.PREFIX

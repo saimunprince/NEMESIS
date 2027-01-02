@@ -73,7 +73,7 @@ REAL_TURN_SECS = 240.0
 # Every folder the engine may write to is pointed into one temporary folder for the run.
 SANDBOX_ENV = ("JARVIS_DATA_DIR", "JARVIS_VOICE_AGENT_HOME", "JARVIS_VOICE_UNDO_DIR", "JARVIS_DOCUMENTS_DIR", "JARVIS_RESEARCH_DIR")
 # The app sets these when it has the real thing to offer; an evaluation run never has.
-REAL_FEATURE_ENV = ("JARVIS_VOICE_BROWSER", "JARVIS_VOICE_CHROME", "JARVIS_VOICE_BOARDS")
+REAL_FEATURE_ENV = ("JARVIS_VOICE_BROWSER", "JARVIS_VOICE_CHROME")
 KEY_ENV = "JARVIS_EVAL_KEY"
 
 EVAL_NOTE_NO_BUILTINS = (

@@ -18,8 +18,6 @@
 //    chrome   Chrome control: every tab the user handed over is let go and commands still waiting
 //             for the extension end (chrome-control.js emergencyStop)
 //    asks     the app's own approval questions on the banner, answered no
-//    boards   a pin write on a board on USB that waits for the board's answer is dropped
-//             (boards/service.js stopAll; docs/ARDUINO_SENSORS_PLAN.md section 4)
 //    browser  the Jarvis Browser's automation: the running action ends, queued ones are dropped
 //             (browser/automation.js stopAll; docs/JARVIS_WORKSPACE_PLAN.md Phase D)
 //    workspaces the engine's workspace_* / browser_* / map_* calls still running in the app: each
@@ -34,7 +32,7 @@
 // ═══════════════════════════════════════════════════════════════
 
 const ACCELERATOR = 'Control+Alt+Escape';
-const TARGETS = ['engine', 'chrome', 'asks', 'boards', 'browser', 'workspaces', 'tasks'];
+const TARGETS = ['engine', 'chrome', 'asks', 'browser', 'workspaces', 'tasks'];
 const HOOK_NAME = /^[a-z][a-z0-9:_-]{0,39}$/;
 const MAX_HOOKS = 32;
 const REASONS = new Set(['shortcut', 'overlay', 'floating', 'voice', 'app']);
@@ -57,7 +55,7 @@ function short(err) {
 
 /**
  * @param {object} o
- * @param {{ engine?: Function, chrome?: Function, asks?: Function, boards?: Function, browser?: Function, workspaces?: Function, tasks?: Function }} o.targets
+ * @param {{ engine?: Function, chrome?: Function, asks?: Function, browser?: Function, workspaces?: Function, tasks?: Function }} o.targets
  *   each `(reason: string) => any`; 'tasks' defaults to the hooks given to addStopHook
  *   each target is called at most once per stop; a missing one counts as "nothing to stop"
  * @param {(fields: object) => void} [o.record]   one security-log entry per stop (default: recordRisk)

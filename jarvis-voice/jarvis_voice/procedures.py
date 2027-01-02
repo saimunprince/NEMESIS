@@ -85,7 +85,7 @@ _SCREEN_STEPS = {"key": "text"}
 # The window and app tools on the same server (windows_tools.py): their named arguments are the way.
 _WINDOW_TOOLS = frozenset({"launch_app", "focus_window", "minimise_window", "maximise_window", "restore_window", "move_window"})
 _MCP_SKIP = re.compile(
-    r"^mcp__(?:life|self|undo|research|notes|tasks|phone|memory|app_memory|boards)__|"
+    r"^mcp__(?:life|self|undo|research|notes|tasks|phone|memory|app_memory)__|"
     r"^mcp__jarvis__(?:memory|recall|remember|follow_up|remember_photo|remember_face|forget|show_screen|"
     r"choose_my_name|save_skill|web_search|read_page|search)",
 )

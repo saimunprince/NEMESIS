@@ -685,7 +685,7 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
         return found
 
     def _optional_servers(self, found: dict[str, Any]) -> None:
-        """Servers whose module says whether its side is there (documents, browser, boards …)."""
+        """Servers whose module says whether its side is there (documents, browser …)."""
         config = self._config
         plan = config.lean
 
@@ -723,7 +723,6 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
             offer("browser_ui", lambda m: m.sdk_tools())
             offer("geomap", lambda m: m.sdk_tools())
             offer("chrome", lambda m: m.sdk_tools())
-            offer("boards", lambda m: m.sdk_tools())
         elif getattr(plan, "browse", False):
             offer("browser", lambda m: m.sdk_tools(only=lean.LEAN_BROWSE_TOOLS, descriptions=lean.LEAN_BROWSE_DESCRIPTIONS,
                                                    fit=self._fit_result))
@@ -1973,13 +1972,11 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
         return SPEAK_FIRST
 
     async def _own_permission(self, name: str, args: dict[str, Any]) -> tuple[bool, str]:
-        """Tools that carry their own question: connectors, board pins, risky browser steps, risky keys."""
+        """Tools that carry their own question: connectors, risky browser steps, risky keys."""
         if name.startswith(_CONNECTOR_PREFIXES):
             return await self._connector_gate(name, args)
-        from jarvis_voice import boards, browser, key_gate
+        from jarvis_voice import browser, key_gate
 
-        if name == boards.SET_NAME:
-            return await self._board_gate(name, args)
         label = taint.audit_label(self._taint)
         try:
             browse_question = browser.confirm_needed(name, args)

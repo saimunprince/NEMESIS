@@ -2206,7 +2206,6 @@ TOOL_CLASSES: dict[str, str] = {
     **_tool_rows("mcp__undo__", "undo_last_change list_recent_changes"),
     **_tool_rows("mcp__tasks__", "start_task steer_task task_status stop_task pause_task resume_task"),
     **_tool_rows("mcp__notes__", "notes_search notes_write"),
-    **_tool_rows("mcp__boards__", "board_list board_read board_set"),
 }
 # The workspace, Jarvis Browser and map servers have their explicit lists above (WORKSPACE_TOOL_PREFIXES).
 TOOL_CLASSES.update({prefix + name: TOOL_ALLOW for prefix, names in WORKSPACE_TOOL_PREFIXES.items() for name in names})

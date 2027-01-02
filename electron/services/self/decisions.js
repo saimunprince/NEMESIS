@@ -97,7 +97,6 @@ const APPROVAL_ACTIONS = Object.freeze([
   ['type on the screen: ', 'screen_typing', 'typing on the screen'],
   ['press keys on the screen: ', 'screen_keys', 'pressing keys on the screen'],
   ['schedule (', 'schedule', 'a scheduled prompt'],
-  ['set pin ', 'board_pin', 'a pin write on a board'],
   ['write the note ', 'note_change', 'a change to a note'],
   ['add to the note ', 'note_change', 'a change to a note'],
   ['write the file ', 'file_change', 'a file change'],

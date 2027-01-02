@@ -8,8 +8,8 @@
   identity check; an allow from People skips none of the engine's checks.
 - A call that passed becomes a chat step, a receipt (plan I6) and claim bookkeeping for the honesty
   guard; its source of outside content taints the turn (later gated actions are asked about).
-- Also here: the typed-line deny check (SA-03), skill permissions and web-skill taint, the board and
-  connector questions, and the bridge that turns an app tool into an SDK tool (third-party text is
+- Also here: the typed-line deny check (SA-03), skill permissions and web-skill taint, the connector
+  questions, and the bridge that turns an app tool into an SDK tool (third-party text is
   wrapped as untrusted data, a failure carries the "do not make up the result" note).
 
 The `who` People gives back is never shown to the model.
@@ -69,8 +69,6 @@ _DENIED_FALLBACK = (
 )
 
 _ORIGINS = ("spoken", "typed", "scheduled")
-_TABLE_ORIGINS = {"spoken": "local_voice", "typed": "local_typed", "scheduled": "background"}
-_BOARD_KIND = "Board control"
 _SKILL_NAME = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 _MAX_LISTED_SKILLS = 200
 _LINE_BREAK = re.compile(r"[\r\n]")
@@ -918,7 +916,7 @@ class ToolGateMixin:
 
     async def _identity_refusal(self, name: str, args: Any) -> str:
         """People's answer for this call: "" = go on to the engine's own checks."""
-        from jarvis_voice import approval, boards, identity_gate
+        from jarvis_voice import approval, identity_gate
 
         gate = identity_gate.GATE
         config = self._config
@@ -945,8 +943,6 @@ class ToolGateMixin:
             _keep_schedule(name, args, answer)
             return ""
         if effect == "confirm":
-            if name == boards.SET_NAME:
-                return ""  # the app's own banner asks for every pin write
             args = args if isinstance(args, dict) else {}
             summary = safety.approval_summary(name, args, config.memory_dir)
             if not summary:
@@ -958,28 +954,7 @@ class ToolGateMixin:
             return identity_gate.DECLINED
         return _identity_sentence(identity_gate, effect, getattr(answer, "reason", ""), getattr(answer, "action", ""))
 
-    # ── Boards and connectors ────────────────────────────────────────────────
-
-    async def _board_gate(self, name: str, args: Any) -> tuple[bool, str]:
-        """The app asks for every pin write; the engine asks first only after outside content."""
-        from jarvis_voice import approval, boards, rules_table
-
-        origin = _identity_turn(self)[0]
-        boards.note_origin(origin)
-        sources = list(getattr(self, "_taint", None) or [])
-        try:
-            verdict = rules_table.decide("device_control", origin=_TABLE_ORIGINS.get(origin),
-                                         taint="untrusted" if sources else "none")
-            logger.debug(f"brain: rules table for a pin write — {getattr(verdict, 'effect', '?')}")
-        except Exception:
-            pass
-        action = taint.gated_action(name, args, sources=sources) if sources else ""
-        if not action:
-            return True, ""
-        if await approval.APPROVALS.ask(taint.summary(sources, action, _BOARD_KIND), taint=taint.audit_label(sources)):
-            return True, ""
-        boards.note_origin("")
-        return False, taint.REFUSED
+    # ── Connectors ───────────────────────────────────────────────────────────
 
     async def _connector_gate(self, name: str, args: Any) -> tuple[bool, str]:
         from jarvis_voice import approval, connectors

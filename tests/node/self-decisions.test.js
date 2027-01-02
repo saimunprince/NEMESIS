@@ -483,7 +483,6 @@ const GATED = [
   ['Jarvis read a web page this turn and now wants to write the file C:\\Users\\rahim\\.ssh\\authorized_keys', 'Ask before a file change', 'file_change'],
   ['Uninstall an app. Jarvis read a web page this turn and now wants to change the file D:\\secret-plan.txt', 'Ask before a file change', 'file_change'],
   ['Jarvis read a web page this turn and now wants to add to the note Bank PINs in their notes folder', 'Ask before a change to a note', 'note_change'],
-  ['Board control. Jarvis read a web page this turn and now wants to set pin 13 to 1 on GardenBoard', 'Ask before a pin write on a board', 'board_pin'],
   ['Jarvis read a web page this turn and now wants to open the app SecretTool', 'Ask before opening an app', 'app_start'],
 ];
 

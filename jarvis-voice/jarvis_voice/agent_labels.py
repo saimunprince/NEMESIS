@@ -125,7 +125,7 @@ def _borrowed_label(name, args):
         return connectors.label_for(name)
     for prefix, module_name in (
         (BROWSER_PREFIX, "browser"), (CHROME_PREFIX, "chrome"), ("mcp__workspace__", "workspaces"),
-        ("mcp__jarvis_browser__", "browser_ui"), ("mcp__geomap__", "geomap"), ("mcp__boards__", "boards"),
+        ("mcp__jarvis_browser__", "browser_ui"), ("mcp__geomap__", "geomap"),
         (APP_MEMORY_PREFIX, "app_memory"),
     ):
         if name.startswith(prefix):

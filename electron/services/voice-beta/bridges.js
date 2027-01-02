@@ -22,7 +22,7 @@ const MEMORY_CARD_WAIT_MS = 1500;
 
 // Where the engine takes the result of each kind of call: a call of a stopped turn is answered there.
 const STOPPED_ROUTES = Object.freeze({
-  board: '/board/result', browser: '/browser/result', chrome: '/chrome/result', connector: '/connector/result',
+  browser: '/browser/result', chrome: '/chrome/result', connector: '/connector/result',
   memory: '/memory/result', notes: '/notes/result', workspace: '/workspace/result',
 });
 const { STOPPED_TEXT } = turnStops;
@@ -436,36 +436,6 @@ class BridgesPart {
     }
     try {
       await this._request('POST', '/chrome/result', { id, result });
-    } catch { /* engine gone: its pending call ends on its own timeout */ }
-  }
-
-  /**
-   * Engine event `{"event":"board","id","action":"list"|"read"|"set","args"}` (docs/ARDUINO_SENSORS_PLAN.md
-   * A3): run it on the boards service (boards/service.js checks Off, the lock, the board's hello, the
-   * pins the user allowed, and asks on the approval banner before any pin write) and POST the result
-   * to `/board/result`. `args.origin` (spoken | typed | scheduled) only goes to the rule table's
-   * log-only note. Never throws; nothing from the board is logged here.
-   */
-  async _onBoard(message) {
-    const id = String(message.id || '');
-    if (!/^[A-Za-z0-9_-]{1,64}$/.test(id)) return;
-    const action = String(message.action || '');
-    let result;
-    if (!this._boards) {
-      result = { ok: false, code: 'unavailable' };
-    } else if (action !== 'list' && action !== 'read' && action !== 'set') {
-      result = { ok: false, code: 'bad_action' };
-    } else {
-      try {
-        const args = message.args && typeof message.args === 'object' && !Array.isArray(message.args) ? message.args : {};
-        const origin = typeof args.origin === 'string' ? args.origin.slice(0, 20) : '';
-        result = await this._boards.run(action, args, { origin });
-      } catch {
-        result = { ok: false, code: 'failed' };
-      }
-    }
-    try {
-      await this._request('POST', '/board/result', { id, result });
     } catch { /* engine gone: its pending call ends on its own timeout */ }
   }
 

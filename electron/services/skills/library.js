@@ -27,8 +27,8 @@ const HISTORY_KEEP = 10;
 const PROGRAM_MEMORY_MS = 60 * 1000;
 const DEFAULT_VERSION = '0.0.0';
 
-const PERMISSIONS = ['read_files', 'write_files', 'shell', 'web', 'screen', 'memory', 'messages', 'devices', 'none'];
-const CONFIRM_PERMISSIONS = new Set(['shell', 'write_files', 'devices']);
+const PERMISSIONS = ['read_files', 'write_files', 'shell', 'web', 'screen', 'memory', 'messages', 'none'];
+const CONFIRM_PERMISSIONS = new Set(['shell', 'write_files']);
 const PERMISSION_LABELS = {
   read_files: 'open and read your files',
   write_files: 'create or edit files',
@@ -37,7 +37,6 @@ const PERMISSION_LABELS = {
   screen: 'look at your screen',
   memory: 'use what it knows about you',
   messages: 'read or send your messages',
-  devices: 'read sensors and switch pins on USB boards',
   none: 'use no tools',
 };
 const PLATFORM_ALIASES = {

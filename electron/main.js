@@ -1696,8 +1696,6 @@ function buildServices() {
       // Chrome control (B9): every handed tab is let go, commands waiting for the extension end.
       chrome: (reason) => services.chromeControl?.emergencyStop?.(reason) ?? { ok: true, released: 0 },
       asks: () => services.voiceBeta?.declineOpenAsks?.() ?? { ok: true, declined: 0 },
-      // A pin write on a board that waits for the board's answer is dropped (Arduino plan section 4).
-      boards: () => services.boards?.stopAll?.() ?? { ok: true, cancelled: 0 },
       // Jarvis Browser automation: the running action ends, queued ones are dropped (services/browser/automation.js).
       browser: (reason) => services.browserAutomation?.stopAll?.(reason) ?? { ok: true, running: false },
       // The engine's workspace_* / browser_* / map_* calls still running in the app answer 'stopped' (workspaces/engine-bridge.js).
@@ -1962,7 +1960,7 @@ function buildServices() {
   try { services.voiceBeta.setSkills(getSkillsLibrary()); } catch (err) { console.warn('[VoiceBeta] skills:', err?.message); }
   // Plan S6: mail / calendar / smart-home tools only when they can work (asked when a conversation starts).
   // Plan R5: show_card only while answer cards are on.
-  try { services.voiceBeta.setToolAvailability(() => require('./services/answer-cards').withCardTools(require('./services/tool-availability').unavailableTools({ mail: services.mailCalendar, home: services.home, boards: services.boards }), services.answerCards)); } catch (err) { console.warn('[VoiceBeta] tool availability:', err?.message); }
+  try { services.voiceBeta.setToolAvailability(() => require('./services/answer-cards').withCardTools(require('./services/tool-availability').unavailableTools({ mail: services.mailCalendar, home: services.home }), services.answerCards)); } catch (err) { console.warn('[VoiceBeta] tool availability:', err?.message); }
   ipcIndex.setVoiceBetaManager(services.voiceBeta);
   // Main's own yes / no question (R3-SEC-2, R3-SEC-3): for the few things a page must not decide alone -
   // loosening the approvals, starting a program as a connector. A yes typed by the engine's screen hands is no yes.
@@ -2198,8 +2196,6 @@ function buildServices() {
       }).gather(args),
       // "After I wake up" routines: the learned end of quiet hours + 15 min (see learnedWake below).
       wakeTime: () => learnedWake.time,
-      // Arduino plan A4: sensor routines read through the boards service (its own Off, lock and stale rules).
-      getBoards: () => services.boards,
       log: console,
     });
     void refreshLearnedWake();
@@ -2251,24 +2247,6 @@ function buildServices() {
       log: console,
     });
   } catch (err) { console.warn('[Home] could not start:', err?.message || err); }
-  // Boards on USB (docs/ARDUINO_SENSORS_PLAN.md A2/A5/A6): Settings > Devices; off until switched on, and
-  // only a port the user picked is opened. The boards service asks the user on the approval banner
-  // (askUser) before EVERY pin write, whoever sent it (plan section 4, decision 2). The engine leaves that
-  // question to the app (agent_gate.py _board_gate only adds its own taint question after untrusted content),
-  // so it must never be switched off here; the engine's call waits 90 s (boards.py SET_TIMEOUT_SECS).
-  try {
-    services.boards = require('./main/ipc/boards-handlers').registerBoards({
-      userDataDir,
-      isLocked: heldOrLocked,
-      askUser: (q) => (services.voiceBeta?.askUser ? services.voiceBeta.askUser(q) : Promise.resolve(false)),
-      getWindow: () => mainWindow,
-      getHome: () => services.home || null,
-      record: (area, fields) => require('./services/security-log').recordRisk(area, fields),
-      observe: (fields) => require('./services/safety').observeBoardSet(fields),
-      log: console,
-    });
-    services.voiceBeta?.setBoards?.(services.boards);
-  } catch (err) { console.warn('[Boards] could not start:', err?.message || err); }
   // My documents (P12): meaning search over folders the user picks in Settings → AI brain; off until switched on.
   try {
     services.docIndex = require('./main/ipc/doc-index-handlers').registerDocIndex({
@@ -2678,7 +2656,6 @@ async function shutdownServices() {
     ['webAgent', () => services.webAgent?.shutdown()],
     ['voiceBeta', () => services.voiceBeta?.shutdown()],
     ['emergencyStop', () => services.emergencyStop?.shutdown()],
-    ['boards', () => services.boards?.shutdown()],
     ['teach', () => services.teach?.shutdown()],
     ['awareness', () => services.awareness?.stop()],
     ['presence', () => services.presence?.shutdown()],

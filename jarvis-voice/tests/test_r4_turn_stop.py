@@ -47,7 +47,7 @@ class Scope(unittest.TestCase):
                 host.emit("approve", id="a" * 32, summary="Delete?", timeout=60)
                 host.emit("browser", id="b1", action="open", turn="given")
                 host.emit("security", kind="tool_denied")          # not a call to the app: no turn
-            host.emit("board", id="p1", action="set")
+            host.emit("connector", id="p1", action="call")
 
         events = _written(run)
         self.assertEqual([event.get("turn") for event in events], [None, "v-abc123", "v-abc123", "given", None, None])

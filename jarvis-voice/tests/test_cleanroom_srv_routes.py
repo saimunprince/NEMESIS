@@ -14,7 +14,7 @@ from tests.test_cleanroom_srv_gate import SrvCase, app_config, server
 
 if server is not None:
     from jarvis_voice import (
-        approval, app_memory, boards, browser, chrome, connectors, hands, identity_gate, identity_speaker, live_eye,
+        approval, app_memory, browser, chrome, connectors, hands, identity_gate, identity_speaker, live_eye,
         meeting, notes, pipeline, providers, self_state, soul, speaker, stop_all, visual, walkthrough, work,
         workspaces, world,
     )
@@ -298,7 +298,7 @@ class ResultInboxTests(SrvCase):
     def test_result_routes_deliver_and_turn_value_errors_into_400(self) -> None:
         for path, module in (("/browser/result", browser), ("/workspace/result", workspaces), ("/memory/result", app_memory),
                              ("/notes/result", notes), ("/self/result", self_state), ("/chrome/result", chrome),
-                             ("/board/result", boards), ("/connector/result", connectors)):
+                             ("/connector/result", connectors)):
             with self.subTest(path=path):
                 with mock.patch.object(module, "deliver", lambda body: body.get("id") == "w"):
                     self.assertEqual(self.post(path, {"id": "w"}).json(), {"ok": True, "delivered": True})

@@ -50,7 +50,7 @@ const CANDIDATES =
 const MODALS = '[role="dialog"][aria-modal="true"], [role="alertdialog"]';
 
 /** Settings sections where every change waits for the user's Approve. */
-const ASK_SECTIONS = new Set(['keys', 'memory', 'safety', 'facelock', 'people', 'account', 'billing', 'phone', 'connectors', 'mail', 'home', 'devices', 'teach', 'startup', 'brain']);
+const ASK_SECTIONS = new Set(['keys', 'memory', 'safety', 'facelock', 'people', 'account', 'billing', 'phone', 'connectors', 'mail', 'home', 'teach', 'startup', 'brain']);
 /**
  * Pages where a change gives Jarvis more power or rewrites who it is: a skill's permissions (run
  * commands, read files) and skills from the internet, its own personality prompt, routines that

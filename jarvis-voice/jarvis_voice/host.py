@@ -22,7 +22,7 @@ CID_EVENTS = frozenset({"security", "work", "task"})
 
 # Events that ask the app to do something for a brain: inside `turn_scope` they say whose work it is, so
 # the app can answer a stopped turn's own questions with no and not start its calls (R3-AI-8, round 4).
-TURN_EVENTS = frozenset({"approve", "board", "browser", "chrome", "connector", "memory", "notes", "workspace"})
+TURN_EVENTS = frozenset({"approve", "browser", "chrome", "connector", "memory", "notes", "workspace"})
 
 _turn: contextvars.ContextVar[str] = contextvars.ContextVar("jarvis_turn", default="")
 
