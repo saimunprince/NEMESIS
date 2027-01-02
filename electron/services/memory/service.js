@@ -554,6 +554,8 @@ class MemoryService extends EventEmitter {
         lastCheckOk: this._meta('last_backup_check_ok', '') || '',
         mirrorDir: this._mirrorDir(),
       },
+      // The second copy of each backup, in a folder outside the app's own (on unless turned off); absent when main gave no folder.
+      ...(this.mirrorRoot ? { mirror: { enabled: this.mirrorEnabled(), folder: this._mirrorFolder() } } : {}),
       embeddings: this.embeddingStatus(),
       folder: this.baseDir,
     };
@@ -561,9 +563,24 @@ class MemoryService extends EventEmitter {
     return out;
   }
 
+  /** Where this account's second copies go, whether or not they are being made. */
+  _mirrorFolder() {
+    return this.mirrorRoot ? path.join(this.mirrorRoot, this.ownerKey || 'local') : null;
+  }
+
+  /** The folder backupNow copies into: null without a folder from main, or while the switch is off. */
   _mirrorDir() {
-    if (!this.mirrorRoot) return null;
-    return path.join(this.mirrorRoot, this.ownerKey || 'local');
+    return this.mirrorRoot && this.mirrorEnabled() ? this._mirrorFolder() : null;
+  }
+
+  /** On unless turned off (meta backup_mirror_enabled '0'): a setting that was never written counts as on. */
+  mirrorEnabled() {
+    return this.ensure() ? this._meta('backup_mirror_enabled', '1') !== '0' : true;
+  }
+
+  /** Turning it off stops new copies; the ones already made stay where they are. */
+  setMirrorEnabled(on) {
+    return this._setFlag('backup_mirror_enabled', on);
   }
 
   _cap() {

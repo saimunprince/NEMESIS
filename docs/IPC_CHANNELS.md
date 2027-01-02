@@ -194,7 +194,7 @@ Still `partial`: the `memory:*` channels (checked inside the memory service), `c
 | `memory:pin` | invoke | main/ipc/memory-handlers.js:76 | Pin / unpin a memory | yes (number + boolean) | writes user data |
 | `memory:recall` | invoke | main/ipc/memory-handlers.js:61 | Hybrid recall (FTS5 + optional embeddings) | partial (in service) | reads user data; query text goes to the user's Ollama |
 | `memory:remember` | invoke | main/ipc/memory-handlers.js:57 | Save one memory with provenance | partial (in service) | writes user data |
-| `memory:set-option` | invoke | main/ipc/memory-handlers.js | Intelligence plan I1 / I2: turn one of two memory options on or off, `{name: 'stateCard' \| 'corrections', enabled}`; both are off by default | yes (name from a fixed pair, boolean) | settings |
+| `memory:set-option` | invoke | main/ipc/memory-handlers.js | Turn one memory option on or off, `{name: 'stateCard' \| 'corrections' \| 'backupMirror', enabled}`; the first two are off by default, the second copy of backups is on | yes (name from a fixed set, boolean) | settings |
 | `memory:set-paused` | invoke | main/ipc/memory-handlers.js:83 | Pause memory | yes (boolean) | settings |
 | `memory:status` | invoke | main/ipc/memory-handlers.js:48 | Memory store status | yes (no args) | UI only |
 | `memory:update` | invoke | main/ipc/memory-handlers.js:75 | Edit a memory | partial (id coerced; patch checked in service) | writes user data |

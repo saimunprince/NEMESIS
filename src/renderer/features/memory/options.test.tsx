@@ -101,3 +101,60 @@ describe('memory options (intelligence plan I1, I2)', () => {
     expect(screen.getAllByRole('button', { name: 'আরও জানুন' }).length).toBeGreaterThan(0);
   });
 });
+
+// Version 1: the second copy of each memory backup has a switch here, on unless turned off.
+describe('memory backup mirror (version 1)', () => {
+  function withMirror(mirror: { enabled: boolean; folder: string } | null) {
+    const current = { on: mirror?.enabled ?? false };
+    const bridge = fakeBridge({
+      'memory:status': () => ({
+        ok: true,
+        enabled: true,
+        ready: true,
+        paused: false,
+        stats: { memories: 0, candidates: 0, pinned: 0, sessions: 1, turns: 4, openIntentions: 0 },
+        pinned: { count: 0, chars: 0, max: 20, maxChars: 1400 },
+        embeddings: { enabled: false, state: 'off', model: 'nomic-embed-text', indexed: 0, total: 0, lastError: '' },
+        ...(mirror ? { mirror: { enabled: current.on, folder: mirror.folder } } : {}),
+      }),
+      'memory:list': () => ({ ok: true, items: [] }),
+      'memory:set-option': ({ name, enabled }: { name: string; enabled: boolean }) => {
+        if (name === 'backupMirror') current.on = enabled;
+        return { ok: true, enabled };
+      },
+    });
+    const user = userEvent.setup();
+    render(<MemoryPage ipc={createIpcClient(bridge.bridge)} onClose={() => {}} />);
+    return { ...bridge, user };
+  }
+
+  it('is on, names the folder, and can be turned off and on again', async () => {
+    const { user, invoke } = withMirror({ enabled: true, folder: 'D:\\Docs\\Jarvis Data\\memory-backups\\local' });
+    const copy = (await screen.findByLabelText('Keep a second copy of memory backups')) as HTMLInputElement;
+    expect(copy.checked).toBe(true);
+    for (const more of screen.getAllByRole('button', { name: 'Learn more' })) await user.click(more);
+    expect(screen.getByText(/also copied to D:\\Docs\\Jarvis Data\\memory-backups\\local/)).toBeTruthy();
+    expect(screen.getByText(/synced to a cloud drive, they are synced too/)).toBeTruthy();
+
+    await user.click(copy);
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith('memory:set-option', { name: 'backupMirror', enabled: false }));
+    expect(await screen.findByText('Backups are no longer copied to the second folder.')).toBeTruthy();
+    await waitFor(() => expect((screen.getByLabelText('Keep a second copy of memory backups') as HTMLInputElement).checked).toBe(false));
+
+    await user.click(screen.getByLabelText('Keep a second copy of memory backups'));
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith('memory:set-option', { name: 'backupMirror', enabled: true }));
+    expect(await screen.findByText('Backups are now also copied to the second folder.')).toBeTruthy();
+  });
+
+  it('a store with no second folder shows no switch', async () => {
+    withMirror(null);
+    await screen.findByText(/Memories/i, {}, { timeout: 3000 }).catch(() => null);
+    await waitFor(() => expect(screen.queryByLabelText('Keep a second copy of memory backups')).toBeNull());
+  });
+
+  it('the Bangla words are there too', async () => {
+    setLanguage('bn');
+    withMirror({ enabled: true, folder: 'X' });
+    expect(await screen.findByLabelText('মেমরি ব্যাকআপের দ্বিতীয় কপি রাখুন')).toBeTruthy();
+  });
+});

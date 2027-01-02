@@ -1041,6 +1041,8 @@ export interface MemoryStatusOn {
   stateCard?: { enabled: boolean };
   /** Plan I2: the brain is told what a save replaced or may conflict with, can correct a memory, and its own unmatched notes are marked unconfirmed (off by default). */
   corrections?: { enabled: boolean };
+  /** A second copy of each backup in Documents/Jarvis Data/memory-backups (on unless turned off); absent when there is no such folder. */
+  mirror?: { enabled: boolean; folder: string | null };
 }
 
 /** Plan D4: what the look back after a task suggested; nothing is saved until the user approves. */
@@ -1635,7 +1637,7 @@ export interface InvokeMap extends GeoInvokeMap {
   'memory:set-paused': [{ paused: boolean }, { ok: true; paused: boolean } | MemoryOff | Failure];
   'memory:set-digest-cap': [{ usd: number }, { ok: true; monthlyCapUsd: number } | MemoryOff | Failure];
   'memory:set-review': [{ enabled: boolean }, { ok: true; enabled: boolean } | MemoryOff | Failure];
-  'memory:set-option': [{ name: 'stateCard' | 'corrections'; enabled: boolean }, { ok: true; enabled: boolean } | MemoryOff | Failure];
+  'memory:set-option': [{ name: 'stateCard' | 'corrections' | 'backupMirror'; enabled: boolean }, { ok: true; enabled: boolean } | MemoryOff | Failure];
   'memory:review-drafts': [undefined, { ok: true; enabled: boolean; items: ReviewDraft[] } | MemoryOff | Failure];
   'memory:review-approve': [{ id: string; text?: string }, { ok: true; id?: number; message?: string } | MemoryOff | Failure];
   'memory:review-dismiss': [{ id: string }, { ok: true } | MemoryOff | Failure];

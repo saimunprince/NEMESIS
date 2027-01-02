@@ -79,6 +79,7 @@ function switchOption(m, a) {
   switch (a.name) {
     case 'stateCard': return m.setStateCardEnabled(yes(a.enabled));
     case 'corrections': return m.setCorrectionsEnabled(yes(a.enabled));
+    case 'backupMirror': return m.setMirrorEnabled(yes(a.enabled));
     default: return { ok: false, reason: 'bad_option' };
   }
 }

@@ -168,7 +168,7 @@ function OverviewCard({ ipc, status, onChanged }: { ipc: IpcClient; status: Memo
     onChanged();
   };
   // Intelligence plan I1 / I2: both off until the owner turns them on.
-  const setOption = async (name: 'stateCard' | 'corrections', enabled: boolean) => {
+  const setOption = async (name: 'stateCard' | 'corrections' | 'backupMirror', enabled: boolean) => {
     save.saving();
     const res = await ipc.invoke('memory:set-option', { name, enabled });
     const err = errorOf(res);
@@ -210,6 +210,9 @@ function OverviewCard({ ipc, status, onChanged }: { ipc: IpcClient; status: Memo
       )}
       {status.corrections && (
         <Toggle label={t('memory.corrections.label')} checked={status.corrections.enabled} disabled={save.busy} onChange={(on) => void setOption('corrections', on)} hint={t('memory.corrections.hint')} fold />
+      )}
+      {status.mirror && (
+        <Toggle label={t('memory.backupMirror.label')} checked={status.mirror.enabled} disabled={save.busy} onChange={(on) => void setOption('backupMirror', on)} hint={t('memory.backupMirror.hint', { folder: status.mirror.folder ?? '' })} fold />
       )}
       <SaveStatus state={save.state} />
     </Group>

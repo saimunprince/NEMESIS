@@ -1761,6 +1761,11 @@ function buildServices() {
     rootDir: path.join(userDataDir, 'memory'),
     ownerProvider: owner,
     enabled: process.env.JARVIS_MEMORY !== '0' && process.env.AXE_MEMORY !== '0',
+    // A second copy of each memory backup outside the app's own folder (Memory page switch, on unless turned off),
+    // so a damaged or deleted app folder does not take the backups with it. It is in the Jarvis data folder, which
+    // "Delete all my data" removes whole; a smoke run's data folder is inside its own profile (dataFolderFor), and
+    // any other profile than the real one gets a folder of its own, so it never prunes the real profile's copies.
+    mirrorRoot: (() => { try { return path.join(dataFolderFor(app), 'memory-backups', ...(USER_DATA_NAME === 'jarvis' ? [] : [USER_DATA_NAME])); } catch { return null; } })(),
     log,
   });
   // The digest's model call is made here with the user's own key (services/memory/llm-direct.js).
