@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { IpcClient } from '../../services/ipc';
 import type { Message } from '../../state/chatMachine';
 import { previewDoc } from '../../services/docFiles';
-import { ORBIT_MAX } from './orbitShelf';
+import { ORBIT_MAX } from './orbitMax';
 
 /** The newest pictures Jarvis made in this chat (file paths, oldest first), at most ORBIT_MAX. */
 export function madePicturePaths(messages: readonly Message[]): string[] {

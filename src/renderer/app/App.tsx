@@ -10,7 +10,8 @@ import { PastChatView } from '../features/history/PastChatView';
 import { loadPastChats, type PastChat } from '../features/history/pastChats';
 import { setCockpitTint } from '../services/theme';
 import { useCockpitHome } from '../features/cockpit/useCockpitHome';
-import { SECTIONS, SettingsView } from '../features/settings/SettingsView';
+import { SECTION_IDS } from '../features/settings/sectionIds';
+import { SettingsView } from '../features/settings/LazySettings';
 import { ipc as sharedIpc } from '../services/ipc';
 import { DesktopMenu } from '../features/presence/DesktopMenu';
 import { ProfileMenu } from '../features/profile/ProfileMenu';
@@ -368,7 +369,7 @@ function Shell({ account }: { account: GateAccount }) {
     setPart(over);
     setDiagOpen(false);
     setBillingOpen(false);
-    if (id === 'settings') openSettings(SECTIONS.find((s) => s.id === (sub || section))?.id ?? 'interface');
+    if (id === 'settings') openSettings(SECTION_IDS.find((s) => s === (sub || section)) ?? 'interface');
     else if (id === 'self') openPage('self');
     else if (id) runCommandRef.current({ screen: id });
     else runCommandRef.current({ screen: 'home' });
