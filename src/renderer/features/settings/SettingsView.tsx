@@ -16,6 +16,8 @@ import { bt } from '../billing/strings';
 import { FaceLockSection } from '../facelock/FaceLockSection';
 import { PeopleSection } from '../people/PeopleSection';
 import { pt } from '../people/strings';
+import { useIdentity } from '../people/useIdentity';
+import { peopleShown } from '../people/logic';
 import { AboutSection } from './AboutSection';
 import { GestureSection } from './GestureSection';
 import { PhoneSection } from './PhoneSection';
@@ -113,7 +115,11 @@ function SettingsPage({ ipc, onClose, speakReplies, onSpeakReplies, onListenMode
   const [trail, setTrail] = useState<SectionId[]>([]);
   const [advanced, setAdvanced] = useState(advancedShown);
   // The open section is always listed: links elsewhere in the app can open an advanced one.
-  const listed = SECTIONS.filter((s) => advanced || BASIC.has(s.id) || s.id === current);
+  // Version 1: People is not shown at all unless its speaker-print model is on this PC, or it is already on.
+  const identity = useIdentity(ipc);
+  const people = peopleShown(identity.status);
+  const peopleKnown = identity.status !== null;
+  const listed = SECTIONS.filter((s) => (s.id === 'people' ? people : advanced || BASIC.has(s.id) || s.id === current));
   const currentRef = useRef(current);
   currentRef.current = current;
   const go = (id: SectionId) => {
@@ -131,6 +137,10 @@ function SettingsPage({ ipc, onClose, speakReplies, onSpeakReplies, onListenMode
   // Asked for a section while Settings is open (openSettings('voice'), 'people'): go there, also
   // when the user moved to another section since the same one was asked for last time.
   useEffect(() => go(initialSection), [initialSection, sectionAsk]);
+  // Asked for People (a spoken "open People settings") where it is not shown: the first section instead.
+  useEffect(() => {
+    if (peopleKnown && !people && current === 'people') setCurrent('keys');
+  }, [peopleKnown, people, current]);
   const voice = useVoiceConfig(ipc);
   const page = useRef<HTMLDivElement>(null);
   const opener = useRef<Element | null>(null);
@@ -247,7 +257,7 @@ function SettingsPage({ ipc, onClose, speakReplies, onSpeakReplies, onListenMode
           )}
           {current === 'safety' && <SafetySection ipc={ipc} voice={voice} conversationLive={conversationLive} />}
           {current === 'facelock' && <FaceLockSection ipc={ipc} />}
-          {current === 'people' && <PeopleSection ipc={ipc} conversationLive={conversationLive} />}
+          {current === 'people' && people && <PeopleSection ipc={ipc} conversationLive={conversationLive} />}
           {current === 'notify' && <NotifySection ipc={ipc} />}
           {current === 'startup' && <StartupSection ipc={ipc} />}
           {current === 'interface' && <InterfaceSection ipc={ipc} onRerunSetup={onRerunSetup} />}

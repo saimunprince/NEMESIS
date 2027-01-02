@@ -1841,6 +1841,8 @@ function buildServices() {
     log: console,
     // A People database that fails SQLite's quick check on open is said in Status, Problems (identity/service.js _reportDamage).
     reportProblem: (entry) => problems.record(entry),
+    // The speaker-print model does not ship. Settings shows People only when it is on this PC (or People is already on).
+    speakerModelPresent: () => require('./services/addons/offline-models').speakerModelPresent(wakeModelsDir()),
   });
   ipcIndex.setIdentityService(services.identity);
   // Before the first Owner is made, the Face Lock PIN is asked when Face Lock is set up (CORE-14).

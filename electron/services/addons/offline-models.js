@@ -139,4 +139,23 @@ const DIARIZE_MODELS = [
   },
 ];
 
-module.exports = { RELEASES, MODELS, SPEAKER_MODELS, DIARIZE_DIR, DIARIZE_MODELS };
+/**
+ * The speaker-print models the engine can use, in its order (jarvis_voice/speaker.py MODEL_FILES), and
+ * whether one is on this PC: the first found in <offline models>/speaker/, or the file JARVIS_SPEAKER_MODEL
+ * names (speaker.py model_path). Only "is the file there": the engine says whether it loads.
+ */
+const SPEAKER_DIR = 'speaker';
+const SPEAKER_FILES = [
+  '3dspeaker_speech_campplus_sv_zh_en_16k-common_advanced.onnx',
+  'wespeaker_en_voxceleb_resnet34.onnx',
+  '3dspeaker_speech_eres2net_base_sv_zh-cn_3dspeaker_16k.onnx',
+];
+function speakerModelPresent(modelsDir, env = process.env, fsImpl = require('fs')) {
+  const isFile = (file) => { try { return fsImpl.statSync(file).isFile(); } catch { return false; } };
+  const named = String(env?.JARVIS_SPEAKER_MODEL || '').trim();
+  if (named) return isFile(named);
+  if (!modelsDir) return false;
+  return SPEAKER_FILES.some((name) => isFile(require('path').join(String(modelsDir), SPEAKER_DIR, name)));
+}
+
+module.exports = { RELEASES, MODELS, SPEAKER_MODELS, DIARIZE_DIR, DIARIZE_MODELS, SPEAKER_DIR, SPEAKER_FILES, speakerModelPresent };

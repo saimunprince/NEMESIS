@@ -62,6 +62,8 @@ export interface OsProof {
 
 export interface IdentityStatus {
   supported: boolean;
+  /** The speaker-print model is on this PC (it does not ship). */
+  speakerModel: boolean;
   available: boolean;
   enabled: boolean;
   hasOwner: boolean;
@@ -95,6 +97,14 @@ const count = (v: unknown, max: number) => {
 };
 
 /** Any answer → a full status. A missing or broken answer reads as "off": nothing is shown or sent. */
+/**
+ * Version 1: is People shown at all (its Settings section)? Only when the speaker-print model is on this
+ * PC, or People is already on: a feature that is on always has its switch. Not yet read is "no".
+ */
+export function peopleShown(status: IdentityStatus | null): boolean {
+  return Boolean(status && (status.speakerModel || status.enabled));
+}
+
 export function readIdentity(raw: IdentityStatusRaw | null | undefined): IdentityStatus {
   const r = raw && typeof raw === 'object' ? raw : {};
   const s = r.state && typeof r.state === 'object' ? r.state : {};
@@ -110,6 +120,7 @@ export function readIdentity(raw: IdentityStatusRaw | null | undefined): Identit
   const ready = (v: unknown) => enabled && (v === true || (typeof v === 'number' && v > 0));
   return {
     supported: r.supported === true,
+    speakerModel: r.speakerModel === true,
     available,
     enabled,
     hasOwner: r.hasOwner === true,

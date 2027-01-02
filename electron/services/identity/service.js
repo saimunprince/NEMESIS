@@ -123,8 +123,10 @@ class IdentityService {
    * @param {(entry: object) => void} [o.reportProblem]  Status, Problems (services/problems.js record): a store that failed its health check
    * @param {(db: object) => boolean} [o.checkStore]      the health check of the opened file (store.js checkIntegrity)
    */
-  constructor({ rootDir, ownerProvider = () => '', loadDriver, keyStore, isProtected, audit = () => {}, send = () => {}, now = null, wallNow = null, lines = match.DEFAULTS, times, log = console, osAuth = null, setTimer = setTimeout, clearTimer = clearTimeout, reportProblem = null, checkStore = undefined }) {
+  constructor({ rootDir, ownerProvider = () => '', loadDriver, keyStore, isProtected, audit = () => {}, send = () => {}, now = null, wallNow = null, lines = match.DEFAULTS, times, log = console, osAuth = null, setTimer = setTimeout, clearTimer = clearTimeout, reportProblem = null, checkStore = undefined, speakerModelPresent = null }) {
     this.rootDir = rootDir;
+    /** Is the engine's speaker-print model on this PC? It does not ship; without it the People page is not shown. */
+    this.speakerModelPresent = typeof speakerModelPresent === 'function' ? speakerModelPresent : null;
     this.reportProblem = typeof reportProblem === 'function' ? reportProblem : null;
     this.checkStore = checkStore;
     /** Accounts whose damaged store was already reported in this run: one entry per account. */
@@ -535,7 +537,14 @@ class IdentityService {
       // The store opened, but SQLite's quick check of its file did not answer ok (see _reportDamage).
       storeDamaged: opened ? this.store.healthy === false : this.openError === 'identity_store_damaged',
       keysLost: this._keysLost(),
+      // Version 1: Settings shows People only when this is true, or People is already on (so it can be turned off).
+      speakerModel: this._speakerModel(),
     };
+  }
+
+  /** The speaker-print model file is there. A question that fails, or that nobody gave, is "no". */
+  _speakerModel() {
+    try { return this.speakerModelPresent ? this.speakerModelPresent() === true : false; } catch { return false; }
   }
 
   /** Only by asking the store's own question (vault.js, the other half of service.js), when there is one. */

@@ -537,6 +537,8 @@ export interface IdentityStateRaw {
 /** identity:status */
 export interface IdentityStatusRaw {
   supported?: boolean;
+  /** The speaker-print model (not shipped) is on this PC. Without it, and with People off, Settings does not show People. */
+  speakerModel?: boolean;
   available?: boolean;
   reason?: string;
   enabled?: boolean;

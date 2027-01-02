@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createIpcClient } from '../../services/ipc';
 import { fakeBridge } from '../../test/fakes';
@@ -9,13 +9,17 @@ import { SECTIONS, SettingsView, type SectionId } from './SettingsView';
 beforeEach(() => localStorage.removeItem('jarvis-next:settings-advanced'));
 
 const ids = () => [...document.querySelectorAll('.nx-settings-tab')].map((el) => el.getAttribute('data-section'));
+// People is listed only with its speaker-print model on this PC (version 1); these tests are about the
+// short and the full list, so the model is "there". The hidden case: features/people/people.test.tsx.
+const PEOPLE_THERE = { 'identity:status': { supported: true, available: true, enabled: false, speakerModel: true } };
 const show = (section: SectionId) =>
-  render(<SettingsView ipc={createIpcClient(fakeBridge({}).bridge)} open onClose={() => {}} speakReplies onSpeakReplies={() => {}} conversationLive={false} initialSection={section} />);
+  render(<SettingsView ipc={createIpcClient(fakeBridge(PEOPLE_THERE).bridge)} open onClose={() => {}} speakReplies onSpeakReplies={() => {}} conversationLive={false} initialSection={section} />);
 
 describe('advanced settings', () => {
   it('starts short; the switch shows everything and is remembered', async () => {
     const user = userEvent.setup();
     const { unmount } = show('interface');
+    await waitFor(() => expect(ids()).toContain('people'));
     expect(ids()).toEqual(['keys', 'voice', 'safety', 'people', 'interface', 'profile', 'account', 'mail', 'phone', 'about']);
     expect(screen.getByText(t('iface.language'))).toBeTruthy();
     expect(screen.queryByText(t('iface.quality'))).toBeNull();
@@ -24,7 +28,7 @@ describe('advanced settings', () => {
     expect(screen.getAllByText(t('iface.quality')).length).toBeGreaterThan(0);
     unmount();
     show('keys');
-    expect(ids()).toHaveLength(SECTIONS.length);
+    await waitFor(() => expect(ids()).toHaveLength(SECTIONS.length));
   });
 
   it('a link to an advanced section still opens it and lists it', () => {
