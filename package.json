@@ -8,6 +8,9 @@
   "author": "Jarvis",
   "license": "UNLICENSED",
   "packageManager": "pnpm@10.33.2",
+  "engines": {
+    "node": ">=24"
+  },
   "type": "commonjs",
   "main": "electron/main.js",
   "scripts": {

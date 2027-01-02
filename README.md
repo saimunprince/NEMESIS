@@ -11,7 +11,7 @@ pnpm ui:build           # builds the interface and the cockpit into dist/ (not c
 pnpm start
 ```
 
-Needs Node 22 or newer, pnpm 10 (the version is in `package.json`, `packageManager`) and `uv` on PATH. `pnpm dev` is `pnpm ui:build` followed by a start in development mode.
+Needs Node 24 or newer, pnpm 10 (the version is in `package.json`, `packageManager`) and `uv` on PATH. `pnpm dev` is `pnpm ui:build` followed by a start in development mode.
 
 On first run the app walks you through name, character and memory. Add a Google Gemini key under Settings → AI keys; OpenRouter and Anthropic keys are optional.
 
@@ -27,7 +27,7 @@ pnpm start
 pnpm linux:desktop      # optional
 ```
 
-Needs: Node 22+, `uv`, and a desktop session. Optional system packages: `tesseract-ocr` (screen reading for computer control), `playerctl` (pause / next for music and video), `portaudio19-dev` (lets the wake word use PyAudio; without it the microphone is read through `pw-record` / `parecord` / `arecord`).
+Needs: Node 24+, `uv`, and a desktop session. Optional system packages: `tesseract-ocr` (screen reading for computer control), `playerctl` (pause / next for music and video), `portaudio19-dev` (lets the wake word use PyAudio; without it the microphone is read through `pw-record` / `parecord` / `arecord`).
 
 What differs from Windows:
 
