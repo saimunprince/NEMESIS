@@ -832,11 +832,14 @@ class WindowTools:
 
     # ── SDK ─────────────────────────────────────────────────────────────────
 
-    def sdk_tools(self) -> list[Any]:
+    def sdk_tools(self, names: Iterable[str] = TOOL_NAMES) -> list[Any]:
         from claude_agent_sdk import tool
 
         made = []
         for name, description, schema in tool_specs():
+            if name not in names:
+                continue
+
             async def handler(args: dict[str, Any], _name: str = name) -> dict[str, Any]:
                 return await self.call(_name, dict(args or {}))
 
@@ -1013,7 +1016,7 @@ class WindowTools:
             await self._run(backend.bring_to_front, win.id, True)
             ok = await self._wait_for(in_front, self._limits.focus_wait_secs)
         if ok:
-            return self._ok(f"{win.name()} is in front now and has the keyboard. Take a screenshot to see it.")
+            return self._ok(f"{win.name()} is in front now and has the keyboard." + (" Take a screenshot to see it." if self._link else ""))
         front = await self._run(self._front_name)
         logger.info(f"Windows: focus refused for window {win.id}")
         if IS_WINDOWS:
@@ -1411,3 +1414,23 @@ def sdk_tools_for(
     if not enabled(getattr(screen, "_limits", None)):
         return []
     return for_screen(screen, taint_sources, full_trust).sdk_tools()
+
+
+# The user's "switch windows" permission (Settings, Interface; engine config `screen.windows`) is these and no more:
+# no picture, click or key, nothing is closed or started.
+SWITCH_TOOLS = (LIST_TOOL, FOCUS_TOOL, MINIMISE_TOOL, MAXIMISE_TOOL, RESTORE_TOOL)
+
+
+def switch_here() -> bool:
+    """Can windows be switched without the hands? On other Linux desktops it takes key presses, which are screen control."""
+    from jarvis_voice import cosmic_windows
+
+    return IS_WINDOWS or (hostos.on_linux() and cosmic_windows.on_cosmic())
+
+
+def switch_tools(screen: Any = None) -> list[Any]:
+    """SWITCH_TOOLS for the brain; `screen` is its ScreenTools, or None while screen control is off."""
+    if not switch_here():
+        return []
+    tools = for_screen(screen)
+    return tools.sdk_tools(SWITCH_TOOLS) if tools._backend is not None else []

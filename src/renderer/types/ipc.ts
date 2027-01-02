@@ -197,6 +197,8 @@ export interface VoiceConfig {
   elementTable?: boolean;
   /** Plain-text screen lane (FREEFALL_AUDIT.md F17, engine vision/text_lane.py): a local Ollama brain works the window by numbered controls, one command per line. Off by default. */
   textLane?: boolean;
+  /** List and switch windows only (engine windows_tools.py switch_tools), also while screen control is off. Off by default. */
+  windowSwitch?: boolean;
   /** Freefall F16 Live mode (engine live_eye.py, voice-beta/live.js). Off by default; on only with liveConsent. */
   liveMode?: boolean;
   /** The version of the Live consent screen the user agreed to (0 = not yet). */
@@ -274,6 +276,8 @@ export interface ConfigPatch {
   elementTable?: boolean;
   /** Plain-text screen lane (see VoiceConfig). */
   textLane?: boolean;
+  /** List and switch windows only (see VoiceConfig). */
+  windowSwitch?: boolean;
   /** Freefall F16 Live mode (see VoiceConfig). liveMode true needs liveConsent saved first or in the same patch. */
   liveMode?: boolean;
   liveConsent?: number;

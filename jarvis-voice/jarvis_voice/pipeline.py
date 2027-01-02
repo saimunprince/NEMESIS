@@ -328,7 +328,8 @@ def build_agent_llm(settings: config.Settings, channel: app_bridge.AppChannel,
         "language": getattr(settings, "language", "auto"),
         "approve_irreversible": getattr(settings, "approve_irreversible", False),
         "approvals_mode": getattr(settings, "approvals_mode", "full-trust"),
-        "guards": settings.guards, "phone": settings.phone, "life": settings.life,
+        "guards": settings.guards, "phone": settings.phone,
+        "windows": getattr(settings, "screen_windows", False) is True, "life": settings.life,
     }
     setup = AgentConfig(**brain_part, **reach_part, **session_part, **person_part)
     task_runner.get_runner().set_settings(settings)

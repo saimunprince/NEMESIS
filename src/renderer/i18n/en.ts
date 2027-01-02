@@ -2999,6 +2999,8 @@ export const en = {
   'screenCtl.label': "Let {name} see and use the screen",
   'screenCtl.hint': "When this is on, {name} can take pictures of your screen and click, type and press keys for you when you ask. It is off by default. Press Esc or say \"stop\" to take back the mouse at any time. The switches below for walkthroughs, drawing, pointer preview, the control table and the plain-text lane work only while this is on. Works where screen control works (Windows; on Linux where the desktop allows it).",
   'screenCtl.off': "Screen control is off: {name} does not see or use your screen until you turn it on.",
+  'screenCtl.windowsLabel': "Let {name} switch windows",
+  'screenCtl.windowsHint': "Works on its own, also while screen control is off. {name} can see the names of your open windows, bring one to the front, minimise it, maximise it and put it back. It cannot take pictures, click, type or close a window with this. The names go to the brain you use; a private window's name is hidden. Off by default. Works on Windows and on Linux with the COSMIC desktop.",
   'screenCtl.saved': "Saved. It applies from the next conversation.",
   'screenCtl.failed': "The setting could not be saved.",
   'screenCtl.unavailable': "Screen control does not work on this system yet: the switch is kept, but nothing will use the screen.",

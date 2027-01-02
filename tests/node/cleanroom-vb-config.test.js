@@ -73,7 +73,7 @@ test('getConfig: defaults, no key values, screen off by default', () => {
   assert.deepEqual(c.fallback, []);
   assert.equal(c.liteSuggestB, 8);
   assert.equal(c.strongBrain, '');
-  for (const k of ['lite', 'replaceRetired', 'tokensOnHome', 'summaryLocal', 'attachedFiles', 'walkthrough', 'drawOnScreen', 'pointerPreview', 'elementTable', 'textLane']) assert.equal(c[k], false, k);
+  for (const k of ['lite', 'replaceRetired', 'tokensOnHome', 'summaryLocal', 'attachedFiles', 'walkthrough', 'drawOnScreen', 'pointerPreview', 'elementTable', 'textLane', 'windowSwitch']) assert.equal(c[k], false, k);
   assert.deepEqual(c.missing, ['gemini']);
   assert.equal(c.ready, false);
 });

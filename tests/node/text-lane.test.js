@@ -58,3 +58,17 @@ test('the switch is off by default, saved only as a boolean, and reaches the eng
     assert.equal(off.screen.aim, 'off', 'without the switch an Ollama brain gets no screen hands, as before');
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('switching windows is its own permission: off by default, and it reaches the engine with screen control off', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-window-switch-'));
+  try {
+    const mgr = new VoiceBetaManager({ userDataDir: dir, getAppGeminiKey: () => 'g-test' });
+    mgr._sendToWindow = () => {};
+    const sent = () => mgr._enginePayload(mgr._read(), CHARACTER).screen;
+    assert.equal(mgr.getConfig().windowSwitch, false);
+    assert.equal(sent().windows, undefined);
+    assert.deepEqual(mgr.saveConfig({ windowSwitch: 'on' }), { ok: false, code: 'bad_windowSwitch' });
+    assert.equal(mgr.saveConfig({ windowSwitch: true }).windowSwitch, true);
+    assert.deepEqual(sent(), { aim: 'off', windows: true });
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});

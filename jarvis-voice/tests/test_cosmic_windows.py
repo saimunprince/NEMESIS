@@ -11,6 +11,7 @@ import threading
 import unittest
 from unittest import mock
 
+from jarvis_voice import agent, config
 from jarvis_voice import cosmic_windows as cw
 from jarvis_voice import windows_tools as wt
 from jarvis_voice.apps import App
@@ -162,6 +163,33 @@ class CosmicTest(unittest.TestCase):
         self.start([], offered=GLOBALS[:1])
         with self.assertRaises(DeskError):
             cw.ask()
+
+
+class SwitchPermissionTest(unittest.TestCase):
+    """The "switch windows" permission: it reaches the brain by itself, and brings nothing of screen control."""
+
+    def offered(self, desktop="COSMIC", **config):
+        made = {}
+        brain = agent.AgentBrain(agent.AgentConfig(model="m", system_prompt="s", env={}, cwd=".", voice=False, **config), listener=None)
+        with mock.patch.object(wt, "IS_WINDOWS", False), mock.patch.object(wt.hostos, "IS_LINUX", True), \
+                mock.patch.dict(os.environ, {"XDG_CURRENT_DESKTOP": desktop}), \
+                mock.patch("jarvis_voice.hands.shared_hands", return_value=mock.Mock(_desk=object())), \
+                mock.patch.object(brain, "_server", side_effect=lambda name, tools: made.setdefault(name, [t.name for t in tools])):
+            brain._servers()
+        return made.get(agent.SCREEN_SERVER)
+
+    def test_only_the_five_window_tools_and_only_with_the_permission(self):
+        self.assertEqual(self.offered(windows=True), ["list_windows", "focus_window", "minimise_window", "maximise_window", "restore_window"])
+        self.assertIsNone(self.offered())
+        self.assertIsNone(self.offered(desktop="ubuntu:GNOME", windows=True))   # there it would take key presses
+
+    def test_the_app_config_carries_it_while_screen_control_is_off(self):
+        base = {"mode": "custom", "brain": {"provider": "gemini", "model": "gemini-3.5-flash-lite"}, "keys": {"gemini": "g"},
+                "character": {"id": "jarvis", "name": "Jarvis", "gender": "male", "prompt": "You are Jarvis."}}
+        for sent, expected in (({"aim": "off", "windows": True}, True), ({"aim": "claude"}, False), ({"aim": "off", "windows": "yes"}, False)):
+            app = config.parse_app_config({**base, "screen": sent})
+            self.assertIs(app.screen_windows, expected)
+        self.assertIn("screen_windows", config._COPIED)
 
 
 if __name__ == "__main__":

@@ -428,6 +428,7 @@ class AppConfig:
     screen_pointer_preview: Flag = False
     screen_text_lane: Flag = False
     screen_walkthrough: Flag = False
+    screen_windows: Flag = False   # list and switch windows; its own permission, whatever screen_aim says
     # talk
     listen: str = "conversation"
     clip: Flag = False
@@ -531,6 +532,7 @@ class Settings:
     agent: Agent = _own(Agent)
     skills: Skills = _own(Skills)
     screen_aim: str = "off"
+    screen_windows: Flag = False
     stay_quiet: Flag = False
     listen: str = "conversation"
     clip: Flag = False
@@ -1152,6 +1154,7 @@ def _read_payload(payload: Any) -> AppConfig:
         skills=_parse_skills(p.get("skills")),
         screen_aim=aim,
         screen_walkthrough=switch["walkthrough"],
+        screen_windows=_is_true(screen, "windows"),
         screen_draw=switch["draw"],
         screen_pointer_preview=switch["pointer_preview"],
         screen_element_table=switch["element_table"],
@@ -1254,7 +1257,7 @@ def _with_life(settings: Settings) -> Settings:
 
 
 # Fields copied from the app config to Settings as they are.
-_COPIED = ("mode", "voice_engine", "brain", "character", "keys", "cloud", "agent", "screen_aim", "stay_quiet",
+_COPIED = ("mode", "voice_engine", "brain", "character", "keys", "cloud", "agent", "screen_aim", "screen_windows", "stay_quiet",
            "skills", "listen", "clip", "language", "phone", "approve_irreversible", "approvals_mode",
            "strong_brain", "summary_local")
 _APP_SCREEN_SWITCHES = ("walkthrough", "draw", "pointer_preview", "element_table", "text_lane")

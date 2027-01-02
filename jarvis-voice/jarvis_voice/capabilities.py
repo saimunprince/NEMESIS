@@ -164,6 +164,15 @@ def describe(settings: Any, extras: Mapping[str, Any] | None = None) -> list[Cap
             reason = _no_screen_reason()
         caps.append(Capability("screen", "You can see the screen and use the mouse and keyboard.", False, reason))
 
+    from jarvis_voice import windows_tools
+
+    here = windows_tools.switch_here()
+    windows = agent and here and getattr(settings, "screen_windows", False) is True
+    caps.append(Capability(
+        "windows", "You can list their open windows and bring one to the front, minimise, maximise or restore it.", windows,
+        "" if windows else (no_agent or ("switching windows is turned off in Settings" if here else "not possible on this desktop")),
+    ))
+
     # Phone messaging.
     phone = bool(extras["phone"]) if "phone" in extras else bool(getattr(settings, "phone", False)) and agent
     caps.append(Capability(
@@ -246,7 +255,7 @@ def _workspace_caps(settings: Any, agent: bool, no_agent: str) -> list[Capabilit
 
 # Order of the prompt block: the most useful first (it is cut at MAX_BLOCK_ITEMS).
 _BLOCK_ORDER = (
-    "brain", "pc_work", "screen", "app_tools", "visual_hub", "reminders", "memory", "skills", "phone",
+    "brain", "pc_work", "screen", "windows", "app_tools", "visual_hub", "reminders", "memory", "skills", "phone",
     "save_skill", "stay_quiet", "language", "listen", "voice",
 )
 
