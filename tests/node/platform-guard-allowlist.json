@@ -139,6 +139,18 @@
       "lines": 1,
       "reason": "Existing OS check from before the platform layer; moves behind the Platform API in migration step 4."
     },
+    "jarvis-voice/jarvis_voice/safety_paths.py": {
+      "lines": 1,
+      "reason": "Not a new OS read: the import of safety.py's own IS_WINDOWS flag (set from hostos.on_windows() in safety_words.py, as it was in safety.py) by a module safety.py was split into in version 1."
+    },
+    "jarvis-voice/jarvis_voice/safety_shell.py": {
+      "lines": 1,
+      "reason": "Not a new OS read: the import of safety.py's own IS_WINDOWS flag (set from hostos.on_windows() in safety_words.py, as it was in safety.py) by a module safety.py was split into in version 1."
+    },
+    "jarvis-voice/jarvis_voice/safety_text.py": {
+      "lines": 1,
+      "reason": "Not a new OS read: the import of safety.py's own IS_WINDOWS flag (set from hostos.on_windows() in safety_words.py, as it was in safety.py) by a module safety.py was split into in version 1."
+    },
     "jarvis-voice/jarvis_voice/taint.py": {
       "lines": 1,
       "reason": "Existing OS check from before the platform layer; moves behind the Platform API in migration step 4."
@@ -155,13 +167,13 @@
       "lines": 1,
       "reason": "Existing OS check from before the platform layer; moves behind the Platform API in migration step 4."
     },
-    "wake_word_bg.py": {
-      "lines": 2,
-      "reason": "Existing OS check from before the platform layer; moves behind the Platform API in migration step 4."
-    },
     "jarvis-voice/jarvis_voice/verify_done.py": {
       "lines": 1,
       "reason": "Turns a Git Bash drive path (/c/x) into C:/x on Windows when checking that a written file exists; a path-form question, not a feature check."
+    },
+    "wake_word_bg.py": {
+      "lines": 2,
+      "reason": "Existing OS check from before the platform layer; moves behind the Platform API in migration step 4."
     }
   }
 }
