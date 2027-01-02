@@ -83,6 +83,7 @@ Build tested: ______________________  Date: ____________  Tester: ____________
 
 ## 11. Switches
 
+- [ ] 11.0 Ask Jarvis to save a way of working as a skill ("save this as a skill called test-skill"). A dialog on the PC shows the skill and asks to confirm; Cancel saves nothing, Save makes it appear in Skills.
 - [ ] 11.1 Settings, Brain has "Remember ways that worked", off by default; it can be turned on and stays on after a restart.
 - [ ] 11.2 Settings has no People section on a PC without the speaker model.
 - [ ] 11.3 Settings, About says updates are not available yet, and offers no update button.

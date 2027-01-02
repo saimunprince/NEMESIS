@@ -44,7 +44,7 @@ On by default and worth knowing: the safety rule table is enforced (it acts on p
 
 ### Reached only through the environment
 
-Five behaviours have no switch in Settings and can be changed only with an environment variable (details in `docs/ENVIRONMENT.md`, "Reached only through the environment"): `JARVIS_SKILLS_VIA_APP`, `JARVIS_MEETING_REQUIRE_GESTURE`, `JARVIS_HUB_ORIGIN`, `JARVIS_LOCAL_BACKGROUND` and `JARVIS_VOICE_PTT_CLIP`. Two of them (`JARVIS_MEETING_REQUIRE_GESTURE`, `JARVIS_HUB_ORIGIN`) are safer settings that stay off until they are tried by hand.
+Four behaviours have no switch in Settings and can be changed only with an environment variable (details in `docs/ENVIRONMENT.md`, "Reached only through the environment"): `JARVIS_MEETING_REQUIRE_GESTURE`, `JARVIS_HUB_ORIGIN`, `JARVIS_LOCAL_BACKGROUND` and `JARVIS_VOICE_PTT_CLIP`. Two of them (`JARVIS_MEETING_REQUIRE_GESTURE`, `JARVIS_HUB_ORIGIN`) are safer settings that stay off until they are tried by hand.
 
 ## Does not ship
 

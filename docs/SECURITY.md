@@ -79,6 +79,7 @@ The first time a picture of the screen would go to a cloud model, the user is as
 
 ### Skills, Local-only and Stop
 
+- The brain saves a skill only with the `save_skill` tool: main checks the skill and the person confirms it in a dialog the brain cannot answer, and the engine refuses the brain's own writes into the skills folders (`electron/services/voice-beta/config.js` `saveViaApp`, `jarvis_voice/config.py` `Skills.via_app`).
 - A skill that declares permissions is held to them while it runs; a tool the map does not know is denied (`jarvis_voice/skill_perms.py`).
 - **Local-only mode** (off by default; Settings, Safety): the engine keeps the brain, speech and tools on this PC and the local network (`jarvis_voice/local_only.py`) and main refuses its own requests to any other host (`electron/services/local-only.js`).
 - **Emergency stop** (`electron/services/emergency-stop.js`, engine `stop_all.py`): Ctrl+Alt+Esc, the HUD's stop, the floating window's Stop and a spoken stop end screen work, answer open questions with no and stop running jobs. It only stops and refuses; it approves nothing.

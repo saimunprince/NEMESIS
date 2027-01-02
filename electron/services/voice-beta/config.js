@@ -597,7 +597,9 @@ class ConfigPart {
     if (!this.skills || typeof this.skills.forEngine !== 'function') return null;
     try {
       const out = this.skills.forEngine() || null;
-      if (out && process.env.JARVIS_SKILLS_VIA_APP === '1') out.saveViaApp = true;
+      // Always: the brain saves a skill with save_skill, which main checks and the person confirms in a
+      // dialog, and the engine keeps it from writing into the skills folders itself (config.py Skills.via_app).
+      if (out) out.saveViaApp = true;
       return out;
     } catch (err) {
       console.warn('[VoiceBeta] skills were left out:', err?.message || err);

@@ -130,7 +130,6 @@ These change what the app does and have no switch in Settings.
 
 | Name | What it does | Values and default | Read in |
 |---|---|---|---|
-| `JARVIS_SKILLS_VIA_APP` | The brain saves a skill through the app, which asks the person to confirm, and may not write into the skills folder itself | `1`; off (the brain writes the skill file itself) | `electron/services/voice-beta/config.js` |
 | `JARVIS_MEETING_REQUIRE_GESTURE` | A meeting recording's screen-audio request is granted only on the person's own press | `1`; off | `electron/main/session-setup.js`, `electron/services/meeting-notes.js` |
 | `JARVIS_HUB_ORIGIN` | Visual Hub pages are served from a scheme of their own, so the app's page needs no inline script | `1`; off | `electron/services/hub-origin.js`, `electron/main.js`, `electron/main/session-setup.js` |
 | `JARVIS_LOCAL_BACKGROUND` | When a slow local brain may run jobs nobody asked for: `idle` (only after a quiet spell), `on`, or `off` | `idle`, `on`, `off`; `idle` | `jarvis_voice/bg_gate.py` |

@@ -4,8 +4,8 @@ import { brief, fail, ok, type ToolSpec } from './types';
  * `save_skill` (plan F5): the brain saves one of the user's skills through the same path as the
  * Skills card — main's `skills-save` checks it (electron/services/skills/library.js) and asks the
  * user in its own dialog; the brain cannot answer that dialog. A skill saved here declares no
- * permissions; an existing skill keeps the ones it has. The engine offers this tool only when its
- * flag is on (config.py `Skills.via_app`); otherwise the brain writes SKILL.md as before.
+ * permissions; an existing skill keeps the ones it has. The app always tells the engine to save
+ * skills this way (voice-beta/config.js saveViaApp), so the brain cannot write SKILL.md itself.
  */
 export const saveSkill: ToolSpec = {
   name: 'save_skill',
