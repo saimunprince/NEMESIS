@@ -511,6 +511,17 @@ function reduce(state: ChatState, action: ChatAction): ChatState {
       // be running until then, and when the stop never reaches the engine an error line says so.
       const ended = endTurn(state, true, true);
       const cut = new Set(state.messages.filter((m) => m.live && m.role === 'assistant').map((m) => m.id));
+      // The turn was stopped while no reply was being written (it waited for an answer to a question, or a
+      // tool ran): its last finished line ("Give me a second.") carries the mark, so the turn does not read
+      // as an ordinary, finished answer. A turn that is over, with only its voice still going, is not marked.
+      if (!cut.size && state.turn !== 'idle') {
+        for (let i = ended.messages.length - 1; i >= turnStart(ended.messages); i -= 1) {
+          if (ended.messages[i].role !== 'assistant') continue;
+          cut.add(ended.messages[i].id);
+          break;
+        }
+        if (cut.size) return { ...ended, muted: true, botSpeaking: false, stopping: true, messages: ended.messages.map((m) => (cut.has(m.id) ? { ...m, stopped: true, stopping: true } : m)) };
+      }
       return { ...ended, muted: true, botSpeaking: false, stopping: true, messages: cut.size ? ended.messages.map((m) => (cut.has(m.id) ? { ...m, stopping: true } : m)) : ended.messages };
     }
 
