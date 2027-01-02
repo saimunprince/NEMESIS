@@ -425,9 +425,27 @@ FINAL_PRODUCTION_READINESS_REPORT.md; the security-relevant part:
 - **Claims (R3-AI-6).** What a reply may claim is decided by the turn's record of acting tools,
   not by a word list. Not detectable: a claim about a different action than the one that succeeded.
 
-### 9.5 Count and open list after round 4
+### 9.5 Found by the checks in the running application, and fixed
 
-Round 4: 17 findings recorded (R4-URL-1 to 16, R4-DATA-1): 13 fixed, 2 partly fixed (R4-URL-10,
-R4-URL-14), 2 open after review only (R4-URL-15, R4-URL-16). No Critical and no High was found.
-Open Medium after round 4: R4-URL-10 (rebinding gap), R4-URL-15 (shortcut arguments), SEC-26, and
-SEC-03's last part. Owner only: SEC-40 (signing and updates).
+Procedure and evidence for the ten checks are in ROUND_4_FINAL_VALIDATION.md, section 3; the fixes below are proved by automated tests (and, for the first, a measurement in a bare Electron window), not seen again in the running application.
+
+| Id | Severity | Evidence | Impact | Remediation | Verification | Status |
+|---|---|---|---|---|---|---|
+| R4-LIVE-1 | Medium | Net log of the running app: a look-up of the link's host about 175 ms before the written-link dialog appeared | A host name can carry data; it left the PC on a click (or a hover) whatever the answer | Written links have no address in the page; both pages switch DNS prefetch off | Markup tests in three places; bare-window net log: 8 to 14 mentions of the host for an anchor, 0 for the new element | Fixed |
+| R4-LIVE-2 | Medium | Running app: "Emperorok", words of a stopped reply in front of the next one | Text the user stopped reaches the screen and the voice | The engine drops the words its stream filters held at the stop | `test_r4_stop_leak.py` | Fixed |
+| R4-LIVE-3 | Medium | Running app: status back to speaking 2.5 s after Stop | A stopped reply could still be spoken | The engine cuts the voice at Stop; the page keeps late speech silent | `test_r4_stop_voice.py`, `voiceSession.stopVoice.test.ts` | Fixed |
+| R4-LIVE-4 | Low | Security log of the running app: four confirmed switches to Full Trust, no entry | No trail of a loosening | Confirmed loosenings are recorded (no names, no addresses) | `tests/node/r4-confirmed-loosening.test.js` | Fixed |
+| R4-URL-17 | Medium | Bare-window measurement: `<link rel="dns-prefetch">` inside the sandboxed Visual Hub frame resolves hosts, static or script-made | A model-written hub page can send data out in host names | None found on the page side while scripts are allowed in the frame | — | **Open** |
+| R4-CI-1 | Low | CI on Linux: a proxy variable in capitals was hidden by an empty one in small letters | A fetch behind a proxy was refused for a name this PC cannot look up (fails safe) | Any spelling that is set counts | `test_r4_url_followup.py` on Linux | Fixed |
+| R4-CI-2 | Low | CI on Windows: the face store's cache went by the file's time alone | Two writes inside one clock tick returned the earlier content | The cache goes by time and size | new test in `cleanroom-stores-faces.test.js` | Fixed |
+| R4-DEP-1 | High (advisories) | CI dependency audit, 2 January: five High advisories for `ws` 8.23.1 | Denial of service on the app's local sockets | `ws` 8.23.4, `js-yaml` 4.3.3, as on `main` | `node tools/audit-shipped.js --level high`: no shipped finding | Fixed |
+
+Application checks that passed: Full Trust needs the main process's dialog (also when asked for by IPC from the page); the outbound guard asks by default; Emergency Stop ended a suspended engine's whole tree in 7.96 s; a failed tool run shows as failed and stays; a local-model chat reached only the local server and loopback, within the capture's limits; a restart leaves the settings as they were. Not verified in the application: connector authorization (locked while signed out), the screen-picture question with a cloud model, download-and-run and Stop during a shell command (the local model gets no shell tool).
+
+### 9.6 Count and open list after round 4
+
+Round 4: 25 findings recorded. Fixed: 20. Partly fixed: 2 (R4-URL-10, R4-URL-14). Open: 3 (R4-URL-15,
+R4-URL-16, R4-URL-17). No Critical was found; the one High is the set of published advisories, closed
+by the update. Open Medium after round 4: R4-URL-10 (rebinding gap), R4-URL-15 (shortcut arguments),
+R4-URL-17 (prefetch inside a hub page), SEC-26, and SEC-03's last part. Owner only: SEC-40 (signing
+and updates).

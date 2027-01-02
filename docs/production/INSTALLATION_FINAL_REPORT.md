@@ -124,3 +124,12 @@ Unchanged and still open: code signing (no certificate), the update mechanism (n
 updates are refused), clean-machine install, upgrade over an older version, uninstall with and
 without keeping user data, and first start on a PC that never had the Python runtimes. None of these
 can be closed without a certificate or a second machine.
+
+## Round 4 update, 2 January 2027
+
+Detail: ROUND_4_FINAL_VALIDATION.md, section 5.
+
+- **Rebuilt** at `884dd333`: `release/Jarvis-Setup-1.0.0.exe`, 373,244,824 bytes, SHA-256 `06daa2300fa051dc1104dbe4679b0b67c151f9425b6585d7e6b286f0ba16d177`, unsigned. Package check passed (3376 archive entries). GitHub's Windows installer job built it on the same commit.
+- **Checked without installing:** the packaged Python engine was copied to another drive, its environment pointed there as the app does on first start, and its modules loaded with the packaged Python 3.11.16; the packaged database binding opened, wrote and read a new database; the packaged engine settings have the outbound guard and the screen-picture question on; the uninstaller keeps user data (`deleteAppDataOnUninstall: false`) and removes only the app's reminder tasks and its start-with-Windows entry.
+- **Still not done, and why:** install, first start, upgrade and uninstall on a clean Windows. This PC has no Windows Sandbox, no hypervisor, no virtual machine tool, and installing here would put the app beside the owner's real profile. No clean-machine installation is claimed for any platform. Upgrade cannot be tested at all yet: there is no update channel and no second version.
+- **New in what gets installed:** the phone link's private key is kept in the OS secure store (`phone-key.json`); a profile from an earlier build moves its key there the first time the phone link starts, keeping the same certificate.

@@ -186,6 +186,32 @@ instruction: `outbound_guard` on. Still the owner's: the meeting-notes gesture (
 memory backup mirror (SEC-39).
 
 
+### Update, 2 January 2027 (round 4, branch `production-readiness-r4`, last code commit `884dd333`)
+
+The full record is ROUND_4_FINAL_VALIDATION.md. In short:
+
+- **The four Medium items round 3 left open were worked on.** What a reply may claim now follows the turn's record of tool outcomes (R3-AI-6); every tool run keeps its own row and its own engine record (R3-AI-7); Stop answers the turn's open questions with no, refuses what has not started and says truthfully what it could not end (R3-AI-8); a web address the model chooses after reading outside content is read once, refused when local and asked about when nobody gave it. Each has limits, listed in that document.
+- **Ten security checks were run in the actual application** (development build, a new signed-out profile, a local model): 5 pass, 1 passes within limits, 1 partly, 3 could not be verified without a signed-in account or a cloud key, none failed. They found six defects (three Medium); all six are fixed, by tests only.
+- **Tests:** Node 4742 of 4755 pass with 13 skipped, interface 2503, engine 6379 with 62 skipped, computer 315, IPC 455 of 455, both type checks clean. **CI:** 8 of 8 on `884dd333` (run 53251893591).
+- **Security:** 25 findings recorded in the round, 20 fixed, 2 partly, 3 open; no Critical or High open.
+
+| Gate | After round 4 | Why |
+|---|---|---|
+| Core functionality | YELLOW | Unchanged: works from the interface with a local model; microphone, camera, phone and real accounts untested |
+| Security | YELLOW | No Critical or High open. Open Medium: R4-URL-10, R4-URL-15, R4-URL-17, SEC-26, last part of SEC-03 |
+| Privacy | YELLOW | The outbound guard is on and was seen asking in the application; a local-model chat reached only the local server within the capture's limits; open: DNS prefetch inside a hub page, short private text in a search |
+| Reliability | YELLOW | Emergency Stop on a hung engine and restart behaviour seen in the application; Stop's limits are stated, not removed |
+| Testing | GREEN | Every suite passes here and on GitHub's runners for the last code commit |
+| Performance | YELLOW | Not measured again in round 4 |
+| Installation | BLOCKED | No clean machine; nothing installed anywhere |
+| CI/CD | GREEN | 8 of 8; the macOS workflow has never run |
+| Licensing | BLOCKED | Legal review is the owner's |
+| Distribution | BLOCKED | Unsigned, no update key, no update channel |
+
+**Merge verdict: CONDITIONALLY READY TO MERGE** into `main`. `main` moved 17 commits while the round ran, so the merge is no longer a fast-forward and four files conflict; the conditions are that the conflicts are resolved in an ordinary merge and the suites and CI are run again on the merged result, that the owner accepts the open Medium items, and that the six late fixes are looked at once in the running application.
+
+**Internal testing: yes. Beta with outside people: no. Paid release: no.** The overall verdict at the top of this report stays NOT READY for the reasons it gives there.
+
 ## What was done in this mission
 
 1. Baseline and architecture audits (missions 1 and 2).

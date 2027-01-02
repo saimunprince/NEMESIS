@@ -161,3 +161,16 @@ install --frozen-lockfile` in a fresh clone under Node 24.21; `node --test "test
 there (numbers above); `node tools/setup-runtimes.js voice computer` and `node tools/run-py-tests.js
 voice` there (6069 tests, OK, 79 skipped, before the lanes were merged); the Node and voice suites
 again with `TEMP` set to a short-name folder.
+
+### Update, 2 January 2027 (round 4, branch `production-readiness-r4`)
+
+The workflow file was not changed in round 4. Four runs, each read through the public API after it had finished:
+
+| Run | Commit | Jobs | What it found |
+|---|---|---|---|
+| 52726567884 | `47687c7e` | 5 of 8 | Ubuntu and Arch: a real Linux-only defect (an empty proxy variable hid a set one) and a test that assumed Windows. Windows Node job: an older real defect in the face store's cache |
+| 52728331883 | `05818ad0` | 8 of 8 | — |
+| 53250903771 | `58a49f39` | 7 of 8 | Dependency audit: five High advisories for `ws`, published after 30 December |
+| 53251893591 | `884dd333` | **8 of 8** | — |
+
+The last run is on the round's last code commit. No run is claimed for the reports-only commit that follows it. The pipeline did what it is for three times in this round: two defects that do not show on the development PC, and a set of new advisories, were caught before any merge. Unchanged and still open: the macOS workflow has never been run; no job installs the built installer; nothing is signed.

@@ -126,3 +126,27 @@ These failed once under heavy CPU load during the mission and pass when rerun al
 - Anything that needs a microphone, camera, real phone, real payment, real Google sign-in, a real MapTiler key in the owner's profile, or a second PC.
 - The packaged installer was built and checked, not installed: no clean-machine install, upgrade or uninstall.
 - Ubuntu, Pop!_OS, Arch and macOS: not run here. CI runs Ubuntu and Arch jobs; on main they have failed in "Unit tests" since 19 Dec and the logs need GitHub sign-in to read (see CI_CD_FINAL_REPORT.md).
+
+## Round 4, 30 December 2026 to 2 January 2027 (branch `production-readiness-r4`)
+
+Full detail, commands and the list of failures met on the way: ROUND_4_FINAL_VALIDATION.md, section 6.
+
+**Run locally** (Windows 11, Node 26.10, one suite at a time, on `58a49f39`; Node suite again on `884dd333`):
+
+| Suite | Total | Passed | Failed | Skipped |
+|---|---|---|---|---|
+| Node (`node tools/run-node-tests.js`) | 4755 | 4742 | 0 | 13 |
+| IPC contract | 455 channels | 455 handled | 0 owed | — |
+| Type checks (interface, cockpit) | — | clean | — | — |
+| Interface (vitest) | 2503 in 241 files | 2503 | 0 | 0 |
+| Engine (`node tools/run-py-tests.js voice`) | 6379 | 6317 | 0 | 62 |
+| Computer control | 315 | 315 | 0 | 0 |
+| Package (`pnpm dist --publish never`, package check) | — | passed | — | — |
+
+Against round 3: Node +62 tests, interface +66 tests in 9 more files, engine +244, IPC +1 channel; no suite lost tests; the skips are unchanged.
+
+**Run on GitHub Actions** (read through the public API after the run finished): run 53251893591 on `884dd333`, 8 of 8 jobs. Earlier runs of the round: 52726567884 (`47687c7e`, 5 of 8), 52728331883 (`05818ad0`, 8 of 8), 53250903771 (`58a49f39`, 7 of 8, dependency audit).
+
+**Run in the application** (not a test suite): the ten security checks, ROUND_4_FINAL_VALIDATION.md, section 3: 5 pass, 1 passes within limits, 1 partly, 3 not verified, none failed.
+
+**Known limitations.** One timing-sensitive interface test (`features/world/ask.test.tsx`) failed once in a whole run under load and passed alone and in the final whole run. The engine's gate tests now need `example.com` to resolve, so they fail on a machine with no network. The fixes for the defects the application checks found are proved by tests, not by a second run of the application. Nothing with a microphone, camera, phone, real account or cloud key was tested.
