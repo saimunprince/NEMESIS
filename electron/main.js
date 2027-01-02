@@ -1635,8 +1635,9 @@ function buildServices() {
   device: () => ({ id: machineId, name: deviceLabel({ os: require('./platform').current().os, id: machineId }) }), log: console });
   services.phonePush = createPhonePush({ account: services.account, log: console, sign: (event, payload) => services.devices?.sign({ event, payload }) ?? null });
   // S05 / T-047: one rule table (services/safety), consulted beside People's ipc-gate, the engine's tool question and
-  // phone requests. Mode in <userData>/safety-rules.json: rules_mode 'log' (default) writes disagreements to the
-  // security log; 'enforce' only refuses more (phone requests). Never a key or a message in it.
+  // phone requests. Enforced by default: a phone request the table refuses more strictly than today is refused
+  // (saving a note, changing the character). A developer can set <userData>/safety-rules.json to rules_mode 'log',
+  // which only writes disagreements to the security log. Never a key or a message in it.
   try { require('./services/safety').configure({ file: path.join(userDataDir, 'safety-rules.json'), record: (kind, fields) => securityLog?.record(kind, fields) }); } catch (err) { console.warn('[Safety] rule table:', err?.message || err); }
   // Running / needs-input background tasks shown on the phone (Supabase broadcast, batched).
   // Trusted devices (S03 / S04, docs/DEVICE_PROTOCOL.md): the encrypted list of enrolled phones,

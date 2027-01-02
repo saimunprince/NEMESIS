@@ -242,6 +242,10 @@ function signingPcAndPhone({ signs = true, keyStore = memoryStore(), store = mem
     const r = await pc.trust.verify({ envelope: payload, target: PC });
     pc.verified.push({ payload, r });
     if (!r.ok) return void (await pc.say('device-refused', { deviceId: r.deviceId, target: PC, code: r.code, kind: r.kind ?? null, counter: r.counter ?? null }));
+    if (pc.rules) {   // main.js devices:verify: the rule table, after the device checks
+      const ruled = require('../../electron/services/safety').checkDeviceRequest({ kind: r.kind, body: r.body, today: 'allow', device: { verified: true, permissions: r.permissions } });
+      if (!ruled.ok) return void (await pc.say('device-refused', { deviceId: r.deviceId, target: PC, code: ruled.code, kind: r.kind, counter: null }));
+    }
     if (r.kind === 'session') return void (await pc.say('device-session', { deviceId: r.deviceId, target: PC, sessionId: r.session.id, expiresAt: r.session.expiresAt, permissions: r.permissions }));
     if (r.kind === 'todo' || r.kind === 'note') {
       const change = P.parseDataChange(r.kind, r.body); // main.js devices:verify
@@ -417,6 +421,33 @@ test('R14: to-dos and notes changed on the phone go to the PC as signed requests
   // Someone else's answer, or an answer nobody waits for, settles nothing.
   phone.api.onDataResult({ deviceId: 'Z'.repeat(22), target: PC, reqId: 'x', ok: true });
   phone.api.onDataResult({ deviceId: phone.api.identity.deviceId, target: PC, reqId: 'nobody', ok: true });
+});
+
+test('version 1: the PC enforces its rule table; a note from the phone is refused, the phone says why and does not ask again; to-dos go on', async () => {
+  const safety = require('../../electron/services/safety');
+  safety.configure({});
+  assert.equal(safety.mode(), 'enforce', 'the default, with no settings file');
+  try {
+    const { pc, phone } = signingPcAndPhone();
+    pc.rules = true;
+    await pc.link();
+    assert.deepEqual(await phone.api.askPc('todo', { op: 'add', title: 'Buy milk' }), { ok: true });
+    const first = await phone.api.askPc('note', { op: 'save', title: 'Idea', body: 'x' });
+    assert.equal(first.ok, false);
+    assert.match(first.why, /safety rules do not allow this from a phone/);
+    assert.equal(pc.verified.at(-1).r.ok, true, 'the device checks passed: the rule table refused it');
+    assert.equal(pc.said.at(-1).payload.code ?? pc.said.at(-1).payload.body?.code, 'rules_refused');
+    // The phone remembers: the next note change is not sent at all.
+    const sent = phone.sent.length;
+    const again = await phone.api.askPc('note', { op: 'delete', id: 'row-1' });
+    assert.equal(again.ok, false);
+    assert.match(again.why, /safety rules do not allow this from a phone/);
+    assert.equal(phone.sent.length, sent);
+    assert.deepEqual(pc.changes.map((c) => c.kind), ['todo']);
+    assert.deepEqual(await phone.api.askPc('todo', { op: 'done', id: 'row-1', done: true }), { ok: true });
+  } finally {
+    safety.configure({});
+  }
 });
 
 test('R14 attack: a phone that is not linked, or revoked, cannot change to-dos or notes through the PC', async () => {

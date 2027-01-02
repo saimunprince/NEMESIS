@@ -90,50 +90,74 @@ test('observer: a broken log, a broken mode or nonsense input never changes or b
   assert.equal(written, 11);
 });
 
-test('mode file: only exactly "enforce" enforces; missing, broken or anything else is log', () => {
+// Version 1: the table is enforced unless the file says exactly "log" (before, it only wrote down
+// unless the file said exactly "enforce").
+test('mode file: enforced by default; only exactly "log" turns it to writing down; missing, broken or anything else enforces', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'safety-rules-'));
   try {
     const file = path.join(dir, safety.FILE_NAME);
-    assert.equal(safety.configure({ file }), 'log');
+    assert.equal(safety.configure({ file }), 'enforce');
     fs.writeFileSync(file, '{"rules_mode":"enforce"}');
     assert.equal(safety.configure({ file }), 'enforce');
-    for (const text of ['{"rules_mode":"off"}', '{"rules_mode":"ENFORCE"}', 'not json', '[]', 'null']) {
+    fs.writeFileSync(file, '{"rules_mode":"log"}');
+    assert.equal(safety.configure({ file }), 'log');
+    for (const text of ['{"rules_mode":"off"}', '{"rules_mode":"LOG"}', '{"rules_mode":"Log "}', '{"rules_mode":""}', '{}', 'not json', '[]', 'null', '"log"']) {
       fs.writeFileSync(file, text);
-      assert.equal(safety.configure({ file }), 'log', text);
+      assert.equal(safety.configure({ file }), 'enforce', text);
     }
   } finally {
     safety.configure({});
     fs.rmSync(dir, { recursive: true, force: true });
   }
-  assert.equal(safety.mode(), 'log');
+  assert.equal(safety.mode(), 'enforce');
+  // Without a file, and for tests that set it by hand: anything but 'log' enforces.
+  assert.equal(safety.setMode('off'), 'enforce');
+  assert.equal(safety.setMode('log'), 'log');
+  assert.equal(safety.setMode('enforce'), 'enforce');
 });
 
-test('mode file: a UTF-8 BOM (Windows PowerShell 5.1) still enforces; the mode in use is announced once', () => {
+test('enforced by default: with no settings file a phone cannot save a note or change the character; calls, chat and to-dos go through', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'safety-rules-'));
+  try {
+    assert.equal(safety.configure({ file: path.join(dir, safety.FILE_NAME) }), 'enforce');
+    for (const kind of ['session', 'offer', 'ice', 'hangup', 'chat', 'todo']) assert.deepEqual(safety.checkDeviceRequest({ kind, body: {} }), { ok: true }, kind);
+    for (const kind of ['note', 'character']) assert.deepEqual(safety.checkDeviceRequest({ kind, body: {} }), { ok: false, code: 'rules_refused' }, kind);
+    assert.deepEqual(safety.checkDeviceRequest({ kind: 'approve', body: { approved: true } }), { ok: false, code: 'rules_refused' });
+    assert.deepEqual(safety.checkDeviceRequest({ kind: 'approve', body: { approved: true }, device: { verified: true, permissions: ['talk', 'approve'] } }), { ok: true });
+    assert.deepEqual(safety.checkDeviceRequest({ kind: 'approve', body: { approved: false } }), { ok: true });
+  } finally {
+    safety.configure({});
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('mode file: a UTF-8 BOM (Windows PowerShell 5.1) is read; the mode in use is announced once, and "log" with a warning', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'safety-rules-'));
   const said = [];
   const log = { info: (line) => said.push(['info', line]), warn: (line) => said.push(['warn', line]) };
   try {
     const file = path.join(dir, safety.FILE_NAME);
     const rec = recorder();
-    assert.equal(safety.configure({ file, record: rec.record, log }), 'log');
+    assert.equal(safety.configure({ file, record: rec.record, log }), 'enforce');
     fs.writeFileSync(file, '﻿{"rules_mode":"enforce"}');
     assert.equal(safety.configure({ file, record: rec.record, log }), 'enforce');
     fs.writeFileSync(file, '﻿{"rules_mode":"log"}\r\n');
     assert.equal(safety.configure({ file, record: rec.record, log }), 'log');
-    fs.writeFileSync(file, '{"rules_mode":"Enforce"}');
-    assert.equal(safety.configure({ file, record: rec.record, log }), 'log');
-    fs.writeFileSync(file, '{rules_mode: enforce}');
-    assert.equal(safety.configure({ file, record: rec.record, log }), 'log');
+    fs.writeFileSync(file, '{"rules_mode":"Log"}');
+    assert.equal(safety.configure({ file, record: rec.record, log }), 'enforce');
+    fs.writeFileSync(file, '{rules_mode: log}');
+    assert.equal(safety.configure({ file, record: rec.record, log }), 'enforce');
     assert.deepEqual(rec.entries.map((e) => [e.logKind, e.area, e.point, e.mode, e.held]), [
-      ['risky_action', 'safety_rules', 'config', 'log', 'missing'],
+      ['risky_action', 'safety_rules', 'config', 'enforce', 'missing'],
       ['risky_action', 'safety_rules', 'config', 'enforce', 'enforce'],
       ['risky_action', 'safety_rules', 'config', 'log', 'log'],
-      ['risky_action', 'safety_rules', 'config', 'log', 'other'],
-      ['risky_action', 'safety_rules', 'config', 'log', 'unreadable'],
+      ['risky_action', 'safety_rules', 'config', 'enforce', 'other'],
+      ['risky_action', 'safety_rules', 'config', 'enforce', 'unreadable'],
     ]);
-    // A file that does not say log or enforce is a warning, not a quiet 'log'.
-    assert.deepEqual(said.map(([level]) => level), ['info', 'info', 'info', 'warn', 'warn']);
+    // Writing down only is a warning, and so is a file that says neither word; neither is a quiet change.
+    assert.deepEqual(said.map(([level]) => level), ['info', 'info', 'warn', 'warn', 'warn']);
     assert.match(said[1][1], /mode: enforce/);
+    assert.match(said[2][1], /mode: log .*developer setting/);
     // Without a file (tests, before main configures) nothing is announced.
     const quiet = recorder();
     safety.configure({ record: quiet.record, log });

@@ -46,10 +46,10 @@
  *   make it ask.
  *
  * This table is added to the other gates (deny list, taint gate SA-02, upload approval SA-04,
- * approvals, People rules, local-only mode, device trust); it never replaces one. While
- * `safety.rules_mode` is 'log' (the default) it only writes down where it disagrees (audit.js);
- * 'enforce' takes the stricter of today's answer and the table's (`outcome`), so it can only
- * refuse more than today, never less.
+ * approvals, People rules, local-only mode, device trust); it never replaces one. 'enforce' (the
+ * default) takes the stricter of today's answer and the table's (`outcome`), so it can only
+ * refuse more than today, never less. While `safety.rules_mode` is 'log' (a developer setting,
+ * index.js) it only writes down where it disagrees (audit.js).
  *
  * The engine reads the same data from jarvis-voice/jarvis_voice/rules_table.json (written by
  * tools/gen-rules-table.js from `toJSON()`; tests/node/safety-export.test.js fails when it is not in sync).
