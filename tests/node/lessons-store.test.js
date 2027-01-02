@@ -30,7 +30,8 @@ const lesson = (tool, kind, last, extra = {}) => ({ tool, kind, lesson: `(${kind
 test('on by default; lists the engine lessons newest first, drops broken and stale rows', () => {
   const { userDataDir, write } = setup();
   const store = createLessonsStore({ userDataDir, now: () => NOW });
-  assert.deepEqual(store.list(), { ok: true, enabled: true, lessons: [], max: MAX_LESSONS });
+  // Version 1: the list also carries the switch of "ways that worked", off until turned on.
+  assert.deepEqual(store.list(), { ok: true, enabled: true, lessons: [], max: MAX_LESSONS, procedures: { enabled: false, count: 0 } });
   write([
     lesson('Glob', 'not_found', NOW - 2 * DAY, { count: 3 }),
     lesson('web_search', 'timeout', NOW - DAY),
@@ -85,4 +86,56 @@ test('lessons:list / set / clear channels: checked input, refused while locked',
   assert.equal((await ipc.call('lessons:clear')).code, 'locked');
   locked = false;
   assert.deepEqual((await ipc.call('lessons:clear')).lessons, []);
+});
+
+// Version 1: "ways that worked" (jarvis_voice/procedures.py) has a switch in Settings, off by default.
+test('ways that worked: off by default; the switch writes the file the engine reads; clear removes them', () => {
+  const { userDataDir, dir } = setup();
+  const store = createLessonsStore({ userDataDir, now: () => NOW });
+  const file = path.join(dir, 'procedures-settings.json');
+  assert.equal(fs.existsSync(file), false);
+  assert.deepEqual(store.list().procedures, { enabled: false, count: 0 });
+
+  assert.deepEqual(store.setProceduresEnabled(true).procedures, { enabled: true, count: 0 });
+  // procedures.py switched_on(): exactly {"enabled": true}.
+  assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), { enabled: true });
+  // The lessons switch and its file are untouched by it.
+  assert.equal(store.list().enabled, true);
+  assert.equal(fs.existsSync(path.join(dir, 'settings.json')), false);
+
+  // Anything but a true boolean in the file is off.
+  for (const body of ['{"enabled":"true"}', '{"enabled":1}', '[]', 'not json']) {
+    fs.writeFileSync(file, body);
+    assert.equal(store.list().procedures.enabled, false, body);
+  }
+
+  store.setProceduresEnabled(true);
+  const way = (first) => ({ task: 'open the report', steps: ['Glob', 'Read'], machine: 'Windows', first, last: first });
+  fs.writeFileSync(path.join(dir, 'procedures.json'), JSON.stringify({ version: 1, procedures: [way(NOW - DAY), way(NOW - 2 * DAY), 'broken'] }));
+  assert.equal(store.list().procedures.count, 2);
+  const cleared = store.clear();
+  assert.equal(fs.existsSync(path.join(dir, 'procedures.json')), false);
+  assert.deepEqual(cleared.procedures, { enabled: true, count: 0 }, 'clearing removes the saved ways and keeps the switch');
+
+  assert.deepEqual(store.setProceduresEnabled(false).procedures, { enabled: false, count: 0 });
+  assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), { enabled: false });
+});
+
+test('lessons:set { procedures }: checked input, one switch per call, refused while locked', async () => {
+  const { userDataDir, dir } = setup();
+  const ipc = fakeIpc();
+  let locked = false;
+  registerLessons({ userDataDir, isLocked: () => locked, ipcMain: ipc, log: { warn() {} } });
+  const file = path.join(dir, 'procedures-settings.json');
+
+  assert.deepEqual((await ipc.call('lessons:set', { procedures: true })).procedures, { enabled: true, count: 0 });
+  assert.equal((await ipc.call('lessons:list')).enabled, true, 'the lessons switch did not move');
+  for (const bad of [{ procedures: 'yes' }, { procedures: 1 }, { procedures: true, enabled: true }, {}]) {
+    assert.equal((await ipc.call('lessons:set', bad)).code, 'bad_request', JSON.stringify(bad));
+  }
+  assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), { enabled: true });
+
+  locked = true;
+  assert.equal((await ipc.call('lessons:set', { procedures: false })).code, 'locked');
+  assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), { enabled: true }, 'nothing changes while locked');
 });

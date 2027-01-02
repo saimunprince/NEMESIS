@@ -32,7 +32,8 @@ the "Learn from failed steps" one. It runs only when ALL of these hold:
     turning lessons off turns this off too;
   * its own switch is on: <agent home>/lessons/procedures-settings.json {"enabled": true}, or the
     environment says JARVIS_PROCEDURES=on (or JARVIS_LEARN=on, which the tests of this file use).
-    The app has no line for it yet; the file is kept apart from settings.json because the app
+    The app writes that file from Settings, Brain, "Remember ways that worked"
+    (electron/services/lessons-store.js); it is kept apart from settings.json because the app
     rewrites that file with only its own keys.
 Clearing lessons in the app deletes this file too (cleared_at).
 

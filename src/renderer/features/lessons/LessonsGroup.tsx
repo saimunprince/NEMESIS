@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { IpcClient } from '../../services/ipc';
-import { clearLessons, listLessons, setLessons, type LessonsFail, type LessonsState } from '../../services/lessons';
+import { clearLessons, listLessons, setLessons, setProcedures, type LessonsFail, type LessonsState } from '../../services/lessons';
 import { Group, Loading, SaveStatus, Toggle, useSaveState } from '../settings/ui';
 import { dx, type DocsKey } from '../mydocs/strings';
 import { when } from '../mydocs/MyDocumentsGroup';
@@ -63,6 +63,15 @@ export function LessonsGroup({ ipc }: { ipc: IpcClient }) {
         disabled={save.busy}
         hint={dx('lessons.enableHint')}
       />
+      {state.procedures ? (
+        <Toggle
+          label={dx('lessons.ways.enable')}
+          checked={state.enabled && state.procedures.enabled}
+          onChange={(on) => void act(() => setProcedures(ipc, on), dx(on ? 'lessons.ways.on' : 'lessons.ways.off'))}
+          disabled={save.busy || !state.enabled}
+          hint={`${dx('lessons.ways.hint')} ${state.enabled ? dx('lessons.ways.count', { count: state.procedures.count }) : dx('lessons.ways.needsLessons')}`}
+        />
+      ) : null}
       {state.lessons.length === 0 ? (
         <p className="nx-set-hint">{dx('lessons.none')}</p>
       ) : (
@@ -81,7 +90,7 @@ export function LessonsGroup({ ipc }: { ipc: IpcClient }) {
         <button
           type="button"
           className="nx-btn nx-btn-small"
-          disabled={save.busy || state.lessons.length === 0}
+          disabled={save.busy || (state.lessons.length === 0 && !(state.procedures && state.procedures.count > 0))}
           onClick={() => void act(() => clearLessons(ipc), dx('lessons.cleared'))}
         >
           {dx('lessons.clear')}
