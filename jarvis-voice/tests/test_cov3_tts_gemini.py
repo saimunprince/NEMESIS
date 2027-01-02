@@ -103,6 +103,14 @@ class Helpers(_Skip):
         self.assertEqual(budget.wait_secs(now + 3 + tg.LIMIT_MEMORY_SECS), 0.0)
         self.assertIsNone(budget.limit)
 
+    def test_budget_stated_limit_of_zero_still_answers(self):
+        budget = tg.Budget()
+        budget.started.append(1000.0)
+        budget.hit_limit(GoogleError("429 quota exceeded, limit: 0. Please retry in 12s."), 1001.0, daily=False)
+        for later in (1002.0, 1070.0, 1200.0):
+            self.assertGreaterEqual(budget.wait_secs(later), 0.0, later)
+        self.assertEqual(budget.wait_secs(1070.0), 0.0)
+
     def test_budget_full_window_waits(self):
         budget = tg.Budget(limit=2, limit_at=1000.0)
         budget.started.extend([1000.0, 1010.0])

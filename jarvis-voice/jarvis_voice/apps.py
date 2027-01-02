@@ -10,8 +10,9 @@ Every part of the engine that finds or opens an app reads it here: lean mode's `
               Snap), as the app grid shows them, with the names in the person's language, the kind
               (GenericName), the keywords, the file id and the program as other names.
 
-pick_app() is the one matcher: the app's own name said exactly, then another name of an app said
-exactly, then a whole word of a name, then any part of one. Each catalog also says why an app is
+pick_app() is the one matcher: the app's own name said exactly, then the running desktop's own app
+("COSMIC Settings" for "settings"), then another name of an app said exactly, then a whole word of
+an app's own name, then a whole word of another name, then any part of one. Each catalog also says why an app is
 not started (its refusal): command shells, terminals, script hosts and uninstallers.
 """
 
@@ -74,23 +75,29 @@ def pick_app(apps: Iterable[App], query: Any) -> tuple[App | None, list[App]]:
     wanted = normalise(query)
     if not wanted:
         return None, []
-    tiers: dict[int, list[App]] = {4: [], 3: [], 2: [], 1: []}
+    # "COSMIC Settings" is what "settings" means on COSMIC (electron/platform/apps.js has the same rule).
+    desktops = [normalise(d) for d in os.environ.get("XDG_CURRENT_DESKTOP", "").split(":") if normalise(d)]
+    tiers: dict[int, list[App]] = {6: [], 5: [], 4: [], 3: [], 2: [], 1: []}
     for app in apps:
         best = 0
         for name in (app.name, *app.aliases):
             text = normalise(name)
+            own = name == app.name
             if not text:
                 continue
+            # The app's own name beats another app's alias ("Text Editor" vs an editor whose kind is
+            # "Text Editor"; "Google Chrome" vs a web app whose file is called chrome-<id>).
             if text == wanted:
-                # The app's own name beats another app's alias ("Text Editor" vs an editor whose kind is "Text Editor").
-                best = max(best, 4 if name == app.name else 3)
+                best = max(best, 6 if own else 4)
+            elif own and any(text == f"{desktop} {wanted}" for desktop in desktops):
+                best = max(best, 5)
             elif f" {wanted} " in f" {text} ":
-                best = max(best, 2)
+                best = max(best, 3 if own else 2)
             elif wanted in text:
                 best = max(best, 1)
         if best:
             tiers[best].append(app)
-    for score in (4, 3, 2, 1):
+    for score in (6, 5, 4, 3, 2, 1):
         found = tiers[score]
         if found:
             # One name in two places (the all-users and the user's Start menu): the first one.

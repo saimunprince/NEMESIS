@@ -386,7 +386,8 @@ class Budget:
             self.blocked_until = now + (DAILY_QUOTA_BLOCK_SECS if retry_hint is None else retry_hint)
             return
         self.limit_at = now
-        self.limit = int(limit_hit.group(1)) if limit_hit is not None else max(1, len(self.started) - 1)
+        # At least 1: Google says "limit: 0" for a model this key may not use, and wait_secs needs a request to count from.
+        self.limit = max(1, int(limit_hit.group(1)) if limit_hit is not None else len(self.started) - 1)
         self.blocked_until = now + (DEFAULT_RETRY_SECS if retry_hint is None else retry_hint)
 
 

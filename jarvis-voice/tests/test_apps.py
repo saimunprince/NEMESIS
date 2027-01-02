@@ -60,6 +60,29 @@ class MatchTests(unittest.TestCase):
         self.assertEqual([a.name for a in choices], ["Google Chrome", "Chrome Remote Desktop"])
         self.assertEqual(apps.pick_app(self.APPS, ""), (None, []))
 
+    def test_own_name_beats_a_web_apps_file_name(self) -> None:
+        installed = [
+            apps.App("YouTube", "desktop", "y", aliases=("chrome-agimnkij-Default", "google-chrome")),
+            apps.App("Google Chrome", "desktop", "c", aliases=("Web Browser", "google-chrome")),
+        ]
+        for said in ("chrome", "Google Chrome"):
+            self.assertEqual(apps.best_app(installed, said).name, "Google Chrome", said)
+            self.assertEqual(apps.pick_app(installed, said)[0].name, "Google Chrome", said)
+
+    def test_the_running_desktops_own_app_comes_first(self) -> None:
+        installed = [
+            apps.App("Vim", "desktop", "v", aliases=("Text Editor",)),
+            apps.App("COSMIC Text Editor", "desktop", "t"),
+            apps.App("Qt5 Settings", "desktop", "q"),
+            apps.App("COSMIC Settings", "desktop", "s"),
+        ]
+        with mock.patch.dict(os.environ, {"XDG_CURRENT_DESKTOP": "pop:COSMIC"}):
+            self.assertEqual(apps.best_app(installed, "text editor").name, "COSMIC Text Editor")
+            self.assertEqual(apps.best_app(installed, "settings").name, "COSMIC Settings")
+            self.assertEqual(apps.best_app(installed, "vim").name, "Vim")
+        with mock.patch.dict(os.environ, {"XDG_CURRENT_DESKTOP": ""}):
+            self.assertEqual(apps.best_app(installed, "text editor").name, "Vim")
+
     def test_best_app_chooses_the_shortest_when_it_cannot_ask(self) -> None:
         self.assertEqual(apps.best_app(self.APPS, "chrome").name, "Google Chrome")
         self.assertIsNone(apps.best_app(self.APPS, "nothing"))
