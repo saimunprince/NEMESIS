@@ -75,6 +75,7 @@ class AgentConfig:
     images: Any = None
     tasks: bool = False                    # background-task tools
     phone: bool = False                    # message_phone
+    windows: bool = False                  # list and switch windows (windows_tools.switch_tools)
     approvals_mode: str = "full-trust"
     approve_irreversible: bool = False
 

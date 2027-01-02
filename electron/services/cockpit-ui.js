@@ -23,6 +23,7 @@ const { appWebPreferences } = require('./app-window-prefs');
 const { createApprovalGesture } = require('./approval-gesture');
 const { openOutsideUrl, openWrittenLink } = require('./outside-url');
 const { createOwnQuestion } = require('./own-question');
+const { isSecret } = require('./clipboard-compat');
 
 const ROOT = path.join(__dirname, '../../dist/cockpit');
 const TOPICS = new Set(['apps', 'network', 'device', 'cores', 'talk', 'listening', 'health']);
@@ -38,6 +39,7 @@ const TITLE = 'Cockpit';
 /** COSMIC finds the window it is to keep above the others by its title: one no other window is likely to have. */
 const COSMIC_TITLE = 'Cockpit overlay';
 const SAME_KEY_MS = 250;
+const OURS_MS = 700;      // after a page of Jarvis's own came or went, COSMIC may put another program in front for a moment
 
 /** While the cockpit is on the screen. "Approve" is left out: a Yes is only ever pressed in Jarvis's own window. */
 const KEYS = [['Control+Alt+V', 'talk'], ['Control+Alt+X', 'clear.all'], ['Control+Alt+P', 'review'], ['Control+Alt+N', 'decline'], ['Control+Alt+H', 'hud'], ['Control+Alt+K', 'palette']];
@@ -56,7 +58,7 @@ function createCockpitUi({ userDataDir, electron, link, getLanguage = () => 'en'
   // Read from the command line itself: Electron's own commandLine says 'wayland' on Wayland also when nobody asked for it.
   const caps = cockpitWindowing({ desc: platform, env, ozone: switchGiven(argv, 'ozone-platform') || '' });
   let on = false; let win = null; let timer = null; let displayId = 0; let failures = []; let lastError = ''; let seeing = false; let seenAt = 0; let reader = null; let typeKey = ''; let taken = [];
-  let following = true; let busy = false; let moving = null; let awaySince = 0; let watcher = null;
+  let following = true; let busy = false; let desk = null; let full = false; let ours = 0; let moving = null; let awaySince = 0; let watcher = null;
   /** The live lists (cockpit:live) ask the same reader helper as the readings do (shell/winread): it is stopped with them. */
   let liveAsked = false;
   let fitted = ''; let cosmicKeys = false; let lastKey = ['', 0];
@@ -112,7 +114,10 @@ function createCockpitUi({ userDataDir, electron, link, getLanguage = () => 'en'
   async function stay(w) {
     const mine = () => win === w && !w.isDestroyed() && w.isVisible();
     try {
-      await wait(150); if (!mine()) return;
+      await wait(150);
+      // COSMIC makes it smaller beside its panels, on a busy PC only after a while; without a panel it stays as it is.
+      for (let i = 0; i < 8 && mine() && w.getBounds().height >= home().bounds.height - 1; i++) await wait(100);
+      if (!mine()) return;
       const a = w.getBounds();   // COSMIC makes it as big as the screen when it is put above the rest: it gets its place back afterwards
       for (let i = 0; i < 6 && mine(); i++) { if (await load('cosmic').above(COSMIC_TITLE)) { await wait(250); if (mine()) fit(w, a); return; } await wait(400); }
     } catch (err) { log.warn('[Cockpit] above the others:', err?.message || err); }
@@ -122,6 +127,37 @@ function createCockpitUi({ userDataDir, electron, link, getLanguage = () => 'en'
   function keysThroughCosmic() {
     if (cosmicKeys) return; cosmicKeys = true;
     try { const dir = path.join(userDataDir, 'cockpit'); fs.mkdirSync(dir, { recursive: true }); load('cosmic').cosmicKeys(dir, (what) => pressed(String(what))); } catch (err) { log.warn('[Cockpit] keys:', err?.message || err); }
+  }
+  /** COSMIC tells who is in front and gives the keyboard. Another program in front: the open cockpit, whose cards would cover it, becomes the orb again. */
+  function front(w) {
+    try { desk = load('cosmic').fronts(COSMIC_TITLE, () => { if (win !== w || !full || w.isDestroyed()) return; if (now() - ours < OURS_MS) desk?.take(); else w.webContents.send('cockpit:hotkey', 'hud.off'); }); w.on('closed', () => { desk?.end(); desk = null; full = false; }); } catch (err) { log.warn('[Cockpit] the front:', err?.message || err); }
+  }
+  /** Jarvis's own window over the open cockpit: COSMIC leaves it below, and stands it where it likes. `seat`: the cockpit is told where, and puts the page's frame round it. */
+  async function over(w, seat) {
+    if (!caps.cosmic || !desk || !alive()) return null;
+    const there = () => !w.isDestroyed() && w.isVisible() && alive(); ours = now();
+    try {
+      for (let again = 0; ; again++) {
+        // Off and on: COSMIC remembers it from the last time, and then it is not raised.
+        for (let i = 0; i < 8 && there() && !(await load('cosmic').above(w.getTitle(), false) && await load('cosmic').above(w.getTitle())); i++) await wait(120);
+        if (!there()) return null;
+        desk?.take(w.getTitle()); await wait(200);
+        if (!seat || !there()) return null;
+        const b = w.getBounds(); const o = win.getContentBounds(); ours = now();
+        const tell = () => { if (!there()) return; const a = w.getBounds(); const c = win.getContentBounds(); win.webContents.send('cockpit:seat', { x: a.x - c.x, y: a.y - c.y }); };
+        // A window that was minimised comes back at the left edge it had; opened anew it stands in the middle.
+        if (!again && Math.abs(b.x + b.width / 2 - o.x - o.width / 2) > 24) { w.hide(); await wait(120); if (!alive() || w.isDestroyed()) return null; w.showInactive(); await wait(300); continue; }
+        tell(); for (const ms of [500, 1200]) setTimeout(tell, ms).unref?.();   // its size is put right meanwhile, which may move it a little
+        return b;
+      }
+    } catch (err) { log.warn('[Cockpit] a page over it:', err?.message || err); return null; }
+  }
+  /** That window goes: the cockpit is next in front, not the program behind it. `home`: and it is an ordinary window again. */
+  function gone(w, home) {
+    if (!caps.cosmic || !desk || !alive()) return false;
+    ours = now(); if (full) desk.take();
+    if (home) void load('cosmic').above(w.getTitle(), false).catch((err) => log.warn('[Cockpit] a page back:', err?.message || err));
+    return true;
   }
   /** A key may come both ways on COSMIC (from the X server while the cockpit is in front, and from COSMIC): it counts once. */
   function pressed(what) {
@@ -166,8 +202,8 @@ function createCockpitUi({ userDataDir, electron, link, getLanguage = () => 'en'
       dir: path.join(userDataDir, 'cockpit'), folder, open: (p) => shell.openPath(p), reveal: (p) => shell.showItemInFolder(p), ask: help.ask, stop: help.stopHelper,
       small: (f) => nativeImage.createFromPath(f).resize({ width: 64 }).toDataURL(), target: (l) => { try { return shell.readShortcutLink(l).target; } catch { return ''; } },
       icon: async (f) => { const i = await app.getFileIcon(f, { size: 'normal' }); return i.isEmpty() ? '' : i.toDataURL(); },
-      told: (n) => { if (alive()) win.webContents.send('cockpit:told', n); },
-      clip: { text: () => clipboard.readText(), set: (t) => clipboard.writeText(t), secret: () => ['ExcludeClipboardContentFromMonitorProcessing', 'Clipboard Viewer Ignore', 'x-kde-passwordManagerHint'].some((f) => clipboard.has(f)) },
+      told: (n) => { if (alive()) win.webContents.send('cockpit:told', n); }, desk: () => desk,
+      clip: { text: () => clipboard.readText(), set: (t) => clipboard.writeText(t), secret: () => isSecret(clipboard) },
     });
     return pc;
   }
@@ -179,7 +215,8 @@ function createCockpitUi({ userDataDir, electron, link, getLanguage = () => 'en'
     return r.ok;
   }
   async function act(right, what, arg) {
-    if (!RIGHTS.has(right) || !may() || refused()) return null;
+    if (!RIGHTS.has(right) || !may()) return null;
+    if (refused()) return { error: 'refused', refused: true };   // People: whoever is here may not
     if (LOOKS.has(what)) return thePc().do(right, what, arg);
     if (!thePc().allowed(right)) return { off: true };
     if (!(await owners(`${right}.${what}`))) return null;
@@ -211,7 +248,7 @@ function createCockpitUi({ userDataDir, electron, link, getLanguage = () => 'en'
     w.webContents.on('before-input-event', (_e, input) => press.noteKey(input));
     ipc.handle('cockpit:pc', (e, right, what, arg) => (own(e, w) ? act(String(right), String(what), arg) : null));
     ipc.handle('cockpit:allow', (e, right, yes) => (own(e, w) ? allow(String(right), yes === true) : false));
-    ipc.on('cockpit:link', (e) => { e.returnValue = !own(e, w) ? null : { link: address, platform: platform.os === 'windows' ? 'win32' : platform.os === 'macos' ? 'darwin' : 'linux' }; });
+    ipc.on('cockpit:link', (e) => { e.returnValue = !own(e, w) ? null : { link: address, platform: platform.os === 'windows' ? 'win32' : platform.os === 'macos' ? 'darwin' : 'linux', seats: caps.cosmic === true }; });
     ipc.handle('cockpit:readings', (e) => (own(e, w) ? read() : null));
     ipc.handle('cockpit:vitals', (e) => { if (!own(e, w)) return null; const r = read(); return { cpu: r.cpu, ram: r.ram, gpu: r.gpu, heat: r.heat }; });
     ipc.handle('cockpit:live', (e, topic) => { if (!own(e, w) || !TOPICS.has(topic)) return null; liveAsked = true; return load('live').live(topic); });
@@ -237,7 +274,9 @@ function createCockpitUi({ userDataDir, electron, link, getLanguage = () => 'en'
     });
     ipc.on('cockpit:touch', (e, l) => { if (own(e, w) && Array.isArray(l)) touch(l.slice(0, 200).filter(isRect)); });
     ipc.on('cockpit:through', (e, through) => { if (!own(e, w) || caps.through !== 'forward' || w.isDestroyed()) return; if (through) w.setIgnoreMouseEvents(true, { forward: true }); else w.setIgnoreMouseEvents(false); });
-    ipc.on('cockpit:focus', (e, focus) => { if (!own(e, w) || w.isDestroyed()) return; if (focus) { w.setFocusable(true); w.setSkipTaskbar(true); w.focus(); } else w.blur(); });
+    ipc.on('cockpit:focus', (e, focus) => { if (!own(e, w) || w.isDestroyed()) return; if (focus) { w.setFocusable(true); w.setSkipTaskbar(true); w.focus(); } else if (!full) { w.blur(); desk?.back(); } if (focus) desk?.take(); });
+    // COSMIC only: the open cockpit has the keyboard, and gives it back when it closes.
+    ipc.on('cockpit:front', (e, yes) => { if (!own(e, w) || !desk) return; full = yes === true; if (full) desk.take(); else desk.back(); });
     ipc.on('cockpit:open-link', (e, url, text) => { if (own(e, w)) openLink(url, typeof text === 'string' ? text : ''); });
     ipc.on('cockpit:close', (e) => { if (own(e, w)) void leave(); });
     if (caps.through === 'x11-shape') {
@@ -262,7 +301,7 @@ function createCockpitUi({ userDataDir, electron, link, getLanguage = () => 'en'
     });
     win = w; lastError = '';
     w.setAlwaysOnTop(true, 'screen-saver'); w.setVisibleOnAllWorkspaces(true); if (caps.through === 'forward') w.setIgnoreMouseEvents(true, { forward: true });
-    keys(); if (caps.cosmic) keysThroughCosmic(); wire(w, address);
+    keys(); if (caps.cosmic) { keysThroughCosmic(); front(w); } wire(w, address);
     w.webContents.session.setPermissionRequestHandler((_wc, _what, answer) => answer(false));
     w.webContents.on('will-navigate', (e) => { if (e.url !== w.webContents.getURL()) e.preventDefault(); });
     w.webContents.setWindowOpenHandler(({ url }) => { openLink(url, ''); return { action: 'deny' }; });
@@ -311,7 +350,7 @@ function createCockpitUi({ userDataDir, electron, link, getLanguage = () => 'en'
   /** "Restart now" is offered only for that: the cockpit chosen, not showable in this run, and the window open to its owner. */
   const mayRestart = () => may() && status().needsRestart;
 
-  return { begin: () => { if (on && caps.ok) start(); }, stop, status, set, leave, look, origin, area, mayRestart };
+  return { begin: () => { if (on && caps.ok) start(); }, stop, over, gone, status, set, leave, look, origin, area, mayRestart };
 }
 
 module.exports = { createCockpitUi, FILE_NAME, TOPICS };

@@ -296,8 +296,7 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
         try:
             from jarvis_voice import walkthrough
 
-            check = getattr(walkthrough, "active", None)
-            return callable(check) and bool(check(self._screen))
+            return walkthrough.guiding(self._screen)
         except Exception:
             return False
 
@@ -652,11 +651,19 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
             add(lean.LEAN_SERVER, self._server(lean.LEAN_SERVER, [self._open_tool()]))
         if config.app_tools and self._call_app is not None:
             add(MCP_SERVER, self._server(MCP_SERVER, [self._bridge_tool(spec) for spec in config.app_tools]))
-        if self._screen is not None and plan is None and not config.lite and not self._blind():
-            from jarvis_voice.vision import text_lane
+        if plan is None and not config.lite and not self._blind():
+            from jarvis_voice import vision, walkthrough, windows_tools
+            from jarvis_voice.vision import text_lane, tools as vision_tools
 
-            if not text_lane.enabled(self._screen):
-                add(SCREEN_SERVER, self._server(SCREEN_SERVER, self._screen.sdk_tools()))
+            hands = None
+            if self._screen is not None and not text_lane.enabled(self._screen):
+                # Each of the added ones answers [] while its own switch is off.
+                hands = [*self._screen.sdk_tools(), *vision.sdk_tools(self._screen),
+                         *vision_tools.resolver_sdk_tools(self._screen), *walkthrough.sdk_tools(self._screen)]
+            if config.windows:
+                hands = [*(hands or []), *windows_tools.switch_tools(self._screen)] or None
+            if hands is not None:
+                add(SCREEN_SERVER, self._server(SCREEN_SERVER, hands))
         life = config.life
         if life is not None and _life_flag(life, "needs_name"):
             add(LIFE_SERVER, self._server(LIFE_SERVER, [self._name_tool()]))

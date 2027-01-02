@@ -41,7 +41,7 @@ would wait on another app (show, move, raise, close) are the asynchronous kinds,
 Windows reports as not responding (IsHungAppWindow) is not acted on, so a hung app cannot
 hang the hands.
 
-Linux: linux_windows.py stands where the Win32 calls stand. macOS: every tool answers "not supported
+Linux: linux_windows.py (on COSMIC: cosmic_windows.py) stands where the Win32 calls stand. macOS: every tool answers "not supported
 on this system".
 
 All original code (desktop agent plan, owner decision: no code from vendor-derived files). The
@@ -249,7 +249,7 @@ def describe_window(win: Window) -> str:
     if win.workspace is not None:
         bits.append(f"workspace {win.workspace}")
     bits.append(win.state)
-    if win.state != "minimised":
+    if win.state != "minimised" and any(win.frame):   # Wayland: where it is, is not known
         left, top, right, bottom = win.frame
         bits.append(f"at x {left}, y {top}, {right - left}x{bottom - top}")
     if win.focused:
@@ -832,11 +832,14 @@ class WindowTools:
 
     # ── SDK ─────────────────────────────────────────────────────────────────
 
-    def sdk_tools(self) -> list[Any]:
+    def sdk_tools(self, names: Iterable[str] = TOOL_NAMES) -> list[Any]:
         from claude_agent_sdk import tool
 
         made = []
         for name, description, schema in tool_specs():
+            if name not in names:
+                continue
+
             async def handler(args: dict[str, Any], _name: str = name) -> dict[str, Any]:
                 return await self.call(_name, dict(args or {}))
 
@@ -1013,7 +1016,7 @@ class WindowTools:
             await self._run(backend.bring_to_front, win.id, True)
             ok = await self._wait_for(in_front, self._limits.focus_wait_secs)
         if ok:
-            return self._ok(f"{win.name()} is in front now and has the keyboard. Take a screenshot to see it.")
+            return self._ok(f"{win.name()} is in front now and has the keyboard." + (" Take a screenshot to see it." if self._link else ""))
         front = await self._run(self._front_name)
         logger.info(f"Windows: focus refused for window {win.id}")
         if IS_WINDOWS:
@@ -1345,6 +1348,8 @@ class ScreenLink:
         checking = getattr(s, "_checking", None)
         if not callable(checking) or not checking():
             return
+        if not s._looked:
+            return   # nothing is compared before the first look, and on Wayland this picture would ask to share the screen
         try:
             after = await s._settle_after(s._epoch)
             await s._remember(after)
@@ -1376,10 +1381,11 @@ def for_screen(
     if desk is not None and hostos.on_linux():
         # A Linux desktop (linux_windows.py): AT-SPI windows, launcher entries, the desktop's own keys.
         # Any other desk (macOS) has no window backend yet: the tools answer NOT_HERE.
-        from jarvis_voice import linux_windows
+        from jarvis_voice import cosmic_windows, linux_windows
 
         catalog = apps.catalog()
-        backend = linux_windows.LinuxBackend(hands, desk, catalog)
+        kind = cosmic_windows.CosmicBackend if cosmic_windows.on_cosmic() else linux_windows.LinuxBackend
+        backend = kind(hands, desk, catalog)
     # The emergency stop's latch (hands.stop_latched), where this build has it.
     latch = getattr(hands_module, "stop_latched", None)
 
@@ -1408,3 +1414,23 @@ def sdk_tools_for(
     if not enabled(getattr(screen, "_limits", None)):
         return []
     return for_screen(screen, taint_sources, full_trust).sdk_tools()
+
+
+# The user's "switch windows" permission (Settings, Interface; engine config `screen.windows`) is these and no more:
+# no picture, click or key, nothing is closed or started.
+SWITCH_TOOLS = (LIST_TOOL, FOCUS_TOOL, MINIMISE_TOOL, MAXIMISE_TOOL, RESTORE_TOOL)
+
+
+def switch_here() -> bool:
+    """Can windows be switched without the hands? On other Linux desktops it takes key presses, which are screen control."""
+    from jarvis_voice import cosmic_windows
+
+    return IS_WINDOWS or (hostos.on_linux() and cosmic_windows.on_cosmic())
+
+
+def switch_tools(screen: Any = None) -> list[Any]:
+    """SWITCH_TOOLS for the brain; `screen` is its ScreenTools, or None while screen control is off."""
+    if not switch_here():
+        return []
+    tools = for_screen(screen)
+    return tools.sdk_tools(SWITCH_TOOLS) if tools._backend is not None else []

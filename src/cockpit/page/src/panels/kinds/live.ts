@@ -47,7 +47,8 @@ export class LivePanel extends Panel {
   private slim = 1; private laid: Laid[] = []; private page = new Map<string, number>(); private eased = new Map<string, number>(); private busy = false;
   protected override get Live() { return this.busy; }
 
-  Patch(d: unknown) { patchWindow(this.Spec, d); this.Build(); }
+  /** A list told `find` anew shows something else: its search words and its page go. */
+  Patch(d: unknown) { for (const [k, b] of Object.entries((d as any)?.blocks ?? {})) if ((b as any)?.find === true) { this.finds.delete(k); this.page.delete(k); } patchWindow(this.Spec, d); this.Build(); }
   /** A press inside the window. Turning a list's page is its own affair; anything else is for whoever fills it. */
   Press(id: string): Pressed | null {
     const btn = this.buttonOf(id), asks = btn?.confirm; if (asks && (this.sure !== id || performance.now() - this.sureAt > 4000)) { this.sure = id; this.sureAt = performance.now(); setTimeout(() => this.Woke?.(), 4100); return null; } this.sure = '';
@@ -71,6 +72,8 @@ export class LivePanel extends Panel {
   Out: ((what: 'copy' | 'link', v: string) => void) | null = null;
   Pick: ((f: Field, done: (v: string) => void) => void) | null = null;
   /** The core hears every change of a form that asked for it. */
+  /** Words that nothing in the list has: whoever fills it may look further. */
+  Sought: ((p: LivePanel, words: string) => void) | null = null;
   Changed: ((p: LivePanel, block: string, field: string, values: Record<string, unknown>) => void) | null = null;
   Edit: ((p: LivePanel, f: Field, value: string, at: { x: number; y: number; w: number; h: number }, done: (v: string) => void, next: (back: boolean) => void, typed?: (v: string) => void) => void) | null = null;
   private val(key: string, f: Field) { return this.draft.get(`${key}/${f.id}`) ?? f.value; }
@@ -121,7 +124,7 @@ export class LivePanel extends Panel {
   private items(b: Extract<Block, { type: 'list' }>) { const q = b.find ? (this.finds.get(b.key) ?? '').trim().toLocaleLowerCase() : ''; return q ? b.items.filter(x => `${x.title}\n${x.note}\n${x.value}`.toLocaleLowerCase().includes(q)) : b.items; }
   private search(b: Extract<Block, { type: 'list' }>) {
     const at = this.spots.get(b.key + '/?'); if (!at) return; const f: Field = { id: '?', label: LX.find, kind: 'text', value: '', options: [], hint: LX.find, needed: false, max: 80, min: 0, step: 1, unit: '', tall: false, error: '', accept: '' }, put = (v: string) => { if (v.trim()) this.finds.set(b.key, v); else this.finds.delete(b.key); this.page.delete(b.key); this.Woke?.(); };
-    this.Edit?.(this, f, this.finds.get(b.key) ?? '', at, v => { put(v); this.Build(); }, () => {}, put);
+    this.Edit?.(this, f, this.finds.get(b.key) ?? '', at, v => { put(v); this.Build(); if (v.trim() && !this.items(b).length) this.Sought?.(this, v.trim()); }, () => {}, put);
   }
   // ---- a month ----
   private monthOf(b: Extract<Block, { type: 'calendar' }>) { return b.month || (b.pick || iso(new Date())).slice(0, 7); }

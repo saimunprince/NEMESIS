@@ -183,7 +183,7 @@ class MacTkView(TkView):
 
     def __init__(self, tk: Any, root: Any, q: "queue.Queue[Any]", appkit: Any = None) -> None:
         self._appkit = appkit
-        self._titles = iter(("pill", "ring", "card"))
+        self._titles = iter(("pill", *["ring"] * 4, "card"))
         super().__init__(tk, root, q)
         self.tuned = tune_windows(appkit)
 
@@ -203,8 +203,8 @@ class MacTkView(TkView):
         super().pill(head, detail, status)
         self._retune()
 
-    def ring(self, x: int, y: int, kind: str) -> None:
-        super().ring(x, y, kind)
+    def ring(self, x: int, y: int, kind: str, *size: int) -> None:
+        super().ring(x, y, kind, *size)
         self._retune()
 
     def card(self, title: str, text: str, buttons: Optional[list]) -> None:

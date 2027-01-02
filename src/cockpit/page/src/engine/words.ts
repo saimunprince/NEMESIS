@@ -8,7 +8,7 @@ import oxaniumUrl from '../fonts/Oxanium.ttf?url';
 import orbitronUrl from '../fonts/Orbitron.woff2?url';
 import { Inside } from '../inside';
 
-export enum Role { Display, Title, Body, Label, Numeral, Icon }
+export enum Role { Display, Title, Body, Label, Numeral, Icon, /** the wide capitals round and under the orb */ Wide, /** its figures */ Figure }
 export enum Type { Futuristic, Cinematic, Optical, /** The faces of the app the cockpit is part of. */ Core }
 export interface Block { /** made when it is first drawn, so a window's words are not all set in its first picture */ readonly tex: WebGLTexture; Made: WebGLTexture | null; W: number; H: number; TexW: number; TexH: number; Lines: number; /** the picture it was last drawn in */ Seen: number }
 
@@ -71,10 +71,12 @@ export class Words {
         return S(ox, 400, 'normal', .004, 1.42);
       case Type.Core: {
         const text = 'Inter, "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif', mono = '"JetBrains Mono", "Cascadia Mono", Consolas, monospace', at = (s: Spec, k: number) => ({ ...s, k });
+        if (r === Role.Wide) return S('Orbitron', 700, 'normal', .24, 1.2, true); if (r === Role.Figure) return S(mono, 500, 'normal', 0, 1.3);
         if (r === Role.Display) return at(S('Orbitron', 600, 'normal', .10, 1.2, true), .82); if (r === Role.Title) return at(S(text, 600, 'normal', 0, 1.3), .97);
         if (r === Role.Label) return at(S(text, 500, 'normal', .005, 1.35), .96); if (r === Role.Numeral) return at(S(mono, 600, 'normal', -.01, 1.2), .92); return at(S(text, 400, 'normal', 0, 1.4), .95);
       }
     }
+    if (r === Role.Wide) return S(ox, 700, 'normal', .24, 1.2, true); if (r === Role.Figure) return S(ox, 500, 'normal', 0, 1.3);
     return S('Anek', 400, 'normal', .004, 1.38);
   }
 
@@ -88,7 +90,8 @@ export class Words {
     switch (r) {
       case Role.Display: return S(B, light ? 300 : t === Type.Cinematic ? 400 : 600, cond, 0, 1.45);
       case Role.Title: return S(B, light ? 500 : 600, cond, 0, 1.5);
-      case Role.Label: return S(B, light ? 600 : 500, 'normal', 0, 1.55);
+      case Role.Wide: return S(B, 600, 'normal', 0, 1.45);
+      case Role.Label: case Role.Figure: return S(B, light ? 600 : 500, 'normal', 0, 1.55);
       case Role.Numeral: return S(B, light ? 300 : 500, cond, 0, 1.4);
       default: return S(B, 400, 'normal', 0, 1.55);
     }

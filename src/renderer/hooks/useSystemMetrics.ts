@@ -31,12 +31,13 @@ export function useSystemMetrics(ipc: IpcClient, everyMs = METRICS_EVERY_MS): { 
         setError((res && 'code' in res && res.code) || 'unavailable');
       }
     };
+    // Minimised while the cockpit shows these readings (features/cockpit/useCockpitHome.ts): they go on.
+    const unseen = () => document.visibilityState === 'hidden' && document.documentElement.dataset.look !== 'cockpit';
     const run = () => {
       if (timer) clearInterval(timer);
       timer = null;
-      if (document.visibilityState === 'hidden') return;
-      void ask();
-      timer = setInterval(() => void ask(), everyMs);
+      if (!unseen()) void ask();
+      timer = setInterval(() => { if (!unseen()) void ask(); }, everyMs);
     };
     run();
     document.addEventListener('visibilitychange', run);

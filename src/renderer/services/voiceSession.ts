@@ -134,6 +134,12 @@ const STOPPED_TOOLS_WAIT_MS = 20_000;
 const MIC_SOUND = 0.04;
 const BOT_SOUND = 0.03;
 
+/** No words from either side for this long: the microphone closes. Noise alone does not count as words. */
+export const MIC_QUIET_MS = 5 * 60_000;
+
+/** To the app log, packaged builds too (main.js passes on a page's warnings only). */
+const logMic = (text: string) => console.warn(`[Voice] microphone ${text}`);
+
 export class VoiceSession {
   private readonly opts: Required<Omit<SessionOptions, 'audioElement' | 'fetchImpl' | 'tools' | 'chatId'>> & Pick<SessionOptions, 'audioElement' | 'fetchImpl' | 'chatId'>;
   private readonly tools: ToolRegistry;
@@ -149,6 +155,8 @@ export class VoiceSession {
   private starting: Promise<void> | null = null;
   /** Bumped by stopVoice(), so a start still connecting does not open the microphone afterwards. */
   private voiceStops = 0;
+  /** voiceStops when the start under way began: another number now means that start was called off. */
+  private startStops = 0;
   private stops = 0;
   /** The conversation's brain is the agent brain: the one whose running work the engine can end on Stop. */
   private agentBrain = false;
@@ -165,6 +173,7 @@ export class VoiceSession {
   private readonly cutTools = new WeakSet<Promise<unknown>>();
   /** Over when the stopped tools came back and main was told (or the wait ran out). A new turn's tool waits for it. */
   private settling: Promise<void> | null = null;
+  private quietTimer: ReturnType<typeof setTimeout> | null = null;
   /** Stop's short mute of the bot's voice, ended by a timer. */
   private unmuteTimer: ReturnType<typeof setTimeout> | null = null;
   /**
@@ -253,7 +262,7 @@ export class VoiceSession {
       if (opened && this.voiceOn) this.stopVoice();
       return { ok: false, on: false, problem };
     };
-    if (opened) await this.startVoice();
+    if (opened) await this.startVoice(undefined, true, 'interpreter');
     if (!this.voiceOn || !this.engine) return fail(this.online ? 'mic' : 'offline');
     if (await this.appLocked()) return fail('locked');
     const engine = this.engine;
@@ -295,6 +304,7 @@ export class VoiceSession {
   async send(text: string): Promise<void> {
     const clean = text.trim();
     if (!clean) return;
+    this.wordsNow();
     const history = this.opts.history();
     this.opts.dispatch({ type: 'user-typed', id: this.opts.newId(), text: clean, at: this.opts.now() });
     this.turnStopped = false;
@@ -338,13 +348,25 @@ export class VoiceSession {
    * Voice on: connect if needed, then ask for the microphone and put it on the call.
    * `source`: a microphone from elsewhere (the phone's, in a Jarvis Remote call) in place of this PC's.
    * `greet`: false when a line follows at once (a wake word with a command), so Jarvis only answers it.
+   * `by`: what opened it, for the app log.
    */
-  async startVoice(source?: MediaStream, greet = true): Promise<void> {
+  async startVoice(source?: MediaStream, greet = true, by = source ? 'phone' : 'button'): Promise<void> {
     // A phone call while the voice is on (or opening): the phone's microphone takes over from this PC's.
     if (source && this.voiceStarting) await this.starting;
-    if (source && this.voiceOn && this.mic) return this.mic.adopt(source);
-    if (this.voiceOn || this.voiceStarting) return;
-    const run = this.openVoice(source, greet);
+    if (source && this.voiceOn && this.mic) {
+      this.clearQuiet();
+      logMic(`handed over (${by})`);
+      return this.mic.adopt(source);
+    }
+    // On again while a start that was called off is still winding down: wait for it, then start.
+    if (this.voiceStarting && this.startStops !== this.voiceStops) {
+      const stops = this.voiceStops;
+      this.opts.dispatch({ type: 'voice', state: 'starting' });
+      await this.starting;
+      if (stops !== this.voiceStops) return;
+    }
+    if (this.voiceOn || this.voiceStarting || this.disposed) return;
+    const run = this.openVoice(source, greet, by);
     this.starting = run;
     try {
       await run;
@@ -353,12 +375,12 @@ export class VoiceSession {
     }
   }
 
-  private async openVoice(source: MediaStream | undefined, greet: boolean): Promise<void> {
+  private async openVoice(source: MediaStream | undefined, greet: boolean, by: string): Promise<void> {
     this.voiceStarting = true;
     const { dispatch } = this.opts;
     dispatch({ type: 'voice', state: 'starting' });
     const fresh = !this.online;
-    const stopsBefore = this.voiceStops;
+    const stopsBefore = this.startStops = this.voiceStops;
     // Voice off was asked for while this start was under way: the microphone stays shut.
     const stopped = () => stopsBefore !== this.voiceStops;
     if (!(await this.ensureConnected({ history: this.opts.history(), greet: greet && fresh && this.opts.history().length === 0 })) || stopped()) {
@@ -381,6 +403,9 @@ export class VoiceSession {
       this.voiceOn = true;
       // A new call: its own counters (the audio track of an earlier one stays known).
       this.diag = { ...VoiceSession.freshDiag(this.diag.engine), botTrack: this.diag.botTrack, since: this.opts.now() };
+      logMic(`on (${by})`);
+      // The phone decides itself how long its call lasts.
+      if (!source) this.startQuiet();
       dispatch({ type: 'voice', state: 'on' });
     } catch (err) {
       mic?.release();
@@ -395,8 +420,10 @@ export class VoiceSession {
   }
 
   /** Voice off: the microphone leaves the call; typed chat goes on. */
-  stopVoice(): void {
+  stopVoice(why = 'switched off'): void {
     this.voiceStops += 1;
+    this.clearQuiet();
+    if (this.voiceOn) logMic(`off (${why})`);
     if (!this.voiceOn && !this.mic && !this.voiceStarting) return;
     // No microphone, no interpreter: switched off with it.
     if (this.interpreterOn) {
@@ -414,9 +441,28 @@ export class VoiceSession {
     this.opts.dispatch({ type: 'voice', state: 'off' });
   }
 
+  private clearQuiet(): void {
+    if (this.quietTimer) clearTimeout(this.quietTimer);
+    this.quietTimer = null;
+  }
+
+  private startQuiet(): void {
+    this.clearQuiet();
+    this.quietTimer = setTimeout(() => {
+      this.stopVoice('5 minutes without words');
+      this.opts.dispatch({ type: 'notice', id: this.opts.newId(), text: t('chat.micQuiet'), at: this.opts.now() });
+    }, MIC_QUIET_MS);
+  }
+
+  /** Somebody said or typed something: an open microphone's quiet time starts again. */
+  private wordsNow(): void {
+    if (this.quietTimer) this.startQuiet();
+  }
+
   /** Push-to-talk: the user holds / lets go of the talk button. */
   async talk(holding: boolean): Promise<void> {
     if (!this.voiceOn || !this.engine) return;
+    this.wordsNow();
     this.opts.dispatch({ type: 'holding', on: holding });
     await this.engine.turn(holding ? 'start' : 'end');
   }
@@ -623,6 +669,8 @@ export class VoiceSession {
     this.markInterpreter(false);
     imagesIdle();
     this.online = false;
+    this.clearQuiet();
+    if (this.voiceOn) logMic('off (the call ended)');
     this.voiceOn = false;
     this.replyId = null;
     this.turnStopped = false;
@@ -753,7 +801,9 @@ export class VoiceSession {
       onBotOutput: (data) => {
         if (!live()) return;
         const text = (data as { text?: unknown })?.text;
-        if (typeof text === 'string') dispatch({ type: 'bot-output', id: id(), text, at: now() });
+        if (typeof text !== 'string') return;
+        this.wordsNow();
+        dispatch({ type: 'bot-output', id: id(), text, at: now() });
       },
       // What the user said (RTVI 2.2 `user-input`). Only speech: typed text is already in the chat,
       // and a backchannel ("mhm" while Jarvis talks) is not a turn.
@@ -761,6 +811,7 @@ export class VoiceSession {
         if (!live()) return;
         const { text, final, input_type: kind } = (data ?? {}) as { text?: unknown; final?: unknown; input_type?: unknown };
         if (typeof text !== 'string' || kind !== 'transcription') return;
+        if (text.trim()) this.wordsNow();
         if (final === true) {
           this.diag.heard += 1;
           this.diag.lastHeard = text.slice(0, 120);
@@ -799,6 +850,7 @@ export class VoiceSession {
         if (!live()) return;
         this.botTalking = false;
         if (this.speechCut) this.muteStoppedSpeech();
+        this.wordsNow();
         dispatch({ type: 'bot-speaking', on: false });
       },
       onTrackStarted: (track, participant) => {
@@ -961,6 +1013,7 @@ export class VoiceSession {
           // Switched off from the engine's side (a spoken "stop translating", Stop, the lock): say so.
           if (was && message.why && message.why !== 'user') dispatch({ type: 'notice', id: this.opts.newId(), text: interpText('interp.ended'), at: now });
         } else if (message.state === 'line' && typeof message.text === 'string' && message.text.trim()) {
+          this.wordsNow();
           dispatch({ type: 'interpreter-line', id: this.opts.newId(), text: message.text, to: message.to === 'bn' ? 'bn' : 'en', at: now });
         } else if (message.state === 'failed') {
           dispatch({ type: 'error', id: this.opts.newId(), text: interpText(message.code === 'behind' ? 'interp.behind' : 'interp.failedLine'), detail: typeof message.heard === 'string' ? message.heard.slice(0, 200) : undefined, at: now });

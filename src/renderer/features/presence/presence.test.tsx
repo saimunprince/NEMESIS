@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, renderHook, screen, within } from '@testing-library/react';
 import { PresenceOverlay } from './PresenceOverlay';
-import { snapshotOf } from './usePresenceHost';
+import { snapshotOf, usePresenceHost } from './usePresenceHost';
 import { readRoute } from '../windows/route';
 import { bangla, setLanguage } from '../../i18n';
 import type { IpcClient } from '../../services/ipc';
@@ -388,5 +388,13 @@ describe('what the main window tells the floating window', () => {
     expect(snapshotOf(jarvis({}), 'offline', '', 0)).toEqual({ phase: 'idle', working: false, asking: false, core: 'offline', voice: 'off', listenMode: 'conversation', holding: false, line: '' });
     expect(snapshotOf(jarvis({ voice: 'on', turn: 'waiting' }), 'thinking', 'Working', 1)).toMatchObject({ phase: 'live', working: true, asking: true, core: 'thinking', line: 'Working' });
     expect(snapshotOf(jarvis({ voice: 'starting' }), 'starting', '', 0).phase).toBe('connecting');
+  });
+
+  it.each([['off', 1, 0], ['starting', 0, 1], ['on', 0, 1]] as const)('Talk pressed while the voice is %s', (voice, starts, stops) => {
+    const b = bridge();
+    const j = { ...jarvis({ voice, messages: [] }), startVoice: vi.fn(), stopVoice: vi.fn() };
+    renderHook(() => usePresenceHost(b.ipc, j as unknown as Jarvis, 'idle', '', 0, () => {}));
+    b.emit('presence:command', { type: 'toggle' });
+    expect([j.startVoice.mock.calls.length, j.stopVoice.mock.calls.length]).toEqual([starts, stops]);
   });
 });

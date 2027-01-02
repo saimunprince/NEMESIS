@@ -147,8 +147,16 @@ class TabSet {
       } catch { /* keep the last answer */ }
     };
     wc.on('did-start-loading', () => { tab.loading = true; tab.error = ''; changed('loading'); });
-    wc.on('did-stop-loading', () => { tab.loading = false; nav(); changed('loading'); this._hook('onNavigated', tab); });
-    wc.on('did-navigate', (_e, url) => { tab.url = clip(url, 4000); tab.favicon = ''; nav(); changed('url'); });
+    wc.on('did-stop-loading', () => {
+      tab.loading = false;
+      // A page without a <title> (JSON, plain text) never fires page-title-updated: show what Chromium shows.
+      if (!tab.title) { try { tab.title = clip(wc.getTitle?.() || '', 300); } catch { /* keep it empty */ } }
+      nav();
+      changed('loading');
+      this._hook('onNavigated', tab);
+    });
+    // A new document drops the last page's title, so a page without one does not wear the old name.
+    wc.on('did-navigate', (_e, url) => { tab.url = clip(url, 4000); tab.favicon = ''; tab.title = ''; nav(); changed('url'); });
     wc.on('did-navigate-in-page', (_e, url, isMainFrame) => { if (isMainFrame !== false) { tab.url = clip(url, 4000); nav(); changed('url'); } });
     wc.on('page-title-updated', (_e, title) => { tab.title = clip(title, 300); changed('title'); });
     wc.on('page-favicon-updated', (_e, favicons) => {

@@ -13,6 +13,8 @@ export class PagePanel extends Panel {
   /** A question stands over the page: its words would show through the glass. */
   Under = false;
   static readonly Least = 560;
+  /** Where the app's window stands, when the system and not the cockpit chose that (COSMIC). */
+  Seat: { x: number; y: number } | null = null;
   Fit(w: number, h: number) { w = Math.floor(w); h = Math.floor(h); if (w === this.Size.w && h === this.Size.h) return; this.Size = { w, h }; this.Build(); }
   Build() { this.W = this.Size.w; this.H = this.Size.h; }
   /** The free place, in the panel's own pixels. */

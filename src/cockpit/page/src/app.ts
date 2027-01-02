@@ -10,6 +10,7 @@ import { eyeHue } from './theme/css';
 import { Engine, Fx } from './engine/engine';
 import { Words, Role, Type, Pad, loadFonts } from './engine/words';
 import { Cue, Mo, Spring, Tone } from './engine/motion';
+import { RING } from './cockpit/orb';
 import { type V2, type V4, al, lerp4, mul, rotY, rotZ, scale, scale1, translation } from './engine/math';
 import * as Forge from './engine/forge';
 import { Oculus, State } from './cockpit/oculus';
@@ -53,7 +54,7 @@ import type { Screens } from './backend/types';
 import { S } from './strings';
 import * as Sound from './sound';
 import { PerfMeter } from './engine/perf';
-import { Quality } from './engine/quality';
+import { Levels, Quality, levelOf } from './engine/quality';
 import { Orb } from './interact/orb';
 import { Timer, TimerPanel } from './panels/kinds/timer';
 import { Pal, stepTheme } from './theme/theme';
@@ -114,11 +115,13 @@ export class App {
   private quality = new Quality(); private cw = 1920; private ch = 1080;
   /** The loop only asks for frames while something moves; asleep it waits on a timer, hidden it waits for nothing. */
   private raf = 0; private timer = 0; private paused = false; private lastTs = -1;
-  /** Every display frame is drawn while it is in use. At rest (nobody works, speaks or touches it), the open cockpit too, about thirty a second
-   *  are: all of them kept a small PC's processor nearly half busy for nothing. ?fullrate turns the saving off. */
+  /** How much it draws and how often, in use and at rest (nobody works, speaks or touches it): the "Visual quality" setting. Drawing every
+   *  display frame at rest kept a small PC's processor nearly half busy for nothing. ?fullrate turns the saving off. */
+  private level = Levels.cinematic;
+  private Level() { const q = levelOf(settingsStore.get('n.iface.quality')); this.level = Levels[q]; this.e.Bloom = this.level.bloom; this.eye.Orb.Quality = q; }
   /** On battery, or nobody has touched it for two minutes: the living lines rest and the rate halves. */
   private get Saving() { return !this.fullRate && (this.read.Battery >= 0 && !this.read.Charging || performance.now() - this.inputAt > 120_000); }
-  private calm = false; private quiet = false; private skip = false; private halved = false; private fullRate = false; private inputAt = 0;
+  private calm = false; private quiet = false; private least = 0; private halved = false; private fullRate = false; private inputAt = 0;
   // ---- how it feels to use (src/interact): palette, tooltips, keyboard focus, snapping, toasts, and the layout for this screen ----
   private ix!: Interact; private L: Layout = layoutFor(1920, 1080); private dragRaw: V2 = { x: 0, y: 0 }; private guide: Guide | null = null;
 
@@ -138,7 +141,7 @@ export class App {
     this.ctx = { E: this.e, T: this.t, lit: (id: string) => this.Lit(id), sounds: () => Sound.cueNames(), windows: () => this.Windows, narrow: () => this.L.mode !== 'normal' };
     this.still = lessMotion(); if (this.opt.mute) Sound.setMuted(true);
     const ty = Number(settingsStore.get('ui.type', Inside ? '3' : '0')); if (Inside ? ty >= 0 && ty <= 3 : ty === 1 || ty === 2) this.t.Type = ty as Type;
-    this.eye = new Oculus(this.e); this.eye.Still = this.still; this.eye.Holo = holoCentre(); settingsStore.subscribe(() => { const on = holoCentre(); if (on !== this.eye.Holo) { this.eye.Holo = on; this.wake(); } }); this.eye.Reached = s => this.Reached(s); this.pit = new Cockpit(this.e, this.t); this.pit.Dim = settingsStore.get('ui.visor', 'true') !== 'false';
+    this.eye = new Oculus(this.e); this.eye.Still = this.still; this.eye.Holo = holoCentre(); this.Level(); settingsStore.subscribe(k => { if (k === 'n.iface.quality') { this.Level(); this.wake(); } }); settingsStore.subscribe(() => { const on = holoCentre(); if (on !== this.eye.Holo) { this.eye.Holo = on; this.wake(); } }); this.eye.Reached = s => this.Reached(s); this.pit = new Cockpit(this.e, this.t); this.pit.Dim = settingsStore.get('ui.visor', 'true') !== 'false';
     this.ix = new Interact({
       panels: () => this.panels, k: () => this.k, act: (f, id) => { const r = this.Act(f, id); this.wake(); return r; }, openSettings: s => this.opt.openSettings?.(s), protocols: () => this.hub.future?.protocols ?? [], records: () => [...(this.hub.programs ?? []).map(p => ({ id: 'program:' + p.id, group: Hub.Name('programs'), title: p.name, words: `open ${p.words}`, run: () => void this.hub.launch(p.id) })), ...(this.hub.future?.records ?? []), ...this.tasks.list.filter(t => !t.done).map(t => ({ id: 'task:' + t.id, group: NX.f.w_tasks, title: t.title, words: '', run: () => { this.Act('palette', 'open.live:tasks'); this.wake(); } }))], sounds: () => Sound.cueNames(),
       windows: () => this.Windows, lit: id => this.Lit(id),
@@ -174,6 +177,7 @@ export class App {
     this.backend.onStatus(on => { if (on) { void this.Hello(); return; } if (this.online) this.ix.toast(IX.toast.offline, 'warn'); this.online = false; this.home = null; this.tasks.far(null); this.bridge.gone(); this.eye.Core = null; { const g = this.Of('page') as PagePanel | null; if (g) { g.Say = BX.offline; g.Bad = false; this.pageTold = this.pageAt = ''; } for (const a of [...this.asks]) this.Settled(a.Key, 'gone'); this.offers = []; for (const p of this.panels) if (p instanceof LivePanel && p.Owner === 'core') p.Stale = true; this.mic = false; this.eye.Set(State.Ambient); this.held = false; this.eye.Relax(); this.Home(); } this.wake(); });
     this.backend.on('*', ((n: string, d: any) => { this.Event(n, d ?? {}); this.wake(); }) as any);
     this.backend.connect();
+    window.cockpit?.onSeat?.(at => { const p = this.Of('page') as PagePanel | null; if (p && p.Leaving < 0) { p.Seat = { x: at.x / this.k, y: at.y / this.k }; this.Arrange(); this.wake(); } });
     window.cockpit?.onHotkey(what => { this.Act('keys', what); this.wake(); });
     void window.cockpit?.typeKey().then(k => { this.typeKey = k; });
     this.senses();
@@ -241,8 +245,10 @@ export class App {
     const v = this.Of('vitals') as VitalsPanel | null; if (v && v.Tall !== (this.L.mode === 'normal')) { v.Tall = this.L.mode === 'normal'; v.Build(); }
     const g = this.Of('world') as WorldPanel | null; if (g && g.Small !== this.LowWorld(g.Col || 440)) { g.Small = !g.Small; g.Build(); }
     const c = this.Of('review'); if (c && c.Leaving < 0) { c.Build(); const a = this.Slot(c); c.X.To = a.x; c.Y.To = a.y; }   // Controls is narrower on small screens, also when it was already open
-    this.pit.Narrow = this.w < 1300; const fl = this.bridge.flags.list.length > 0, y0 = this.hud ? (this.pit.Narrow ? 176 : 132) : 24; this.ix.toastAt(this.hud ? y0 - 48 : y0 + (fl ? 34 : 0)); this.bridge.flags.place(this.hud ? y0 : 10, this.hud ? 560 : 900);
+    this.pit.Narrow = this.w < 1300; const fl = this.bridge.flags.list.length > 0, y0 = this.hud ? (this.pit.Narrow ? 176 : 132) : 24; this.ix.toastAt(this.hud ? y0 - 48 : y0 + (fl ? 34 : 0)); this.Flags();
   }
+  /** The signs under the clock; under the page where its frame reaches up to the clock. */
+  private Flags() { this.bridge.flags.place(this.hud ? this.PageOpen && window.cockpit?.onSeat ? this.Bottom - 278 : this.pit.Narrow ? 176 : 132 : 10, this.hud ? 560 : 900); }
   // ---- positions the owner chose, kept between runs ----
   private Load() { try { const s = localStorage.getItem('cockpit.spatial'); if (s) for (const [k, v] of Object.entries(JSON.parse(s) as Record<string, [number, number, number?]>)) this.kept.set(k, { x: v[0], y: v[1], w: v[2] }); } catch (e) { console.warn('positions', e); } }
   private Save() { try { const o: Record<string, number[]> = {}; for (const [k, v] of this.kept) o[k] = v.w ? [v.x, v.y, v.w] : [v.x, v.y]; localStorage.setItem('cockpit.spatial', JSON.stringify(o)); } catch (e) { console.warn('positions', e); } }
@@ -306,14 +312,15 @@ export class App {
   }
 
   // ---- the loop ----
-  private wake() { this.nextWake = 0; this.skip = false; this.kick(); }
+  private wake() { this.nextWake = 0; this.least = Math.min(this.least, this.level.busy); this.kick(); }
   /** Asks for a frame now, unless one is already coming or the window is hidden. */
   private kick() { if (this.raf === 0 && !this.paused && this.e) { if (this.timer) { clearTimeout(this.timer); this.timer = 0; } this.raf = requestAnimationFrame(this.frame); } }
   /** After a frame: the next one at once while things move, otherwise a timer until the next planned look. */
   private schedule(t: number) {
     if (this.paused || this.raf !== 0) return;
-    const ms = this.slept ? (this.nextWake - t) * 1000 : 0;
-    if (ms < 24) this.raf = requestAnimationFrame(this.frame); else this.timer = window.setTimeout(() => { this.timer = 0; this.kick(); }, ms - 12);
+    // Between two pictures at rest it sleeps too: asked for and let go, every display frame (100 a second on some screens) costs the whole browser work.
+    const ms = (this.slept ? this.nextWake - t : this.least - (t - this.last)) * 1000; if (!this.slept && ms >= 24) this.halved = true;
+    if (ms < 24) this.raf = requestAnimationFrame(this.frame); else this.timer = window.setTimeout(() => { this.timer = 0; this.kick(); }, ms - (this.slept ? 12 : 4));
   }
   /** A hidden window draws nothing and asks for nothing; back in view it carries on from where it was. */
   private visibility() {
@@ -340,10 +347,9 @@ export class App {
     this.raf = 0; const t = ts / 1000;
     if (ts === this.lastTs) { this.schedule(t); return; } this.lastTs = ts;   // never two pictures for one display frame
     if (this.slept && t < this.nextWake) { this.schedule(t); return; }
-    // Half rate while only the slow living turn moves: display frames are let go until a thirtieth of a second has gone by (one at 60 Hz,
-    // two at 100 Hz), and the next one is drawn with the time of all.
-    if (this.skip && t - this.last < .025) { this.halved = true; this.raf = requestAnimationFrame(this.frame); return; }
-    this.skip = false; this.perf.begin(); const joined = !this.slept, halved = this.halved; this.halved = false;
+    // Display frames are let go until the least time has gone by (.025: one at 60 Hz, two at 100 Hz), and the next one is drawn with the time of all.
+    if (t - this.last < this.least) { this.halved = true; this.raf = requestAnimationFrame(this.frame); return; }
+    this.perf.begin(); const joined = !this.slept, halved = this.halved; this.halved = false;
     const gap = Math.max(0, t - this.last); this.last = t; if (!this.slept && this.frames.length < 60000) this.frames.push(gap * 1000);
     const dt = this.slept ? .010 : Math.min(gap, .05); this._now += this.slept ? gap : dt;
     const moving = this.Step(dt);
@@ -352,8 +358,9 @@ export class App {
     if (!moving) { this.slept = true; this.nextWake = t + (this.askBy > 0 || this.panels.some(p => p.Until < Number.MAX_VALUE) || this.capTill > 0 ? .25 : this.timerOf.Running ? Math.min(1, this.timerOf.Left % 1000 / 1000 + .02) : this.hud ? 1 : 5); } else this.slept = false;
     this.perf.end(gap * 1000, joined, this.e.Draws, halved); if (this.e.Timing) this.perf.gpu(this.e.GpuScene, this.e.GpuPost);
     if (this.quality.frame(gap * 1000, joined && !halved, this.e.Timing ? this.e.GpuScene + this.e.GpuPost : 0, ts)) { this.pixels(); this.perf.changes++; }
-    this.skip = moving && this.quiet && !this.fullRate && performance.now() - this.inputAt > 1500;
-    this.perf.mode = this.slept ? 'asleep' : this.skip || halved ? 'half' : 'full';
+    const rest = this.quiet && performance.now() - this.inputAt > 1500, l = this.level;
+    this.least = !moving || this.fullRate ? 0 : !rest ? l.busy : this.Saving ? l.saving : l.rest;
+    this.perf.mode = this.slept ? 'asleep' : this.least > 0 || halved ? 'half' : 'full';
     this.schedule(t);
   };
 
@@ -397,7 +404,7 @@ export class App {
 
   private Picture() {
     const e = this.e, eye = this.eye; eye.Prepare(); e.Begin(); this.pit.Bare = eye.Holo; this.pit.Render(); const [gx, gy] = eye.Gaze; if (!eye.Holo) this.pit.Dial(eye.X.V, eye.Y.V, eye.R.V, gx, gy, eye.Turn);
-    for (const p of this.panels) p.Draw(); eye.Draw(); this.TimerRing(); this.Badge(); this.HomeLine(); this.Captions(); this.Bar(); this.Pointer(); this.Guides();
+    this.Ring(); for (const p of this.panels) p.Draw(); eye.Draw(); this.TimerRing(); this.Badge(); this.HomeLine(); this.Captions(); this.Bar(); this.Pointer(); this.Guides();
     if (this.preview && eye.State !== State.Ambient) {
       const b = this.t.Set(S.preview, Role.Label, 14, 200, 1); const r = eye.R.V, py = this.hud ? eye.Y.V + Cockpit.Size(r) * (eye.Holo ? 272 : 238) - 13 : eye.Y.V - r * (eye.Deep ? 1.42 : 1.75) - 22; e.Layer();
       e.Quad(Fx.Glass, eye.X.V - b.W / 2 - 12, py - 4, b.W + 24, b.H + 8, Tone.Ice, [1, 0, .88, 8], [b.W + 24, b.H + 8, 1, 0]); e.Quad(Fx.Text, eye.X.V - b.W / 2 - Pad, py - Pad, b.TexW, b.TexH, Tone.Amber, [1, .4, 0, 0], [b.TexW, b.TexH, 0, 0], undefined, b.tex, -1);
@@ -523,7 +530,7 @@ export class App {
     const s = cleanWindow(spec); if (!s || this.hidden) return; if (owner === 'core' && Hub.Ids.includes(s.id)) s.id = 'core.' + s.id;   // a core can't take over this PC's own windows
     if (Lists.includes('live:' + s.id)) for (const p of this.panels) if (Lists.includes(p.Id) && p.Id !== 'live:' + s.id && !p.Pinned && p.Leaving < 0) p.Dismiss();   // one list at a time
     const was = this.Of('live:' + s.id); if ((!was || was.Leaving >= 0) && this.panels.filter(p => p.Kind === 'live' && p.Leaving < 0).length >= 12) return;
-    this.OpenKind('live', { Spec: s, Owner: owner, Woke: () => this.wake(), Edit: this.EditField, Out: (what: string, v: string) => { if (what === 'copy') void navigator.clipboard?.writeText(v).then(() => this.ix.toast(LX.copiedText, 'good'), () => this.ix.toast(LX.failed, 'warn')); else if (window.cockpit?.openLink) window.cockpit.openLink(v); else window.open(v, '_blank', 'noopener,noreferrer'); }, Pick: (f: Field, done: (v: string) => void) => pickFile(f.accept === 'image' ? 'image/*' : f.accept, done, () => this.ix.toast(LX.tooBig, 'warn', 5)), Changed: (p: LivePanel, block: string, field: string, values: Record<string, unknown>) => { if (p.Owner === 'local') this.hub.press(p.Spec.id, block, 'change', values); else if (this.online && !p.Stale) { clearTimeout(this.changeTimer); this.changeTimer = window.setTimeout(() => void this.Send('window.act', { window: p.Spec.id, block, item: 'change', field, values }), 160); } }, Room: this.hud ? Math.max(260, this.Bottom - 146 - 136) : this.Bottom - 120 });
+    this.OpenKind('live', { Spec: s, Owner: owner, Woke: () => this.wake(), Edit: this.EditField, Out: (what: string, v: string) => { if (what === 'copy') void navigator.clipboard?.writeText(v).then(() => this.ix.toast(LX.copiedText, 'good'), () => this.ix.toast(LX.failed, 'warn')); else if (window.cockpit?.openLink) window.cockpit.openLink(v); else window.open(v, '_blank', 'noopener,noreferrer'); }, Pick: (f: Field, done: (v: string) => void) => pickFile(f.accept === 'image' ? 'image/*' : f.accept, done, () => this.ix.toast(LX.tooBig, 'warn', 5)), Sought: (p: LivePanel, q: string) => { if (p.Owner === 'local' && p.Spec.id === 'files') this.hub.findFile(q); }, Changed: (p: LivePanel, block: string, field: string, values: Record<string, unknown>) => { if (p.Owner === 'local') this.hub.press(p.Spec.id, block, 'change', values); else if (this.online && !p.Stale) { clearTimeout(this.changeTimer); this.changeTimer = window.setTimeout(() => void this.Send('window.act', { window: p.Spec.id, block, item: 'change', field, values }), 160); } }, Room: this.hud ? Math.max(260, this.Bottom - 146 - 136) : this.Bottom - 120 });
     const due = this.expected.get('live:' + s.id); if (due != null) { this.expected.delete('live:' + s.id); if (this._now < due) this.Call(this.Of('live:' + s.id)); }
   }
   /** A field of a form is pressed: the typing box stands exactly over it. */
@@ -613,15 +620,40 @@ export class App {
   private LineQ(x: number, y: number, len: number, th: number, angle: number, c: V4, a: V4, b: V4, z: number) { this.e.Put(Fx.Line, this.e.Shape('line', Forge.lineQuad), mul(scale(len, th, 1), rotZ(angle), translation(x, y, z)), c, a, b); }
 
   /** The core's own home screen (src/bridge, `home`): its words are shown here as it says them. */
-  private home: { state: string; eye: string; note: string; lane: string; gauges: { label: string; value: string; none: boolean }[] } | null = null;
-  /** Under the orb, as on the core's own screen: the lane, what it is doing, and its figures. Gives way to what is being said or typed. */
+  private home: { state: string; eye: string; note: string; you: string; say: string; working: string[]; lane: string; gauges: { label: string; value: string; none: boolean; fill: number; left: boolean }[] } | null = null;
+  private spin = 0; private ringAt = 0; private gaugesIn = 0;
+  /** What stands round Jarvis's orb on its home screen (features/home/Hud.tsx, gauges.ts, styles/app.css .nx-hud), in the same proportions: the light behind it, the thin ring, the
+   *  ticks that turn, and a reading on each arc. Drawn before the windows, so one that stands there covers it; the words give way when a window needs their place. */
+  private Ring() {
+    const h = this.home, eye = this.eye, e = this.e, dt = Math.min(.1, Math.max(0, this._now - this.ringAt)); this.ringAt = this._now; if (!h || !eye.Holo || !this.hud || eye.R.V < 58) return;
+    const k = Mo.Sat((this.pit.Into.V - .6) / .4) * Mo.Sat((eye.R.V - 58) / 14); if (k < .02) return; const work = eye.Core === 'thinking' || eye.Core === 'tool' || eye.State === State.Thinking;
+    const x = eye.X.V, y = eye.Y.V, r = eye.R.V * RING, u = r / 200, c = this.Accent, q = (r + 30 * u) * 2; if (!this.still) this.spin = (this.spin + dt / (work ? 14 : 60)) % 1; e.Layer();
+    const arc = (rr: number, th: number, from: number, sweep: number, col: V4, glow = 0, ticks = 0) => e.Quad(Fx.Arc, x - q / 2, y - q / 2, q, q, al(col, k), [rr, th, from, sweep], [q, glow, 0, 0], [ticks, this.spin, 0, 0], null, -1);
+    e.Quad(Fx.Glow, x - r * 3, y - r * 3, r * 6, r * 6, al(c, .09 * k), [.1, 0, 0, 0]);
+    arc(r - 9 * u, 1, 0, 1, al(c, .28)); arc(r + 10 * u, 5 * u, 0, 1, al(c, .5), 0, 120);
+    const wide = r + 165 * u, clear = h.gauges.length > 0 && u > .8 && !this.panels.some(p => p.Leaving < 0 && p.Id !== 'dock' && p.X.To < x + wide && p.X.To + p.W > x - wide && p.Y.To < y + r && p.Y.To + p.H > y - r) && (this.ChatLeft ?? 1e9) > x + wide;
+    this.gaugesIn = this.still ? +clear : this.gaugesIn + ((clear ? 1 : 0) - this.gaugesIn) * Math.min(1, dt * 7); const g = this.gaugesIn;
+    for (const left of [true, false]) { const l = h.gauges.filter(z => z.left === left), total = l.length * 22 + (l.length - 1) * 4; l.forEach((v, i) => {
+      const a0 = (left ? 180 : 0) - total / 2 + i * 26, f = v.fill > .005 ? Math.max(.02, v.fill) * 22 : 0, turn = (d: number) => (d / 360 + 1.25) % 1, mid = (a0 + 11) * Math.PI / 180, dir = left ? -1 : 1;
+      arc(r, 3 * u, turn(a0), 22 / 360, al(c, .14)); if (f) arc(r, 3 * u, turn(left ? a0 + 22 - f : a0), f / 360, c, .45); if (g < .02) return;
+      const at = (d: number): [number, number] => [x + Math.cos(mid) * d, y + Math.sin(mid) * d], [lx, ly] = at(r + 4 * u), [tx, ty] = at(r + 26 * u), line = al(c, .3 * k * g), tw = 200;
+      this.LineQ(lx, ly, 22 * u, 10, mid, line, [1, 0, 0, 0], [22 * u, 10, 1, 0], -1); this.LineQ(left ? tx - 16 * u : tx, ty, 16 * u, 10, 0, line, [1, 0, 0, 0], [16 * u, 10, 1, 0], -1);
+      const say = (t: string, role: Role, size: number, top: number, col: V4) => { const b = this.t.Set(t, role, size * u, tw, 1), px = tx + dir * 21 * u; e.Quad(Fx.Text, (left ? px - b.W : px) - Pad, ty + top * u - Pad, b.TexW, b.TexH, al(col, k * g), [1, .3, 0, 0], [b.TexW, b.TexH, 0, 0], undefined, b.tex, -2); };
+      say(v.label, Role.Wide, 9, -15, al(c, .75)); say(v.value, Role.Figure, 14, 0, v.none ? Tone.Faint : Tone.Ice);
+    }); }
+    eye.Orb.Agents({ X: x, Y: y }).forEach((p, i) => { const t = h.working[i]; if (!t || p.on < .3) return; const b = this.t.Set(t, Role.Figure, 10.5 * u, 260, 1), w = b.W + 14, hh = b.H + 4; e.Quad(Fx.Glass, p.x + 10, p.y - hh / 2, w, hh, al(Tone.Ice, k * p.on), [1, 0, .7, 5], [w, hh, 1, 0], undefined, null, -3); e.Quad(Fx.Text, p.x + 17 - Pad, p.y - hh / 2 + 2 - Pad, b.TexW, b.TexH, al(c, k * p.on), [1, 0, 0, 0], [b.TexW, b.TexH, 0, 0], undefined, b.tex, -4); });
+  }
+  /** Under the orb, as on the home screen (.nx-readout): the small line, the state, its bar, your last words and Jarvis's, and what it is doing. */
   private HomeLine() {
     const h = this.home, eye = this.eye, e = this.e; if (!h || !this.hud || !this.online || eye.R.V < 58) return; const k = (1 - Mo.Sat(this.cap.V * 1.6)) * (1 - Mo.Sat(this.bar.V * 1.6)) * Mo.Sat((this.pit.Into.V - .6) / .4) * Mo.Sat((eye.R.V - 58) / 14); if (k < .02) return;
-    const s = Mo.Sat(.62 + (eye.R.V - 77) / 118), x = eye.X.V, w = 620; let y = eye.Y.V + Cockpit.Size(eye.R.V) * 214; e.Layer();
-    const Row = (t: string, role: Role, size: number, c: V4) => { if (!t) return; const b = this.t.Set(t, role, size, w, 1, true); e.Quad(Fx.Text, x - w / 2 - Pad, y - Pad, b.TexW, b.TexH, al(c, k), [1, .6, 0, 0], [b.TexW, b.TexH, 0, 0], undefined, b.tex, -2); y += b.H; };
-    Row(h.eye.toUpperCase(), Role.Numeral, 11.5 * s + 1, al(this.Accent, .9)); y += 2; Row(h.state, Role.Display, 40 * s, lerp4(this.Accent, Tone.Ice, .25)); y += 4;
-    this.LineQ(x - 130 * s, y, 130 * s, 14, 0, al(this.Accent, .5 * k), [1, .1, 0, 0], [130 * s, 14, 1.2, 0], -2); this.LineQ(x, y, 130 * s, 14, 0, al(this.Accent, .5 * k), [1, .1, 0, 1], [130 * s, 14, 1.2, 0], -2); y += 10;
-    Row(h.gauges.slice(-3).filter(g => !g.none).map(g => `${g.label} ${g.value}`).join('   ·   '), Role.Label, 13, Tone.Mist); y += 3; Row(h.note.length > 90 ? h.note.slice(0, 89) + '…' : h.note, Role.Body, 13.5, Tone.Faint);
+    const u = Mo.Sat(.62 + (eye.R.V - 77) / 118) * 1.05, x = eye.X.V, w = Math.min(700, eye.R.V * 5.6), c = this.Accent; let y = eye.Y.V + eye.R.V * RING + 26 * u; e.Layer(); const low = (this.Of('dock')?.Y.To ?? this.Bottom) - 8;
+    const Row = (t: string, role: Role, size: number, col: V4, lines = 1) => { if (!t) return; const b = this.t.Set(t, role, size * u, w, lines, true); e.Quad(Fx.Text, x - w / 2 - Pad, y - Pad, b.TexW, b.TexH, al(col, k), [1, .6, 0, 0], [b.TexW, b.TexH, 0, 0], undefined, b.tex, -2); y += b.H; };
+    Row(h.eye, Role.Wide, 9.5, al(c, .7)); y += 4 * u; Row(h.state, Role.Wide, 28, c); y += 7 * u;
+    const bw = 280 * u, core = eye.Core ?? (eye.State === State.Thinking ? 'thinking' : ''), bar = (from: number, len: number, a: number, glow: number) => { if (len > 1) this.LineQ(x - bw / 2 + from, y, len, 14, 0, al(c, a * k), [1, glow, 0, 0], [len, 14, 2, 0], -2); }; bar(0, bw, .14, 0);
+    if (['thinking', 'tool', 'memory', 'vision', 'starting'].includes(core)) { const t = this.still ? .5 : this._now / 1.5 % 1, s = t * t * (3 - 2 * t), a = (-1.1 + s * 4.2) * .34 * bw; bar(Math.max(0, a), Math.min(bw, a + .34 * bw) - Math.max(0, a), 1, .5); }
+    else if (core === 'completed' || core === 'error' || core === 'approval' && (this.still || this._now % 1.1 < .55)) bar(0, bw, 1, .5);
+    y += 9 * u; Row(h.you, Role.Figure, 12, Tone.Mist);
+    const room = Math.floor((low - y - 20 * u) / (19 * 1.38 * u)); if (h.say && room > 0) { y += 2 * u; Row(h.say, Role.Body, 19, Tone.Ice, Math.min(3, room)); } y += 3 * u; if (y + 14 * u < low) Row(h.note, Role.Figure, 11.5, Tone.Faint);
   }
   /** What is being said, either side of the eye: yours on the left, the cockpit's on the right, each on its own strip of glass. */
   private Captions() {
@@ -715,6 +747,7 @@ export class App {
     const spill: Panel[] = [], ends = new Map<string, number>();
     for (const [key, l] of cols) { l.sort((a, b) => a.y - b.y); let y = top; for (const { p, x } of l) { if (y + p.H > this.ColumnEnd(x, p.W)) { spill.push(p); continue; } this.docked.set(p.Id, { x, y }); y += p.H + gap; } ends.set(key, y); }
     for (const p of spill) for (const right of [true, false]) { if (this.docked.has(p.Id)) break; this.Suit(p, right); const key = `${right}0`, x = columnX(this.L, this.w, right, 0, p.W), y = ends.get(key) ?? top; if (this.docked.has(p.Id) || y + p.H > this.ColumnEnd(x, p.W)) continue; this.docked.set(p.Id, { x, y }); ends.set(key, y + p.H + gap); }
+    for (const p of spill) if (!this.docked.has(p.Id) && !p.Held) { p.Dismiss(); this.crowded.set(p.Id, { mode: this.L.mode, area: this.w * this.h }); }   // no room in either column: away until there is, as in Flow
     for (const p of this.panels) { const d = this.docked.get(p.Id); if (d && !p.Held && p.Leaving < 0 && !p.Away) { p.X.To = d.x; p.Y.To = d.y; p.Right = d.x + p.W / 2 > this.w / 2; if (this.still || p.Age <= 0) { p.X.Jump(d.x); p.Y.Jump(d.y); } } }
   }
   /** Let go over a side column: the card takes its place in the order there, and the others move up or down for it. */
@@ -786,11 +819,11 @@ export class App {
     const setThrough = (on: boolean) => { if (on !== this.through) { this.through = on; window.cockpit?.setClickThrough(on); } };
     addEventListener('pointermove', ev => {
       const m = at(ev); this.mouse = m; this.inputAt = performance.now();
-      if (this.twist) { const p = this.Of(this.twist); if (p) { p.Mouse = { x: m.x - p.X.V, y: m.y - p.Y.V }; p.Twist(ev.movementX / this.k, ev.movementY / this.k); } this.wake(); return; }
+      if (this.twist) { const p = this.Of(this.twist); if (p) { p.Mouse = p.SeenAt(m.x, m.y); p.Twist(ev.movementX / this.k, ev.movementY / this.k); } this.wake(); return; }
       if (this.grabbed) { endEdit(); const p = this.Of(this.grabbed); if (p?.Pressed?.startsWith('go.') && Math.hypot(ev.clientX - this.pressAt.x, ev.clientY - this.pressAt.y) > 6) { p.Pressed = null; this.Hold(p); } if (p) this.Drag(p, ev.movementX / this.k, ev.movementY / this.k, ev.altKey); this.wake(); return; }
-      const dom = document.elementFromPoint(ev.clientX, ev.clientY), page = !!dom && dom !== c && dom !== document.body && dom !== document.documentElement, over = !page && this.OverOrb(m.x, m.y), p = over || page ? null : hit(m.x, m.y); const id = p ? p.Id : null; this.ix.hover(p, p ? { x: m.x - p.X.V, y: m.y - p.Y.V } : null);
+      const dom = document.elementFromPoint(ev.clientX, ev.clientY), page = !!dom && dom !== c && dom !== document.body && dom !== document.documentElement, over = !page && this.OverOrb(m.x, m.y), p = over || page ? null : hit(m.x, m.y); const id = p ? p.Id : null; this.ix.hover(p, p ? p.SeenAt(m.x, m.y) : null);
       if (id !== this.overId) { const o = this.overId ? this.Of(this.overId) : null; if (o) { o.Hover = false; o.Mouse = { x: -1, y: -1 }; } this.overId = id; }
-      if (p) { p.Hover = true; p.Mouse = { x: m.x - p.X.V, y: m.y - p.Y.V }; }
+      if (p) { p.Hover = true; p.Mouse = p.SeenAt(m.x, m.y); }
       if (this.orbHeld) {
         const o = this.orbHeld; if (!o.moved && Math.hypot(ev.clientX - o.x, ev.clientY - o.y) > 5) { o.moved = true; this.orb.hover(false); this.orb.close(); c.style.cursor = 'grabbing'; }
         if (o.moved) { this.eye.X.Jump(Math.min(this.w - 30, Math.max(30, m.x))); this.eye.Y.Jump(Math.min(this.Bottom - 20, Math.max(30, m.y))); } this.wake(); return;
@@ -810,7 +843,7 @@ export class App {
     c.addEventListener('pointerdown', ev => {
       { const m = at(ev); if (this.OverOrb(m.x, m.y)) { ev.preventDefault(); void Sound.unlock(); if (ev.button === 2) { Sound.play('tick', .7); this.Act('orb', 'orb.menu'); } else if (ev.button === 0) { this.orbHeld = { x: ev.clientX, y: ev.clientY, moved: false }; c.setPointerCapture(ev.pointerId); } return; } }
       if (ev.button !== 0) return; void Sound.unlock(); this.ix.hideTip(); this.ix.endKeyboard(); const m = at(ev); Live.setPan(m.x / this.w * 2 - 1); const p = hit(m.x, m.y); if (!p) return; ev.preventDefault();
-      p.Mouse = { x: m.x - p.X.V, y: m.y - p.Y.V }; p.Pressed = App.HitTouch(p, p.Mouse.x, p.Mouse.y); if (p.Id === 'dock' && p.Pressed === 'talk') this.bridge.talk(true);
+      p.Mouse = p.SeenAt(m.x, m.y); p.Pressed = App.HitTouch(p, p.Mouse.x, p.Mouse.y); if (p.Id === 'dock' && p.Pressed === 'talk') this.bridge.talk(true);
       if ((p.Pressed == null || p.Slides(p.Pressed)) && p.Grab(p.Mouse.x, p.Mouse.y)) { p.Pressed = null; this.twist = p.Id; c.setPointerCapture(ev.pointerId); c.style.cursor = 'grabbing'; this.wake(); return; }
       this.pressAt = { x: ev.clientX, y: ev.clientY }; if (p.Pressed == null && p.Id !== 'dock') this.Hold(p);
       this.grabbed = p.Id; c.setPointerCapture(ev.pointerId); this.wake();
@@ -819,13 +852,14 @@ export class App {
       if (this.orbHeld) { const o = this.orbHeld; this.orbHeld = null; try { c.releasePointerCapture(ev.pointerId); } catch { /* gone */ } c.style.cursor = 'default'; if (o.moved) this.DropOrb(); else { this.orb.close(); Sound.play('cursor'); this.Act('orb', 'hud'); } this.wake(); return; }
       if (this.twist) { this.twist = null; c.style.cursor = 'default'; try { c.releasePointerCapture(ev.pointerId); } catch { /* gone */ } return; }
       if (!this.grabbed) return; const id = this.grabbed; this.grabbed = null; c.style.cursor = 'default'; try { c.releasePointerCapture(ev.pointerId); } catch { /* gone */ }
-      const p = this.Of(id); if (!p) return; const m = at(ev); this.Up(p, m.x - p.X.V, m.y - p.Y.V); this.wake();
+      const p = this.Of(id); if (!p) return; const m = at(ev), l = p.SeenAt(m.x, m.y); this.Up(p, l.x, l.y, Math.hypot(ev.clientX - this.pressAt.x, ev.clientY - this.pressAt.y) < 6); this.wake();
     });
     c.addEventListener('pointercancel', () => this.bridge.talk(false)); c.addEventListener('lostpointercapture', () => this.bridge.talk(false));
     addEventListener('contextmenu', ev => ev.preventDefault());
     // The same keys as the cockpit's hotkeys, for a browser tab (Electron registers them system-wide).
     addEventListener('keydown', ev => {
       void Sound.unlock(); this.inputAt = performance.now();
+      if (ev.defaultPrevented) return;   // the type line has used it, and is no longer the active element by now: its Escape must not close a window too
       const a = document.activeElement as HTMLElement | null; if (a === this.typer || a?.closest?.('.settings-overlay, .ix-palette, .ix-chat, input, textarea, select')) return;
       if (ev.key === 'Escape' && this.eye.Booting) { this.eye.Skip(); this.wake(); return; }
       if (ev.ctrlKey && ev.altKey && ev.key.toLowerCase() === 'k' && !window.cockpit) { ev.preventDefault(); this.ix.palette.toggle(); return; }
@@ -852,7 +886,8 @@ export class App {
   private pressAt = { x: 0, y: 0 };
   /** The window is in the hand now. */
   private Hold(p: Panel) { p.Held = true; this.dragRaw = { x: p.X.V, y: p.Y.V }; this.panels.splice(this.panels.indexOf(p), 1); this.panels.push(p); Sound.play('cursor', .5); this.canvas.style.cursor = 'move'; }
-  private static HitTouch(p: Panel, x: number, y: number) { for (let i = p.Touches.length - 1; i >= 0; i--) { const t = p.Touches[i]; if (x >= t.X && y >= t.Y && x <= t.X + t.W && y <= t.Y + t.H) return t.Id; } return null; }
+  /** The button at a place, or one within a few pixels: a card turns to the front under the mouse, and its buttons move a little with it. */
+  private static HitTouch(p: Panel, x: number, y: number) { for (const o of [0, 8]) for (let i = p.Touches.length - 1; i >= 0; i--) { const t = p.Touches[i]; if (x >= t.X - o && y >= t.Y - o && x <= t.X + t.W + o && y <= t.Y + t.H + o) return t.Id; } return null; }
   private Drag(p: Panel, dx: number, dy: number, free = false) {
     if (!p.Held) return; const r = this.dragRaw; r.x = Math.min(this.w - p.W * .5, Math.max(-p.W * .5, r.x + dx)); r.y = Math.min(this.h - 60, Math.max(0, r.y + dy)); p.Kept = true;
     if (free) { this.guide = null; p.X.Jump(r.x); p.Y.Jump(r.y); return; }   // Alt held: no snapping
@@ -880,10 +915,11 @@ export class App {
     for (let i = l.length - 1; i >= 0; i--) { const { p } = l[i]; let low = this.Bottom - 4; if (dock && p.X.To < dock.X.To + dock.W + 12 && p.X.To + p.W > dock.X.To - 12) low = dock.Y.To - 10; for (let j = i + 1; j < l.length; j++) if (side(p, l[j].p)) low = Math.min(low, l[j].y - g); l[i].y = Math.min(l[i].y, low - p.H); }
     if (l.some(x => x.y < 12)) return; for (const { p, y } of l) { p.Y.To = y; if (this.still) p.Y.Jump(y); }
   }
-  private Up(p: Panel, x: number, y: number) {
+  /** `same`: let go where it was pressed. The card may have turned to the front in between, and its button with it. */
+  private Up(p: Panel, x: number, y: number, same = false) {
     const was = p.Pressed; p.Pressed = null; if (this.bridge.Holding) { this.bridge.talk(false); return; }   // hold to talk: letting go is the whole press
     if (p.Held) { p.Held = false; this.guide = null; if (p.Kept) { p.Yaw = 0; const k = this.Key(p.Id), was = this.kept.get(k), docks = this.DropIn(p), at = docks ?? (this.hud && Fixed(p.Id) ? this.Clear(p, p.X.V, this.AboveDock(p, p.X.V, p.Y.V)) : { x: p.X.V, y: this.AboveDock(p, p.X.V, p.Y.V) }); p.X.To = at.x; p.Y.To = at.y; if (this.still) { p.X.Jump(at.x); p.Y.Jump(at.y); } this.kept.set(k, { ...at, w: this.w }); if (this.hud && Fixed(p.Id)) this.Flow(); this.Tidy(); this.Save(); if (!was || Math.hypot(was.x - p.X.V, was.y - p.Y.V) > 2) this.ix.toast(IX.toast.saved); } this.Arrange(); this.Home(); this.Rects(); return; }
-    if (was != null && was === App.HitTouch(p, x, y)) { Sound.play('cursor'); this.Act(p.Id, was); }
+    if (was != null && (same || was === App.HitTouch(p, x, y))) { Sound.play('cursor'); this.Act(p.Id, was); }
   }
 
   /** Forgets every position the owner chose (in this screen layout) and lets the windows go back to their own places. */
@@ -904,10 +940,10 @@ export class App {
   private wave = -1;
   private Hud(on: boolean) {
     if (on && this.gate) { this.ShowGate(); return; }
-    if (this.hud === on) return; this.hud = on; this.fromControls = ''; this.aside = []; this.crowded.clear(); this.hudSince = this._now; this.eye.Hud = on; this.pit.Into.To = on ? 1 : 0; this.pit.Still = this.still; if (this.still) this.pit.Into.Jump(on ? 1 : 0);
+    if (this.hud === on) return; this.hud = on; window.cockpit?.front?.(on); this.fromControls = ''; this.aside = []; this.crowded.clear(); this.hudSince = this._now; this.eye.Hud = on; this.pit.Into.To = on ? 1 : 0; this.pit.Still = this.still; if (this.still) this.pit.Into.Jump(on ? 1 : 0);
     this.orbOver = false; this.orb.hover(false); this.orb.close(); this.canvas.style.cursor = 'default';
     if (on) { for (const p of this.panels) if (p.Kind !== 'approval' && !p.Pinned) p.Dismiss(); this.MovePins(); Sound.play('activate', .8); this.wave = 0; const dock = new Dock(this.e, this.t, id => this.Lit(id), () => this.notices.unread + this.asks.length); dock.Compact = this.L.compactDock; this.Open(dock); this.Fit(); for (const id of ['vitals', 'drives', 'cores', 'links', 'voice', 'world']) this.Widget(id); if (this.live && !this.online) this.askBy = this._now + 25; else this.Demo('today'); this.wave = -1; void this.getReadings().then(x => { if (x) { const r = this.read; r.Cpu = x.cpu; r.Ram = x.ram; r.Gpu = x.gpu; r.Heat = x.heat; if (x.cores.length && performance.now() - this.fast > 1500) r.Cores = x.cores; r.Drives = x.drives; r.Down = x.down; r.Up = x.up; noteNet(x.down, x.up, x.cpu, x.ram); r.Battery = x.battery; r.Charging = x.charging; r.Beat++; for (const id of ['cores', 'drives']) this.Of(id)?.Build(); this.Flow(); this.wake(); } }); }
-    else { for (const p of this.panels) if (p.Leaving < 0 && !p.Pinned) p.Dismiss(); this.MovePins(); Sound.play('dismiss'); this.ix.endKeyboard(); this.Fit(); }
+    else { for (const p of this.panels) if (p.Leaving < 0 && !p.Pinned && p.Kind !== 'approval') p.Dismiss(); this.MovePins(); Sound.play('dismiss'); this.ix.endKeyboard(); this.Fit(); }
     this.Rects(); this.Home(); this.chat.stand();
   }
   private get live() { return this.backend.kind !== 'demo'; }
@@ -988,17 +1024,25 @@ export class App {
     this.Tidy(); this.Rects();
   }
   /** The room between the columns, and between the cards the owner has moved further in, as long as enough of it is left to read in. */
-  private get Edges(): [number, number] {
+  private get Edges(): [number, number] { return this.Beside(...this.Sides); }
+  private get Sides(): [number, number] {
     const [le, re] = this.Inner; if (this.L.mode === 'stack' || this.fold) return [le, re]; let l = le, r = re; const mid = this.w / 2;
     for (const p of this.panels) if (p.Leaving < 0 && Fixed(p.Id) && p.Id !== 'dock' && this.kept.has(this.Key(p.Id)) && !p.Held) { const x = this.Slot(p).x; if (x > mid) r = Math.min(r, x - 8); else if (x + p.W < mid) l = Math.max(l, x + p.W + 8); }
     return r - l >= 760 ? [l, r] : [le, re];
+  }
+  /** Windows in the middle that the owner put somewhere themselves. */
+  private get Floats(): Panel[] { return this.hud && this.L.mode !== 'stack' ? this.panels.filter(p => p.Leaving < 0 && !Fixed(p.Id) && p.Id !== 'review' && p.Kept && !p.Held) : []; }
+  /** The wider side of such a window, when a window or the dial still fits there, so nothing lands on top of it. A full page takes all of the room. */
+  private Beside(l: number, r: number): [number, number] {
+    if (!this.PageOpen) for (const p of this.Floats) { const x = p.X.To, e = x + p.W; if (e <= l || x >= r) continue; const left = x - 8 - l, right = r - e - 8; if (Math.max(left, right) < 458) continue; if (left > right) r = x - 8; else l = e + 8; }
+    return [l, r];
   }
   /** How far the cards have stepped aside for what is being read: not at all, the right column, or all of them (narrow screens). */
   private fold: 0 | 1 | 2 = 0;
   private get Inner(): [number, number] { const [l, r] = innerEdges(this.L, this.w); return [l, this.fold ? this.w - 40 : r]; }
   private Fold() {
     const n = this.Readers, chat = !!this.chat?.Open && !this.chat.Kept; let f: 0 | 1 | 2 = 0;
-    if (this.hud && this.L.mode === 'stack') f = n.length || chat ? 2 : 0; else if (this.hud && n.length && chat && this.Side) { const [l, r] = innerEdges(this.L, this.w); f = r - l - 18 < 440 + 14 + Math.max(...n.map(p => p.Kind === 'page' ? 640 : p.W)) ? 1 : 0; }
+    if (this.hud && this.L.mode === 'stack') f = n.length || chat ? 2 : 0; else if (this.hud && n.length && chat && this.Side) { const [l, r] = this.Beside(...innerEdges(this.L, this.w)); f = r - l - 18 < 440 + 14 + Math.max(...n.map(p => p.Kind === 'page' ? 640 : p.W)) ? 1 : 0; }
     if (f !== this.fold) { this.fold = f; this.Flow(); this.Home(); }
   }
   /** On a narrow screen: where windows and the chat stand, and where the dial goes meanwhile. */
@@ -1022,11 +1066,19 @@ export class App {
   private Arrange(fresh: Panel | null = null) {
     if (this.arranging) return; this.arranging = true;
     try {
-      this.Fold(); if (!this.hud) return; const stack = this.L.mode === 'stack', z = this.Zone;
+      this.Fold(); this.Flags(); if (!this.hud) return;
+      for (const p of this.Floats) { const room = Math.max(260, this.Bottom - 282); if (p instanceof LivePanel && p.Room !== room) { p.Room = room; p.Build(); } const a = this.Slot(p); p.Y.To = a.y; if (this.still) p.Y.Jump(a.y); }   // it may have grown since it was put there: never over the dock
+      const stack = this.L.mode === 'stack', z = this.Zone;
       const [le, re] = this.Edges, left = stack ? z.l : le + 4, right = Math.min(stack ? z.r : re - 14, this.Tiled ? (this.ChatLeft ?? 1e9) - 14 : 1e9), wide = right - left, top = stack ? z.top + (this.bridge.flags.list.length ? 30 : 0) : this.HudTop, gap = 14; let l = this.Readers; const full = Math.max(260, this.Bottom - 282);
       if (!this.Tiled) { for (const p of l) { if (p instanceof LivePanel && p.Room !== full) { p.Room = full; p.Build(); } if (!p.Held) { const a = this.Slot(p); p.X.To = a.x; p.Y.To = a.y; if (this.still || p === fresh && p.Age <= 0) { p.X.Jump(a.x); p.Y.Jump(a.y); } } } return; }
-      const page = l.find((p): p is PagePanel => p instanceof PagePanel), high = stack ? z.end - top : this.Bottom - (page ? 250 : 350) - top;
-      if (page) { const rest = l.filter(p => p !== page).reduce((s, p) => s + p.W + gap, 0); page.Fit(wide - rest >= PagePanel.Least ? wide - rest : wide, high);
+      const page = l.find((p): p is PagePanel => p instanceof PagePanel);
+      // The system stands the app's window in the middle of the screen: the frame goes round it, and what is opened beside it stands over it (TellPage hides the window meanwhile).
+      if (page && !stack && window.cockpit?.onSeat) {
+        const h = page.Hole, s = page.Seat, mid = this.w / 2, [a, b] = this.Sides, W = Math.max(PagePanel.Least, 2 * Math.min(mid - a - 4, b - 14 - mid)), at = { x: s ? s.x - h.x : mid - W / 2, y: s ? s.y - h.y : top }; page.Fit(W, this.Bottom - 290 - at.y);
+        if (!page.Held) { page.X.Jump(at.x); page.Y.Jump(at.y); } l = l.filter(p => p !== page); if (!l.length) return;
+      }
+      const high = stack ? z.end - top : this.Bottom - (page ? 250 : 350) - top;
+      if (page && l.includes(page)) { const rest = l.filter(p => p !== page).reduce((s, p) => s + p.W + gap, 0); page.Fit(wide - rest >= PagePanel.Least ? wide - rest : wide, high);
         // A question that finds no room beside the page stands over it; the page waits underneath (TellPage hides the app's window) and comes back.
         if (rest && wide - rest < PagePanel.Least && l.some(p => p.Kind === 'approval')) { l = l.filter(p => p !== page); if (!page.Held) { page.X.To = left; page.Y.To = top; if (this.still) { page.X.Jump(left); page.Y.Jump(top); } } } } let rows: Panel[][] = [];
       const pack = () => { rows = []; let x = 1e9; for (const p of l) { if (x + p.W > wide + 1) { rows.push([]); x = 0; } rows[rows.length - 1].push(p); x += p.W + gap; } return rows.reduce((s, r) => s + Math.max(...r.map(p => p.H)), 0) + gap * (rows.length - 1); };
@@ -1053,12 +1105,13 @@ export class App {
   }
   private get HudFront(): [number, number, number] {
     if (this.L.mode === 'stack') { const d = stackDial(this.w, this.h); if (this.fold) return this.Zone.dial; return [d.x, d.y, this.eye.Changing ? 160 : this.eye.Deep ? 132 : d.r]; }
-    const [l, r] = this.Edges, y = this.Bottom * .455; if (this.PageOpen) return [(l + r) / 2, this.Bottom - 188, 30]; if (this.Tiled) return [(l + r) / 2, this.Bottom - 240, 44]; const p = this.Reading, edge = Math.min(p ? p.X.To : 1e9, this.ChatLeft ?? 1e9); const small = this.L.mode === 'compact';
-    if (edge < 1e9) { const room = edge - 20 - l; if (room > 56) return [l + room / 2, y, Math.min(this.eye.Deep ? 118 : 104, room / 2 / 2.45)];
+    const [l, r] = this.Edges, y = this.Bottom * .455; if (this.PageOpen) return [(l + r) / 2, this.Bottom - 188, 30]; if (this.Tiled) return [(l + r) / 2, this.Bottom - 240, 44]; const fl = this.Floats, apart = this.Sides.join() !== [l, r].join(), p = [...this.panels].reverse().find(o => o.Leaving < 0 && !Fixed(o.Id) && !(apart && fl.includes(o))) ?? null, edge = Math.min(p ? p.X.To : 1e9, this.ChatLeft ?? 1e9); const small = this.L.mode === 'compact';
+    if (edge < 1e9) { const room = edge - 20 - l; if (room > 200) return [l + room / 2, y, Math.min(this.eye.Deep ? 118 : 104, room / 2 / 2.45)];
       // No room beside it: small, in the strip between the window and the dock, so it covers none of the window's buttons.
       const d = this.Of('dock'), low = p && d ? p.Y.To + p.H : 0, strip = low ? d!.Y.To - low : 0; return strip >= 36 ? [(l + r) / 2, low + strip / 2, Math.min(44, strip / 2 - 4)] : [(l + r) / 2, this.Bottom - 240, 44]; }
     const cy = this.eye.Deep ? this.Bottom * .475 : y; let rr = this.eye.Changing ? (small ? 160 : 190) : this.eye.Deep ? (small ? 150 : 178) : small ? 104 : 122;
     if (this.zoom > 1) rr = Math.min(rr, Math.max(60, (cy - 132) / 292 * 120));   // larger text: the dial stays clear of the crown
+    if (apart) return [(l + r) / 2, cy, Math.min(rr, (r - l) / 4.9)];
     return [small ? (l + r) / 2 : this.w / 2, cy, rr];
   }
   private StepHud(dt: number) {
@@ -1210,7 +1263,7 @@ export class App {
   private LowWorld(w: number) { const d = this.Of('dock'); return this.L.mode !== 'normal' || (this.w + (d && d.Leaving < 0 ? d.W : 952)) / 2 > this.w - w - 54; }
   private Wanted(what: string) {
     this.Demo(what); if (!this.hud || !Fixed(what)) return;
-    for (const o of [...(LeftSide.includes(what) ? LeftSide : RightSide)].reverse()) { if (!this.crowded.has(what)) return; const p = this.Of(o); if (o === what || !p || p.Leaving >= 0 || p.Kept || p.Pinned) continue; p.Dismiss(); this.crowded.set(o, { mode: this.L.mode, area: this.w * this.h }); this.crowded.delete(what); this.Demo(what); }
+    for (const o of [...(LeftSide.includes(what) ? LeftSide : RightSide)].reverse()) { if (!this.crowded.has(what)) return; const p = this.Of(o); if (o === what || !p || p.Leaving >= 0 || p.Kept && !this.docked.has(o) || p.Pinned) continue; p.Dismiss(); this.crowded.set(o, { mode: this.L.mode, area: this.w * this.h }); this.crowded.delete(what); this.Demo(what); }
   }
   private Demo(what: string) {
     if (what.startsWith('live:') && this.hub.has(what.slice(5))) { Sound.play('activate', .5); this.hub.open(what.slice(5)); return; }
@@ -1308,8 +1361,8 @@ export class App {
       case 'window.close': { const p = this.Of('live:' + cleanId(d?.id)); if (p instanceof LivePanel && p.Owner === 'core') { p.Dismiss(); this.Rects(); } break; }
       case 'windows': this.offers = (Array.isArray(d?.items) ? d.items.slice(0, 60) : []).map((x: any) => ({ id: cleanId(x?.id), title: String(x?.title ?? x?.id ?? '').slice(0, 60) })).filter((x: { id: string }) => x.id); break;
       case 'home': {
-        const l = (v: unknown) => Array.isArray(v) ? v : [], t = (v: unknown, n: number) => typeof v === 'string' ? v.slice(0, n) : ''; this.home = { state: t(d?.state, 60), eye: t(d?.eye, 60), note: t(d?.note, 240), lane: t(d?.lane, 10), gauges: l(d?.gauges).slice(0, 10).map((g: any) => ({ label: t(g?.label, 40), value: t(g?.value, 40), none: g?.none === true })) };
-        if (typeof d?.colour === 'string') setCoreColour(d.colour); this.tasks.far(l(d?.todos), (what, a) => { this.backend.send('todo', { what, ...a }).catch(e => this.ix.toast(String(e?.message ?? e).slice(0, 160), 'warn', 5)); });
+        const l = (v: unknown) => Array.isArray(v) ? v : [], t = (v: unknown, n: number) => typeof v === 'string' ? v.slice(0, n) : ''; this.home = { state: t(d?.state, 60), eye: t(d?.eye, 60), note: t(d?.note, 240), you: t(d?.you, 300), say: t(d?.say, 600), working: l(d?.working).map((v: unknown) => t(v, 60)), lane: t(d?.lane, 10), gauges: l(d?.gauges).slice(0, 10).map((g: any) => ({ label: t(g?.label, 40), value: t(g?.value, 40), none: g?.none === true, fill: Number(g?.fill) || 0, left: g?.left === true })) };
+        if (d?.quality) settingsStore.set('n.iface.quality', levelOf(d.quality)); if (typeof d?.colour === 'string') setCoreColour(d.colour); this.tasks.far(l(d?.todos), (what, a) => { this.backend.send('todo', { what, ...a }).catch(e => this.ix.toast(String(e?.message ?? e).slice(0, 160), 'warn', 5)); });
         this.bridge.event('flags', { items: l(d?.flags).filter((f: any) => f?.on === true).map((f: any, i: number) => ({ id: 'f' + i, label: f.label, note: f.note, icon: '', tone: f.tone })) }); break;
       }
       case 'page.show': { const id = str('id'); if (id) this.OpenPage(cleanId(id), (str('title') ?? '').slice(0, 60), (str('section') ?? '').slice(0, 60)); break; }

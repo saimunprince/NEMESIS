@@ -53,6 +53,11 @@ export function BrowserPanel({ workspaceId = null, visible = true, initialUrl = 
   const started = useRef(false);
 
   const active = tabs.find((t) => t.id === activeId) || null;
+  // The active tab is brought into view when it changes (a new tab opens at the end of the strip).
+  const tabsRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    tabsRef.current?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+  }, [activeId, tabs.length]);
 
   const refresh = useCallback(async () => {
     const r = await api.invoke('browser:list', ws ? { workspaceId: ws } : undefined);
@@ -213,7 +218,8 @@ export function BrowserPanel({ workspaceId = null, visible = true, initialUrl = 
 
   return (
     <div className="browser-panel" data-testid="browser-panel" onKeyDown={onKey} style={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 }}>
-      <div className="browser-tabs" role="tablist" aria-label={tr('br.tabs')} style={{ display: 'flex', gap: 4, overflowX: 'auto' }}>
+      <div className="browser-tabbar" style={{ display: 'flex', gap: 4, alignItems: 'center', minWidth: 0 }}>
+      <div className="browser-tabs" role="tablist" aria-label={tr('br.tabs')} ref={tabsRef} style={{ display: 'flex', gap: 4, overflowX: 'auto', flex: 1, minWidth: 0 }}>
         {tabs.map((t) => (
           <div key={t.id} role="tab" aria-selected={t.id === activeId} className={t.id === activeId ? 'browser-tab active' : 'browser-tab'} style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
             <button type="button" onClick={() => void api.invoke('browser:switch-tab', { tabId: t.id })} title={t.url}>
@@ -222,6 +228,8 @@ export function BrowserPanel({ workspaceId = null, visible = true, initialUrl = 
             <button type="button" aria-label={tr('br.closeTab', { title: t.title || tr('br.tabFallback') })} onClick={() => void api.invoke('browser:close-tab', { tabId: t.id })}>×</button>
           </div>
         ))}
+      </div>
+        {/* Outside the scrolling list, so a new tab can be opened however many are open. */}
         <button type="button" aria-label={tr('br.newTab')} onClick={() => void newTab()}>+</button>
       </div>
 

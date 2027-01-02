@@ -17,7 +17,7 @@ const LITE_SUGGEST_DEFAULT_B = 8;
 const VISION_VALUES = ['unset', 'yes', 'no'];
 const SWITCH_FIELDS = [
   'lite', 'replaceRetired', 'tokensOnHome', 'walkthrough', 'drawOnScreen', 'summaryLocal',
-  'attachedFiles', 'pointerPreview', 'elementTable', 'textLane',
+  'attachedFiles', 'pointerPreview', 'elementTable', 'textLane', 'windowSwitch',
 ];
 const ENUM_FIELDS = [
   ['thinking', vb.THINKING, 'bad_thinking'],
@@ -131,6 +131,7 @@ class ConfigPart {
       pointerPreview: config.pointerPreview === true,
       elementTable: config.elementTable === true,
       textLane: config.textLane === true,
+      windowSwitch: config.windowSwitch === true,
       ...this._livePublic(config),
       missing,
       ready: mode === 'cloud' ? cloud.signedIn : missing.length === 0,

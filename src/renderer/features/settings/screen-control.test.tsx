@@ -64,6 +64,18 @@ describe('Screen control switch (QA-INV-06)', () => {
     await waitFor(() => expect(toggle.checked).toBe(false));
   });
 
+  it('switching windows is a switch of its own and leaves screen control off', async () => {
+    const { ipc, invoke } = bridge({ screen: { aim: 'off', chosen: false } });
+    render(<ScreenControlGroup ipc={ipc} />);
+    const toggle = (await screen.findByRole('checkbox', { name: en['screenCtl.windowsLabel'].replace('{name}', 'Jarvis') })) as HTMLInputElement;
+    expect(toggle.checked).toBe(false);
+    await userEvent.click(toggle);
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith('voice-beta:save-config', { windowSwitch: true }));
+    await screen.findByText(en['screenCtl.saved']);
+    expect(toggle.checked).toBe(true);
+    expect((screen.getByRole('checkbox', { name: label() }) as HTMLInputElement).checked).toBe(false);
+  });
+
   it('goes back and says so when the save fails', async () => {
     const { ipc } = bridge({ screen: { aim: 'off' } }, () => ({ ok: false, code: 'bad_screen' }));
     render(<ScreenControlGroup ipc={ipc} />);

@@ -2767,6 +2767,16 @@ html[data-motion='reduced'] .nx-pres-dot[data-mic='on']::before {
   min-height: 0;
 }
 
+/* A long section (People): a refusal stays in sight while its own place is further down. */
+.nx-set-section > .nx-set-status[data-kind='error'] {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgb(var(--nx-panel-rgb));
+}
+
 .nx-set-loading {
   display: flex;
   align-items: center;
@@ -6680,9 +6690,15 @@ html:lang(bn) * {
   padding-inline: 9px;
 }
 
-/* 2: the page names go too (rule above). */
+/* 2: the page names go too (rule above), and the gaps close up a little. At the default 1280px
+   window level 2 used to overflow by a few pixels, so the bar flipped between 2 and 3 (brand on,
+   brand off, the page buttons jumping ~240px) whenever a flag or a label changed width. */
 .nx-topbar:is([data-fit='2'], [data-fit='3'], [data-fit='4'], [data-fit='5']) .nx-topnav-item {
   padding: 0 8px;
+}
+
+.nx-topbar[data-fit='2'] {
+  gap: 10px;
 }
 
 /* 3: the brand keeps its mark. */

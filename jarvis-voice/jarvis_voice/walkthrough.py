@@ -77,6 +77,7 @@ DEFAULT_WAIT_SECS = 60.0
 MIN_WAIT_SECS = 5.0
 MAX_WAIT_SECS = 120.0
 LOOK_SECS = 0.4          # between two looks while watching one step
+RING_DRAWN_SECS = 0.5    # from sending a ring to seeing it on the screen (Linux and Mac HUD). First value.
 TICK_SECS = 0.1          # Stop is checked at least this often
 MARGIN_PX = 140          # the watched area: the control's box grown this much on each side (real pixels)
 PAD_PX = 4               # a change inside the control's box grown by this much is "the control itself" (hover)
@@ -231,7 +232,7 @@ def _inside(point: tuple[int, int], rect: Rect) -> bool:
 
 
 def focus_counts(before: Focus | None, now: Focus | None, rect: Rect | None, region: Region | None,
-                 own: list[Rect] | tuple[Rect, ...] = ()) -> bool:
+                 own: list[Rect] | tuple[Rect, ...] = (), name: str = "") -> bool:
     """Did the focus move the way the step expects? Unknown focus (None) never counts.
 
     With a control found: the new focus is on the control or inside the watched area round it.
@@ -240,9 +241,8 @@ def focus_counts(before: Focus | None, now: Focus | None, rect: Rect | None, reg
     if before is None or now is None or now == before:
         return False
     if now.rect is None:
-        # No place for the focus (Wayland): it cannot be on the control or in its area, and it cannot be
-        # told apart from one of the assistant's own windows by place. It counts only in the window watch.
-        return rect is None
+        # No place for the focus (Wayland): with a control found, only its own name (`name`) says it is there.
+        return rect is None or (bool(name) and rs.norm(now.name) == rs.norm(name))
     middle = _center(now.rect)
     if any(_inside(middle, r) for r in own):
         return False
@@ -581,7 +581,7 @@ class Guide:
     async def _find(self, step: Step, stops: int) -> tuple[rs.Candidate | None, str]:
         """(the control, "") when exactly one clearly fits and may be pointed at; (None, why not) otherwise."""
         vision = self.vision
-        res: rs.Resolution = await vision._resolution({"query": step.target, "role": step.role}, self._link.epoch(), vision._stops)  # noqa: SLF001
+        res: rs.Resolution = await vision._resolution({"query": step.target, "role": step.role}, self._link.epoch(), vision._stops, placed=True)  # noqa: SLF001
         self._check(stops)
         if res.status == rs.NONE:
             return None, f'nothing on the screen fits "{rs.clean(step.target)}"'
@@ -636,6 +636,12 @@ class Guide:
                 return
             await self._sleep(min(left, TICK_SECS))
 
+    async def _ring_drawn(self, stops: int) -> None:
+        """Off Windows the ring is in the pictures: it is on the screen before the first look, or its own
+        drawing would count as "they did it"."""
+        if getattr(self._link.hands, "_desk", None) is not None:
+            await self._pause(RING_DRAWN_SECS, stops)
+
     async def _area(self) -> tuple[Area, Region | None]:
         """What to watch: round the control, or (none found) the window in front, else every screen."""
         capturer = self.vision._capturer  # noqa: SLF001 - the vision tools' own capturer (private windows blacked out)
@@ -664,6 +670,7 @@ class Guide:
         step = self.steps[self.index]
         started = self._clock()
         area, region = await self._area()
+        await self._ring_drawn(stops)
         own = await self._link.own_rects()
         focus_before = await self._read_focus()
         base = await self._look(area)
@@ -675,7 +682,7 @@ class Guide:
             rect = self.found.rect if self.found is not None else None
             focus_now = await self._read_focus()
             self._check(stops)
-            if focus_counts(focus_before, focus_now, rect, region, own):
+            if focus_counts(focus_before, focus_now, rect, region, own, self.found.name if self.found is not None else ""):
                 return "the focus moved to it" if rect is not None else "the focus moved"
             now = await self._look(area)
             self._check(stops)
@@ -694,6 +701,7 @@ class Guide:
                     self.found = found
                     self._ring_or_missing()
                     area, region = await self._area()
+                    await self._ring_drawn(stops)
                     focus_before = await self._read_focus()
                     base = await self._look(area)
                     seen = 0

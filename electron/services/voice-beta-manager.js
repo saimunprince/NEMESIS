@@ -321,6 +321,7 @@ class VoiceBetaManager {
     Object.assign(config, this._liveStored(saved));
     config.elementTable = flag('elementTable');
     config.textLane = flag('textLane');
+    config.windowSwitch = flag('windowSwitch');
     return config;
   }
 
@@ -413,6 +414,8 @@ class VoiceBetaManager {
       (p) => this._pointerPreviewPayload(p, config),
       (p) => elementTablePayload(p, config),
       (p) => textLanePayload(p, config),
+      // Its own permission: also while screen control is off.
+      (p) => (config.windowSwitch === true ? { ...p, screen: { ...p.screen, windows: true } } : p),
       (p) => this._livePayload(p, config),
     ];
     payload = layers.reduce((acc, layer) => layer(acc), payload);

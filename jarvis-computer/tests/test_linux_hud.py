@@ -3,6 +3,7 @@
 No Tk window, no X server, no xinput: the view and the tools are stand-ins."""
 
 import os
+import re
 import subprocess
 import sys
 import unittest
@@ -179,6 +180,19 @@ class CoreTest(unittest.TestCase):
         c.apply({"cmd": "marks", "marks": {"target": {"points": [[100, 200]]}, "refused": {"x": 5, "y": 6, "reason": "Password field"}}})
         self.assertIn(("ring", (5, 6, "refused")), view.calls)
         self.assertIn(("pill", ("Refused", "Password field", "bad")), view.calls)
+
+    def test_a_walkthrough_ring_goes_round_the_whole_control_and_covers_none_of_it(self):
+        from unittest import mock
+        c, view, _out, _esc = core()
+        c.apply({"cmd": "marks", "marks": {"ring": {"index": 0, "total": 2, "rect": [100, 200, 300, 240], "label": "Export"}}})
+        args = dict(view.calls)["ring"]
+        self.assertEqual(args, (200, 220, "ring", 216, 56))
+        tk = lh.TkView.__new__(lh.TkView)
+        tk._ring = [mock.Mock() for _ in range(4)]
+        tk.ring(*args)
+        for bar in tk._ring:
+            w, h, x, y = (int(n) for n in re.match(r"(\d+)x(\d+)\+(\d+)\+(\d+)", bar.geometry.call_args.args[0]).groups())
+            self.assertTrue(x + w <= 100 or x >= 300 or y + h <= 200 or y >= 240, (w, h, x, y))
 
     def test_the_pointer_card_offers_next_then_done_and_reports_the_choice(self):
         c, view, _esc, out = core()

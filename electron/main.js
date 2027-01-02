@@ -1079,9 +1079,8 @@ function registerClipboardActions() {
   const windowVisible = () => Boolean(mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible() && !mainWindow.isMinimized());
   // Electron 45's clipboard.readText() is async; the watcher polls synchronously, so it reads the
   // value fetched on the previous poll (its two-poll debounce absorbs the one-poll delay).
-  let clipText = '';
   const watcher = clipActions.createWatcher({
-    readText: () => { clipboard.readText().then((t) => { clipText = String(t || ''); }).catch(() => {}); return clipText; },
+    readText: require('./services/clipboard-compat').lastText(clipboard),
     isActive: () => windowVisible() && !services.faceLock?.isLocked?.(),
     onText: (text) => { try { if (windowVisible()) mainWindow.webContents.send('clipboard-actions:offer', { text }); } catch { /* window gone */ } },
   });
@@ -1617,7 +1616,9 @@ function buildServices() {
   const signedOut = () => {
     try { return require('./services/signin-gate').heldWhileSignedOut(services.account?.status?.()); } catch { return false; }
   };
-  const heldOrLocked = () => isLocked() || signedOut();
+  // A smoke run of a dev build that skips the sign-in screen (never a packaged app) is not held, as in windowMayAct below.
+  const smokeSkipsSignIn = require('./services/signin-gate').smokeSkipsSignIn({ smoke: SMOKE, env: process.env });
+  const heldOrLocked = () => isLocked() || (signedOut() && !smokeSkipsSignIn);
   // What the window may start or change (a chat turn, a work-desk task, a skill, the never-run list, a
   // clipboard action): not behind Face Lock, nor while signed out. Smoke runs of a dev build that skip the
   // sign-in screen are let through (signin-gate.js).
@@ -2075,6 +2076,7 @@ function buildServices() {
       decline: (id) => { try { approvalGesture.forget(id); } catch { /* nothing shown */ } return services.voiceBeta.answerApproval({ id, approved: false }); },
       stopAll: () => services.emergencyStop.stopAll('floating'),
       revealMain: () => { if (services.cockpitUi?.status().showing) services.cockpitPages.front(); else revealMain(); },
+      answered: () => services.cockpitPages?.answered(),
       leaveCockpit: () => { void services.cockpitUi?.leave(); },
       toPage: (channel, data) => { try { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, data); } catch { /* its page is loading */ } },
       pages: { list: require('./services/cockpit-pages').PLACES, open: (...a) => services.cockpitPages.open(...a), place: (...a) => services.cockpitPages.place(...a), close: (...a) => services.cockpitPages.close(...a) },
@@ -2090,14 +2092,14 @@ function buildServices() {
     if (!safeMode) void services.cockpitLink.begin();
     // The cockpit as Jarvis's second interface (services/cockpit-ui.js). Off by default; the present one stays as it is.
     const { screen, desktopCapturer, systemPreferences, globalShortcut, clipboard, nativeImage } = require('electron');
-    services.cockpitPages = require('./services/cockpit-pages').createCockpitPages({ main: () => mainWindow, origin: () => services.cockpitUi.origin(), area: () => services.cockpitUi.area(), log: console });
+    services.cockpitPages = require('./services/cockpit-pages').createCockpitPages({ main: () => mainWindow, origin: () => services.cockpitUi.origin(), area: () => services.cockpitUi.area(), over: (w, seat) => services.cockpitUi.over(w, seat), gone: (w, home) => services.cockpitUi.gone(w, home), log: console });
     services.cockpitUi = require('./services/cockpit-ui').createCockpitUi({ pages: services.cockpitPages,
       userDataDir, electron: { app, BrowserWindow, clipboard, globalShortcut, nativeImage, screen, shell, desktopCapturer, systemPreferences, dialog }, getLanguage: readLanguage,
       folder: (n) => app.getPath(n), record: (kind, fields) => securityLog?.record(kind, fields), refused: () => { try { return require('./services/identity/channel-rules').check('cockpit-ui:set', () => require('./main/ipc/index').getIdentityService()); } catch { return null; } },
       syntheticAge: () => (services.voiceBeta ? services.voiceBeta.syntheticInputAge() : null),
       link: services.cockpitLink,
       mayShow: () => !safeMode && services.windowMayAct(), showMain: revealMain,
-      awayMain: () => { try { if (mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible()) mainWindow.minimize(); } catch { /* closing */ } }, log: console,
+      awayMain: () => { try { if (mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible()) { if (services.cockpitUi.status().cosmic) mainWindow.hide(); else mainWindow.minimize(); } } catch { /* closing */ } }, log: console,
     });
     require('./main/ipc/cockpit-link-handlers').registerCockpitUi({ ui: services.cockpitUi,
       // "Restart now" after the cockpit was chosen in a Wayland client: the app starts again as an X11 client. Never in a smoke run.

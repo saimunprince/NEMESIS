@@ -194,6 +194,9 @@ quick_quiet_ms = 150
 # plus a small overview, when it already has a picture from this turn. Fewer bytes; not for
 # the grid aim; not tried with a real model yet.
 changed_part = false
+# live_vision: read_screen_text, wait_for_screen_change, find_on_screen and click_text, by OCR on this
+# PC (no picture leaves it). Only where screen control itself is on.
+live_vision = true
 # resolve_wait: find_on_screen / click_text (live_vision) look again for up to 0.6 s / 1.5 s,
 # sooner when the screen changes, before "not found" (a dialog still opening). Off until tried.
 resolve_wait = false

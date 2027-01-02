@@ -1,6 +1,11 @@
 'use strict';
 // Clean-room black-box tests for electron/services/chat-store.js (docs/cleanroom/services-b.md, section 6).
 const test = require('node:test');
+// The code under test unrefs its timers (they must not hold the app open). With nothing else keeping
+// the event loop alive, node:test ends a test that waits on one as "still pending"; this interval
+// holds the loop open for this file's tests only.
+const keepAlive = setInterval(() => {}, 1000);
+test.after(() => clearInterval(keepAlive));
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const os = require('os');

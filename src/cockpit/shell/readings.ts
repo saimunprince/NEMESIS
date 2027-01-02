@@ -57,7 +57,7 @@ function refresh(t: number) {
     for (const d of l) { if (!d.size || seen.has(d.mount)) continue; seen.add(d.mount);
       const letter = /^[A-Za-z]:/.test(d.mount) ? d.mount[0].toUpperCase() : d.mount === '/' ? '/' : d.mount.split('/').pop() || d.mount;
       if (process.platform !== 'win32' && !(d.mount === '/' || d.mount.startsWith('/home') || d.mount.startsWith('/mnt') || d.mount.startsWith('/media') || d.mount.startsWith('/run/media'))) continue;
-      drives.push({ Letter: letter, Used: d.used, Total: d.size, Path: d.mount }); }
+      drives.push({ Letter: letter, Used: d.size - d.available, Total: d.size, Path: d.mount }); }
   }).catch(() => { /* keep the last */ }); }
   if (t - gpuAt > 5000) { gpuAt = t; const own = drmGpu(); if (own) { gpu = own.gpu; heat = own.heat; } else si.graphics().then(g => {
     const c = g.controllers.find(x => typeof x.utilizationGpu === 'number') ?? null; gpu = c?.utilizationGpu != null ? c.utilizationGpu / 100 : 0;

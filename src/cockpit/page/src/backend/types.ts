@@ -34,6 +34,10 @@ export interface CockpitBridge {
   touch?(boxes: [number, number, number, number][]): void;
   /** Gives the overlay the keyboard (typing) or hands it back. */
   focus(on: boolean): void;
+  /** It was opened, or is the orb again: on COSMIC the open cockpit has the keyboard. */
+  front?(on: boolean): void;
+  /** COSMIC only, where the system chooses where the app's own window stands: where that is, so a page's frame can go round it. */
+  onSeat?(handler: (at: { x: number; y: number }) => void): void;
   onHotkey(handler: (what: string) => void): void;
   /** The work area (taskbar excluded), relative to the window, in window pixels. */
   workArea(): Promise<{ x: number; y: number; width: number; height: number }>;

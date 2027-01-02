@@ -31,6 +31,9 @@ export abstract class Panel {
   /** A touch that is dragged, not pressed. */
   Slides(_id: string) { return false; }
   Mouse: V2 = { x: -1, y: -1 }; Pressed: string | null = null; readonly Touches: Touch[] = []; Acted: ((from: string, id: string) => void) | null = null; Voice: string | null = null;
+  private readonly _world = new Float32Array(16);
+  /** A place on the screen, in the window's own pixels, as it is drawn: a card at the side stands turned, and its buttons with it. */
+  SeenAt(x: number, y: number): V2 { return this._world[15] ? this.E.Seen(this._world, x, y) : { x: x - this.X.V, y: y - this.Y.V }; }
   /** The touch that has the keyboard focus, drawn with a ring (src/interact). */
   Focus: string | null = null;
   /** The mouse is turning something inside the window rather than moving it. */
@@ -115,7 +118,7 @@ export abstract class Panel {
     E.Layer(); E.Alpha = Leaving > .18 ? 1 - Mo.Sat((Leaving - .18) / .14) : 1;
     E.World = mul(translation(-railX, -this.H / 2, 0), scale1(Mo.Mix(1, .35, away)), rotX(away * 1.1), rotZ((this.Right ? 1 : -1) * away * .9), translation(railX - this.W / 2, 0, 0),
       rotX((this.Still ? 0 : this.Pitch * (1 - f)) + lean(this.Y.Vel)), rotY(yaw - lean(this.X.Vel) + knock * .012 * (this.Right ? -1 : 1)),
-      translation(fx - railX + this.W / 2 + this.Drift.x * (1 - f), fy + this.Drift.y * (1 - f), away * -260 - this._lift.V * 40 + knock * 8));
+      translation(fx - railX + this.W / 2 + this.Drift.x * (1 - f), fy + this.Drift.y * (1 - f), away * -260 - this._lift.V * 40 + knock * 8)); this._world.set(E.World);   // a copy: the matrix itself is used again in the next frame
     if (this.Framed) {
       if (glass > .5 && !this.Still) E.Quad(Fx.Glass, 4, 4, this.W - 8, high - 8, al(Tone.Ice, .55 * (glass - .5) * 2), [glass, this.Right ? 1 : 0, .02, 26], [this.W - 8, high - 8, 1, 0], [0, .42, 0, 0], null, 12);   // a second sheet close behind the first: the window has thickness when it turns, and its edge stays clear of the words
       if (glass > 0) E.Quad(Fx.Glass, 0, 0, this.W, high, Tone.Ice, [glass, this.Right ? 1 : 0, this._dense.V + .08 * f, 26], [this.W, high, this.Thin, Mo.Sat(1.4 - (Age - Cue.Lock) / .5)]);

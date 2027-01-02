@@ -21,6 +21,7 @@ test('window chrome: Windows and Linux keep the hidden title bar and overlay exa
   const before = { titleBarStyle: 'hidden', titleBarOverlay: { color: '#00000000', symbolColor: '#8c8c8c', height: 32 } };
   assert.deepEqual(windowChrome(win), { windowOptions: before, controls: 'right' });
   assert.deepEqual(windowChrome(linux), { windowOptions: before, controls: 'right' });
+  assert.deepEqual(windowChrome({ os: 'linux', desktop: 'COSMIC' }).windowOptions, { ...before, hasShadow: false }, 'the shadow would count as part of the window there');
   const m = windowChrome(mac);
   assert.equal(m.windowOptions.titleBarStyle, 'hiddenInset');
   assert.equal(m.windowOptions.titleBarOverlay, undefined);

@@ -28,25 +28,36 @@ export function setClapEnabled(on: boolean): void {
   window.dispatchEvent(new CustomEvent(CLAP_EVENT, { detail: on }));
 }
 
-/** Loudness that counts as a clap, how short it must be, and how far apart the two may be. */
-export const CLAP = { loud: 0.45, quiet: 0.14, maxLengthMs: 140, minGapMs: 160, maxGapMs: 650, restMs: 1500 } as const;
+/** Loudness that counts as a clap, how short it must be, how far apart the two may be, and the rests after a double clap and after typing. */
+export const CLAP = { loud: 0.45, quiet: 0.14, maxLengthMs: 140, minGapMs: 160, maxGapMs: 650, restMs: 1500, busyRestMs: 5000 } as const;
 
 /**
- * Feed it the peak level (0-1) of each short slice of sound with its time. It answers true on the
- * second of two short, sharp sounds that come 160-650 ms apart, each starting from quiet. Long
- * loud sound (speech, music) is not a clap: a burst must fall back to quiet within 140 ms.
+ * Feed it the peak level (0-1) of each short slice of sound with its time. It answers true once
+ * exactly two short, sharp sounds came 160-650 ms apart and no third one followed for 650 ms.
+ * More of them in a row is someone typing or clicking, and a long loud sound is speech or music:
+ * neither opens the microphone.
+ * shortcut: two hard key presses with a pause around them still pass, compare the sound itself if that is seen.
  */
 export class ClapDetector {
   private wasQuiet = true;
   private burstAt: number | null = null;
-  private firstAt: number | null = null;
+  private lastAt = 0;
+  /** Sharp sounds in this run; 3 stands for "not a double clap". */
+  private count = 0;
   private restUntil = 0;
 
   feed(level: number, at: number): boolean {
     if (at < this.restUntil) return false;
-    if (this.firstAt !== null && at - this.firstAt > CLAP.maxGapMs && this.burstAt === null) this.firstAt = null;
 
     if (this.burstAt === null) {
+      if (this.count > 0 && at - this.lastAt > CLAP.maxGapMs) {
+        const count = this.count;
+        this.count = 0;
+        if (count > 1) {
+          this.restUntil = at + (count === 2 ? CLAP.restMs : CLAP.busyRestMs);
+          return count === 2;
+        }
+      }
       if (level >= CLAP.loud && this.wasQuiet) this.burstAt = at;
       this.wasQuiet = level <= CLAP.quiet ? true : level >= CLAP.loud ? false : this.wasQuiet;
       return false;
@@ -55,7 +66,7 @@ export class ClapDetector {
     if (level > CLAP.quiet) {
       if (at - this.burstAt > CLAP.maxLengthMs) {
         this.burstAt = null;
-        this.firstAt = null;
+        this.count = 0;
         this.wasQuiet = false;
       }
       return false;
@@ -63,12 +74,10 @@ export class ClapDetector {
     const started = this.burstAt;
     this.burstAt = null;
     this.wasQuiet = true;
-    if (this.firstAt !== null && started - this.firstAt >= CLAP.minGapMs && started - this.firstAt <= CLAP.maxGapMs) {
-      this.firstAt = null;
-      this.restUntil = at + CLAP.restMs;
-      return true;
-    }
-    this.firstAt = started;
+    // Closer than two claps can be: the echo of the one before.
+    if (this.count > 0 && started - this.lastAt < CLAP.minGapMs) return false;
+    this.count = Math.min(3, this.count + 1);
+    this.lastAt = started;
     return false;
   }
 }

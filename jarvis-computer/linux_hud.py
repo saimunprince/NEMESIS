@@ -51,6 +51,7 @@ DONE_LABEL = {"done": "Done", "failed": "Couldn't finish", "error": "Error", "st
 LIVE = ("starting", "running", "stopping")
 PILL_W, PILL_H = 420, 58
 RING_D = 44
+RING_W, RING_GAP = 4, 8   # the ring's line, and its distance from a control's edge
 CARD_W, CARD_H = 300, 96
 TEXT_MAX = 90
 
@@ -311,7 +312,11 @@ class HudCore:
             self.view.hide_ring()
         else:
             x, y, kind = spot
-            self.view.ring(x, y, kind)
+            if kind == "ring":   # a walkthrough's step: round the whole control
+                left, top, right, bottom = self.marks["ring"]["rect"]
+                self.view.ring(x, y, kind, int(right - left) + 2 * RING_GAP, int(bottom - top) + 2 * RING_GAP)
+            else:
+                self.view.ring(x, y, kind)
         if refused and self.state.get("phase") in LIVE:
             self.view.pill("Refused", short(refused.get("reason")), "bad")
         ring = self.marks.get("ring")
@@ -351,9 +356,8 @@ class TkView:
         self._pill = self._window(PILL_W, PILL_H, (self.sw - PILL_W) // 2, 8)
         self._pill_canvas = tk.Canvas(self._pill, width=PILL_W, height=PILL_H, bg="#16181d", highlightthickness=0)
         self._pill_canvas.pack()
-        self._ring = self._window(RING_D, RING_D, 0, 0, alpha=0.75)
-        self._ring_canvas = tk.Canvas(self._ring, width=RING_D, height=RING_D, bg="#000000", highlightthickness=0)
-        self._ring_canvas.pack()
+        # Four thin bars, nothing in the middle: a window over the control would hide its name and take the click.
+        self._ring = [self._window(RING_W, RING_W, 0, 0) for _side in range(4)]
         self._card = self._window(CARD_W, CARD_H, 0, 0, alpha=0.96)
         self._card_title = tk.Label(self._card, fg="#ffffff", bg="#16181d", font=("Sans", 10, "bold"), anchor="w")
         self._card_text = tk.Label(self._card, fg="#d0d4dc", bg="#16181d", font=("Sans", 10), anchor="w", wraplength=CARD_W - 20, justify="left")
@@ -362,7 +366,6 @@ class TkView:
         self._card_title.pack(fill="x", padx=10, pady=(8, 0))
         self._card_text.pack(fill="x", padx=10)
         self._card_buttons.pack(anchor="e", padx=10, pady=6)
-        self._ring_xy: Optional[Tuple[int, int]] = None
         self._layout_sent: Optional[List[int]] = None
 
     def _window(self, w: int, h: int, x: int, y: int, alpha: float = 0.92) -> Any:
@@ -394,18 +397,19 @@ class TkView:
     def hide_pill(self) -> None:
         self._pill.withdraw()
 
-    def ring(self, x: int, y: int, kind: str) -> None:
-        c = self._ring_canvas
-        c.delete("all")
-        c.create_oval(3, 3, RING_D - 3, RING_D - 3, outline=COLORS.get(kind, COLORS["target"]), width=4)
-        self._ring.geometry(f"{RING_D}x{RING_D}+{x - RING_D // 2}+{y - RING_D // 2}")
-        self._ring_xy = (x, y)
-        self._ring.deiconify()
-        self._ring.lift()
+    def ring(self, x: int, y: int, kind: str, w: int = RING_D, h: int = RING_D) -> None:
+        left, top = x - w // 2, y - h // 2
+        sides = ((w, RING_W, left, top), (w, RING_W, left, top + h - RING_W),
+                 (RING_W, h, left, top), (RING_W, h, left + w - RING_W, top))
+        for bar, (bw, bh, bx, by) in zip(self._ring, sides):
+            bar.configure(bg=COLORS.get(kind, COLORS["target"]))
+            bar.geometry(f"{bw}x{bh}+{bx}+{by}")
+            bar.deiconify()
+            bar.lift()
 
     def hide_ring(self) -> None:
-        self._ring_xy = None
-        self._ring.withdraw()
+        for bar in self._ring:
+            bar.withdraw()
 
     def card(self, title: str, text: str, buttons: Optional[List[str]]) -> None:
         self._card_title.configure(text=title)
@@ -415,10 +419,9 @@ class TkView:
         for name in buttons or []:
             self.tk.Button(self._card_buttons, text="Next" if name == "next" else "Done",
                            command=lambda n=name: self.q.put({"cmd": "pointer_action", "action": n})).pack(side="left", padx=4)
-        x, y = self._ring_xy or (self.sw // 2, self.sh // 2)
-        cx = max(0, min(x + RING_D, self.sw - CARD_W))
-        cy = max(0, min(y + RING_D, self.sh - CARD_H))
-        self._card.geometry(f"{CARD_W}x{CARD_H}+{cx}+{cy}")
+        # Under the pill, never beside the control: there it would cover what they look for next, and the
+        # engine must know its place (vision/tools.py HUD_CARD) to keep its words out of what it reads.
+        self._card.geometry(f"{CARD_W}x{CARD_H}+{(self.sw - CARD_W) // 2}+{8 + PILL_H + 8}")
         self._card.deiconify()
         self._card.lift()
 

@@ -62,7 +62,7 @@ export function Hud({ orb, gauges, tools }: Props) {
   const circ = 2 * Math.PI * (r + 10);
 
   return (
-    <div className="nx-hud" ref={setBox}>
+    <div className="nx-hud" ref={setBox} data-tools={tools.join('\n')}>
       <svg viewBox={`0 0 ${w} ${h}`} role="group" aria-label={t('hud.label')}>
         <circle className="nx-hud-ring" cx={cx} cy={cy} r={r - 9} />
         <g className="nx-hud-spin" style={{ transformOrigin: `${cx}px ${cy}px` }}>
@@ -77,7 +77,7 @@ export function Hud({ orb, gauges, tools }: Props) {
             <text className="nx-hud-key" x={a.text.x} y={a.text.y - 5} textAnchor={a.text.anchor}>
               {a.gauge.key}
             </text>
-            <text className="nx-hud-val" data-none={a.gauge.value == null ? 'true' : undefined} x={a.text.x} y={a.text.y + 13} textAnchor={a.text.anchor}>
+            <text className="nx-hud-val" data-none={a.gauge.value == null ? 'true' : undefined} data-fill={a.gauge.fill == null ? undefined : a.gauge.fill.toFixed(2)} x={a.text.x} y={a.text.y + 13} textAnchor={a.text.anchor}>
               {a.gauge.value != null ? localDigits(a.gauge.value) : t('hud.none')}
             </text>
           </g>

@@ -8,6 +8,12 @@ const os = require('os');
 const path = require('path');
 const { createChatStore } = require('../../electron/services/chat-store');
 
+// The store's debounce timer is unref'd (it must not hold the app open at quit). With nothing else
+// keeping the event loop alive, node:test ends a test that waits on it as "still pending"; this
+// interval holds the loop open for the file's tests only.
+const keepAlive = setInterval(() => {}, 1000);
+test.after(() => clearInterval(keepAlive));
+
 const quiet = { warn: () => {} };
 const tmpDir = () => fs.mkdtempSync(path.join(os.tmpdir(), 'chats-'));
 

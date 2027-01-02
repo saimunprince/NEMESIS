@@ -645,6 +645,65 @@ class BrainCutInTests(BrainCase):
 
 
 
+    async def test_the_brain_gets_the_guide_and_the_reading_tools_only_with_their_switches(self) -> None:
+        from unittest import mock
+
+        def offered(**switches):
+            made = {}
+            brain = _agent.AgentBrain(_agent.AgentConfig(model="m", system_prompt="s", env={}, cwd=".", voice=False), listener=None)
+            brain._screen = ScreenTools(aim="claude", hands=FakeHands(SINGLE), limits=ScreenLimits(**switches), emit=lambda *a, **k: None)
+            with mock.patch.object(brain, "_server", side_effect=lambda name, tools: made.setdefault(name, [t.name for t in tools])):
+                brain._servers()
+            return set(made[_agent.SCREEN_SERVER]), brain
+
+        reading = {"read_screen_text", "wait_for_screen_change", "find_on_screen", "click_text"}
+        plain, _brain = offered()
+        self.assertFalse(plain & {wt.TOOL, *reading})
+        self.assertEqual(offered(walkthrough=True)[0] - plain, {wt.TOOL})
+        self.assertEqual(offered(live_vision=True)[0] - plain, reading)
+        brain = offered(walkthrough=True)[1]
+        self.assertFalse(brain.guiding)
+        wt.guide_for(brain._screen)._running = True
+        self.assertTrue(brain.guiding)   # a question during it pauses it, never ends it
+        wt.guide_for(brain._screen)._running = False
+
+
+class NoPlacesTests(unittest.TestCase):
+    """Wayland: controls have no place on the screen, and the HUD is in every picture."""
+
+    def look(self, lines, guiding=False, **args):
+        from unittest import mock
+        from jarvis_voice.vision.ocr import OcrLine, OcrResult, OcrWord
+
+        guide, screen, fake, *_rest = build(snap(el("Export", role="Button", rect=(0, 0, 0, 0))))
+        screen._finder.positions = False
+        fake._desk = object()
+        guide._running = guiding
+        made = [OcrLine(t, box, (OcrWord(t, box),)) for t, box in lines]
+        tools = guide.vision
+        tools._engine = lambda: (mock.Mock(recognize=lambda image, language: OcrResult(tuple(made), "en")), "")
+        with mock.patch.object(vt.hostos, "on_linux", return_value=True), mock.patch.object(wt, "guiding", return_value=guiding):
+            return asyncio.run(tools._resolution({"query": "Export", "role": "button", "window": "front"}, 0, 0, **args))
+
+    def test_a_control_without_a_place_is_found_by_its_words_instead(self) -> None:
+        found = self.look([("Export", (300, 300, 360, 320))], placed=True)
+        self.assertEqual((found.status, found.best.source), ("one", "ocr"))
+        self.assertEqual(found.best.rect, (400, 400, 460, 420))
+        self.assertEqual(self.look([], placed=False).best.source, "uia")   # click_text presses it by name
+
+    def test_the_focus_on_the_named_control_counts_without_a_place(self) -> None:
+        before, rect = wt.Focus("Edit", "Notes", None), (400, 400, 460, 420)
+        self.assertTrue(wt.focus_counts(before, wt.Focus("Button", "Export", None), rect, None, name="export"))
+        self.assertFalse(wt.focus_counts(before, wt.Focus("Button", "Cancel", None), rect, None, name="export"))
+        self.assertFalse(wt.focus_counts(before, wt.Focus("Button", "", None), rect, None))
+
+    def test_the_cards_own_words_are_never_the_target(self) -> None:
+        middle = SINGLE[0][2] // 2 - 100     # the window in the scene starts at 100, 100
+        card = ("Export", (middle - 30, 20, middle + 30, 40))
+        self.assertEqual(self.look([card], guiding=True, placed=True).status, "none")
+        self.assertEqual(self.look([card], guiding=False, placed=True).status, "one")
+
+
 try:
     from tests.test_cov2_server import ServerCase as _ServerCase, server as _server
 except Exception:  # noqa: BLE001 - heavy deps (pipecat) missing = skip, not fail

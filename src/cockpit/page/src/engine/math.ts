@@ -31,6 +31,12 @@ export function rotX(r: number): Mat4 { const c = Math.cos(r), s = Math.sin(r), 
 export function rotY(r: number): Mat4 { const c = Math.cos(r), s = Math.sin(r), m = ident(); m[0] = c; m[2] = -s; m[8] = s; m[10] = c; return m; }
 export function rotZ(r: number): Mat4 { const c = Math.cos(r), s = Math.sin(r), m = ident(); m[0] = c; m[1] = s; m[4] = -s; m[5] = c; return m; }
 
+/** Which point of the sheet z = 0, drawn with `m`, is seen at (x, y) on a screen with its middle at (cx, cy), looked at from `eye` before it. */
+export function seenAt(m: ArrayLike<number>, x: number, y: number, cx: number, cy: number, eye: number): V2 {
+  const a = x - cx, b = y - cy, far = eye + m[14], p = m[0] * eye - a * m[2], q = m[4] * eye - a * m[6], r = m[1] * eye - b * m[2], s = m[5] * eye - b * m[6], u = a * far - (m[12] - cx) * eye, v = b * far - (m[13] - cy) * eye, d = p * s - q * r;
+  return { x: (u * s - q * v) / d, y: (p * v - r * u) / d };
+}
+
 /** scale(len, h, 1) * rotZ(angle) * translation(x, y, z) in one step, given the angle's cosine and sine. */
 export function strip(len: number, h: number, c: number, sn: number, x: number, y: number, z: number): Mat4 {
   const m = blank(); m[0] = len * c; m[1] = len * sn; m[4] = -h * sn; m[5] = h * c; m[10] = 1; m[12] = x; m[13] = y; m[14] = z; m[15] = 1; return m;

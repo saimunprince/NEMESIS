@@ -135,12 +135,12 @@ void main() {
 }`;
 
 const ARC = /* glsl */ `
-// arc   a: radius, width, start, sweep (turns)    b: size, glow, tail, round    c.x: ticks
+// arc   a: radius, width, start, sweep (turns)    b: size, glow, tail, round    c: ticks, how far they have turned (turns)
 void main() {
   vec2 p = (vT - .5) * uB.x; float r = length(p), th = atan(p.x, -p.y) / TAU; float k = fract(th - uA.z); if (uA.w < 0.) k = fract(-(th - uA.z)); float sw = abs(uA.w);
   float w = max(fwidth(r), .6), ring = smoothstep(uA.y * .5 + w * .5, uA.y * .5 - w * .5, abs(r - uA.x)); float edge = w / (TAU * max(r, 1.));
   float on = sw >= 1. ? 1. : smoothstep(sw + edge, sw - edge, k) * smoothstep(0., edge, k + edge * .5);
-  if (uC.x > 0.) { float q = abs(fract(th * uC.x) - .5) / uC.x * TAU * r; on *= smoothstep(.5 + w, .5 - w * .2, (.5 / uC.x * TAU * r) - q); }
+  if (uC.x > 0.) { float q = abs(fract((th - uC.y) * uC.x) - .5) / uC.x * TAU * r; on *= smoothstep(.5 + w, .5 - w * .2, (.5 / uC.x * TAU * r) - q); }
   on *= mix(1., sat(k / max(sw, .001)), uB.z); float past = sw >= 1. ? 0. : max(0., min(k - sw, 1. - k)) * TAU * r; float fall = uA.y * 1.1 + 2.5;
   float dr = r - uA.x;
   float g = exp(-(dr * dr + past * past) / (fall * fall)) * uB.y * (sw >= 1. ? on : mix(1., sat(k > sw + (1. - sw) * .5 ? 0. : k / max(sw, .001)), uB.z)) * ease((abs(dr) < fall * 3.) ? 1. : 0.);

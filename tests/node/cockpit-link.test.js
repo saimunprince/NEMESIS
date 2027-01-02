@@ -33,7 +33,7 @@ async function rig(over = {}) {
   const link = createCockpitLink({
     userDataDir: dir, calls, relay: () => relay, mayAct: () => state.may, ports: [0], log: quiet,
     presence: () => ({ command: (c) => seen.commands.push(c.type), linkChanged() {} }),
-    decline: async (id) => { seen.declined.push(id); }, stopAll: async () => { seen.stopped += 1; }, revealMain: () => { seen.revealed += 1; },
+    decline: async (id) => { seen.declined.push(id); }, stopAll: async () => { seen.stopped += 1; }, revealMain: () => { seen.revealed += 1; }, answered: () => { seen.answered = (seen.answered ?? 0) + 1; },
     record: (kind, f) => seen.logged.push([kind, f]), ...over.opts,
   });
   const cockpit = async (token, opts) => {
@@ -136,7 +136,8 @@ test('an approval can be declined here, and never approved', async () => {
   assert.deepEqual(r.seen.declined, []);
   await c.ask('decline', { id, by: 'screen' });
   assert.deepEqual(r.seen.declined, [id]);
-  r.link.approval('close', { id }); await until(() => c.of('approval.close')[0]);
+  r.link.approval('open', { id: 'c'.repeat(32), summary: 'And this' }); r.link.approval('close', { id }); await until(() => c.of('approval.close')[0]); assert.equal(r.seen.answered, undefined, 'another one waits');
+  r.link.approval('close', { id: 'c'.repeat(32) }); assert.equal(r.seen.answered, 1);
   r.end();
 });
 
@@ -288,9 +289,9 @@ test('the home screen reaches only its own cockpit, cut to size, and its to-dos 
   const page = []; let lang = 'en'; const r = await rig({ opts: { toPage: (...a) => page.push(a), getLanguage: () => lang } }); assert.deepEqual(r.link.home(null), { ok: true, watch: false });
   const at = await r.link.hold(); const waits = []; const events = []; const ws = new WebSocket(at.url); ws.on('message', (d) => { const m = JSON.parse(d); if (m.id) waits.shift()(m); else events.push(m); }); await new Promise((ok) => ws.once('open', ok)); const ask = (method, params) => new Promise((ok) => { waits.push(ok); ws.send(JSON.stringify({ id: 1, method, params })); });
   await ask('hello', { token: at.token }); assert.deepEqual(page.shift(), ['cockpit:watch', { on: true }]);
-  const raw = { state: 'Standby', eye: 'Work desk', note: 'x'.repeat(999), lane: 'classic', colour: '#00d9ff', gauges: [{ label: 'Memories', value: '8' }], flags: [{ label: 'Cloud', on: true, tone: 'warn' }], todos: [{ id: 't1', title: 'Call', at: 5, allDay: false }, { title: 'no id' }] };
-  assert.equal(r.link.home(raw).watch, true); await until(() => events.some((e) => e.event === 'home')); const h = events.find((e) => e.event === 'home').data; assert.deepEqual([h.state, h.lane, h.note.length, h.todos.length, h.gauges[0].value], ['Standby', 'classic', 240, 1, '8']);
-  r.link.home({ ...raw, colour: 'red;}' }); await until(() => events.filter((e) => e.event === 'home').length > 1); assert.equal(events.filter((e) => e.event === 'home').at(-1).data.colour, '');
+  const raw = { state: 'Standby', eye: 'Work desk', note: 'x'.repeat(999), lane: 'classic', colour: '#00d9ff', quality: 'lightweight', you: 'YOU › hi', say: 'y'.repeat(999), working: ['Reading'], gauges: [{ label: 'Memories', value: '8', fill: 7, left: true }], flags: [{ label: 'Cloud', on: true, tone: 'warn' }], todos: [{ id: 't1', title: 'Call', at: 5, allDay: false }, { title: 'no id' }] };
+  assert.equal(r.link.home(raw).watch, true); await until(() => events.some((e) => e.event === 'home')); const h = events.find((e) => e.event === 'home').data; assert.equal(h.quality, 'lightweight'); assert.deepEqual([h.you, h.say.length, h.working, h.gauges[0].fill, h.gauges[0].left], ['YOU › hi', 600, ['Reading'], 1, true]); assert.deepEqual([h.state, h.lane, h.note.length, h.todos.length, h.gauges[0].value], ['Standby', 'classic', 240, 1, '8']);
+  r.link.home({ ...raw, colour: 'red;}', quality: 'ultra' }); await until(() => events.filter((e) => e.event === 'home').length > 1); assert.equal(events.filter((e) => e.event === 'home').at(-1).data.colour, ''); assert.equal(events.filter((e) => e.event === 'home').at(-1).data.quality, '');
   lang = 'bn'; r.link.home(raw); await until(() => events.some((e) => e.event === 'look')); assert.equal(events.find((e) => e.event === 'look').data.lang, 'bn');
   await until(() => events.filter((e) => e.event === 'windows').length > 1); assert.ok(events.filter((e) => e.event === 'windows').at(-1).data.items.some((x) => x.id === 'jarvis-mail' && x.title === BN.mail), 'the names follow the language');
   await ask('todo', { what: 'add', title: ' Tea ', at: 9 }); await ask('todo', { what: 'done', id: 't1' }); await ask('todo', { what: 'lane' }); assert.deepEqual(page, [['cockpit:todo', { what: 'add', title: 'Tea', at: 9, allDay: false }], ['cockpit:todo', { what: 'done', id: 't1' }], ['cockpit:todo', { what: 'lane' }]]);

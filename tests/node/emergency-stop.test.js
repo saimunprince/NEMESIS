@@ -4,6 +4,11 @@
 // and a shortcut another app has taken is reported, never a start-up failure. All fakes: no real
 // shortcut, no engine, no Chrome, no window.
 const test = require('node:test');
+// The code under test unrefs its timers (they must not hold the app open). With nothing else keeping
+// the event loop alive, node:test ends a test that waits on one as "still pending"; this interval
+// holds the loop open for this file's tests only.
+const keepAlive = setInterval(() => {}, 1000);
+test.after(() => clearInterval(keepAlive));
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const os = require('os');
