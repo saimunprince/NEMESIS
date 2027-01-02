@@ -108,7 +108,7 @@ If `XDG_CONFIG_HOME` or `XDG_STATE_HOME` is set, use those folders in place of `
 | `jarvis-voice/` | the Python voice engine and the brain's tools |
 | `jarvis-computer/` | Python helpers for the screen: the HUD shown during screen work, the real-Esc guard, the Linux window list, screenshot and shortcut portal helpers |
 | `wake_word_bg.py` | the wake word listener |
-| `phone/`, `android/` | the phone remote page and the Android companion app |
+| `phone/` | the phone remote page |
 | `extensions/` | the Chrome extension and the GNOME wallpaper extension |
 | `supabase/` | SQL the owner runs on the account backend |
 | `tools/` | runtime setup, build, IPC check, package check, benchmarks, eval runner, skill developer kit |
