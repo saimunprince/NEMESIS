@@ -404,7 +404,10 @@ class Failures(BrainCase):
     async def test_a_failed_turn_with_no_model_error_reports_the_result(self) -> None:
         brain = await self.started()
         await brain.say("hello")
-        await self.feed(result(is_error=True, errors=["upstream timed out", "gave up"], api_error_status=529, subtype="error_during_execution"))
+        with mock.patch("jarvis_voice.brain_ladder.note_missing") as gone:   # the app may have to replace a retired model
+            await self.feed(result(is_error=True, errors=["upstream timed out", "gave up"], api_error_status=529, subtype="error_during_execution"))
+        self.assertEqual(gone.call_args.args[1], 529)
+        self.assertIn("upstream timed out", gone.call_args.args[2])
         self.assertEqual(self.of("error"), [{"detail": "upstream timed out; gave up (status 529)", "subtype": "error_during_execution"}])
         self.assertEqual([(r["status"], r["error_kind"], r["tool_calls"]) for r in self.of("run")], [("failed", "error_during_execution", 0)])
 

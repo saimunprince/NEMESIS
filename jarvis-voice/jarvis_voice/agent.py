@@ -652,14 +652,15 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
         if config.app_tools and self._call_app is not None:
             add(MCP_SERVER, self._server(MCP_SERVER, [self._bridge_tool(spec) for spec in config.app_tools]))
         if plan is None and not config.lite and not self._blind():
-            from jarvis_voice import vision, walkthrough, windows_tools
+            from jarvis_voice import draw, vision, walkthrough, windows_tools
             from jarvis_voice.vision import text_lane, tools as vision_tools
 
             hands = None
             if self._screen is not None and not text_lane.enabled(self._screen):
                 # Each of the added ones answers [] while its own switch is off.
                 hands = [*self._screen.sdk_tools(), *vision.sdk_tools(self._screen),
-                         *vision_tools.resolver_sdk_tools(self._screen), *walkthrough.sdk_tools(self._screen)]
+                         *vision_tools.resolver_sdk_tools(self._screen), *walkthrough.sdk_tools(self._screen),
+                         *draw.sdk_tools(self._screen)]
             if config.windows:
                 hands = [*(hands or []), *windows_tools.switch_tools(self._screen)] or None
             if hands is not None:
@@ -1794,6 +1795,9 @@ class AgentBrain(AppToolsMixin, ToolGateMixin, StreamMixin, TypedMemoryMixin, Vo
             brain_ladder.observe(label, not failed, kind=kind, latency_ms=getattr(message, "duration_ms", None))
         except Exception as exc:
             logger.debug(f"brain: provider health not noted — {exc}")
+        if failed:
+            words = f"{_error_text(message)}; {getattr(message, 'result', '') or ''}"
+            brain_ladder.note_missing(label, getattr(message, "api_error_status", None), words, work=not self._config.voice)
 
     async def _record_brain_use(self, message: Any, aborted: bool) -> None:
         """One usage line for this turn (no prompt text). An aborted turn's spend rides with the next."""

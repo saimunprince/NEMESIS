@@ -661,6 +661,7 @@ class BrainCutInTests(BrainCase):
         self.assertFalse(plain & {wt.TOOL, *reading})
         self.assertEqual(offered(walkthrough=True)[0] - plain, {wt.TOOL})
         self.assertEqual(offered(live_vision=True)[0] - plain, reading)
+        self.assertEqual(offered(draw=True)[0] - plain, {"draw_on_screen"})
         brain = offered(walkthrough=True)[1]
         self.assertFalse(brain.guiding)
         wt.guide_for(brain._screen)._running = True

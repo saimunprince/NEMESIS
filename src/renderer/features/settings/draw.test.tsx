@@ -7,6 +7,7 @@ import { fakeBridge } from '../../test/fakes';
 import { en } from '../../i18n/en';
 import { bn } from '../../i18n/bn';
 import { setAssistantName } from '../../i18n/name';
+import { setSystemKind } from '../../i18n/system';
 import { DrawGroup } from './DrawGroup';
 
 afterEach(() => {
@@ -67,6 +68,19 @@ describe('Drawing on the screen', () => {
     const { container } = render(<DrawGroup ipc={createIpcClient(fake.bridge)} />);
     await waitFor(() => expect(fake.invoke).toHaveBeenCalled());
     expect(container.innerHTML).toBe('');
+  });
+
+  it('is not offered on Linux: the overlay there cannot draw', async () => {
+    setSystemKind('linux');
+    try {
+      const { ipc, invoke } = bridge();
+      const { container } = render(<DrawGroup ipc={ipc} />);
+      await waitFor(() => expect(invoke).toHaveBeenCalled());
+      await new Promise((r) => setTimeout(r, 20));
+      expect(container.innerHTML).toBe('');
+    } finally {
+      setSystemKind('windows');
+    }
   });
 
   it('names the assistant by its chosen name, never a fixed one', async () => {
