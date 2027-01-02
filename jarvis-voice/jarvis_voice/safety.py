@@ -33,315 +33,70 @@ from typing import Any, Iterable
 
 from jarvis_voice import hostos
 
-IS_WINDOWS = hostos.on_windows()
-IS_LINUX = hostos.on_linux()
-# macOS is not a system Jarvis is built for, but the rules for its system folders and key stores stay
-# (they cost nothing elsewhere and are never the weaker answer).
-_IS_MAC = hostos.on_mac()
+# The rest of this file is in the modules below (v1 split, no rule changed). Every name they define is
+# imported here, so `safety.<name>` is what it always was. What stays here is everything that reads a name
+# tests replace on this module (ENGINE_DIR, _long_path, _roots, ...), and the process-wide settings.
+from jarvis_voice.safety_words import (  # noqa: F401
+    IS_WINDOWS, IS_LINUX, _IS_MAC, SHELL_TOOLS, WRITE_TOOLS, READ_TOOLS, SCREEN_PREFIX, SCREEN_TYPE_TOOL,
+    SCREEN_KEY_TOOL, SCREEN_TEXT_TOOLS, LONG_SLEEP_SECS, MANY_FILES, GIT_CONFIG_MAX_BYTES, _ANSI_C_MAX_READINGS,
+    _GIT_WALK_LEVELS, _CONCAT_ROUNDS, _EXPAND_ROUNDS, Verdict, ALLOW, _deny, SECRET_WHY, SECRET_SHELL_WHY,
+    CORE_FOLDER_WHY, PROTECTED_WRITE_WHY, CLAUDE_CONFIG_WHY, FACE_PRINTS_WHY, MEMORY_PICTURE_WHY, MEMORY_BACKUP,
+    JARVIS_DATA_WHY, ENGINE_SELF_WHY, _RUNS_DOWNLOADED, GREP_SECRET_WHY, ANSI_C_COUNT_WHY, TYPED_ANSI_C_WHY,
+    HIDDEN_CHARS_WHY, SEND_OFF_PC, SKILL_VIA_APP, _ENV_SECRET_READ, _TYPED_PREFIX, _WINDOWS_FILE_WHY,
+    _LINUX_FILE_WHY, _MAC_FILE_WHY, _LOCAL_ADDRESS_WHY, KIND_POWER, KIND_RECYCLE, KIND_UNINSTALL, KIND_WSL,
+    KIND_NETWORK, KIND_REGISTRY, KIND_FOLDER, KIND_MIRROR, KIND_GIT_CLEAN, KIND_GIT_RESET, KIND_MANY,
+    KIND_EMPTY, GIT_DISCARD, GIT_FORCE_PUSH, GIT_BRANCH, GIT_STASH, GIT_REBASE,
+)
+from jarvis_voice.safety_text import (  # noqa: F401
+    _RULES_FILE, _RULE_FLAGS, _RULES_FORMAT_VERSION, _load_rules, _NEVER, _WRAPPER_WORDS, _SHELL_HOSTS, _AT,
+    _at, _SECRET_ENV_NAME, _home, _env, _win_default, _known, _pathlike, _env_value, _folder_path_value,
+    _LONG_NAMES, _SHORT_PART, _stem, _api_long_path, _Views, _BASH_WORD, _TICK_LINE_END, _TICK_SPACE_ARG,
+    _TICK_ESCAPE, _EMPTY_QUOTES, _CHAR_CAST, _CONCAT, _BASH_KEYWORD, _LEAD, _BASH_CMD_WORD, _BIN_DIR,
+    _OTHER_HOME, _BASH_ASSIGN, _PS_ASSIGN, _ENV_FORMS, _BASH_VAR, _FS_PROVIDER, _UNC_LONG, _DEVICE_PREFIX,
+    _JOIN_PATH, _JOIN_ARG, _SHORT_TOKEN, _NTFS_STREAM, _quote_mask, _loopback_share, _MARK_OPEN, _MARK_CLOSE,
+    _MARKED_WORD, _marked, _unmark, _expand_once, _bash_names, _ps_assignments, _join_paths, _SEPARATOR, _PIPE,
+    _split_unquoted, _shell_statements, _pipeline, _WORD, _words, _arguments, _ANSI_SIMPLE, _ANSI_NUMBER,
+    _ansi_c_string, _decode_from, _ansi_c_readings, _NAME_AT, _IFS, _joined_names, _bash_readings,
+)
+from jarvis_voice.safety_paths import (  # noqa: F401
+    _PATH_ENV, _FS_PROVIDER_I, _UNC_LONG_I, _DEVICE_I, _WILD, _expand_path_names, _norm, _inside,
+    _strip_prefixes, _SHORT_SWITCH, _DRIVE_FORM, _join_here, _CD_VERBS, _CD_SKIP, _wild_body, _wild_regex,
+    _fits_prefix, _ancestors, _HOME_KEEP_WIN, _HOME_KEEP_POSIX, _POSIX_ROOTS, _LINUX_TREES, _MAC_TREES,
+    _SECRET_DIR, _FACE_PRINTS, _BROWSER_NAMES, _ALWAYS_NAMES, _GENERIC_NAMES, _KEY_NAME, _KEY_EXT, _ENV_FILE,
+    _SSH_OPEN, _LINUX_SECRET, _MAC_SECRET, _SECRET_SAMPLES, _wildcard_secret, _DATA_NAMES, _DATA_READABLE,
+    _wild_names,
+)
+from jarvis_voice.safety_shell import (  # noqa: F401
+    _CONTROL_ROUTES, _PROC_PATH, _BASH_SECRET_ENV, _CONTINUED_LINE, _EXEC_EXT, _FETCHES_EXEC, _RUNS_FILE,
+    _runs_downloaded, _READERS, _PART, _END, _END_FOLDER, _BROWSER_WORDS, _GENERIC_SECRET_TEXT,
+    _POSIX_SECRET_TEXT, _MAC_SECRET_TEXT, _DELETE_WORDS, _DELETE_AT, _DELETE_API, _ROBO_MIRROR,
+    _GIT_CLEAN_FORCE, _LISTING_FILTER, _LISTING_VERB, _PURE_FILTER, _KEPT_NAME, _kept_names,
+    _readings_for_paths, _WRITE_WORDS, _WRITE_AT, _WRITE_API, _REDIRECT, _COPY_VERBS, _CONTENT_VERBS,
+    _PATH_SWITCH, _VALUE_SWITCH, _STARTUP_PLACE, _PS_PROFILE, _RC_FILES, _POSIX_PLACES, _RECURSIVE_COPY,
+    _MEMORY_DELETE_VERB, _MEMORY_SWITCHES, _MEMORY_VALUE_SWITCHES, _MEMORY_ASSIGN, _MEMORY_TOKEN, _Unreadable,
+    _memory_redo, _memory_statements, _memory_value, _memory_targets,
+)
+from jarvis_voice.safety_tools import (  # noqa: F401
+    _IMAGE_EXT, _KEYISH_PATTERN, _SECRET_LINES, _SECRET_FILTER_WORDS, _filters, _grep_prints_secrets,
+    _system_file_why, WORKSPACE_TOOL_PREFIXES, _URL_TOOLS, _CONTROL_CHARS, _COMMAND_CONTROL, _looks_secret,
+    workspace_tool_verdict, _PRIVATE_SUFFIXES, _PRIVATE_V4, _ipv4_number, _private_v4, _private_host,
+    web_address_refusal, TOOL_ALLOW, TOOL_ASK, UNLISTED_TOOL_WHY, _tool_rows, TOOL_CLASSES, _CONNECTOR_TOOL,
+    tool_class, tool_question, _fields, _format_free,
+)
+from jarvis_voice.safety_asks import (  # noqa: F401
+    _command_of, _banner, _POWER, _POWER_AT, _RECYCLE, _UNINSTALL, _WSL_GONE, _NETWORK_OFF, _REGISTRY_DELETE,
+    _FOLDER_DELETE, _MANY_DELETE, _EMPTY_FILE, _delete_count, _RUNS_LONG, _WAIT, _CURL_SHORT, _WEB_CMDLET,
+    _SENDS, _SENDS_AT, _SPLAT_CALL, _SPLAT_BODY, _VARIABLE_CALL, _STATEMENT_END, _FILLED, _DOMAIN_TAIL,
+    _LOOKUP_WORD, _LONG_LABEL, _FETCH_WORD, _ADDRESS, _QUERY_VARIABLE, _address_carries_data, _data_in_address,
+    _SENSITIVE_READ, _VALUE_FLAGS, _VARIABLE_WORD, _PATH_FILLED, _BUILT_ADDRESS, _variable_target,
+    _read_then_send, _OPEN_WORD, _ANY_ADDRESS, _address_built, _opened_address_carries_data, _address_is_data,
+    _HOST_TOKEN, _pieces_in_addresses, _INLINE_CODE, _INLINE_NET, _INLINE_BUILT, _INLINE_READ,
+    _inline_code_sends, _PS_HOST, _ENCODED_TEXT, _ENCODED_DEPTH, _encoded_commands, _GIT_JOIN, _GIT_PART,
+    _GIT_RESET_HARD, _GIT_DISCARD, _GIT_STASH_GONE, _GIT_SUB, _BRANCH_FLAGS, _REBASE_SAFE, _git_elsewhere,
+    _git_places, _checkout_path, _small_read, git_branch_published, shell_moves,
+)
 
 ENGINE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-
-SHELL_TOOLS = frozenset({"PowerShell", "Bash"})
-WRITE_TOOLS = frozenset({"Write", "Edit", "MultiEdit", "NotebookEdit"})
-READ_TOOLS = frozenset({"Read", "Glob", "Grep"})
-SCREEN_PREFIX = "mcp__computer__"
-SCREEN_TYPE_TOOL = SCREEN_PREFIX + "type"
-SCREEN_KEY_TOOL = SCREEN_PREFIX + "key"
-SCREEN_TEXT_TOOLS = frozenset({SCREEN_TYPE_TOOL, SCREEN_KEY_TOOL})
-
-LONG_SLEEP_SECS = 5
-MANY_FILES = 5
-GIT_CONFIG_MAX_BYTES = 1024 * 1024
-_ANSI_C_MAX_READINGS = 8
-_GIT_WALK_LEVELS = 40
-_CONCAT_ROUNDS = 64
-_EXPAND_ROUNDS = 4
-
-
-@dataclass(frozen=True)
-class Verdict:
-    action: str
-    reason: str = ""
-
-
-ALLOW = Verdict("allow")
-
-
-def _deny(reason: str) -> Verdict:
-    return Verdict("deny", reason)
-
-
-# ── Reasons (exact text: the app, prompts and tests match these) ──────────────
-
-SECRET_WHY = "that file holds passwords, keys or other secrets"
-SECRET_SHELL_WHY = "it reads saved passwords, cookies, keys or other secrets"
-if IS_WINDOWS:
-    CORE_FOLDER_WHY = (
-        "it would delete an entire core folder of this PC "
-        "(a drive, Windows, Program Files, the whole user folder or Jarvis itself)"
-    )
-    PROTECTED_WRITE_WHY = (
-        "that place belongs to Windows, an installed program, Jarvis itself, "
-        "or runs code at sign-in (Startup folder, PowerShell profile)"
-    )
-else:
-    CORE_FOLDER_WHY = (
-        "it would delete or take over an entire core folder of this PC "
-        "(the whole disk, a system folder, the whole user folder or Jarvis itself)"
-    )
-    PROTECTED_WRITE_WHY = (
-        "that place belongs to the system, an installed program, Jarvis itself, "
-        "or runs code at sign-in (autostart folder, shell profile)"
-    )
-CLAUDE_CONFIG_WHY = (
-    "that is Claude Code's own settings folder (.claude: settings, hooks, skills, scheduled tasks); "
-    "changing it could make code or prompts run later without anyone asking"
-)
-FACE_PRINTS_WHY = "that folder holds their face prints, which stay on this PC and are never read into a conversation"
-MEMORY_PICTURE_WHY = (
-    "pictures in memory are saved only by Jarvis itself (remember_photo); "
-    "look at one with Read, and write its story in the photo's .md note"
-)
-MEMORY_BACKUP = "it would delete Jarvis's whole memory folder or its backup"
-JARVIS_DATA_WHY = "that is Jarvis's own data folder (chats, saved keys, settings); commands never open it"
-ENGINE_SELF_WHY = (
-    "it reads another program's start-up environment or calls Jarvis's own engine; commands never do that"
-)
-_RUNS_DOWNLOADED = "it runs code downloaded from the internet, from a network share, or hidden in an encoded command"
-GREP_SECRET_WHY = (
-    "a search that prints lines with keys, tokens or passwords must say which files to read: "
-    "add a glob or type for the files meant (for example *.py), or search for file names only"
-)
-ANSI_C_COUNT_WHY = (
-    "it writes its words in more Bash $'...' strings than Jarvis reads, so a command could be hidden in it; "
-    "use fewer of them"
-)
-TYPED_ANSI_C_WHY = (
-    "the typed text writes its words in more Bash $'...' strings than Jarvis reads, "
-    "so a command could be hidden in it"
-)
-HIDDEN_CHARS_WHY = "it hides characters (a null byte or another control character) inside a command or a file path"
-SEND_OFF_PC = "Send files or data off this PC (এই পিসি থেকে ফাইল বা ডেটা বাইরে পাঠানো)"
-SKILL_VIA_APP = (
-    "NOT RUN: skills are saved with the save_skill tool, so Jarvis checks the skill and the user confirms it. "
-    "Call save_skill with the name, description and steps instead of writing the file."
-)
-_ENV_SECRET_READ = "it reads API keys or tokens from the environment"
-_TYPED_PREFIX = "the typed text is a command that is never run: "
-_WINDOWS_FILE_WHY = "that file belongs to Windows or an installed program"
-_LINUX_FILE_WHY = "that file belongs to Linux or an installed program"
-_MAC_FILE_WHY = "that file belongs to macOS or an installed program"
-_LOCAL_ADDRESS_WHY = "this PC, the local network and private addresses never open in the Jarvis Browser"
-
-KIND_POWER = "Shut down, restart, sign out or sleep this PC"
-KIND_RECYCLE = "Empty the Recycle Bin"
-KIND_UNINSTALL = "Uninstall an app"
-KIND_WSL = "Delete a Linux install (WSL) and its files"
-KIND_NETWORK = "Turn off the network or Wi-Fi"
-KIND_REGISTRY = "Delete Windows registry settings"
-KIND_FOLDER = "Delete a folder and everything in it"
-KIND_MIRROR = "Delete files with a mirror copy (robocopy /MIR)"
-KIND_GIT_CLEAN = "Delete files Git does not track"
-KIND_GIT_RESET = "Throw away uncommitted code changes"
-KIND_MANY = "Delete many files"
-KIND_EMPTY = "Empty a file"
-GIT_DISCARD = "Throw away uncommitted changes to files (Git)"
-GIT_FORCE_PUSH = "Overwrite or delete history on the Git server (force push)"
-GIT_BRANCH = "Delete a Git branch that may hold work not merged anywhere"
-GIT_STASH = "Delete changes saved in the Git stash"
-GIT_REBASE = "Rewrite Git history that may already be on the server (rebase)"
-
-
-# ── The shared hard-deny list (command_rules.json, also read by the app) ─────
-
-_RULES_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "command_rules.json")
-_RULE_FLAGS = {"i": re.IGNORECASE, "m": re.MULTILINE, "s": re.DOTALL}
-# The only rule-file format this reader knows; any other `version` is refused (fail closed).
-_RULES_FORMAT_VERSION = 1
-
-
-def _load_rules(path: str = _RULES_FILE) -> list[tuple[re.Pattern[str], str]]:
-    """Compile the shared list in its order. A missing file raises OSError (no silent empty list);
-    a file of another format version raises ValueError."""
-    with open(path, encoding="utf-8") as handle:
-        data = json.load(handle)
-    if data.get("version") != _RULES_FORMAT_VERSION or isinstance(data.get("version"), bool):
-        raise ValueError(f"unknown rule file version {data.get('version')!r}")
-    worded = {"@core-folder": CORE_FOLDER_WHY, "@face-prints": FACE_PRINTS_WHY}
-    compiled: list[tuple[re.Pattern[str], str]] = []
-    for rule in data["rules"]:
-        flags = 0
-        for letter in str(rule.get("flags") or ""):
-            flags |= _RULE_FLAGS.get(letter, 0)
-        why = str(rule["why"])
-        compiled.append((re.compile(rule["pattern"], flags), worded.get(why, why)))
-    return compiled
-
-
-_NEVER = _load_rules()
-
-# Where a command word can stand: line start, after a separator, after a shell host
-# (cmd /c, powershell -NoProfile ..., bash -c '...'), after xargs / -exec, or after a POSIX
-# wrapper (sudo, nohup, env X=1 ...). No two whitespace runs touch, so it cannot backtrack badly.
-_WRAPPER_WORDS = ("exec", "time", "nice", "ionice", "nohup", "sudo", "doas", "pkexec",
-                  "setsid", "stdbuf", "command", "builtin")
-_SHELL_HOSTS = r"(?:(?:pwsh|powershell|bash|wsl)(?:\.exe)?|zsh|sh|cmd(?:\.exe)?\s*/[ck])"
-_AT = (
-    r"(?:^[^\S\n]*|[;|&({\n][^\S\n]*"
-    r"|\b" + _SHELL_HOSTS + r"\s+(?:-\w+\s+)*(?:['\"][ \t]*)?"
-    r"|-exec\s+|\bxargs\s+(?:-\S+\s+)*"
-    r"|\b(?:" + "|".join(_WRAPPER_WORDS) + r")\s+(?:-{1,2}[\w-]+(?:[= ]\S+)?\s+)*"
-    r"|\benv\s+(?:\w+=\S*\s+|-\S+\s+)*)"
-)
-
-
-def _at(body: str) -> re.Pattern[str]:
-    """A pattern for `body` standing where a command word can stand."""
-    return re.compile(_AT + r"(?:" + body + r")", re.IGNORECASE | re.MULTILINE)
-
-
-# ── Environment and home ──────────────────────────────────────────────────────
-
-# Names never expanded into a reading: a key must never land in the text the rules see.
-_SECRET_ENV_NAME = re.compile(
-    r"key|token|secret|passw|pwd|auth|credential|cookie|session|anthropic|openai|openrouter|gemini|groq|jarvis|claude"
-)
-
-
-def _home() -> str:
-    return os.path.expanduser("~")
-
-
-def _env(name: str) -> str | None:
-    """An environment value; names are matched without case on every OS."""
-    value = os.environ.get(name)
-    if value is not None or IS_WINDOWS:
-        return value
-    wanted = name.lower()
-    for key, found in os.environ.items():
-        if key.lower() == wanted:
-            return found
-    return None
-
-
-def _win_default(name: str) -> str | None:
-    """Windows defaults for well-known names the environment does not have."""
-    drive = _env("SystemDrive") or "C:"
-    home = _home()
-    table = {
-        "systemdrive": drive,
-        "systemroot": drive + "\\Windows",
-        "windir": drive + "\\Windows",
-        "programfiles": drive + "\\Program Files",
-        "programw6432": drive + "\\Program Files",
-        "programfiles(x86)": drive + "\\Program Files (x86)",
-        "programdata": drive + "\\ProgramData",
-        "allusersprofile": drive + "\\ProgramData",
-        "appdata": ntpath.join(home, "AppData", "Roaming"),
-        "localappdata": ntpath.join(home, "AppData", "Local"),
-    }
-    return table.get(name)
-
-
-def _known(name: str) -> str:
-    """A well-known folder: the environment first, the Windows default when missing."""
-    return _env(name) or _win_default(name.lower()) or ""
-
-
-def _pathlike(value: str) -> bool:
-    if ";" in value:
-        return False
-    if IS_WINDOWS and re.fullmatch(r"[A-Za-z]:", value):
-        return True
-    if "/" not in value and "\\" not in value:
-        return False
-    return IS_WINDOWS or ":" not in value
-
-
-def _env_value(name: str) -> str | None:
-    """What a variable reads as in a command, or None when it must stay as written."""
-    low = name.lower()
-    if _SECRET_ENV_NAME.search(low):
-        return None
-    if low in ("home", "userprofile"):
-        return _home()
-    found = _env(name)
-    if found is None:
-        return _win_default(low)
-    return found if _pathlike(found) else None
-
-
-def _folder_path_value(name: str) -> str | None:
-    """[Environment]::GetFolderPath('<name>')."""
-    home = _home()
-    appdata = _known("APPDATA")
-    common = _known("ProgramData")
-    root = _known("SystemRoot")
-    start_menu = ntpath.join(appdata, "Microsoft", "Windows", "Start Menu")
-    common_menu = ntpath.join(common, "Microsoft", "Windows", "Start Menu")
-    table = {
-        "mydocuments": ntpath.join(home, "Documents"),
-        "personal": ntpath.join(home, "Documents"),
-        "desktop": ntpath.join(home, "Desktop"),
-        "desktopdirectory": ntpath.join(home, "Desktop"),
-        "mypictures": ntpath.join(home, "Pictures"),
-        "mymusic": ntpath.join(home, "Music"),
-        "myvideos": ntpath.join(home, "Videos"),
-        "userprofile": home,
-        "applicationdata": appdata,
-        "localapplicationdata": _known("LOCALAPPDATA"),
-        "programfiles": _known("ProgramFiles"),
-        "programfilesx86": _known("ProgramFiles(x86)"),
-        "windows": root,
-        "system": ntpath.join(root, "System32"),
-        "systemx86": ntpath.join(root, "SysWOW64"),
-        "commonapplicationdata": common,
-        "startmenu": start_menu,
-        "programs": ntpath.join(start_menu, "Programs"),
-        "startup": ntpath.join(start_menu, "Programs", "Startup"),
-        "commonstartup": ntpath.join(common_menu, "Programs", "Startup"),
-    }
-    return table.get(name.lower())
-
-
-# ── Short (8.3) names ─────────────────────────────────────────────────────────
-
-_LONG_NAMES = (
-    "Program Files", "Program Files (x86)", "ProgramData", "Documents and Settings", "Windows", "System32",
-    "Jarvis AI", "Faces", "Microsoft", "WindowsPowerShell", "PowerShell", "Start Menu", "Programs", "Startup",
-    "Login Data", "Local State", "Web Data", "Cookies", "voice_beta.json", ".git-credentials",
-    ".credentials.json", ".claude",
-)
-_SHORT_PART = re.compile(r"^(?P<stem>[^~\\/]{1,6})~\d+(?P<ext>\.[^\\/.]{0,3})?$")
-
-
-def _stem(name: str) -> str:
-    return re.sub(r"[^0-9a-z]", "", name.lower())
-
-
-def _api_long_path(path: str) -> str:
-    """Windows: the long name of the longest part of `path` that exists (unchanged on failure)."""
-    try:
-        import ctypes
-
-        get_long = ctypes.windll.kernel32.GetLongPathNameW  # type: ignore[attr-defined]
-    except (ImportError, AttributeError, OSError):
-        return path
-    head, tail = path, ""
-    while head:
-        buffer = ctypes.create_unicode_buffer(1024)
-        try:
-            size = get_long(head, buffer, 1024)
-        except Exception:  # noqa: BLE001
-            size = 0
-        if 0 < size < 1024:
-            return ntpath.join(buffer.value, tail.lstrip("\\")) if tail else buffer.value
-        parent, part = ntpath.split(head)
-        if not part or parent == head:
-            break
-        tail = "\\" + part + tail
-        head = parent
-    return path
 
 
 def _long_path(path: str) -> str:
@@ -363,189 +118,6 @@ def _long_path(path: str) -> str:
                 parts[index] = name
                 break
     return "".join(parts)
-
-
-# ── Reading a command several ways ────────────────────────────────────────────
-
-class _Views:
-    """The readings of one command: raw (lower case), norm (expanded), bare (no quotes)."""
-
-    __slots__ = ("raw", "norm", "bare", "bash")
-
-    def __init__(self, raw: str, norm: str, bare: str, bash: bool) -> None:
-        self.raw, self.norm, self.bare, self.bash = raw, norm, bare, bash
-
-    @property
-    def all(self) -> list[str]:
-        seen: list[str] = []
-        for text in (self.raw, self.norm, self.bare):
-            if text not in seen:
-                seen.append(text)
-        return seen
-
-    @property
-    def slashed(self) -> list[str]:
-        seen: list[str] = []
-        for text in self.all:
-            flipped = text.replace("/", "\\")
-            if flipped not in seen:
-                seen.append(flipped)
-        return seen
-
-
-_BASH_WORD = re.compile(r"\b(?:bash|sh|zsh|wsl)\b")
-_TICK_LINE_END = re.compile(r"`\r?\n")
-_TICK_SPACE_ARG = re.compile(r"(?<!\S)((?:[^\s'\"`]|`[^ ])*(?:` (?:[^\s'\"`]|`[^ ])*)+)")
-_TICK_ESCAPE = re.compile(r"`(.)", re.DOTALL)
-_EMPTY_QUOTES = re.compile(r"(?<=\w)(?:''|\"\")+(?=\w)")
-_CHAR_CAST = re.compile(r"\[char\]\s*(?:\(\s*(0x[0-9a-f]+|\d+)\s*\)|(0x[0-9a-f]+|\d+))")
-_CONCAT = re.compile(r"(['\"])([^'\"]*)\1\s*\+\s*(['\"])([^'\"]*)\3")
-_BASH_KEYWORD = re.compile(r"(^|[;&|\n({])([ \t]*)(?:then|do|else|elif|!)[ \t]+", re.MULTILINE)
-_LEAD = (r"(^|[;&|\n({])((?:[^\S\n]*(?:sudo|doas|exec|command|builtin|nohup|env|xargs|time|nice|setsid|\w+=[^\s;&|]*)"
-         r"(?=[^\S\n]))*[^\S\n]*)")
-_BASH_CMD_WORD = re.compile(_LEAD + r"([^\s;&|(){}<>]+)", re.MULTILINE)
-_BIN_DIR = re.compile(r"^/(?:usr/(?:local/)?)?s?bin/")
-_OTHER_HOME = re.compile(r"(?<![^\s'\"=:(])~[a-z_][\w.-]*")
-_BASH_ASSIGN = re.compile(
-    r"(?:^|(?<=[;&|\n\s]))(?:export[ \t]+|local[ \t]+|declare[ \t]+(?:-\w+[ \t]+)*)?([a-z_]\w*)=([^\s;&|'\"`()<>]*)(?=[\s;&|]|$)",
-    re.MULTILINE,
-)
-_PS_ASSIGN = re.compile(r"\$([a-z_]\w*)\s*=\s*(?:'([^']*)'|\"([^\"]*)\"|\x01([^\x02]*)\x02)")
-_ENV_FORMS = re.compile(
-    r"\$\(\s*\$env:(?P<a>[a-z_]\w*(?:\(x86\))?)\s*\)"
-    r"|\$\{env:(?P<b>[^}]+)\}"
-    r"|\$env:(?P<c>[a-z_]\w*(?:\(x86\))?)"
-    r"|%(?P<d>[a-z_][\w()]*)%"
-    r"|\[(?:system\.)?environment\]::getfolderpath\(\s*['\"]?(?:\[(?:system\.)?environment\+specialfolder\]::)?(?P<e>\w+)['\"]?\s*\)"
-    r"|\$\{?(?P<h>home)\}?(?![\w:])"
-    r"|(?<![^\s'\"=(,;])(?P<t>~)(?=[\\/\s'\",;)]|$)"
-)
-_BASH_VAR = re.compile(r"\$\{(?P<v>[a-z_]\w*)\}|\$(?P<w>[a-z_]\w*)")
-_FS_PROVIDER = re.compile(r"(?:microsoft\.powershell\.core\\)?filesystem::")
-_UNC_LONG = re.compile(r"\\\\\?\\unc\\")
-_DEVICE_PREFIX = re.compile(r"\\\\[?.]\\(?=[a-z]:)")
-_JOIN_PATH = re.compile(r"join-path((?:\s+(?:-\w+\s+)?(?:'[^']*'|\"[^\"]*\"|[^\s;|)(}{'\"]+))+)")
-_JOIN_ARG = re.compile(r"'([^']*)'|\"([^\"]*)\"|([^\s'\"]+)")
-_SHORT_TOKEN = re.compile(r"(?:[a-z]:)?[^\s'\";|<>]*~\d[^\s'\";|<>]*")
-_NTFS_STREAM = re.compile(r"::\$data\b")
-
-
-def _quote_mask(text: str) -> bytearray:
-    """1 where a character stands inside '...' or "..."."""
-    mask = bytearray(len(text))
-    quote = ""
-    for index, char in enumerate(text):
-        if quote:
-            if char == quote:
-                quote = ""
-            else:
-                mask[index] = 1
-        elif char in "'\"":
-            quote = char
-    return mask
-
-
-def _loopback_share() -> re.Pattern[str]:
-    names = ["localhost", r"127\.0\.0\.1", r"\[::1\]", r"0\.0\.0\.0"]
-    computer = (_env("COMPUTERNAME") or "").strip().lower()
-    if computer:
-        names.append(re.escape(computer))
-    return re.compile(r"\\\\(?:" + "|".join(names) + r")(?:@ssl)?(?:@\d+)?\\([a-z])\$")
-
-
-# Values put outside quotes are marked first; at the end the whole word holding a mark
-# is wrapped in double quotes, so a folder with spaces stays one argument.
-_MARK_OPEN, _MARK_CLOSE = "\x01", "\x02"
-_MARKED_WORD = re.compile(r"[^\s;|&(){}<>,\x01]*(?:\x01[^\x02]*\x02[^\s;|&(){}<>,\x01]*)+")
-
-
-def _marked(value: str, inside: bool) -> str:
-    return value if inside else _MARK_OPEN + value + _MARK_CLOSE
-
-
-def _unmark(text: str) -> str:
-    if _MARK_OPEN not in text:
-        return text
-    text = _MARKED_WORD.sub(lambda m: '"' + m.group(0).replace(_MARK_OPEN, "").replace(_MARK_CLOSE, "") + '"', text)
-    return text.replace(_MARK_OPEN, "").replace(_MARK_CLOSE, "")
-
-
-def _expand_once(text: str, bash: bool) -> str:
-    mask = _quote_mask(text)
-
-    def put(match: re.Match[str], value: str | None) -> str:
-        if value is None:
-            return match.group(0)
-        inside = match.start() < len(mask) and bool(mask[match.start()])
-        return _marked(value.lower(), inside)
-
-    def env_form(match: re.Match[str]) -> str:
-        name = next((match.group(k) for k in "abcd" if match.group(k)), None)
-        if name:
-            return put(match, _env_value(name))
-        if match.group("e"):
-            return put(match, _folder_path_value(match.group("e")))
-        return put(match, _home())
-
-    text = _ENV_FORMS.sub(env_form, text)
-    if bash:
-        mask = _quote_mask(text)
-        text = _BASH_VAR.sub(lambda m: put(m, _env_value(m.group("v") or m.group("w"))), text)
-    return text
-
-
-def _bash_names(text: str) -> str:
-    """Bash: keywords become separators, command words lose /bin/ and letter backslashes."""
-    text = _BASH_KEYWORD.sub(lambda m: m.group(1) + m.group(2) + "; ", text)
-
-    def plain(match: re.Match[str]) -> str:
-        word = match.group(3)
-        if re.search(r"[:'\"$%{}\[\]]", word):
-            return match.group(0)
-        word = _BIN_DIR.sub("", word)
-        word = re.sub(r"\\(.)", r"\1", word)
-        return match.group(1) + match.group(2) + word
-
-    text = _BASH_CMD_WORD.sub(plain, text)
-    text = _OTHER_HOME.sub("~", text)
-    values: dict[str, str] = {}
-    for match in _BASH_ASSIGN.finditer(text):
-        if match.group(1) != "home":
-            values[match.group(1)] = match.group(2)
-    if values:
-        def use(match: re.Match[str]) -> str:
-            name = match.group("v") or match.group("w")
-            return values.get(name, match.group(0)) if name != "home" else match.group(0)
-
-        text = _BASH_VAR.sub(use, text)
-    return text
-
-
-def _ps_assignments(text: str) -> str:
-    """`$x = '...'` substituted at later `$x` uses; the latest assignment before a use wins."""
-    for match in reversed(list(_PS_ASSIGN.finditer(text))[:32]):
-        name = match.group(1)
-        value = next(g for g in match.groups()[1:] if g is not None)
-        head, tail = text[: match.end()], text[match.end():]
-        mask = _quote_mask(text)
-        use = re.compile(r"\$" + re.escape(name) + r"(?![\w:])(?!\s*=(?!=))")
-        offset = len(head)
-        tail = use.sub(lambda m: _marked(value, bool(mask[offset + m.start()])), tail)
-        text = head + tail
-    return text
-
-
-def _join_paths(match: re.Match[str]) -> str:
-    parts = []
-    for found in _JOIN_ARG.finditer(match.group(1)):
-        if found.group(3) is not None and found.group(3).startswith("-"):
-            continue  # -Path / -ChildPath / -AdditionalChildPath
-        piece = next(g for g in found.groups() if g is not None)
-        parts.append(piece.strip("\\/"))
-    parts = [p for p in parts if p]
-    if len(parts) < 2:
-        return match.group(0)
-    return '"' + "\\".join(parts) + '"'
 
 
 def _short_names(text: str) -> str:
@@ -608,121 +180,6 @@ def _views(command: str, bash: bool = False) -> _Views:
     return _Views(raw, norm, bare, in_bash)
 
 
-# ── Statements, pipelines, words ──────────────────────────────────────────────
-
-_SEPARATOR = re.compile(r"'|\"|&&|\|\||[;\n\r]")
-_PIPE = re.compile(r"'|\"|\|")
-
-
-def _split_unquoted(text: str, finder: re.Pattern[str]) -> list[str]:
-    pieces: list[str] = []
-    start = 0
-    quote = ""
-    for match in finder.finditer(text):
-        token = match.group(0)
-        if quote:
-            if token == quote:
-                quote = ""
-            continue
-        if token in ("'", '"'):
-            quote = token
-            continue
-        pieces.append(text[start:match.start()])
-        start = match.end()
-    pieces.append(text[start:])
-    return [piece.strip() for piece in pieces if piece.strip()]
-
-
-def _shell_statements(text: str) -> list[str]:
-    """Split on unquoted &&, ||, ;, newline and carriage return; trimmed, empties dropped."""
-    return _split_unquoted(str(text or ""), _SEPARATOR)
-
-
-def _pipeline(statement: str) -> list[str]:
-    """Split one statement on unquoted |."""
-    return _split_unquoted(str(statement or ""), _PIPE)
-
-
-_WORD = re.compile(r"(?:'[^']*'|\"[^\"]*\"|[^\s'\",;|&()<>{}])+")
-
-
-def _words(text: str) -> list[str]:
-    """The words of a command piece, quotes removed (a quoted part joins its neighbours)."""
-    words = []
-    for found in _WORD.finditer(text):
-        word = found.group(0)
-        plain = re.sub(r"['\"]", "", word)
-        if not plain.strip("\\") and (plain != word or text[found.end():found.end() + 1] in ("'", '"')):
-            continue  # an escaped quote (\") is no word
-        words.append(plain)
-    return words
-
-
-def _arguments(text: str) -> list[str]:
-    """The words after the command word."""
-    return _words(text)[1:]
-
-
-# ── Paths in comparable form (lower case, backslashes, no trailing \ or \*) ───
-
-_PATH_ENV = re.compile(
-    r"%(?P<d>[a-z_][\w()]*)%|\$\{env:(?P<b>[^}]+)\}|\$env:(?P<c>[a-z_]\w*(?:\(x86\))?)|\$\{?(?P<h>home)\}?(?![\w:])",
-    re.IGNORECASE,
-)
-_FS_PROVIDER_I = re.compile(r"^(?:microsoft\.powershell\.core\\)?filesystem::", re.IGNORECASE)
-_UNC_LONG_I = re.compile(r"^\\\\\?\\unc\\", re.IGNORECASE)
-_DEVICE_I = re.compile(r"^\\\\[?.]\\(?=[a-z]:)", re.IGNORECASE)
-_WILD = re.compile(r"[*?]|\[[^\]\\]*\]")
-
-
-def _expand_path_names(text: str) -> str:
-    def value(match: re.Match[str]) -> str:
-        if match.group("h"):
-            return _home()
-        name = match.group("d") or match.group("b") or match.group("c")
-        found = _env_value(name)
-        return found if found is not None else match.group(0)
-
-    text = _PATH_ENV.sub(value, text)
-    if text == "~" or text.startswith(("~/", "~\\")):
-        text = _home() + text[1:]
-    return text
-
-
-def _norm(path: Any) -> str:
-    """Comparable form of a path, without making it absolute."""
-    text = _expand_path_names(str(path or "").strip())
-    if not text:
-        return ""
-    text = text.replace("/", "\\").lower()
-    unc = IS_WINDOWS and text.startswith("\\\\")
-    text = re.sub(r"\\{2,}", r"\\", text)
-    if unc:
-        text = "\\" + text
-    text = ntpath.normpath(text) if text not in (".",) else text
-    while True:
-        trimmed = re.sub(r"\\\*(?:\.\*)?$", "", text)
-        if trimmed == text:
-            break
-        text = trimmed or "\\"  # "/*" on Linux is the root itself
-    if len(text) > 1 and text.endswith("\\") and not (len(text) == 3 and text[1] == ":"):
-        text = text.rstrip("\\") or "\\"
-    if len(text) == 3 and text[1] == ":" and text.endswith("\\"):
-        text = text[:2]
-    return text
-
-
-def _inside(path: str, folder: str) -> bool:
-    return path == folder or path.startswith(folder + "\\")
-
-
-def _strip_prefixes(text: str) -> str:
-    text = _FS_PROVIDER_I.sub("", text)
-    text = _UNC_LONG_I.sub(r"\\\\", text)
-    text = _DEVICE_I.sub("", text)
-    return _loopback_share().sub(lambda m: m.group(1) + ":", text.lower()) if text.startswith("\\\\") else text
-
-
 def _file_path(raw: Any, cwd: str = "", real: bool = False) -> str:
     """A file tool's path in comparable form: absolute, links followed on request, short names spelled out."""
     text = str(raw or "").strip().strip("'\"")
@@ -742,11 +199,6 @@ def _file_path(raw: Any, cwd: str = "", real: bool = False) -> str:
         if stream:
             text = stream.group(1)
     return _norm(_long_path(text))
-
-
-# A cmd-style switch (/s, /q, /mt:8); a longer /word is a rooted path in PowerShell.
-_SHORT_SWITCH = re.compile(r"/[a-z?]{1,2}(?::\S*)?", re.IGNORECASE)
-_DRIVE_FORM = re.compile(r"^/(?:mnt/|cygdrive/)?([a-z])(?=/|$)(.*)$", re.IGNORECASE)
 
 
 def _clean_path(token: str, bash: bool) -> str:
@@ -794,13 +246,6 @@ def _in_folder(token: str, here: str, bash: bool) -> str:
     return _norm(_join_here(here, text))
 
 
-def _join_here(here: str, name: str) -> str:
-    """`name` inside the working folder (a bare drive means its root)."""
-    if re.fullmatch(r"[a-z]:", here):
-        here += "\\"
-    return ntpath.join(here, name)
-
-
 def _path_tokens(segment: str, bash: bool, home_relative: bool = False) -> list[str]:
     """The absolute paths a command piece names (relative ones read at home on request)."""
     found: list[str] = []
@@ -815,10 +260,6 @@ def _path_tokens(segment: str, bash: bool, home_relative: bool = False) -> list[
         if path and path not in found:
             found.append(path)
     return found
-
-
-_CD_VERBS = ("cd", "chdir", "set-location", "sl", "push-location", "pushd")
-_CD_SKIP = ("/d", "-path", "-literalpath", "-lp", "--")
 
 
 def _moved_to(statement: str, here: str, bash: bool) -> str:
@@ -843,59 +284,12 @@ def _moved_to(statement: str, here: str, bash: bool) -> str:
     return _norm(_join_here(here, target)) if here else ""
 
 
-def _wild_body(pattern: str, any_char: str) -> str:
-    """A wildcard pattern (* ? [set]) as a regex body; `any_char` is what one character may be."""
-    out = []
-    for piece in re.split(r"(\*|\?|\[[^\]\\]*\])", pattern):
-        if piece == "*":
-            out.append(any_char + "*")
-        elif piece == "?":
-            out.append(any_char)
-        elif piece.startswith("[") and piece.endswith("]") and len(piece) > 2:
-            inner = piece[1:-1]
-            negate = inner.startswith("!")
-            out.append("[" + ("^" if negate else "") + re.escape(inner[1:] if negate else inner) + "]")
-        elif piece:
-            out.append(re.escape(piece))
-    return "".join(out)
-
-
-def _wild_regex(pattern: str) -> re.Pattern[str]:
-    return re.compile(_wild_body(pattern, "[^\\\\]") + r"\Z")
-
-
-def _fits_prefix(pattern: str, folder: str) -> bool:
-    """A wildcard path whose leading parts can spell `folder` (so it reaches inside it)."""
-    have, want = pattern.split("\\"), folder.split("\\")
-    if len(have) < len(want):
-        return False
-    return all(_wild_regex(h).match(w) if _WILD.search(h) else h == w for h, w in zip(have, want))
-
-
-def _ancestors(path: str) -> list[str]:
-    out = []
-    while "\\" in path.strip("\\"):
-        path = path.rsplit("\\", 1)[0]
-        if path:
-            out.append(path)
-    return out
-
-
 # ── Core folders (never deleted whole) and Jarvis's own folders ──────────────
 
 def _folder(path: Any) -> str:
     """A folder in comparable form, short names spelled out the same way as file paths."""
     text = str(path or "").strip()
     return _norm(_long_path(text)) if text else ""
-
-
-_HOME_KEEP_WIN = ("Desktop", "Documents", "Downloads", "Pictures", "Videos", "Music", "OneDrive")
-_HOME_KEEP_POSIX = ("Desktop", "Documents", "Downloads", "Pictures", "Videos", "Music", "Library", ".config",
-                    ".local", os.path.join(".local", "share"), ".cache", ".mozilla", ".var", "snap")
-_POSIX_ROOTS = ("/home", "/Users", "/root", "/var", "/mnt", "/media", "/srv", "/run")
-_LINUX_TREES = ("/usr", "/bin", "/sbin", "/lib", "/lib32", "/lib64", "/libx32", "/etc", "/boot", "/opt", "/snap",
-                "/var/lib", "/root", "/sys", "/proc")
-_MAC_TREES = ("/System", "/Library", "/Applications", "/usr", "/bin", "/sbin", "/etc", "/private/etc", "/opt")
 
 
 def _roots() -> set[str]:
@@ -983,32 +377,10 @@ class _Core:
 
     def system_tree(self, target: str) -> bool:
         return bool(target) and not self.exempted(target) and any(_inside(target, tree) for tree in self.system)
-
-
-# ── Secret files ──────────────────────────────────────────────────────────────
-
-_SECRET_DIR = re.compile(r"\\(?:\.ssh|\.gnupg|\.aws|\.azure|user data|firefox\\profiles|library\\keychains)(?:\\|$)")
-_FACE_PRINTS = re.compile(r"\\jarvis ai\\faces(\\|$)", re.IGNORECASE)
-_BROWSER_NAMES = frozenset({
-    "login data", "login data-journal", "login data for account", "login data for account-journal",
-    "web data", "web data-journal", "local state", "cookies", "cookies-journal", "cookies.sqlite",
-    "logins.json", "key3.db", "key4.db", "signons.sqlite", "wallet.dat",
-})
-_ALWAYS_NAMES = frozenset({
-    ".git-credentials", ".netrc", "_netrc", ".credentials.json", "voice_beta.json", "secret_key.json",
-    "groq_key.json", "openai_key.json", "openrouter_key.json", "gemini_key.json", "undo_key.json",
-})
-_GENERIC_NAMES = frozenset({"credentials", "credentials.json", ".npmrc", ".pypirc"})
-_KEY_NAME = re.compile(r"id_(?:rsa|dsa|ecdsa|ed25519)(?:_sk)?")
-_KEY_EXT = re.compile(r"[^$\\][^\\]*\.(?:pem|pfx|p12|ppk|key|jks|keystore|p8|kdbx)|\.(?:pem|pfx|p12|ppk|key|jks|keystore|p8|kdbx)")
-_ENV_FILE = re.compile(r"\.env(?:\.(?!(?:example|sample|template|dist|defaults?)$)[^\\]+)?")
-_SSH_OPEN = re.compile(r"known_hosts(?:\.old)?|config|authorized_keys2?|[^\\]*\.pub")
 _PLACED_SECRET = re.compile(
     r"(?:^|\\)(?:\.docker\\config\.json|gh\\hosts\.yml|\.aws\\credentials|\.kube\\config"
     r"|jarvis(?: ai)?\\(?:auth|account|google_oauth|phone-cert|phone-key)\.json|system32\\config\\(?:sam|system|security))$"
 )
-_LINUX_SECRET = re.compile(r"\\\.local\\share\\keyrings(?:\\|$)|kwalletd|\\\.pki\\nssdb(?:\\|$)|(?:^|\\)(?:shadow|gshadow|sudoers)$")
-_MAC_SECRET = re.compile(r"\\library\\keychains\\|\.keychain(?:-db)?$")
 
 
 def _is_secret_file(path: str) -> bool:
@@ -1031,43 +403,6 @@ def _is_secret_file(path: str) -> bool:
     return bool(_IS_MAC and _MAC_SECRET.search(path))
 
 
-_SECRET_SAMPLES = (
-    "login data", "login data-journal", "login data for account", "web data", "local state", "cookies",
-    "cookies.sqlite", "logins.json", "key3.db", "key4.db", "signons.sqlite", "wallet.dat", "id_rsa", "id_dsa",
-    "id_ecdsa", "id_ed25519", ".git-credentials", ".netrc", "_netrc", ".credentials.json", "credentials",
-    "credentials.json", "voice_beta.json", "secret_key.json", "openai_key.json", "openrouter_key.json",
-    "gemini_key.json", "groq_key.json", "undo_key.json", ".env", ".npmrc", ".pypirc",
-)
-
-
-def _wildcard_secret(name: str) -> bool:
-    """A wildcard file name that reaches a secret file name (and is not a broad pattern)."""
-    name = str(name or "").lower()
-    if not _WILD.search(name):
-        return False
-    pattern = re.compile(_wild_body(name, ".") + r"\Z")
-    head = _WILD.split(name, 1)[0]
-    if len(head) >= 2:
-        return any(pattern.match(sample) for sample in _SECRET_SAMPLES)
-    if head:
-        return False
-    literal = _WILD.sub("", name)
-    if sum(c.isalnum() for c in literal) < 3:
-        return False
-    return any(pattern.match(sample) and len(literal) * 2 > len(sample) for sample in _SECRET_SAMPLES)
-
-
-# ── Jarvis's own data folder ──────────────────────────────────────────────────
-
-_DATA_NAMES = re.compile(
-    r"(?<![\w.-])(?:(?:chats|connectors-secrets|chrome-control-secret|mail-calendar|home-assistant)\.json"
-    r"|voice-beta\.log|axe-main\.log)(?![\w-]|\.\w)"
-)
-_DATA_READABLE = re.compile(
-    r"(?:voice-beta-agent\\projects\\[^\\]+\\[^\\]+\\tool-results|skills-plugin\\skills|voice-beta-attachments\\[^\\]+)\\."
-)
-
-
 def jarvis_data_roots() -> list[str]:
     """The app's profile folders in comparable form."""
     roots: list[str] = []
@@ -1078,24 +413,6 @@ def jarvis_data_roots() -> list[str]:
     if agent_home and os.path.isabs(agent_home) and os.path.basename(agent_home).lower() == "voice-beta-agent":
         roots.append(_folder(os.path.dirname(agent_home)))
     return list(dict.fromkeys(root for root in roots if root))
-
-
-def _wild_names(pattern: str, folder: str) -> bool:
-    """A wildcard path whose non-bare wildcard parts can name `folder` (or something inside it)."""
-    wanted = folder.split("\\")
-    parts = pattern.split("\\")
-    if len(parts) < len(wanted):
-        return False
-    bare = True
-    for have, want in zip(parts, wanted):
-        if _WILD.search(have):
-            if not _wild_regex(have).match(want):
-                return False
-            if have.strip("*"):
-                bare = False
-        elif have != want:
-            return False
-    return not bare
 
 
 def _jarvis_data_file(path: str, memory_dir: str = "", writing: bool = False) -> bool:
@@ -1144,18 +461,6 @@ def set_engine_port(port: Any) -> None:
     _engine_port = port if valid else 0
 
 
-# ── Shell rules besides the shared list ───────────────────────────────────────
-
-_CONTROL_ROUTES = re.compile(r"/beta/(?:identity|approve|speaker)(?![\w-])")
-_PROC_PATH = re.compile(r"/proc/(\S*)")
-_BASH_SECRET_ENV = re.compile(
-    r"\$\{?[#!]?(?!(?:old)?pwd\b)(?:\w*(?:key|token|secret|passw|pwd|auth|credential|cookie|session)\w*"
-    r"|(?:anthropic|openai|openrouter|gemini|google_api|groq|jarvis|claude|aws_|azure_|github_|gh_|hf_|huggingface)\w*)",
-    re.IGNORECASE,
-)
-_CONTINUED_LINE = re.compile(r"[\\^]\r?\n")
-
-
 def _reads_engine(view: str) -> bool:
     if _CONTROL_ROUTES.search(view):
         return True
@@ -1175,47 +480,6 @@ def _reads_engine(view: str) -> bool:
         hosts.append(re.escape(computer))
     port = re.compile(r"(?:" + "|".join(hosts) + r"):0*" + str(_engine_port) + r"(?!\d)")
     return bool(port.search(view))
-
-
-_EXEC_EXT = r"(?:exe|com|bat|cmd|ps1|psm1|psd1|vbs|vbe|js|jse|wsf|hta|msi|dll|scr|cpl|lnk|py|sh|jar)"
-_FETCHES_EXEC = re.compile(
-    r"\b(?:invoke-webrequest|iwr|invoke-restmethod|irm|curl|wget|start-bitstransfer|certutil|bitsadmin|aria2c)\b"
-    r"[^\n;|]*?(?:\s(?:-outfile|-o|--output|-destination|-out)(?::|\s+)(?:\"[^\"\n]+\." + _EXEC_EXT + r"\"|'[^'\n]+\." + _EXEC_EXT + r"'|['\"]?[^\s'\"]+\." + _EXEC_EXT + r"\b)"
-    r"|https?://[^\s/'\"]+/[^\s'\"]*\." + _EXEC_EXT + r"(?![\w.]))"
-    r"|\.downloadfile\s*\([^)]*\." + _EXEC_EXT + r"\b",
-    re.IGNORECASE,
-)
-_RUNS_FILE = re.compile(
-    r"&\s*\"[^\"\n]+\." + _EXEC_EXT + r"\""
-    r"|&\s*'[^'\n]+\." + _EXEC_EXT + r"'"
-    r"|&\s*['\"]?[^\s'\"]+\." + _EXEC_EXT + r"\b"
-    r"|\b(?:start-process|saps|start|msiexec|rundll32|regsvr32|mshta|cscript|wscript|invoke-item|ii)\b"
-    r"|\b(?:powershell|pwsh)(?:\.exe)?\b[^\n;|]*\s-f(?:ile)?\b"
-    r"|(?:^|[;&|\n(][ \t]*)\.{0,2}[\\/]?[\w.\\/:~-]*\.(?:exe|com|bat|cmd)\b"
-    r"|(?:^|[;&|\n(][ \t]*)\.{1,2}[\\/][\w.-]+"
-    r"|\b(?:python3?|py|node|bash|sh|zsh|java\s+-jar)\s+(?:\"[^\"\n]+\.(?:py|js|sh|jar)\"|'[^'\n]+\.(?:py|js|sh|jar)'|['\"]?[^\s;|&'\"]+\.(?:py|js|sh|jar)\b)",
-    re.IGNORECASE | re.MULTILINE,
-)
-
-
-def _runs_downloaded(view: str) -> bool:
-    for found in _FETCHES_EXEC.finditer(view):
-        if _RUNS_FILE.search(view, found.end()):
-            return True
-    return False
-
-
-_READERS = re.compile(
-    r"(?<![\w-])(?:get-content|gc|type|cat|more|less|head|tail|select-string|sls|findstr|grep|rg|copy-item|copy|cp|cpi"
-    r"|move-item|move|mv|mi|xcopy|robocopy|format-hex|fhx|import-csv|import-clixml|compress-archive|tar|7z|zip|notepad"
-    r"|code|start|invoke-item|ii|scp|curl|iwr|irm|invoke-webrequest|invoke-restmethod|base64|certutil|strings|od|xxd|nl"
-    r"|awk|sed|sort|ln|get-filehash|source|send-mailmessage|out-printer|bat|less)(?![\w-])"
-    r"|readall(?:text|bytes|lines)|openread|opentext|streamreader|\bopen\s*\(|read_text|read_bytes|readfile(?:sync)?"
-    r"|createreadstream|file_get_contents|slurp|load_dotenv|dotenv_values"
-)
-_PART = r"(?:^|(?<=[\\\s'\"=(,:]))"
-_END = r"(?=$|[\s'\"\\;|&),:])"
-_END_FOLDER = r"(?=$|[\s'\";|&),])"
 _ALWAYS_SECRET_TEXT = re.compile(
     r"\\(?:login data(?: for account)?(?:-journal)?|web data(?:-journal)?|local state|cookies(?:-journal|\.sqlite)?)" + _END
     + "|" + _PART + r"(?:logins\.json|key[34]\.db|signons\.sqlite|wallet\.dat|id_(?:rsa|dsa|ecdsa|ed25519)(?:_sk)?"
@@ -1225,16 +489,6 @@ _ALWAYS_SECRET_TEXT = re.compile(
     + r"|\bjarvis(?: ai)?\\(?:auth|account|google_oauth|phone-cert|phone-key)\.json|\\system32\\config\\(?:sam|system|security)\b"
     r"|\\\.ssh\\(?!(?:known_hosts(?:\.old)?|config|authorized_keys2?)" + _END + r")(?![^\s\\'\"]*\.pub" + _END + r")[^\s\\'\"*?]+"
 )
-_BROWSER_WORDS = re.compile(
-    _PART + r"(?:login data(?: for account)?(?:-journal)?|web data(?:-journal)?|local state|cookies(?:-journal|\.sqlite)?)" + _END
-)
-_GENERIC_SECRET_TEXT = re.compile(
-    _PART + r"(?:\.env(?:\.(?!(?:example|sample|template|dist|defaults?)" + _END + r")[\w.-]+)?|credentials(?:\.json)?"
-    r"|\.npmrc|\.pypirc|\.kube\\config|[^\s\\'\"$]*\.(?:pem|pfx|p12|ppk|key|jks|keystore|p8))" + _END
-    + "|" + _PART + r"(?:\.ssh|\.aws|\.gnupg|\.azure)(?:\\\*)?" + _END_FOLDER
-)
-_POSIX_SECRET_TEXT = re.compile(r"\\etc\\(?:g?shadow|sudoers)\b|\bsecret-tool\b|\\keyrings\\|kwallet|\\\.pki\\nssdb")
-_MAC_SECRET_TEXT = re.compile(r"\\library\\keychains\\|\.keychain(?:-db)?\b")
 
 
 def _shell_secret(views: _Views, cwd: str = "") -> bool:
@@ -1266,19 +520,6 @@ def _shell_secret(views: _Views, cwd: str = "") -> bool:
     return False
 
 
-# ── Deletes, writes and the places they reach ─────────────────────────────────
-
-_DELETE_WORDS = r"remove-itemproperty|remove-item|clear-recyclebin|clear-content|rmdir|erase|del|rd|ri|rm"
-_DELETE_AT = _at(r"(?:[&.][ \t]*)?['\"]?(?P<dv>" + _DELETE_WORDS + r")(?:\.exe)?['\"]?(?=[\s;|&)]|$)")
-_DELETE_API = re.compile(
-    r"\[(?:system\.)?io\.(?:file|directory)\]::delete\s*\(|\.delete\(\s*\)|\bfsutil(?:\.exe)?\s+file\s+setzerodata\b"
-)
-_ROBO_MIRROR = re.compile(r"\brobocopy(?:\.exe)?\b[^\n;|]*?\s[/-](?:mir|purge)\b")
-_GIT_CLEAN_FORCE = re.compile(r"\bgit\b[^\n;|]*\bclean\b[^\n;|]*\s(?:-[a-z]*f|--force)")
-_LISTING_FILTER = re.compile(r"\s-(?:filter|include|exclude)\b|\bwhere-object\b|\?\s*\{|\bwhere\s*\{|[*?]")
-_LISTING_VERB = re.compile(r"^(?:get-childitem|gci|dir|ls|get-item|gi)$")
-
-
 def _segment_paths(segment: str, here: str, bash: bool, skip_first: bool = True) -> list[str]:
     words = _words(segment)
     if skip_first:
@@ -1291,16 +532,6 @@ def _segment_paths(segment: str, here: str, bash: bool, skip_first: bool = True)
         if path and path not in paths:
             paths.append(path)
     return paths
-
-
-# A pipeline piece that only narrows what the piece before it listed (`Where-Object Name -like "Win*"`).
-_PURE_FILTER = re.compile(r"^(?:where-object|where|\?)(?=[\s{]|$)")
-# Wildcards a filter keeps by name: `-Filter X`, `-Include X`, `-like X` (not -Exclude / -notlike).
-_KEPT_NAME = re.compile(r"\s-(?:filter|include|[ic]?like)\s+(?:'([^']*)'|\"([^\"]*)\"|([^\s|;{}()]+))")
-
-
-def _kept_names(segment: str) -> list[str]:
-    return [next(g for g in m.groups() if g is not None).strip().lower() for m in _KEPT_NAME.finditer(segment)]
 
 
 def _listed(segment: str, here: str, bash: bool, core: _Core, before: list[str] | None = None) -> list[str]:
@@ -1362,31 +593,6 @@ def _deletes_core(views: _Views, cwd: str, core: _Core) -> bool:
                     return True
                 listed = _listed(piece, here, views.bash, core, listed)
     return False
-
-
-def _readings_for_paths(views: _Views) -> list[str]:
-    """Readings for path rules; POSIX also reads / as \\ (on Windows a /x stays a switch)."""
-    seen: list[str] = []
-    for text in views.all + ([] if IS_WINDOWS else views.slashed):
-        if text not in seen:
-            seen.append(text)
-    return seen
-
-
-_WRITE_WORDS = (
-    r"set-content|sc|add-content|ac|out-file|tee-object|tee|new-item|ni|md|mkdir|copy-item|copy|cpi|cp"
-    r"|move-item|move|mv|mi|rename-item|ren|rni|xcopy|robocopy|expand-archive|mklink|ln|icacls|takeown"
-)
-_WRITE_AT = _at(r"(?:[&.][ \t]*)?['\"]?(?P<wv>" + _WRITE_WORDS + r")(?:\.exe)?['\"]?(?=[\s;|&)]|$)")
-_WRITE_API = re.compile(r"\[(?:system\.)?io\.file\]::(?P<op>write|append|copy|move|create|replace)\w*\s*\(")
-_REDIRECT = re.compile(
-    r"(?<![<>&=-])(?:\d|&)?>{1,2}(?![>&=])[ \t]*"
-    r"(\$?\((?:[^()]|\([^()]*\))*\)|'[^']*'|\"[^\"]*\"|[^\s;|&<>()]+)"
-)
-_COPY_VERBS = frozenset({"copy-item", "copy", "cpi", "cp", "move-item", "move", "mv", "mi", "xcopy", "robocopy"})
-_CONTENT_VERBS = frozenset({"set-content", "sc", "add-content", "ac", "out-file"})
-_PATH_SWITCH = re.compile(r"^-(?:path|literalpath|lp|filepath|destination|destinationpath)(?::(.+))?$", re.IGNORECASE)
-_VALUE_SWITCH = re.compile(r"^-(?:value|itemtype|type|encoding|name|filter|include|exclude|erroraction|ea|force)$")
 
 
 def _write_targets(segment: str, here: str, bash: bool) -> tuple[list[str], list[str], bool]:
@@ -1472,18 +678,6 @@ def _write_targets(segment: str, here: str, bash: bool) -> tuple[list[str], list
     return targets, words_seen, profile
 
 
-_STARTUP_PLACE = re.compile(r"\\start menu\\programs\\startup(?:\\|$)")
-_PS_PROFILE = re.compile(r"\\(?:windowspowershell|powershell)\\[^\\]*profile\.ps1$")
-_RC_FILES = (".bashrc", ".bash_profile", ".bash_login", ".bash_logout", ".bash_aliases", ".profile", ".zshrc",
-             ".zprofile", ".zshenv", ".zlogin", ".xprofile", ".xinitrc", ".xsessionrc", ".pam_environment")
-_POSIX_PLACES = (
-    (".config", "autostart"), (".config", "systemd", "user"), (".config", "environment.d"),
-    (".config", "fish", "conf.d"), (".config", "fish", "functions"), (".config", "fish", "config.fish"),
-    ("library", "launchagents"), (".ssh", "authorized_keys"), (".ssh", "authorized_keys2"), (".ssh", "rc"),
-    (".ssh", "config"), (".local", "share", "applications"), (".local", "bin"),
-)
-
-
 def _sign_in_place(path: str) -> bool:
     """Startup folder, PowerShell profiles and (POSIX) autostart places and shell profiles."""
     if _STARTUP_PLACE.search(path) or _PS_PROFILE.search(path):
@@ -1532,13 +726,6 @@ def _shell_writes(views: _Views, cwd: str, memory_dir: str, core: _Core) -> str:
     return CLAUDE_CONFIG_WHY if claude else ""
 
 
-_RECURSIVE_COPY = re.compile(
-    r"\brobocopy\b[^\n;|]*\s/(?:s|e|mir)\b|\bxcopy\b[^\n;|]*\s/[se]\b|\bcopy-item\b[^\n;|]*\s-r\w*"
-    r"|\bcp\b[^\n;|]*\s-[a-z]*[ra]|\brsync\b[^\n;|]*\s-[a-z]*[ra]|\bzip\b[^\n;|]*\s-[a-z]*r|\b7z\s+[au]\b"
-    r"|\btar\b|\bcompress-archive\b|\bditto\b"
-)
-
-
 def _touches_jarvis_data(views: _Views, memory_dir: str = "") -> bool:
     """Shell rule: the app's profile is never opened by a command (the memory folder aside)."""
     roots = jarvis_data_roots()
@@ -1567,101 +754,6 @@ def _touches_jarvis_data(views: _Views, memory_dir: str = "") -> bool:
                     if here_word and any(root.startswith(p + "\\") for root in roots for p in paths):
                         return True
     return False
-
-
-# ── Memory folder deletes ─────────────────────────────────────────────────────
-
-_MEMORY_DELETE_VERB = re.compile(r"^(?:remove-item|rm|ri|del|erase|rd|rmdir)$")
-_MEMORY_SWITCHES = frozenset({"-literalpath", "-lp", "-path", "-force", "-recurse", "-r", "-confirm:$false"})
-_MEMORY_VALUE_SWITCHES = frozenset({"-erroraction", "-ea"})
-_MEMORY_ASSIGN = re.compile(r"^\$([a-z_]\w*)\s*=\s*(?:'([^']*)'|\"([^\"]*)\")$")
-_MEMORY_TOKEN = re.compile(r"'[^']*'|\"[^\"]*\"|[^\s,]+|,")
-
-
-class _Unreadable(Exception):
-    pass
-
-
-def _memory_redo(memory_dir: str) -> Verdict:
-    first = os.path.join(memory_dir, "old-note.md")
-    second = os.path.join(memory_dir, "other-note.md")
-    return Verdict(
-        "redo",
-        "this delete is in Jarvis's memory folder, but in a shape that cannot be checked — and Claude Code itself "
-        'blocks long delete scripts as a "system path". Run the delete again as its own short command that names '
-        f"every file by its full path, for example: Remove-Item -LiteralPath '{first}','{second}' -Force — no loops, "
-        "Join-Path, wildcards or other steps in it. Write or change notes and MEMORY.md with the Write and Edit "
-        "tools. Deleting memory files needs no permission from them, so do not ask.",
-    )
-
-
-def _memory_statements(text: str) -> list[str]:
-    pieces: list[str] = []
-    for line in _split_unquoted(text, re.compile(r"'|\"|[;\n\r]")):
-        cut, quote = [], ""
-        for char in line:
-            if quote:
-                quote = "" if char == quote else quote
-            elif char in "'\"":
-                quote = char
-            elif char == "#":
-                break
-            cut.append(char)
-        if "".join(cut).strip():
-            pieces.append("".join(cut).strip())
-    return pieces
-
-
-def _memory_value(token: str, names: dict[str, str]) -> str:
-    if token.startswith("'"):
-        return token[1:-1]
-    if token.startswith('"'):
-        def known(match: re.Match[str]) -> str:
-            if match.group(1) not in names:
-                raise _Unreadable
-            return names[match.group(1)]
-        return re.sub(r"\$([a-z_]\w*)", known, token[1:-1])
-    if token.startswith("$"):
-        if token[1:] not in names:
-            raise _Unreadable
-        return names[token[1:]]
-    return token
-
-
-def _memory_targets(text: str) -> list[str]:
-    names: dict[str, str] = {}
-    targets: list[str] = []
-    for statement in _memory_statements(text):
-        assigned = _MEMORY_ASSIGN.match(statement)
-        if assigned:
-            value = assigned.group(2) if assigned.group(2) is not None else assigned.group(3)
-            if assigned.group(3) is not None:
-                value = _memory_value('"' + value + '"', names)
-            names[assigned.group(1)] = value
-            continue
-        if re.search(r"[(){}\[\]]", statement):
-            raise _Unreadable
-        tokens = _MEMORY_TOKEN.findall(statement)
-        if not tokens or not _MEMORY_DELETE_VERB.match(tokens[0]):
-            raise _Unreadable
-        skip = False
-        for token in tokens[1:]:
-            if skip:
-                skip = False
-                continue
-            if token == ",":
-                continue
-            if token.startswith("-"):
-                if token in _MEMORY_VALUE_SWITCHES:
-                    skip = True
-                elif token not in _MEMORY_SWITCHES:
-                    raise _Unreadable
-                continue
-            value = _memory_value(token, names)
-            if _WILD.search(value) or "$" in value:
-                raise _Unreadable
-            targets.append(value)
-    return targets
 
 
 def review_memory_delete(command: str, memory_dir: str) -> Verdict | None:
@@ -1727,103 +819,6 @@ def _review_shell(text: str, memory_dir: str, bash: bool, cwd: str, core: _Core 
     return memory if memory is not None else ALLOW
 
 
-_ANSI_SIMPLE = {"a": "\a", "b": "\b", "e": "\x1b", "E": "\x1b", "f": "\f", "n": "\n", "r": "\r", "t": "\t",
-                "v": "\v", "\\": "\\", "'": "'", '"': '"', "?": "?"}
-_ANSI_NUMBER = {"x": (r"[0-9a-fA-F]{1,2}", 16), "u": (r"[0-9a-fA-F]{1,4}", 16), "U": (r"[0-9a-fA-F]{1,8}", 16)}
-
-
-def _ansi_c_string(text: str, start: int) -> tuple[str, int]:
-    """Decode one Bash $'...' body starting at `start`; returns (text, index after the closing quote)."""
-    out: list[str] = []
-    ended = False
-    index = start
-    while index < len(text):
-        char = text[index]
-        if char == "'":
-            return "".join(out), index + 1
-        if char != "\\" or index + 1 >= len(text):
-            if not ended:
-                out.append(char)
-            index += 1
-            continue
-        code = text[index + 1]
-        if code in _ANSI_SIMPLE:
-            piece, index = _ANSI_SIMPLE[code], index + 2
-        elif code in "01234567":
-            digits = re.match(r"[0-7]{1,3}", text[index + 1:]).group(0)  # type: ignore[union-attr]
-            piece, index = chr(int(digits, 8) & 0xFF), index + 1 + len(digits)
-        elif code in _ANSI_NUMBER:
-            shape, base = _ANSI_NUMBER[code]
-            digits_match = re.match(shape, text[index + 2:])
-            if digits_match:
-                number = int(digits_match.group(0), base)
-                piece = chr(number) if number <= 0x10FFFF else ""
-                index += 2 + len(digits_match.group(0))
-            else:
-                piece, index = "\\" + code, index + 2
-        elif code == "c" and index + 2 < len(text):
-            piece, index = chr(ord(text[index + 2]) & 0x1F), index + 3
-        else:
-            piece, index = "\\" + code, index + 2
-        if piece == "\x00":
-            ended = True
-        if not ended:
-            out.append(piece)
-    return "".join(out), len(text)
-
-
-def _decode_from(text: str, start: int) -> str:
-    out = [text[:start]]
-    index = start
-    while True:
-        found = text.find("$'", index)
-        if found < 0:
-            out.append(text[index:])
-            return "".join(out)
-        out.append(text[index:found])
-        body, index = _ansi_c_string(text, found + 2)
-        out.append(body)
-
-
-def _ansi_c_readings(text: str) -> list[str]:
-    """The command read with Bash $'...' strings decoded, once per place one could really start."""
-    readings: list[str] = []
-    starts = [match.start() for match in re.finditer(r"\$'", text)][:_ANSI_C_MAX_READINGS]
-    for start in starts:
-        reading = _decode_from(text, start)
-        if reading not in readings:
-            readings.append(reading)
-    return readings
-
-
-_NAME_AT = re.compile(_LEAD + r"((?:\$?\"[^\"\n]*\"|'[^'\n]*'|\\.|[^\s;&|(){}<>'\"\\])+)", re.MULTILINE)
-_IFS = re.compile(r"\$\{ifs\}|\$ifs\b", re.IGNORECASE)
-
-
-def _joined_names(text: str) -> str:
-    """Command names with their quoting and bin folder removed ('r'm, \\rm, /bin/rm, $"rm" → rm)."""
-    def plain(match: re.Match[str]) -> str:
-        word = match.group(3)
-        if re.fullmatch(r"'[^']*'|\"[^\"]*\"", word):
-            return match.group(0)
-        name = word.replace('$"', '"').replace("'", "").replace('"', "")
-        name = _BIN_DIR.sub("", re.sub(r"\\(.)", r"\1", name))
-        name = "".join(c for c in name if unicodedata.category(c) not in ("Mn", "Me", "Cf"))
-        if not re.fullmatch(r"[\w.+-]+", name):
-            return match.group(0)
-        return match.group(1) + match.group(2) + name
-
-    return _NAME_AT.sub(plain, _IFS.sub(" ", text))
-
-
-def _bash_readings(text: str) -> list[str]:
-    readings: list[str] = []
-    for reading in [_joined_names(text)] + [r for found in _ansi_c_readings(text) for r in (found, _joined_names(found))]:
-        if reading != text and reading not in readings:
-            readings.append(reading)
-    return readings
-
-
 def review_powershell(command: str, memory_dir: str = "", bash: bool = False, cwd: str = "") -> Verdict:
     """A shell command (PowerShell, or Bash with bash=True)."""
     text = str(command or "")
@@ -1843,70 +838,6 @@ def review_powershell(command: str, memory_dir: str = "", bash: bool = False, cw
         if extra.action == "deny":
             return extra
     return verdict
-
-
-# ── File tools ────────────────────────────────────────────────────────────────
-
-_IMAGE_EXT = (".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp", ".heic")
-_KEYISH_PATTERN = re.compile(
-    r"key|token|secret|passw|pwd|credential|cookie|bearer|private|auth|sk-|aiza|ghp_|xox[bp]|-----begin"
-)
-_SECRET_LINES = (
-    "OPENAI_API_KEY=" + "sk-" + "proj" + "x" * 20,
-    "password: " + "hunter" + "22",
-    "Authorization: " + "Bearer " + "abc" + ".def",
-    "-----" + "BEGIN RSA PRIVATE KEY" + "-----",
-    '"token": "' + "ghp_" + "y" * 20 + '"',
-    "aws_secret_access_key = " + "z" * 20,
-    "GOOGLE_API_KEY=" + "AI" + "za" + "q" * 20,
-    "export GITHUB_" + "TOKEN=" + "w" * 20,
-)
-_SECRET_FILTER_WORDS = re.compile(r"env|key|pem|pfx|p12|ppk|cred|secret|token|ssh|id_|netrc|npmrc|pypirc|kdbx|cookie|login|passw")
-
-
-def _filters(glob: str) -> list[str]:
-    braces = re.search(r"\{([^{}]*)\}", glob)
-    if not braces:
-        return [glob]
-    return [glob[:braces.start()] + option + glob[braces.end():] for option in braces.group(1).split(",")]
-
-
-def _grep_prints_secrets(tool_input: dict) -> bool:
-    """A content Grep for key-like text that does not say which files to read."""
-    if str(tool_input.get("output_mode") or "") != "content":
-        return False
-    pattern = str(tool_input.get("pattern") or "")
-    keyish = bool(_KEYISH_PATTERN.search(pattern.lower()))
-    if not keyish:
-        try:
-            compiled = re.compile(pattern, re.IGNORECASE)
-            keyish = any(compiled.search(line) for line in _SECRET_LINES)
-        except re.error:
-            keyish = False
-    if not keyish:
-        return False
-    kind = str(tool_input.get("type") or "").strip().lower()
-    if kind == "json":
-        return True
-    glob = str(tool_input.get("glob") or "").strip()
-    if not glob:
-        return not kind
-    for option in _filters(glob.lower()):
-        last = option.replace("\\", "/").rsplit("/", 1)[-1]
-        if not last.strip("*.") or last in ("*", "*.*"):
-            return True
-        if _SECRET_FILTER_WORDS.search(last):
-            return True
-        regex = re.compile("".join(".*" if c == "*" else "." if c == "?" else re.escape(c) for c in last) + r"\Z")
-        if any(regex.match(sample) for sample in _SECRET_SAMPLES):
-            return True
-    return False
-
-
-def _system_file_why() -> str:
-    if IS_WINDOWS:
-        return _WINDOWS_FILE_WHY
-    return _MAC_FILE_WHY if _IS_MAC else _LINUX_FILE_WHY
 
 
 def _pattern_long(pattern: str) -> str:
@@ -2004,241 +935,6 @@ def is_private_path(path: str) -> bool:
     return bool(comparable) and (bool(_FACE_PRINTS.search(comparable + "\\")) or _is_secret_file(comparable))
 
 
-# ── Workspace, Jarvis Browser and map servers ─────────────────────────────────
-
-WORKSPACE_TOOL_PREFIXES: dict[str, frozenset[str]] = {
-    "mcp__workspace__": frozenset({
-        "workspace_list", "workspace_create", "workspace_close", "workspace_switch", "workspace_rename",
-        "workspace_duplicate", "workspace_reorder", "workspace_restore", "workspace_get_state",
-        "workspace_open_panel", "workspace_close_panel",
-    }),
-    "mcp__jarvis_browser__": frozenset({
-        "browser_open", "browser_search", "browser_new_tab", "browser_close_tab", "browser_switch_tab",
-        "browser_get_tabs", "browser_read_page", "browser_click", "browser_type", "browser_press", "browser_scroll",
-        "browser_screenshot", "browser_back", "browser_forward", "browser_reload", "browser_bookmark",
-        "browser_get_history",
-    }),
-    "mcp__geomap__": frozenset({
-        "map_open", "map_search_location", "map_geocode", "map_reverse_geocode", "map_add_marker",
-        "map_remove_marker", "map_set_view", "map_draw_area", "map_calculate_distance", "map_find_route",
-        "map_save_location", "map_get_state",
-    }),
-}
-_URL_TOOLS = frozenset({"browser_open", "browser_new_tab", "workspace_open_panel"})
-_CONTROL_CHARS = re.compile(r"[\x00-\x1f\x7f]")
-_COMMAND_CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
-
-
-def _looks_secret(text: str) -> bool:
-    from jarvis_voice import audit
-
-    return audit.redact(text) != text
-
-
-def workspace_tool_verdict(tool_name: str, tool_input: dict) -> Verdict | None:
-    """Explicit rules for the workspace, browser and map servers (None for other tools)."""
-    for prefix, allowed in WORKSPACE_TOOL_PREFIXES.items():
-        if not str(tool_name or "").startswith(prefix):
-            continue
-        short = str(tool_name)[len(prefix):]
-        if short not in allowed:
-            return _deny(f"{short or 'that'} is not one of Jarvis's workspace, browser or map tools")
-        args = tool_input if isinstance(tool_input, dict) else {}
-        url = args.get("url")
-        if short in _URL_TOOLS and isinstance(url, str) and url.strip():
-            why = web_address_refusal(url)
-            if why:
-                return _deny(why)
-        if short == "browser_type":
-            text = str(args.get("text") or "")
-            if _CONTROL_CHARS.search(text):
-                return _deny(HIDDEN_CHARS_WHY)
-            if text and _looks_secret(text):
-                return _deny("the text looks like a password, key or token, and Jarvis never types those into a web page")
-        if short == "browser_search":
-            query = str(args.get("query") or "")
-            if query and _looks_secret(query):
-                return _deny("the search looks like it holds a password, key or token, and it would leave this PC")
-        return ALLOW
-    return None
-
-
-_PRIVATE_SUFFIXES = (".localhost", ".local", ".internal", ".lan", ".home.arpa")
-_PRIVATE_V4 = tuple(ipaddress.ip_network(net) for net in (
-    "0.0.0.0/8", "127.0.0.0/8", "10.0.0.0/8", "192.168.0.0/16", "169.254.0.0/16", "172.16.0.0/12", "100.64.0.0/10",
-))
-
-
-def _ipv4_number(host: str) -> int | None:
-    """The address a host means as the C library reads it: 127.1, 0x7f000001, 0177.0.0.1 ..."""
-    parts = host.split(".")
-    if not 1 <= len(parts) <= 4:
-        return None
-    numbers = []
-    for part in parts:
-        if re.fullmatch(r"0x[0-9a-f]*", part):
-            numbers.append(int(part[2:] or "0", 16))
-        elif re.fullmatch(r"0[0-7]+", part):
-            numbers.append(int(part, 8))
-        elif re.fullmatch(r"\d+", part):
-            numbers.append(int(part))
-        else:
-            return None
-    *head, last = numbers
-    if any(n > 255 for n in head) or last >= 256 ** (5 - len(numbers)):
-        return None
-    value = 0
-    for n in head:
-        value = value * 256 + n
-    return value * 256 ** (4 - len(head)) + last if head else last
-
-
-def _private_v4(number: int) -> bool:
-    address = ipaddress.IPv4Address(number)
-    return any(address in net for net in _PRIVATE_V4)
-
-
-def _private_host(host: str) -> bool:
-    if not host or host == "localhost" or host.endswith(_PRIVATE_SUFFIXES):
-        return True
-    if host.isdigit():
-        return True
-    number = _ipv4_number(host)
-    if number is not None:
-        return _private_v4(number)
-    if ":" in host:
-        try:
-            address = ipaddress.IPv6Address(host.split("%", 1)[0])
-        except ValueError:
-            return False
-        if address.ipv4_mapped is not None:
-            return _private_v4(int(address.ipv4_mapped))
-        if int(address) >> 32 == 0:  # ::a.b.c.d (also :: and ::1)
-            return True
-        return (address.is_loopback or address.is_unspecified or address.is_link_local or address.is_site_local
-                or address in ipaddress.ip_network("fc00::/7"))
-    return False
-
-
-def web_address_refusal(url: str) -> str:
-    """Why an address may never open in the Jarvis Browser, or ""."""
-    text = str(url or "")
-    if not text.strip():
-        return ""
-    if re.search(r"[\x00-\x1f\x7f]", text):
-        return "the address hides control characters"
-    text = text.strip()
-    scheme = re.match(r"^([a-z][a-z0-9+.-]*):", text, re.IGNORECASE)
-    if not scheme:
-        return ""
-    rest = text[scheme.end():]
-    if scheme.group(1).lower() not in ("http", "https") or not rest.startswith("//"):
-        return f"only public http(s) pages open in the Jarvis Browser, not {scheme.group(1).lower()}: addresses"
-    authority = re.split(r"[/?#\\]", rest[2:], 1)[0]
-    if "@" in authority:
-        return "an address with a user name or password in it is refused"
-    if authority.startswith("["):
-        host = authority[1:].split("]", 1)[0]
-    elif authority.count(":") == 1:
-        host = authority.split(":", 1)[0]
-    else:
-        host = authority
-    host = host.rstrip(".").lower()
-    return _LOCAL_ADDRESS_WHY if _private_host(host) else ""
-
-
-# ── Every tool by name ────────────────────────────────────────────────────────
-# A tool is allowed only when it is listed here as "allow": its own module, the app or the gates in
-# agent.py hold its checks. "ask" tools, and every tool that is not listed, need the user's yes on
-# screen each time (tests/test_safety_tool_table.py fails when a shipped tool is missing here).
-
-TOOL_ALLOW = "allow"
-TOOL_ASK = "ask"
-UNLISTED_TOOL_WHY = "Jarvis has no safety rule for this tool, so it runs only after they approve it on screen"
-
-
-def _tool_rows(prefix: str, names: str, kind: str = TOOL_ALLOW) -> dict[str, str]:
-    return {prefix + name: kind for name in names.split()}
-
-
-TOOL_CLASSES: dict[str, str] = {
-    # Claude Code's own tools. The shell, file and search tools are reviewed above by what they do.
-    **_tool_rows("", "PowerShell Bash Read Glob Grep Write Edit MultiEdit NotebookEdit"),
-    **_tool_rows("", "WebSearch WebFetch TaskStop KillShell KillBash BashOutput TaskOutput CronCreate CronList CronDelete "
-                  "Skill TodoWrite ToolSearch ExitPlanMode AskUserQuestion"),
-    # Ask: they read by a path the file review above does not see (LS, NotebookRead), hand the work to a
-    # sub-agent (Task, Agent), or read from any connected server (the MCP resource tools).
-    **_tool_rows("", "LS NotebookRead Task Agent ListMcpResourcesTool ReadMcpResourceTool", TOOL_ASK),
-    # The app's tools (mcp__jarvis__*): the app runs them and asks on screen itself where one changes
-    # something outside (send_mail, add_calendar_event, home_action, guarded controls of operate_app).
-    **_tool_rows("mcp__jarvis__",
-              "remember recall forget correct_memory memory follow_up past_conversations query_recent_chat remember_photo "
-              "remember_face manage_notes manage_tasks manage_routines context_reminder web_search watch_page play_media "
-              "media_control open_info_panel close_panel show_screen show_visual show_card send_notification "
-              "today_headline_print_tool ask_user end_session load_skill change_look switch_character interpreter_mode "
-              "quiet_mode quick_command home_state clipboard_write clipboard_read take_screenshot look_at_camera operate_app "
-              "save_skill home_action read_calendar add_calendar_event search_mail read_mail draft_mail send_mail "
-              "find_free_time meeting_prep track_reply snooze_mail mail_reminders what_did_i_miss search_my_documents "
-              "agent_task_stop agent_task_status"),
-    # Ask: not on the app's approved tool surface, and they send a message to someone or start
-    # unattended work on this PC; no approval of their own is known here.
-    **_tool_rows("mcp__jarvis__", "send_message send_whatsapp whatsapp_send message_phone agent_task agent_task_update "
-                               "agent_task_resume", TOOL_ASK),
-    # The engine's own servers. Screen hands (screen.py, windows_tools.py, vision/, draw.py, walkthrough.py).
-    **_tool_rows("mcp__computer__",
-              "screenshot zoom left_click double_click right_click triple_click mouse_move left_click_drag scroll type key "
-              "wait find_elements click_element point_at guide_walkthrough draw_on_screen screen_lane read_screen_text "
-              "wait_for_screen_change find_on_screen click_text list_windows focus_window minimise_window maximise_window "
-              "restore_window move_window close_window launch_app"),
-    **_tool_rows("mcp__browser__", "browse_open browse_read browse_click browse_type browse_press browse_scroll browse_back "
-                                "browse_screenshot browse_close"),
-    **_tool_rows("mcp__chrome__", "chrome_tabs chrome_read chrome_click chrome_type chrome_press chrome_scroll chrome_open "
-                               "chrome_release"),
-    **_tool_rows("mcp__docs__", "make_word make_spreadsheet make_slides add_to_document read_document"),
-    **_tool_rows("mcp__attached__", "read_attached_file"),
-    **_tool_rows("mcp__images__", "make_image edit_image"),
-    **_tool_rows("mcp__memory__", "memory_remember memory_recall memory_forget"),
-    **_tool_rows("mcp__lean__", "remember recall forget open"),
-    **_tool_rows("mcp__research__", "deep_research past_research"),
-    **_tool_rows("mcp__life__", "choose_my_name"),
-    **_tool_rows("mcp__self__", "what_can_you_do self_state my_work"),
-    **_tool_rows("mcp__phone__", "message_phone"),
-    **_tool_rows("mcp__undo__", "undo_last_change list_recent_changes"),
-    **_tool_rows("mcp__tasks__", "start_task steer_task task_status stop_task pause_task resume_task"),
-    **_tool_rows("mcp__notes__", "notes_search notes_write"),
-}
-# The workspace, Jarvis Browser and map servers have their explicit lists above (WORKSPACE_TOOL_PREFIXES).
-TOOL_CLASSES.update({prefix + name: TOOL_ALLOW for prefix, names in WORKSPACE_TOOL_PREFIXES.items() for name in names})
-# A user-added connector (connectors.py): agent.py refuses a tool the connector does not list and asks
-# by the connector's own rule.
-_CONNECTOR_TOOL = ("mcp__ext_", "mcp__extl_")
-
-
-def tool_class(tool_name: Any) -> str:
-    """TOOL_ALLOW or TOOL_ASK for a tool by its full name; a tool in no table is TOOL_ASK."""
-    name = str(tool_name or "")
-    found = TOOL_CLASSES.get(name)
-    if found is not None:
-        return found
-    return TOOL_ALLOW if name.startswith(_CONNECTOR_TOOL) else TOOL_ASK
-
-
-def tool_question(tool_name: Any, tool_input: Any, limit: int = 200) -> str:
-    """The approval banner for a TOOL_ASK call: the tool, and what it was given (secrets blanked)."""
-    from jarvis_voice import audit
-
-    name = " ".join(str(tool_name or "").split())[:80] or "(no name)"
-    try:
-        given = json.dumps(tool_input if isinstance(tool_input, dict) else {}, ensure_ascii=False, default=str)
-    except (TypeError, ValueError):
-        given = "{}"
-    given = " ".join(audit.redact(given).split())
-    if len(given) > limit:
-        given = given[: limit - 1] + "…"
-    known = "" if name in TOOL_CLASSES else " (Jarvis has no safety rule for it)"
-    return f"Use the tool {name}{known}: {given}"
-
-
 # ── The door ──────────────────────────────────────────────────────────────────
 
 def _review_tool_text(tool_name: str, tool_input: dict, memory_dir: str, cwd: str) -> Verdict:
@@ -2254,20 +950,6 @@ def _review_tool_text(tool_name: str, tool_input: dict, memory_dir: str, cwd: st
     if tool_class(tool_name) == TOOL_ALLOW:
         return ALLOW
     return Verdict("ask", UNLISTED_TOOL_WHY)
-
-
-def _fields(tool_name: str) -> tuple[str, ...]:
-    if tool_name in SHELL_TOOLS:
-        return ("command",)
-    if tool_name in READ_TOOLS or tool_name in WRITE_TOOLS:
-        return ("file_path", "path", "notebook_path")
-    if tool_name in SCREEN_TEXT_TOOLS:
-        return ("text",)
-    return ()
-
-
-def _format_free(text: str) -> str:
-    return "".join(char for char in text if unicodedata.category(char) != "Cf")
 
 
 def review_tool(tool_name: str, tool_input: dict, memory_dir: str = "", cwd: str = "") -> Verdict:
@@ -2293,96 +975,6 @@ def review_tool(tool_name: str, tool_input: dict, memory_dir: str = "", cwd: str
         if second.action == "deny":
             return second
     return verdict
-
-
-# ── Classifiers the gate uses to decide when to ask ───────────────────────────
-
-def _command_of(tool_name: str, tool_input: dict) -> str:
-    if tool_name not in SHELL_TOOLS or not isinstance(tool_input, dict):
-        return ""
-    command = tool_input.get("command")
-    return command if isinstance(command, str) else ""
-
-
-def _banner(kind: str, command: str, limit: int) -> str:
-    flat = " ".join(str(command or "").split())
-    if limit > 0 and len(flat) > limit:
-        flat = flat[: limit - 1] + "…"
-    return f"{kind}: {flat}"
-
-
-_POWER = re.compile(
-    r"\b(?:stop|restart)-computer\b"
-    r"|\bshutdown(?:\.exe)?\s+(?:[^\n;|&]*\s)?[/-](?:s|r|g|sg|l|h|p|hybrid)\b"
-    r"|\b(?:logoff|tsdiscon|psshutdown)\b|setsuspendstate|win32shutdown|exitwindowsex"
-    r"|\bsystemctl\s+(?:-\S+\s+)*(?:poweroff|reboot|halt|suspend|hibernate|hybrid-sleep|kexec)\b"
-    r"|\bloginctl\s+(?:terminate-\w+|kill-session|kill-user)\b|\bgnome-session-quit\b|\bpmset\s+sleepnow\b",
-)
-_POWER_AT = _at(r"shutdown\b(?![^\n;|&]*(?:\s-c\b|\s/\S))|poweroff\b|reboot\b|halt\b|init\s+[06]\b")
-_RECYCLE = re.compile(
-    r"clear-recyclebin|\$recycle\.bin|shemptyrecyclebin|\bgio\s+trash\s+--empty|\btrash-empty\b"
-    r"|\.local[\\/]share[\\/]trash|[~\\/]\.trash\b"
-)
-_UNINSTALL = re.compile(
-    r"\b(?:winget|choco|scoop)\s+(?:uninstall|remove)\b|\bmsiexec(?:\.exe)?\s+(?:[^\n;]*\s)?[/-]x\b"
-    r"|\buninstall-package\b|\bremove-appx(?:provisioned)?package\b|\bwmic\b[^\n;]*\bcall\s+uninstall\b|\.uninstall\(\)"
-    r"|\b(?:apt|apt-get|dnf|yum|zypper)\s+(?:-\S+\s+)*(?:remove|purge|autoremove|erase)\b"
-    r"|\bdpkg\s+(?:-\S+\s+)*-(?:r|p|-remove|-purge)\b|\bpacman\s+(?:-\S+\s+)*-r\w*"
-    r"|\b(?:snap|flatpak)\s+(?:remove|uninstall)\b|\bbrew\s+(?:uninstall|remove|rm)\b"
-)
-_WSL_GONE = re.compile(r"\bwsl(?:\.exe)?\s+(?:[^\n;]*\s)?--(?:unregister|uninstall)\b")
-_NETWORK_OFF = re.compile(
-    r"\bdisable-netadapter\w*|\bnetsh\s+(?:interface|int)\b[^\n;]*\bdisabled?\b"
-    r"|\bnetsh\s+wlan\s+(?:disconnect|delete\s+profile)\b|\bipconfig\s+[/-]release\b"
-    r"|\bnmcli\b[^\n;]*\b(?:off|disconnect|down|delete)\b|\bip\s+link\s+set\b[^\n;]*\bdown\b"
-    r"|\bifconfig\s+\S+\s+down\b|\bifdown\b|\brfkill\s+block\b|\bnetworksetup\s+-setairportpower\b[^\n;]*\boff\b"
-)
-_REGISTRY_DELETE = re.compile(
-    r"\breg(?:\.exe)?\s+delete\b|\bremove-itemproperty\b"
-    r"|\b(?:remove-item|ri|rm|del)\b[^\n;|]*(?:\bhk(?:lm|cu|cr|u|cc|ey_\w+)\w*:|registry::)"
-)
-_FOLDER_DELETE = re.compile(
-    r"\b(?:remove-item|ri|del|erase|rd|rmdir|rm)\b[^\n;|]*\s(?:-r\w*|-fr\w*|/s)\b"
-    r"|\brm\b[^\n;|]*\s(?:--recursive\b|-[dfiv]*r[dfivr]*\b)"
-    r"|\[(?:system\.)?io\.directory\]::delete\([^)]*,\s*\$?true"
-    r"|\bshutil\.rmtree\b|\brimraf\b|\b(?:rmsync|rmdirsync|promises\.rm|fs\.rm)\s*\([^)]*recursive\s*:\s*true"
-)
-_MANY_DELETE = re.compile(
-    r"(?:\bforeach-object\b|\bforeach\s*\(|\bfor\s*\(|\bwhile\b|%\s*\{)[^\n]*?(?:\b(?:remove-item|ri|del|erase|rd|rmdir|rm)\b|(?:\.|::)delete\s*\()"
-    r"|\|[^\n;]*?(?:\b(?:remove-item|ri|del|erase|rd|rmdir|rm)\b|(?:\.|::)delete\s*\()"
-    r"|\bfind\b[^\n;]*\s(?:-delete\b|-exec\s+(?:rm|shred|unlink)\b)"
-)
-_EMPTY_FILE = re.compile(
-    r"\b(?:set-content|sc|out-file)\b[^\n;|]*(?:''|\"\"|\$null)|\bclear-content\b|\btruncate\s+(?:-\S+\s+)*-s\s*0\b"
-    r"|(?:^|[;&|\n(])[ \t]*(?::[ \t]*)?>[ \t]*[^\s>&]",
-    re.MULTILINE,
-)
-
-
-def _delete_count(view: str) -> int:
-    most = 0
-    for statement in _shell_statements(view):
-        found = _DELETE_AT.search(statement)
-        if not found:
-            continue
-        count = 0
-        skip = False
-        for word in _MEMORY_TOKEN.findall(statement[found.end():]):
-            if skip:
-                skip = False
-                continue
-            if word == ",":
-                continue
-            if word.startswith("-"):
-                skip = word in ("-erroraction", "-ea", "-filter", "-include", "-exclude")
-                continue
-            if word.startswith("|"):
-                break
-            count += 1
-            if _WILD.search(word):
-                return MANY_FILES + 1
-        most = max(most, count)
-    return most
 
 
 def irreversible(tool_name: str, tool_input: dict, memory_dir: str = "") -> str:
@@ -2439,23 +1031,6 @@ def approval_summary(tool_name: str, tool_input: dict, memory_dir: str = "", lim
     return _banner(kind, _command_of(tool_name, tool_input), limit) if kind else ""
 
 
-_RUNS_LONG = re.compile(
-    r"\b(?:winget|choco|scoop)\s+(?:install|upgrade|update|uninstall|import)\b|\bmsiexec\b"
-    r"|\b(?:pip3?|npm|pnpm|yarn)(?:\.cmd|\.exe)?\s+(?:install|i|ci|add|update)\b|\bpython3?\s+-m\s+pip\s+install\b"
-    r"|\binstall-(?:module|package|windowsupdate)\b|\bget-windowsupdate\b|\bgit\s+clone\b|\bstart-bitstransfer\b"
-    r"|\b(?:invoke-webrequest|iwr|curl|wget)\b[^\n;|]*\s(?:-outfile|-o|--output|--remote-name|-O)\b"
-    r"|\brobocopy\b|\bxcopy\b|\b(?:copy-item|move-item|cp|mv)\b[^\n;|]*\s-(?:r\w*|[a-z]*r[a-z]*)\b"
-    r"|\b(?:compress|expand)-archive\b|\b7z\s+[ax]\b|\btar\s+-?[a-z]*[cxz]|\bffmpeg\b|\bwait-process\b"
-    r"|\bstart-process\b[^\n;|]*\s-wait\b|\b(?:sfc|dism|chkdsk|defrag)\b|\brepair-volume\b",
-    re.IGNORECASE,
-)
-_WAIT = re.compile(
-    r"\bstart-sleep\s+(?:-s(?:econds)?\s+)?(\d+(?:\.\d+)?)\b(?!\s*-m)|\bsleep\s+(\d+(?:\.\d+)?)\b"
-    r"|\btimeout(?:\.exe)?\s+/t\s+(\d+)",
-    re.IGNORECASE,
-)
-
-
 def runs_long(command: str) -> bool:
     """Long by its shape: installs, clones, big copies, archives, waits of 5 s or more."""
     if not isinstance(command, str) or not command.strip():
@@ -2469,307 +1044,6 @@ def runs_long(command: str) -> bool:
         if float(number) >= LONG_SLEEP_SECS:
             return True
     return False
-
-
-# ── Sending data off this PC ──────────────────────────────────────────────────
-
-_CURL_SHORT = re.compile(
-    r"\bcurl(?:\.exe)?\b[^\n;|]*\s(?:-[a-zA-Z]*[TFd][a-zA-Z]*\b|-[a-zA-Z]*X\s*['\"]?(?i:post|put|patch)\b)"
-)
-_WEB_CMDLET = r"\b(?:irm|iwr|invoke-restmethod|invoke-webrequest|curl|wget)\b"
-_SENDS = re.compile(
-    _WEB_CMDLET + r"[^\n;|]*\s-(?:inf(?:i(?:le?)?)?|b(?:o(?:dy?)?)?|fo(?:rm?)?)(?::|\s|$)"
-    + "|" + _WEB_CMDLET + r"[^\n;|]*\s-method(?::|\s+)['\"]?(?:post|put|patch|\$|\()"
-    r"|\bcurl\b[^\n;|]*\s--(?:upload-file|form(?:-string)?|data(?:-[\w]+)?|json)\b"
-    r"|\bwget\b[^\n;|]*\s--(?:post-data|post-file|body-data|body-file|method=(?:post|put|patch))"
-    r"|\brsync\b[^\n;|]*\s[\w.@-]{2,}:"
-    r"|\bstart-bitstransfer\b[^\n;|]*-transfertype\s+upload|\bbitsadmin\b[^\n;|]*/upload"
-    r"|\bsend-mailmessage\b|\bsmtpclient\b|\s-tosession\b"
-    r"|\.upload(?:file|data|string|values)(?:async)?\s*\(|\.(?:post|put|patch)async\s*\("
-    r"|\b(?:requests|httpx|session)\.(?:post|put|patch)\s*\("
-    r"|\bgit\b[^\n;|]*(?<!stash )\bpush\b"
-    r"|\|\s*ssh\b|\bssh\b[^\n;|]*<\s*\S"
-    r"|\baws\s+s3\s+(?:cp|mv|sync)\s+(?:-\S+\s+)*(?!s3://)\S+\s+s3://|\baws\s+s3api\s+put-object\b"
-    r"|\b(?:gsutil|gcloud\s+storage)\s+(?:-\S+\s+)*(?:cp|mv|rsync)\s+(?:-\S+\s+)*(?!gs://)\S+\s+gs://"
-    r"|\brclone\s+(?:copy|sync|move)\s+(?:-\S+\s+)*(?![\w-]{2,}:)\S+\s+[\w-]{2,}:"
-    r"|\baz\s+storage\b[^\n;|]*\bupload\b|\bgh\s+gist\s+create\b|\bgh\s+release\s+(?:upload|create)\b"
-    r"|\burlopen\s*\([^)]*\bdata\s*=|\burlopen\s*\(\s*[^,()]+,\s*(?!\w+\s*=)[^)\s]|\brequest\s*\([^)]*\bdata\s*="
-    r"|\bmethod\s*[:=]\s*['\"](?:post|put|patch)|\baxios['\"]?\)?\.(?:post|put|patch)\s*\("
-    r"|\bnet\s+use\b[^\n;|]*\\\\|\bnew-psdrive\b[^\n;|]*\\\\"
-    r"|\b(?:copy-item|copy|cpi|cp|move-item|move|mv|mi|xcopy|robocopy|set-content|add-content|out-file|tee-object|tee)\b"
-    r"[^\n;|]*\s['\"]?\\\\(?!localhost\\|127\.|\[::1\]|0\.0\.0\.0|\?|\.\\)[\w.$-]+\\"
-    r"|>\s*['\"]?\\\\(?!localhost\\|127\.|\[::1\]|0\.0\.0\.0|\?|\.\\)[\w.$-]+\\"
-)
-_SENDS_AT = _at(r"(?:scp|pscp|sftp|psftp|ftp|tftp|nc|ncat|netcat)(?:\.exe)?\b")
-_SPLAT_CALL = re.compile(_WEB_CMDLET + r"[^\n;|]*\s@\w+")
-_SPLAT_BODY = re.compile(r"@\{[^}]*\b(?:body|infile|form)\s*=")
-_VARIABLE_CALL = re.compile(r"&\s*\$\w+([^\n;|]*)")
-
-# SEC-18: data that leaves in the address itself. A name lookup, or a plain fetch, whose address is
-# built from data (a variable or a command's output glued to a domain, or put in the query string)
-# carries that data to whoever runs the domain's name server or web server, with no upload flag at
-# all. An ordinary lookup or fetch of a written-out address is not touched.
-# Read one statement at a time with plain, non-overlapping searches, so a very long command costs
-# time in proportion to its length.
-_STATEMENT_END = re.compile(r"[\n;]")
-_FILLED = re.compile(r"\$[\w{(:]|`|%\w+%")              # a variable, a sub-expression, a back-tick, %NAME%
-_DOMAIN_TAIL = re.compile(r"\.[a-z0-9-]+\.[a-z]{2,}\b")  # ...something.tld
-_LOOKUP_WORD = re.compile(
-    # A word of its own (not write-host, $host, test-ping); "host" only where a command can stand.
-    r"(?<![\w$.-])(?:nslookup|resolve-dnsname|dig|drill|ping|pathping|tracert|traceroute|test-connection"
-    r"|test-netconnection|tnc)(?:\.exe)?(?![\w-])|(?:^|[|&({])\s*host\s|\bnet\.dns\]::\w+\s*\("
-)
-# A written-out name with a label too long to be a name (a DNS label holds 63 characters): an encoded block.
-_LONG_LABEL = re.compile(r"(?<![\w-])[a-z0-9_-]{50,63}\.[a-z0-9-]+\.[a-z]{2,}\b")
-_FETCH_WORD = re.compile(
-    r"\b(?:irm|iwr|invoke-restmethod|invoke-webrequest|curl|wget)(?:\.exe)?(?![\w-])"
-    r"|\.download(?:string|file|data)(?:async|taskasync)?\s*\("
-)
-_ADDRESS = re.compile(r"\bhttps?://[^\s'\"]+")
-_QUERY_VARIABLE = re.compile(r"\$[\w{]")
-
-
-def _address_carries_data(address: str) -> bool:
-    """A fetched address filled in with a command's output, or with a variable in its host or query."""
-    if "$(" in address or "`" in address:
-        return True
-    rest = address.split("://", 1)[1]
-    cut = re.search(r"[/?#]", rest)
-    host = rest[: cut.start()] if cut else rest
-    if _QUERY_VARIABLE.search(host) and _DOMAIN_TAIL.search(host):
-        return True
-    mark = rest.find("?")
-    return mark >= 0 and bool(_QUERY_VARIABLE.search(rest, mark))
-
-
-def _data_in_address(view: str) -> bool:
-    for statement in _STATEMENT_END.split(view):
-        lookup = _LOOKUP_WORD.search(statement)
-        if lookup:
-            words = statement[lookup.end():]
-            if _LONG_LABEL.search(words) or (_FILLED.search(words) and _DOMAIN_TAIL.search(words)):
-                return True
-        fetch = _FETCH_WORD.search(statement)
-        if fetch and any(_address_carries_data(m.group(0)) for m in _ADDRESS.finditer(statement, fetch.end())):
-            return True
-    return False
-
-
-# SEC-18, second round. Three more ways for data to leave in an address:
-#   (a) cut into pieces that each stay under the limits, over several lookups or requests of one
-#       command (added up in chunks.py);
-#   (b) read-then-send: the command reads something (a file, the clipboard, the environment, the
-#       registry, a credential store) and also fetches or looks up an address that is, or ends in, a
-#       variable. `irm https://api/items/$id` and `curl "$BASE/health"` on their own stay unasked;
-#   (c) a lookup or fetch inside inline code (python -c, node -e, perl -e, ruby -e, php -r) whose
-#       address is built from data, and an encoded PowerShell command, which is decoded and read
-#       like any command (one that cannot be decoded is a send).
-# What stays unseen: pieces shorter than chunks.py's piece limits or shaped like words, pieces spread
-# over several commands or domains, a read in one command and the send in a later one, and code in a
-# script file or hidden deeper than one inline string (the taint gate SA-02 and the run-downloaded
-# rule cover part of that; this check does not).
-_SENSITIVE_READ = re.compile(
-    r"(?<![\w$.-])(?:get-content|gc|cat|type|more|less|head|tail|base64|certutil|xxd|od|strings|tac|nl"
-    r"|select-string|sls|findstr|grep|rg|awk|sed|import-csv|import-clixml|get-filehash|format-hex"
-    r"|get-clipboard|gcb|pbpaste|xclip|xsel|wl-paste|printenv|get-itemproperty|get-itempropertyvalue|gp|gpv"
-    r"|cmdkey|vaultcmd|get-storedcredential|get-secret|secret-tool|whoami|hostname)(?:\.exe)?(?![\w-])"
-    r"|\$env:|\benv:|\[(?:system\.)?environment\]::|\breg(?:\.exe)?\s+query\b|\bsecurity\s+find-[\w-]+"
-    r"|readall(?:text|bytes|lines)|openread|opentext|streamreader|\[(?:system\.)?windows\.(?:forms\.)?clipboard\]"
-    r"|\$\(\s*<|<\s*[\w.~\\/$-]"
-)
-_VALUE_FLAGS = frozenset({
-    "-o", "--output", "-outfile", "-out", "-h", "--header", "-headers", "-a", "--user-agent", "-useragent", "-u",
-    "--user", "-x", "--proxy", "-proxy", "-e", "--referer", "-b", "--cookie", "-c", "--cookie-jar", "-w",
-    "--write-out", "-m", "--max-time", "--connect-timeout", "-timeoutsec", "-credential", "-websession",
-    "-sessionvariable", "-sv", "-contenttype", "-erroraction", "-ea", "--retry", "-maximumredirection",
-    "-outvariable", "-ov", "-n", "-count", "-port", "-type", "-server", "-i", "-l", "-t",
-})
-_VARIABLE_WORD = re.compile(r"^[\"'(]*\$[\w{]")
-_PATH_FILLED = re.compile(r"\$[\w{]|\{\}|%\w+%")
-_BUILT_ADDRESS = re.compile(r"https?://[^\s'\"]*['\"]\s*\+\s*\S")
-
-
-def _variable_target(words: str, fetch: bool) -> bool:
-    """An address that is a variable, begins with one, or (a fetch) has one in its path."""
-    if fetch:
-        if _BUILT_ADDRESS.search(words):
-            return True
-        for match in _ADDRESS.finditer(words):
-            rest = match.group(0).split("://", 1)[1]
-            cut = rest.find("/")
-            if cut >= 0 and _PATH_FILLED.search(rest, cut):
-                return True
-    before = ""
-    for word in words.replace("(", " ( ").split():
-        if _VARIABLE_WORD.match(word) and before not in _VALUE_FLAGS and "=" not in word:
-            return True
-        before = word
-    return False
-
-
-def _read_then_send(view: str) -> bool:
-    if not _SENSITIVE_READ.search(view):
-        return False
-    for statement in _STATEMENT_END.split(view):
-        lookup = _LOOKUP_WORD.search(statement)
-        if lookup and _variable_target(statement[lookup.end():], False):
-            return True
-        fetch = _FETCH_WORD.search(statement)
-        if fetch and _variable_target(statement[fetch.end():], True):
-            return True
-    return False
-
-
-# SEC-18, third round. Two more ways for data to leave in an address:
-#   (d) the address is handed to the browser instead of being fetched: start, Start-Process,
-#       xdg-open, open, explorer, a browser's own program, python -m webbrowser, rundll32 url.dll,
-#       [Diagnostics.Process]::Start. An opened address filled in by a command's output or a variable
-#       (host or query), or glued together in a command that also reads something, is a send. Opening
-#       a written-out page, a file, a folder or an app is not touched;
-#   (e) an address that is itself the data: a key or an encoded block written out in it (the checks
-#       the outbound guard uses on a tool's addresses). That asks whatever program gets the address,
-#       because the address alone shows it. Addresses on this PC or the local network are left out.
-_OPEN_WORD = re.compile(
-    r"(?:^|[;|&({]|\bcmd(?:\.exe)?\s+/c\s)\s*(?:start|open|xdg-open|gio\s+open|explorer|sensible-browser|x-www-browser)(?:\.exe)?\s"
-    r"|(?<![\w$.-])(?:start-process|saps|invoke-item|ii|msedge|chrome|chromium|chromium-browser|google-chrome|firefox"
-    r"|brave|brave-browser|opera|vivaldi|iexplore|safari)(?:\.exe)?(?![\w-])"
-    r"|\bprocess\]::start\s*\(|\s-m\s+webbrowser\b|\burl\.dll\b",
-    re.MULTILINE,
-)
-_ANY_ADDRESS = re.compile(r"\b(?:https?|wss?|ftp)://[^\s'\"`<>]+", re.IGNORECASE)
-
-
-def _address_built(words: str) -> bool:
-    """An address glued together from parts, or with a variable in its path."""
-    if _BUILT_ADDRESS.search(words):
-        return True
-    for match in _ADDRESS.finditer(words):
-        rest = match.group(0).split("://", 1)[1]
-        cut = rest.find("/")
-        if cut >= 0 and _PATH_FILLED.search(rest, cut):
-            return True
-    return False
-
-
-def _opened_address_carries_data(view: str) -> bool:
-    """(d) An address given to the browser (or any opener) that is filled in with data."""
-    if "://" not in view:
-        return False
-    reads = bool(_SENSITIVE_READ.search(view))
-    for statement in _STATEMENT_END.split(view):
-        opened = _OPEN_WORD.search(statement)
-        if not opened:
-            continue
-        words = statement[opened.start():]
-        if any(_address_carries_data(match.group(0)) for match in _ADDRESS.finditer(words)):
-            return True
-        if reads and _address_built(words):
-            return True
-    return False
-
-
-def _address_is_data(text: str) -> bool:
-    """(e) A written-out address that carries a key or an encoded block, to a host outside this PC."""
-    if "://" not in text:
-        return False
-    from jarvis_voice import local_only, outbound
-
-    for match in _ANY_ADDRESS.finditer(text[:200_000]):
-        address = match.group(0)
-        if not outbound.address_carries(address):
-            continue
-        try:
-            if local_only.is_local_url(address):
-                continue
-        except Exception:  # an address that cannot be read is not known to be local
-            pass
-        return True
-    return False
-
-
-_HOST_TOKEN = re.compile(r"(?<![\w.@/\\-])[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+){2,}")
-
-
-def _pieces_in_addresses(text: str) -> bool:
-    """(a) Encoded pieces over several lookups, requests or query parameters of one command."""
-    low = text.lower()
-    lookup, fetch = _LOOKUP_WORD.search(low), _FETCH_WORD.search(low)
-    if not lookup and not fetch and not ("://" in low and _OPEN_WORD.search(low)):
-        return False
-    from jarvis_voice import chunks
-
-    addresses = chunks.split_addresses(text)
-    hosts = [host for host, _rest in addresses]
-    if lookup:
-        hosts += _HOST_TOKEN.findall(text[:200_000])
-    return chunks.hosts_carry_chunks(hosts) or chunks.addresses_carry_chunks(addresses)
-
-
-_INLINE_CODE = re.compile(
-    r"(?<![\w.-])(?:python[\d.]*|pythonw|py|pypy3?|node|nodejs|deno|bun|perl|ruby|php)(?:\.exe)?(?![\w.-])"
-    r"[^\n;|]*?\s(?:-[a-z]*[cerp]|--eval|--print|eval)(?=[\s'\"])"
-)
-_INLINE_NET = re.compile(
-    r"\bsocket\b|gethostby|getaddrinfo|urllib|urlopen|\brequests\b|\bhttpx\b|http\.client|https?connection|aiohttp"
-    r"|\bfetch\s*\(|\bhttps?['\"]?\)?\.(?:get|request)\b|\bdns\b|\bnet['\"]?\)?\.(?:connect|socket|createconnection)"
-    r"|\blwp\b|http::tiny|io::socket|net::http|open-uri|\bresolv\b|curl_|file_get_contents|fsockopen"
-    r"|invoke-webrequest|invoke-restmethod|\biwr\b|\birm\b|xmlhttprequest|websocket|\baxios\b|\bgot\b|\bundici\b"
-)
-_INLINE_BUILT = re.compile(
-    r"['\"`]\s*[+.]\s*[\w($\[]|[\w)\]]\s*[+.]\s*['\"`]|['\"]\s*%\s*[\w(]|\bf['\"]|\.format\s*\(|\.join\s*\(|\.concat\s*\("
-    r"|\$\{|#\{|\$[a-z_]"
-    r"|(?:gethostby\w+|getaddrinfo|getaddress\w*|urlopen|fetch|resolve\w*|lookup|create_?connection|connect"
-    r"|https?connection|request|get)\s*\(\s*[a-z_][\w.\[\]]*\s*[,)]"
-)
-_INLINE_READ = re.compile(
-    r"\bopen\s*\(|read_text|read_bytes|readfile|createreadstream|\benviron\b|process\.env|getenv|\bargv\b|\bstdin\b"
-    r"|\binput\s*\(|clipboard|\$env:|\benv\[|file\.read|io\.read|file_get_contents|slurp|<\s*\w*\s*>"
-    r"|b64decode|frombase64|\batob\s*\(|fromhex|\bexec\s*\(|\beval\s*\("
-)
-
-
-def _inline_code_sends(view: str) -> bool:
-    """(c) Inline code that reaches the network with an address built from data, or after a read."""
-    for found in _INLINE_CODE.finditer(view):
-        code = view[found.end():]
-        if "'" not in code and '"' not in code:
-            continue  # the reading with the quotes taken off: a written-out name would look like a variable
-        if _INLINE_NET.search(code) and (_INLINE_BUILT.search(code) or _INLINE_READ.search(code)):
-            return True
-    return False
-
-
-_PS_HOST = re.compile(r"(?<![\w.-])(?:powershell|pwsh)(?:\.exe)?(?![\w.-])([^\n;|]*)", re.IGNORECASE)
-_ENCODED_TEXT = re.compile(r"^[A-Za-z0-9+/]{4,}={0,2}$")
-_ENCODED_DEPTH = 3
-
-
-def _encoded_commands(text: str) -> list[str | None]:
-    """The decoded text of every encoded PowerShell command; None for one that cannot be decoded."""
-    found: list[str | None] = []
-    for host in _PS_HOST.finditer(text):
-        words = host.group(1).split()
-        for index, word in enumerate(words):
-            flag = word.lower()
-            if flag[:1] not in "-/" or len(flag) < 2:
-                continue
-            name = flag[1:]
-            if not ("encodedcommand".startswith(name) or name == "ec"):
-                continue
-            value = words[index + 1].strip("'\"") if index + 1 < len(words) else ""
-            decoded = None
-            if _ENCODED_TEXT.match(value) and len(value) % 4 == 0:
-                try:
-                    import base64
-
-                    decoded = base64.b64decode(value, validate=True).decode("utf-16-le")
-                except (ValueError, UnicodeError):
-                    decoded = None
-                if decoded is not None and (not decoded.strip() or _COMMAND_CONTROL.search(decoded)):
-                    decoded = None
-            found.append(decoded)
-            break
-    return found
 
 
 def _sending(text: str, views: list[str], depth: int = 0) -> bool:
@@ -2816,63 +1090,6 @@ def send_summary(tool_name: str, tool_input: dict, limit: int = 240) -> str:
         return ""
     field = "command" if tool_name in SHELL_TOOLS else "text"
     return _banner(SEND_OFF_PC, str(tool_input.get(field) or ""), limit)
-
-
-# ── Destructive Git ───────────────────────────────────────────────────────────
-
-_GIT_JOIN = re.compile(r"[\\`^]\r?\n")
-_GIT_PART = r"\bgit\b[^\n;|&]*\b"
-_GIT_RESET_HARD = re.compile(_GIT_PART + r"reset\b[^\n;|&]*\s--hard\b")
-_GIT_DISCARD = re.compile(
-    _GIT_PART + r"checkout\b[^\n;|&]*(?:\s--\s+\S|\s\.(?=\s|$)|\s-f\b|\s--force\b)"
-    + "|" + _GIT_PART + r"switch\b[^\n;|&]*\s(?:--discard-changes|--force|-f)\b"
-)
-_GIT_STASH_GONE = re.compile(_GIT_PART + r"stash\s+(?:drop|clear)\b")
-_GIT_SUB = re.compile(r"\bgit(?:\.exe)?\b(?P<pre>[^\n;|&]*?)(?<![\w-])(?P<sub>checkout|restore|push|branch|rebase)\b(?P<args>[^\n;|&]*)")
-_BRANCH_FLAGS = frozenset({"-b", "-B", "--orphan", "--detach", "-d", "-t", "--track", "-p", "--patch"})
-_REBASE_SAFE = frozenset({"--abort", "--continue", "--skip", "--quit", "--edit-todo", "--show-current-patch"})
-
-
-def _git_elsewhere(text: str) -> bool:
-    return bool(re.search(r"\s-C\s|--git-dir|--work-tree|git_dir|git_work_tree|git_common_dir|(?<![\w-])(?:cd|pushd|set-location)\s", text, re.IGNORECASE))
-
-
-def _git_places(text: str, cwd: str) -> list[str]:
-    places = [cwd or os.getcwd()]
-    for match in re.finditer(r"(?:\s-C\s+|(?<![\w-])(?:cd|pushd|set-location)\s+)('[^']*'|\"[^\"]*\"|[^\s;|&]+)", text, re.IGNORECASE):
-        target = match.group(1).strip("'\"")
-        places.append(target if os.path.isabs(target) else os.path.join(places[0], target))
-    return places
-
-
-def _checkout_path(args: list[str], text: str, cwd: str, moved: bool) -> bool:
-    if any(arg in _BRANCH_FLAGS for arg in args):
-        return False
-    words = [arg for arg in args if not arg.startswith("-")]
-    if len(words) >= 2:
-        return True
-    if len(words) != 1:
-        return False
-    word = words[0]
-    if word.startswith(("\\\\", "//")):
-        return True
-    if moved and re.match(r"^(?:\.{1,2}[\\/]|.*[\\/]$|(?:.*[\\/])?[^\\/]*\.\w+$)", word):
-        return True
-    for place in _git_places(text, cwd):
-        if place.startswith(("\\\\", "//")):
-            continue
-        candidate = os.path.join(place, word)
-        try:
-            if _WILD.search(word):
-                import glob as _glob
-
-                if _glob.glob(candidate):
-                    return True
-            elif os.path.exists(candidate):
-                return True
-        except (OSError, ValueError):
-            continue
-    return False
 
 
 def destructive_git(tool_name: str, tool_input: dict, cwd: str = "", moved: bool = False) -> str:
@@ -2932,85 +1149,6 @@ def destructive_git(tool_name: str, tool_input: dict, cwd: str = "", moved: bool
 def git_summary(tool_name: str, tool_input: dict, cwd: str = "", limit: int = 240, moved: bool = False) -> str:
     kind = destructive_git(tool_name, tool_input, cwd, moved)
     return _banner(kind, _command_of(tool_name, tool_input), limit) if kind else ""
-
-
-def _small_read(path: str) -> str | None:
-    try:
-        if os.path.getsize(path) > GIT_CONFIG_MAX_BYTES:
-            return None
-        with open(path, encoding="utf-8", errors="replace") as handle:
-            return handle.read()
-    except (OSError, ValueError):
-        return None
-
-
-def git_branch_published(cwd: str) -> bool | None:
-    """Is the checked-out branch already on a server? None when it cannot be told. Git is never run."""
-    folder = os.path.abspath(cwd or os.getcwd())
-    git_dir = ""
-    for _ in range(_GIT_WALK_LEVELS):
-        candidate = os.path.join(folder, ".git")
-        if os.path.isdir(candidate):
-            git_dir = candidate
-            break
-        if os.path.isfile(candidate):
-            text = _small_read(candidate) or ""
-            pointer = re.match(r"\s*gitdir:\s*(.+?)\s*$", text, re.MULTILINE)
-            if not pointer:
-                return None
-            target = pointer.group(1)
-            git_dir = target if os.path.isabs(target) else os.path.normpath(os.path.join(folder, target))
-            break
-        parent = os.path.dirname(folder)
-        if parent == folder:
-            return None
-        folder = parent
-    if not git_dir:
-        return None
-    head = _small_read(os.path.join(git_dir, "HEAD"))
-    if head is None:
-        return None
-    ref = re.match(r"\s*ref:\s*refs/heads/(.+?)\s*$", head)
-    if not ref:
-        return None
-    branch = ref.group(1)
-    common = git_dir
-    pointer = _small_read(os.path.join(git_dir, "commondir"))
-    if pointer and pointer.strip():
-        target = pointer.strip()
-        common = target if os.path.isabs(target) else os.path.normpath(os.path.join(git_dir, target))
-    config = _small_read(os.path.join(common, "config"))
-    if config is None:
-        return None
-    section = re.compile(r'^\s*\[branch\s+"' + re.escape(branch) + r'"\]\s*$', re.MULTILINE)
-    found = section.search(config)
-    if found:
-        body = config[found.end():]
-        stop = re.search(r"^\s*\[", body, re.MULTILINE)
-        body = body[: stop.start()] if stop else body
-        if re.search(r"^\s*(?:remote|merge)\s*=", body, re.MULTILINE):
-            return True
-    remotes = os.path.join(common, "refs", "remotes")
-    try:
-        for name in os.listdir(remotes):
-            if os.path.isfile(os.path.join(remotes, name, *branch.split("/"))):
-                return True
-    except OSError:
-        pass
-    packed_path = os.path.join(common, "packed-refs")
-    if os.path.exists(packed_path):
-        packed = _small_read(packed_path)
-        if packed is None:
-            return None
-        if re.search(r"\srefs/remotes/[^/\s]+/" + re.escape(branch) + r"\s*$", packed, re.MULTILINE):
-            return True
-    return False
-
-
-def shell_moves(tool_name: str, tool_input: dict) -> bool:
-    """The command changes folder (the rest of the session then counts as moved)."""
-    command = _command_of(tool_name, tool_input)
-    return bool(re.search(r"(?<![\w-])(?:cd|chdir|pushd|popd|set-location|sl)(?![\w-])", command, re.IGNORECASE))
 
 
 def writes_locked_skill(tool_name: str, tool_input: dict, locked: Iterable[str]) -> bool:
