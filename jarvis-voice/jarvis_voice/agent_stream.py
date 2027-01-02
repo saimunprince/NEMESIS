@@ -118,7 +118,28 @@ class StreamMixin:
             return True
         if until:
             self._drop_until = 0.0     # the window is over
+            self._stale_results = 0    # ... and no end of a stopped turn is waited for any longer
         return False
+
+    def _drop_stream_tail(self):
+        """A turn was stopped, or is over: the words still inside the stream filters go with it.
+
+        Each filter keeps back the last word or two of what it was fed until it has seen what follows (the
+        echo guard of lean mode two words, the typed-call and tool-call filters a half-written line, the
+        floor gate the opening words). They are emptied when a message ends. A stopped turn's message never
+        ends here: what follows the stop is dropped before it reaches them. What they held then came out in
+        front of the NEXT turn's first words (live check of round 4: "Emperorok", "ofI cannot …").
+        """
+        held = bool(self._gate_buf) or self._echo is not None
+        self._tags.flush()
+        self._typed = lean.TypedRemember(forget=True)
+        self._pseudo = pseudo_calls.PseudoCalls()
+        self._echo = None
+        self._gate_buf = ""
+        self._pending_block = None
+        if isinstance(self._held_words, list):
+            self._held_words = []
+        return held
 
     # Reading the client
 
@@ -421,10 +442,12 @@ class StreamMixin:
             self._note_usage(kind, event)
         block = event.get("content_block") or {}
         opens_tool = self._track_stream(kind, event, block)
-        if opens_tool or (kind == "content_block_delta" and str((event.get("delta") or {}).get("text") or "").strip()):
-            self._turn_output = True    # the turn holds words or a tool call (agent.py _said_nothing)
         if self._dropping():
             return      # a stopped turn: bookkeeping only
+        if opens_tool or (kind == "content_block_delta" and str((event.get("delta") or {}).get("text") or "").strip()):
+            # The turn holds words or a tool call (agent.py _said_nothing). What a stopped turn still sends
+            # is not counted: after a stop and a new line it would be counted for the new line's turn.
+            self._turn_output = True
         if opens_tool:
             await self._tool_block_starts(event.get("index"), str(block.get("name") or ""))
             return
